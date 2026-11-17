@@ -60,13 +60,27 @@ own outcome (§5) whatever is decided here.
 5. **Richness.** An audio-only service run must rank above a plain audio sermon (it cuts better) and
    below video. Today both are "audio".
 
-## 5. Defects of the source (independent of this plan)
+## 5. Defects of the source: operator rulings 11-17
 
-- **Partly silent recordings** (audio, then digital silence to full length): the sermon is truncated. The
-  silent-source exclusion handles only whole-file silence, and only on the service pipeline. Proposed:
-  measure audible duration at intake on every path, and record a truncated recording as such (what plays,
-  for how long) rather than publish 36 silent minutes.
-- **Flat-level recordings** (60, 61): listen first. If no speech is recoverable they leave the public site.
+**R1. An incomplete recording is treated as a recent one would be:** the existing `partial_recording`
+flag (the public page and podcast say "Only part of this sermon was recorded."). It is hand-set today
+because a cut's edge cannot tell a deliberate sermon-only file from a lost ending; **trailing digital
+silence can be told**, so the pipeline should set the flag itself when a recording's audible audio ends
+well before the file does, and trim the silence. Same rule for weekly and historic. Applies to the 10
+silence-padded 2009 recordings (§2). No flag is flipped by hand locally; production's copies follow the
+same path when they are reprocessed or released.
+
+**R2. A sermon's record has value without a usable recording**, if only to keep the gap in a series
+visible. This applies to new recordings as much as old: a service whose recording is silent or lost should
+still produce the sermon record (date, service, preacher, title, passage, series) with no media and a
+"no recording" note, not nothing. Today the silent-source exclusion ends such a run with no sermon. The
+public sermon page already renders without a player; the podcast feed must skip media-less sermons (an
+item needs an enclosure); listing and series pages need the note. To build: where the record's facts come
+from when the audio cannot supply them (order of service, the catalogue, the ID3 tag), and the note.
+
+- **Flat-level recordings** (the 10 from 2003): complete, not partial. The operator heard speech in 60 and
+  57; 37's midpoint had none. They stay published as poor-quality recordings unless listening finds no
+  recoverable speech, which R2 then covers (record kept, media withdrawn).
 - **Speaker embedding** counted duration, not sound, so 498 was embedded from silence. Windows should be
   chosen from classified speech (W12 step 4 follow-up).
 
@@ -91,8 +105,14 @@ nothing recovers it. Candidate rule: the model replaces `afftdn` inside `denoise
 below about −10 dB; above that, as now. 13 noisy clips cannot place the line precisely.
 
 Before adoption: (1) the DeepFilterNet Python package needs torch 2.0's torchaudio API, which conflicts with
-the image's pinned torch 2.15 (ECAPA); test the standalone Rust `deep-filter` binary (no torch) for
-identical output; (2) a second blind round at the boundary (−15 to −5 dB) and on weekly 2024–26 audio;
+the image's pinned torch 2.15 (ECAPA). **Standalone Rust `deep-filter` 0.5.6 tested 11-17** (release
+binary, sha256 `14e02a1c…57166` for aarch64 Linux; static x86_64 musl build also published; no torch):
+with `-D` it aligns sample-for-sample with the Python output, correlation 0.94–0.9999, difference −8 to
+−39 dB relative to the signal, largest on the noisiest clips (189, 57, 374, 750, 190, 838). CPU 0.31× real
+time single-threaded (~12 min per 40-min sermon). Not bit-identical, so an A/B listening check of those six
+(page `9MH6fkWUPqvxaKznwSqGKG`) decides whether the trial's verdict carries to the binary. It also offers
+`--atten-lim-db` (cap the attenuation), a natural knob for the boundary band, and a LADSPA plugin FFmpeg
+could load inside the existing treatment chain; (2) a second blind round at the boundary (−15 to −5 dB) and on weekly 2024–26 audio;
 (3) approval of the new dependency. CPU cost measured at ~0.12× real time (~5 min per 40-min sermon).
 
 ## 7. Decisions for the operator
