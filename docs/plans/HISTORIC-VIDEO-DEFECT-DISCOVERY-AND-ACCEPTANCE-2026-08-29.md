@@ -2023,6 +2023,21 @@ Steps, in order:
    never creates a preacher. The OoS semantic parser is untouched (its fingerprints feed
    structure). The weekly pipeline phase waits for the measurement. Measure against production's
    hand-entered names (April 2025 dump: 128 sermons 2020–24) before any use.
+   **Run 11-17 ($0.31 + $0.25 re-run, flex; 1,109 documents, 0 failed)**
+   (`storage/scratch/speaker-names-20261117-w12s3/report.md`). The pilot changed the prompt (exclude
+   people preaching at other churches; "last Sunday" binds back), and a missed introduction in an
+   8-second gap between sections changed the lead-in to the 4 minutes before each talk. Results:
+   - Coverage: 88 of the 444 unnamed local sermons have a preaching mention at their exact service
+     (96 with date-only mentions), 48 resolved to a preacher record. 184 of 334 talks have a talk
+     mention.
+   - Against production (124 services; 114 are the pastor, rarely named): 8 agree (5 full, 3 first
+     name), 2 conflict, 3 date-only. Both conflicts are wrong-date bindings, not misread names. A
+     forwarded email's "Laurie is preaching this Sunday" meant the week before. "In a few weeks
+     time … Ralph is going to be speaking" was bound to that evening.
+   - Two truth visitors (Joshua Bell 2023-11-19, Malcolm Jones 2024-05-12) are named nowhere in
+     their transcripts. Only the voice can reach them.
+   - **Conclusion:** text alone is not an automatic-naming source (2 wrong dates in 10 checked).
+     It is a name source that needs the voice to agree, as P9 already says.
 4. **ECAPA (§4.1e steps 2–3).** Five averaged windows over the section's own audio, beside the
    torch already in the image; pinned weights baked in. Reference library from confirmed names only
    (ID3, production hand-entered, operator-confirmed; never the historic-video sermons' current
