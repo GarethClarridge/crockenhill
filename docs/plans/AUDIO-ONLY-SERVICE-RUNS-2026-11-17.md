@@ -25,8 +25,8 @@ camera fails).
 | Length | 48 under 25 min, 619 at 25–45, 131 at 45–60, 7 over 60 | `sermons.duration` |
 | Midpoint not preaching | 13 of 49 heard (9 songs, 3 noise or static, 3 Bible readings). The 49 were chosen because the voice disputed their tag, so this overstates the corpus rate | listening 11-17 |
 | Songs inside recordings | **Pending**: music/speech classification of all 1,227 recordings, running | `storage/scratch/speaker-library-20261117-w12s4/timelines/` |
-| Silence padding | **Pending** full count. 498 has 3 audible minutes then 36 silent, 514 has 6 then 30 silent | `storage/scratch/enhance-spike-20261117/profile-corpus.json` |
-| Flat-level recordings | **Pending** full count. 60 and 61 (2003-11-30) sit at −20 dB throughout with < 1 dB between quiet and loud | as above |
+| Silence padding | **10 recordings, all 2009 Steve Marchant.** Mostly silent (1–11 audible minutes, then digital silence to full length): 498, 514, 516, 518, 535, 540. 3–17 silent minutes: 493, 511, 537, 545 | `storage/scratch/enhance-spike-20261117/profile-corpus.json` (per-minute levels, all 773) |
+| Flat-level recordings | **10 recordings, all 2003 Bryan Martin**, Sept–Dec: 37, 53, 55, 56, 58, 59, 60, 61, 62, 63 (under 6 dB between quiet and loud across the whole file). In the trial, 60 kept its untreated version and 57 heard no difference | as above |
 
 The silence-padded and flat recordings are defects of the source, not of this pipeline. They need their
 own outcome (§5) whatever is decided here.
