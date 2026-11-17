@@ -2077,7 +2077,7 @@ Steps, in order:
    (ID3, production hand-entered, operator-confirmed; never the historic-video sermons' current
    names, which the operator treats as all wrong, 10-23). Group recordings by voice (average
    linkage, deliberately over-clustered); same-day morning/evening pairs are a strong extra link.
-   **Encoder built 11-17 (library and grouping not started):** provider `ecapa`
+   **Encoder built 11-17:** provider `ecapa`
    (`EcapaSpeakerIdentificationService`, `scripts/extract_ecapa_embedding.py`), version
    `spkrec-ecapa-voxceleb@0f99f2d0/5x60-centred-v1`. Both Dockerfiles pin torch 2.15.0, torchaudio
    2.11.1 and speechbrain 1.1.2, and bake the model at revision `0f99f2d0`, load-tested offline at
@@ -2090,6 +2090,31 @@ Steps, in order:
    Launchpad PPA 503 failures). Embeddings are stored per sermon and audio hash
    (`speaker_embeddings`, `speakers:embed`); the library, grouping and held-out measurement
    follow the corpus pass.
+
+   **Measured 11-17** (evidence `storage/scratch/speaker-library-20261117-w12s4/`,
+   `measurement.json`). Corpus pass: 1,227 of 1,263 sermons embedded, all with 5 windows, 0 failed,
+   0 too short; 36 have no audio on any disk. Library = 824 recordings, 88 speakers (748 ID3,
+   76 production-named via the W10 map's unique candidates; ID3 and production never disagree).
+   Leave-one-out nearest named recording, same-date neighbours excluded:
+   - closed set 715/763 = **93.7%** (CI 91.8–95.2); dominant three 98.0%; **everyone else 78.9%**
+     (CI 72–84); 2003–13 93.2%; production-named 2020–26 72/73.
+   - by similarity: ≥ 0.90 → 98.3% (605); 0.85–0.90 → 90%; 0.80–0.85 → 93%; below 0.80 → ~52%.
+   - open set (own speaker removed): 62/824 still named at ≥ 0.90, but **52 of those are one
+     recording**, sermon 291 ("Trevor Baker", 2006-06-25), which sits at 0.97 to Bryan Martin.
+     Without it: 9/823 at 0.90, 20/823 at 0.85. The rest at ≥ 0.93 are four cross-date pairs at
+     0.99 with different hashes and different ID3 names (78/205, 139/194, 279/283, 280/284): a
+     re-encoded duplicate or a wrong tag, i.e. library noise, not encoder error. A margin does not
+     help in the open set (the impostor is one confident neighbour).
+   - text vs voice (232 preaching mentions bound to a service): 64 agree, 18 disagree, 11 voice
+     picks one of the text's candidates, 6 outside them, 72 name no preacher record.
+   - grouping (average linkage): 341/378 unnamed 2020–26 recordings fall in a single-name group at
+     every cut 0.25–0.35; mixed labelled groups rise 11 → 17 as the cut widens, so cut fine (0.25).
+   - short talks: **unmeasured**; only sermons are embedded.
+
+   Reading: above ~0.90 the limit is the library's labels, not the encoder. Before step 5 adopts a
+   threshold, the library needs a listening pass on its outliers (291, the four 0.99 pairs, and
+   the closed-set errors outside the dominant three: Laurie Everest / Brian West / David Williams,
+   John Carrick / Bryan Martin). That listening is the same work PROD-ACTIONS items 3–4 ask for.
 5. **Naming rule.** A written name and the voice agreeing (the voice's nearest confirmed speaker or
    group) names automatically. Either alone is a ranked proposal, unless the voice alone meets the
    operator's measured bar. They disagreeing is a question. Neither: P8, the talk waits. A group
