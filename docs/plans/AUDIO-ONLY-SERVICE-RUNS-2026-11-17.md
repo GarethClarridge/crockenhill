@@ -109,10 +109,13 @@ the image's pinned torch 2.15 (ECAPA). **Standalone Rust `deep-filter` 0.5.6 tes
 binary, sha256 `14e02a1c…57166` for aarch64 Linux; static x86_64 musl build also published; no torch):
 with `-D` it aligns sample-for-sample with the Python output, correlation 0.94–0.9999, difference −8 to
 −39 dB relative to the signal, largest on the noisiest clips (189, 57, 374, 750, 190, 838). CPU 0.31× real
-time single-threaded (~12 min per 40-min sermon). Not bit-identical, so an A/B listening check of those six
-(page `9MH6fkWUPqvxaKznwSqGKG`) decides whether the trial's verdict carries to the binary. It also offers
+time single-threaded (~12 min per 40-min sermon). Not bit-identical, so the six were A/B'd blind
+(page `9MH6fkWUPqvxaKznwSqGKG`, 11-17): **Rust better on 374 and 750** (both model wins in the trial),
+no difference on 838 and 57, different-but-neither on 189 (background chatter) and 190 (no audible speech
+in either). The binary is never worse, so the trial's verdict carries to it and the torch conflict is
+avoided: **the binary is the candidate to adopt**. It also offers
 `--atten-lim-db` (cap the attenuation), a natural knob for the boundary band, and a LADSPA plugin FFmpeg
-could load inside the existing treatment chain; (2) a second blind round at the boundary (−15 to −5 dB) and on weekly 2024–26 audio;
+could load inside the existing treatment chain; (2) a second blind round, using the binary, at the boundary (−15 to −5 dB) and on weekly 2024–26 audio;
 (3) approval of the new dependency. CPU cost measured at ~0.12× real time (~5 min per 40-min sermon).
 
 ## 7. Decisions for the operator
