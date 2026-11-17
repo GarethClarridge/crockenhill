@@ -381,9 +381,9 @@ class ClearSeededResidueCommand extends Command
             };
         }
 
-        $alias = PreacherAlias::query()->where('alias', SeedSignature::ALIAS)->first();
+        $alias = PreacherAlias::query()->with('preacher')->where('alias', SeedSignature::ALIAS)->first();
 
-        if ($alias instanceof PreacherAlias) {
+        if ($alias instanceof PreacherAlias && SeedSignature::isSeededAlias($alias->alias, $alias->preacher?->name)) {
             $this->lines[] = ['preacher_aliases', "{$alias->id}", 'row', "{$alias->alias} -> preacher {$alias->preacher_id}", 'deleted'];
             $this->actions[] = function () use ($alias): void {
                 $alias->delete();

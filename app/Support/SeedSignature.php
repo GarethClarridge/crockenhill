@@ -144,9 +144,18 @@ final class SeedSignature
         return is_string($name) && in_array(trim($name), self::preacherNames(), true);
     }
 
-    public static function isSeededAlias(?string $alias): bool
+    /**
+     * The seeder points `guest speaker` at Visiting Speaker. Production gives every preacher its
+     * own lower-cased name as an alias, so a real preacher named "Guest Speaker" owns the same
+     * text (production alias 19, 2026-11-17); that is the preacher's name, not residue.
+     */
+    public static function isSeededAlias(?string $alias, ?string $ownerName): bool
     {
-        return is_string($alias) && mb_strtolower(trim($alias)) === self::ALIAS;
+        if (! is_string($alias) || mb_strtolower(trim($alias)) !== self::ALIAS) {
+            return false;
+        }
+
+        return ! is_string($ownerName) || mb_strtolower(trim($ownerName)) !== self::ALIAS;
     }
 
     public static function isSeededProcessingId(?string $processingId): bool
@@ -238,7 +247,7 @@ final class SeedSignature
             }
 
             foreach ((array) ($preacher['aliases'] ?? []) as $alias) {
-                if (self::isSeededAlias(is_string($alias) ? $alias : null)) {
+                if (self::isSeededAlias(is_string($alias) ? $alias : null, is_string($preacher['name'] ?? null) ? $preacher['name'] : null)) {
                     $findings[] = "preacher alias '{$alias}' is the seeded alias";
                 }
             }

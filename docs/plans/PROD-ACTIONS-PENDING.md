@@ -7,11 +7,18 @@ they touch `.env.production` or production data rather than the repository.
 it begins with the speaker-identification items and should be added to as further
 deploy-time actions arise. Tick items off here when they are done, with the date.
 
-**2026-11-17:** none of these statuses has been checked since 10-16. The server visit
-(video plan §4.1f, work package W10) reconciles every item. Item 1 must be confirmed before any
-processing runs on production. Items 3 and 4 are settled before the production binding map is
-enumerated. The visit also records production's processing settings and capacity (transcription
-provider, `nproc`, memory, image contents), which this list has never covered.
+**2026-11-17 W10 reconciliation** against deployed image `589d2d5a6`. The visit was read-only.
+The dated dispositions below supersede the earlier counts and statuses where they differ.
+
+| Item | Disposition |
+|---|---|
+| 1 | **Open before processing.** The effective setting and `.env.production` both had speaker identification enabled. |
+| 2 | **Carried.** 21 of 25 active profiles have zero centroids. Deactivation is still pending. |
+| 3 | **Carried for confirmation.** One sermon currently has the exact fallback label and default source, production ID 764 (2026-01-25 morning). The earlier list of 53 needs reconciling against current sermon IDs and assignments before using its proposals. |
+| 4 | **Carried for listening.** The three probable voice mismatches still need identification and a disposition before enumerating bindings. |
+| 5 | **Effective behaviour verified.** Only sermons are public. Neither exposure variable is set explicitly, so the desired restricted default is in effect. |
+| 6 | **Carried for directory verification.** Both old RSS endpoints return 301 and both new feeds advertise their new URL. Apple Podcasts Connect and Spotify for Podcasters still need checking. |
+| 7 | **Public heading checked.** Page 58 is Talks, has attached media, and its rendered heading image returns 200. A separate Talks page card image remains unverified. |
 
 ---
 

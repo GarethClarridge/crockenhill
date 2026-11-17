@@ -1950,6 +1950,40 @@ Reconcile PROD-ACTIONS items 1–7, items 3 and 4 before the binding map. Then l
 enumerate the binding map, rehearse one small era on a production copy. The dump's hand-entered
 preacher names feed W12 step 2, so W10 comes before W12's reference library.
 
+**2026-11-17 visit record.** Production ran image `589d2d5a6` with no pending migrations.
+All ten queues were empty at the observation, with Horizon and the scheduler running and
+import ingress open. Production has one CPU and 1,968 MiB RAM. Torch, Demucs and the pinned
+audio classifier weights are present. Effective transcription is OpenAI and speaker
+identification is enabled. The private return under
+`storage/scratch/deploy-readiness-20261116-wp58/w10-20261117/` includes the redacted config
+diff, checked SQL dump, and a complete 5,399-row census. The census verified 804 asset hashes
+and reported 35 missing transcript paths. Its seed gate stopped acceptance on one alias,
+ID 19 (`guest speaker`), whose parent is `Guest Speaker` and is referenced by a manually
+assigned sermon. The other four seed checks were clear. The alias needs a disposition before
+using this census for binding. Production actions are reconciled in the
+[pending actions register](PROD-ACTIONS-PENDING.md). The binding map and production-copy
+rehearsal remain open pending census acceptance and the preacher review in items 3 and 4.
+
+**Seed-gate disposition (11-17): alias 19 is not residue; census accepted.** All 54 production
+aliases are their own preacher's lower-cased name (one batch, 2026-02-18), so `guest speaker` →
+preacher 19 "Guest Speaker" is that preacher's name. The seeder's alias is the same text pointed
+at Visiting Speaker. The signature compared the text alone; it now also needs an owner named
+otherwise, in the census, bundle refusal and `sermons:clear-seeded-residue` (which would have
+deleted production's real alias). Re-applied to the captured rows bound by hash, every kind is
+zero (`census-seed-reevaluation.json`). Nothing on production was changed.
+
+**Binding map enumerated (11-17, local, read-only).** The visit's local census was cut short by a
+full disk; the local graph was regenerated from the database (sermons and songs as before; clips =
+every `song_videos` row per song). Of 150 production sermons in 2020-03-22…2026-08-23: 83 have a
+unique local date/service/type candidate, 3 are operator holds (718, 720, 726), 6 are duplicate
+production rows, and 58 have no local candidate — all 2022–23 evening sermons, production-only.
+The duplicates: 624/625 (2022-07-03 evening) and 627/628 (2022-07-24 evening) have no local
+candidate; **702 and 703 (2024-03-03 morning) both match local 896 and need one chosen.** Songs:
+production and local numbering never coincide, so all 319 songs with clips (1,361 clips) need a
+relink by canonical key; one, local 1162 "Rejoice" (S12), is absent from production. Files:
+`sermon-identity-candidates.json`, `clip-song-candidates.json`. The production-copy rehearsal
+still waits on items 3 and 4, which W12's voice library now feeds.
+
 **W11 — Talk types, confirmed automatically (row 7; register G15).** The proposal step is built
 (rules first, then the model) but has never run on real sections, and every talk still needs a
 confirmation (T2) and an approval (`TalkPublicationHandler::requiresApproval()` returns `true`).
@@ -2498,7 +2532,7 @@ It includes production-only sermons and starts after historic completion and wee
 
 | Decision | Recorded status / next evidence |
 |---|---|
-| Last-round readiness | **11-17: no freeze yet.** Work packages W1–W13 in §4.1f stand between here and the freeze; the row table there gives each row's state. HEAD is red in CI (W1); production aligned timing (W3), the whisper-1 measurement (W4), the pre-freeze acceptance and fresh trial (W9) and the server visit (W10) have not started. Earlier record: §4.1f, added 11-10: eight rows open. Reconciled against the code 11-11/12: rows 7 and 8 have their decisions (T8, T9, C7); row 5 is ruled (A5, P6) with two small builds owed; row 3's answer preservation and operator-end guard are built and committed (`a6abce118`, `8f523439f`). **The operator authorised the edge evidence pass on 11-12 if it takes under eight hours.** Most of the rest of row 3 waits on it. No freeze until each is done or disposed of. **11-16:** rows 4, 5 and 8 are done apart from named runs (944's replacement, 954, 1019, 1380, 945's review); row 1's replay passed on `9ec03a526` and is owed again on the candidate; row 2 has not started; row 3 still owes RA3's hold check and a disposition for RA4 and RA5; row 6 waits on the push and the server visit. Rows 9–15 were added 11-16 (weekly backend under R13, fresh-services trial under R14, CI-validated revision, twice-derived windows, missing songs, round measurements, pending production actions). |
+| Last-round readiness | **11-17: no freeze yet.** Work packages W1–W13 in §4.1f stand between here and the freeze; the row table there gives each row's state. HEAD is red in CI (W1); production aligned timing (W3), the whisper-1 measurement (W4), and the pre-freeze acceptance and fresh trial (W9) have not started. The W10 server visit captured the census and dump, with acceptance held at the seed gate. Earlier record: §4.1f, added 11-10: eight rows open. Reconciled against the code 11-11/12: rows 7 and 8 have their decisions (T8, T9, C7); row 5 is ruled (A5, P6) with two small builds owed; row 3's answer preservation and operator-end guard are built and committed (`a6abce118`, `8f523439f`). **The operator authorised the edge evidence pass on 11-12 if it takes under eight hours.** Most of the rest of row 3 waits on it. No freeze until each is done or disposed of. **11-16:** rows 4, 5 and 8 are done apart from named runs (944's replacement, 954, 1019, 1380, 945's review); row 1's replay passed on `9ec03a526` and is owed again on the candidate; row 2 has not started; row 3 still owes RA3's hold check and a disposition for RA4 and RA5; row 6 waits on the push and the server visit. Rows 9–15 were added 11-16 (weekly backend under R13, fresh-services trial under R14, CI-validated revision, twice-derived windows, missing songs, round measurements, pending production actions). |
 | Processing | November round and named repairs closed. K19 reach-back built and ruled 11-06, not yet applied; it and the other later built fixes need the measured routes and output checks above. No new dispatch authority. |
 | Content acceptance | Incomplete. Ten stale main generations require verified recovery; other coverage, content and editorial obligations are in the audit ledger. The old 21-container-path incident is resolved, not an outstanding loss. |
 | Production convergence and delivery | Fresh programme census, rehearsal and destination verification still required. |

@@ -35,6 +35,14 @@ class ProductionCensusExporter
     private array $seedMatches = [];
 
     /**
+     * Preacher names by id, remembered as `preachers` streams so each alias is judged
+     * against its owner (`TABLES` lists preachers before preacher_aliases).
+     *
+     * @var array<int, string>
+     */
+    private array $preacherNames = [];
+
+    /**
      * Seed-signature matches found by the last export, per kind. Expected to be
      * all zero on production, which was never seeded.
      *
@@ -93,6 +101,7 @@ class ProductionCensusExporter
             $written = array_fill_keys(self::TABLES, 0);
             $this->seedMatches = array_fill_keys(['sermons', 'preachers', 'preacher_aliases', 'media_processing_logs', 'church_service_items'], ['count' => 0, 'ids' => []]);
             $serviceKeys = [];
+            $this->preacherNames = [];
             foreach (self::TABLES as $table) {
                 if (! isset($schema[$table])) {
                     continue;
@@ -147,8 +156,11 @@ class ProductionCensusExporter
                 (string) ($row['content_type'] ?? ''),
                 $row,
             ) !== [],
-            'preachers' => SeedSignature::isSeededPreacherName($row['name'] ?? null),
-            'preacher_aliases' => SeedSignature::isSeededAlias($row['alias'] ?? null),
+            'preachers' => $this->rememberPreacher($row),
+            'preacher_aliases' => SeedSignature::isSeededAlias(
+                $row['alias'] ?? null,
+                $this->preacherNames[$row['preacher_id'] ?? 0] ?? null,
+            ),
             'media_processing_logs' => SeedSignature::isSeededProcessingId($row['processing_id'] ?? null),
             'church_service_items' => isset($serviceKeys[$row['church_service_id'] ?? 0])
                 && SeedSignature::isSeededServiceItem(
@@ -178,6 +190,20 @@ class ProductionCensusExporter
         }
 
         return false;
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function rememberPreacher(array $row): bool
+    {
+        $name = $row['name'] ?? null;
+
+        if (is_int($row['id'] ?? null) && is_string($name)) {
+            $this->preacherNames[$row['id']] = $name;
+        }
+
+        return SeedSignature::isSeededPreacherName(is_string($name) ? $name : null);
     }
 
     private function startSnapshot(Connection $connection, PDO $pdo, bool &$ownsSnapshot): string
