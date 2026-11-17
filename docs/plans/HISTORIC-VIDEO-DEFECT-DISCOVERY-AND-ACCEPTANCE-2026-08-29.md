@@ -2084,9 +2084,12 @@ Steps, in order:
    build. Re-embedding six of September's recordings matched their stored vectors at cosine
    0.9996–0.99999; ~9 s per recording on local CPU. Recordings under 200 s get the same centres
    clamped inside the clip (a 90 s talk gets 3 windows) instead of September's skip under 300 s;
-   that population is unmeasured. Under 15 s of audio is its own outcome, not a failure. The Sail
-   image rebuild was blocked by Launchpad PPA 503s; the ECAPA layers were verified in throwaway
-   Ubuntu 24.04 / Python 3.12 and bookworm / Python 3.11 images.
+   that population is unmeasured. Under 15 s of audio is its own outcome, not a failure. The ECAPA
+   layers were verified in throwaway Ubuntu 24.04 / Python 3.12 and bookworm / Python 3.11 images,
+   and the rebuilt Sail image embeds offline as a non-root user with no network (after two
+   Launchpad PPA 503 failures). Embeddings are stored per sermon and audio hash
+   (`speaker_embeddings`, `speakers:embed`); the library, grouping and held-out measurement
+   follow the corpus pass.
 5. **Naming rule.** A written name and the voice agreeing (the voice's nearest confirmed speaker or
    group) names automatically. Either alone is a ranked proposal, unless the voice alone meets the
    operator's measured bar. They disagreeing is a question. Neither: P8, the talk waits. A group
