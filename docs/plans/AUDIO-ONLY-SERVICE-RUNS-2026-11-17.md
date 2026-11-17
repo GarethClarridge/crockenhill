@@ -1,0 +1,112 @@
+# Audio-Only Service Runs for the 2003–2013 Recordings
+
+**Date:** 2026-11-17
+**Status:** Plan only. Nothing built. Measurements in §2 are running or pending.
+**Origin:** Operator, 2026-11-17, after the speaker-library listening (video plan W12 step 4): "the much
+older 'sermons' might benefit from being put through the whole pipeline, as some of these appear to be
+whole services. Also audio quality is sometimes poor and could be improved."
+**Related:** [video plan](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md) W12 ·
+[silent-source exclusion](SILENT-SOURCE-EXCLUSION-AND-ALERT-VISIBILITY-2026-09-01.md) ·
+[music and silence detection](MUSIC-AND-SILENCE-DETECTION-2026-09-25.md)
+
+## 1. Goal
+
+Put each 2003–2013 recording that holds more than a sermon through the same service pipeline the
+weekly livestream uses, so its sermon is cut on the preacher's own words, its songs and readings become
+sections, and its published audio gets the same treatment as every other recording. No historic-only
+behaviour: every change is one the weekly pipeline could take (an audio-only service, e.g. a week the
+camera fails).
+
+## 2. Evidence
+
+| What | Result | Source |
+|---|---|---|
+| Recordings | 773 from 2003–13, all audio-only MP3, imported by ID3 tag as sermons | `sermons` |
+| Length | 48 under 25 min, 619 at 25–45, 131 at 45–60, 7 over 60 | `sermons.duration` |
+| Midpoint not preaching | 13 of 49 heard (9 songs, 3 noise or static, 3 Bible readings). The 49 were chosen because the voice disputed their tag, so this overstates the corpus rate | listening 11-17 |
+| Songs inside recordings | **Pending**: music/speech classification of all 1,227 recordings, running | `storage/scratch/speaker-library-20261117-w12s4/timelines/` |
+| Silence padding | **Pending** full count. 498 has 3 audible minutes then 36 silent, 514 has 6 then 30 silent | `storage/scratch/enhance-spike-20261117/profile-corpus.json` |
+| Flat-level recordings | **Pending** full count. 60 and 61 (2003-11-30) sit at −20 dB throughout with < 1 dB between quiet and loud | as above |
+
+The silence-padded and flat recordings are defects of the source, not of this pipeline. They need their
+own outcome (§5) whatever is decided here.
+
+## 3. What already works on audio
+
+- **Detection is audio-only already.** `ClassifyServiceAudio`, `DetectServiceStructure`, both
+  `ProjectLivestreamServiceStructure` passes, song matching and merging, `ProposeSectionTalkTypes`,
+  `TranscribeOutputEdges`, `IdentifySpeaker`, the transcript and analysis jobs read audio or text only.
+- **The front end only needs a file ffmpeg can read.** `GenerateRmsLog` and `TranscribeFullService` call
+  it a "source video" and validate it as one, but read it through ffmpeg.
+- **Upsert exists.** `SermonCreationService` matches an existing sermon by (date, service, content type),
+  keeps manual edits and identity fields, and refuses a downgrade (livestream > video > audio). An
+  audio-only service run would refresh the existing audio sermon in place rather than duplicate it.
+- **Published speech treatment exists** (`audio_treatment.speech`: denoise chosen by pause level, then
+  loudness to −16 LUFS), applied inside the cut.
+
+## 4. What is missing
+
+1. **Entry point.** A run kind for an audio-only service source: upload or historic import, validation
+   as audio, `source_kind = audio` recorded on the run.
+2. **Media cut.** `VideoExtractionService::extractMedia()` cuts video and audio together; it needs an
+   audio-only mode (no video stream, the same treated public audio). `ExtractSermon` and
+   `PrepareSectionPublicationCandidates` call it.
+3. **Video-only steps skip, by rule rather than by failure.** `AssessSermonVideoQuality`,
+   `GenerateThumbnail` (an audio sermon gets the branded default, as uploaded audio does now),
+   `AwaitHistoricSermonVideoStorage`.
+4. **Song sections without video.** Song clips are `song_videos`. An audio-only service has no video;
+   either the song's audio is published as a clip, or the song is recorded as sung (usage) with no clip.
+   **Operator decision (Q2).**
+5. **Richness.** An audio-only service run must rank above a plain audio sermon (it cuts better) and
+   below video. Today both are "audio".
+
+## 5. Defects of the source (independent of this plan)
+
+- **Partly silent recordings** (audio, then digital silence to full length): the sermon is truncated. The
+  silent-source exclusion handles only whole-file silence, and only on the service pipeline. Proposed:
+  measure audible duration at intake on every path, and record a truncated recording as such (what plays,
+  for how long) rather than publish 36 silent minutes.
+- **Flat-level recordings** (60, 61): listen first. If no speech is recoverable they leave the public site.
+- **Speaker embedding** counted duration, not sound, so 498 was embedded from silence. Windows should be
+  chosen from classified speech (W12 step 4 follow-up).
+
+## 6. Audio quality
+
+**Trial 11-17** (page `9CUhz8LEt3voV3uuLAs2JU`; evidence `storage/scratch/enhance-spike-20261117/`, answers
+decoded with `versions.json`). 15 clips of 45 s classified speech: 13 of the noisiest 2003–13 recordings
+and 2 typical controls, each untreated, as published now (`audio_treatment.speech` decisions: denoise by
+pause level, then loudnorm), and through DeepFilterNet3 (spike in a throwaway container, nothing added to
+the app), all at −16 LUFS, blind A/B/C, 1×.
+
+| Pause level vs loudness | Clips | Operator chose |
+|---|---|---|
+| ≤ −10 dB | 838, 323, 374, 470, 539, 684, 750, 799 (control) | **model, 8 of 8** |
+| −7 to 0 dB | 33, 141, 189, 190 | model (33), untreated (141, a family service), no difference (189, chatter), can't tell (190, static) |
+| > 0 dB (noise louder than speech) | 60, 57 | untreated (60), no difference (57) |
+| −32.6 dB (clean control) | 576 | can't tell |
+
+The current published treatment was chosen **0 of 15**. The model never lost a clip whose speech sits
+clearly above its noise, and did no audible harm to either control; where noise matches the speech
+nothing recovers it. Candidate rule: the model replaces `afftdn` inside `denoise_by_pause` for parts at or
+below about −10 dB; above that, as now. 13 noisy clips cannot place the line precisely.
+
+Before adoption: (1) the DeepFilterNet Python package needs torch 2.0's torchaudio API, which conflicts with
+the image's pinned torch 2.15 (ECAPA); test the standalone Rust `deep-filter` binary (no torch) for
+identical output; (2) a second blind round at the boundary (−15 to −5 dB) and on weekly 2024–26 audio;
+(3) approval of the new dependency. CPU cost measured at ~0.12× real time (~5 min per 40-min sermon).
+
+## 7. Decisions for the operator
+
+- **Q1. Which recordings.** All 773, or only those the classifier shows hold songs or several speakers?
+  Recommendation: only those, once §2 has the count.
+- **Q2. Songs from audio-only services:** audio clips, or usage only?
+- **Q3. Re-cutting already-public sermons** replaces their published audio. Acceptable once the new cut
+  is reviewed like any other run?
+
+## 8. Order of work (when told to start)
+
+1. Finish §2's measurements; settle Q1–Q3.
+2. Audio-only extraction mode, with tests, used by `ExtractSermon` and section candidates.
+3. Run kind, intake validation and the video-only skips, with tests.
+4. Canary: 10 recordings through the pipeline on a clone, listening page for the cuts.
+5. Measure against the canary's ruled answers; then the rest in passes, as the video corpus was.
