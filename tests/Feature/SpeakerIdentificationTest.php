@@ -428,8 +428,137 @@ class SpeakerIdentificationTest extends TestCase
         $this->assertEquals($visitingPreacher->id, $sermon->preacher_id);
         $this->assertEquals('Visiting Speaker Shadow Mode', $sermon->preacher);
         $this->assertEquals(PreacherSource::Default, $sermon->preacher_source);
-        // Confidence is stored for observability
-        $this->assertEquals(0.88, $sermon->preacher_confidence);
+        // The proposal is evidence on the run, never a confidence on the sermon's own name:
+        // a shadow score there would read as confidence in a name the model did not give.
+        $this->assertNull($sermon->preacher_confidence);
+        $log->refresh();
+        $this->assertSame('shadow_match', $log->processing_metadata['speaker_identification']['outcome'] ?? null);
+        $this->assertSame($matchedPreacher->id, $log->processing_metadata['speaker_identification']['matched_preacher_id'] ?? null);
+    }
+
+    #[Test]
+    public function test_identify_speaker_shadow_mode_decline_leaves_the_sermon_untouched(): void
+    {
+        config([
+            'media-processing.speaker_identification.enabled' => true,
+            'media-processing.speaker_identification.mode' => 'shadow',
+        ]);
+
+        SpeakerProfile::factory()->create(['preacher_id' => Preacher::factory()->create()->id, 'is_active' => true]);
+
+        $sermon = Sermon::factory()->create([
+            'preacher_source' => PreacherSource::Default->value,
+            'preacher_confidence' => null,
+            'needs_preacher_review' => false,
+            'duration' => 300.0,
+        ]);
+
+        $log = MediaProcessingLog::factory()->audio()->pending()->create([
+            'sermon_id' => $sermon->id,
+            'source_file_path' => 'sermons/audio/test.mp3',
+        ]);
+
+        $mockService = $this->createStub(SpeakerIdentificationInterface::class);
+        $mockService->method('identify')->willReturn(SpeakerMatchResult::noMatch(0.60, 0.55, [], 'Score below threshold'));
+
+        (new IdentifySpeaker($log))->handle($mockService);
+
+        $sermon->refresh();
+        $log->refresh();
+
+        $this->assertNull($sermon->preacher_confidence);
+        $this->assertFalse($sermon->needs_preacher_review);
+        $this->assertSame('no_match', $log->processing_metadata['speaker_identification']['outcome'] ?? null);
+    }
+
+    #[Test]
+    public function test_identify_speaker_never_overwrites_a_manually_assigned_preacher(): void
+    {
+        config([
+            'media-processing.speaker_identification.enabled' => true,
+            'media-processing.speaker_identification.mode' => 'enforce',
+        ]);
+
+        $confirmed = Preacher::factory()->create(['name' => 'Confirmed By Hand', 'slug' => 'confirmed-by-hand']);
+        $other = Preacher::factory()->create(['name' => 'Voice Match Other', 'slug' => 'voice-match-other']);
+        SpeakerProfile::factory()->create(['preacher_id' => $other->id, 'is_active' => true]);
+
+        $sermon = Sermon::factory()->create([
+            'preacher_id' => $confirmed->id,
+            'preacher' => $confirmed->name,
+            'preacher_source' => PreacherSource::Manual->value,
+            'preacher_confidence' => null,
+            'needs_preacher_review' => false,
+            'duration' => 300.0,
+        ]);
+
+        $log = MediaProcessingLog::factory()->audio()->pending()->create([
+            'sermon_id' => $sermon->id,
+            'source_file_path' => 'sermons/audio/test.mp3',
+        ]);
+
+        $mockService = $this->createMock(SpeakerIdentificationInterface::class);
+        $mockService->expects($this->never())->method('identify');
+
+        (new IdentifySpeaker($log))->handle($mockService);
+
+        $sermon->refresh();
+        $log->refresh();
+
+        $this->assertSame($confirmed->id, $sermon->preacher_id);
+        $this->assertSame(PreacherSource::Manual, $sermon->preacher_source);
+        $this->assertFalse($sermon->needs_preacher_review);
+        $this->assertSame('skipped_confirmed', $log->processing_metadata['speaker_identification']['outcome'] ?? null);
+    }
+
+    /**
+     * Identification takes minutes; a name confirmed by hand in that window must survive
+     * the job finishing, rather than being overwritten by a result computed before it.
+     */
+    #[Test]
+    public function test_identify_speaker_never_overwrites_a_name_confirmed_while_it_ran(): void
+    {
+        config([
+            'media-processing.speaker_identification.enabled' => true,
+            'media-processing.speaker_identification.mode' => 'enforce',
+        ]);
+
+        $confirmed = Preacher::factory()->create(['name' => 'Confirmed Mid Run', 'slug' => 'confirmed-mid-run']);
+        $voiceMatch = Preacher::factory()->create(['name' => 'Stale Voice Match', 'slug' => 'stale-voice-match']);
+        $profile = SpeakerProfile::factory()->create(['preacher_id' => $voiceMatch->id, 'is_active' => true]);
+
+        $sermon = Sermon::factory()->create([
+            'preacher_source' => PreacherSource::Default->value,
+            'needs_preacher_review' => true,
+            'duration' => 300.0,
+        ]);
+
+        $log = MediaProcessingLog::factory()->audio()->pending()->create([
+            'sermon_id' => $sermon->id,
+            'source_file_path' => 'sermons/audio/test.mp3',
+        ]);
+
+        $mockService = $this->createStub(SpeakerIdentificationInterface::class);
+        $mockService->method('identify')->willReturnCallback(function () use ($sermon, $confirmed, $profile): SpeakerMatchResult {
+            Sermon::query()->whereKey($sermon->id)->update([
+                'preacher_id' => $confirmed->id,
+                'preacher' => $confirmed->name,
+                'preacher_source' => PreacherSource::Manual->value,
+                'needs_preacher_review' => false,
+            ]);
+
+            return SpeakerMatchResult::matched($profile->load('preacher'), 0.95, 0.40, [$profile->id => 0.95]);
+        });
+
+        (new IdentifySpeaker($log))->handle($mockService);
+
+        $sermon->refresh();
+        $log->refresh();
+
+        $this->assertSame($confirmed->id, $sermon->preacher_id);
+        $this->assertSame('Confirmed Mid Run', $sermon->preacher);
+        $this->assertSame(PreacherSource::Manual, $sermon->preacher_source);
+        $this->assertSame('stale', $log->processing_metadata['speaker_identification']['outcome'] ?? null);
     }
 
     #[Test]

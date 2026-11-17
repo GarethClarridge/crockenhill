@@ -17,6 +17,7 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use OpenAI\Exceptions\ErrorException as OpenAIErrorException;
 use OpenAI\Exceptions\TransporterException;
@@ -92,10 +93,17 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
                 return;
             }
 
-            // Gate 3: Skip if preacher already identified from ID3 tags
+            // Gate 3: a confirmed name is never re-identified, so never overwritten.
             if ($sermon->preacher_source === PreacherSource::Id3) {
                 $this->storeDecision('skipped_id3', 'Preacher assigned from ID3 tag');
                 $this->logStepComplete('identifying_speaker', 'Skipped: ID3 preacher present');
+
+                return;
+            }
+
+            if ($sermon->preacher_source === PreacherSource::Manual) {
+                $this->storeDecision('skipped_confirmed', 'Preacher confirmed by hand');
+                $this->logStepComplete('identifying_speaker', 'Skipped: confirmed preacher present');
 
                 return;
             }
@@ -155,6 +163,7 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
             $result = $speakerService->identify($audioPath, $profiles, $assetDisk);
 
             $mode = config('media-processing.speaker_identification.mode', 'shadow');
+            $enforced = $mode === 'enforce';
 
             if ($result->errored) {
                 $this->storeDecision('error', $result->reason ?? 'Speaker identification failed', $result->toLogArray());
@@ -164,8 +173,9 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
                     'sermon_id' => $sermon->id,
                     'reason' => $result->reason,
                 ]);
-            } elseif ($result->matched && $mode === 'enforce') {
-                $this->applyMatch($sermon, $result);
+            } elseif ($result->matched && $enforced && ! $this->applyMatch($sermon, $result)) {
+                $this->storeDecision('stale', 'Preacher confirmed while identification ran; match not applied', $result->toLogArray());
+            } elseif ($result->matched && $enforced) {
                 $this->storeDecision('matched', 'Preacher identified and assigned', $result->toLogArray());
 
                 Log::info('IdentifySpeaker: preacher assigned', [
@@ -175,9 +185,9 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
                     'preacher_name' => $result->matchedPreacherName,
                     'top_score' => $result->topScore,
                 ]);
-            } elseif ($result->matched && $mode === 'shadow') {
-                // Shadow mode: record confidence but don't change preacher assignment
-                $sermon->update(['preacher_confidence' => $result->topScore]);
+            } elseif ($result->matched) {
+                // Any mode but enforce only proposes: the result is evidence on the run and
+                // the sermon is not written, so its name, confidence and questions stand.
                 $this->storeDecision('shadow_match', 'Match found (shadow mode, not applied)', $result->toLogArray());
 
                 Log::info('IdentifySpeaker: shadow match (not applied)', [
@@ -187,7 +197,9 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
                     'top_score' => $result->topScore,
                 ]);
             } else {
-                $this->recordUnresolvedSpeaker($sermon, $result);
+                if ($enforced) {
+                    $this->recordUnresolvedSpeaker($sermon, $result);
+                }
 
                 $this->storeDecision('no_match', $result->reason ?? 'Below threshold', $result->toLogArray());
 
@@ -255,15 +267,46 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
         return false;
     }
 
-    private function applyMatch(Sermon $sermon, SpeakerMatchResult $result): void
+    /**
+     * Assign the match unless the name was confirmed while identification ran.
+     *
+     * Identification takes minutes, and a name confirmed in that window must not be
+     * overwritten by a result computed before it existed, so the source is re-read under a
+     * row lock rather than trusted from the copy loaded before identification.
+     *
+     * @return bool Whether the match was applied
+     */
+    private function applyMatch(Sermon $sermon, SpeakerMatchResult $result): bool
     {
-        $sermon->update([
+        return $this->updateUnconfirmed($sermon, [
             'preacher_id' => $result->matchedPreacherId,
             'preacher' => $result->matchedPreacherName,
             'preacher_source' => PreacherSource::SpeakerModel->value,
             'preacher_confidence' => $result->topScore,
             'needs_preacher_review' => false,
         ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function updateUnconfirmed(Sermon $sermon, array $attributes): bool
+    {
+        return DB::transaction(function () use ($sermon, $attributes): bool {
+            $current = Sermon::query()
+                ->whereKey($sermon->id)
+                ->whereNotIn('preacher_source', [PreacherSource::Id3->value, PreacherSource::Manual->value])
+                ->lockForUpdate()
+                ->first();
+
+            if (! $current instanceof Sermon) {
+                return false;
+            }
+
+            $current->update($attributes);
+
+            return true;
+        });
     }
 
     /**
@@ -285,7 +328,7 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
      */
     private function recordUnresolvedSpeaker(Sermon $sermon, SpeakerMatchResult $result): void
     {
-        $sermon->update([
+        $this->updateUnconfirmed($sermon, [
             'preacher_confidence' => $result->topScore,
             'needs_preacher_review' => true,
         ]);

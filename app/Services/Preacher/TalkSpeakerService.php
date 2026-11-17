@@ -79,6 +79,18 @@ class TalkSpeakerService
 
         $speakerMetadata['predicted'] = $prediction;
 
+        if (! $this->verdictMayChangeReview((string) $prediction['outcome'])) {
+            $metadata['talk_speaker'] = $speakerMetadata;
+            $section->metadata = ServiceSectionMetadata::fromArray($metadata);
+
+            Log::info('Children\'s talk speaker proposal stored (shadow mode, not applied)', [
+                'service_section_id' => $section->id,
+                'outcome' => $prediction['outcome'],
+            ]);
+
+            return;
+        }
+
         if ($prediction['outcome'] === 'matched') {
             $speakerMetadata['reviewed'] = [
                 'preacher_id' => $prediction['preacher_id'],
@@ -123,6 +135,25 @@ class TalkSpeakerService
             'review_required' => in_array((string) $prediction['outcome'], self::REVIEW_OPENING_OUTCOMES, true),
             'candidate_count' => is_array($prediction['candidates'] ?? null) ? count($prediction['candidates']) : 0,
         ]);
+    }
+
+    /**
+     * Whether this outcome may name the speaker or open/withdraw the speaker question.
+     *
+     * The model's verdicts — a match, an ambiguous pair, a decline — act only in `enforce`
+     * mode. In any other mode they are proposals: stored, but the speaker stays unnamed and
+     * the review state stays exactly as it was. Naming matters most, because a reviewed
+     * speaker is what lets a typed talk publish without approval (G14, P8). Outcomes that
+     * describe the inputs (missing or short audio, no profiles, disabled, error) keep their
+     * 09-03 disposition in every mode; no reading of the model is involved in them.
+     */
+    private function verdictMayChangeReview(string $outcome): bool
+    {
+        if (! in_array($outcome, ['matched', 'ambiguous', 'no_match'], true)) {
+            return true;
+        }
+
+        return config('media-processing.speaker_identification.mode', 'shadow') === 'enforce';
     }
 
     /**

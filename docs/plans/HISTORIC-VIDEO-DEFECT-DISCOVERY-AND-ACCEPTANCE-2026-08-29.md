@@ -1947,7 +1947,8 @@ for the deployed revision. Read-only on the server: revision, `migrate:status`, 
 is `mock`), speaker identification off (PROD-ACTIONS item 1, needed before any production run),
 `nproc` and memory, torch/demucs/classifier present in the image, the census export and a dump.
 Reconcile PROD-ACTIONS items 1–7, items 3 and 4 before the binding map. Then locally: compare,
-enumerate the binding map, rehearse one small era on a production copy.
+enumerate the binding map, rehearse one small era on a production copy. The dump's hand-entered
+preacher names feed W12 step 2, so W10 comes before W12's reference library.
 
 **W11 — Talk types, confirmed automatically (row 7; register G15).** The proposal step is built
 (rules first, then the model) but has never run on real sections, and every talk still needs a
@@ -1975,38 +1976,63 @@ service's structure, and so its cuts: run 944's Psalm 77 address was one.
 *Done when* the bar is ruled, steps 3–4 are built with tests, the pass is applied, and the
 remaining talk questions are counted. The series field on the review form can follow the round.
 
-**W12 — Speaker named automatically (new row 17; register G15).** §4.1e has had a go since 11-09,
-dependency changes included, but nothing is built: there is no ECAPA code (checked 11-17).
-Locally 444 sermons carry the placeholder preacher (`preacher_source=default`) and 11 a model
-guess, all awaiting review; 807 carry an ID3 name. Follow §4.1e steps 1–4: make proposal mode safe
-(it must never overwrite a confirmed or ID3 name), add ECAPA to the image beside the torch already
-there, build the reference library from confirmed names (local ID3 plus production's hand-assigned
-sermons from W10's dump; never the historic-video sermons' current names, which the operator
-treats as all wrong, 10-23), and validate on held-out recordings, reporting infrequent and absent
-speakers separately.
+**W12 — Speaker named automatically (new row 17; register G15, P9).** §4.1e has had a go since
+11-09, dependency changes included, but nothing is built: there is no ECAPA code (checked 11-17).
+Locally 444 sermons carry the placeholder preacher (`preacher_source=default`), all from 2020–26
+but one, and 11 a model guess, all awaiting review; 807 carry an ID3 name (2003–13).
 
-Voice cannot name a preacher it has never heard. The **order of service** is the other source
-(operator, 11-17): the email or text often names the preacher, and especially a visitor. Read
-11-17: 68 of 656 local emails mention preaching or a speaker, for example "Andrew Wilson is our
-preacher this morning", "Morning speaker - former pastor Malcolm Jones", "Jason Roach (LCM) will
-be the speaker", "Ralph preaching". The parser does not extract it today (no preacher field in the
-`Oos*` code). Add a narrow preacher annotation to the shared semantic parser, so weekly emails
-and the historic sources both get it. Bind it to the right service: "Next Sunday … Andrew W
-preaching" names the next service, not this one. Resolve first names and abbreviations against
-`preachers` and `preacher_aliases`, and record a name that resolves to no preacher as itself,
-never as a guess. Measure the extraction on the historic emails before trusting it. The Google
-calendar's `speaker` field is a third possible source; it holds 3 local events, so check
-production's in W10 before building anything on it.
+**Revised 11-17 (P9): written evidence names; the voice groups, confirms and carries.** Voice
+cannot name a preacher it has never heard, and visitors are both its weakest population (76.6%
+nearest-recording accuracy without the three dominant speakers) and the people most often named in
+writing or aloud. The regular preacher is the reverse: rarely written down, near-certain by voice.
+Sources, read 11-17 (read-only):
 
-Then build automatic naming in the shared `IdentifySpeaker` step. A name is assigned when the
-order of service names the preacher and the voice does not contradict it, or when the voice
-margin alone meets the operator's bar. **Ruled 11-17 (P8): a talk with no name from either source
-is not published;** it waits for the operator. Visiting preachers are infrequent, so this is a
-small queue. In the same build, change the runbook's speaker-off preflight and watcher stop
-(§5.1, §6 step 4) and amend P3. Run the bounded pass over every finished sermon and talk before
-W13; it moves no cut. *Done when* the bar is ruled, naming is built and tested, the pass is
-applied, and every placeholder preacher is either named or waiting as a counted question.
-PROD-ACTIONS item 1 (off on production) stands until this is deployed.
+| Source | Gives | Measured 11-17 |
+|---|---|---|
+| Production's hand-entered names | A direct name for the matched local sermon (P7 keeps it), and reference audio | April 2025 dump: 128 sermons 2020–24 named (117 Mark Drury); ~380 from 2014–19 bridge the ID3 archive's 2013 end. W10's dump adds 2025–26 |
+| Spoken introduction in the service transcript | Mostly visitors: "we have a visitor today, Brian Hassler, who's going to preach", "Terry Bear from Cold Harbour Evangelical Church will be our preacher" | A crude pattern matched 85 of 457 stored service transcripts, with false hits; already transcribed |
+| Order-of-service email or text | As above, less often | 45 of ~470 emails from 2020–26 mention preaching or a speaker; none in 2022–23 |
+| Preaching/leading rota | Every service, visitors included | One in Drive (July–September 2016). The operator may obtain 2020–26 later; **build without it** |
+| Google calendar `speaker` | Unknown | 3 local events; W10 checks production's |
+| Video | No names: a fixed front camera, no captions or name slides | Face recognition rejected: same never-seen limit as voice, video only where the audio is already good, a new model dependency, and children's faces in children's talks |
+
+Steps, in order:
+
+1. **Proposal mode safe (§4.1e step 1), unchanged.** Failing tests first: a proposal never
+   overwrites a confirmed, manual or ID3 name; `TalkSpeakerService` honours the mode.
+   **Built 11-17 (red → green, suite 11,795 green).** `IdentifySpeaker` skips a manual name
+   (`skipped_confirmed`), re-reads the source under a row lock before writing and records `stale`
+   when a name was confirmed mid-run, and in any mode but `enforce` writes nothing to the sermon.
+   `TalkSpeakerService` stores a non-enforce verdict as `predicted` only. This mattered more after
+   W11: a shadow match written as `reviewed` would have let a typed talk publish without approval.
+   Nine existing tests had relied on the default `shadow` naming speakers; they now set `enforce`.
+2. **W10's dump before the library.** Production's hand-entered names bind to the matched local
+   sermons as names (P7), and their audio joins the reference library as confirmed identities.
+3. **One named-speaker evidence step** over finished sections, the same shape as W11's talk-type
+   step and needing no round, shared by weekly and historic. It reads the service transcript's
+   spoken introductions (welcome, notices, the lead-in to the talk) and the order of service, and
+   returns names with verbatim quotes. Bind each name to the right service: "next Sunday … Andrew
+   will be preaching" names the next service, not this one. Resolve first names, roles ("the
+   pastor") and abbreviations against `preachers` and `preacher_aliases` as at the service date;
+   record a name that resolves to no preacher as itself, never as a guess. Measure the extraction
+   on held-out services before trusting it. No new dependency.
+4. **ECAPA (§4.1e steps 2–3).** Five averaged windows over the section's own audio, beside the
+   torch already in the image; pinned weights baked in. Reference library from confirmed names only
+   (ID3, production hand-entered, operator-confirmed; never the historic-video sermons' current
+   names, which the operator treats as all wrong, 10-23). Group recordings by voice (average
+   linkage, deliberately over-clustered); same-day morning/evening pairs are a strong extra link.
+5. **Naming rule.** A written name and the voice agreeing (the voice's nearest confirmed speaker or
+   group) names automatically. Either alone is a ranked proposal, unless the voice alone meets the
+   operator's measured bar. They disagreeing is a question. Neither: P8, the talk waits. A group
+   membership never propagates an unreviewed name as fact.
+6. **Validate (§4.1e step 4)** on held-out recordings, reported for the pastor, regular local
+   preachers and visitors separately, with denominators. The operator rules the bar.
+
+In the same build, change the runbook's speaker-off preflight and watcher stop (§5.1, §6 step 4)
+and amend P3. Run the bounded pass over every finished sermon and talk before W13; it moves no
+cut. *Done when* the bar is ruled, naming is built and tested, the pass is applied, and every
+placeholder preacher is either named or waiting as a counted question. PROD-ACTIONS item 1 (off on
+production) stands until this is deployed. A rota found later is one more written source in step 3.
 
 **W13 — Candidate revision (rows 1, 11, 12).** After the last cut-changing commit: full gates and
 CI green; evidence top-up for moved windows; the guarded replay (harness in
