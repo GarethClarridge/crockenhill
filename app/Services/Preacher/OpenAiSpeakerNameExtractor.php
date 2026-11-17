@@ -28,9 +28,9 @@ use TypeError;
  */
 class OpenAiSpeakerNameExtractor implements SpeakerNameExtractor
 {
-    public const string PROMPT_VERSION = 'speaker-names-prompt-1';
+    public const string PROMPT_VERSION = 'speaker-names-prompt-2';
 
-    public const string SCHEMA_VERSION = 'speaker-names-schema-1';
+    public const string SCHEMA_VERSION = 'speaker-names-schema-2';
 
     public const string OPERATION = 'speaker_name_extraction';
 
@@ -41,6 +41,7 @@ class OpenAiSpeakerNameExtractor implements SpeakerNameExtractor
     public const array SERVICE_REFERENCES = [
         'this_service', 'this_morning', 'this_evening',
         'next_sunday', 'next_sunday_morning', 'next_sunday_evening',
+        'last_sunday', 'last_sunday_morning', 'last_sunday_evening',
         'another_date', 'unclear',
     ];
 
@@ -112,8 +113,9 @@ class OpenAiSpeakerNameExtractor implements SpeakerNameExtractor
     {
         return <<<'TEXT'
 You read passages from ONE Baptist church service document (a transcript of spoken parts of the service,
-or the order-of-service email) and list every PERSON the passages name as speaking in a service: preaching,
-giving the children's or family talk, giving another talk (a testimony, a report or update), or leading.
+or the order-of-service email) and list every PERSON the passages name as speaking in one of THIS church's
+services: preaching, giving the children's or family talk, giving another talk (a testimony, a report or
+update), or leading.
 You only record what the passages say. You never decide who actually preached, and a person checks
 everything. Use British English.
 
@@ -123,8 +125,10 @@ For each mention give:
 - "role": preaching | childrens_talk | other_talk | leading | other.
 - "service_reference": which service the words are about, relative to THIS document:
   this_service (the service the document is for), this_morning, this_evening, next_sunday,
-  next_sunday_morning, next_sunday_evening, another_date, unclear.
-  "Next Sunday Andrew will be preaching" is next_sunday, NOT this_service.
+  next_sunday_morning, next_sunday_evening, last_sunday, last_sunday_morning, last_sunday_evening,
+  another_date, unclear.
+  "Next Sunday Andrew will be preaching" is next_sunday, NOT this_service. "Peter preached last week"
+  is last_sunday.
 - "organisation": a church or organisation named with the person ("from Cold Harbour Evangelical
   Church"), else null.
 - "quote": the shortest VERBATIM extract, copied exactly from the passage, that shows the name and the
@@ -135,6 +139,9 @@ Do NOT list:
 - Bible people (Peter, Mark, Andrew, John, Paul, Moses ...) when the passage is about them.
 - Hymn writers, authors or speakers being quoted, people prayed for, missionaries being reported on,
   or anyone not themselves speaking in a service.
+- Anyone preaching or speaking at ANOTHER church or event ("we pray for Andrew as he preaches in another
+  church today"): that is not one of this church's services.
+- Leaders of children's groups, crèche or other activities held outside the service.
 - A role with no name ("our visiting preacher", "the pastor" with no name): leave it out.
 A speaker introducing themselves ("my name is Mark, I'm the pastor here") counts, with the role they are
 about to take. If nobody is named, return an empty list.

@@ -40,6 +40,7 @@ class SpeakerNameMentionResolver
 
         $date = Carbon::parse($documentDate)->startOfDay();
         $nextSunday = $date->copy()->next(Carbon::SUNDAY)->toDateString();
+        $lastSunday = $date->copy()->previous(Carbon::SUNDAY)->toDateString();
         $today = $date->toDateString();
 
         return match ($reference) {
@@ -49,6 +50,9 @@ class SpeakerNameMentionResolver
             'next_sunday' => ['date' => $nextSunday, 'service' => null],
             'next_sunday_morning' => ['date' => $nextSunday, 'service' => 'morning'],
             'next_sunday_evening' => ['date' => $nextSunday, 'service' => 'evening'],
+            'last_sunday' => ['date' => $lastSunday, 'service' => null],
+            'last_sunday_morning' => ['date' => $lastSunday, 'service' => 'morning'],
+            'last_sunday_evening' => ['date' => $lastSunday, 'service' => 'evening'],
             default => ['date' => null, 'service' => null],
         };
     }

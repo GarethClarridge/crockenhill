@@ -167,6 +167,8 @@ class SpeakerNameEvidenceTest extends TestCase
         $this->assertSame(['date' => '2024-05-19', 'service' => null], $resolver->target('2024-05-12', 'morning', 'next_sunday'));
         $this->assertSame(['date' => '2024-05-19', 'service' => 'evening'], $resolver->target('2024-05-12', 'morning', 'next_sunday_evening'));
         $this->assertSame(['date' => '2024-05-12', 'service' => 'morning'], $resolver->target('2024-05-09', 'morning', 'next_sunday_morning'));
+        $this->assertSame(['date' => '2024-05-05', 'service' => null], $resolver->target('2024-05-12', 'morning', 'last_sunday'));
+        $this->assertSame(['date' => '2024-05-05', 'service' => 'evening'], $resolver->target('2024-05-12', 'morning', 'last_sunday_evening'));
         $this->assertSame(['date' => null, 'service' => null], $resolver->target('2024-05-12', 'morning', 'unclear'));
         $this->assertSame(['date' => null, 'service' => null], $resolver->target(null, 'morning', 'this_service'));
     }
