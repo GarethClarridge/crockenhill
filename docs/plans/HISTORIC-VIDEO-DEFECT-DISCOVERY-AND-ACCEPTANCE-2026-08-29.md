@@ -2043,6 +2043,16 @@ Steps, in order:
    (ID3, production hand-entered, operator-confirmed; never the historic-video sermons' current
    names, which the operator treats as all wrong, 10-23). Group recordings by voice (average
    linkage, deliberately over-clustered); same-day morning/evening pairs are a strong extra link.
+   **Encoder built 11-17 (library and grouping not started):** provider `ecapa`
+   (`EcapaSpeakerIdentificationService`, `scripts/extract_ecapa_embedding.py`), version
+   `spkrec-ecapa-voxceleb@0f99f2d0/5x60-centred-v1`. Both Dockerfiles pin torch 2.15.0, torchaudio
+   2.11.1 and speechbrain 1.1.2, and bake the model at revision `0f99f2d0`, load-tested offline at
+   build. Re-embedding six of September's recordings matched their stored vectors at cosine
+   0.9996–0.99999; ~9 s per recording on local CPU. Recordings under 200 s get the same centres
+   clamped inside the clip (a 90 s talk gets 3 windows) instead of September's skip under 300 s;
+   that population is unmeasured. Under 15 s of audio is its own outcome, not a failure. The Sail
+   image rebuild was blocked by Launchpad PPA 503s; the ECAPA layers were verified in throwaway
+   Ubuntu 24.04 / Python 3.12 and bookworm / Python 3.11 images.
 5. **Naming rule.** A written name and the voice agreeing (the voice's nearest confirmed speaker or
    group) names automatically. Either alone is a ranked proposal, unless the voice alone meets the
    operator's measured bar. They disagreeing is a question. Neither: P8, the talk waits. A group

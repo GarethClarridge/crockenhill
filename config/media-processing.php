@@ -255,6 +255,8 @@ return [
         'extraction_duration' => (int) env('SPEAKER_EXTRACTION_DURATION', 60),
         'python_path' => env('SPEAKER_PYTHON_PATH', 'python3'),
         'script_path' => env('SPEAKER_SCRIPT_PATH', base_path('scripts/extract_embedding.py')),
+        'ecapa_script_path' => base_path('scripts/extract_ecapa_embedding.py'),
+        'ecapa_model_dir' => env('SPEAKER_ECAPA_MODEL_DIR', '/opt/speechbrain/spkrec-ecapa-voxceleb'),
     ],
 
     'ffmpeg' => [

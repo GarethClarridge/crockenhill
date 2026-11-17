@@ -65,8 +65,8 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
     # server. torchaudio comes from the same index so its build matches torch.
     && pip3 install --no-cache-dir --break-system-packages \
         --index-url https://download.pytorch.org/whl/cpu \
-        torch torchaudio \
-    && pip3 install --no-cache-dir --break-system-packages resemblyzer transformers==5.17.0 demucs==4.0.1 \
+        torch==2.15.0 torchaudio==2.11.1 \
+    && pip3 install --no-cache-dir --break-system-packages resemblyzer transformers==5.17.0 demucs==4.0.1 speechbrain==1.1.2 \
     && ! python3 -m pip freeze | grep -E '^nvidia-' \
     && apt-get purge -y --auto-remove $PHPIZE_DEPS build-essential python3-dev \
     # Cleanup
@@ -83,6 +83,15 @@ ENV HF_HUB_OFFLINE=1
 ENV TORCH_HOME=/opt/torch
 RUN python3 -c "from demucs.pretrained import get_model; get_model('htdemucs')" \
     && chmod -R a+rX /opt/torch
+
+# Speaker embedding weights (scripts/extract_ecapa_embedding.py), at the revision
+# EcapaSpeakerIdentificationService::MODEL_VERSION names. The warm load creates the
+# one link file speechbrain expects, so runs load read-only and offline.
+ENV SPEAKER_ECAPA_MODEL_DIR=/opt/speechbrain/spkrec-ecapa-voxceleb
+RUN HF_HUB_OFFLINE=0 python3 -c "from huggingface_hub import snapshot_download; snapshot_download('speechbrain/spkrec-ecapa-voxceleb', revision='0f99f2d0ebe89ac095bcc5903c4dd8f72b367286', local_dir='$SPEAKER_ECAPA_MODEL_DIR', allow_patterns=['hyperparams.yaml', 'embedding_model.ckpt', 'mean_var_norm_emb.ckpt', 'classifier.ckpt', 'label_encoder.txt'])" \
+    && rm -rf "$SPEAKER_ECAPA_MODEL_DIR/.cache" \
+    && python3 -c "from speechbrain.inference.speaker import EncoderClassifier; d='$SPEAKER_ECAPA_MODEL_DIR'; EncoderClassifier.from_hparams(source=d, savedir=d, overrides={'pretrained_path': d}, run_opts={'device': 'cpu'})" \
+    && chmod -R a+rX /opt/speechbrain
 
 # Application user
 RUN if getent passwd ubuntu; then userdel -r ubuntu; fi \

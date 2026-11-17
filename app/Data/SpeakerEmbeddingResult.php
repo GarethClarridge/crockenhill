@@ -16,17 +16,32 @@ class SpeakerEmbeddingResult extends Data
         public readonly ?array $embedding = null,
         public readonly ?float $durationUsed = null,
         public readonly ?string $errorMessage = null,
+        public readonly ?int $windowCount = null,
+        public readonly bool $insufficientAudio = false,
     ) {}
 
     /**
      * @param  list<float>  $embedding
      */
-    public static function success(array $embedding, float $durationUsed): self
+    public static function success(array $embedding, float $durationUsed, ?int $windowCount = null): self
     {
         return new self(
             success: true,
             embedding: $embedding,
             durationUsed: $durationUsed,
+            windowCount: $windowCount,
+        );
+    }
+
+    /**
+     * The audio was read but held too little sound to embed: nothing to measure, not a fault.
+     */
+    public static function insufficientAudio(string $errorMessage): self
+    {
+        return new self(
+            success: false,
+            errorMessage: $errorMessage,
+            insufficientAudio: true,
         );
     }
 
