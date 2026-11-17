@@ -470,6 +470,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Named-speaker evidence (video plan §4.1f W12 step 3; register P9)
+    |--------------------------------------------------------------------------
+    | Reads who a service's own words name as preaching or giving a talk: the
+    | spoken welcome and introductions in the service transcript, and the order
+    | of service email. It records quotes and names only; it never assigns one.
+    */
+    'speaker_names' => [
+        'model' => env('SPEAKER_NAMES_MODEL', 'gpt-5.6-luna'),
+        'reasoning_effort' => env('SPEAKER_NAMES_REASONING_EFFORT', 'low'),
+        'max_completion_tokens' => (int) env('SPEAKER_NAMES_MAX_COMPLETION_TOKENS', 6000),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | LLM-First Service Structure Pipeline
     |--------------------------------------------------------------------------
     | Full-service transcription + one-call LLM structure detection, replacing

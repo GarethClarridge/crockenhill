@@ -2016,6 +2016,13 @@ Steps, in order:
    pastor") and abbreviations against `preachers` and `preacher_aliases` as at the service date;
    record a name that resolves to no preacher as itself, never as a guess. Measure the extraction
    on held-out services before trusting it. No new dependency.
+   **Built 11-17, not yet run:** `speakers:extract-names` (free preview by default; `--apply`
+   makes the calls) stores `speaker_name_extractions` and `speaker_name_mentions`. A mention is
+   kept only if its quote is verbatim in the passage it cites and contains the name. Resolution is
+   read-only (`alias`, `full_name`, `first_name`, `ambiguous` with candidates, `unresolved`) and
+   never creates a preacher. The OoS semantic parser is untouched (its fingerprints feed
+   structure). The weekly pipeline phase waits for the measurement. Measure against production's
+   hand-entered names (April 2025 dump: 128 sermons 2020–24) before any use.
 4. **ECAPA (§4.1e steps 2–3).** Five averaged windows over the section's own audio, beside the
    torch already in the image; pinned weights baked in. Reference library from confirmed names only
    (ID3, production hand-entered, operator-confirmed; never the historic-video sermons' current

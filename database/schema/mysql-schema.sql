@@ -1095,7 +1095,7 @@ CREATE TABLE `scripture_passages` (
   `display_reference` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `html_content` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `copyright` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-  `fums_token` text COLLATE utf8mb4_unicode_ci,
+  `fums_token` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
   `fetched_at` timestamp NOT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
@@ -1542,6 +1542,54 @@ CREATE TABLE `songs` (
   CONSTRAINT `songs_title_check` CHECK (((cast(`title` as char charset binary) = trim(`title`)) and (`title` <> _utf8mb3'')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `speaker_name_extractions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `speaker_name_extractions` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `source_type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_id` bigint unsigned NOT NULL,
+  `input_hash` char(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `extractor_version` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `document_date` date DEFAULT NULL,
+  `document_service` varchar(10) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `mention_count` int unsigned NOT NULL DEFAULT '0',
+  `provenance` json DEFAULT NULL,
+  `superseded_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `speaker_name_extractions_source_current_index` (`source_type`,`source_id`,`superseded_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `speaker_name_mentions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `speaker_name_mentions` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `speaker_name_extraction_id` bigint unsigned NOT NULL,
+  `target_date` date DEFAULT NULL,
+  `target_service` varchar(10) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `service_reference` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `role` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `spoken_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `organisation` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `quote` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `cue_start` double DEFAULT NULL,
+  `resolution` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `preacher_id` bigint unsigned DEFAULT NULL,
+  `candidate_preacher_ids` json DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `speaker_name_mentions_speaker_name_extraction_id_foreign` (`speaker_name_extraction_id`),
+  KEY `speaker_name_mentions_preacher_id_foreign` (`preacher_id`),
+  KEY `speaker_name_mentions_target_index` (`target_date`,`target_service`,`role`),
+  CONSTRAINT `speaker_name_mentions_preacher_id_foreign` FOREIGN KEY (`preacher_id`) REFERENCES `preachers` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `speaker_name_mentions_speaker_name_extraction_id_foreign` FOREIGN KEY (`speaker_name_extraction_id`) REFERENCES `speaker_name_extractions` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `speaker_profiles`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -1866,3 +1914,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_05_184631_widen
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_12_100000_add_church_update_talk_type',110);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_14_184435_add_media_replacement_history_to_sermons_table',111);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_15_202544_add_reference_provenance_to_sermons_table',112);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_17_144430_create_speaker_name_evidence_tables',113);
