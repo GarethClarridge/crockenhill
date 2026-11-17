@@ -2115,6 +2115,22 @@ Steps, in order:
    threshold, the library needs a listening pass on its outliers (291, the four 0.99 pairs, and
    the closed-set errors outside the dominant three: Laurie Everest / Brian West / David Williams,
    John Carrick / Bryan Martin). That listening is the same work PROD-ACTIONS items 3–4 ask for.
+
+   **Listened 11-17** (page `NMgUVB5UCihQ6pW76omrdu`, answers in
+   `storage/scratch/speaker-listen-20261117/answers/`; 49 recordings the voice disputed, each against
+   reference clips). Tag wrong on 6: 291 → Bryan Martin, 283 → Peter Clarridge, 194 → Oliver Gay,
+   205 → John Carrick, 976 → Gareth Clarridge; 108 is a partner update, not a sermon. Tag confirmed
+   on 17 (incl. 78, 79, 270, 298, 314: the voice was wrong). **13 had no preaching at their
+   midpoint** (9 songs, 3 noise/static, 3 Bible readings, two read by Dave Manderscheid), so the
+   fixed windows embedded songs and other voices; the rest could not be told by ear. No record was
+   changed; the corrections are `overrides-listening-20261117.json`, applied in the measurement only.
+   Re-measured with the relabels (selection-biased upward: the voice chose which tags were heard):
+   closed set 95.0% (everyone else 81.4%); ≥ 0.90 → 606/608; **open set 2/823 named at 0.90,
+   9/823 at 0.85** (was 62 and 142); text vs voice 76 agree / 6 disagree. Also dropping the 13
+   no-preaching recordings: 96.8%, everyone else 86.7%, 2/810 at 0.85. Next: windows from speech
+   only. The corpus is being classified (music/speech, the pipeline's own classifier) to choose
+   them and to count how many old "sermons" hold songs, i.e. are partial services (operator
+   suggestion, 11-17: put the older recordings through the whole pipeline, and improve their audio).
 5. **Naming rule.** A written name and the voice agreeing (the voice's nearest confirmed speaker or
    group) names automatically. Either alone is a ranked proposal, unless the voice alone meets the
    operator's measured bar. They disagreeing is a question. Neither: P8, the talk waits. A group
