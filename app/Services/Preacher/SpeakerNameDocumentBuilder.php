@@ -21,10 +21,11 @@ use Illuminate\Support\Facades\Storage;
  * Chooses what the speaker-name extractor reads (W12 step 3, P9).
  *
  * From a run, the passages where a service names its speakers: the welcome, notices, prayers
- * and other spoken items whole; the opening and close of each sermon and talk; and the lead-in
- * before each, whatever its type ("Peter's going to come and preach" often ends a song's
- * section). Sermon bodies, song lyrics and readings are left out: they name Peter, Mark, Andrew
- * and John constantly, and none of those is the preacher. From an email, its subject and body.
+ * and other spoken items whole; the opening and close of each sermon and talk; and the four
+ * minutes before each talk, whatever sections or gaps they cross ("Peter's going to come and
+ * preach" often ends a song's section or falls between two). Sermon bodies, and songs and
+ * readings away from a talk, are left out: they name Peter, Mark, Andrew and John constantly,
+ * and none of those is the preacher. From an email, its subject and body.
  */
 class SpeakerNameDocumentBuilder
 {
@@ -40,7 +41,11 @@ class SpeakerNameDocumentBuilder
 
     private const float TALK_CLOSING_SECONDS = 30.0;
 
-    private const float LEAD_IN_SECONDS = 45.0;
+    /**
+     * Read as a time window, not as the end of the previous section: on 2023-11-26
+     * "Andrew's going to come up" fell in an 8-second gap between two sections and was missed.
+     */
+    private const float LEAD_IN_SECONDS = 240.0;
 
     private const int MAX_PASSAGE_CHARACTERS = 4000;
 
@@ -65,7 +70,7 @@ class SpeakerNameDocumentBuilder
             date: $date,
             service: $serviceName,
             passages: $passages,
-            versions: $this->versions(),
+            versions: $this->versions(SpeakerNameExtraction::SOURCE_TRANSCRIPT),
             provenance: ['run_id' => $run->id, 'processing_id' => $run->processing_id,
                 'section_count' => $sections->count(), 'transcript' => $transcriptProvenance],
         );
@@ -90,7 +95,7 @@ class SpeakerNameDocumentBuilder
             date: $date,
             service: $service,
             passages: $body === '' ? [] : [['label' => 'order of service email', 'text' => $text, 'start' => null]],
-            versions: $this->versions(),
+            versions: $this->versions(SpeakerNameExtraction::SOURCE_EMAIL),
             provenance: ['inbound_email_id' => $email->id, 'services_present' => $servicesPresent,
                 'supersedes' => $archive['curation']['supersedes'] ?? null, 'truncated' => mb_strlen($body) > self::MAX_EMAIL_CHARACTERS],
         );
@@ -99,7 +104,7 @@ class SpeakerNameDocumentBuilder
     /**
      * @return array<string, mixed>
      */
-    public function versions(): array
+    public function versions(string $sourceType): array
     {
         return [
             'extractor' => SpeakerNameExtractor::VERSION,
@@ -107,7 +112,7 @@ class SpeakerNameDocumentBuilder
             'schema' => Extractor::SCHEMA_VERSION,
             'model' => config('media-processing.speaker_names.model'),
             'reasoning_effort' => config('media-processing.speaker_names.reasoning_effort'),
-            'document' => 1,
+            'document' => $sourceType === SpeakerNameExtraction::SOURCE_TRANSCRIPT ? 2 : 1,
         ];
     }
 
@@ -119,10 +124,8 @@ class SpeakerNameDocumentBuilder
     {
         $passages = [];
 
-        foreach ($sections as $index => $section) {
+        foreach ($sections as $section) {
             $type = $section->section_type;
-            $next = $sections->get($index + 1);
-            $leadsIntoTalk = $next instanceof ServiceSection && $this->isTalk($next->section_type);
 
             if (in_array($type, self::WHOLE_TYPES, true)) {
                 $this->add($passages, $transcript, $section, 'whole', $section->start_time, $section->end_time);
@@ -131,17 +134,12 @@ class SpeakerNameDocumentBuilder
             }
 
             if ($this->isTalk($type)) {
+                $this->add($passages, $transcript, $section, 'speech before', max(0.0, $section->start_time - self::LEAD_IN_SECONDS), $section->start_time);
                 $this->add($passages, $transcript, $section, 'opening', $section->start_time, min($section->end_time, $section->start_time + self::TALK_OPENING_SECONDS));
                 $closingStart = max($section->start_time + self::TALK_OPENING_SECONDS, $section->end_time - self::TALK_CLOSING_SECONDS);
                 if ($closingStart < $section->end_time) {
                     $this->add($passages, $transcript, $section, 'closing', $closingStart, $section->end_time);
                 }
-
-                continue;
-            }
-
-            if ($leadsIntoTalk) {
-                $this->add($passages, $transcript, $section, 'lead-in', max($section->start_time, $section->end_time - self::LEAD_IN_SECONDS), $section->end_time);
             }
         }
 

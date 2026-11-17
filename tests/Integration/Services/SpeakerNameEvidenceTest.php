@@ -41,7 +41,7 @@ class SpeakerNameEvidenceTest extends TestCase
     {
         $run = $this->runWithTranscript([
             ['start' => 0, 'end' => 20, 'text' => 'Welcome everyone, we have a visitor today, Brian Hassler, who is going to preach.'],
-            ['start' => 20, 'end' => 200, 'text' => 'Sung lyric about the king.'],
+            ['start' => 20, 'end' => 50, 'text' => 'Sung lyric about the king.'],
             ['start' => 200, 'end' => 240, 'text' => 'Peter is going to come and preach to us now.'],
             ['start' => 240, 'end' => 300, 'text' => 'Reading from Mark chapter one about Andrew and Peter.'],
             ['start' => 300, 'end' => 320, 'text' => 'Good morning, my name is Brian.'],
@@ -66,24 +66,29 @@ class SpeakerNameEvidenceTest extends TestCase
     }
 
     /**
-     * "Peter is going to come and preach" often closes the song before the sermon, so the last
-     * seconds of whatever section precedes a talk are read, and the rest of it is not.
+     * The four minutes before a talk are read as a time window, whatever sections or gaps
+     * they cross. On 2023-11-26 "Andrew's going to come up" fell in an 8-second gap between a
+     * reading and the song before the sermon, belonged to no section, and was missed.
      */
     #[Test]
-    public function a_lead_in_is_read_from_whatever_section_precedes_a_talk(): void
+    public function the_minutes_before_a_talk_are_read_across_sections_and_gaps(): void
     {
         $run = $this->runWithTranscript([
-            ['start' => 150, 'end' => 190, 'text' => 'Sung verse.'],
-            ['start' => 200, 'end' => 240, 'text' => 'Peter is going to come and preach to us now.'],
-            ['start' => 240, 'end' => 300, 'text' => 'Opening of the talk.'],
+            ['start' => 100, 'end' => 140, 'text' => 'Earlier reading about Andrew and Peter.'],
+            ['start' => 1522, 'end' => 1597, 'text' => 'This is the word of the Lord.'],
+            ['start' => 1599, 'end' => 1604, 'text' => "Andrew's going to come up."],
+            ['start' => 1606, 'end' => 1720, 'text' => 'Sung verse.'],
+            ['start' => 1723, 'end' => 1760, 'text' => 'Opening of the talk.'],
         ]);
-        $this->section($run, ServiceSectionType::Song, 0, 240, 1);
-        $this->section($run, ServiceSectionType::Sermon, 240, 300, 2);
+        $this->section($run, ServiceSectionType::BibleReading, 90, 150, 1);
+        $this->section($run, ServiceSectionType::BibleReading, 1522, 1598, 2);
+        $this->section($run, ServiceSectionType::Song, 1606, 1723, 3);
+        $this->section($run, ServiceSectionType::Sermon, 1723, 3000, 4);
 
-        $document = app(SpeakerNameDocumentBuilder::class)->forRun($run->fresh());
+        $text = implode(' ', array_column(app(SpeakerNameDocumentBuilder::class)->forRun($run->fresh())->passages, 'text'));
 
-        $this->assertStringContainsString('Peter is going to come and preach', implode(' ', array_column($document->passages, 'text')));
-        $this->assertStringNotContainsString('Sung verse', implode(' ', array_column($document->passages, 'text')));
+        $this->assertStringContainsString("Andrew's going to come up.", $text);
+        $this->assertStringNotContainsString('Earlier reading about Andrew', $text);
     }
 
     #[Test]
