@@ -499,3 +499,18 @@ the other 16 pairs survive as part 1 with part 2 absorbed.
   `storage/scratch/audio-only-20261118/round3/versions.json`): 18 fresh recordings, untreated / today /
   `deep-filter -D` after the working gain, delivered encode (48 kHz mono 48 kbps), level-matched (three
   quiet ones matched below −16 because the model's output could not be raised cleanly). Q5 waits on it.
+- **Round 3 answered (11-18).** Chosen: model 9 (52–65 archive, flat 2003 tapes included), untreated 2
+  (58, 59: "still pretty bad"), today 2 (weekly 1066, 989), no difference 4 (clean weekly, 415), can't tell 1
+  (1063: the model made its reading inaudible, other microphone, and was better for the sermon). The
+  model made speech inaudible twice (1063's reading, 1066's quiet speech). **Operator, 11-18:** treatment
+  should be chosen per section, since microphones differ, and the choice should be automatable: hum from
+  audio analysis, overcorrection by trying to transcribe a sample.
+- **Intelligibility check, measured on round 3.** Every version cut into 11 s windows and transcribed by the
+  local Whisper; worst window's word count against the untreated version: **0.00 for exactly the two
+  inaudible cases** (1063's reading window, 1066's last three windows), **≥ 0.84 for every other version of
+  every recording**. Long-form transcription of whole 45 s clips is not usable for this: it skipped 3.5–30 s
+  of 55's model version and read as a loss the operator did not hear (`round3/window-words.json`).
+- **Per section, already partly so.** The sermon cut already treats each item (reading, sermon, prayer) as
+  its own part with its own level and denoise choice; only parts of one sermon are joined
+  (`SermonExtractionPlanResolver::throughSilentGaps`). Round 3's 1063 clip mixed two parts because the
+  excerpt ran past a 27 s part, a builder artefact.
