@@ -1,170 +1,344 @@
 # Audio-Only Service Runs for the 2003–2013 Recordings
 
-**Date:** 2026-11-17
-**Status:** Plan only. Nothing built. §2 measured and Q1–Q4 settled 11-18.
+**Date:** 2026-11-17 · **Revised:** 2026-11-18, after a critical review (§10)
+**Status:** Plan only. Nothing built. Q1–Q4 settled 11-18; Q5–Q7 open (§7). Not ready to start: §8
+stage A must close first.
 **Origin:** Operator, 2026-11-17, after the speaker-library listening (video plan W12 step 4): "the much
 older 'sermons' might benefit from being put through the whole pipeline, as some of these appear to be
 whole services. Also audio quality is sometimes poor and could be improved."
 **Related:** [video plan](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md) W12 ·
+[decisions register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md) ·
 [silent-source exclusion](SILENT-SOURCE-EXCLUSION-AND-ALERT-VISIBILITY-2026-09-01.md) ·
-[music and silence detection](MUSIC-AND-SILENCE-DETECTION-2026-09-25.md)
+[music and silence detection](MUSIC-AND-SILENCE-DETECTION-2026-09-25.md) ·
+[PROD-ACTIONS](PROD-ACTIONS-PENDING.md) item 8
 
 ## 1. Goal
 
-Put each 2003–2013 recording that holds more than a sermon through the same service pipeline the
-weekly livestream uses, so its sermon is cut on the preacher's own words, its songs and readings become
-sections, and its published audio gets the same treatment as every other recording. No historic-only
-behaviour: every change is one the weekly pipeline could take (an audio-only service, e.g. a week the
-camera fails).
+Put every 2003–2013 audio recording (Q1) through the service pipeline the weekly livestream uses, as an
+**audio-only service run**, so that each one gets: its sermon cut on the preacher's own words; pre- and
+post-service chatter and silence trimmed; songs, readings and other talks as sections, songs published as
+audio clips (Q2); `partial_recording` set where the recording stops short (R1); a record kept where there
+is no usable recording (R2); the published speech treatment, with `deep-filter` as its denoiser (Q4); and a
+full-service transcript. Already-public sermons are re-cut in place (Q3).
+
+**No historic-only behaviour.** Everything except the selection and release tooling (§4.11) must be what
+an ordinary weekly upload of an audio-only service would get, e.g. a week the camera fails.
 
 ## 2. Evidence
 
 | What | Result | Source |
 |---|---|---|
-| Recordings | 773 from 2003–13, all audio-only MP3, imported by ID3 tag as sermons | `sermons` |
-| Length | 48 under 25 min, 619 at 25–45, 131 at 45–60, 7 over 60 | `sermons.duration` |
-| Midpoint not preaching | 13 of 49 heard (9 songs, 3 noise or static, 3 Bible readings). The 49 were chosen because the voice disputed their tag, so this overstates the corpus rate | listening 11-17 |
-| Songs inside recordings | **113 of 773 hold at least one song** (a run of ≥ 60 s where music, singing or choir scores ≥ 0.5): **68 hold two or more** (median 9.8 song minutes; 17 in December, carol services), 45 hold one (24 of those in the last 15 %, a closing hymn). By year: 10–21 a year 2003–09, then 6 (2010), 2, 2, 0 (2013) — the later files were cut to the sermon. Every recording the operator heard as a song (38, 40, 141, 142, 214, 241, 479, 565, 592) is among the 113; none of the 137 sermon-only recordings from 2014 on has one | `storage/scratch/speaker-library-20261117-w12s4/songs.py` → `songs.json` (AudioSet AST timelines, 5 s windows) |
-| Silence padding | **10 recordings, all 2009 Steve Marchant.** Mostly silent (1–11 audible minutes, then digital silence to full length): 498, 514, 516, 518, 535, 540. 3–17 silent minutes: 493, 511, 537, 545 | `storage/scratch/enhance-spike-20261117/profile-corpus.json` (per-minute levels, all 773) |
-| Flat-level recordings | **10 recordings, all 2003 Bryan Martin**, Sept–Dec: 37, 53, 55, 56, 58, 59, 60, 61, 62, 63 (under 6 dB between quiet and loud across the whole file). In the trial, 60 kept its untreated version and 57 heard no difference | as above |
+| Catalogue | **808** sermon rows dated 2003–13, all MP3, none with video. **773** were embedded, profiled and classified; **35** never were (no `speaker_embeddings` row; the file is present, e.g. 39 at `storage/app/public/sermons/audio/2003/09/…`) and are in none of the counts below: 39, 41, 49, 94, 129, 131, 143, 155, 164, 184, 217, 242, 247, 296, 321, 376, 381, 406, 452, 580, 588, 641, 643, 656, 683, 688, 695, 714, 722, 727, 737, 782, 783, 791, 802 (Q6) | `sermons`, `speaker_embeddings` |
+| Length (773) | 17 under 25 min, 616 at 25–45, 131 at 45–60, 7 over 60, 2 unknown; about **486 source hours** | `sermons.duration`; `enhance-spike-20261117/noise-scan.json` |
+| Shared identity | **5 pairs** among the 773 share date, service and content type: 57/58 (same title), 66/67 and 322/323 (Carols by Candlelight), 218/219 ("Harvest Festival PM" / "… Continued"), 233/235. 17 colliding slots in the whole local date range | SELECT 11-18 |
+| Midpoint not preaching | 13 of 49 heard (9 songs, 3 noise or static, 3 Bible readings), plus 38 heard as "a lot of a song" and 241 as a song then a reading. The 49 were chosen because the voice disputed their tag, so this overstates the corpus rate | listening 11-17 |
+| Songs inside recordings | **113 of 773** have at least one run of ≥ 60 s where music, singing or choir scores ≥ 0.5 (one-window gaps bridged): **68** two or more (median 9.8 song minutes; 17 in December), **45** one (24 of them in the last 15 %). By year 10–21 a year 2003–09, then 6, 2, 2, 0 (2013). Every recording heard as a song (38, 40, 141, 142, 214, 241, 479, 565, 592) is among the 113; none of 137 sermon-only recordings from 2014 on has a run. **Limits:** the detector counts instrumental music as song, can merge adjacent songs and can miss short or quiet hymns (quiet solo singing reads as music 0.18, music plan); "later files were cut to the sermon" is inferred, not heard. It ranks recordings; it is not ground truth | `speaker-library-20261117-w12s4/songs.py` → `songs.json` |
+| Trailing digital silence | **6 recordings** end in a run of minutes at the digital floor: 498, 514, 516, 518, 535 (1–11 audible minutes, then silence to the end) and 511 (17 silent minutes at the end). **4 more have interior silence but end with sound** (493, 537, 540, 545: last minute at −39 to −42 dB); they are dropouts, not lost endings. All 2009, Steve Marchant. Counted in whole minutes below −80 dB; the fractional last minute is dropped, so the exact edge is unmeasured | `enhance-spike-20261117/profile-corpus.json`, `profile_corpus.py` |
+| Flat-level recordings | 10 from Sept–Dec 2003 (37, 53, 55, 56, 58, 59, 60, 61, 62, 63) have under 6 dB between the 10th and 90th percentile of their non-silent windows. This marks a compressed or noise-dominated file; it is not a completeness test. 60 kept its untreated version in the trial; 57 (not in the ten) heard no difference | as above |
+| Weekly audio noise | Of 239 weekly sermons with service audio (one midpoint each, measured by the spike's meter): 95 gated, 142 at −80 to −20 dB, 2 at ≥ −20 dB | `enhance-spike-20261117/round2/weekly-scan.json` |
 
-The silence-padded and flat recordings are defects of the source, not of this pipeline. They need their
-own outcome (§5) whatever is decided here.
+## 3. What already works (verified in code 11-18)
 
-## 3. What already works on audio
+- **The service chain.** The livestream builder sequences full-service transcription, classification,
+  both projections, song matching and merging, talk typing, edge evidence, extraction and
+  transcript-derived analysis (`ProcessingPipelineBuilder.php:137–169`). RMS (`GenerateRmsLog`, `-vn`) and
+  full transcription read the source through FFmpeg and do not validate a video stream.
+- **The speech treatment.** Both extraction callers use `extractMedia()`; the MP3 is made from the same
+  treated spans as the video. Speech targets −16 LUFS per measurable part with two pause-dependent
+  `afftdn` tiers (`AudioTreatmentSettings::denoiseForPause`, `SectionAudioTreatment.php:73–106`); music has
+  its own profile. An existing flag raises speech that sits within 20 dB of its noise
+  (`FlagSermonAudioSpeechNearNoise`, `MARGIN_DB = 20.0`).
+- **Silent sources.** An all-digitally-silent source ends the run with exclusion evidence and no sermon
+  (`AnalyzeSegments.php:185–218`).
+- **Public surfaces without media.** The sermon page omits an absent player; the podcast feed already
+  excludes null and empty audio paths (`SermonBuilder.php:174–179`); the partial-recording wording already
+  reaches page and podcast.
 
-- **Detection is audio-only already.** `ClassifyServiceAudio`, `DetectServiceStructure`, both
-  `ProjectLivestreamServiceStructure` passes, song matching and merging, `ProposeSectionTalkTypes`,
-  `TranscribeOutputEdges`, `IdentifySpeaker`, the transcript and analysis jobs read audio or text only.
-- **The front end only needs a file ffmpeg can read.** `GenerateRmsLog` and `TranscribeFullService` call
-  it a "source video" and validate it as one, but read it through ffmpeg.
-- **Upsert exists.** `SermonCreationService` matches an existing sermon by (date, service, content type),
-  keeps manual edits and identity fields, and refuses a downgrade (livestream > video > audio). An
-  audio-only service run would refresh the existing audio sermon in place rather than duplicate it.
-- **Published speech treatment exists** (`audio_treatment.speech`: denoise chosen by pause level, then
-  loudness to −16 LUFS), applied inside the cut.
+## 4. What must be built
 
-## 4. What is missing
+The first version of this plan listed five items. The review found most of the real work was missing.
+Each item below is code that the weekly pipeline also uses unless marked historic tooling.
 
-1. **Entry point.** A run kind for an audio-only service source: upload or historic import, validation
-   as audio, `source_kind = audio` recorded on the run.
-2. **Media cut.** `VideoExtractionService::extractMedia()` cuts video and audio together; it needs an
-   audio-only mode (no video stream, the same treated public audio). `ExtractSermon` and
-   `PrepareSectionPublicationCandidates` call it.
-3. **Video-only steps skip, by rule rather than by failure.** `AssessSermonVideoQuality`,
-   `GenerateThumbnail` (an audio sermon gets the branded default, as uploaded audio does now),
-   `AwaitHistoricSermonVideoStorage`.
-4. **Song sections without video.** Song clips are `song_videos`. An audio-only service has no video;
-   the song's audio is published as a clip (Q2, settled 11-18).
-5. **Richness.** An audio-only service run must rank above a plain audio sermon (it cuts better) and
-   below video. Today both are "audio".
+**4.1 Identity: which recording is which sermon (blocker).** Matching is by (date, service, content type),
+first row wins (`SermonCreationService.php:91`, `findByDateServiceAndType`); the result bundle refuses two
+services with the same natural identity (`HistoricProcessingResultBundle.php:104–113`), and production
+binding expects one main publication per service (`ProductionSermonBinding.php:414–425`). Before any
+dispatch, bind each source (checksum + local ID) to an occasion, an ordered source part and an intended
+sermon. Classify each collision from evidence as duplicate bytes, continuation, alternative capture or
+distinct talk (Q7). A continuation is part 2 of one service and joins part 1 as one run's ordered sources.
+Refuse ambiguous matches. Bind accepted outputs to production IDs through the existing census and mapping.
+Test concurrent dispatch, rerun and retry on a real pair.
 
-## 5. Defects of the source: operator rulings 11-17
+**4.2 Replacement: a re-cut must actually replace (blocker).** Today a richer incoming run takes
+`enrichExisting()` (`SermonCreationService.php:356–400`), which sets video path, livestream ID and segment
+times but **never the audio path**, and keeps a positive old duration, so the old MP3 stays published.
+Calling the run a livestream gives it the top rank; equal-rank replacement can overwrite series, points and
+an ID3 preacher; `forceOverwrite` bypasses the downgrade check; on retry `SubmitToProcessing` can write
+audio, source type and duration onto an already-linked sermon directly (`SubmitToProcessing.php:145–174,
+267–299`); the custody guard passes a null incumbent disk. Build an explicit replacement: rank by recorded
+source and output capabilities (audio-only service ranks above a plain audio upload, below video); stage
+the new media against a named incumbent and its prior hash; apply identity, duration and editorial checks
+the same way on first submission, linked-run refresh, re-extraction and release; keep hand-entered fields;
+keep a richer incumbent while still preparing its songs.
+
+**4.3 Audio-only cut (blocker).** `ExtractedMedia` requires a video path (`ExtractedMedia.php:16–19`); the
+encoder maps video in every span and times against it (`VideoExtractionService.php:152–225`);
+`ExtractSermon` probes the video and compares the MP3 to its duration (`ExtractSermon.php:179–273`);
+section preparation always registers a video (`PrepareSectionPublicationCandidates.php:503–538`); approved
+short talks require both files (`TalkPublicationHandler.php:160–174`). Build an audio-only mode with its own
+checks: encoded duration against the sum of source spans, first and last words, joins, loudness and peak;
+carry path, disk, size, digest and treatment through candidate reuse, approval, status, promotion,
+export/import and rollback.
+
+**4.4 Outputs, readiness and release (blocker).** Define the required outputs of each outcome: video
+service, audio-only service, and evidenced no recording (R2). Today submission always dispatches
+`StoreSermonVideo` and registers a historic nested job whose waiter fails closed when it is missing
+(`SubmitToProcessing.php:302–317`, `AwaitHistoricSermonVideoStorage.php:75–96`), so omit producer and waiter
+together. Historic readiness demands main video and transcript, and a thumbnail for a video-less sermon
+(`HistoricProcessingResultReadinessService.php:65–98,223–228`); import requires an extracted video even for
+an approved section (`HistoricMediaGraphPersister.php:1698–1724`); promotion, bundle roles and release
+authorisation name song videos. A branded thumbnail must be a stored asset if readiness requires one.
+Cover the normal, post-review, adopted-sermon and standalone section paths, and a held sermon whose song
+can still proceed (G12).
+
+**4.5 Song audio clips (blocker; Q2).** Song clips are `song_videos`: the schema requires a video path,
+`ExtractedSectionMediaChecker` requires video for every section (`:20–34`), delivery declares `video/mp4`,
+and the song and service pages render video. Clips and the song catalogue are **members-only**
+(`routes/web.php:262–269`, auth + verified, G10/G11). Extend the clip identity to carry media kind, MIME,
+disk and access policy, existing videos included; cut on the music profile with the approved boundaries,
+fades and voice removal; the review panel's audio preview is the file that will be served. Record "sung"
+once through the canonical service item and reconcile any existing usage (`SongUsageQuery.php:27–42`). A
+held clip still records a real occurrence.
+
+**4.6 Intake: an audio-only service upload (major).** The ordinary audio chain only validates and enhances a
+sermon upload; segmentation predicates exclude plain audio, and the projections, song matching and candidate
+preparation require livestream type (`MediaProcessingLog.php:386–390,2052–2055`). Make "this is a whole
+service" an explicit upload intent with probed audio/video capabilities, carried through API and form
+validation, dedup, phase and status lookup, review and resume, and re-extract. Keep ordinary sermon upload
+unchanged. Handle MP3 cover art (FFmpeg sees it as a video stream). `TranscribeOutputEdges` can probe for
+frozen or black picture on interior dropouts (`PrepareOutputEdgeEvidence.php:39`, `DeadFeedExcision.php`);
+mark picture evidence inapplicable and keep uncorroborated interior pauses. Test a real MP3 through the
+production-shaped entry path (the test probe accepts any format, `VideoSegmentationService.php:397–400`).
+
+**4.7 R1: trailing silence sets `partial_recording` (major).** Measure on the original time axis with a
+defined floor, minimum contiguous duration, codec-floor tolerance and the last audible moment. Trim proven
+padding. Set the flag automatically only where sermon content is lost; route ambiguous endings to review
+with the last words and sound. Padding alone does not prove a lost ending: a complete sermon followed by
+zeros is not partial. Interior silence with sound returning (493, 537, 540, 545) is a dropout, handled by
+E10/E20, not R1. Keep manual decisions across retries. Public wording and the MP3-tag exception are already
+settled (P5/P6).
+
+**4.8 R2: a record without a recording (major).** Today an exact-silence run ends with no sermon, an
+excluded run cannot export, a missing file never reaches RMS, and creation demands a string audio path
+(`SermonCreationOptions.php:30,266–272`, `SubmitToProcessing.php:75–78`). Build a shared, idempotent
+create-or-link for a **confirmed sermon with no usable recording**, including a lost source with no upload.
+Record where title, date, service, preacher, passage and series came from; disputed facts wait under P8/P9.
+Distinguish confirmed no-sermon (D1), missing file, exact silence, unintelligible noise and a technical read
+failure; **a failed decode never withdraws an existing playable sermon**; match an alternative recording
+first. Show "no recording" on detail, listing, series and search; keep the page in the sitemap with no media
+structured data, player, download or enclosure; invalidate caches when availability changes. Fix the
+remaining feed gap: a dangling non-empty path can still produce a zero-byte enclosure.
+
+**4.9 The denoiser (Q4; major).** Substituting a string into `denoise_by_pause` still builds an `afftdn=`
+filter (`AudioTreatmentSettings.php:74–91,134–144`). The CLI needs decoded PCM in and out, delay
+compensation (`-D`), measurement of the **processed** PCM before normalising, exact joins, cleanup on retry
+and verification of the final output. Pin and verify the x86_64 musl artifact from recorded upstream
+provenance at image build (the saved checksum is the aarch64 one); record the embedded model, licence
+notices for code, weights and bundled dependencies (MIT/Apache-2.0 code), flags and image digest. On the
+real worker architecture measure CPU, memory, temp space and the timeout for a long part; check
+repeatability, sample count, start and end, loudness and peak, and bound the difference between
+architectures. Fail or hold on a missing binary, clipping or partial output (the spike logged clipping
+warnings). Rollback is the previous image (no switch, per Q4). Changing `audio_treatment` changes the
+processing signature and makes candidates stale (`MediaProcessingVersion.php:19–25`,
+`PublicationCandidate.php:87–105`): inventory affected outputs and banked evidence before the freeze, and
+keep valid detection and word evidence under G8/A5.
+
+**4.10 The shortening hold (major; Q3b).** Define "much shorter" against the measured old playable file
+before replacing it, with an absolute and a relative threshold calibrated on ruled examples; record the
+excluded spans. Separately hold any dropped substantive speech even below that threshold: a removed
+closing hymn can be right, a lost closing prayer can pass a duration check (K16). Weekly too.
+
+**4.11 Historic tooling (allowed under G2; must stay out of weekly behaviour).** The 808-row manifest, the
+identity bindings (4.1), archive verification (Q3a), historic queue routing (bound per operation, manifest
+and stage, `ProcessingRunOrchestrator.php:747–780,1174–1198`), the clone and the release. The retiring
+historic importer skips root MP3s as duplicates and silently skips nested ones; do not widen it into a
+general audio importer (AGENTS.md do-not-invest list): intake for these runs is explicit source
+membership.
+
+**4.12 Speaker identification.** `IdentifySpeaker` skips ID3 and manual names and embeds the original file
+for plain audio (`IdentifySpeaker.php:97–115,337–341`). Speech-only windows were measured 11-18 and gave no
+gain (video plan W12 step 4). These runs change nothing about naming: P3 holds until W12's measured rule
+replaces it; P8/P9 on release. The listening relabels stay evidence, not overrides.
+
+## 5. Operator rulings on the source, 11-17
 
 **R1. An incomplete recording is treated as a recent one would be:** the existing `partial_recording`
-flag (the public page and podcast say "Only part of this sermon was recorded."). It is hand-set today
-because a cut's edge cannot tell a deliberate sermon-only file from a lost ending; **trailing digital
-silence can be told**, so the pipeline should set the flag itself when a recording's audible audio ends
-well before the file does, and trim the silence. Same rule for weekly and historic. Applies to the 10
-silence-padded 2009 recordings (§2). No flag is flipped by hand locally; production's copies follow the
-same path when they are reprocessed or released.
+flag ("Only part of this sermon was recorded."), set by the pipeline where trailing silence shows content
+was lost (§4.7), weekly and historic alike. Candidates: the 6 trailing-silence recordings (§2), each
+confirmed by its last words; no flag is flipped by hand.
 
 **R2. A sermon's record has value without a usable recording**, if only to keep the gap in a series
-visible. This applies to new recordings as much as old: a service whose recording is silent or lost should
-still produce the sermon record (date, service, preacher, title, passage, series) with no media and a
-"no recording" note, not nothing. Today the silent-source exclusion ends such a run with no sermon. The
-public sermon page already renders without a player; the podcast feed must skip media-less sermons (an
-item needs an enclosure); listing and series pages need the note. To build: where the record's facts come
-from when the audio cannot supply them (order of service, the catalogue, the ID3 tag), and the note.
+visible, weekly as much as historic (§4.8).
 
-- **Flat-level recordings** (the 10 from 2003): complete, not partial. The operator heard speech in 60 and
-  57; 37's midpoint had none. They stay published as poor-quality recordings unless listening finds no
-  recoverable speech, which R2 then covers (record kept, media withdrawn).
-- **Speaker embedding** counted duration, not sound, so 498 was embedded from silence. Windows should be
-  chosen from classified speech (W12 step 4 follow-up).
+- **Flat-level recordings** stay published as poor-quality recordings unless listening finds no recoverable
+  speech, which R2 then covers (record kept, media withdrawn).
 
-## 6. Audio quality
+## 6. Audio quality: what the listening shows
 
-**Trial 11-17** (page `9CUhz8LEt3voV3uuLAs2JU`; evidence `storage/scratch/enhance-spike-20261117/`, answers
-decoded with `versions.json`). 15 clips of 45 s classified speech: 13 of the noisiest 2003–13 recordings
-and 2 typical controls, each untreated, as published now (`audio_treatment.speech` decisions: denoise by
-pause level, then loudnorm), and through DeepFilterNet3 (spike in a throwaway container, nothing added to
-the app), all at −16 LUFS, blind A/B/C, 1×.
+Two blind rounds, one listener, 45 s clips chosen for their noise, at −16 LUFS, 1×.
 
-| Pause level vs loudness | Clips | Operator chose |
-|---|---|---|
-| ≤ −10 dB | 838, 323, 374, 470, 539, 684, 750, 799 (control) | **model, 8 of 8** |
-| −7 to 0 dB | 33, 141, 189, 190 | model (33), untreated (141, a family service), no difference (189, chatter), can't tell (190, static) |
-| > 0 dB (noise louder than speech) | 60, 57 | untreated (60), no difference (57) |
-| −32.6 dB (clean control) | 576 | can't tell |
+- **Round 1, 11-17** (page `9CUhz8LEt3voV3uuLAs2JU`; `enhance-spike-20261117/`): 15 clips, each untreated,
+  as published today, and DeepFilterNet3 (Python). Pause levels are the spike's meter:
 
-The current published treatment was chosen **0 of 15**. The model never lost a clip whose speech sits
-clearly above its noise, and did no audible harm to either control; where noise matches the speech
-nothing recovers it. Candidate rule: the model replaces `afftdn` inside `denoise_by_pause` for parts at or
-below about −10 dB; above that, as now. 13 noisy clips cannot place the line precisely.
+  | Pause level | Clips | Operator chose |
+  |---|---|---|
+  | −32.6 to −10.8 dB | 576, 539, 799, 838, 323, 470, 684, 750, 374 | model 8; can't tell 1 (576, clean control) |
+  | −6.7 to −4.0 dB | 33, 141, 189, 190 | model (33, −6.7), **untreated (141, −6.0)**, no difference (189, −4.4, chatter), can't tell (190, −4.0, static) |
+  | +4.2, +4.3 dB | 60, 57 | untreated (60), no difference (57) |
 
-Before adoption: (1) the DeepFilterNet Python package needs torch 2.0's torchaudio API, which conflicts with
-the image's pinned torch 2.15 (ECAPA). **Standalone Rust `deep-filter` 0.5.6 tested 11-17** (release
-binary, sha256 `14e02a1c…57166` for aarch64 Linux; static x86_64 musl build also published; no torch):
-with `-D` it aligns sample-for-sample with the Python output, correlation 0.94–0.9999, difference −8 to
-−39 dB relative to the signal, largest on the noisiest clips (189, 57, 374, 750, 190, 838). CPU 0.31× real
-time single-threaded (~12 min per 40-min sermon). Not bit-identical, so the six were A/B'd blind
-(page `9MH6fkWUPqvxaKznwSqGKG`, 11-17): **Rust better on 374 and 750** (both model wins in the trial),
-no difference on 838 and 57, different-but-neither on 189 (background chatter) and 190 (no audible speech
-in either). The binary is never worse, so the trial's verdict carries to it and the torch conflict is
-avoided: **the binary is the candidate to adopt**. It also offers
-`--atten-lim-db` (cap the attenuation), a natural knob for the boundary band, and a LADSPA plugin FFmpeg
-could load inside the existing treatment chain; (2) a second blind round, using the binary, at the boundary (−15 to −5 dB) and on weekly 2024–26 audio (**done 11-18**, below);
-(3) approval of the new dependency. CPU cost measured at ~0.12× real time (~5 min per 40-min sermon).
+  Today's treatment was chosen 0 of 15.
+- **Rust check, 11-17** (page `9MH6fkWUPqvxaKznwSqGKG`): the standalone `deep-filter` 0.5.6 binary vs the
+  Python model on six round-1 clips: Rust better on 374 and 750, no difference on 838 and 57, neither on 189
+  and 190. This answers whether the binary matches the model; it adds no new recordings. Its alignment
+  check truncated both outputs and excluded the first and last seconds, so ends and total duration are
+  unverified.
+- **Round 2, 11-18** (page `Td6zkYX54uDBSb2btbD5yu`; `round2/`): 15 clips, each as published today, `deep-filter
+  -D` (full) and `-D -a 20` (capped). **No untreated version was offered.**
 
-**Round 2, 11-18** (page `Td6zkYX54uDBSb2btbD5yu`; evidence `storage/scratch/enhance-spike-20261117/round2/`, answers
-decoded with `versions.json`). 15 clips of 45 s, each as published today, `deep-filter -D` (full) and
-`deep-filter -D -a 20` (capped at 20 dB removed), blind A/B/C at −16 LUFS, 1×.
+  | Clips | Pause level | Operator chose |
+  |---|---|---|
+  | 10 archive (64, 85, 380, 240, 52, 544, 243, 86, 300, 324) | −15 to −6 dB | full 8; **capped 1 (85, −6.4)**; no difference 1 (86) |
+  | Weekly 1107 | −14.0 dB | no difference |
+  | Weekly controls 1081, 1088, 961, 990 | −32 to −51 dB, and gated | no difference on all four; the version noted as worse on 1081 and 1088 was today's |
 
-| Clips | Pause level | Operator chose |
-|---|---|---|
-| 10 archive 2003–09 (64, 85, 380, 240, 52, 544, 243, 86, 300, 324) | −15 to −6 dB | **full 8**, capped 1 (85, −6.4 dB), no difference 1 (86) |
-| Weekly 1107, the band | −14.0 dB | no difference |
-| Weekly controls 1081, 1088, 961, 990 | −32 to −51 dB, and gated | no difference on all four; on 1081 and 1088 the version noted as worse was **today's** (`nr=12:nf=-50:tn=1`) |
+**What this supports.** At or below about −10 dB the model won every noisy archive clip in both rounds where a
+preference was given (13 of 13; 86 at −11.0 no difference, 576 can't tell). Between −10 and −5 dB the answers are mixed: model on 33, 300, 324, 52;
+untreated on 141; capped on 85. On clean and gated weekly audio no harm was heard in five clips, which is
+too few to show it is never worse. Above −5 dB nothing tested recovered speech, but two clips do not show
+it cannot be recovered.
 
-Across both rounds the model at full strength has not lost a clip whose speech sits 5 dB or more above
-its noise (16 of 18 won, 2 no difference), and it did no audible harm to any of 6 clean or gated controls,
-where today's treatment was the one heard as worse. The cap won once, at the edge of the band; it
-earns no place. Weekly audio rarely needs rescue (of 239 weekly sermons with service audio, 95 are gated, 142 sit at −80 to −20 dB, 2 at ≥ −20 dB; `round2/weekly-scan.json`), so for weekly
-the case is that the model is no worse than today and simpler.
+**What it does not.** The first version of this plan claimed full strength "has not lost a clip whose
+speech sits 5 dB or more above its noise"; 141 at −6.0 dB contradicts that. The clips were measured with
+the spike's meter (best 45 s, mono 16 kHz, interpolated p10, plain `ebur128`), not the pipeline's (the whole
+part, 48 kHz, 4,800-sample windows, floored at −120 dB, `loudnorm`'s `input_i`; `SectionAudioTreatment.php:
+166–197`). The loudness convention alone can move a part about 3 dB, enough to move clips across −10 or
+−5. The trial left out the pipeline's working gain and auditioned 44.1 kHz/96 kbps MP3s, not the 48 kHz
+delivery encode. The pause statistic is a proxy for noise, not a measured speech-to-noise ratio. The 239
+weekly measurements are single midpoints.
 
-**Recommended rule:** `deep-filter -D` at full strength replaces both `afftdn` tiers in `denoise_by_pause`
-for speech parts with pause level at or below −5 dB, weekly and historic alike; above −5 dB (noise as
-loud as the speech) the part is left untreated, as round 1 found nothing recovers it. Loudness to
-−16 LUFS after, as now. Needs the dependency approval below; the static x86_64 musl binary runs in the
-production image without torch.
+**The boundary is therefore open (Q5).** Before choosing it: re-score every heard clip with the pipeline's
+own meter on the same span, then on its real publication part, and list every threshold crossing; then a
+third blind round on fresh full-length parts bracketing the candidate boundary, gated weekly speech, quiet
+speech, prominent chatter and speech over music, with an untreated version, ties allowed, and an explicit
+"worse than today" judgement, scored on the delivered files.
 
-## 7. Decisions for the operator
+## 7. Decisions
 
-- **Q1. Which recordings. Settled 11-18 (operator): all 773.** Songs are not the only gain: every recording also gets
-  its pre- and post-service chatter and silence trimmed, `partial_recording` set where it stops short (R1), the
-  published speech treatment (§6, applied inside the cut), and a full-service transcript, songs included, which
-  the boundary work needs. A sermon-only file should come out as the same sermon with cleaner edges; the canary
-  (§8 step 4) takes recordings from all three groups in §2 (two or more songs, one song, none) to check that.
-- **Q2. Songs from audio-only services. Settled 11-18 (operator): audio clips.** The song is published as an audio
-  clip cut on the same song rules as video clips, and recorded as sung.
-- **Q4. Adopt `deep-filter`. Settled 11-18 (operator): yes.** The static x86_64 binary, pinned by version and
-  sha256 and baked into the image, replaces both `afftdn` tiers in `denoise_by_pause` outright by the §6 rule (no
-  switch kept); the CLI rather than the LADSPA plugin, because the CLI is what was heard. Tests pin the treatment
-  chosen per pause level and the binary's checksum. Weekly and historic alike.
-- **Q3. Re-cutting already-public sermons. Settled 11-18 (operator): yes, once two conditions hold.**
-  (a) **Everything is archived first.** Before any re-cut replaces published audio, a copy of every production
-  sermon media file, all years, is held outside production and checked by size and sha256 against a listing taken
-  from production. The 2014–2020 recordings exist only on production (the local database has none between 2014 and
-  2019), so this is a production action (PROD-ACTIONS item 8), not a local check. (b) **Each new cut is reviewed
-  like any other run**, and a re-cut much shorter than the sermon it replaces is held for review rather than
-  published (weekly too: a large loss of length is as suspect as a downgrade in richness).
+**Settled 11-18 (operator):**
+
+- **Q1. All the 2003–13 recordings.** Every recording also gets trimmed edges, R1, the treatment and a
+  full-service transcript, which the boundary work needs. A sermon-only file should come out as the same
+  sermon with cleaner edges; the canary tests that (§8).
+- **Q2. Songs from audio-only services are published as audio clips** (members-only, as video clips are),
+  and recorded as sung (§4.5).
+- **Q3. Re-cut already-public sermons, once two conditions hold.** (a) **Everything archived first:** a copy
+  of every production sermon media file, all years, held outside production and checked by size and sha256
+  against a listing taken from production (PROD-ACTIONS item 8). The 2014–2020 recordings exist only on
+  production, and local copies cannot prove which production originals have an independent copy. This
+  gates the **first production change** affecting a public row, including the import that sets it to
+  quarantined. (b) **Each re-cut is reviewed like any other run**, with the shortening hold (§4.10). On
+  release the sermon keeps its ID, dated URL (year/month/slug) and RSS GUID (`sermon-{id}`); hand-entered
+  fields and non-empty analysis are kept; transcript, duration and enclosure match the accepted bytes.
+  Analysis can re-slug and replaces summary and points (`ProcessTranscriptWithAI.php:137–169`): it must not
+  on a re-cut of a public sermon.
+- **Q4. Adopt `deep-filter`** (the standalone binary, no torch) as the speech denoiser, replacing `afftdn`
+  outright, weekly and historic alike; the CLI, because it is what was heard (§4.9). The threshold it
+  applies at is Q5.
+
+**Open:**
+
+- **Q5. The denoise boundary.** After the re-scoring and third round in §6. Until then the evidence
+  supports the model at or below about −10 dB by the spike's meter.
+- **Q6. The 35 rows outside the 773.** Never embedded or profiled; files present. Recommendation: add them
+  to the manifest after the same profiling and classification, so Q1's "all" means all 808.
+- **Q7. The 5 shared-identity pairs.** Recommendation: classify each from evidence (§4.1); the operator
+  rules any that stay ambiguous on a listening page. 218/219 looks like a continuation (one service, two
+  files); 57/58, 66/67 and 322/323 need the bytes and a listen; 233/235 ("Barnabas Fund" / "124B") may be
+  two talks.
 
 ## 8. Order of work (when told to start)
 
-1. ~~Finish §2's measurements; settle Q1–Q4~~ (done 11-18). Archive of production sermon media verified (Q3a)
-   before step 5 publishes anything.
-2. Audio-only extraction mode, with tests, used by `ExtractSermon` and section candidates.
-3. Run kind, intake validation and the video-only skips, with tests.
-4. Canary: 10 recordings through the pipeline on a clone (from each §2 group: two or more songs, one song, none), listening page for the cuts.
-5. Measure against the canary's ruled answers; then the rest in passes, as the video corpus was.
+Ten recordings can prove the plumbing; they cannot authorise the rest. A random ten with no failures still
+leaves a one-sided 95 % upper failure rate of about 26 %, and a chosen ten estimates no rate at all.
+
+**A. Define before building.**
+1. Manifest of all 808 (Q6) with checksums; identity bindings and the 5 pairs classified (4.1, Q7).
+2. Outcomes and required outputs per kind (4.4); the replacement contract (4.2); the shortening hold
+   (4.10).
+3. Ground truth for the canary, written down before it runs: expected first and last substantive words,
+   readings, closing prayer, song identities, complete singing and exclusions, per recording.
+4. Re-score §6's heard clips with the pipeline's meter; third round; operator rules Q5.
+
+**B. Build (each with tests; weekly code paths).**
+5. Intake intent and capability probe (4.6).
+6. Audio-only cut (4.3), outputs and readiness (4.4), replacement (4.2).
+7. Song audio clips and access (4.5).
+8. R1 (4.7) and R2 (4.8).
+9. The denoiser (4.9), with its architecture checks on the production image.
+
+**C. Canary on a frozen clone** (isolated disks and queues) through review, export, import, a signed
+release rehearsal and rollback. At least: recordings from each song group (two or more, one, none), the
+218/219 continuation pair, a long closing prayer, interior silence with resumed speech (one of 493, 537,
+540, 545), a padded truncation and a complete padded sermon (from the 6), a flat recording, a lost or
+silent source with corroborating facts, a richer incumbent, and a weekly audio-only upload fixture. Keep
+separate held-out recordings for step D.
+
+**Pass, to be met before going further:**
+- *Content:* actual MP3 and transcript match the ground truth at both ends and at every join; no
+  unexplained loss, wrong song identity, false partial flag or false no-recording verdict.
+- *Publication:* zero wrong bindings, duplicate sermons or song uses, premature replacements, anonymous
+  song access or dangling enclosures; held runs leave the old sermon playable; the review preview is the
+  delivered file; duration and codec as expected; treated speech at −16 LUFS within 1 LU and under the MP3
+  peak ceiling; unmeasurable parts have a documented outcome; row, URL, feed and visibility compared before
+  release, after release and after rollback.
+- *Effort:* hold rate and review minutes per service measured.
+
+Any repeatable defect is fixed and the affected cases re-run before expanding (S6 for a wrong binding).
+
+**Capacity, measured at the canary.** At 486 source hours, transcription alone is about 17–19 hours on
+the local Whisper at the older 25–28× benchmark, before compression, edge decodes, classification, LLM
+calls and retries; the denoiser at the measured 0.31× would cost up to about 150 single-thread hours if
+every part qualified. Measure eligible minutes, throughput per stage, p95 wall time, queue waits, CPU/GPU,
+disk high-water mark, paid-call spend and retry amplification; set worker widths, free-space floor, a
+spend limit (the register's $12 cap is for named pre-freeze work, not this) and pause/resume criteria from
+them. Production runs the OpenAI Whisper backend (R13); these runs are local.
+
+**D. The rest**, in passes as the video corpus was, measured on the held-out set first. **Q3a done before
+the first production change** to any public row.
+
+## 9. Not in scope
+
+Recordings 2014–2026 (already cut per service); speaker naming (W12); fresh weekly production services
+(reserved for the post-round takeover trial, G5/R8/R16).
+
+## 10. Review record
+
+Critical review by Codex (`gpt-6.2-astra`, high effort), 11-18:
+`storage/scratch/codex-review-20261118/report.md`. Claude checked the blockers and the evidence findings
+against code and data before revising.
+
+| # | Finding | Severity | Where now |
+|---|---|---|---|
+| 1 | Date/service upsert can replace the wrong sermon; 5 pairs (confirmed) | blocker | §2, §4.1, Q7 |
+| 2 | Enrichment keeps the old MP3; replacement paths inconsistent (confirmed at `:356–400`) | blocker | §4.2, Q3 |
+| 3 | Cut, readiness and import require video (confirmed: `ExtractedMedia`, `StoreSermonVideo`) | blocker | §4.3, §4.4 |
+| 4 | Song clips are video and members-only (confirmed: checker, routes) | blocker | §4.5, Q2 |
+| 5 | 4 of the 10 "silence-padded" end with sound (confirmed); flat metric is not completeness | major | §2, §4.7, R1 |
+| 6 | R2 needs a create-or-link independent of the silent run (confirmed at `AnalyzeSegments`) | major | §4.8 |
+| 7 | Audio intake skips service detection; edge evidence probes picture | major | §4.6 |
+| 8 | Answers contradict the −5 dB boundary (confirmed: 141 at −6.0 untreated) | major | §6, Q5 |
+| 9 | Trial meter differs from the pipeline's (confirmed in `SectionAudioTreatment`) | major | §6, Q5 |
+| 10 | Production equivalence of the binary unproven; signature change makes candidates stale | major | §4.9 |
+| 11 | Populations mixed: 808 vs 773; detector limits (confirmed by SELECT) | major | §2, Q6 |
+| 12 | Ten cannot authorise 763; canary criteria and capacity missing | major | §8 |
+| 13 | Keep historic tooling out of weekly behaviour; speaker ID unchanged | major | §4.11, §4.12 |
