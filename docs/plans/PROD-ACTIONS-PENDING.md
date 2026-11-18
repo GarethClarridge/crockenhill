@@ -174,7 +174,9 @@ page in admin (or copy the files to `…/talks.webp`).
 Re-cutting replaces a sermon's published audio. The 2014–2020 recordings exist only on production, and
 production's copies of every other year are not proven to match the local archive. Take a listing of every
 sermon media object production serves (path, size, sha256), copy every object to storage outside production,
-and verify each copy against the listing. Nothing is deleted or changed on production. Done when the copy's
+and verify each copy against the listing. Nothing is deleted or changed on production. Also check that production
+holds the 35 2003–13 files that are local only and absent from the August archive copy (`reclaimed-20260826`),
+listed in the audio-only plan §2 and `storage/scratch/q6q7-20261118/hashes.json`. Done when the copy's
 manifest matches the listing exactly, with the manifest kept beside the copy. See
 `docs/plans/AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md` §7 Q3.
 

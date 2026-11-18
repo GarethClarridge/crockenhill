@@ -1,8 +1,8 @@
 # Audio-Only Service Runs for the 2003–2013 Recordings
 
 **Date:** 2026-11-17 · **Revised:** 2026-11-18, after a critical review (§10)
-**Status:** Plan only. Nothing built. Q1–Q4 settled 11-18; Q5–Q7 open (§7). Not ready to start: §8
-stage A must close first.
+**Status:** Plan only. Nothing built. Q1–Q4 settled 11-18; Q6 measured and Q7 settled from transcripts
+11-18 bar one pair; Q5 open (§7). Not ready to start: §8 stage A must close first.
 **Origin:** Operator, 2026-11-17, after the speaker-library listening (video plan W12 step 4): "the much
 older 'sermons' might benefit from being put through the whole pipeline, as some of these appear to be
 whole services. Also audio quality is sometimes poor and could be improved."
@@ -28,9 +28,9 @@ an ordinary weekly upload of an audio-only service would get, e.g. a week the ca
 
 | What | Result | Source |
 |---|---|---|
-| Catalogue | **808** sermon rows dated 2003–13, all MP3, none with video. **773** were embedded, profiled and classified; **35** never were (no `speaker_embeddings` row; the file is present, e.g. 39 at `storage/app/public/sermons/audio/2003/09/…`) and are in none of the counts below: 39, 41, 49, 94, 129, 131, 143, 155, 164, 184, 217, 242, 247, 296, 321, 376, 381, 406, 452, 580, 588, 641, 643, 656, 683, 688, 695, 714, 722, 727, 737, 782, 783, 791, 802 (Q6) | `sermons`, `speaker_embeddings` |
-| Length (773) | 17 under 25 min, 616 at 25–45, 131 at 45–60, 7 over 60, 2 unknown; about **486 source hours** | `sermons.duration`; `enhance-spike-20261117/noise-scan.json` |
-| Shared identity | **5 pairs** among the 773 share date, service and content type: 57/58 (same title), 66/67 and 322/323 (Carols by Candlelight), 218/219 ("Harvest Festival PM" / "… Continued"), 233/235. 17 colliding slots in the whole local date range | SELECT 11-18 |
+| Catalogue | **808** sermon rows dated 2003–13, all MP3, none with video, no two byte-identical (sha256, 11-18). 773 were measured first; the other **35** were missed because their files exist only in `storage/app/public`, not in the archive copy `reclaimed-20260826` the embedding pass read; measured 11-18 (Q6): no silence padding, no flat level, 7 with one song each, 9.8 hours | `sermons`; `storage/scratch/q6q7-20261118/` (`hashes.json`, `profile-corpus.json`, `noise-scan.json`, `timelines/`, `songs.json`) |
+| Length | Of the first 773: 17 under 25 min, 616 at 25–45, 131 at 45–60, 7 over 60, 2 unknown; about **486 source hours**, plus 9.8 for the 35 | `sermons.duration`; `enhance-spike-20261117/noise-scan.json` |
+| Shared identity | **17 services have two files** under one date and service (5 inside the 773, 12 more with the 35): 38/39, 40/41, 48/49, 57/58, 66/67, 93/94, 128/129, 130/131, 142/143, 154/155, 163/164, 216/217, 218/219, 233/235, 241/242, 246/247, 322/323. In 15 the first file runs 44–48 min, one side of a C90 cassette, and the second is side B, often titled “continued”; the ID3 tags carry tape sides (163/164 “085A”/“085B”; 235 “124B”, the evening side). **Settled from transcripts of the joins (Q7):** 15 are one service, B carrying on from A (mid-sentence in 40/41, 142/143, 216/217 with a few words repeated, 218/219; the next point or story in 128/129, 130/131, 163/164, 93/94; the next item of the service in the rest); in **322/323 the order is reversed** (323, 48 min, opens with carols; 322 opens with the last lesson, John 1, and ends with the closing prayer). **233/235** is probably one evening service (233's Barnabas Fund talk ends “Now we're going to sing a hymn”, 235 opens with a reading and sermon) but the join is not in words; on the operator's page | `q6q7-20261118/joins/` (local Whisper, 90 s and 5 min each side); page `NELKbC61u5X591Z2r8KwES` |
 | Midpoint not preaching | 13 of 49 heard (9 songs, 3 noise or static, 3 Bible readings), plus 38 heard as "a lot of a song" and 241 as a song then a reading. The 49 were chosen because the voice disputed their tag, so this overstates the corpus rate | listening 11-17 |
 | Songs inside recordings | **113 of 773** have at least one run of ≥ 60 s where music, singing or choir scores ≥ 0.5 (one-window gaps bridged): **68** two or more (median 9.8 song minutes; 17 in December), **45** one (24 of them in the last 15 %). By year 10–21 a year 2003–09, then 6, 2, 2, 0 (2013). Every recording heard as a song (38, 40, 141, 142, 214, 241, 479, 565, 592) is among the 113; none of 137 sermon-only recordings from 2014 on has a run. **Limits:** the detector counts instrumental music as song, can merge adjacent songs and can miss short or quiet hymns (quiet solo singing reads as music 0.18, music plan); "later files were cut to the sermon" is inferred, not heard. It ranks recordings; it is not ground truth | `speaker-library-20261117-w12s4/songs.py` → `songs.json` |
 | Trailing digital silence | **6 recordings** end in a run of minutes at the digital floor: 498, 514, 516, 518, 535 (1–11 audible minutes, then silence to the end) and 511 (17 silent minutes at the end). **4 more have interior silence but end with sound** (493, 537, 540, 545: last minute at −39 to −42 dB); they are dropouts, not lost endings. All 2009, Steve Marchant. Counted in whole minutes below −80 dB; the fractional last minute is dropped, so the exact edge is unmeasured | `enhance-spike-20261117/profile-corpus.json`, `profile_corpus.py` |
@@ -59,13 +59,18 @@ an ordinary weekly upload of an audio-only service would get, e.g. a week the ca
 The first version of this plan listed five items. The review found most of the real work was missing.
 Each item below is code that the weekly pipeline also uses unless marked historic tooling.
 
-**4.1 Identity: which recording is which sermon (blocker).** Matching is by (date, service, content type),
+**4.1 Identity: which recording is which sermon (blocker).** Most of it is now known (§2): 17 services have two files, 16 of them
+one service on two cassette sides. Matching is by (date, service, content type),
 first row wins (`SermonCreationService.php:91`, `findByDateServiceAndType`); the result bundle refuses two
 services with the same natural identity (`HistoricProcessingResultBundle.php:104–113`), and production
 binding expects one main publication per service (`ProductionSermonBinding.php:414–425`). Before any
 dispatch, bind each source (checksum + local ID) to an occasion, an ordered source part and an intended
 sermon. Classify each collision from evidence as duplicate bytes, continuation, alternative capture or
-distinct talk (Q7). A continuation is part 2 of one service and joins part 1 as one run's ordered sources.
+distinct talk (Q7). A continuation is part 2 of one service and joins part 1 as one run's ordered sources (the run already
+carries a `historic_import.sources` list, but `AnalyzeSegments` reads only `sources[0]`: the pipeline must read
+all parts, in order, on one time axis, with the join marked so no edge or excision is placed across it). Joining
+leaves one sermon where two are public today: the absorbed one's dated URL redirects to the survivor and its
+feed item goes, under Q3's release checks.
 Refuse ambiguous matches. Bind accepted outputs to production IDs through the existing census and mapping.
 Test concurrent dispatch, rerun and retry on a real pair.
 
@@ -158,7 +163,8 @@ before replacing it, with an absolute and a relative threshold calibrated on rul
 excluded spans. Separately hold any dropped substantive speech even below that threshold: a removed
 closing hymn can be right, a lost closing prayer can pass a duration check (K16). Weekly too.
 
-**4.11 Historic tooling (allowed under G2; must stay out of weekly behaviour).** The 808-row manifest, the
+**4.11 Historic tooling (allowed under G2; must stay out of weekly behaviour).** The 808-row manifest
+(`q6q7-20261118/hashes.json` is its first draft: path, base, sha256, bytes, seconds), the
 identity bindings (4.1), archive verification (Q3a), historic queue routing (bound per operation, manifest
 and stage, `ProcessingRunOrchestrator.php:747–780,1174–1198`), the clone and the release. The retiring
 historic importer skips root MP3s as duplicates and silently skips nested ones; do not widen it into a
@@ -259,12 +265,12 @@ speech, prominent chatter and speech over music, with an untreated version, ties
 
 - **Q5. The denoise boundary.** After the re-scoring and third round in §6. Until then the evidence
   supports the model at or below about −10 dB by the spike's meter.
-- **Q6. The 35 rows outside the 773.** Never embedded or profiled; files present. Recommendation: add them
-  to the manifest after the same profiling and classification, so Q1's "all" means all 808.
-- **Q7. The 5 shared-identity pairs.** Recommendation: classify each from evidence (§4.1); the operator
-  rules any that stay ambiguous on a listening page. 218/219 looks like a continuation (one service, two
-  files); 57/58, 66/67 and 322/323 need the bytes and a listen; 233/235 ("Barnabas Fund" / "124B") may be
-  two talks.
+- **Q6. The 35 rows outside the 773. Measured 11-18.** Nothing distinguishes them but where the file lives; 12 are side B
+  of a pair. Recommendation: all 808 into the manifest, so Q1's "all" means all; with the pairs joined, 791 services (792 if 233/235 are two). Their
+  absence from the archive copy goes to PROD-ACTIONS item 8: production may lack them, or the August recovery missed them.
+- **Q7. The 17 two-file services. Settled from transcripts 11-18, bar 233/235.** 15 join as B after A, 322/323 as 322
+  after 323; 233/235 waits on the operator (page `NELKbC61u5X591Z2r8KwES`). The joins are evidence for §4.1, not a
+  hand repair: the pipeline joins them from the manifest's ordered sources.
 
 ## 8. Order of work (when told to start)
 
@@ -272,7 +278,8 @@ Ten recordings can prove the plumbing; they cannot authorise the rest. A random 
 leaves a one-sided 95 % upper failure rate of about 26 %, and a chosen ten estimates no rate at all.
 
 **A. Define before building.**
-1. Manifest of all 808 (Q6) with checksums; identity bindings and the 5 pairs classified (4.1, Q7).
+1. Manifest of all 808 (Q6) with checksums; identity bindings; the 17 two-file services ordered (4.1, Q7; one
+   pair on the operator's page).
 2. Outcomes and required outputs per kind (4.4); the replacement contract (4.2); the shortening hold
    (4.10).
 3. Ground truth for the canary, written down before it runs: expected first and last substantive words,
@@ -287,8 +294,8 @@ leaves a one-sided 95 % upper failure rate of about 26 %, and a chosen ten estim
 9. The denoiser (4.9), with its architecture checks on the production image.
 
 **C. Canary on a frozen clone** (isolated disks and queues) through review, export, import, a signed
-release rehearsal and rollback. At least: recordings from each song group (two or more, one, none), the
-218/219 continuation pair, a long closing prayer, interior silence with resumed speech (one of 493, 537,
+release rehearsal and rollback. At least: recordings from each song group (two or more, one, none), two-file
+services (one mid-sentence join such as 142/143, and the reversed 322/323), a long closing prayer, interior silence with resumed speech (one of 493, 537,
 540, 545), a padded truncation and a complete padded sermon (from the 6), a flat recording, a lost or
 silent source with corroborating facts, a richer incumbent, and a weekly audio-only upload fixture. Keep
 separate held-out recordings for step D.
@@ -329,7 +336,7 @@ against code and data before revising.
 
 | # | Finding | Severity | Where now |
 |---|---|---|---|
-| 1 | Date/service upsert can replace the wrong sermon; 5 pairs (confirmed) | blocker | §2, §4.1, Q7 |
+| 1 | Date/service upsert can replace the wrong sermon; 5 pairs in the 773 (confirmed), 17 in all 808 | blocker | §2, §4.1, Q7 |
 | 2 | Enrichment keeps the old MP3; replacement paths inconsistent (confirmed at `:356–400`) | blocker | §4.2, Q3 |
 | 3 | Cut, readiness and import require video (confirmed: `ExtractedMedia`, `StoreSermonVideo`) | blocker | §4.3, §4.4 |
 | 4 | Song clips are video and members-only (confirmed: checker, routes) | blocker | §4.5, Q2 |
