@@ -453,3 +453,24 @@ the other 16 pairs survive as part 1 with part 2 absorbed.
   never carried), checked by `AudioOutputChecker` on its decoded samples (tolerance one MP3 frame at each
   end plus a sample per span); `ExtractedMedia::videoPath` nullable with `requireVideoPath()` for the
   video callers.
+- **B06–B08, lean (11-18).** Built as fixes to the existing upsert, not a new staging table: the
+  existing route already keeps a held re-cut off production (a held run never passes readiness, so it is
+  never exported; an accepted one reaches production only through the bound import and a signed release,
+  and Q3a already accepts the import's quarantine). Built: `SermonSourceType::AudioService` (SQL enum
+  expanded); rank Audio 1 < AudioService 2 < Video 3 < Livestream 4, so an audio-service re-cut enriches a
+  plain audio sermon and never displaces one with video; **enrichment now replaces the MP3 and duration
+  with the re-cut's** (the old MP3 used to stay published beside the new cut, a weekly fix too); an
+  equal-rank re-cut keeps non-empty points and never puts the "Visiting Speaker" default over a name the
+  sermon had; analysis of a sermon that predates the run keeps its slug, summary and points and only fills
+  blanks (`Sermon::predatesRun`; not `isReExtraction`, which every first extraction sets); a retried
+  submission records `audio_service`, not `livestream`; an audio cut neither dispatches `StoreSermonVideo`
+  nor waits for it (`RequiredMediaOutputs` decides both). `forceOverwrite` has no caller and is left alone.
+  Redirects for the 16 absorbed second parts are still owed (B14).
+- **B07 (11-18):** `FlagSermonRecutShortening` (`sermon_recut_much_shorter`, content-loss severity, holds
+  for review, preparation still allowed): ≥ 120 s and ≥ 10 % shorter than the old file, measured on disk,
+  or from the intake's measurement of the incumbent's bytes (`processing_metadata.incumbent_recording`,
+  bound to its sha256); an old file that cannot be measured holds as unassessable. Thresholds in
+  `media-processing.replacement.shortening`, *calibrate*. The independent "dropped substantive speech"
+  hold relies on the existing sermon-end checks (K16) for now; the canary's long closing prayer tests it.
+- **`ExtractSermon` cuts audio-only services** through B05 (`withVideo` from `RequiredMediaOutputs`, spans
+  split at the source map's joins), its observed duration from the counted samples.

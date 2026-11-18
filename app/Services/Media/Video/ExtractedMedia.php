@@ -16,7 +16,7 @@ final readonly class ExtractedMedia
 {
     /**
      * @param  array<string, mixed>|null  $audio  null for an untreated cut
-     * @param  array<string, mixed>|null  $audioCheck  the sample check of an audio-only cut
+     * @param  array{passed: bool, expected_samples: int, observed_samples: int, sample_rate: int, tolerance_samples: int}|null  $audioCheck  the sample check of an audio-only cut
      */
     public function __construct(
         public ?string $videoPath,
@@ -24,6 +24,20 @@ final readonly class ExtractedMedia
         public ?array $audio = null,
         public ?array $audioCheck = null,
     ) {}
+
+    /**
+     * How long an audio-only cut's sound is, from its counted samples.
+     *
+     * @throws VideoProcessingException for a cut whose samples were not counted
+     */
+    public function audioOnlySeconds(): float
+    {
+        if ($this->audioCheck === null || $this->audioCheck['sample_rate'] <= 0) {
+            throw new VideoProcessingException('This cut has no sample check to measure it by.');
+        }
+
+        return $this->audioCheck['observed_samples'] / $this->audioCheck['sample_rate'];
+    }
 
     public function isAudioOnly(): bool
     {

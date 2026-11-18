@@ -822,7 +822,7 @@ CREATE TABLE `media_processing_logs` (
   `processing_id` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `historic_import_operation_id` bigint unsigned DEFAULT NULL,
   `processing_type` enum('audio','video','livestream') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-  `processing_intent` varchar(24) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `processing_intent` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `status` enum('pending','started','processing','completed','skipped','failed','cancelled') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
   `current_step` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `superseded_at` timestamp NULL DEFAULT NULL,
@@ -1177,7 +1177,7 @@ CREATE TABLE `sermons` (
   `video_quality_reason` varchar(64) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `video_visibility_override` enum('default','force_show','force_hide') CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'default',
   `video_quality_assessed_at` timestamp NULL DEFAULT NULL,
-  `source_type` enum('manual','audio_upload','livestream','video_upload') CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'manual',
+  `source_type` enum('manual','audio_upload','livestream','video_upload','audio_service') CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'manual',
   `segment_start_time` decimal(10,3) DEFAULT NULL,
   `segment_end_time` decimal(10,3) DEFAULT NULL,
   `duration` double DEFAULT NULL,
@@ -1939,3 +1939,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_15_202544_add_r
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_17_144430_create_speaker_name_evidence_tables',113);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_17_172952_create_speaker_embeddings_table',114);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_181832_add_processing_intent_to_media_processing_logs_table',115);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_185217_add_audio_service_to_sermon_source_type',116);

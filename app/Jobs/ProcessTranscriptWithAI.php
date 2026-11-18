@@ -143,7 +143,11 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                 // "evening-sermon-january-16-2022". Nothing has been publicised at
                 // that URL yet — SendCompletionNotification runs later in the chain
                 // — so carry the better title through to the slug as well.
-                $this->applyAiSlug($sermon, $analysis->title, $updateData);
+                // A sermon that was already there before this run has a dated URL in the
+                // world (a re-cut of a public sermon, Q3): it keeps it.
+                if (! $this->isRecut($sermon)) {
+                    $this->applyAiSlug($sermon, $analysis->title, $updateData);
+                }
             }
 
             // Only update reference if not already set on the sermon or in ID3 tags
@@ -164,9 +168,16 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                 );
             }
 
-            // Always update summary and points — no human-edit path exists for these fields
-            $updateData['summary'] = $analysis->summary;
-            $updateData['points'] = $analysis->points;
+            // No human-edit path exists for these fields, so a sermon made by this run
+            // takes them; one that was already there keeps what it has (Q3) and only
+            // fills what is missing.
+            if (! $this->isRecut($sermon) || blank($sermon->summary)) {
+                $updateData['summary'] = $analysis->summary;
+            }
+
+            if (! $this->isRecut($sermon) || blank($sermon->points)) {
+                $updateData['points'] = $analysis->points;
+            }
 
             Log::info('Updating sermon with AI analysis', [
                 'processing_id' => $this->processingLog->processing_id,
@@ -346,6 +357,20 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
         }
 
         return Str::title($title);
+    }
+
+    /**
+     * A re-cut of a sermon that was already there before this run: its URL and
+     * its analysis are already in the world.
+     *
+     * Not `isReExtraction()`: every first extraction is marked as one (there is
+     * no stored video signature yet to match), and a re-extraction of this run's
+     * own sermon is safe here anyway, since a title the analysis gave is never
+     * replaced again ({@see Sermon::titleMayBeReplacedByAnalysis()}).
+     */
+    private function isRecut(Sermon $sermon): bool
+    {
+        return $sermon->predatesRun($this->processingLog);
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Actions\FlagSermonAudioPartUntreated;
 use App\Actions\FlagSermonAudioSpeechNearNoise;
 use App\Actions\HoldSectionForContentReview;
 use App\Enums\AudioProfile;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
@@ -340,6 +341,66 @@ class ExtractSermonTest extends TestCase
         $this->assertSame('sermon_composition_review', $log->manualReviewMetadata()['reason_code']);
         $this->assertNull($log->video_file_path);
         @unlink($videoFile);
+        @unlink($extractedAudioFile);
+    }
+
+    #[Test]
+    public function a_service_with_no_moving_picture_is_cut_as_its_mp3_alone(): void
+    {
+        config(['media-processing.storage.temp_disk' => 'local']);
+        config(['filesystems.disks.local.driver' => 'local']);
+
+        $tempDir = storage_path('app/livestreams');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+        $sourceFile = $tempDir.'/audio-service.mp3';
+        file_put_contents($sourceFile, str_repeat("\xFF\xFB", 512));
+        $extractedDir = storage_path('app/extracted');
+        if (! is_dir($extractedDir)) {
+            mkdir($extractedDir, 0755, true);
+        }
+        $extractedAudioFile = $extractedDir.'/audio-service.mp3';
+        file_put_contents($extractedAudioFile, str_repeat("\xFF\xFB", 512));
+
+        $log = MediaProcessingLog::factory()->audio()->pending()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_start_time' => 600.0,
+            'sermon_end_time' => 1800.0,
+            'source_file_path' => 'livestreams/audio-service.mp3',
+        ]);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id, 'section_type' => 'sermon',
+            'start_time' => 600.0, 'end_time' => 1800.0, 'duration' => 1200.0, 'needs_manual_review' => false,
+            'metadata' => ['confidence_level' => 'high', 'classification_mode' => 'openlp_aligned'],
+        ]);
+
+        $mockExtractor = $this->createMock(VideoExtractionService::class);
+        $mockExtractor->expects($this->once())
+            ->method('extractMedia')
+            ->with(
+                $this->anything(), $this->anything(), AudioProfile::Speech, $this->anything(),
+                $this->anything(), $this->anything(), true, $this->anything(), false, $this->anything(),
+            )
+            ->willReturn(new ExtractedMedia(null, 'temp/audio-service.mp3', null, [
+                'passed' => true, 'expected_samples' => 57_600_000, 'observed_samples' => 57_600_000, 'sample_rate' => 48000, 'tolerance_samples' => 2305,
+            ]));
+        $mockExtractor->expects($this->once())
+            ->method('storePublicAudio')
+            ->willReturn(['audio_path' => 'extracted/audio-service.mp3', 'full_path' => $extractedAudioFile, 'size' => 1024]);
+
+        Log::shouldReceive('info')->atLeast()->once();
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        $this->runJob(new ExtractSermon($log), $mockExtractor, $this->createStub(VideoStorageService::class));
+
+        $log->refresh();
+        $this->assertSame('extraction_complete', $log->current_step);
+        $this->assertNull($log->video_file_path);
+        $this->assertSame('extracted/audio-service.mp3', $log->audio_file_path);
+        $this->assertEqualsWithDelta(1200.0, (float) $log->processing_metadata->toArray()['trim']['observed_duration'], 0.001);
+
+        @unlink($sourceFile);
         @unlink($extractedAudioFile);
     }
 

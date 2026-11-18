@@ -710,6 +710,18 @@ return [
     | Section Publishing (Phase 3)
     |--------------------------------------------------------------------------
     */
+    /*
+    | A re-cut that replaces a published recording (audio-only plan §4.10). A re-cut this much
+    | shorter than the old playable file, by both measures, is held for review. Proposed values,
+    | to be calibrated on ruled examples before the first release of a re-cut.
+    */
+    'replacement' => [
+        'shortening' => [
+            'seconds' => (float) env('RECUT_SHORTENING_SECONDS', 120),
+            'fraction' => (float) env('RECUT_SHORTENING_FRACTION', 0.10),
+        ],
+    ],
+
     'section_publishing' => [
         'enabled' => env('SERVICE_SECTION_PUBLISHING_ENABLED', true),
         'handlers' => [

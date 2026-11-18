@@ -312,7 +312,9 @@ class SermonCreationService
     private function detectExistingRichness(Sermon $existing): SermonRichnessLevel
     {
         if (filled($existing->livestream_processing_id)) {
-            return SermonRichnessLevel::Livestream;
+            return $existing->source_type === SermonSourceType::AudioService || blank($existing->video_file_path)
+                ? SermonRichnessLevel::AudioService
+                : SermonRichnessLevel::Livestream;
         }
 
         if (filled($existing->video_file_path)) {
@@ -324,6 +326,10 @@ class SermonCreationService
 
     private function detectIncomingRichness(MediaProcessingLog $processingLog, SermonCreationOptions $options): SermonRichnessLevel
     {
+        if ($options->sourceType === SermonSourceType::AudioService) {
+            return SermonRichnessLevel::AudioService;
+        }
+
         return match ($this->incomingMediaType($processingLog)) {
             MediaType::Livestream => SermonRichnessLevel::Livestream,
             MediaType::Video => SermonRichnessLevel::Video,
@@ -350,8 +356,13 @@ class SermonCreationService
     }
 
     /**
-     * Strictly additive upgrade: incoming pipeline is richer than the existing record.
+     * Upgrade: incoming pipeline is richer than the existing record.
      * Manual edits and identity-shaping fields (slug/title/date/service/notes) are preserved.
+     *
+     * The media is replaced as a set. The richer run's MP3 is cut from the same
+     * treated sound as its video, and its duration is that cut's, so neither the
+     * old MP3 nor the old length is kept beside it: a re-cut that left the old
+     * file published would not be a re-cut.
      */
     private function enrichExisting(
         Sermon $existing,
@@ -359,6 +370,10 @@ class SermonCreationService
         SermonCreationOptions $options,
     ): Sermon {
         $updates = [];
+
+        if (filled($options->audioFilePath)) {
+            $updates['audio_file_path'] = $options->audioFilePath;
+        }
 
         if (filled($options->videoFilePath)) {
             $updates['video_file_path'] = $options->videoFilePath;
@@ -387,9 +402,7 @@ class SermonCreationService
         $this->fillReferenceIfBlank($existing, $options, $updates);
         $this->fillPointsIfBlank($existing, $options, $updates);
 
-        // A stored duration of 0 (or null) counts as missing, so a richer
-        // livestream/video source can still backfill the real length.
-        if (($existing->duration === null || $existing->duration <= 0) && filled($options->resolvedDuration())) {
+        if (filled($options->resolvedDuration())) {
             $updates['duration'] = $options->resolvedDuration();
         }
 
@@ -477,13 +490,19 @@ class SermonCreationService
             }
         }
 
-        if (isset($options->aiAnalysis['points'])) {
+        // A re-cut keeps the points it already has (Q3): no editor writes them, but they are public.
+        if (isset($options->aiAnalysis['points']) && blank($existing->points)) {
             $updates['points'] = $options->aiAnalysis['points'];
         }
 
-        // Preacher: only refresh when not Manual.
-        if ($existing->preacher_source !== PreacherSource::Manual) {
-            $resolved = $this->resolvePreacherAssignment($options);
+        // Preacher: only refresh when not Manual, and never back to the placeholder
+        // default from a name the sermon already had.
+        $resolved = $existing->preacher_source !== PreacherSource::Manual
+            ? $this->resolvePreacherAssignment($options)
+            : null;
+
+        if ($resolved !== null
+            && ($resolved['preacher_source'] !== PreacherSource::Default || $existing->preacher_source === PreacherSource::Default)) {
             $updates['preacher'] = $resolved['preacher_model']->name;
             $updates['preacher_id'] = $resolved['preacher_model']->id;
             $updates['preacher_source'] = $resolved['preacher_source'];
@@ -508,8 +527,9 @@ class SermonCreationService
     private function shouldUpgradeSourceType(Sermon $existing, SermonCreationOptions $options): bool
     {
         $rank = static fn (?SermonSourceType $type): int => match ($type) {
-            SermonSourceType::Livestream => 3,
-            SermonSourceType::VideoUpload => 2,
+            SermonSourceType::Livestream => 4,
+            SermonSourceType::VideoUpload => 3,
+            SermonSourceType::AudioService => 2,
             SermonSourceType::AudioUpload, SermonSourceType::Manual => 1,
             null => 0,
         };

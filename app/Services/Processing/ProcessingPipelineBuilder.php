@@ -357,7 +357,9 @@ class ProcessingPipelineBuilder
      */
     private function historicSermonVideoStorageGate(MediaProcessingLog $log): array
     {
-        if ($log->historic_import_operation_id === null) {
+        // No video is stored for a sermon cut as audio, so there is nothing to wait for:
+        // the producer in SubmitToProcessing is omitted on the same decision.
+        if ($log->historic_import_operation_id === null || ! app(RequiredMediaOutputs::class)->requiresMainVideo($log)) {
             return [];
         }
 

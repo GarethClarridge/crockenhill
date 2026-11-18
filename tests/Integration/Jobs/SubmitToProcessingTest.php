@@ -10,6 +10,8 @@ use App\Enums\TalkType;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\PromoteHistoricAssets;
+use App\Enums\ProcessingIntent;
+use App\Enums\SermonSourceType;
 use App\Jobs\StoreSermonVideo;
 use App\Jobs\SubmitToProcessing;
 use App\Models\ChurchService;
@@ -229,6 +231,35 @@ class SubmitToProcessingTest extends TestCase
         $this->assertSame(1, Sermon::query()->where('livestream_processing_id', $log->processing_id)->count());
 
         Queue::assertPushed(StoreSermonVideo::class);
+    }
+
+    #[Test]
+    public function a_sermon_cut_as_audio_stores_no_video_and_records_its_service_audio_source(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('sermons/audio/service-recut.mp3', 'fake-audio-content');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+
+        $sermon = Sermon::factory()->create(['audio_file_path' => 'sermons/audio/old.mp3', 'livestream_processing_id' => null]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_id' => $sermon->id,
+            'audio_file_path' => 'sermons/audio/service-recut.mp3',
+            'video_file_path' => null,
+            'sermon_start_time' => 300.0,
+            'sermon_end_time' => 2100.0,
+        ]);
+
+        $mockCreationService = $this->createMock(SermonCreationService::class);
+        $mockCreationService->expects($this->never())->method('createSermon');
+
+        (new SubmitToProcessing($log))->handle($mockCreationService);
+
+        $sermon->refresh();
+        $this->assertSame('sermons/audio/service-recut.mp3', $sermon->audio_file_path);
+        $this->assertSame(SermonSourceType::AudioService, $sermon->source_type);
+        Queue::assertNotPushed(StoreSermonVideo::class);
+        $this->assertSame(0, HistoricImportNestedJob::query()->count());
     }
 
     #[Test]

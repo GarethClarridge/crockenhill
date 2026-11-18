@@ -6,6 +6,7 @@ namespace Tests\Integration\Services;
 
 use App\Data\SermonCreationOptions;
 use App\Enums\PreacherSource;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\SermonSourceType;
@@ -894,7 +895,10 @@ class SermonCreationServiceTest extends TestCase
         $this->assertSame($existing->id, $sermon->id);
         $this->assertSame($originalSlug, $sermon->slug);
         $this->assertSame($originalTitle, $sermon->title);
-        $this->assertSame('audio/legacy.mp3', $sermon->audio_file_path);
+        // The re-cut's MP3 and length replace the old ones (audio-only plan §4.2): an
+        // enrichment that kept the old MP3 published left the old cut live beside the new video.
+        $this->assertSame('sermons/audio/livestream.mp3', $sermon->audio_file_path);
+        $this->assertSame(2600.0, (float) $sermon->duration);
         $this->assertSame('sermons/video/livestream.mp4', $sermon->video_file_path);
         $this->assertSame($log->processing_id, $sermon->livestream_processing_id);
         $this->assertSame('Romans', $sermon->series);
@@ -903,6 +907,88 @@ class SermonCreationServiceTest extends TestCase
         $this->assertSame('Pastor Verified', $sermon->preacher);
         $this->assertSame(PreacherSource::Id3, $sermon->preacher_source);
         $this->assertSame(1, Sermon::query()->where('date', '2023-05-21')->where('service', SermonService::Morning->value)->where('content_type', TalkType::Sermon->value)->count());
+    }
+
+    #[Test]
+    public function a_whole_service_cut_as_audio_enriches_a_plain_audio_sermon_and_replaces_its_mp3(): void
+    {
+        $existing = Sermon::factory()->create([
+            'date' => '2005-06-12', 'service' => SermonService::Evening, 'content_type' => TalkType::Sermon,
+            'audio_file_path' => 'sermons/audio/2005/06/old.mp3', 'video_file_path' => null, 'livestream_processing_id' => null,
+            'source_type' => SermonSourceType::AudioUpload, 'duration' => 2810.0, 'series' => 'Ephesians',
+            'preacher' => 'Pastor Tagged', 'preacher_source' => PreacherSource::Id3, 'needs_preacher_review' => false,
+        ]);
+        $log = MediaProcessingLog::factory()->audio()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'extracted_date' => '2005-06-12', 'extracted_service' => SermonService::Evening, 'processing_metadata' => [],
+        ]);
+
+        $sermon = $this->service->createSermon($log, new SermonCreationOptions(
+            audioFilePath: 'sermons/audio/2005/06/recut.mp3', originalFilename: 'service.mp3',
+            sourceType: SermonCreationOptions::serviceSourceType($log),
+            livestreamProcessingId: $log->processing_id, segmentStartTime: 412.0, segmentEndTime: 2902.5,
+            service: SermonService::Evening, date: '2005-06-12',
+        ));
+
+        $this->assertSame($existing->id, $sermon->id);
+        $this->assertSame($existing->slug, $sermon->slug);
+        $this->assertSame(SermonSourceType::AudioService, $sermon->source_type);
+        $this->assertSame('sermons/audio/2005/06/recut.mp3', $sermon->audio_file_path);
+        $this->assertNull($sermon->video_file_path);
+        $this->assertSame(2490.5, (float) $sermon->duration);
+        $this->assertSame('Ephesians', $sermon->series);
+        $this->assertSame('Pastor Tagged', $sermon->preacher);
+        $this->assertSame(PreacherSource::Id3, $sermon->preacher_source);
+    }
+
+    #[Test]
+    public function a_second_audio_service_cut_keeps_the_points_and_the_named_preacher_it_already_has(): void
+    {
+        $log = MediaProcessingLog::factory()->audio()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'extracted_date' => '2005-06-12', 'extracted_service' => SermonService::Evening, 'processing_metadata' => [],
+        ]);
+        $earlierRun = MediaProcessingLog::factory()->audio()->create(['processing_intent' => ProcessingIntent::WholeService]);
+        $existing = Sermon::factory()->create([
+            'date' => '2005-06-12', 'service' => SermonService::Evening, 'content_type' => TalkType::Sermon,
+            'audio_file_path' => 'sermons/audio/2005/06/first-recut.mp3', 'video_file_path' => null,
+            'livestream_processing_id' => $earlierRun->processing_id, 'source_type' => SermonSourceType::AudioService,
+            'points' => ['Kept point'], 'preacher' => 'Pastor Tagged', 'preacher_source' => PreacherSource::Id3,
+        ]);
+
+        $sermon = $this->service->createSermon($log, new SermonCreationOptions(
+            audioFilePath: 'sermons/audio/2005/06/second-recut.mp3', originalFilename: 'service.mp3',
+            sourceType: SermonSourceType::AudioService, aiAnalysis: ['points' => ['New point']],
+            livestreamProcessingId: $log->processing_id, service: SermonService::Evening, date: '2005-06-12',
+        ));
+
+        $this->assertSame($existing->id, $sermon->id);
+        $this->assertSame('sermons/audio/2005/06/second-recut.mp3', $sermon->audio_file_path);
+        $this->assertSame(['Kept point'], $sermon->points);
+        $this->assertSame('Pastor Tagged', $sermon->preacher);
+        $this->assertSame(PreacherSource::Id3, $sermon->preacher_source);
+    }
+
+    #[Test]
+    public function an_audio_service_cut_does_not_displace_a_sermon_with_video(): void
+    {
+        $videoLog = MediaProcessingLog::factory()->livestream()->create();
+        Sermon::factory()->create([
+            'date' => '2024-05-12', 'service' => SermonService::Morning, 'content_type' => TalkType::Sermon,
+            'audio_file_path' => 'audio/from-livestream.mp3', 'video_file_path' => 'video/from-livestream.mp4',
+            'livestream_processing_id' => $videoLog->processing_id, 'source_type' => SermonSourceType::Livestream,
+        ]);
+        $log = MediaProcessingLog::factory()->audio()->create([
+            'processing_intent' => ProcessingIntent::WholeService, 'processing_metadata' => [],
+        ]);
+
+        $this->expectException(SermonRichnessDowngradeException::class);
+
+        $this->service->createSermon($log, new SermonCreationOptions(
+            audioFilePath: 'audio/service.mp3', originalFilename: 'service.mp3',
+            sourceType: SermonSourceType::AudioService, livestreamProcessingId: $log->processing_id,
+            service: SermonService::Morning, date: '2024-05-12',
+        ));
     }
 
     #[Test]

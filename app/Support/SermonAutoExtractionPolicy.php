@@ -9,6 +9,7 @@ use App\Actions\FlagSermonAudioLengthMismatch;
 use App\Actions\FlagSermonAudioLoudnessMissed;
 use App\Actions\FlagSermonAudioPartUntreated;
 use App\Actions\FlagSermonAudioSpeechNearNoise;
+use App\Actions\FlagSermonRecutShortening;
 use App\Actions\FlagSermonPartsNotExtracted;
 use App\Actions\FlagSermonTextPredatesEvidence;
 use App\Actions\HoldSectionForContentReview;
@@ -97,6 +98,7 @@ class SermonAutoExtractionPolicy
         FlagSermonAudioPartUntreated::FLAG,
         FlagSermonAudioLoudnessMissed::FLAG,
         FlagSermonAudioSpeechNearNoise::FLAG,
+        FlagSermonRecutShortening::FLAG,
         FlagPublishedReferenceContradictsSermon::FLAG,
     ];
 

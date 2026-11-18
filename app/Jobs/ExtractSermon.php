@@ -8,6 +8,7 @@ use App\Actions\FlagSermonAudioLengthMismatch;
 use App\Actions\FlagSermonAudioLoudnessMissed;
 use App\Actions\FlagSermonAudioPartUntreated;
 use App\Actions\FlagSermonAudioSpeechNearNoise;
+use App\Actions\FlagSermonRecutShortening;
 use App\Data\ServiceSectionMetadata;
 use App\Data\ServiceSermonAbsence;
 use App\Data\ServiceStructure;
@@ -24,6 +25,7 @@ use App\Services\Media\Video\VideoStorageService;
 use App\Services\Processing\ProcessingNotificationRouter;
 use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\SermonMetadataIntegrationService;
+use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\BetterSermonRecording;
 use App\Services\Sermon\SermonExtractionPlanResolver;
@@ -176,6 +178,9 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                  * AAC. It is the video's whole audio track by construction: the MP3 used
                  * to be cut again, and 12 historic sermons lost their closing words.
                  */
+                // A service with no moving picture is cut as its MP3 alone (decided from the
+                // source's probed capabilities); a recording in parts is cut at its joins.
+                $withVideo = app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog);
                 $media = $videoExtractor->extractMedia(
                     $videoPath,
                     $extractionPlan['mode'] === 'concat_spans'
@@ -185,11 +190,17 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                     $this->processingLog->processing_id.'_sermon.mp4',
                     treatmentOverrides: AudioTreatmentSettings::overridesFor($this->processingLog, AudioProfile::Speech),
                     withPublicAudio: true,
+                    withVideo: $withVideo,
+                    sourceMap: $this->processingLog->serviceSourceMap(),
                 );
-                $sermonVideoPath = $media->requireVideoPath();
 
-                $sermonVideoAbsolutePath = Storage::disk($tempDisk)->path($sermonVideoPath);
-                $observedDuration = $durationProbe->durationOf($sermonVideoAbsolutePath);
+                if ($withVideo) {
+                    $sermonVideoPath = $media->requireVideoPath();
+                    $observedDuration = $durationProbe->durationOf(Storage::disk($tempDisk)->path($sermonVideoPath));
+                } else {
+                    $sermonVideoPath = null;
+                    $observedDuration = $media->audioOnlySeconds();
+                }
 
                 $audioExtractionResult = $videoExtractor->storePublicAudio(
                     (string) $media->audioPath,
@@ -225,6 +236,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             (new FlagSermonAudioPartUntreated)($this->processingLog, $media);
             (new FlagSermonAudioLoudnessMissed)($this->processingLog, $media);
             (new FlagSermonAudioSpeechNearNoise)($this->processingLog, $media);
+            app(FlagSermonRecutShortening::class)($this->processingLog, $audioDuration ?? $observedDuration);
 
             /**
              * Read before the update: the trim block about to be overwritten is

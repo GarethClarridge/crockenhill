@@ -7,6 +7,7 @@ namespace Tests\Integration\Jobs;
 use App\Actions\FlagPublishedReferenceContradictsSermon;
 use App\Contracts\SermonAnalysisInterface;
 use App\Data\SermonAnalysis;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonTitleProvenance;
 use App\Enums\ServiceSectionType;
 use App\Jobs\ProcessTranscriptWithAI;
@@ -65,6 +66,49 @@ class ProcessTranscriptWithAITest extends TestCase
         (new ProcessTranscriptWithAI($log))->handle($analysis, app(SermonRepository::class));
         $this->assertSame($reference, $sermon->fresh()->reference);
         $this->assertSame('curated', $sermon->fresh()->reference_provenance?->value);
+    }
+
+    #[Test]
+    public function a_recut_of_a_sermon_that_was_already_public_keeps_its_url_summary_and_points(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/recut.txt', $this->sampleTranscript);
+        $sermon = Sermon::factory()->create([
+            'title' => 'Evening Sermon - June 12, 2005', 'title_provenance' => null,
+            'slug' => 'evening-sermon-june-12-2005', 'summary' => 'The summary visitors have read.',
+            'points' => ['The point visitors have read'], 'created_at' => now()->subYears(3),
+        ]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_id' => $sermon->id, 'transcript_file_path' => 'transcripts/recut.txt',
+        ]);
+        $analysis = $this->createMock(SermonAnalysisInterface::class);
+        $analysis->expects($this->once())->method('analyzeSermon')->willReturn($this->createAnalysis('The Good Shepherd'));
+
+        (new ProcessTranscriptWithAI($log))->handle($analysis, app(SermonRepository::class));
+
+        $fresh = $sermon->fresh();
+        $this->assertSame('evening-sermon-june-12-2005', $fresh->slug);
+        $this->assertSame('The summary visitors have read.', $fresh->summary);
+        $this->assertSame(['The point visitors have read'], $fresh->points);
+    }
+
+    #[Test]
+    public function a_recut_fills_analysis_the_sermon_never_had(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/recut-empty.txt', $this->sampleTranscript);
+        $sermon = Sermon::factory()->create(['summary' => null, 'points' => null, 'created_at' => now()->subYears(3)]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'sermon_id' => $sermon->id, 'transcript_file_path' => 'transcripts/recut-empty.txt',
+        ]);
+        $analysis = $this->createMock(SermonAnalysisInterface::class);
+        $analysis->expects($this->once())->method('analyzeSermon')->willReturn($this->createAnalysis());
+
+        (new ProcessTranscriptWithAI($log))->handle($analysis, app(SermonRepository::class));
+
+        $this->assertSame('A sermon about Jesus as the Good Shepherd.', $sermon->fresh()->summary);
+        $this->assertSame(['Jesus is the Good Shepherd', 'He knows His sheep'], $sermon->fresh()->points);
     }
 
     #[Test]

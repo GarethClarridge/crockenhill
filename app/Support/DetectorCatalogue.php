@@ -11,6 +11,7 @@ use App\Actions\FlagSermonAudioLengthMismatch;
 use App\Actions\FlagSermonAudioLoudnessMissed;
 use App\Actions\FlagSermonAudioPartUntreated;
 use App\Actions\FlagSermonAudioSpeechNearNoise;
+use App\Actions\FlagSermonRecutShortening;
 use App\Actions\FlagSermonPartsNotExtracted;
 use App\Actions\FlagSermonTextPredatesEvidence;
 use App\Actions\FlagSuspectTranscriptRepetition;
@@ -660,6 +661,16 @@ class DetectorCatalogue
                 unit: DetectorUnit::Sermon,
                 summary: 'Speech in a sermon part stands less than 20 dB above the room noise between its words, so raising it to the target loudness raises the room with it; the operator decides whether to keep it.',
                 owningClass: FlagSermonAudioSpeechNearNoise::class,
+            ),
+            new DetectorEntry(
+                id: 'sermon-recut-much-shorter',
+                surface: DetectorSurface::SectionReviewFlag,
+                signals: [FlagSermonRecutShortening::FLAG],
+                status: DetectorStatus::Promoted,
+                severity: DetectorSeverity::ContentLost,
+                unit: DetectorUnit::Sermon,
+                summary: 'A re-cut of a sermon that already has a published recording came out much shorter than that recording, or the old recording could not be measured, so sermon may have been lost; the operator compares the two.',
+                owningClass: FlagSermonRecutShortening::class,
             ),
             new DetectorEntry(
                 id: 'sermon-parts-not-extracted',

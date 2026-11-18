@@ -632,6 +632,21 @@ class Sermon extends Model implements Sitemapable
      * apply exactly the same rule; two copies could drift into disagreeing about
      * which titles are safe to replace.
      */
+    /**
+     * Whether this sermon was already recorded before the run now processing it
+     * began: a re-cut of an existing sermon rather than one the run created.
+     *
+     * Timestamps are whole seconds, so a row written in the second before the run
+     * is not taken as older; a sermon being re-cut is years old, and a run creates
+     * its own sermon well after it starts.
+     */
+    public function predatesRun(MediaProcessingLog $run): bool
+    {
+        return $this->created_at !== null
+            && $run->created_at !== null
+            && $this->created_at->lt($run->created_at->copy()->subSecond());
+    }
+
     public function titleMayBeReplacedByAnalysis(): bool
     {
         return match ($this->title_provenance) {

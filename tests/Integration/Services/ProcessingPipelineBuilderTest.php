@@ -6,6 +6,7 @@ namespace Tests\Integration\Services;
 
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
+use App\Enums\ProcessingIntent;
 use App\Jobs\AwaitHistoricSermonVideoStorage;
 use App\Jobs\ClassifyServiceAudio;
 use App\Jobs\CleanupTemporaryFiles;
@@ -214,6 +215,21 @@ class ProcessingPipelineBuilderTest extends TestCase
         $this->assertInstanceOf(SendCompletionNotification::class, $jobs[19]);
         $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[20]);
         $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[21]);
+    }
+
+    #[Test]
+    public function a_historic_service_cut_as_audio_has_no_video_storage_to_wait_for(): void
+    {
+        $operation = $this->createHistoricImportOperation();
+        $log = MediaProcessingLog::factory()->audio()->pending()->create([
+            'historic_import_operation_id' => $operation->id,
+            'processing_intent' => ProcessingIntent::WholeService,
+        ]);
+
+        $classes = array_map(static fn (object $job): string => $job::class, $this->builder->buildLivestreamChainJobs($log));
+
+        $this->assertNotContains(AwaitHistoricSermonVideoStorage::class, $classes);
+        $this->assertContains(SubmitToProcessing::class, $classes);
     }
 
     #[Test]

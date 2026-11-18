@@ -13,6 +13,7 @@ use App\Models\Sermon;
 use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingRunOrchestrator;
+use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Sermon\BetterSermonRecording;
 use App\Services\Sermon\SermonCreationService;
 use App\Traits\ChecksCancellation;
@@ -171,7 +172,10 @@ class SubmitToProcessing implements ShouldQueue
 
             // Keep video upload independent so it does not block transcription, but make
             // historic uploads operation-owned so the downstream historic chain can await it.
-            $this->dispatchSermonVideo($sermonId);
+            // A sermon cut as audio has no video to store, and its chain has no waiter for one.
+            if (app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog)) {
+                $this->dispatchSermonVideo($sermonId);
+            }
 
             // Validate that the sermon record has a valid audio file path
             if ($sermonId) {
@@ -268,7 +272,7 @@ class SubmitToProcessing implements ShouldQueue
     {
         $updates = [
             'audio_file_path' => $this->processingLog->audio_file_path,
-            'source_type' => SermonSourceType::Livestream,
+            'source_type' => SermonCreationOptions::serviceSourceType($this->processingLog),
             'livestream_processing_id' => $this->processingLog->processing_id,
             'segment_start_time' => $this->processingLog->sermon_start_time,
             'segment_end_time' => $this->processingLog->sermon_end_time,
