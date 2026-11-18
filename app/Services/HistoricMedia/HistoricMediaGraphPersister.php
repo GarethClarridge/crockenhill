@@ -6,6 +6,7 @@ namespace App\Services\HistoricMedia;
 
 use App\Data\HistoricProcessingResultImportPlan;
 use App\Data\ServiceSectionMetadata;
+use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonReferenceProvenance;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -862,6 +863,7 @@ class HistoricMediaGraphPersister
                 'matched_item_id' => $this->serviceItemId($payload['matched_item_identity'] ?? null, $serviceItems),
                 'expected_item_id' => $this->serviceItemId($payload['expected_item_identity'] ?? null, $serviceItems),
                 'song_match_type' => $payload['song_match_type'],
+                'output_media_kind' => $payload['output_media_kind'] ?? null,
                 /**
                  * Sections are born unpublished. `service_sections_publication_media_check`
                  * refuses an approved or published row whose extraction media and
@@ -1167,6 +1169,9 @@ class HistoricMediaGraphPersister
                 'service_section_id' => $section->id,
                 'church_service_id' => $churchService?->id,
                 'video_file_path' => $payload['video_file_path'],
+                // Bundles written before song clips had a kind hold only videos.
+                'media_kind' => $payload['media_kind'] ?? 'video',
+                'mime_type' => $payload['mime_type'] ?? 'video/mp4',
                 'duration' => $payload['duration'],
                 'recorded_date' => $payload['recorded_date'],
                 'is_featured' => $payload['is_featured'],
@@ -1704,8 +1709,9 @@ class HistoricMediaGraphPersister
         }
 
         $missing = [];
+        $audioOnly = $section->outputMediaKind() === MediaOutputKind::Audio;
 
-        if ($section->extracted_video_path === null) {
+        if (! $audioOnly && $section->extracted_video_path === null) {
             $missing[] = 'extracted_video_path';
         }
 
@@ -1713,7 +1719,7 @@ class HistoricMediaGraphPersister
             $missing[] = 'extracted_at';
         }
 
-        if ($section->section_type !== ServiceSectionType::Song && $section->extracted_audio_path === null) {
+        if (($audioOnly || $section->section_type !== ServiceSectionType::Song) && $section->extracted_audio_path === null) {
             $missing[] = 'extracted_audio_path';
         }
 

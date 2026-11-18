@@ -140,10 +140,17 @@
                                         </p>
                                         @if ($item['song_video_url'])
                                             <div class="overflow-hidden rounded-lg border border-gray-200 bg-white p-3">
-                                                <p class="mb-3 text-sm font-semibold text-cbc-teal-dark">Performance video</p>
-                                                <video src="{{ $item['song_video_url'] }}" class="w-full rounded-md bg-slate-950" controls>
-                                                    Your browser does not support the video element.
-                                                </video>
+                                                @if ($item['song_video_is_audio'] ?? false)
+                                                    <p class="mb-3 text-sm font-semibold text-cbc-teal-dark">Performance recording</p>
+                                                    <audio src="{{ $item['song_video_url'] }}" class="w-full" controls preload="none">
+                                                        Your browser does not support the audio element.
+                                                    </audio>
+                                                @else
+                                                    <p class="mb-3 text-sm font-semibold text-cbc-teal-dark">Performance video</p>
+                                                    <video src="{{ $item['song_video_url'] }}" class="w-full rounded-md bg-slate-950" controls>
+                                                        Your browser does not support the video element.
+                                                    </video>
+                                                @endif
                                                 <x-song-quiet-recording-note :quiet="$item['song_video_quiet'] ?? false" class="mt-3" />
                                             </div>
                                         @endif

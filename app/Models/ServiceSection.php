@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Data\ServiceSectionMetadata;
 use App\Data\ServiceSectionMetadataCast;
 use App\Data\TalkSpeakerMetadata;
+use App\Enums\MediaOutputKind;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionStatus;
@@ -49,6 +50,7 @@ use Illuminate\Validation\Rule;
  * @property int|null $published_sermon_id
  * @property string|null $extracted_video_path
  * @property string|null $extracted_audio_path
+ * @property MediaOutputKind|null $output_media_kind
  * @property string|null $asset_disk
  * @property Carbon|null $published_at
  * @property Carbon|null $extracted_at
@@ -98,6 +100,7 @@ class ServiceSection extends Model
         'published_at',
         'extracted_video_path',
         'extracted_audio_path',
+        'output_media_kind',
         'asset_disk',
         'extracted_at',
         'unpublished_expires_at',
@@ -113,6 +116,7 @@ class ServiceSection extends Model
             'media_processing_log_id' => 'integer',
             'church_service_item_id' => 'integer',
             'section_type' => ServiceSectionType::class,
+            'output_media_kind' => MediaOutputKind::class,
             'section_order' => 'integer',
             'start_time' => 'float',
             'end_time' => 'float',
@@ -295,6 +299,25 @@ class ServiceSection extends Model
     public function mediaSignature(): string
     {
         return hash('sha256', (string) json_encode($this->mediaSignaturePayload()));
+    }
+
+    /**
+     * What this section is cut as. Rows cut before the kind was recorded are video.
+     */
+    public function outputMediaKind(): MediaOutputKind
+    {
+        return $this->output_media_kind ?? MediaOutputKind::Video;
+    }
+
+    /**
+     * The one file a song clip is published from: its video, or for a service
+     * recorded as sound only, its MP3.
+     */
+    public function songClipPath(): ?string
+    {
+        return $this->outputMediaKind() === MediaOutputKind::Audio
+            ? $this->extracted_audio_path
+            : $this->extracted_video_path;
     }
 
     /**

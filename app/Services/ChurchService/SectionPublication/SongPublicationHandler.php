@@ -7,6 +7,7 @@ namespace App\Services\ChurchService\SectionPublication;
 use App\Contracts\SectionPublicationHandler;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\AudioProfile;
+use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Models\ChurchServiceItem;
@@ -188,14 +189,16 @@ class SongPublicationHandler implements SectionPublicationHandler
             ));
         }
 
-        $videoPath = $section->extracted_video_path;
+        // The clip's one file: its video, or the MP3 of a service recorded as sound only.
+        $videoPath = $section->songClipPath();
+        $audioOnly = $section->outputMediaKind() === MediaOutputKind::Audio;
 
         if (! is_string($videoPath) || $videoPath === '') {
-            throw new \RuntimeException('Section video path missing for song publication');
+            throw new \RuntimeException('Section clip path missing for song publication');
         }
 
         if (! Storage::disk($section->extractedAssetDisk())->exists($videoPath)) {
-            throw new \RuntimeException('Section video file is missing for song publication');
+            throw new \RuntimeException('Section clip file is missing for song publication');
         }
 
         $item = $section->churchServiceItem;
@@ -237,7 +240,11 @@ class SongPublicationHandler implements SectionPublicationHandler
             }
         }
 
-        $section->extracted_video_path = $promotedPath;
+        if ($audioOnly) {
+            $section->extracted_audio_path = $promotedPath;
+        } else {
+            $section->extracted_video_path = $promotedPath;
+        }
         $section->asset_disk = $this->songVideoService->storageDisk();
         $metadata = $section->metadata?->toArray() ?? [];
         $metadata['song_video_extraction'] = [
@@ -392,7 +399,7 @@ class SongPublicationHandler implements SectionPublicationHandler
     {
         /** @var ChurchServiceItem $item validated in publish() */
         $item = $section->churchServiceItem;
-        $targetPath = 'sermons/songs/'.$item->song_id.'/'.$section->id.'.mp4';
+        $targetPath = 'sermons/songs/'.$item->song_id.'/'.$section->id.'.'.($section->outputMediaKind() === MediaOutputKind::Audio ? 'mp3' : 'mp4');
 
         $sourceDisk = $section->extractedAssetDisk();
         $targetDisk = $this->songVideoService->storageDisk();

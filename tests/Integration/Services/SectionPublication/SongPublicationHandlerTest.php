@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Services\SectionPublication;
 
 use App\Enums\AudioProfile;
+use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
@@ -507,6 +508,44 @@ class SongPublicationHandlerTest extends TestCase
         $this->assertEquals($expectedPath, $songVideo->video_file_path);
         $this->assertEquals($section->duration, $songVideo->duration);
         $this->assertEquals('2026-03-15', $songVideo->recorded_date->toDateString());
+    }
+
+    #[Test]
+    public function a_song_from_a_service_recorded_as_sound_publishes_its_mp3_as_a_members_audio_clip(): void
+    {
+        Storage::fake('public');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+
+        $song = Song::factory()->create();
+        $audioPath = 'section-publications/99-abcdef0123456789/song.mp3';
+        Storage::disk('public')->put($audioPath, 'extracted-song-audio');
+        $section = $this->makePublishableSection($song, 'unused.mp4');
+        $section->forceFill(['output_media_kind' => MediaOutputKind::Audio, 'extracted_video_path' => null, 'extracted_audio_path' => $audioPath])->save();
+
+        $this->assertTrue($this->handler->hasReusableExtractedMedia($section->fresh()));
+        $this->handler->publish($section->fresh());
+
+        $section->refresh();
+        $expectedPath = 'sermons/songs/'.$song->id.'/'.$section->id.'.mp3';
+        $this->assertEquals(ServiceSectionPublicationStatus::Published, $section->publication_status);
+        $this->assertSame($expectedPath, $section->extracted_audio_path);
+        $this->assertNull($section->extracted_video_path);
+        $this->assertSame('extracted-song-audio', Storage::disk('local')->get($expectedPath));
+        $this->assertSame('private', Storage::disk('local')->getVisibility($expectedPath));
+
+        $clip = SongVideo::query()->where('service_section_id', $section->id)->firstOrFail();
+        $this->assertSame($expectedPath, $clip->video_file_path);
+        $this->assertSame(MediaOutputKind::Audio, $clip->media_kind);
+        $this->assertSame('audio/mpeg', $clip->mime_type);
+    }
+
+    #[Test]
+    public function an_audio_song_without_its_mp3_has_no_reusable_media(): void
+    {
+        $section = $this->makePublishableSection(Song::factory()->create(), 'unused.mp4');
+        $section->forceFill(['output_media_kind' => MediaOutputKind::Audio, 'extracted_audio_path' => null, 'extracted_video_path' => null])->saveQuietly();
+
+        $this->assertFalse($this->handler->hasReusableExtractedMedia($section->fresh()));
     }
 
     #[Test]

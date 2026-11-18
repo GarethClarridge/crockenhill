@@ -390,6 +390,7 @@ class MediaProcessingLog extends Model
         return $query->where(function (Builder $query): void {
             $query
                 ->where('processing_type', MediaType::Livestream->value)
+                ->orWhere('processing_intent', ProcessingIntent::WholeService->value)
                 ->orWhere(function (Builder $query): void {
                     $query
                         ->where('processing_type', MediaType::Video->value)
@@ -2055,9 +2056,13 @@ class MediaProcessingLog extends Model
             && $this->videoProcessingMode() === self::VIDEO_PROCESSING_MODE_AUTO_TRIM;
     }
 
+    /**
+     * A whole service of any medium (a livestream, or an audio upload submitted as a
+     * whole service) or an auto-trimmed video goes through segmentation.
+     */
     public function usesSegmentationPipeline(): bool
     {
-        return $this->processing_type === MediaType::Livestream
+        return $this->isWholeServiceRun()
             || $this->isAutoTrimVideoRun();
     }
 

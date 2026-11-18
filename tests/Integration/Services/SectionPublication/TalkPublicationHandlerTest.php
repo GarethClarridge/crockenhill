@@ -6,6 +6,8 @@ namespace Tests\Integration\Services\SectionPublication;
 
 use App\Data\ServiceSectionMetadata;
 use App\Enums\AudioProfile;
+use App\Enums\MediaOutputKind;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
@@ -311,6 +313,53 @@ class TalkPublicationHandlerTest extends TestCase
         // Assets should be promoted
         Storage::disk('public')->assertExists($section->extracted_video_path);
         Storage::disk('public')->assertExists($section->extracted_audio_path);
+    }
+
+    #[Test]
+    public function a_talk_from_a_service_recorded_as_sound_publishes_its_mp3_alone(): void
+    {
+        Storage::fake('public');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+
+        $audioPath = 'section-publications/1-abcdef0123456789/audio.mp3';
+        Storage::disk('public')->put($audioPath, 'audio-content');
+
+        $processingLog = MediaProcessingLog::factory()->audio()->create(['processing_intent' => ProcessingIntent::WholeService]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id,
+            'section_type' => ServiceSectionType::Sermon->value,
+            'output_media_kind' => MediaOutputKind::Audio,
+            'extracted_video_path' => null,
+            'extracted_audio_path' => $audioPath,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+        ]);
+        $section->forceFill(['extracted_video_path' => null])->saveQuietly();
+        $section->refresh();
+        $section->metadata = ServiceSectionMetadata::fromArray([
+            'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
+            'publication' => ['approved_signature' => $section->classificationSignature()],
+        ]);
+        $section->publication_status = ServiceSectionPublicationStatus::Approved;
+        $section->extracted_at = now();
+        $section->save();
+
+        $this->assertTrue($this->handler->hasReusableExtractedMedia($section));
+
+        $this->identityResolver->shouldReceive('resolve')->once()->andReturn(['date' => now()->toDateString(), 'service' => SermonService::Morning]);
+        $this->publicationTransitions->shouldReceive('transition')->once()->andReturnUsing(function ($section, $status) {
+            $section->publication_status = $status;
+
+            return true;
+        });
+        $sermon = Sermon::factory()->create();
+        $this->sermonCreationService->shouldReceive('createSermon')->once()->andReturn($sermon);
+
+        $this->handler->publish($section);
+
+        $section->refresh();
+        $this->assertSame($sermon->id, $section->published_sermon_id);
+        $this->assertNull($section->extracted_video_path);
+        Storage::disk('public')->assertExists((string) $section->extracted_audio_path);
     }
 
     #[Test]

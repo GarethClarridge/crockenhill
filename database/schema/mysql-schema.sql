@@ -1332,6 +1332,7 @@ CREATE TABLE `service_sections` (
   `published_at` timestamp NULL DEFAULT NULL,
   `extracted_video_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `extracted_audio_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `output_media_kind` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `asset_disk` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `extracted_at` timestamp NULL DEFAULT NULL,
   `unpublished_expires_at` timestamp NULL DEFAULT NULL,
@@ -1359,7 +1360,7 @@ CREATE TABLE `service_sections` (
   CONSTRAINT `service_sections_published_sermon_id_foreign` FOREIGN KEY (`published_sermon_id`) REFERENCES `sermons` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `service_sections_confidence_range_check` CHECK (((`confidence` is null) or ((`confidence` >= 0.000) and (`confidence` <= 1.000)))),
   CONSTRAINT `service_sections_publication_link_check` CHECK ((((`publication_status` = _utf8mb4'published') and (`published_at` is not null)) or ((`publication_status` <> _utf8mb4'published') and (`published_sermon_id` is null) and (`published_at` is null)))),
-  CONSTRAINT `service_sections_publication_media_check` CHECK ((((`publication_status` in (_utf8mb4'approved',_utf8mb4'published')) and (`extracted_video_path` is not null) and (`extracted_at` is not null) and ((`section_type` = _utf8mb4'song') or (`extracted_audio_path` is not null))) or (`publication_status` in (_utf8mb4'not_applicable',_utf8mb4'pending_approval',_utf8mb4'rejected')))),
+  CONSTRAINT `service_sections_publication_media_check` CHECK (((`publication_status` in (_utf8mb4'not_applicable',_utf8mb4'pending_approval',_utf8mb4'rejected')) or ((`publication_status` in (_utf8mb4'approved',_utf8mb4'published')) and (`extracted_at` is not null) and (((coalesce(`output_media_kind`,_utf8mb4'video') = _utf8mb4'video') and (`extracted_video_path` is not null) and ((`section_type` = _utf8mb4'song') or (`extracted_audio_path` is not null))) or ((coalesce(`output_media_kind`,_utf8mb4'video') = _utf8mb4'audio') and (`extracted_audio_path` is not null) and (`extracted_video_path` is null)))))),
   CONSTRAINT `service_sections_timing_invariants_check` CHECK (((`start_time` >= 0) and (`end_time` > `start_time`) and (`duration` >= 0) and (abs(((`end_time` - `start_time`) - `duration`)) <= 0.050)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1477,6 +1478,8 @@ CREATE TABLE `song_videos` (
   `service_section_id` bigint unsigned DEFAULT NULL,
   `church_service_id` bigint unsigned DEFAULT NULL,
   `video_file_path` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `media_kind` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'video',
+  `mime_type` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'video/mp4',
   `duration` double DEFAULT NULL,
   `recorded_date` date DEFAULT NULL,
   `is_featured` tinyint(1) NOT NULL DEFAULT '0',
@@ -1498,6 +1501,7 @@ CREATE TABLE `song_videos` (
   CONSTRAINT `song_videos_service_section_id_foreign` FOREIGN KEY (`service_section_id`) REFERENCES `service_sections` (`id`) ON DELETE SET NULL,
   CONSTRAINT `song_videos_song_id_foreign` FOREIGN KEY (`song_id`) REFERENCES `songs` (`id`) ON DELETE CASCADE,
   CONSTRAINT `song_videos_duration_check` CHECK (((`duration` >= 0) or (`duration` is null))),
+  CONSTRAINT `song_videos_media_kind_check` CHECK ((((`media_kind` = _utf8mb4'video') and (`mime_type` = _utf8mb4'video/mp4')) or ((`media_kind` = _utf8mb4'audio') and (`mime_type` = _utf8mb4'audio/mpeg')))),
   CONSTRAINT `song_videos_video_file_path_format_check` CHECK (((`video_file_path` <> _utf8mb4'') and (cast(`video_file_path` as char charset binary) = trim(`video_file_path`))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1940,3 +1944,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_17_144430_creat
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_17_172952_create_speaker_embeddings_table',114);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_181832_add_processing_intent_to_media_processing_logs_table',115);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_185217_add_audio_service_to_sermon_source_type',116);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_191116_add_output_media_kind_to_service_sections_and_song_videos',117);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Public;
 
+use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -278,6 +279,7 @@ class PublicChurchServiceArchiveService
                 : null,
             'song_video_url' => $video === null ? null : $this->songVideoService->getVideoUrl($video),
             'song_video_quiet' => $video !== null && $video->quiet_recording,
+            'song_video_is_audio' => $video !== null && $video->media_kind === MediaOutputKind::Audio,
             'sermon_view' => null,
             'sort' => $sortKey,
         ];

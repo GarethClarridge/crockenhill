@@ -8,7 +8,6 @@ use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceSectionMetadata;
 use App\Data\SuspectTranscriptBlock;
 use App\Enums\ChurchServiceItemSource;
-use App\Enums\MediaType;
 use App\Enums\ProcessingStep;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
@@ -108,7 +107,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             return;
         }
 
-        if ($this->processingLog->processing_type !== MediaType::Livestream) {
+        if (! $this->processingLog->isWholeServiceRun()) {
             $this->logStepSkipped(ChurchServiceProcessingTimeline::MATCH_SONGS_FROM_TRANSCRIPT, 'Song matching only runs for active livestream processing');
 
             return;

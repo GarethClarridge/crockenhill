@@ -474,3 +474,21 @@ the other 16 pairs survive as part 1 with part 2 absorbed.
   hold relies on the existing sermon-end checks (K16) for now; the canary's long closing prayer tests it.
 - **`ExtractSermon` cuts audio-only services** through B05 (`withVideo` from `RequiredMediaOutputs`, spans
   split at the source map's joins), its observed duration from the counted samples.
+- **B09–B11 (11-18).** `service_sections.output_media_kind` (null = video, every existing row) and a
+  replaced `service_sections_publication_media_check`: an approved audio section needs its MP3 and no
+  video; a video section is held to exactly the old rule. Both branches coalesce the kind, because in a
+  CHECK a comparison with NULL is unknown and an unknown result passes (the first version let a legacy row
+  with no video through; the test caught it). Song clips keep their one file in
+  `song_videos.video_file_path`, so the custody, promotion and release paths that move it are unchanged;
+  new `media_kind` and `mime_type` (checked together) say what the file is, existing rows video. Section
+  candidates of an audio-only service, songs included, are cut as MP3 alone (music profile for songs,
+  split at joins); the media checker, talk and song handlers, the import's satisfiability check, and the
+  clip route (`Content-Type` from `mime_type`, members only as before) follow the kind; song players on
+  the service, song and admin pages use `<audio>` for an audio clip. All three columns are portable in
+  the normal-output contract; bundles without them import as video. The projection, song-matching and
+  candidate jobs, and `usesSegmentationPipeline`, now ask `isWholeServiceRun()` instead of "is a
+  livestream"; the remaining literal livestream checks are B18's.
+- **Denoiser input level (found 11-18 building round 3).** Run 1066's quiet weekly speech (−51.7 LUFS)
+  fed to `deep-filter` raw came out silent (−70 LUFS). The pipeline's order, working gain to −23 LUFS
+  (capped at 40 dB) before any denoiser, is therefore required, not incidental: B20 must keep it and test
+  a quiet part end to end. Round 3 was rebuilt with it.

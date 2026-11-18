@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Enums\MediaType;
 use App\Enums\ProcessingStep;
 use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\LivestreamChurchServiceProjectionService;
@@ -42,7 +41,7 @@ class ProjectLivestreamServiceStructure extends ProcessingJob implements ShouldQ
             return;
         }
 
-        if ($this->processingLog->processing_type !== MediaType::Livestream) {
+        if (! $this->processingLog->isWholeServiceRun()) {
             $this->logStepSkipped(
                 ChurchServiceProcessingTimeline::PROJECT_LIVESTREAM_SERVICE_STRUCTURE,
                 'Livestream projection only runs for active livestream processing'

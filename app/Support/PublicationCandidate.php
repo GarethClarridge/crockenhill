@@ -164,6 +164,6 @@ final class PublicationCandidate
         $publishedId = $section->metadata?->raw['song_video_extraction']['candidate_id'] ?? null;
 
         return $candidateId !== null && $publishedId !== $candidateId
-            && filled($section->extracted_video_path) && $section->extracted_video_path !== $songVideoPath;
+            && filled($section->songClipPath()) && $section->songClipPath() !== $songVideoPath;
     }
 }

@@ -11,6 +11,8 @@ use App\Data\HistoricStagingContext;
 use App\Data\ServiceSectionMetadata;
 use App\Data\SpeakerMatchResult;
 use App\Enums\AudioProfile;
+use App\Enums\MediaOutputKind;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -211,6 +213,67 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $this->assertSame([$talk->id], $section->metadata->raw['publication_candidate_extraction_blocked']['crossed_held_section_ids']);
         Bus::assertNotDispatched(AutoPublishServiceSection::class, fn ($job): bool => $job->serviceSectionId === $section->id);
         $this->assertNotNull($other->fresh()->extracted_video_path);
+    }
+
+    #[Test]
+    public function a_song_from_a_service_recorded_as_sound_is_prepared_as_its_mp3_alone(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        Bus::fake([AutoPublishServiceSection::class]);
+        config([
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => ['song' => SongPublicationHandler::class],
+        ]);
+        $item = ChurchServiceItem::factory()->create(['song_id' => Song::factory()->create()->id]);
+        $processingLog = MediaProcessingLog::factory()->audio()->processing()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'source_file_path' => 'livestreams/service.mp3',
+        ]);
+        Storage::disk('local')->put('livestreams/service.mp3', 'source-audio');
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id, 'church_service_item_id' => $item->id,
+            'section_type' => ServiceSectionType::Song, 'status' => ServiceSectionStatus::Identified,
+            'start_time' => 100.0, 'end_time' => 300.0, 'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
+            'song_match_type' => ServiceSectionSongMatchType::Confirmed, 'metadata' => ['confidence_level' => 'high'],
+        ]);
+        $this->bankNoWordOutputEdges($processingLog);
+
+        $videoExtractor = $this->createMock(VideoExtractionService::class);
+        $videoExtractor->expects($this->once())
+            ->method('extractMedia')
+            ->with(
+                $this->anything(), $this->anything(), AudioProfile::Music, $this->anything(), $this->anything(),
+                $this->anything(), true, $this->anything(), false, $this->anything(),
+            )
+            ->willReturnCallback(function (): ExtractedMedia {
+                Storage::disk('local')->put('temp/section-audio.mp3', 'section-audio');
+
+                return new ExtractedMedia(null, 'temp/section-audio.mp3');
+            });
+        $videoExtractor->expects($this->once())
+            ->method('storePublicAudio')
+            ->willReturnCallback(function (string $temp, string $name, ?string $disk, ?string $dir): array {
+                Storage::disk((string) $disk)->put($dir.'/'.$name, 'section-audio');
+
+                return ['audio_path' => $dir.'/'.$name, 'full_path' => $dir.'/'.$name, 'size' => 13];
+            });
+
+        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+            $videoExtractor,
+            app(StorageAdapterHelper::class),
+            app(SectionPublicationHandlerFactory::class),
+            app(ServiceSectionPublicationTransitionService::class)
+        );
+
+        $section->refresh();
+        $this->assertSame(MediaOutputKind::Audio, $section->output_media_kind);
+        $this->assertNull($section->extracted_video_path);
+        $this->assertNotNull($section->extracted_audio_path);
+        $this->assertNotNull($section->extracted_at);
     }
 
     /**
