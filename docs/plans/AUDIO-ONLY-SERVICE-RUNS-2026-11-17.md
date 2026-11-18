@@ -115,8 +115,30 @@ no difference on 838 and 57, different-but-neither on 189 (background chatter) a
 in either). The binary is never worse, so the trial's verdict carries to it and the torch conflict is
 avoided: **the binary is the candidate to adopt**. It also offers
 `--atten-lim-db` (cap the attenuation), a natural knob for the boundary band, and a LADSPA plugin FFmpeg
-could load inside the existing treatment chain; (2) a second blind round, using the binary, at the boundary (−15 to −5 dB) and on weekly 2024–26 audio;
+could load inside the existing treatment chain; (2) a second blind round, using the binary, at the boundary (−15 to −5 dB) and on weekly 2024–26 audio (**done 11-18**, below);
 (3) approval of the new dependency. CPU cost measured at ~0.12× real time (~5 min per 40-min sermon).
+
+**Round 2, 11-18** (page `Td6zkYX54uDBSb2btbD5yu`; evidence `storage/scratch/enhance-spike-20261117/round2/`, answers
+decoded with `versions.json`). 15 clips of 45 s, each as published today, `deep-filter -D` (full) and
+`deep-filter -D -a 20` (capped at 20 dB removed), blind A/B/C at −16 LUFS, 1×.
+
+| Clips | Pause level | Operator chose |
+|---|---|---|
+| 10 archive 2003–09 (64, 85, 380, 240, 52, 544, 243, 86, 300, 324) | −15 to −6 dB | **full 8**, capped 1 (85, −6.4 dB), no difference 1 (86) |
+| Weekly 1107, the band | −14.0 dB | no difference |
+| Weekly controls 1081, 1088, 961, 990 | −32 to −51 dB, and gated | no difference on all four; on 1081 and 1088 the version noted as worse was **today's** (`nr=12:nf=-50:tn=1`) |
+
+Across both rounds the model at full strength has not lost a clip whose speech sits 5 dB or more above
+its noise (16 of 18 won, 2 no difference), and it did no audible harm to any of 6 clean or gated controls,
+where today's treatment was the one heard as worse. The cap won once, at the edge of the band; it
+earns no place. Weekly audio rarely needs rescue (of 239 weekly sermons with service audio, 95 are gated, 142 sit at −80 to −20 dB, 2 at ≥ −20 dB; `round2/weekly-scan.json`), so for weekly
+the case is that the model is no worse than today and simpler.
+
+**Recommended rule:** `deep-filter -D` at full strength replaces both `afftdn` tiers in `denoise_by_pause`
+for speech parts with pause level at or below −5 dB, weekly and historic alike; above −5 dB (noise as
+loud as the speech) the part is left untreated, as round 1 found nothing recovers it. Loudness to
+−16 LUFS after, as now. Needs the dependency approval below; the static x86_64 musl binary runs in the
+production image without torch.
 
 ## 7. Decisions for the operator
 
@@ -124,6 +146,8 @@ could load inside the existing treatment chain; (2) a second blind round, using 
   Recommendation: the 68 with two or more songs (whole or part services); the 45 with one song only if the canary shows
   the closing-hymn trim is worth a re-cut. The other 660 are sermon-only files and keep their current cut.
 - **Q2. Songs from audio-only services:** audio clips, or usage only?
+- **Q4. Adopt `deep-filter`** (static binary, no torch) as the speech denoiser by the rule above, for weekly and
+  historic audio? It is a new dependency, so it needs approval; nothing is built until then.
 - **Q3. Re-cutting already-public sermons** replaces their published audio. Acceptable once the new cut
   is reviewed like any other run?
 
