@@ -492,3 +492,10 @@ the other 16 pairs survive as part 1 with part 2 absorbed.
   fed to `deep-filter` raw came out silent (−70 LUFS). The pipeline's order, working gain to −23 LUFS
   (capped at 40 dB) before any denoiser, is therefore required, not incidental: B20 must keep it and test
   a quiet part end to end. Round 3 was rebuilt with it.
+- **A4 (11-18): re-score and round 3 built.** The pipeline's own meter reads about 3 dB below the spike's;
+  on whole publication parts 141 (heard: untreated better) and 33 (heard: model better) both sit near
+  −13 dB, so no threshold separates them (`ao4/rescore.md`). Of 31 fresh parts none fell between −10 and
+  −5 dB. Round 3 (page `866sLyyjRZY63DfGJXpVhu`, `rulings` collection, ids `r3-<key>`; versions in
+  `storage/scratch/audio-only-20261118/round3/versions.json`): 18 fresh recordings, untreated / today /
+  `deep-filter -D` after the working gain, delivered encode (48 kHz mono 48 kbps), level-matched (three
+  quiet ones matched below −16 because the model's output could not be raised cleanly). Q5 waits on it.
