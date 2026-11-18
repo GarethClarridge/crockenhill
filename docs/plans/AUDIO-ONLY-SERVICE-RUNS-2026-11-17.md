@@ -55,8 +55,7 @@ own outcome (§5) whatever is decided here.
    `GenerateThumbnail` (an audio sermon gets the branded default, as uploaded audio does now),
    `AwaitHistoricSermonVideoStorage`.
 4. **Song sections without video.** Song clips are `song_videos`. An audio-only service has no video;
-   either the song's audio is published as a clip, or the song is recorded as sung (usage) with no clip.
-   **Operator decision (Q2).**
+   the song's audio is published as a clip (Q2, settled 11-18).
 5. **Richness.** An audio-only service run must rank above a plain audio sermon (it cuts better) and
    below video. Today both are "audio".
 
@@ -147,7 +146,8 @@ production image without torch.
   published speech treatment (§6, applied inside the cut), and a full-service transcript, songs included, which
   the boundary work needs. A sermon-only file should come out as the same sermon with cleaner edges; the canary
   (§8 step 4) takes recordings from all three groups in §2 (two or more songs, one song, none) to check that.
-- **Q2. Songs from audio-only services:** audio clips, or usage only?
+- **Q2. Songs from audio-only services. Settled 11-18 (operator): audio clips.** The song is published as an audio
+  clip cut on the same song rules as video clips, and recorded as sung.
 - **Q4. Adopt `deep-filter`** (static binary, no torch) as the speech denoiser by the rule above, for weekly and
   historic audio? It is a new dependency, so it needs approval; nothing is built until then.
 - **Q3. Re-cutting already-public sermons** replaces their published audio. Acceptable once the new cut
