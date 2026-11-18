@@ -7,6 +7,8 @@ namespace Tests\Integration\Services;
 use App\Data\ChurchServiceTranscript;
 use App\Data\VideoDeadPictureCoverage;
 use App\Enums\AudioProfile;
+use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
@@ -243,6 +245,22 @@ class DeadFeedExcisionTest extends TestCase
         $this->mock(VideoDeadPictureProbe::class)->shouldNotReceive('probeWindow');
         app(DeadFeedExcision::class)->prepare($this->log, app(StorageAdapterHelper::class));
         $this->assertSame([], ServiceArtifactStorage::recordedFor($this->log->fresh()));
+    }
+
+    #[Test]
+    public function an_audio_only_recording_has_no_picture_to_probe_and_keeps_its_interior_silence(): void
+    {
+        $this->log->update(['processing_type' => MediaType::Audio, 'processing_intent' => ProcessingIntent::WholeService, 'source_file_path' => 'temp/source.mp3']);
+        Storage::disk('local')->put('temp/source.mp3', 'source');
+        $this->mock(VideoDeadPictureProbe::class)->shouldNotReceive('probeWindow');
+        $service = app(DeadFeedExcision::class);
+
+        $service->prepare($this->log->fresh(), app(StorageAdapterHelper::class));
+
+        $this->assertSame([], ServiceArtifactStorage::recordedFor($this->log->fresh()));
+        $result = $service->apply($this->log->fresh(), [$this->section], [['start_time' => 100.0, 'end_time' => 400.0]]);
+        $this->assertSame([['start_time' => 100.0, 'end_time' => 400.0]], $result['segments']);
+        $this->assertSame([], $result['dead_feed_excisions']);
     }
 
     /** @param list<array{int, int}>|null $intervals */

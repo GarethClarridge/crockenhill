@@ -423,3 +423,33 @@ B13 portable bundles · B14 release, redirects, rollback · B15 R1 · B16 R2 · 
 B18 intake connected · B19 upload, review and presentation · B20 deep-filter seam · B21 pinned binary in
 the images · B22 activate the denoiser (after Q5). The intake (B18) connects only once every downstream
 path is safe; nothing processes until stage C.
+
+### 11.4 Stage A1 result (11-18)
+
+Manifest of all 808 rows (`storage/scratch/audio-only-20261118/ao1/manifest.json`, `identity-bindings.json`,
+`validate.py` passes): every file re-hashed and fully decoded, 495.7 hours, none missing, empty,
+undecodable or carrying cover art, no hash mismatches; 791 services, 17 ordered pairs. All 808 are public by
+the local visibility rules. **233/235:** 235 keeps the main sermon identity and 233 is the partner talk, a
+section of the same service (from the operator's 11-18 reading: the update, then the sermon on tape 124B);
+the other 16 pairs survive as part 1 with part 2 absorbed.
+
+### 11.5 Build log
+
+- **B01–B02 (11-18):** `ProcessingIntent`, `MediaOutputKind`, `media_processing_logs.processing_intent`
+  (portable in the normal-output contract), `SourceMediaCapabilityProbe` (cover art is
+  `attached_picture_only`), `RequiredMediaOutputs` (main output kind fixed from capabilities).
+- **B03:** `ServiceSourceAssembler` (parts verified by size and sha256, decoded once, joined sample-exact
+  to FLAC, read back and compared sample-for-sample before it is placed; never overwrites) and
+  `ServiceSourceMap` (split, clamp, identity that changes with order).
+- **B04, first part:** full-service transcription runs part by part when a run has joins
+  (`JoinAwareServiceTranscription`), so no cue crosses a join; extraction splits spans at joins, so each
+  side is treated as its own part; silent-source evidence names every part; dead-feed excision does not
+  probe or excise for a recording with no moving picture. **Not a barrier, by decision:** dropout flags
+  in structure detection may read across a join. Changing `SoundStage` would change the ensemble
+  evidence version (`EnsembleEvidenceVersion` hashes its source) and stale every banked draw (G8), and
+  a flag only sends the section to review. Edge decode windows near a join are left to the canary's
+  mid-sentence pair (142/143).
+- **B05:** `extractMedia(withVideo: false)`: one treated MP3, no picture read (`-vn`, so cover art is
+  never carried), checked by `AudioOutputChecker` on its decoded samples (tolerance one MP3 frame at each
+  end plus a sample per span); `ExtractedMedia::videoPath` nullable with `requireVideoPath()` for the
+  video callers.

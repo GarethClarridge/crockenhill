@@ -10,6 +10,7 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\Structure\DeadFeedInsideSection;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Video\VideoDeadPictureProbe;
+use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Support\Facades\Log;
@@ -41,6 +42,12 @@ class DeadFeedExcision
     /** Collect once before edge planning, including re-extractions that reuse their RMS log. */
     public function prepare(MediaProcessingLog $log, StorageAdapterHelper $storage): void
     {
+        // A recording with no moving picture has no picture to corroborate a dropout: its
+        // interior silences are kept and flagged, never excised (E20 needs both).
+        if (! app(RequiredMediaOutputs::class)->requiresMainVideo($log)) {
+            return;
+        }
+
         $rms = $this->rms($log);
         if ($rms === null || ! filled($log->source_file_path)) {
             return;

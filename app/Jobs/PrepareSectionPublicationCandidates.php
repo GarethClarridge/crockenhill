@@ -511,7 +511,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                 voiceRemoval: $removal === null || $instrumentsPath === null ? null
                     : ['from' => $removal['from'], 'instruments_path' => $instrumentsPath, 'instruments_start' => $removal['instruments_start']],
             );
-            $tempVideoPath = $media->videoPath;
+            $tempVideoPath = $media->requireVideoPath();
             $tempAudioPath = $media->audioPath;
 
             $videoStoragePath = $this->candidateVideoPath($section);

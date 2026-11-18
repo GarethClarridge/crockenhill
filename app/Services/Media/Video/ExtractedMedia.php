@@ -4,20 +4,41 @@ declare(strict_types=1);
 
 namespace App\Services\Media\Video;
 
+use App\Exceptions\VideoProcessingException;
+
 /**
  * One cut's outputs on the temp disk: the video, the public MP3 made from the same
- * treated sound when one was asked for, and the audio treatment report.
+ * treated sound when one was asked for, and the audio treatment report. An
+ * audio-only cut has no video: its MP3 is the whole output, checked by its
+ * decoded samples (`audioCheck`).
  */
 final readonly class ExtractedMedia
 {
     /**
      * @param  array<string, mixed>|null  $audio  null for an untreated cut
+     * @param  array<string, mixed>|null  $audioCheck  the sample check of an audio-only cut
      */
     public function __construct(
-        public string $videoPath,
+        public ?string $videoPath,
         public ?string $audioPath = null,
         public ?array $audio = null,
+        public ?array $audioCheck = null,
     ) {}
+
+    public function isAudioOnly(): bool
+    {
+        return $this->videoPath === null;
+    }
+
+    /**
+     * The video of a cut that was asked for one.
+     *
+     * @throws VideoProcessingException for an audio-only cut
+     */
+    public function requireVideoPath(): string
+    {
+        return $this->videoPath ?? throw new VideoProcessingException('This cut is audio-only and has no video.');
+    }
 
     /** Parts left as recorded because their loudness could not be measured or corrected. */
     public function untreatedParts(): int

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Integration\Jobs;
 
 use App\Data\LivestreamSegment;
+use App\Data\ServiceSourceMap;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Jobs\AnalyzeSegments;
 use App\Models\HistoricImportAlert;
@@ -86,6 +88,34 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
         // in tests runs it inline) and actually released the staged source —
         // the constraint the plan exists to prove, not just the disposition.
         Storage::disk('local')->assertMissing('temp/source-silent.mp4');
+    }
+
+    #[Test]
+    public function a_service_recorded_in_parts_names_every_part_in_its_silence_evidence(): void
+    {
+        Storage::fake('local');
+        $processingLog = MediaProcessingLog::factory()->audio()->processing()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'rms_log_path' => 'temp/rms.log',
+        ]);
+        $map = new ServiceSourceMap([
+            ['ordinal' => 1, 'source_key' => 'side-a', 'sha256' => str_repeat('a', 64), 'bytes' => 10, 'decoded_samples' => 100, 'source_sample_rate' => 100, 'axis_start_sample' => 0, 'axis_end_sample' => 100],
+            ['ordinal' => 2, 'source_key' => 'side-b', 'sha256' => str_repeat('b', 64), 'bytes' => 10, 'decoded_samples' => 50, 'source_sample_rate' => 100, 'axis_start_sample' => 100, 'axis_end_sample' => 150],
+        ], 100, 1, 150, null, null);
+        $processingLog->putServiceSourceMap($map);
+
+        $mockService = Mockery::mock(VideoSegmentationService::class);
+        $mockService->shouldReceive('analyzeSegments')->once()->andReturn([
+            'segments' => [],
+            'threshold_metadata' => ['method' => 'not_applicable', 'threshold' => 0.0],
+            'silence_evidence' => ['frame_count' => 15, 'rms_log_path' => 'temp/rms.log'],
+        ]);
+
+        (new AnalyzeSegments($processingLog->fresh()))->handle($mockService);
+
+        $evidence = $processingLog->fresh()->silentAudioExclusionEvidence();
+        $this->assertSame($map->sha256(), $evidence['source_map_sha256'] ?? null);
+        $this->assertSame(['side-a', 'side-b'], array_column($evidence['source_parts'] ?? [], 'source_key'));
     }
 
     #[Test]

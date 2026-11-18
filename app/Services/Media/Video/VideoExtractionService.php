@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Media\Video;
 
+use App\Data\ServiceSourceMap;
 use App\Enums\AudioProfile;
 use App\Exceptions\VideoProcessingException;
 use App\Services\HistoricMedia\HistoricStagingUrlGuard;
@@ -11,6 +12,7 @@ use App\Services\Media\Audio\AudioCompressionService;
 use App\Services\Media\Audio\AudioTreatmentSettings;
 use App\Services\Media\Audio\PartLoudness;
 use App\Services\Media\Audio\SectionAudioTreatment;
+use App\Services\Media\AudioOutputChecker;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Traits\RequiresFfmpeg;
 use FFMpeg\Coordinate\TimeCode;
@@ -86,7 +88,7 @@ class VideoExtractionService
      */
     public function extractConcatenatedSegmentAsFile(string $inputPath, array $segments, ?string $outputFilename = null, ?float $audioFadeOut = null): string
     {
-        return $this->extractMedia($inputPath, $segments, null, $outputFilename, $audioFadeOut)->videoPath;
+        return $this->extractMedia($inputPath, $segments, null, $outputFilename, $audioFadeOut)->requireVideoPath();
     }
 
     /**
@@ -117,7 +119,17 @@ class VideoExtractionService
         array $treatmentOverrides = [],
         bool $withPublicAudio = false,
         ?array $voiceRemoval = null,
+        bool $withVideo = true,
+        ?ServiceSourceMap $sourceMap = null,
     ): ExtractedMedia {
+        if (! $withVideo && ! $withPublicAudio) {
+            throw new VideoProcessingException('An audio-only cut must produce its MP3.');
+        }
+
+        if ($sourceMap !== null) {
+            $segments = $this->splitAtJoins($segments, $sourceMap);
+        }
+
         $checker = $this->timingChecker;
         $checker->validateSpans($inputPath, $segments);
         $lastSpan = $segments[array_key_last($segments)] ?? null;
@@ -133,6 +145,7 @@ class VideoExtractionService
         $disk = Storage::disk($this->tempDisk);
         $relativePath = 'temp/'.($outputFilename ?? Str::uuid().'.mp4');
         $audioRelativePath = $withPublicAudio ? preg_replace('/\.mp4$/', '', $relativePath).'.mp3' : null;
+        $videoRelativePath = $withVideo ? $relativePath : null;
         $outputPath = $disk->path($relativePath);
         $disk->makeDirectory(dirname($relativePath));
         $settings = $profile !== null ? AudioTreatmentSettings::for($profile, $treatmentOverrides) : null;
@@ -150,8 +163,13 @@ class VideoExtractionService
             // On the host the media engine decodes as well as encodes: the frames are bit-identical
             // to software decoding, and it halves the CPU each encode takes (spike 2026-10-13).
             $duration = $span['end_time'] - $span['start_time'];
-            array_push($inputs, ...[...($this->encodesOnHost() ? ['-hwaccel', 'videotoolbox'] : []), '-ss', $this->seconds($span['start_time']), '-t', $this->seconds($duration), '-i', $inputPath]);
-            $filters[] = "[{$index}:v:0]trim=duration=".$this->seconds($duration).",setpts=PTS-STARTPTS[v{$index}]";
+            if ($withVideo) {
+                array_push($inputs, ...[...($this->encodesOnHost() ? ['-hwaccel', 'videotoolbox'] : []), '-ss', $this->seconds($span['start_time']), '-t', $this->seconds($duration), '-i', $inputPath]);
+                $filters[] = "[{$index}:v:0]trim=duration=".$this->seconds($duration).",setpts=PTS-STARTPTS[v{$index}]";
+            } else {
+                // An MP3's cover art is a picture stream: leave it unread.
+                array_push($inputs, '-vn', '-ss', $this->seconds($span['start_time']), '-t', $this->seconds($duration), '-i', $inputPath);
+            }
             $fade = '';
 
             if ($audioFadeOut !== null && $audioFadeOut > 0 && $index === array_key_last($segments)) {
@@ -169,7 +187,11 @@ class VideoExtractionService
                 array_push($instrumentInputs, '-i', $voiceRemoval['instruments_path']);
             }
             $filters[] = "{$source}{$sound}{$fade}[a{$index}]";
-            $pairs .= "[v{$index}][a{$index}]";
+            $pairs .= ($withVideo ? "[v{$index}]" : '')."[a{$index}]";
+        }
+
+        if (! $withVideo) {
+            return $this->encodeAudioOnly($inputPath, $segments, $inputs, $instrumentInputs, $filters, $pairs, $settings, $parts, (string) $audioRelativePath);
         }
 
         // Speech is the same sound in both channels: the MP3 takes one, where summing them would add 3 dB.
@@ -192,7 +214,7 @@ class VideoExtractionService
             Log::info('Section media passed source-aware timing checks', ['output_path' => $outputPath, 'timing_check' => $report]);
 
             return new ExtractedMedia(
-                $relativePath,
+                $videoRelativePath,
                 $audioRelativePath,
                 $settings !== null ? $this->audioReport($settings, $parts, $output, $outputPath, $audioRelativePath !== null ? $disk->path($audioRelativePath) : null) : null,
             );
@@ -200,6 +222,72 @@ class VideoExtractionService
             $disk->delete(array_filter([$relativePath, $audioRelativePath]));
             throw $exception;
         }
+    }
+
+    /**
+     * An audio-only cut: the same treated parts joined and written straight to
+     * the MP3, with no picture read or encoded, then checked by its decoded
+     * samples against the spans it was cut from.
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $segments
+     * @param  list<string>  $inputs
+     * @param  list<string>  $instrumentInputs
+     * @param  list<string>  $filters
+     * @param  list<PartLoudness>  $parts
+     *
+     * @throws VideoProcessingException
+     */
+    private function encodeAudioOnly(string $inputPath, array $segments, array $inputs, array $instrumentInputs, array $filters, string $pairs, ?AudioTreatmentSettings $settings, array $parts, string $audioRelativePath): ExtractedMedia
+    {
+        $disk = Storage::disk($this->tempDisk);
+        $audioPath = $disk->path($audioRelativePath);
+        $filters[] = $pairs.'concat=n='.count($segments).':v=0:a=1[joined];'
+            .($settings?->isMono() ? '[joined]pan=mono|c0=c0[mp3]' : '[joined]anull[mp3]');
+
+        try {
+            $output = $this->runFfmpeg([
+                ...$inputs,
+                ...$instrumentInputs,
+                '-filter_complex', implode(';', $filters),
+                ...$this->publicAudioArguments($audioPath, $settings),
+            ], 'audio-only section encode');
+            $report = app(AudioOutputChecker::class)->check(
+                $audioPath,
+                $segments,
+                (int) config('media-processing.audio_treatment.public_mp3.sample_rate', 48000),
+            );
+            Log::info('Audio-only section media passed its sample check', ['audio_path' => $audioPath, 'audio_check' => $report]);
+
+            return new ExtractedMedia(
+                null,
+                $audioRelativePath,
+                $settings !== null ? $this->audioReport($settings, $parts, $output, null, $audioPath) : null,
+                $report,
+            );
+        } catch (\Throwable $exception) {
+            $disk->delete($audioRelativePath);
+            throw $exception;
+        }
+    }
+
+    /**
+     * Each span split at the recording joins inside it, so no part's treatment
+     * or check reaches across a join.
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $segments
+     * @return list<array{start_time: float, end_time: float}>
+     */
+    private function splitAtJoins(array $segments, ServiceSourceMap $sourceMap): array
+    {
+        $pieces = [];
+
+        foreach ($segments as $span) {
+            foreach ($sourceMap->splitSpan($span['start_time'], $span['end_time']) as [$start, $end]) {
+                $pieces[] = ['start_time' => $start, 'end_time' => $end];
+            }
+        }
+
+        return $pieces;
     }
 
     /**
@@ -213,10 +301,10 @@ class VideoExtractionService
      *
      * @throws VideoProcessingException When an encoded file cannot be read
      */
-    private function audioReport(AudioTreatmentSettings $settings, array $parts, string $encodeOutput, string $videoPath, ?string $audioPath): array
+    private function audioReport(AudioTreatmentSettings $settings, array $parts, string $encodeOutput, ?string $videoPath, ?string $audioPath): array
     {
         $modes = $this->audioTreatment->modesFromEncode($encodeOutput, $parts);
-        $video = $this->audioTreatment->verify($videoPath, $parts, $settings);
+        $video = $videoPath !== null ? $this->audioTreatment->verify($videoPath, $parts, $settings) : [];
         $audio = $audioPath !== null ? $this->audioTreatment->verify($audioPath, $parts, $settings, monoFile: $settings->isMono(), peakCeiling: (float) config('media-processing.audio_treatment.public_mp3.true_peak_ceiling_db', 1.0)) : [];
 
         $misses = [];
@@ -234,14 +322,14 @@ class VideoExtractionService
 
         return [
             // Output provenance, deliberately outside the signature that binds banked edge evidence (A5).
-            'video_encoding' => ['codec' => 'aac', 'sample_rate' => 48000, 'bitrate' => 128000, 'aac_pns' => false],
+            'video_encoding' => $videoPath !== null ? ['codec' => 'aac', 'sample_rate' => 48000, 'bitrate' => 128000, 'aac_pns' => false] : null,
             'settings' => $settings->toArray(),
             'loudness_misses' => $misses,
             'parts' => array_map(static fn (PartLoudness $part, int $index): array => [
                 ...$part->toArray(),
                 'mode' => $modes[$index],
                 'expected_mode' => $part->expectedMode($settings),
-                'video' => $video[$index],
+                'video' => $video[$index] ?? null,
                 'public_audio' => $audio[$index] ?? null,
             ], $parts, array_keys($parts)),
         ];

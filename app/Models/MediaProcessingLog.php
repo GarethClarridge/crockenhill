@@ -16,9 +16,12 @@ use App\Data\ProcessingMetadataCast;
 use App\Data\SermonAnalysis;
 use App\Data\SermonAnalysisCast;
 use App\Data\ServiceSermonAbsence;
+use App\Data\ServiceSourceMap;
 use App\Data\ServiceStructure;
+use App\Data\SourceMediaCapabilities;
 use App\Enums\AudioProfile;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Enums\SermonVideoQualityStatus;
@@ -54,6 +57,7 @@ use InvalidArgumentException;
  * @property string $processing_id
  * @property int|null $historic_import_operation_id
  * @property MediaType $processing_type
+ * @property ProcessingIntent|null $processing_intent
  * @property ProcessingStatus $status
  * @property string|null $current_step
  * @property string|null $error_message
@@ -166,6 +170,7 @@ class MediaProcessingLog extends Model
         'processing_id',
         'historic_import_operation_id',
         'processing_type',
+        'processing_intent',
         'status',
         'current_step',
         'error_message',
@@ -230,6 +235,7 @@ class MediaProcessingLog extends Model
         return [
             'id' => 'integer',
             'processing_type' => MediaType::class,
+            'processing_intent' => ProcessingIntent::class,
             'status' => ProcessingStatus::class,
             'ai_analysis' => SermonAnalysisCast::class,
             'processing_metadata' => ProcessingMetadataCast::class,
@@ -2053,6 +2059,59 @@ class MediaProcessingLog extends Model
     {
         return $this->processing_type === MediaType::Livestream
             || $this->isAutoTrimVideoRun();
+    }
+
+    /**
+     * The intent the run was submitted with, or for a run that predates
+     * intents, the one its medium always implied.
+     */
+    public function resolvedProcessingIntent(): ProcessingIntent
+    {
+        return $this->processing_intent ?? ProcessingIntent::legacyFor($this->processing_type);
+    }
+
+    public function isWholeServiceRun(): bool
+    {
+        return $this->resolvedProcessingIntent() === ProcessingIntent::WholeService;
+    }
+
+    /**
+     * The probed capabilities of the run's source, when they were recorded.
+     */
+    public function sourceCapabilities(): ?SourceMediaCapabilities
+    {
+        return SourceMediaCapabilities::fromArray(
+            data_get($this->processing_metadata?->toArray(), 'source_capabilities')
+        );
+    }
+
+    public function putSourceCapabilities(SourceMediaCapabilities $capabilities): void
+    {
+        $this->writeProcessingMetadata(static function (array $processingMetadata) use ($capabilities): array {
+            $processingMetadata['source_capabilities'] = $capabilities->toArray();
+
+            return $processingMetadata;
+        });
+    }
+
+    /**
+     * Where each part of a multi-part service recording sits on the axis the
+     * run analyses, when its source was assembled from parts.
+     */
+    public function serviceSourceMap(): ?ServiceSourceMap
+    {
+        return ServiceSourceMap::fromArray(
+            data_get($this->processing_metadata?->toArray(), 'service_source')
+        );
+    }
+
+    public function putServiceSourceMap(ServiceSourceMap $map): void
+    {
+        $this->writeProcessingMetadata(static function (array $processingMetadata) use ($map): array {
+            $processingMetadata['service_source'] = $map->toArray();
+
+            return $processingMetadata;
+        });
     }
 
     public function canUseManualSermonReview(): bool

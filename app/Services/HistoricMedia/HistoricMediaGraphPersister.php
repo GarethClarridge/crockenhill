@@ -778,6 +778,7 @@ class HistoricMediaGraphPersister
             'processing_id' => $graph['processing_key'],
             'historic_import_operation_id' => $historicImportOperationId,
             'processing_type' => $run['processing_type'],
+            'processing_intent' => $run['processing_intent'] ?? null,
             'status' => $run['status'],
             'current_step' => $run['current_step'],
             'original_filename' => $run['original_filename'],

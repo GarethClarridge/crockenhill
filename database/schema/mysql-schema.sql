@@ -822,6 +822,7 @@ CREATE TABLE `media_processing_logs` (
   `processing_id` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `historic_import_operation_id` bigint unsigned DEFAULT NULL,
   `processing_type` enum('audio','video','livestream') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `processing_intent` varchar(24) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `status` enum('pending','started','processing','completed','skipped','failed','cancelled') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
   `current_step` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `superseded_at` timestamp NULL DEFAULT NULL,
@@ -1548,14 +1549,14 @@ DROP TABLE IF EXISTS `speaker_embeddings`;
 CREATE TABLE `speaker_embeddings` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `sermon_id` int unsigned NOT NULL,
-  `provider` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `model_version` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `audio_sha256` char(64) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `status` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `provider` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `model_version` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `audio_sha256` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `embedding` json DEFAULT NULL,
   `window_count` tinyint unsigned DEFAULT NULL,
   `duration_used` double DEFAULT NULL,
-  `error` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `error` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
@@ -1937,3 +1938,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_14_184435_add_m
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_15_202544_add_reference_provenance_to_sermons_table',112);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_17_144430_create_speaker_name_evidence_tables',113);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_17_172952_create_speaker_embeddings_table',114);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_181832_add_processing_intent_to_media_processing_logs_table',115);

@@ -185,10 +185,19 @@ class AnalyzeSegments implements ShouldQueue
         $sources = data_get($this->processingLog->processing_metadata?->toArray(), 'historic_import.sources');
         $firstSource = is_array($sources) ? ($sources[0] ?? null) : null;
 
+        $sourceMap = $this->processingLog->serviceSourceMap();
         $evidence = $silenceEvidence + [
             'source_path' => is_array($firstSource) ? ($firstSource['path'] ?? null) : null,
             'source_sha256' => is_array($firstSource) ? ($firstSource['sha256'] ?? null) : null,
-        ];
+        ] + ($sourceMap === null ? [] : [
+            // A recording in parts is silent only when every part is: name them all.
+            'source_map_sha256' => $sourceMap->sha256(),
+            'source_parts' => array_map(static fn (array $part): array => [
+                'ordinal' => $part['ordinal'],
+                'source_key' => $part['source_key'],
+                'sha256' => $part['sha256'],
+            ], $sourceMap->parts),
+        ]);
 
         $this->processingLog->putSilentAudioExclusion($evidence);
 

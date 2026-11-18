@@ -66,6 +66,7 @@ class HistoricNormalOutputContract
                     'fields' => [
                         'processing_id' => $this->field('required', 'portable', 'none'),
                         'processing_type' => $this->field('required', 'portable', 'none'),
+                        'processing_intent' => $this->field('nullable', 'portable', 'none'),
                         'status' => $this->field('required', 'portable', 'none'),
                         'current_step' => $this->field('nullable', 'portable', 'none'),
                         'error_message' => $this->field('nullable', 'portable', 'none'),
@@ -536,6 +537,7 @@ class HistoricNormalOutputContract
             'media_processing_logs' => $this->table(
                 required: ['processing_id', 'processing_type', 'status', 'original_filename', 'is_degraded_completion'],
                 nullable: [
+                    'processing_intent',
                     'current_step', 'error_message', 'file_hash', 'file_size', 'duration', 'extracted_date',
                     'extracted_service', 'audio_file_path', 'video_file_path', 'transcript_file_path',
                     'rms_log_path', 'audio_timeline_path', 'sermon_start_time', 'sermon_end_time', 'processing_metadata',
@@ -715,6 +717,7 @@ class HistoricNormalOutputContract
             'media_processing_logs' => [
                 'processing_id' => 'media_graph.processing_key',
                 'processing_type' => 'media_graph.run.processing_type',
+                'processing_intent' => 'media_graph.run.processing_intent',
                 'status' => 'media_graph.run.status',
                 'current_step' => 'media_graph.run.current_step',
                 'error_message' => 'media_graph.run.error_message',

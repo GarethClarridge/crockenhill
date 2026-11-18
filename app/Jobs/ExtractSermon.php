@@ -186,7 +186,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                     treatmentOverrides: AudioTreatmentSettings::overridesFor($this->processingLog, AudioProfile::Speech),
                     withPublicAudio: true,
                 );
-                $sermonVideoPath = $media->videoPath;
+                $sermonVideoPath = $media->requireVideoPath();
 
                 $sermonVideoAbsolutePath = Storage::disk($tempDisk)->path($sermonVideoPath);
                 $observedDuration = $durationProbe->durationOf($sermonVideoAbsolutePath);

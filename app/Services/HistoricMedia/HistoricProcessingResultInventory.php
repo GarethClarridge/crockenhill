@@ -179,6 +179,7 @@ class HistoricProcessingResultInventory
         return [
             'processing_id' => $log->processing_id,
             'processing_type' => $log->processing_type->value,
+            'processing_intent' => $log->processing_intent?->value,
             'status' => $log->status->value,
             'current_step' => $log->current_step,
             'error_message' => $log->error_message,
