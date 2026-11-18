@@ -1,7 +1,7 @@
 # Audio-Only Service Runs for the 2003–2013 Recordings
 
 **Date:** 2026-11-17
-**Status:** Plan only. Nothing built. §2 measured 11-18.
+**Status:** Plan only. Nothing built. §2 measured and Q1–Q4 settled 11-18.
 **Origin:** Operator, 2026-11-17, after the speaker-library listening (video plan W12 step 4): "the much
 older 'sermons' might benefit from being put through the whole pipeline, as some of these appear to be
 whole services. Also audio quality is sometimes poor and could be improved."
@@ -148,14 +148,22 @@ production image without torch.
   (§8 step 4) takes recordings from all three groups in §2 (two or more songs, one song, none) to check that.
 - **Q2. Songs from audio-only services. Settled 11-18 (operator): audio clips.** The song is published as an audio
   clip cut on the same song rules as video clips, and recorded as sung.
-- **Q4. Adopt `deep-filter`** (static binary, no torch) as the speech denoiser by the rule above, for weekly and
-  historic audio? It is a new dependency, so it needs approval; nothing is built until then.
-- **Q3. Re-cutting already-public sermons** replaces their published audio. Acceptable once the new cut
-  is reviewed like any other run?
+- **Q4. Adopt `deep-filter`. Settled 11-18 (operator): yes.** The static x86_64 binary, pinned by version and
+  sha256 and baked into the image, replaces both `afftdn` tiers in `denoise_by_pause` outright by the §6 rule (no
+  switch kept); the CLI rather than the LADSPA plugin, because the CLI is what was heard. Tests pin the treatment
+  chosen per pause level and the binary's checksum. Weekly and historic alike.
+- **Q3. Re-cutting already-public sermons. Settled 11-18 (operator): yes, once two conditions hold.**
+  (a) **Everything is archived first.** Before any re-cut replaces published audio, a copy of every production
+  sermon media file, all years, is held outside production and checked by size and sha256 against a listing taken
+  from production. The 2014–2020 recordings exist only on production (the local database has none between 2014 and
+  2019), so this is a production action (PROD-ACTIONS item 8), not a local check. (b) **Each new cut is reviewed
+  like any other run**, and a re-cut much shorter than the sermon it replaces is held for review rather than
+  published (weekly too: a large loss of length is as suspect as a downgrade in richness).
 
 ## 8. Order of work (when told to start)
 
-1. Finish §2's measurements; settle Q1–Q3.
+1. ~~Finish §2's measurements; settle Q1–Q4~~ (done 11-18). Archive of production sermon media verified (Q3a)
+   before step 5 publishes anything.
 2. Audio-only extraction mode, with tests, used by `ExtractSermon` and section candidates.
 3. Run kind, intake validation and the video-only skips, with tests.
 4. Canary: 10 recordings through the pipeline on a clone (from each §2 group: two or more songs, one song, none), listening page for the cuts.
