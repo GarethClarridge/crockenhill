@@ -1,7 +1,7 @@
 # Audio-Only Service Runs for the 2003–2013 Recordings
 
 **Date:** 2026-11-17
-**Status:** Plan only. Nothing built. Measurements in §2 are running or pending.
+**Status:** Plan only. Nothing built. §2 measured 11-18.
 **Origin:** Operator, 2026-11-17, after the speaker-library listening (video plan W12 step 4): "the much
 older 'sermons' might benefit from being put through the whole pipeline, as some of these appear to be
 whole services. Also audio quality is sometimes poor and could be improved."
@@ -24,7 +24,7 @@ camera fails).
 | Recordings | 773 from 2003–13, all audio-only MP3, imported by ID3 tag as sermons | `sermons` |
 | Length | 48 under 25 min, 619 at 25–45, 131 at 45–60, 7 over 60 | `sermons.duration` |
 | Midpoint not preaching | 13 of 49 heard (9 songs, 3 noise or static, 3 Bible readings). The 49 were chosen because the voice disputed their tag, so this overstates the corpus rate | listening 11-17 |
-| Songs inside recordings | **Pending**: music/speech classification of all 1,227 recordings, running | `storage/scratch/speaker-library-20261117-w12s4/timelines/` |
+| Songs inside recordings | **113 of 773 hold at least one song** (a run of ≥ 60 s where music, singing or choir scores ≥ 0.5): **68 hold two or more** (median 9.8 song minutes; 17 in December, carol services), 45 hold one (24 of those in the last 15 %, a closing hymn). By year: 10–21 a year 2003–09, then 6 (2010), 2, 2, 0 (2013) — the later files were cut to the sermon. Every recording the operator heard as a song (38, 40, 141, 142, 214, 241, 479, 565, 592) is among the 113; none of the 137 sermon-only recordings from 2014 on has one | `storage/scratch/speaker-library-20261117-w12s4/songs.py` → `songs.json` (AudioSet AST timelines, 5 s windows) |
 | Silence padding | **10 recordings, all 2009 Steve Marchant.** Mostly silent (1–11 audible minutes, then digital silence to full length): 498, 514, 516, 518, 535, 540. 3–17 silent minutes: 493, 511, 537, 545 | `storage/scratch/enhance-spike-20261117/profile-corpus.json` (per-minute levels, all 773) |
 | Flat-level recordings | **10 recordings, all 2003 Bryan Martin**, Sept–Dec: 37, 53, 55, 56, 58, 59, 60, 61, 62, 63 (under 6 dB between quiet and loud across the whole file). In the trial, 60 kept its untreated version and 57 heard no difference | as above |
 
@@ -121,7 +121,8 @@ could load inside the existing treatment chain; (2) a second blind round, using 
 ## 7. Decisions for the operator
 
 - **Q1. Which recordings.** All 773, or only those the classifier shows hold songs or several speakers?
-  Recommendation: only those, once §2 has the count.
+  Recommendation: the 68 with two or more songs (whole or part services); the 45 with one song only if the canary shows
+  the closing-hymn trim is worth a re-cut. The other 660 are sermon-only files and keep their current cut.
 - **Q2. Songs from audio-only services:** audio clips, or usage only?
 - **Q3. Re-cutting already-public sermons** replaces their published audio. Acceptable once the new cut
   is reviewed like any other run?
