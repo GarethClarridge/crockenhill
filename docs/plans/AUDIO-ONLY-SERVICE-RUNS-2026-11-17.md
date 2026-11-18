@@ -1,8 +1,9 @@
 # Audio-Only Service Runs for the 2003–2013 Recordings
 
 **Date:** 2026-11-17 · **Revised:** 2026-11-18, after a critical review (§10)
-**Status:** Started 11-18 (operator: "implement the audio only plan"). Q1–Q4, Q6, Q7 settled; Q5 open
-(§7). Stage A2's contracts adopted (§11); stage B builds in the order of §11.3.
+**Status:** In build. B01–B11 built 11-18 (§11.5); the rest is planned in §12 for the next session.
+Q1–Q4, Q6, Q7 settled; Q5 replaced by an automatic per-part choice (§12.3, operator to confirm the
+recommended option). Nothing processed, exported or released.
 **Origin:** Operator, 2026-11-17, after the speaker-library listening (video plan W12 step 4): "the much
 older 'sermons' might benefit from being put through the whole pipeline, as some of these appear to be
 whole services. Also audio quality is sometimes poor and could be improved."
@@ -265,8 +266,8 @@ speech, prominent chatter and speech over music, with an untreated version, ties
 
 **Open:**
 
-- **Q5. The denoise boundary.** After the re-scoring and third round in §6. Until then the evidence
-  supports the model at or below about −10 dB by the spike's meter.
+- **Q5. The denoise boundary. Superseded 11-18.** Round 3 and the operator's direction ("this should be
+  automatable") replace a fixed boundary with a measured choice per part: §12.3.
 - **Q6. The 35 rows outside the 773. Measured 11-18.** Nothing distinguishes them but where the file lives; 12 are side B
   of a pair. Recommendation: all 808 into the manifest, so Q1's "all" means all; with the pairs joined, 791 services. Their
   absence from the archive copy goes to PROD-ACTIONS item 8: production may lack them, or the August recovery missed them.
@@ -514,3 +515,109 @@ the other 16 pairs survive as part 1 with part 2 absorbed.
   its own part with its own level and denoise choice; only parts of one sermon are joined
   (`SermonExtractionPlanResolver::throughSilentGaps`). Round 3's 1063 clip mixed two parts because the
   excerpt ran past a 27 s part, a builder artefact.
+
+## 12. Remaining work (written 11-18; to be implemented in a later session)
+
+### 12.1 Where things stand
+
+Built and committed, full suite green after each: B01–B05 (`babbcf891`), B06–B08 lean and B07
+(`2fd27dec2`), B09–B11 (`00bc192cd`); plan records `710a4bd27`, `122b56ece`, `b4e807e02`. An audio-only
+whole-service run can today be cut (sermon, talks, songs) and published locally as MP3s, but nothing
+creates one yet: the intake (B18) is deliberately last. Not yet done from stage A: **A3, the canary's
+ground truth** (§8), and the operator's confirmation of §12.3.
+
+Evidence lives in `storage/scratch/audio-only-20261118/` (gitignored): `ao1/` manifest and bindings,
+`ao2/` design pass, `ao4/` meter re-score, `round3/` clips, answers (`answers/rulings/`), windowed
+transcripts (`asr10/`, `window-words.json`) and the hum scan (`hum.py`). The schema dump is rebuilt from
+the committed dump plus pending migrations, never from the dev database.
+
+### 12.2 Packages, in order
+
+Each: failing test first, focused tests, pint, PHPStan 0, full suite, one commit. Every migration rebuilds
+the schema dump. The normal-output contract test names any new column that must be classified.
+
+1. **B12, chains and readiness.** In `ProcessingPipelineBuilder`, leave `AssessSermonVideoQuality` and
+   frame `GenerateThumbnail` out of every chain (initial, post-review, re-extract, adopted) when
+   `RequiredMediaOutputs::requiresMainVideo()` is false; give a whole-service audio run its own
+   `processingPipelineProfile()` (`service_audio`) and the livestream service chain; derive
+   `ProcessingPhaseRegistry` offsets from the run's actual job classes. `HistoricProcessingResultReadinessService`:
+   a main sermon cut as audio needs `audio_file_path` and its transcript, not video or thumbnail (the
+   thumbnail rule in §11.1 is to be confirmed); a published audio song needs its clip of that kind; add a
+   per-output selection so a song can be released while its sermon is held (G12). `IdentifySpeaker`: a
+   whole-service audio run embeds the sermon cut, not the whole file. Check `CreateSermonTranscriptFromService`
+   with no video.
+2. **B13, portable bundles.** Carry `service_source` and `source_capabilities` through the metadata
+   serializer; audio-only main and section roles with size and sha256; `HistoricAssetPromotion` and release
+   relocation for a sermon with audio and no video; the sermon-promotion bundle family too; a round trip of
+   a whole audio-only run (export, import, readiness twice).
+3. **B14, release, redirects, rollback.** A `sermon_redirects` table owned by the release: the 16
+   absorbed second parts (`ao1/identity-bindings.json`) redirect their dated URL to the surviving sermon,
+   their feed item is withdrawn, both undone by rollback; clip kind and MIME inside the signed membership.
+   Q3a (PROD-ACTIONS item 8, every production media file archived and verified) gates the first
+   production change; no production access in this package.
+4. **B15, R1.** Tail measurement on the original axis (§11.1), proposal of `partial_recording` only with
+   corroborated lost sermon, `sermons.recording_metadata`. Fixtures shaped like 498, 511, 514, 516, 518,
+   535 (lost endings) and 493, 537, 540, 545 (dropouts with sound returning).
+5. **B16, R2** and **B17, feed availability**, as §11.1.
+6. **B18, intake connected.** `processing_intent` on the API (`ProcessMediaRequest`) and the upload form;
+   probe and `putSourceCapabilities()` at intake; ordered multi-file upload assembled by
+   `ServiceSourceAssembler` into the run's working source with `putServiceSourceMap()`; intent and ordered
+   membership in the dedup key; audit the 23 remaining literal livestream checks
+   (`grep -rn "MediaType::Livestream" app`). Historic tooling only: an adapter that reads the 808-row
+   manifest, binds each run to its sermon (`sermon_id`) and records the incumbent's measured duration and
+   sha256 as `processing_metadata.incumbent_recording` for the shortening hold.
+7. **B19, upload, review and presentation.** The whole-service option on the upload form; the candidate
+   review panel plays an audio song's own MP3; "No recording is available" wherever R2 shows a sermon
+   without media. Frontend skill applies; no Dusk under this programme.
+8. **B20–B22, the speech treatment**, as §12.3, then the pinned `deep-filter` binary in the root
+   `Dockerfile` and `docker/8.4/Dockerfile` (x86_64 musl artifact, its own checksum, licences, image
+   digest, timing on the worker architecture).
+
+Then stage C (§8) on a frozen clone.
+
+### 12.3 The speech treatment, chosen per part by measurement
+
+The operator's direction (11-18): settings differ by microphone, and the choice should be automatable,
+both hum and overcorrection. Treatment is already decided per item (reading, sermon, prayer each its own
+part, §11.5); a microphone change inside one item is not yet a part boundary and is left to the canary to
+show whether it is needed.
+
+For each speech part, on the untreated sound:
+
+1. **Measure** raw loudness and the pause level (existing pipeline meter), and **hum**: the spectral peak
+   at 50 Hz and each harmonic to 200 Hz against the median of its neighbours (±4–12 Hz). Measured on round
+   3: clean recordings 6–10 dB at every harmonic (spectral noise); 2003–06 tapes 20–72 dB at 50 Hz;
+   weekly 1066 50/28/26 dB; 1063 22/16/15; 60 Hz never stands out.
+2. **Remove hum** with a notch at each harmonic at least **20 dB** above its neighbours (the existing
+   `hum_hz` filter, made per harmonic), first, before any denoiser; measure again to confirm it is gone.
+3. **Choose the denoiser**: `deep-filter -D` after the working gain when the pause level is above
+   **−25 dB** by the pipeline meter; today's `afftdn` tiers otherwise. On round 3 this agrees with 13 of
+   the operator's 18 answers; the five it misses were close calls, none a version the operator called
+   harmful.
+4. **Guard against overcorrection**: transcribe six 11 s windows across the part (placed on speech from
+   the full-service transcript) in the chosen version and in untreated and today's versions, and compare
+   each window's word count with the best of them. If any window falls below **0.6** the choice falls back
+   (model → today → untreated) and the report says why. Measured on round 3: the worst window was 0.00 for
+   exactly the two versions the operator heard as inaudible (1063's reading, 1066) and at least 0.84 for
+   every other version of every recording. Windows, not whole clips: long-form transcription skipped
+   3.5–30 s of 55's model version. Locally this uses the local Whisper; on production (R13) the OpenAI
+   provider, about a minute of audio per version per part, to be costed at the canary.
+5. **Record** every measurement, the choice and any fallback in the part's treatment report; the
+   thresholds (20 dB, −25 dB, 0.6, window count) are config values bound into the processing signature,
+   not switches.
+
+Order is part of the rule: hum notch, then working gain, then the denoiser, then measurement and
+normalisation. Test 1066 and 1063 notch-first: if the model keeps their speech once the hum is gone, the
+fallback is needed less often. Validation before activation: rerun the round-3 set through the built
+selection and compare with the answers (expect the 13 agreements and no harmful version chosen).
+
+**Recommended (operator to confirm):** this rule with the guard and no new dependency. The alternative,
+an automatic speech-quality model to choose between audible versions, is a new dependency and would need
+its own listening check.
+
+### 12.4 Owed by the operator
+
+- Confirm §12.3 (or choose the quality-score alternative).
+- Calibrate the shortening hold (120 s and 10 %) on ruled examples, once A3 gives some.
+- Confirm that audio-only and no-recording sermons take no generated thumbnail (§11.1).
+- Q3a: the production media archive (PROD-ACTIONS item 8), before the first production change.
