@@ -142,9 +142,11 @@ production image without torch.
 
 ## 7. Decisions for the operator
 
-- **Q1. Which recordings.** All 773, or only those the classifier shows hold songs or several speakers?
-  Recommendation: the 68 with two or more songs (whole or part services); the 45 with one song only if the canary shows
-  the closing-hymn trim is worth a re-cut. The other 660 are sermon-only files and keep their current cut.
+- **Q1. Which recordings. Settled 11-18 (operator): all 773.** Songs are not the only gain: every recording also gets
+  its pre- and post-service chatter and silence trimmed, `partial_recording` set where it stops short (R1), the
+  published speech treatment (§6, applied inside the cut), and a full-service transcript, songs included, which
+  the boundary work needs. A sermon-only file should come out as the same sermon with cleaner edges; the canary
+  (§8 step 4) takes recordings from all three groups in §2 (two or more songs, one song, none) to check that.
 - **Q2. Songs from audio-only services:** audio clips, or usage only?
 - **Q4. Adopt `deep-filter`** (static binary, no torch) as the speech denoiser by the rule above, for weekly and
   historic audio? It is a new dependency, so it needs approval; nothing is built until then.
@@ -156,5 +158,5 @@ production image without torch.
 1. Finish §2's measurements; settle Q1–Q3.
 2. Audio-only extraction mode, with tests, used by `ExtractSermon` and section candidates.
 3. Run kind, intake validation and the video-only skips, with tests.
-4. Canary: 10 recordings through the pipeline on a clone, listening page for the cuts.
+4. Canary: 10 recordings through the pipeline on a clone (from each §2 group: two or more songs, one song, none), listening page for the cuts.
 5. Measure against the canary's ruled answers; then the rest in passes, as the video corpus was.
