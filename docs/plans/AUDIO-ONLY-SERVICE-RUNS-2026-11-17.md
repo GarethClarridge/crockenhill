@@ -1,8 +1,8 @@
 # Audio-Only Service Runs for the 2003–2013 Recordings
 
 **Date:** 2026-11-17 · **Revised:** 2026-11-18, after a critical review (§10)
-**Status:** Plan only. Nothing built. Q1–Q4 settled 11-18; Q6 measured and Q7 settled from transcripts
-11-18 bar one pair; Q5 open (§7). Not ready to start: §8 stage A must close first.
+**Status:** Started 11-18 (operator: "implement the audio only plan"). Q1–Q4, Q6, Q7 settled; Q5 open
+(§7). Stage A2's contracts adopted (§11); stage B builds in the order of §11.3.
 **Origin:** Operator, 2026-11-17, after the speaker-library listening (video plan W12 step 4): "the much
 older 'sermons' might benefit from being put through the whole pipeline, as some of these appear to be
 whole services. Also audio quality is sometimes poor and could be improved."
@@ -59,16 +59,18 @@ an ordinary weekly upload of an audio-only service would get, e.g. a week the ca
 The first version of this plan listed five items. The review found most of the real work was missing.
 Each item below is code that the weekly pipeline also uses unless marked historic tooling.
 
-**4.1 Identity: which recording is which sermon (blocker).** Most of it is now known (§2): 17 services have two files, 16 of them
-one service on two cassette sides. Matching is by (date, service, content type),
+**4.1 Identity: which recording is which sermon (blocker).** Most of it is now known (§2): 17 services have two files, each one
+service in two parts (Q7). Matching is by (date, service, content type),
 first row wins (`SermonCreationService.php:91`, `findByDateServiceAndType`); the result bundle refuses two
 services with the same natural identity (`HistoricProcessingResultBundle.php:104–113`), and production
 binding expects one main publication per service (`ProductionSermonBinding.php:414–425`). Before any
 dispatch, bind each source (checksum + local ID) to an occasion, an ordered source part and an intended
 sermon. Classify each collision from evidence as duplicate bytes, continuation, alternative capture or
 distinct talk (Q7). A continuation is part 2 of one service and joins part 1 as one run's ordered sources (the run already
-carries a `historic_import.sources` list, but `AnalyzeSegments` reads only `sources[0]`: the pipeline must read
-all parts, in order, on one time axis, with the join marked so no edge or excision is placed across it). Joining
+carries a `historic_import.sources` list; `AnalyzeSegments` uses only `sources[0]`, but only to label
+silent-source evidence: what is analysed is the RMS log of the one `source_file_path`. So the parts are
+assembled upstream into one working file on one time axis, with each join recorded so no edge, excision or
+silence run is placed across it, §11.1). Joining
 leaves one sermon where two are public today: the absorbed one's dated URL redirects to the survivor and its
 feed item goes, under Q3's release checks.
 Refuse ambiguous matches. Bind accepted outputs to production IDs through the existing census and mapping.
@@ -349,3 +351,75 @@ against code and data before revising.
 | 11 | Populations mixed: 808 vs 773; detector limits (confirmed by SELECT) | major | §2, Q6 |
 | 12 | Ten cannot authorise 763; canary criteria and capacity missing | major | §8 |
 | 13 | Keep historic tooling out of weekly behaviour; speaker ID unchanged | major | §4.11, §4.12 |
+
+## 11. Build contracts (stage A2, adopted 11-18)
+
+Drafted by a Codex design pass (`storage/scratch/audio-only-20261118/ao2/contracts.md`, `packages.md`,
+`citations.md`), checked by Claude against code and adopted here. Proposals marked *calibrate* have no
+operator ruling yet.
+
+### 11.1 Shape
+
+- **Vocabulary.** `MediaType` stays the submitted medium. New `ProcessingIntent` (`sermon`,
+  `whole_service`) on `media_processing_logs.processing_intent` (nullable; legacy null resolves to today's
+  profile: audio → sermon, livestream → whole service). New `MediaOutputKind` (`audio`, `video`, `none`) and
+  `ServiceRunOutcome` (`recorded`, `no_recording`, `no_sermon`). One `RequiredMediaOutputs` authority,
+  derived from intent, probed capabilities, outcome and adoption, chooses producers, waiters, media checks,
+  readiness, import and release. A missing video is never turned into an audio-only output; it is decided
+  before rendering.
+- **Capabilities** are probed server-side per part (`processing_metadata.source_capabilities`): an MP3
+  cover is `attached_picture_only`, not moving picture; a failed probe is a failure, never "absent".
+  `SermonSourceType::AudioService` records origin, not capability.
+- **Multi-part source:** a shared `ServiceSourceAssembler` decodes the parts in order to one untreated
+  lossless working file (FLAC) with an immutable sample map (`processing_metadata.service_source`: parts,
+  axis, joins). Every reader (RMS, segments, transcription chunks, classifier windows, word/edge windows,
+  extraction spans, song windows, excision) splits at joins through `ServiceSourceMap`. The originals stay
+  read-only; the retiring historic importer is not widened.
+- **Audio-only cut:** `ExtractedMedia::videoPath` nullable with typed output descriptors (kind, MIME, disk,
+  path, size, sha256, samples, treatment); an audio-only FFmpeg graph (no video maps); checks of decoded
+  samples against the sum of spans, seams and joins, −16 LUFS ±1 LU, +1 dBTP, first and last words. Section
+  media gets `service_sections.output_media_kind` and a replacement SQL check constraint (the current
+  `service_sections_publication_media_check` requires video).
+- **Replacement:** a capability rank (no recording 0 < plain audio 1 < audio service 2 < direct video 3 <
+  video service 4) replaces "has a livestream id"; public re-cuts are staged in `sermon_media_replacements`
+  against a named incumbent and its hashes and switched only at release; `forceOverwrite` no longer
+  bypasses checks; every writer (`enrichExisting`, `SubmitToProcessing` retry, transcript, speaker, AI)
+  writes through one target seam. A public re-cut keeps ID, dated URL, GUID, hand-entered fields and
+  non-empty summary/points, and never re-slugs. Absorbed second parts redirect through a
+  `sermon_redirects` table owned by the release.
+- **Shortening hold** *calibrate*: ≥ 120 s **and** ≥ 10 % shorter than the measured old file holds, plus
+  an independent hold for any omitted substantive speech.
+- **R1:** a shared tail measurement on the original axis (−80 dB, ≥ 15 s, codec padding only); padding is
+  trimmed; `partial_recording` is proposed only with corroborated lost sermon content; ambiguous ends are
+  flagged. Decision and provenance in `sermons.recording_metadata`.
+- **R2:** `sermons.recording_availability` (`available`, `no_recording`, `unassessed`; legacy null) with a
+  separate `RecordSermonWithoutRecording` action and per-fact provenance; a decode failure never withdraws
+  playable media; the feed drops items without positive enclosure bytes.
+- **Song audio clips:** extend `song_videos` (`media_kind`, `audio_file_path`, `mime_type`,
+  `access_policy` = members, size, sha256; video path nullable with a conditional constraint); same route,
+  auth + verified, private storage; `<audio>` player; occurrences stay on the canonical service item.
+- **Denoiser:** an injected `DeepFilterDenoiser` on prepared 48 kHz PCM inside `SectionAudioTreatment`,
+  measured after processing, one config threshold (Q5) and no switch; installed in the root `Dockerfile`
+  and `docker/8.4/Dockerfile` with an x86_64 checksum.
+- **Thumbnail** *operator to confirm*: audio-only and no-recording sermons need no generated thumbnail;
+  the existing presentation fallback is used and an incumbent's stored artwork is kept.
+
+### 11.2 Corrections to §3–§4 found by the design pass
+
+1. `sources[0]` is provenance only (now fixed in §4.1).
+2. Audio-only approved sections need the SQL section media check replaced, not only PHP.
+3. Readiness demands main video but **not** main audio today: the new matrix must add verified audio.
+4. A thumbnail for an audio-only sermon is an artefact of current readiness, not a ruling (§11.1).
+5. "Re-cut in place" means the public row keeps its identity at release; the current bound import
+   quarantines the public row, which staging avoids.
+
+### 11.3 Build order
+
+B01 output requirements · B02 capability probe and intent · B03 source assembly and map · B04 join
+barriers · B05 audio-only encoder and descriptors · B06 replacement staging · B07 shortening hold ·
+B08 every sermon writer through the staged target · B09 section media kind and audio talks · B10 song clip
+schema and delivery · B11 song audio publication and occurrences · B12 chain selection and readiness ·
+B13 portable bundles · B14 release, redirects, rollback · B15 R1 · B16 R2 · B17 feed availability ·
+B18 intake connected · B19 upload, review and presentation · B20 deep-filter seam · B21 pinned binary in
+the images · B22 activate the denoiser (after Q5). The intake (B18) connects only once every downstream
+path is safe; nothing processes until stage C.
