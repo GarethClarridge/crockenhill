@@ -2131,6 +2131,15 @@ Steps, in order:
    only. The corpus is being classified (music/speech, the pipeline's own classifier) to choose
    them and to count how many old "sermons" hold songs, i.e. are partial services (operator
    suggestion, 11-17: put the older recordings through the whole pipeline, and improve their audio).
+   **Speech-only windows 11-18** (`embed_speech.py` → `embeddings-speech-*.jsonl`; outputs `-speech`): same
+   five centres, each 60 s built from the 12 nearest 5 s windows the classifier calls speech (speech ≥ 0.5,
+   music and singing < 0.3); 1,064 recordings re-embedded, 163 newest unclassified at the time kept fixed
+   windows. With the relabels and the 13 dropped: **no gain** — closed set 96.8% → 96.7%, 2 wrong at
+   ≥ 0.90 either way, coverage at strict thresholds +2 to +10, false names at loose thresholds up (at
+   0.80, 51 → 62 of 810), pure labelled groups slightly fewer. The fixed windows were already mostly in
+   speech; the songs and silence only spoiled the handful heard (and the silence-padded 498, 516, 518,
+   535, now < 36 speech windows). **Keep the fixed-window policy**; speech selection does not earn a
+   change. Chatter and other voices are untouched by either (a reading is speech).
 5. **Naming rule.** A written name and the voice agreeing (the voice's nearest confirmed speaker or
    group) names automatically. Either alone is a ranked proposal, unless the voice alone meets the
    operator's measured bar. They disagreeing is a question. Neither: P8, the talk waits. A group
