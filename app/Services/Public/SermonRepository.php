@@ -45,6 +45,7 @@ class SermonRepository
                 'duration',
                 'audio_file_path',
                 'partial_recording',
+                'recording_availability',
                 'video_file_path',
                 'transcript_file_path',
                 'thumbnail_file_path',

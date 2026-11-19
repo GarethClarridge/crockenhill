@@ -104,6 +104,12 @@
         {{ $reference }}
       </li>
       @endif
+      @if ($sermon->hasNoRecording())
+      <li class="flex items-center">
+        <x-heroicon-o-speaker-x-mark class="h-5 w-5 mr-2 text-gray-500" aria-hidden="true" />
+        No recording
+      </li>
+      @endif
     </ul>
   </div>
 

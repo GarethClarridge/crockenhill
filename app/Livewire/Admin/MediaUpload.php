@@ -6,6 +6,7 @@ namespace App\Livewire\Admin;
 
 use App\Data\VideoProcessingOptions;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStep;
 use App\Enums\SermonService;
 use App\Enums\UploadState;
@@ -42,6 +43,9 @@ class MediaUpload extends Component
     public ?string $originalFileName = null;
 
     public bool $autoTrimVideo = false;
+
+    /** An audio upload of a whole service, not just its sermon (audio-only plan §4.6). */
+    public bool $wholeService = false;
 
     public string $serviceOverride = '';
 
@@ -135,6 +139,10 @@ class MediaUpload extends Component
 
         if ($this->mediaType !== MediaType::Video->value) {
             $this->autoTrimVideo = false;
+        }
+
+        if ($this->mediaType !== MediaType::Audio->value) {
+            $this->wholeService = false;
         }
 
         $this->serviceOverride = $this->contextChurchService()?->service->value
@@ -519,6 +527,10 @@ class MediaUpload extends Component
         if ($this->mediaType !== MediaType::Video->value) {
             $this->autoTrimVideo = false;
         }
+
+        if ($this->mediaType !== MediaType::Audio->value) {
+            $this->wholeService = false;
+        }
     }
 
     private function resetProcessingState(): void
@@ -568,7 +580,13 @@ class MediaUpload extends Component
     /** @return array<string, mixed> */
     private function processingOptions(): array
     {
-        return VideoProcessingOptions::forMediaType($this->mediaType, $this->autoTrimVideo);
+        $options = VideoProcessingOptions::forMediaType($this->mediaType, $this->autoTrimVideo);
+
+        if ($this->wholeService && $this->mediaType === MediaType::Audio->value) {
+            $options['processing_intent'] = ProcessingIntent::WholeService->value;
+        }
+
+        return $options;
     }
 
     private function findAccessibleProcessingLog(string $processingId): ?MediaProcessingLog

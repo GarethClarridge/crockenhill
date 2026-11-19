@@ -107,6 +107,8 @@
             </div>
         </div>
 
+        <x-sermon-no-recording-note :sermon="$sermon" />
+
         @if ($hasAudio || $hasVideo)
             <x-sermon-partial-recording-note :sermon="$sermon" />
         @endif

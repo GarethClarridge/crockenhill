@@ -212,6 +212,41 @@ class MediaUploadTest extends TestCase
     }
 
     #[Test]
+    public function it_marks_an_audio_upload_as_a_whole_service_when_asked(): void
+    {
+        $this->actingAs($this->admin);
+
+        $expectedId = '00000000-0000-0000-0000-000000000322';
+        $mockProcessor = $this->createMock(UnifiedMediaProcessor::class);
+        $mockProcessor->expects($this->once())
+            ->method('process')
+            ->with('audio', $this->isInstanceOf(UploadedFile::class), null, ['processing_intent' => 'whole_service'], SermonService::Evening)
+            ->willReturn(ProcessingResult::success($expectedId, 'Started'));
+        $this->app->instance(UnifiedMediaProcessor::class, $mockProcessor);
+
+        Livewire::test(MediaUpload::class)
+            ->set('mediaType', 'audio')
+            ->assertSee('Whole service')
+            ->set('wholeService', true)
+            ->set('mediaFile', UploadedFile::fake()->create('service.mp3', 2048, 'audio/mpeg'))
+            ->call('uploadComplete')
+            ->assertSet('processingId', $expectedId);
+    }
+
+    #[Test]
+    public function changing_away_from_audio_clears_the_whole_service_choice(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(MediaUpload::class)
+            ->set('mediaType', 'audio')
+            ->set('wholeService', true)
+            ->set('mediaType', 'video')
+            ->assertSet('wholeService', false)
+            ->assertDontSee('Whole service');
+    }
+
+    #[Test]
     public function it_defaults_the_service_per_media_type(): void
     {
         $this->actingAs($this->admin);

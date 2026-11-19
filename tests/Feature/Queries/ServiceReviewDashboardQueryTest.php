@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Queries;
 
+use App\Enums\MediaOutputKind;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
@@ -300,6 +302,33 @@ class ServiceReviewDashboardQueryTest extends TestCase
             route('admin.services.section-publications.preview-video', $section),
             $groups[0]['sections'][0]['video_url'],
         );
+    }
+
+    /** The review panel plays the file that will be served: for a song cut as audio, its MP3. */
+    #[Test]
+    public function an_audio_song_candidate_previews_its_own_mp3_and_no_video(): void
+    {
+        Storage::fake('local');
+
+        $run = MediaProcessingLog::factory()->audio()->completed()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'extracted_date' => '2008-05-25',
+            'extracted_service' => SermonService::Morning->value,
+        ]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Song,
+            'output_media_kind' => MediaOutputKind::Audio,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
+            'extracted_audio_path' => 'section-publications/503/song.mp3',
+            'extracted_video_path' => null,
+        ]);
+
+        $entry = $this->query->reviewGroups()[0]['sections'][0];
+
+        $this->assertSame($section->songClipPath(), $section->extracted_audio_path);
+        $this->assertSame(route('admin.services.section-publications.preview-audio', $section), $entry['audio_url']);
+        $this->assertNull($entry['video_url']);
     }
 
     #[Test]

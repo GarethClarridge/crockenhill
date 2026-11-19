@@ -155,7 +155,7 @@ class IdentifySpeakerTest extends TestCase
         Config::set('media-processing.speaker_identification.provider', 'null');
 
         $sermon = Sermon::factory()->create(['duration' => 60, 'preacher_source' => null]);
-        $log = MediaProcessingLog::factory()->audio()->create([
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
             'processing_intent' => ProcessingIntent::WholeService,
             'sermon_id' => $sermon->id,
             'source_file_path' => 'uploads/whole-service.mp3',

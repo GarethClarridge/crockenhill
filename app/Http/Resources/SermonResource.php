@@ -43,6 +43,7 @@ class SermonResource extends JsonResource
             'reference' => $sermonView['display_reference'],
             'points' => $this->when($this->show_points, fn (): ?array => $this->points),
             'partial_recording' => (bool) $this->partial_recording,
+            'recording_available' => ! $this->hasNoRecording(),
             'partial_recording_note' => $this->partial_recording
                 ? 'Only part of this '.strtolower($this->content_type->label()).' was recorded.'
                 : null,

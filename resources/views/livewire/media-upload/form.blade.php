@@ -132,6 +132,23 @@
                         </div>
                     @endif
 
+                    @if($mediaType === 'audio')
+                        <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                            <x-toggle
+                                label="Whole service"
+                                hint="Turn this on when the recording is the whole service, not just the sermon: for example a week the camera failed, or an old cassette. Songs, readings and other talks are found and cut, and the sermon is cut on the preacher's own words."
+                                wire:model.live="wholeService" />
+
+                            <div class="mt-3 text-sm text-gray-600">
+                                @if($wholeService)
+                                    <p><strong>Whole service:</strong> Transcribe the service → Find its parts → Cut the sermon, talks and songs as MP3s → AI Analysis</p>
+                                @else
+                                    <p><strong>Sermon only:</strong> Upload the recording as-is when it is the sermon alone.</p>
+                                @endif
+                            </div>
+                        </div>
+                    @endif
+
                     {{-- File Upload Area --}}
                     @if($mediaType)
                         <div>
