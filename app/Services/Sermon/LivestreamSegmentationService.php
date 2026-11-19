@@ -6,6 +6,11 @@ namespace App\Services\Sermon;
 
 use App\Data\LivestreamProcessingResult;
 use App\Data\ProcessingResult;
+use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Storage;
+use App\Services\Media\ServiceSourceAssembler;
+use App\Data\ServiceSourcePart;
+use App\Data\ServiceSourceMap;
 use App\Data\StandardProcessingResponse;
 use App\Enums\MediaType;
 use App\Enums\ProcessingIntent;
@@ -105,80 +110,7 @@ class LivestreamSegmentationService
                     : $this->storageService->storeUploadedVideo($videoFile, $expectedHistoricSourceSize);
             }
 
-            $fullPath = $uploadResult['full_path'];
-            $tempPath = $uploadResult['temp_path'];
-            $originalFilename = $uploadResult['original_filename'];
-
-            // A failed probe is a failure, never "no picture" (audio-only plan §11.1).
-            $capabilities = $medium === MediaType::Audio ? app(SourceMediaCapabilityProbe::class)->probe($fullPath) : null;
-
-            if ($capabilities !== null && ! $capabilities->hasAudio) {
-                throw new Exception('The recording has no audio stream to process.');
-            }
-
-            if ($capabilities === null && ! $this->segmentationService->validateVideoFile($fullPath)) {
-                throw new Exception('Invalid video file format');
-            }
-
-            $metadata = $this->segmentationService->getVideoMetadata($fullPath);
-
-            $processingMetadata = $this->withStagedCodecFingerprint($processingMetadata, $fullPath);
-
-            $additionalLogData = [
-                'source_file_path' => $tempPath,
-                'file_size' => $uploadResult['file_size'],
-                'duration' => $metadata['duration'],
-                'file_hash' => $fileHash,
-                'dedup_key' => $dedupKey,
-                'processing_metadata' => array_merge($processingMetadata, [
-                    'upload_time' => now()->toISOString(),
-                    'format_details' => $metadata,
-                    'mime_type' => $uploadResult['mime_type'],
-                    'file_format' => pathinfo($originalFilename, PATHINFO_EXTENSION),
-                ]),
-            ];
-
-            if ($medium === MediaType::Audio) {
-                $additionalLogData['processing_intent'] = ProcessingIntent::WholeService;
-            }
-
-            $processingLog = $this->processingInitiator->initiateProcessing(
-                $videoFile,
-                $medium,
-                $clientFileDate,
-                $additionalLogData,
-                serviceOverride: $serviceOverride,
-                serviceDateOverride: $serviceDateOverride,
-            );
-
-            $historicOperationId = data_get($processingMetadata, 'historic_import.operation_id');
-
-            if (is_string($historicOperationId)) {
-                $operation = HistoricImportOperation::query()->where('operation_id', $historicOperationId)->first();
-
-                if (! $operation instanceof HistoricImportOperation || $operation->notification_mode !== 'external_disabled') {
-                    throw new RuntimeException('Historic processing operation binding is missing or does not suppress external notifications.');
-                }
-
-                $processingLog->historic_import_operation_id = $operation->id;
-                $processingLog->save();
-            }
-
-            if ($capabilities !== null) {
-                $processingLog->putSourceCapabilities($capabilities);
-            }
-
-            $this->orchestrator->start($processingLog);
-
-            Log::info('Livestream processing initiated', $this->sanitizeArrayForLog([
-                'processing_id' => $processingLog->processing_id,
-                'log_id' => $processingLog->id,
-            ]));
-
-            return ProcessingResult::success(
-                processingId: $processingLog->processing_id,
-                message: 'Livestream processing initiated successfully'
-            );
+            return $this->beginRun($videoFile, $uploadResult, $clientFileDate, $fileHash, $dedupKey, $serviceOverride, $serviceDateOverride, $processingMetadata, $medium);
 
         } catch (Exception $e) {
             Log::error('Failed to start livestream processing', $this->sanitizeArrayForLog([
@@ -189,6 +121,170 @@ class LivestreamSegmentationService
 
             throw $e;
         }
+    }
+
+    /**
+     * Entry point for a whole service recorded as sound in more than one part
+     * (two sides of a tape, a recorder restarted mid-service), given in playing
+     * order. The parts are joined sample-exact into one lossless working source
+     * that every step reads, and the run records where each part sits on it, so
+     * nothing is inferred across a join. The stored copies of the parts are
+     * removed once the working source is verified; it holds all their samples.
+     *
+     * @param  list<UploadedFile>  $parts  in playing order
+     * @param  list<string>  $partHashes  each part's sha256, in the same order
+     * @param  string  $membershipHash  identity of the ordered membership
+     * @param  array<string, mixed>  $processingMetadata
+     */
+    public function startPartsProcessing(array $parts, array $partHashes, string $membershipHash, ?string $clientFileDate = null, ?string $dedupKey = null, ?SermonService $serviceOverride = null, ?string $serviceDateOverride = null, array $processingMetadata = []): ProcessingResult
+    {
+        if (count($parts) < 2 || count($parts) !== count($partHashes)) {
+            throw new RuntimeException('A service in parts needs at least two parts, each with its hash.');
+        }
+
+        $totalBytes = array_sum(array_map(static fn (UploadedFile $part): int => (int) $part->getSize(), $parts));
+
+        // The parts and the working source sit on the temp disk together while it is built.
+        if (! $this->storageService->validateStorageSpace($totalBytes * 2)) {
+            throw new Exception('Insufficient storage space for processing');
+        }
+
+        $disk = (string) config('media-processing.storage.temp_disk', 'local');
+        $storedParts = [];
+        $workingPath = 'livestream/temp/'.Str::uuid()->toString().'.flac';
+        $begun = false;
+
+        try {
+            $sourceParts = [];
+
+            foreach ($parts as $index => $part) {
+                $stored = $this->storageService->storeUploadedVideo($part);
+                $storedParts[] = $stored['temp_path'];
+                $sourceParts[] = new ServiceSourcePart(
+                    ordinal: $index + 1,
+                    sourceKey: $part->getClientOriginalName(),
+                    absolutePath: $stored['full_path'],
+                    sha256: $partHashes[$index],
+                    bytes: (int) filesize($stored['full_path']),
+                );
+            }
+
+            $assembled = app(ServiceSourceAssembler::class)->assemble($sourceParts, Storage::disk($disk)->path($workingPath));
+            $map = $assembled['map'];
+
+            $result = $this->beginRun($parts[0], [
+                'temp_path' => $workingPath,
+                'full_path' => $assembled['working_path'],
+                'original_filename' => $parts[0]->getClientOriginalName(),
+                'file_size' => (int) $map->workingBytes,
+                'mime_type' => 'audio/flac',
+            ], $clientFileDate, $membershipHash, $dedupKey, $serviceOverride, $serviceDateOverride, $processingMetadata, MediaType::Audio, $map);
+            $begun = true;
+
+            return $result;
+        } catch (Exception $e) {
+            Log::error('Failed to start processing a service in parts', $this->sanitizeArrayForLog([
+                'error' => $e->getMessage(),
+                'parts' => array_map(static fn (UploadedFile $part): string => $part->getClientOriginalName(), $parts),
+            ]));
+
+            throw $e;
+        } finally {
+            foreach ($storedParts as $storedPart) {
+                Storage::disk($disk)->delete($storedPart);
+            }
+
+            if (! $begun) {
+                Storage::disk($disk)->delete($workingPath);
+            }
+        }
+    }
+
+    /**
+     * Create the run for a source already on the temp disk and start its chain.
+     *
+     * @param  array{temp_path: string, full_path: string, original_filename: string, file_size: int, mime_type: string|null}  $uploadResult
+     * @param  array<string, mixed>  $processingMetadata
+     */
+    private function beginRun(UploadedFile $videoFile, array $uploadResult, ?string $clientFileDate, ?string $fileHash, ?string $dedupKey, ?SermonService $serviceOverride, ?string $serviceDateOverride, array $processingMetadata, MediaType $medium, ?ServiceSourceMap $sourceMap = null): ProcessingResult
+    {
+        $fullPath = $uploadResult['full_path'];
+        $tempPath = $uploadResult['temp_path'];
+        // A failed probe is a failure, never "no picture" (audio-only plan §11.1).
+        $capabilities = $medium === MediaType::Audio ? app(SourceMediaCapabilityProbe::class)->probe($fullPath) : null;
+
+        if ($capabilities !== null && ! $capabilities->hasAudio) {
+            throw new Exception('The recording has no audio stream to process.');
+        }
+
+        if ($capabilities === null && ! $this->segmentationService->validateVideoFile($fullPath)) {
+            throw new Exception('Invalid video file format');
+        }
+
+        $metadata = $this->segmentationService->getVideoMetadata($fullPath);
+
+        $processingMetadata = $this->withStagedCodecFingerprint($processingMetadata, $fullPath);
+
+        $additionalLogData = [
+            'source_file_path' => $tempPath,
+            'file_size' => $uploadResult['file_size'],
+            // An assembled source's length is its counted samples, not a container's estimate.
+            'duration' => $sourceMap?->durationSeconds() ?? $metadata['duration'],
+            'file_hash' => $fileHash,
+            'dedup_key' => $dedupKey,
+            'processing_metadata' => array_merge($processingMetadata, [
+                'upload_time' => now()->toISOString(),
+                'format_details' => $metadata,
+                'mime_type' => $uploadResult['mime_type'],
+                'file_format' => pathinfo($tempPath, PATHINFO_EXTENSION),
+            ]),
+        ];
+
+        if ($medium === MediaType::Audio) {
+            $additionalLogData['processing_intent'] = ProcessingIntent::WholeService;
+        }
+
+        $processingLog = $this->processingInitiator->initiateProcessing(
+            $videoFile,
+            $medium,
+            $clientFileDate,
+            $additionalLogData,
+            serviceOverride: $serviceOverride,
+            serviceDateOverride: $serviceDateOverride,
+        );
+
+        $historicOperationId = data_get($processingMetadata, 'historic_import.operation_id');
+
+        if (is_string($historicOperationId)) {
+            $operation = HistoricImportOperation::query()->where('operation_id', $historicOperationId)->first();
+
+            if (! $operation instanceof HistoricImportOperation || $operation->notification_mode !== 'external_disabled') {
+                throw new RuntimeException('Historic processing operation binding is missing or does not suppress external notifications.');
+            }
+
+            $processingLog->historic_import_operation_id = $operation->id;
+            $processingLog->save();
+        }
+
+        if ($capabilities !== null) {
+            $processingLog->putSourceCapabilities($capabilities);
+        }
+
+        if ($sourceMap !== null) {
+            $processingLog->putServiceSourceMap($sourceMap);
+        }
+
+        $this->orchestrator->start($processingLog);
+
+        Log::info('Livestream processing initiated', $this->sanitizeArrayForLog([
+            'processing_id' => $processingLog->processing_id,
+            'log_id' => $processingLog->id,
+        ]));
+
+        return ProcessingResult::success(
+            processingId: $processingLog->processing_id,
+            message: 'Livestream processing initiated successfully'
+        );
     }
 
     /** @param array<string, mixed>|null $historicImport */

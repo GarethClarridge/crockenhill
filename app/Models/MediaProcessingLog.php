@@ -2155,6 +2155,23 @@ class MediaProcessingLog extends Model
         return $mediaType === MediaType::Audio && $intent === ProcessingIntent::WholeService ? "{$key}:whole_service" : $key;
     }
 
+    /**
+     * Identity of a service recorded in parts: its parts' hashes in playing
+     * order, so a reordered membership is a different service.
+     *
+     * @param  list<string>  $orderedPartSha256s
+     */
+    public static function serviceMembershipHash(array $orderedPartSha256s): string
+    {
+        $members = [];
+
+        foreach ($orderedPartSha256s as $index => $sha256) {
+            $members[] = ($index + 1).':'.$sha256;
+        }
+
+        return hash('sha256', "service-parts:v1\n".implode("\n", $members));
+    }
+
     public function buildDedupKey(): ?string
     {
         if ($this->file_hash === null) {

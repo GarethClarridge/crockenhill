@@ -148,6 +148,69 @@ class UnifiedMediaProcessor
     }
 
     /**
+     * Start a whole service recorded as sound in more than one part, given in
+     * playing order.
+     *
+     * The run's identity is its ordered membership: the same parts in the same
+     * order are the same request, in another order another service. Its file
+     * hash is that membership hash, never one part's.
+     *
+     * @param  list<UploadedFile>  $parts  in playing order
+     * @param  array{processing_metadata?: array<string, mixed>}  $options
+     *
+     * @throws \Exception For underlying assembly, service or storage failures
+     */
+    public function processServiceParts(
+        array $parts,
+        ?string $clientFileDate = null,
+        array $options = [],
+        ?SermonService $serviceOverride = null,
+        ?string $serviceDateOverride = null,
+    ): ProcessingResult {
+        $partHashes = [];
+
+        foreach ($parts as $part) {
+            $hash = $this->computeFileHash($part);
+
+            if ($hash === null) {
+                throw new InvalidFileException(['A part of the service could not be read.']);
+            }
+
+            $partHashes[] = $hash;
+        }
+
+        $membershipHash = MediaProcessingLog::serviceMembershipHash($partHashes);
+        $dedupKey = $this->buildDedupKey(
+            $membershipHash,
+            MediaType::Audio,
+            VideoProcessingOptions::resolveMode([]),
+            $this->authenticatedOwnerUserId(),
+            ProcessingIntent::WholeService,
+        );
+
+        $duplicate = $this->findActiveDuplicate($dedupKey);
+
+        if ($duplicate !== null) {
+            return $duplicate;
+        }
+
+        try {
+            return $this->livestreamService()->startPartsProcessing(
+                $parts,
+                $partHashes,
+                $membershipHash,
+                $clientFileDate,
+                $dedupKey,
+                $serviceOverride,
+                $serviceDateOverride,
+                $options['processing_metadata'] ?? [],
+            );
+        } catch (UniqueConstraintViolationException) {
+            return $this->reuseRacedDuplicate($dedupKey);
+        }
+    }
+
+    /**
      * Retrieve the current processing status for a given ID.
      *
      * @param  string  $processingId  The unique processing identifier

@@ -59,6 +59,20 @@ class MediaController extends Controller
         $validated = $request->validated();
 
         try {
+            $parts = $request->file('parts');
+
+            if (is_array($parts)) {
+                Log::info('Service upload in parts initiated', $this->sanitizeArrayForLog([
+                    'type' => $type,
+                    'user_id' => $request->user()?->id,
+                    'parts' => array_map(static fn ($part): string => $part->getClientOriginalName(), $parts),
+                ]));
+
+                $result = $this->mediaProcessor->processServiceParts(array_values($parts));
+
+                return response()->json($result->toArray(), $result->success ? 202 : 422);
+            }
+
             $file = $request->file('file');
 
             Log::info('Media upload initiated', $this->sanitizeArrayForLog([
