@@ -79,6 +79,55 @@ class HistoricProcessingMetadataSerializerTest extends TestCase
         ], $result);
     }
 
+    /**
+     * A service recorded as sound is cut against its joined source, its probed capabilities and
+     * the incumbent it replaces, and each part's speech treatment is its evidence. The export
+     * carries all four, without the local file key or the local sermon id.
+     */
+    #[Test]
+    public function it_carries_the_audio_service_evidence_without_local_identities(): void
+    {
+        $sha = str_repeat('c', 64);
+        $result = (new HistoricProcessingMetadataSerializer)->serialize([
+            'service_source' => [
+                'schema_version' => 1,
+                'source_map_sha256' => $sha,
+                'parts' => [['ordinal' => 1, 'source_key' => 'sermons/2005/side-a.mp3', 'sha256' => $sha, 'bytes' => 10, 'decoded_samples' => 48000, 'source_sample_rate' => 44100, 'axis_start_sample' => 0, 'axis_end_sample' => 48000]],
+                'axis' => ['sample_rate' => 48000, 'channels' => 1, 'total_samples' => 48000, 'working_sha256' => $sha, 'working_bytes' => 99],
+                'joins' => [],
+            ],
+            'source_capabilities' => ['schema_version' => 1, 'audio' => ['present' => true], 'picture' => ['disposition' => 'absent']],
+            'incumbent_recording' => ['sermon_id' => 77, 'sha256' => $sha, 'duration_seconds' => 1800.5, 'bytes' => 1234],
+            'audio_treatment' => ['parts' => [['mode' => 'dynamic', 'denoise' => 'deep_filter', 'duration' => 56.3]]],
+        ]);
+
+        $this->assertSame('', $result['service_source']['parts'][0]['source_key']);
+        $this->assertSame($sha, $result['service_source']['parts'][0]['sha256']);
+        $this->assertSame('absent', $result['source_capabilities']['picture']['disposition']);
+        $this->assertSame(['sha256' => $sha, 'duration_seconds' => 1800.5, 'bytes' => 1234], $result['incumbent_recording']);
+        $this->assertSame('deep_filter', $result['audio_treatment']['parts'][0]['denoise']);
+    }
+
+    #[Test]
+    public function an_unclassified_metadata_block_fails_the_export_closed(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Unclassified processing metadata: a_block_nobody_classified.');
+
+        (new HistoricProcessingMetadataSerializer)->serialize([
+            'a_block_nobody_classified' => ['harmless' => true],
+        ]);
+    }
+
+    #[Test]
+    public function a_block_classified_as_local_review_state_is_dropped(): void
+    {
+        $this->assertSame([], (new HistoricProcessingMetadataSerializer)->serialize([
+            'speaker_identification' => ['decision' => 'skipped'],
+            'sermon_composition' => ['parts' => []],
+        ]));
+    }
+
     #[Test]
     public function it_rejects_unknown_id_bearing_metadata(): void
     {

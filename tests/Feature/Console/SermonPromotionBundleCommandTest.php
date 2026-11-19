@@ -115,6 +115,24 @@ class SermonPromotionBundleCommandTest extends TestCase
             ->expectsOutputToContain('transcript asset is missing');
     }
 
+    /**
+     * This family moves legacy plain audio uploads only. A sermon cut from a whole service
+     * recorded as sound travels with its service in Bundle A, so this family refuses it.
+     */
+    #[Test]
+    public function it_refuses_a_sermon_cut_from_a_service_recorded_as_sound(): void
+    {
+        $source = $this->createExportableSermon(slug: 'cut-from-a-whole-service');
+        $source['sermon']->forceFill(['source_type' => SermonSourceType::AudioService])->save();
+
+        $this->artisan('sermons:export-promotion-bundle', [
+            '--ids' => (string) $source['sermon']->id,
+            '--output' => $this->newBundlePath(),
+        ])
+            ->assertExitCode(1)
+            ->expectsOutputToContain('is not an eligible legacy audio-upload record');
+    }
+
     #[Test]
     public function it_imports_create_only_data_with_remapped_relationships_and_is_idempotent(): void
     {

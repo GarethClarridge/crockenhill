@@ -6,6 +6,7 @@ namespace App\Services\HistoricMedia;
 
 use App\Data\HistoricStagingContext;
 use App\Enums\ChurchServiceSource;
+use App\Enums\MediaOutputKind;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
 use App\Support\CanonicalJson;
@@ -495,7 +496,7 @@ class HistoricProcessingResultBundleExporter
                     HistoricProcessingResultAssetRole::songVideo($songVideo['section_key']),
                     $path,
                     MediaAssetPath::disk(),
-                    'video',
+                    ($songVideo['media_kind'] ?? null) === MediaOutputKind::Audio->value ? 'audio' : 'video',
                 );
             }
         }

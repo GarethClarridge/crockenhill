@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Integration\Services;
 
 use App\Data\SermonVideoQualityAssessmentResult;
+use App\Enums\MediaOutputKind;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonVideoQualityStatus;
@@ -551,6 +553,52 @@ class HistoricAssetPromotionTest extends TestCase
         $section->refresh();
         $this->assertSame('historic_quarantine', $section->asset_disk);
         $this->assertSame($songVideo->video_file_path, $section->extracted_video_path);
+    }
+
+    #[Test]
+    public function a_sermon_cut_as_audio_promotes_its_mp3_with_no_video(): void
+    {
+        [$log, $sermon] = $this->historicRun();
+        $log->forceFill(['processing_type' => MediaType::Audio, 'processing_intent' => ProcessingIntent::WholeService])->save();
+        $sermon->forceFill(['video_file_path' => null, 'audio_file_path' => 'sermons/audio/pilot.mp3'])->save();
+        $this->stage('sermons/audio/pilot.mp3', 'audio bytes');
+
+        $totals = app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        Storage::disk('historic_quarantine')->assertExists('sermons/audio/pilot.mp3');
+        Storage::disk('historic_staging')->assertMissing('sermons/audio/pilot.mp3');
+        $this->assertSame(1, $totals['assets_promoted']);
+        $this->assertSame('historic_quarantine', $sermon->fresh()->asset_disk);
+        $this->assertNull($sermon->fresh()->video_file_path);
+    }
+
+    #[Test]
+    public function a_section_holding_its_audio_clips_own_file_follows_it_on_its_mp3(): void
+    {
+        [$log] = $this->historicRun();
+        $songVideo = $this->songVideoForRun($log);
+        $mp3 = str_replace('.mp4', '.mp3', $songVideo->video_file_path);
+        $songVideo->update([
+            'video_file_path' => $mp3, 'media_kind' => MediaOutputKind::Audio, 'mime_type' => 'audio/mpeg',
+            'asset_disk' => 'historic_quarantine', 'publication_state' => SermonPublicationState::Quarantined,
+            'historic_import_operation_id' => $log->historic_import_operation_id,
+        ]);
+        $section = ServiceSection::findOrFail($songVideo->service_section_id);
+        $section->update([
+            'asset_disk' => 'historic_staging',
+            'output_media_kind' => MediaOutputKind::Audio,
+            'extracted_video_path' => null,
+            'extracted_audio_path' => $mp3,
+            'metadata' => ['publication_candidate_extraction' => ['candidate_id' => 'audio-cut']],
+        ]);
+        Storage::disk('historic_quarantine')->put($mp3, 'song clip sound');
+
+        app(HistoricAssetPromotion::class)->promoteSongVideos($log);
+
+        $section->refresh();
+        $this->assertSame('historic_quarantine', $section->asset_disk);
+        $this->assertSame($mp3, $section->extracted_audio_path);
+        $this->assertNull($section->extracted_video_path);
     }
 
     #[Test]

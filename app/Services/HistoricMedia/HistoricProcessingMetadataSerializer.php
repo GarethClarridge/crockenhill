@@ -20,6 +20,74 @@ class HistoricProcessingMetadataSerializer
         'raw_service_transcript_path',
         'compressed_service_audio_path',
         'processing_fingerprint',
+        'service_source',
+        'source_capabilities',
+        'incumbent_recording',
+        'audio_treatment',
+    ];
+
+    /**
+     * Blocks that stay with this machine: local review history, replay and repair records,
+     * runtime caches, and evidence the exported rows already carry in their own columns.
+     *
+     * Each was dropped without a decision before the list existed (2026-11-19, audio-only
+     * plan B13). Listing them made the decision explicit, so a block nobody has classified
+     * fails the export instead of vanishing from it.
+     */
+    private const LOCAL_ONLY_KEYS = [
+        'analysed_transcript',
+        'audio_compression',
+        'cached_local_video_path',
+        'concatenated_source_restage',
+        'corpus_rerun',
+        'date_extraction_method',
+        'embedded_id3_metadata',
+        'exclusion',
+        'file_format',
+        'final_video_path',
+        'format_details',
+        'held_sermon_span',
+        'historic_failed_transcript_repairs',
+        'historic_tail_recovery',
+        'id3_metadata',
+        'identity_correction',
+        'manual_review',
+        'media_outputs',
+        'metadata_conflicts',
+        'mime_type',
+        'public_audio',
+        'purge',
+        're_extraction',
+        'reconciliation_triggers',
+        'rescinded_exclusions',
+        'retirement',
+        'sermon_adopted',
+        'sermon_bounds',
+        'sermon_composition',
+        'sermon_composition_review',
+        'sermon_creation_completed_at',
+        'sermon_derived_from_service_transcript',
+        'sermon_extraction_plan',
+        'sermon_series_suggestion',
+        'service_extraction_method',
+        'service_structure_ensemble_ruling_corrections',
+        'service_structure_projection',
+        'service_structure_reading_recheck',
+        'service_transcript_content',
+        'service_transcript_suspect_blocks',
+        'speaker_identification',
+        'stored_video',
+        'superseded_transcript_recovery_replays',
+        'transcript_content',
+        'transcript_recovery_replay',
+        'transcript_span_repair',
+        'trim',
+        'unplaced_content_hold_records',
+        'unresolved_edge_answers',
+        'untranscribed_speech_recovery',
+        'upload_time',
+        'video_quality',
+        'visual_analysis_progress',
     ];
 
     /**
@@ -78,14 +146,22 @@ class HistoricProcessingMetadataSerializer
         $portable = [];
 
         foreach ($metadata as $key => $value) {
-            if (in_array($key, self::RUNTIME_KEYS, true)) {
+            if (in_array($key, self::RUNTIME_KEYS, true) || in_array($key, self::LOCAL_ONLY_KEYS, true)) {
                 continue;
             }
 
             if (! in_array($key, self::PORTABLE_KEYS, true)) {
                 $this->guardUnknownKey($key, $value);
 
-                continue;
+                throw new RuntimeException("Unclassified processing metadata: {$key}.");
+            }
+
+            if ($key === 'service_source' && is_array($value)) {
+                $value = $this->portableServiceSource($value);
+            }
+
+            if ($key === 'incumbent_recording' && is_array($value)) {
+                unset($value['sermon_id']);
             }
 
             if ($key === 'historic_import' && is_array($value)) {
@@ -111,6 +187,31 @@ class HistoricProcessingMetadataSerializer
         ksort($portable);
 
         return $portable;
+    }
+
+    /**
+     * A part's `source_key` names where its file sat on this machine. The part is bound by its
+     * sha256 and size, which the map's own hash covers, so the local key is blanked rather than
+     * carried; the map still verifies at the destination.
+     *
+     * @param  array<string, mixed>  $source
+     * @return array<string, mixed>
+     */
+    private function portableServiceSource(array $source): array
+    {
+        if (! is_array($source['parts'] ?? null)) {
+            return $source;
+        }
+
+        $source['parts'] = array_map(static function (mixed $part): mixed {
+            if (is_array($part) && array_key_exists('source_key', $part)) {
+                $part['source_key'] = '';
+            }
+
+            return $part;
+        }, $source['parts']);
+
+        return $source;
     }
 
     /**

@@ -145,6 +145,52 @@ class HistoricProcessingResultBundleRoundTripTest extends TestCase
     }
 
     /**
+     * The same gate for a whole service recorded as sound only: no publication, section or clip
+     * has a video, every cut is an MP3, and the run's joined-source, capability and speech
+     * treatment evidence travels with it. The imported run must still be a whole service cut
+     * as audio, with its source map verifying on the destination.
+     */
+    #[Test]
+    public function a_service_recorded_as_sound_round_trips_with_its_audio_cuts_and_evidence(): void
+    {
+        $canary = (new HistoricNormalOutputCanary)->createCanary(soundOnly: true);
+        $run = $canary['run'];
+        $bundle = $this->export($run);
+        $service = $bundle['services'][0];
+        $sourceGraph = app(HistoricProcessingResultInventory::class)->build($run->fresh());
+        $sourceIds = $this->currentIds();
+        $sourceRoles = (new HistoricNormalOutputCanary)->assetRoles($sourceGraph);
+
+        $this->assertSame($sourceGraph['logical_hash'], $service['media_graph']['logical_hash']);
+        $this->assertSame([], array_values(array_filter(
+            array_column($service['assets'], 'kind'),
+            static fn (string $kind): bool => $kind === 'video',
+        )), 'A service recorded as sound exports no video asset.');
+
+        $this->stageExportedAssets($service['assets']);
+        $this->tearDownSourceGraph();
+        $this->shiftPrimaryKeys($sourceIds);
+        $this->useDestinationHostDisks();
+
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $plan = $importer->prepareService($bundle);
+        $this->assertSame('create', $plan->classification, $plan->reason);
+
+        $importedRun = $importer->importService($bundle, $plan->planHash)['processing_log']->fresh();
+        $importedGraph = app(HistoricProcessingResultInventory::class)->build($importedRun);
+
+        $this->assertSame($sourceGraph['logical_hash'], $importedGraph['logical_hash']);
+        $this->assertSame('service_audio', $importedRun->processingPipelineProfile());
+        $this->assertNotNull($importedRun->serviceSourceMap(), 'The joined-source map must verify on the destination.');
+        $this->assertFalse($importedRun->sourceCapabilities()?->hasMovingPicture() ?? true);
+        $this->assertNull($importedRun->sermon->video_file_path);
+        $this->assertSame(['audio'], array_values(array_unique(SongVideo::query()->pluck('media_kind')->map->value->all())));
+        $this->assertPrimaryKeysActuallyMoved($sourceIds);
+        $this->assertNoFieldRelationshipOrRoleWasLost($sourceGraph, $importedGraph);
+        $this->assertEveryAssetRoleSurvived($sourceRoles, (new HistoricNormalOutputCanary)->assetRoles($importedGraph));
+    }
+
+    /**
      * The importer must not silently accept a bundle whose graph disagrees with
      * the hash it travels under, or the equality above proves nothing.
      */

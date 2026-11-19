@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use App\Data\HistoricProcessingResultImportPlan;
+use App\Data\ServiceSourceMap;
 use App\Enums\ChurchServiceItemSource;
 use App\Enums\ChurchServiceOccurrenceState;
+use App\Enums\MediaOutputKind;
 use App\Enums\MediaType;
 use App\Enums\PreacherSource;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Enums\SermonSourceType;
@@ -57,9 +60,13 @@ class HistoricNormalOutputCanary
     public const string TARGET_PROCESSING_ID = '00000000-0000-0000-0000-000000000002';
 
     /**
+     * @param  bool  $soundOnly  the same service recorded as sound only: every cut is an MP3,
+     *                           no publication has a video or frame thumbnail, and the run
+     *                           carries its joined-source, capability, incumbent and speech
+     *                           treatment evidence
      * @return array{run: MediaProcessingLog, service: ChurchService, manifest: array<string, mixed>}
      */
-    public function createCanary(): array
+    public function createCanary(bool $soundOnly = false): array
     {
         Storage::fake('local');
 
@@ -143,15 +150,15 @@ class HistoricNormalOutputCanary
             'video_quality_reason' => 'Canary quality pass',
             'video_visibility_override' => SermonVideoVisibilityOverride::ForceShow,
             'video_quality_assessed_at' => $date,
-            'source_type' => SermonSourceType::Livestream,
+            'source_type' => $soundOnly ? SermonSourceType::AudioService : SermonSourceType::Livestream,
             'summary' => 'Canary summary',
             'points' => ['First point', 'Second point'],
-            'audio_file_path' => 'shared/full-service.mp3',
-            'video_file_path' => 'shared/main-video.mp4',
+            'audio_file_path' => $soundOnly ? 'shared/main-sermon.mp3' : 'shared/full-service.mp3',
+            'video_file_path' => $soundOnly ? null : 'shared/main-video.mp4',
             'transcript_file_path' => 'shared/main-transcript.txt',
-            'thumbnail_file_path' => 'shared/main-thumbnail.webp',
-            'thumbnail_generated_at' => $date,
-            'thumbnail_metadata' => [
+            'thumbnail_file_path' => $soundOnly ? null : 'shared/main-thumbnail.webp',
+            'thumbnail_generated_at' => $soundOnly ? null : $date,
+            'thumbnail_metadata' => $soundOnly ? null : [
                 'timestamp' => 120.0,
                 'video_duration' => 1800.0,
                 'plain_thumbnail_path' => 'shared/main-thumbnail.webp',
@@ -170,30 +177,31 @@ class HistoricNormalOutputCanary
             'preacher_id' => $talkSpeaker->id,
             'preacher_source' => PreacherSource::Manual,
             'needs_preacher_review' => false,
-            'source_type' => SermonSourceType::Livestream,
+            'source_type' => $soundOnly ? SermonSourceType::AudioService : SermonSourceType::Livestream,
             'show_summary' => true,
             'show_points' => true,
             'video_quality_status' => SermonVideoQualityStatus::Unassessed,
             'video_visibility_override' => SermonVideoVisibilityOverride::Default,
             'audio_file_path' => 'shared/childrens-talk.mp3',
-            'video_file_path' => 'shared/childrens-talk.mp4',
+            'video_file_path' => $soundOnly ? null : 'shared/childrens-talk.mp4',
             'transcript_file_path' => 'shared/childrens-talk.txt',
-            'thumbnail_file_path' => 'shared/childrens-talk.webp',
+            'thumbnail_file_path' => $soundOnly ? null : 'shared/childrens-talk.webp',
         ]);
         $run = MediaProcessingLog::factory()->create([
             'processing_id' => $processingId,
-            'processing_type' => MediaType::Livestream,
+            'processing_type' => $soundOnly ? MediaType::Audio : MediaType::Livestream,
+            'processing_intent' => $soundOnly ? ProcessingIntent::WholeService : null,
             'status' => ProcessingStatus::Completed,
             'current_step' => 'completed',
-            'original_filename' => 'canary-live-stream.mp4',
+            'original_filename' => $soundOnly ? 'canary-service.mp3' : 'canary-live-stream.mp4',
             'file_hash' => str_repeat('c', 64),
             'file_size' => 123456,
             'duration' => 3600.0,
             'extracted_date' => $date->toDateString(),
             'extracted_service' => SermonService::Morning,
-            'source_file_path' => 'ephemeral/source.mp4',
-            'audio_file_path' => 'shared/full-service.mp3',
-            'video_file_path' => 'shared/full-service.mp4',
+            'source_file_path' => $soundOnly ? 'ephemeral/source.mp3' : 'ephemeral/source.mp4',
+            'audio_file_path' => $soundOnly ? 'shared/main-sermon.mp3' : 'shared/full-service.mp3',
+            'video_file_path' => $soundOnly ? null : 'shared/full-service.mp4',
             'transcript_file_path' => 'shared/full-service.txt',
             'rms_log_path' => 'shared/full-service-rms.json',
             'sermon_start_time' => 900.0,
@@ -202,6 +210,7 @@ class HistoricNormalOutputCanary
             'adaptive_threshold' => 0.35,
             'rms_stats' => ['mean' => 0.25, 'peak' => 0.9],
             'processing_metadata' => [
+                ...($soundOnly ? $this->soundOnlyEvidence() : []),
                 'service_artifacts' => [
                     ['kind' => 'rms', 'path' => 'shared/full-service-rms.json', 'sha256' => str_repeat('d', 64)],
                     ['kind' => 'transcript', 'path' => 'shared/full-service.txt', 'sha256' => str_repeat('e', 64)],
@@ -263,7 +272,7 @@ class HistoricNormalOutputCanary
             'source_segment_ids' => [$segmentsByIndex[0]->id],
             'song_match_type' => ServiceSectionSongMatchType::Confirmed,
             'publication_status' => ServiceSectionPublicationStatus::Published,
-            'extracted_video_path' => 'shared/song.mp4',
+            ...$this->sectionMedia($soundOnly, 'shared/song'),
             'extracted_at' => $date,
             'published_at' => $date,
         ]);
@@ -291,8 +300,7 @@ class HistoricNormalOutputCanary
             ],
             'publication_status' => ServiceSectionPublicationStatus::Published,
             'published_sermon_id' => $childrensTalk->id,
-            'extracted_video_path' => 'shared/childrens-talk.mp4',
-            'extracted_audio_path' => 'shared/childrens-talk.mp3',
+            ...$this->sectionMedia($soundOnly, 'shared/childrens-talk'),
             'extracted_at' => $date,
             'published_at' => $date,
         ]);
@@ -309,7 +317,7 @@ class HistoricNormalOutputCanary
             'source_segment_ids' => [$segmentsByIndex[2]->id],
             'song_match_type' => ServiceSectionSongMatchType::Confirmed,
             'publication_status' => ServiceSectionPublicationStatus::Published,
-            'extracted_video_path' => 'shared/song.mp4',
+            ...$this->sectionMedia($soundOnly, 'shared/song'),
             'extracted_at' => $date,
             'published_at' => $date,
         ]);
@@ -329,7 +337,9 @@ class HistoricNormalOutputCanary
             'song_id' => $song->id,
             'service_section_id' => $sectionOne->id,
             'church_service_id' => $service->id,
-            'video_file_path' => 'shared/song.mp4',
+            'video_file_path' => $soundOnly ? 'shared/song.mp3' : 'shared/song.mp4',
+            'media_kind' => $soundOnly ? MediaOutputKind::Audio : MediaOutputKind::Video,
+            'mime_type' => $soundOnly ? 'audio/mpeg' : 'video/mp4',
             'duration' => 120.0,
             'recorded_date' => $date->toDateString(),
         ]);
@@ -337,7 +347,9 @@ class HistoricNormalOutputCanary
             'song_id' => $song->id,
             'service_section_id' => $sectionThree->id,
             'church_service_id' => $service->id,
-            'video_file_path' => 'shared/song.mp4',
+            'video_file_path' => $soundOnly ? 'shared/song.mp3' : 'shared/song.mp4',
+            'media_kind' => $soundOnly ? MediaOutputKind::Audio : MediaOutputKind::Video,
+            'mime_type' => $soundOnly ? 'audio/mpeg' : 'video/mp4',
             'duration' => 120.0,
             'recorded_date' => $date->toDateString(),
         ]);
@@ -346,6 +358,45 @@ class HistoricNormalOutputCanary
         $this->seedCanaryAssets($mediaGraph);
 
         return $this->persistCanaryThroughRealPath($run, $service, $mediaGraph);
+    }
+
+    /**
+     * A section's cut: video plus MP3, or for a service recorded as sound only, the MP3 alone.
+     *
+     * @return array<string, mixed>
+     */
+    private function sectionMedia(bool $soundOnly, string $stem): array
+    {
+        return $soundOnly
+            ? ['output_media_kind' => MediaOutputKind::Audio, 'extracted_video_path' => null, 'extracted_audio_path' => "{$stem}.mp3"]
+            : ['extracted_video_path' => "{$stem}.mp4", 'extracted_audio_path' => str_contains($stem, 'song') ? null : "{$stem}.mp3"];
+    }
+
+    /**
+     * The evidence a service recorded as sound is cut against.
+     *
+     * @return array<string, mixed>
+     */
+    private function soundOnlyEvidence(): array
+    {
+        $sha = str_repeat('c', 64);
+        $map = new ServiceSourceMap(
+            parts: [[
+                'ordinal' => 1, 'source_key' => '', 'sha256' => $sha, 'bytes' => 123456, 'decoded_samples' => 172800000,
+                'source_sample_rate' => 44100, 'axis_start_sample' => 0, 'axis_end_sample' => 172800000,
+            ]],
+            sampleRate: 48000,
+            channels: 1,
+            totalSamples: 172800000,
+            workingSha256: str_repeat('f', 64),
+            workingBytes: 98765,
+        );
+
+        return [
+            'service_source' => $map->toArray(),
+            'source_capabilities' => ['schema_version' => 1, 'audio' => ['present' => true, 'stream_index' => 0, 'codec' => 'mp3', 'sample_rate' => 44100, 'channels' => 1], 'picture' => ['disposition' => 'absent', 'stream_index' => null, 'codec' => null]],
+            'audio_treatment' => ['parts' => [['mode' => 'dynamic', 'denoise' => 'nr=10:nf=-25', 'duration' => 1800.0]]],
+        ];
     }
 
     /**
