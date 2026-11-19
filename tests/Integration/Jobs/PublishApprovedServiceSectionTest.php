@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Integration\Jobs;
 
 use App\Enums\AudioProfile;
+use App\Enums\MediaOutputKind;
+use App\Enums\ProcessingIntent;
 use App\Enums\PreacherSource;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -95,6 +97,61 @@ class PublishApprovedServiceSectionTest extends TestCase
         Storage::disk('public')->assertExists('sermons/audio/section-10.mp3');
         Storage::disk('public')->assertMissing('section-publications/10/video.mp4');
         Storage::disk('public')->assertMissing('section-publications/10/section-10.mp3');
+    }
+
+    #[Test]
+    public function it_publishes_an_approved_talk_from_a_service_recorded_as_sound(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+
+        config([
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => [
+                'welcome' => TalkPublicationHandler::class,
+            ],
+        ]);
+
+        $processingLog = MediaProcessingLog::factory()->audio()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'extracted_date' => '2008-05-11',
+            'extracted_service' => SermonService::Morning->value,
+        ]);
+
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id,
+            'section_type' => ServiceSectionType::Welcome->value,
+            'publication_status' => ServiceSectionPublicationStatus::Approved->value,
+            'output_media_kind' => MediaOutputKind::Audio,
+            'extracted_audio_path' => 'section-publications/12/section-12.mp3',
+            'start_time' => 500.0,
+            'end_time' => 900.0,
+            'duration' => 400.0,
+            'title' => "Children's Talk",
+        ]);
+        $section->metadata = array_merge($section->metadata?->toArray() ?? [], [
+            'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
+            'publication' => [
+                'approved_signature' => $section->classificationSignature(),
+                'approved_at' => now()->toIso8601String(),
+            ],
+        ]);
+        $section->save();
+
+        Storage::disk('public')->put('section-publications/12/section-12.mp3', 'audio');
+
+        $createdSermon = Sermon::factory()->create();
+        $sermonCreationService = $this->createMock(SermonCreationService::class);
+        $sermonCreationService->expects($this->once())->method('createSermon')->willReturn($createdSermon);
+        $this->instance(SermonCreationService::class, $sermonCreationService);
+
+        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+
+        $section->refresh();
+        $this->assertSame(ServiceSectionPublicationStatus::Published, $section->publication_status);
+        $this->assertSame($createdSermon->id, $section->published_sermon_id);
+        $this->assertNull($section->extracted_video_path);
     }
 
     #[Test]

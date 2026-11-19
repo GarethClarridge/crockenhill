@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
+use App\Enums\MediaOutputKind;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionStatus;
 use App\Enums\ServiceSectionType;
@@ -75,7 +76,10 @@ class ServiceSectionFactory extends Factory
                     ServiceSectionPublicationStatus::Published,
                 ], true)
             ) {
-                $section->extracted_video_path ??= 'sermons/sections/'.($section->id ?? 'pending').'/video.mp4';
+                // A section cut as audio has its MP3 alone; the publication media check refuses a video.
+                if ($section->outputMediaKind() !== MediaOutputKind::Audio) {
+                    $section->extracted_video_path ??= 'sermons/sections/'.($section->id ?? 'pending').'/video.mp4';
+                }
                 $section->extracted_audio_path ??= 'sermons/audio/section-'.($section->id ?? 'pending').'.mp3';
                 $section->extracted_at ??= now();
             }

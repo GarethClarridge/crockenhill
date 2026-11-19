@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services\HistoricMedia;
 
+use App\Enums\MediaOutputKind;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
+use App\Enums\ServiceSectionType;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Jobs\StoreSermonVideo;
 use App\Models\ChurchService;
@@ -13,6 +16,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\SermonProcessingStep;
 use App\Models\ServiceSection;
+use App\Models\SongVideo;
 use App\Services\HistoricMedia\HistoricProcessingResultReadinessService;
 use App\Services\Sermon\SermonExposurePolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -30,6 +34,7 @@ class HistoricProcessingResultReadinessServiceTest extends TestCase
     {
         $sermon = Sermon::factory()->create([
             'video_file_path' => 'sermons/1/video.mp4',
+            'audio_file_path' => 'sermons/1/audio.mp3',
             'transcript_file_path' => 'sermons/1/transcript.txt',
             'thumbnail_file_path' => 'sermons/1/thumbnail.webp',
         ]);
@@ -83,6 +88,75 @@ class HistoricProcessingResultReadinessServiceTest extends TestCase
         $publicRun = MediaProcessingLog::factory()->livestream()->completed()->create(['sermon_id' => $public->id]);
 
         $this->assertContains('Main sermon thumbnail_file_path is missing.', $service->audit($publicRun)->reasons);
+    }
+
+    #[Test]
+    public function a_sermon_cut_as_audio_needs_its_mp3_and_transcript_but_no_video_or_thumbnail(): void
+    {
+        $sermon = Sermon::factory()->create([
+            'audio_file_path' => null,
+            'video_file_path' => null,
+            'transcript_file_path' => 'sermons/4/transcript.txt',
+            'thumbnail_file_path' => null,
+        ]);
+        $run = MediaProcessingLog::factory()->audio()->completed()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_id' => $sermon->id,
+        ]);
+        $service = app(HistoricProcessingResultReadinessService::class);
+
+        $reasons = $service->audit($run)->reasons;
+        $this->assertContains('Main sermon audio_file_path is missing.', $reasons);
+        $this->assertNotContains('Main sermon video_file_path is missing.', $reasons);
+        $this->assertNotContains('Main sermon thumbnail_file_path is missing.', $reasons);
+
+        $sermon->forceFill(['audio_file_path' => 'sermons/4/audio.mp3'])->save();
+
+        $this->assertNotContains('Main sermon audio_file_path is missing.', $service->audit($run->fresh())->reasons);
+    }
+
+    #[Test]
+    public function a_sermon_cut_as_video_needs_its_mp3_too(): void
+    {
+        $sermon = Sermon::factory()->create([
+            'audio_file_path' => null,
+            'video_file_path' => 'sermons/5/video.mp4',
+            'transcript_file_path' => 'sermons/5/transcript.txt',
+            'thumbnail_file_path' => 'sermons/5/thumbnail.webp',
+        ]);
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create(['sermon_id' => $sermon->id]);
+
+        $this->assertContains('Main sermon audio_file_path is missing.', app(HistoricProcessingResultReadinessService::class)->audit($run)->reasons);
+    }
+
+    #[Test]
+    public function a_published_song_needs_a_clip_of_the_kind_its_section_was_cut_as(): void
+    {
+        $run = MediaProcessingLog::factory()->audio()->completed()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+        ]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'church_service_item_id' => null,
+            'section_order' => 2,
+            'section_type' => ServiceSectionType::Song,
+            'output_media_kind' => MediaOutputKind::Audio,
+            'publication_status' => ServiceSectionPublicationStatus::Published,
+            'extracted_audio_path' => 'songs/2.mp3',
+            'source_segment_ids' => [],
+        ]);
+        $clip = SongVideo::factory()->create([
+            'service_section_id' => $section->id,
+            'media_kind' => MediaOutputKind::Video,
+            'mime_type' => 'video/mp4',
+        ]);
+        $service = app(HistoricProcessingResultReadinessService::class);
+
+        $this->assertContains('Song section 2 is published without its audio clip.', $service->audit($run)->reasons);
+
+        $clip->forceFill(['media_kind' => MediaOutputKind::Audio, 'mime_type' => 'audio/mpeg'])->save();
+
+        $this->assertNotContains('Song section 2 is published without its audio clip.', $service->audit($run->fresh())->reasons);
     }
 
     #[Test]
@@ -328,6 +402,7 @@ class HistoricProcessingResultReadinessServiceTest extends TestCase
     {
         $sermon = Sermon::factory()->create([
             'video_file_path' => 'sermons/1/video.mp4',
+            'audio_file_path' => 'sermons/1/audio.mp3',
             'transcript_file_path' => 'sermons/1/transcript.txt',
             'thumbnail_file_path' => 'sermons/1/thumbnail.webp',
         ]);

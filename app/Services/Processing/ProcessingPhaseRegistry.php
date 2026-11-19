@@ -90,8 +90,6 @@ class ProcessingPhaseRegistry
 
     public function progressForLog(MediaProcessingLog $processingLog): int
     {
-        /** @var 'audio'|'video'|'video_auto_trim'|'livestream' $pipeline */
-        $pipeline = $processingLog->processingPipelineProfile();
         $step = $this->canonicalStep($processingLog->current_step);
 
         foreach ($this->phasesForProcessingLog($processingLog) as $phase) {
@@ -171,7 +169,7 @@ class ProcessingPhaseRegistry
             ];
         }
 
-        if ($processingLog->processing_type === MediaType::Livestream) {
+        if (in_array($pipeline, ['livestream', 'service_audio'], true)) {
             return ['action' => 'restart_livestream'];
         }
 
@@ -330,7 +328,7 @@ class ProcessingPhaseRegistry
             'audio' => $this->pipelineBuilder->buildAudioPipeline($processingLog),
             'video' => $this->pipelineBuilder->buildDirectVideoPipeline($processingLog),
             'video_auto_trim' => $this->pipelineBuilder->buildAutoTrimVideoPipeline($processingLog),
-            'livestream' => $this->pipelineBuilder->buildLivestreamChainJobs($processingLog),
+            'livestream', 'service_audio' => $this->pipelineBuilder->buildLivestreamChainJobs($processingLog),
             default => [],
         };
 
@@ -363,6 +361,10 @@ class ProcessingPhaseRegistry
             return $this->jobClassCache[$pipeline] = $this->pipelineBuilder->livestreamChainJobClasses();
         }
 
+        if ($pipeline === 'service_audio') {
+            return $this->jobClassCache[$pipeline] = $this->pipelineBuilder->serviceAudioChainJobClasses();
+        }
+
         $log = new MediaProcessingLog;
         $jobs = match ($pipeline) {
             'audio' => $this->pipelineBuilder->buildAudioPipeline($log),
@@ -386,7 +388,9 @@ class ProcessingPhaseRegistry
             'audio' => $this->audioPhases(),
             'video' => $this->videoPhases(),
             'video_auto_trim' => $this->videoAutoTrimPhases(),
-            'livestream' => $this->livestreamPhases(),
+            // A service recorded as sound runs the service chain without its picture jobs, whose
+            // phases then resolve to no offset: such a run never reaches those steps.
+            'livestream', 'service_audio' => $this->livestreamPhases(),
             default => [],
         };
     }

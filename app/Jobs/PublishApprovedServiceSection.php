@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Enums\MediaType;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
@@ -74,8 +73,8 @@ class PublishApprovedServiceSection implements ShouldQueue
             }
 
             $processingLog = $section->processingLog;
-            if ($processingLog->processing_type !== MediaType::Livestream) {
-                throw new \RuntimeException('Only livestream sections can be published');
+            if (! $processingLog->isWholeServiceRun()) {
+                throw new \RuntimeException('Only sections of a whole-service run can be published');
             }
 
             $handler = $handlerFactory->forSection($section);

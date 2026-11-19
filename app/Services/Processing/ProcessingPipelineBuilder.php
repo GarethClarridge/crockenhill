@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Processing;
 
+use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
 use App\Jobs\AwaitHistoricSermonVideoStorage;
@@ -164,8 +166,7 @@ class ProcessingPipelineBuilder
             new CreateSermonTranscriptFromService($log),
             new ProcessTranscriptWithAI($log),
             ...$this->historicSermonVideoStorageGate($log),
-            new AssessSermonVideoQuality($log),
-            new GenerateThumbnail($log),
+            ...$this->sermonVideoJobs($log),
             new PrepareSectionPublicationCandidates($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
@@ -262,6 +263,23 @@ class ProcessingPipelineBuilder
     }
 
     /**
+     * The job classes of the service chain for a service recorded as sound only, in order.
+     *
+     * @return non-empty-list<class-string>
+     */
+    public function serviceAudioChainJobClasses(): array
+    {
+        $log = new MediaProcessingLog;
+        $log->processing_type = MediaType::Audio;
+        $log->processing_intent = ProcessingIntent::WholeService;
+
+        return array_map(
+            static fn (object $job): string => $job::class,
+            $this->buildLivestreamChainJobs($log)
+        );
+    }
+
+    /**
      * Resume chain for livestream runs after manual sermon segment confirmation.
      * Starts at ExtractSermon, skipping all upstream segmentation and analysis steps.
      *
@@ -278,8 +296,7 @@ class ProcessingPipelineBuilder
             new CreateSermonTranscriptFromService($log),
             new ProcessTranscriptWithAI($log),
             ...$this->historicSermonVideoStorageGate($log),
-            new AssessSermonVideoQuality($log),
-            new GenerateThumbnail($log),
+            ...$this->sermonVideoJobs($log),
             new PrepareSectionPublicationCandidates($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
@@ -346,6 +363,24 @@ class ProcessingPipelineBuilder
         return [
             new PrepareSectionPublicationCandidates($log),
             ...$this->buildSermonlessServiceChainJobs($log),
+        ];
+    }
+
+    /**
+     * The jobs that read the sermon's picture: quality assessment and the frame thumbnail.
+     * A sermon cut as audio has neither to read; it takes the presentation fallback.
+     *
+     * @return list<object>
+     */
+    private function sermonVideoJobs(MediaProcessingLog $log): array
+    {
+        if (! app(RequiredMediaOutputs::class)->requiresMainVideo($log)) {
+            return [];
+        }
+
+        return [
+            new AssessSermonVideoQuality($log),
+            new GenerateThumbnail($log),
         ];
     }
 

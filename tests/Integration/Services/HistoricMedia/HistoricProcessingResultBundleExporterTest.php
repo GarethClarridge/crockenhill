@@ -327,6 +327,7 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
         ]);
 
         $videoPath = "historic-staging/{$itemKey}.mp4";
+        $audioPath = "historic-staging/{$itemKey}.mp3";
         $transcriptPath = "historic-staging/{$itemKey}.txt";
         $thumbnailPath = "historic-staging/{$itemKey}.webp";
         $artifactPath = "service-transcripts/{$date}/{$itemKey}.json";
@@ -336,6 +337,7 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
             'title' => $itemKey,
             'slug' => $itemKey,
             'video_file_path' => $videoPath,
+            'audio_file_path' => $audioPath,
             'transcript_file_path' => $transcriptPath,
             'thumbnail_file_path' => $thumbnailPath,
         ]);
@@ -373,8 +375,9 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
             ],
         ]);
 
-        app(HistoricStagingContextRegistry::class)->within($stagingContext, function () use ($videoPath, $transcriptPath, $thumbnailPath, $artifactPath, $itemKey): void {
+        app(HistoricStagingContextRegistry::class)->within($stagingContext, function () use ($videoPath, $audioPath, $transcriptPath, $thumbnailPath, $artifactPath, $itemKey): void {
             Storage::disk('local')->put($videoPath, $itemKey.' video');
+            Storage::disk('local')->put($audioPath, $itemKey.' audio');
             Storage::disk('local')->put($transcriptPath, $itemKey.' transcript');
             Storage::disk('local')->put($thumbnailPath, $itemKey.' thumbnail');
             Storage::disk('local')->put($artifactPath, $itemKey.' artifact');

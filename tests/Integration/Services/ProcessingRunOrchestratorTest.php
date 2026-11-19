@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Jobs\AssessSermonVideoQuality;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\CreateSermonTranscriptFromService;
 use App\Jobs\ExtractAudioFromVideo;
+use App\Jobs\GenerateRmsLog;
 use App\Jobs\GenerateThumbnail;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\ProcessTranscriptWithAI;
@@ -534,6 +536,64 @@ class ProcessingRunOrchestratorTest extends TestCase
         $thenCallback(Bus::dispatchFakeBatch('cancel-before-then-chain'));
 
         Bus::assertNotDispatched(CleanupTemporaryFiles::class);
+    }
+
+    #[Test]
+    public function it_starts_a_service_recorded_as_sound_on_the_service_chain(): void
+    {
+        Bus::fake();
+
+        $processingLog = MediaProcessingLog::factory()->audio()->pending()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+        ]);
+
+        app(ProcessingRunOrchestrator::class)->start($processingLog);
+
+        Bus::assertBatched(fn (PendingBatch $batch): bool => $batch->jobs->count() === 1
+            && $batch->jobs->first() instanceof GenerateRmsLog);
+    }
+
+    #[Test]
+    public function it_retries_a_service_recorded_as_sound_over_its_own_chain_on_the_service_queue(): void
+    {
+        Bus::fake();
+
+        $processingLog = MediaProcessingLog::factory()->audio()->failed()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'current_step' => 'transcribing_audio_failed',
+        ]);
+
+        $result = app(ProcessingRunOrchestrator::class)->retry($processingLog);
+
+        $this->assertTrue($result->success);
+        Bus::assertChained([
+            CreateSermonTranscriptFromService::class,
+            ProcessTranscriptWithAI::class,
+            PrepareSectionPublicationCandidates::class,
+            SendCompletionNotification::class,
+            PromoteHistoricAssets::class,
+            CleanupTemporaryFiles::class,
+        ]);
+        Bus::assertDispatched(CreateSermonTranscriptFromService::class, fn (CreateSermonTranscriptFromService $job): bool => $job->queue === config('media-processing.queues.livestream', 'livestream-processing'));
+    }
+
+    #[Test]
+    public function it_resumes_a_service_recorded_as_sound_after_manual_review(): void
+    {
+        $processingLog = MediaProcessingLog::factory()->audio()->pending()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+        ]);
+
+        $builder = $this->mock(ProcessingPipelineBuilder::class);
+        $builder->shouldReceive('buildLivestreamPostReviewChainJobs')
+            ->once()
+            ->andReturn([new CleanupTemporaryFiles($processingLog)]);
+        $this->app->forgetInstance(ProcessingRunOrchestrator::class);
+        Bus::fake();
+
+        app(ProcessingRunOrchestrator::class)->resumeAfterManualReview($processingLog);
+
+        Bus::assertDispatched(CleanupTemporaryFiles::class);
     }
 
     private function unwrapCallback(mixed $callback): callable

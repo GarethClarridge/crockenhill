@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Data\ThumbnailMetadata;
 use App\Data\ThumbnailMetadataCast;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\PreacherSource;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonReferenceProvenance;
@@ -28,6 +29,7 @@ use App\Support\MediaAssetPath;
 use App\Support\PlaceholderSermonTitle;
 use App\Support\SermonProcessingState;
 use Database\Factories\SermonFactory;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Collection;
@@ -326,7 +328,11 @@ class Sermon extends Model implements Sitemapable
                 'nullable',
                 'uuid',
                 Rule::exists('media_processing_logs', 'processing_id')
-                    ->where('processing_type', MediaType::Livestream->value),
+                    ->where(fn (QueryBuilder $run) => $run->where(fn (QueryBuilder $wholeService) => $wholeService
+                        ->where('processing_intent', ProcessingIntent::WholeService->value)
+                        ->orWhere(fn (QueryBuilder $legacy) => $legacy
+                            ->whereNull('processing_intent')
+                            ->where('processing_type', MediaType::Livestream->value)))),
             ],
         ];
     }

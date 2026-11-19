@@ -336,9 +336,11 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
 
     private function resolveAudioPath(): string
     {
-        $path = match ($this->processingLog->processing_type) {
-            MediaType::Audio => $this->processingLog->source_file_path,
-            MediaType::Video, MediaType::Livestream => $this->processingLog->audio_file_path,
+        // A plain audio upload is the sermon itself; every other run, a whole service recorded
+        // as sound included, embeds the sermon it cut, never the songs and readings around it.
+        $path = match (true) {
+            $this->processingLog->processing_type === MediaType::Audio && ! $this->processingLog->isWholeServiceRun() => $this->processingLog->source_file_path,
+            default => $this->processingLog->audio_file_path,
         };
 
         if (empty($path)) {

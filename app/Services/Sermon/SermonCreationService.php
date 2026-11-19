@@ -457,7 +457,8 @@ class SermonCreationService
             $updates['transcript_file_path'] = $options->transcriptFilePath;
         }
 
-        if ($incoming === MediaType::Livestream) {
+        // Any cut from a whole service names its run and span; a plain upload of a sermon has neither.
+        if ($processingLog->isWholeServiceRun()) {
             if (filled($options->livestreamProcessingId)) {
                 $updates['livestream_processing_id'] = $options->livestreamProcessingId;
             }

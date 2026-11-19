@@ -960,6 +960,7 @@ class SermonCreationServiceTest extends TestCase
             audioFilePath: 'sermons/audio/2005/06/second-recut.mp3', originalFilename: 'service.mp3',
             sourceType: SermonSourceType::AudioService, aiAnalysis: ['points' => ['New point']],
             livestreamProcessingId: $log->processing_id, service: SermonService::Evening, date: '2005-06-12',
+            segmentStartTime: 612.5, segmentEndTime: 2410.0,
         ));
 
         $this->assertSame($existing->id, $sermon->id);
@@ -967,6 +968,9 @@ class SermonCreationServiceTest extends TestCase
         $this->assertSame(['Kept point'], $sermon->points);
         $this->assertSame('Pastor Tagged', $sermon->preacher);
         $this->assertSame(PreacherSource::Id3, $sermon->preacher_source);
+        $this->assertSame($log->processing_id, $sermon->livestream_processing_id, 'The sermon now names the run it was re-cut from.');
+        $this->assertEqualsWithDelta(612.5, (float) $sermon->segment_start_time, 0.001);
+        $this->assertEqualsWithDelta(2410.0, (float) $sermon->segment_end_time, 0.001);
     }
 
     #[Test]

@@ -382,6 +382,25 @@ class MediaProcessingLog extends Model
     }
 
     /**
+     * Runs of a whole service, whatever their medium: the SQL mirror of isWholeServiceRun().
+     *
+     * @param  Builder<MediaProcessingLog>  $query
+     * @return Builder<MediaProcessingLog>
+     */
+    public function scopeWholeService(Builder $query): Builder
+    {
+        return $query->where(function (Builder $query): void {
+            $query
+                ->where('processing_intent', ProcessingIntent::WholeService->value)
+                ->orWhere(function (Builder $query): void {
+                    $query
+                        ->whereNull('processing_intent')
+                        ->where('processing_type', MediaType::Livestream->value);
+                });
+        });
+    }
+
+    /**
      * @param  Builder<MediaProcessingLog>  $query
      * @return Builder<MediaProcessingLog>
      */
@@ -2148,6 +2167,7 @@ class MediaProcessingLog extends Model
     public function processingPipelineProfile(): string
     {
         return match (true) {
+            $this->processing_type === MediaType::Audio && $this->isWholeServiceRun() => 'service_audio',
             $this->processing_type === MediaType::Audio => 'audio',
             $this->processing_type === MediaType::Livestream => 'livestream',
             $this->isAutoTrimVideoRun() => 'video_auto_trim',

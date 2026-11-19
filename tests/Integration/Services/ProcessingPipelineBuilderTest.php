@@ -233,6 +233,37 @@ class ProcessingPipelineBuilderTest extends TestCase
     }
 
     #[Test]
+    public function a_service_cut_as_audio_assesses_no_video_and_grabs_no_frame_on_any_chain(): void
+    {
+        $log = MediaProcessingLog::factory()->audio()->pending()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+        ]);
+
+        foreach ([
+            'initial' => $this->builder->buildLivestreamChainJobs($log),
+            'post-review' => $this->builder->buildLivestreamPostReviewChainJobs($log),
+            'adopted' => $this->builder->buildAdoptedSermonServiceChainJobs($log),
+        ] as $chain => $jobs) {
+            $classes = array_map(static fn (object $job): string => $job::class, $jobs);
+
+            $this->assertNotContains(AssessSermonVideoQuality::class, $classes, $chain);
+            $this->assertNotContains(GenerateThumbnail::class, $classes, $chain);
+            $this->assertContains(PrepareSectionPublicationCandidates::class, $classes, $chain);
+        }
+    }
+
+    #[Test]
+    public function a_livestream_still_assesses_its_video_and_grabs_a_frame_after_review(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
+
+        $classes = array_map(static fn (object $job): string => $job::class, $this->builder->buildLivestreamPostReviewChainJobs($log));
+
+        $this->assertContains(AssessSermonVideoQuality::class, $classes);
+        $this->assertContains(GenerateThumbnail::class, $classes);
+    }
+
+    #[Test]
     public function historic_livestreams_wait_for_video_storage_before_video_outputs(): void
     {
         $operation = $this->createHistoricImportOperation();

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Integration\Jobs;
 
 use App\Contracts\SpeakerIdentificationInterface;
+use App\Data\SpeakerMatchResult;
 use App\Enums\PreacherSource;
+use App\Enums\ProcessingIntent;
 use App\Jobs\IdentifySpeaker;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
@@ -138,6 +140,36 @@ class IdentifySpeakerTest extends TestCase
 
         // The test confirms the job runs without error when no profiles exist
         $this->assertNotNull($log);
+    }
+
+    /**
+     * A plain audio upload is the sermon, so its source is embedded. A whole service recorded as
+     * sound is not: its source holds songs, readings and other voices, and the sermon cut is
+     * what belongs to the preacher.
+     */
+    #[Test]
+    public function a_service_recorded_as_sound_embeds_its_sermon_cut_not_the_whole_recording(): void
+    {
+        Config::set('media-processing.speaker_identification.enabled', true);
+        Config::set('media-processing.speaker_identification.min_duration', 30);
+        Config::set('media-processing.speaker_identification.provider', 'null');
+
+        $sermon = Sermon::factory()->create(['duration' => 60, 'preacher_source' => null]);
+        $log = MediaProcessingLog::factory()->audio()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_id' => $sermon->id,
+            'source_file_path' => 'uploads/whole-service.mp3',
+            'audio_file_path' => 'sermons/the-sermon-cut.mp3',
+        ]);
+        SpeakerProfile::factory()->create(['preacher_id' => Preacher::factory()->create()->id]);
+
+        $service = $this->createMock(SpeakerIdentificationInterface::class);
+        $service->expects($this->once())
+            ->method('identify')
+            ->with('sermons/the-sermon-cut.mp3')
+            ->willReturn(SpeakerMatchResult::error('stop here'));
+
+        (new IdentifySpeaker($log))->handle($service);
     }
 
     #[Test]

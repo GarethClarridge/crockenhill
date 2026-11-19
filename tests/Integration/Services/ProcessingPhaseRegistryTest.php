@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Services;
 
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
@@ -305,6 +306,39 @@ class ProcessingPhaseRegistryTest extends TestCase
             app(ProcessingPipelineBuilder::class)
                 ->buildLivestreamChainJobs($log)[16]::class,
         );
+    }
+
+    /**
+     * A service recorded as sound has its own chain: no video assessment or frame thumbnail.
+     * Offsets must count over that chain, not the livestream one a blank log builds.
+     */
+    #[Test]
+    public function a_service_cut_as_audio_retries_from_offsets_counted_over_its_own_chain(): void
+    {
+        $log = MediaProcessingLog::factory()->audio()->failed()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'current_step' => 'preparing_section_publication_candidates',
+        ]);
+
+        $this->assertSame('service_audio', $log->processingPipelineProfile());
+
+        $plan = app(ProcessingPhaseRegistry::class)->retryPlanFor($log);
+        $chain = app(ProcessingPipelineBuilder::class)->buildLivestreamChainJobs($log);
+
+        $this->assertSame('dispatch_livestream_chain', $plan['action']);
+        $this->assertSame('service_audio', $plan['pipeline']);
+        $this->assertSame(PrepareSectionPublicationCandidates::class, $chain[$plan['job_offset']]::class);
+    }
+
+    #[Test]
+    public function a_service_cut_as_audio_that_stopped_at_an_unknown_step_restarts_as_a_service(): void
+    {
+        $log = MediaProcessingLog::factory()->audio()->failed()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'current_step' => 'some_step_no_phase_names',
+        ]);
+
+        $this->assertSame(['action' => 'restart_livestream'], app(ProcessingPhaseRegistry::class)->retryPlanFor($log));
     }
 
     #[Test]
