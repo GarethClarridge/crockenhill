@@ -90,6 +90,8 @@ class HistoricProcessingMetadataSerializer
         'upload_time',
         'video_quality',
         'visual_analysis_progress',
+        // Local sermon ids the run re-cuts; the destination binds through ProductionSermonBinding.
+        'sermon_binding',
     ];
 
     /**

@@ -7,13 +7,16 @@ namespace Tests\Feature\Api;
 use App\Enums\ApiTokenAbility;
 use App\Enums\MediaType;
 use App\Enums\ProcessingIntent;
+use App\Enums\SermonService;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
+use App\Services\Processing\UnifiedMediaProcessor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
@@ -104,6 +107,25 @@ class WholeServicePartsUploadTest extends TestCase
     }
 
     #[Test]
+    public function a_historic_dispatch_keeps_its_own_job_key_and_names_the_service_date(): void
+    {
+        Bus::fake();
+        $jobKey = str_repeat('f', 64);
+
+        $result = app(UnifiedMediaProcessor::class)->processServiceParts(
+            [$this->wav('side-a.wav', 440, 1.0), $this->wav('side-b.wav', 880, 1.0)],
+            options: ['dedup_key' => $jobKey],
+            serviceOverride: SermonService::Evening,
+            serviceDateOverride: '2005-11-20',
+        );
+
+        $run = MediaProcessingLog::query()->where('processing_id', $result->processingId)->sole();
+        $this->assertSame($jobKey, $run->dedup_key);
+        $this->assertSame('2005-11-20', $run->extracted_date?->toDateString());
+        $this->assertSame(SermonService::Evening, $run->extracted_service);
+    }
+
+    #[Test]
     public function parts_are_only_accepted_for_a_whole_service(): void
     {
         $this->withToken($this->token())
@@ -138,7 +160,7 @@ class WholeServicePartsUploadTest extends TestCase
     /**
      * @param  array<string, mixed>  $payload
      */
-    private function upload(array $payload): \Illuminate\Testing\TestResponse
+    private function upload(array $payload): TestResponse
     {
         return $this->withToken($this->token())
             ->post('/api/media/audio', ['processing_intent' => 'whole_service', ...$payload], ['Accept' => 'application/json']);

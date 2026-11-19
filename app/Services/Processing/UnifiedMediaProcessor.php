@@ -156,7 +156,7 @@ class UnifiedMediaProcessor
      * hash is that membership hash, never one part's.
      *
      * @param  list<UploadedFile>  $parts  in playing order
-     * @param  array{processing_metadata?: array<string, mixed>}  $options
+     * @param  array{processing_metadata?: array<string, mixed>, dedup_key?: string}  $options
      *
      * @throws \Exception For underlying assembly, service or storage failures
      */
@@ -180,7 +180,8 @@ class UnifiedMediaProcessor
         }
 
         $membershipHash = MediaProcessingLog::serviceMembershipHash($partHashes);
-        $dedupKey = $this->buildDedupKey(
+        // A historic dispatch names its own job key, the durable lock on its manifest item.
+        $dedupKey = is_string($options['dedup_key'] ?? null) ? $options['dedup_key'] : $this->buildDedupKey(
             $membershipHash,
             MediaType::Audio,
             VideoProcessingOptions::resolveMode([]),

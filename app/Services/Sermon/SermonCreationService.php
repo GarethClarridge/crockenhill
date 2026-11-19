@@ -15,6 +15,7 @@ use App\Enums\SermonService;
 use App\Enums\SermonSourceType;
 use App\Enums\SermonTitleProvenance;
 use App\Enums\SermonUpsertAction;
+use App\Enums\TalkType;
 use App\Enums\TitleGenerationStrategy;
 use App\Exceptions\SeedResidueException;
 use App\Exceptions\SermonRichnessDowngradeException;
@@ -89,6 +90,7 @@ class SermonCreationService
         $service = $options->service ?? $this->extractServiceType($processingLog, $options->originalFilename);
 
         $existing = $this->findSectionTalk($options)
+            ?? $this->findBoundSermon($processingLog, $options, $sermonDate, $service)
             ?? $this->findByDateServiceAndType($sermonDate, $service, $options);
 
         if (blank($existing)) {
@@ -258,6 +260,61 @@ class SermonCreationService
         }
 
         return $talk;
+    }
+
+    /**
+     * The row a run was bound to re-cut, when it carries a binding
+     * (`processing_metadata.sermon_binding`). An occasion can hold two sermon
+     * rows, so its date and service alone would choose between them
+     * arbitrarily: the main sermon takes the bound row, and a talk section the
+     * first linked row no other section has published. A binding to a row of
+     * another occasion is refused, never followed.
+     *
+     * @throws RuntimeException when the bound row is missing or belongs to another occasion
+     */
+    private function findBoundSermon(MediaProcessingLog $processingLog, SermonCreationOptions $options, Carbon|string $date, SermonService $service): ?Sermon
+    {
+        $binding = data_get($processingLog->processing_metadata?->toArray(), 'sermon_binding');
+
+        if (! is_array($binding)) {
+            return null;
+        }
+
+        $section = $options->publishingSection;
+
+        if ($options->contentType === TalkType::Sermon) {
+            $ids = is_int($binding['main_sermon_id'] ?? null) ? [$binding['main_sermon_id']] : [];
+        } elseif ($section instanceof ServiceSection) {
+            $ids = array_values(array_filter((array) ($binding['linked_section_sermon_ids'] ?? []), 'is_int'));
+        } else {
+            return null;
+        }
+
+        $dateString = $date instanceof Carbon ? $date->toDateString() : $date;
+
+        foreach ($ids as $id) {
+            $row = Sermon::query()->find($id);
+
+            if (! $row instanceof Sermon || $row->date->toDateString() !== $dateString || $row->service !== $service) {
+                throw new RuntimeException("Run {$processingLog->processing_id} is bound to sermon {$id}, which is not a sermon of {$dateString} {$service->value} here.");
+            }
+
+            if ($options->contentType === TalkType::Sermon || ! $section instanceof ServiceSection) {
+                return $row;
+            }
+
+            $talk = $this->talkPublishedBy($section, $id);
+
+            if ($talk instanceof Sermon) {
+                if ($talk->content_type !== $options->contentType) {
+                    $talk->update(['content_type' => $options->contentType]);
+                }
+
+                return $talk;
+            }
+        }
+
+        return null;
     }
 
     /**

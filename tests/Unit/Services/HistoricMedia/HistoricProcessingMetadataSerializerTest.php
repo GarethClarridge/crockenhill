@@ -125,6 +125,8 @@ class HistoricProcessingMetadataSerializerTest extends TestCase
         $this->assertSame([], (new HistoricProcessingMetadataSerializer)->serialize([
             'speaker_identification' => ['decision' => 'skipped'],
             'sermon_composition' => ['parts' => []],
+            // Local sermon ids; the destination binds through its own production mapping.
+            'sermon_binding' => ['main_sermon_id' => 235, 'absorbed_sermon_ids' => [], 'linked_section_sermon_ids' => [233]],
         ]));
     }
 
