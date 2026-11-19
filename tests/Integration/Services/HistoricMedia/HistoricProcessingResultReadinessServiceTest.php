@@ -7,8 +7,9 @@ namespace Tests\Integration\Services\HistoricMedia;
 use App\Enums\MediaOutputKind;
 use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
-use App\Enums\ServiceSectionType;
+use App\Enums\RecordingAvailability;
 use App\Enums\ServiceSectionPublicationStatus;
+use App\Enums\ServiceSectionType;
 use App\Jobs\StoreSermonVideo;
 use App\Models\ChurchService;
 use App\Models\HistoricImportNestedJob;
@@ -113,6 +114,23 @@ class HistoricProcessingResultReadinessServiceTest extends TestCase
         $sermon->forceFill(['audio_file_path' => 'sermons/4/audio.mp3'])->save();
 
         $this->assertNotContains('Main sermon audio_file_path is missing.', $service->audit($run->fresh())->reasons);
+    }
+
+    #[Test]
+    public function a_sermon_kept_without_a_recording_owes_no_media(): void
+    {
+        $sermon = Sermon::factory()->create([
+            'audio_file_path' => null, 'video_file_path' => null, 'transcript_file_path' => null, 'thumbnail_file_path' => null,
+            'recording_availability' => RecordingAvailability::NoRecording,
+        ]);
+        $run = MediaProcessingLog::factory()->audio()->completed()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_id' => $sermon->id,
+        ]);
+
+        $reasons = app(HistoricProcessingResultReadinessService::class)->audit($run)->reasons;
+
+        $this->assertSame([], array_values(array_filter($reasons, static fn (string $reason): bool => str_starts_with($reason, 'Main sermon'))));
     }
 
     #[Test]

@@ -36,6 +36,9 @@ class SermonExposurePolicy
         'publication_state',
         'video_visibility_override',
         'video_quality_status',
+        // A recording withdrawn or restored changes what listings, feeds and the sitemap offer.
+        'recording_availability',
+        'audio_file_path',
     ];
 
     /**

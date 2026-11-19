@@ -251,6 +251,7 @@ class HistoricMediaGraphPersister
                 'show_points' => $publication['show_points'] ?? false,
                 'partial_recording' => $publication['partial_recording'] ?? false,
                 'recording_metadata' => $publication['recording_metadata'] ?? null,
+                'recording_availability' => $publication['recording_availability'] ?? null,
                 'duration' => $publication['duration'] ?? null,
                 'segment_start_time' => $publication['segment_start_time'] ?? null,
                 'segment_end_time' => $publication['segment_end_time'] ?? null,

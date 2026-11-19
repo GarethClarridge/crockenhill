@@ -138,7 +138,7 @@ class PodcastFeedServiceTest extends TestCase
     }
 
     #[Test]
-    public function it_uses_zero_for_file_size_when_null(): void
+    public function it_omits_an_item_whose_audio_has_no_measurable_bytes(): void
     {
         Sermon::factory()->create([
             'service' => 'morning',
@@ -152,7 +152,8 @@ class PodcastFeedServiceTest extends TestCase
 
         $sermons = $this->service->getSermonsForFeed(SermonService::Morning);
 
-        $this->assertEquals(0, $sermons->first()->enclosureLength);
+        // A dangling path would advertise a zero-byte enclosure (R2, audio-only plan §4.8).
+        $this->assertTrue($sermons->isEmpty());
     }
 
     #[Test]
@@ -269,7 +270,7 @@ class PodcastFeedServiceTest extends TestCase
 
         $firstFeed = $this->service->getSermonsForFeed(SermonService::Morning);
 
-        $this->assertSame(0, $firstFeed->sole()->enclosureLength);
+        $this->assertTrue($firstFeed->isEmpty(), 'An item whose bytes could not be measured is left out, not served empty.');
         $this->assertFalse(Cache::has('podcast_feed_v2_morning'));
         $secondFeed = $this->service->getSermonsForFeed(SermonService::Morning);
 

@@ -139,6 +139,11 @@ class HistoricProcessingResultReadinessService
      */
     private function requiredMainSermonAttributes(MediaProcessingLog $processingLog, Sermon $sermon): array
     {
+        // R2: a confirmed sermon kept without a usable recording owes no media at all.
+        if ($sermon->hasNoRecording()) {
+            return [];
+        }
+
         $outputs = app(RequiredMediaOutputs::class);
 
         if (! $outputs->mainOutputKind($processingLog)->hasVideo()) {

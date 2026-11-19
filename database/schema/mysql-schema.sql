@@ -1223,6 +1223,7 @@ CREATE TABLE `sermons` (
   `show_points` tinyint(1) NOT NULL DEFAULT '0',
   `partial_recording` tinyint(1) NOT NULL DEFAULT '0',
   `recording_metadata` json DEFAULT NULL,
+  `recording_availability` varchar(16) COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `transcript_file_path` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `thumbnail_file_path` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `thumbnail_generated_at` timestamp NULL DEFAULT NULL,
@@ -1970,3 +1971,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_185217_add_a
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_191116_add_output_media_kind_to_service_sections_and_song_videos',117);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_19_110103_create_sermon_redirects_table',118);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_19_112100_add_recording_metadata_to_sermons_table',119);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_19_115136_add_recording_availability_to_sermons_table',120);

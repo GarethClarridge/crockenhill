@@ -9,6 +9,7 @@ use App\Data\ThumbnailMetadataCast;
 use App\Enums\MediaType;
 use App\Enums\PreacherSource;
 use App\Enums\ProcessingIntent;
+use App\Enums\RecordingAvailability;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonReferenceProvenance;
 use App\Enums\SermonService;
@@ -85,6 +86,7 @@ use Spatie\Sitemap\Tags\Url;
  * @property bool $show_summary
  * @property bool $show_points
  * @property bool $partial_recording
+ * @property RecordingAvailability|null $recording_availability
  * @property array<string, mixed>|null $recording_metadata how the recording ends, and where `partial_recording` came from
  * @property ?string $transcript_file_path
  * @property ?string $thumbnail_file_path
@@ -173,6 +175,7 @@ class Sermon extends Model implements Sitemapable
         'show_points', // Toggle to show/hide AI-generated points
         'partial_recording', // Only part of the talk was recorded; the public page says so
         'recording_metadata',
+        'recording_availability',
         'transcript_file_path', // Renamed from 'transcript_path' for consistency
         'thumbnail_file_path', // Renamed from 'thumbnail_path' for consistency
         'thumbnail_generated_at', // Timestamp when thumbnail was generated
@@ -216,6 +219,7 @@ class Sermon extends Model implements Sitemapable
             'show_points' => 'boolean',
             'partial_recording' => 'boolean',
             'recording_metadata' => 'array',
+            'recording_availability' => RecordingAvailability::class,
             'source_type' => SermonSourceType::class,
             'video_quality_status' => SermonVideoQualityStatus::class,
             'video_visibility_override' => SermonVideoVisibilityOverride::class,
@@ -582,6 +586,12 @@ class Sermon extends Model implements Sitemapable
      *
      * @return bool True if video file exists
      */
+    /** A confirmed sermon whose recording is lost or unusable: its record is kept, with no media. */
+    public function hasNoRecording(): bool
+    {
+        return $this->recording_availability === RecordingAvailability::NoRecording;
+    }
+
     public function hasVideo(): bool
     {
         return filled($this->video_file_path);

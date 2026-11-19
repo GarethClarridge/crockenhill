@@ -59,10 +59,23 @@ class PodcastFeedService
                 Cache::forget($cacheKey);
             }
 
-            return $feed;
+            return $this->withEnclosures($feed);
         }
 
-        return $this->fetchSermons($serviceType);
+        return $this->withEnclosures($this->fetchSermons($serviceType));
+    }
+
+    /**
+     * Only items whose enclosure has bytes. A dangling path would otherwise advertise a zero-byte
+     * enclosure, which podcast clients show as a broken episode (audio-only plan R2, §4.8); a
+     * sermon with no recording has no episode at all.
+     *
+     * @param  Collection<int, PodcastFeedItemReadModel>  $feed
+     * @return Collection<int, PodcastFeedItemReadModel>
+     */
+    private function withEnclosures(Collection $feed): Collection
+    {
+        return $feed->filter(static fn (PodcastFeedItemReadModel $item): bool => $item->enclosureLength > 0)->values();
     }
 
     /**

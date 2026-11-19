@@ -164,6 +164,7 @@ class HistoricNormalOutputContract
                         'show_points' => $this->field('required', 'portable', 'none'),
                         'partial_recording' => $this->field('nullable', 'portable', 'none'),
                         'recording_metadata' => $this->field('nullable', 'portable', 'none'),
+                        'recording_availability' => $this->field('nullable', 'portable', 'none'),
                         'duration' => $this->field('nullable', 'portable', 'none'),
                         'segment_start_time' => $this->field('nullable', 'portable', 'none'),
                         'segment_end_time' => $this->field('nullable', 'portable', 'none'),
@@ -513,6 +514,7 @@ class HistoricNormalOutputContract
                     'reference', 'series', 'points', 'transcript_file_path', 'thumbnail_file_path',
                     'thumbnail_generated_at', 'thumbnail_metadata', 'summary', 'meta_description',
                     'preacher_source', 'preacher_confidence', 'partial_recording', 'recording_metadata',
+                    'recording_availability',
                 ],
                 overrides: [
                     'livestream_processing_id' => $this->field('nullable', 'portable', 'natural_key'),
@@ -704,6 +706,7 @@ class HistoricNormalOutputContract
                 'show_points' => 'media_graph.publications[].show_points',
                 'partial_recording' => 'media_graph.publications[].partial_recording',
                 'recording_metadata' => 'media_graph.publications[].recording_metadata',
+                'recording_availability' => 'media_graph.publications[].recording_availability',
                 'transcript_file_path' => 'media_graph.publications[].transcript_file_path',
                 'thumbnail_file_path' => 'media_graph.publications[].thumbnail_file_path',
                 'thumbnail_generated_at' => 'media_graph.publications[].thumbnail_generated_at',

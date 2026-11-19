@@ -8,9 +8,11 @@ use App\Data\LivestreamSegment;
 use App\Data\ServiceSourceMap;
 use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
+use App\Enums\SermonService;
 use App\Jobs\AnalyzeSegments;
 use App\Models\HistoricImportAlert;
 use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
 use App\Models\SermonProcessingStep;
 use App\Services\Media\Video\VideoSegmentationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -170,6 +172,61 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
 
         $this->assertSame(21012, $alert->payload['facts']['frame_count']);
         $this->assertSame('2026-04-02-evening/source.webm', $alert->payload['facts']['source_path']);
+    }
+
+    /**
+     * R2: a silent recording of a sermon the records confirm keeps that sermon's record, with no
+     * media, so the gap in its series shows. With nothing to confirm a sermon, nothing is made.
+     */
+    #[Test]
+    public function a_silent_recording_of_a_confirmed_sermon_keeps_its_record(): void
+    {
+        Storage::fake('local');
+        $processingLog = MediaProcessingLog::factory()->audio()->processing()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'rms_log_path' => 'temp/rms.log',
+            'historic_import_operation_id' => $this->createHistoricImportOperation()->id,
+            'extracted_date' => '2009-06-14',
+            'extracted_service' => SermonService::Evening,
+            'processing_metadata' => ['historic_import' => ['editorial_facts' => ['title' => 'Faith Under Trial', 'speaker' => 'Pastor Example']]],
+        ]);
+
+        (new AnalyzeSegments($processingLog))->handle($this->silentAnalysis());
+
+        $sermon = Sermon::query()->whereDate('date', '2009-06-14')->sole();
+        $this->assertSame('Faith Under Trial', $sermon->title);
+        $this->assertTrue($sermon->hasNoRecording());
+        $this->assertSame('exact_silence', $sermon->recording_metadata['no_recording']['reason']);
+        $this->assertSame($sermon->id, $processingLog->fresh()->sermon_id);
+    }
+
+    #[Test]
+    public function a_silent_recording_with_nothing_confirming_a_sermon_makes_no_record(): void
+    {
+        Storage::fake('local');
+        $processingLog = MediaProcessingLog::factory()->audio()->processing()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'rms_log_path' => 'temp/rms.log',
+            'extracted_date' => '2009-06-21',
+            'extracted_service' => SermonService::Evening,
+        ]);
+
+        (new AnalyzeSegments($processingLog))->handle($this->silentAnalysis());
+
+        $this->assertSame(0, Sermon::query()->count());
+        $this->assertTrue($processingLog->fresh()->isExcludedSilentAudio());
+    }
+
+    private function silentAnalysis(): VideoSegmentationService
+    {
+        $mockService = Mockery::mock(VideoSegmentationService::class);
+        $mockService->shouldReceive('analyzeSegments')->once()->andReturn([
+            'segments' => [],
+            'threshold_metadata' => ['method' => 'not_applicable', 'threshold' => 0.0],
+            'silence_evidence' => ['frame_count' => 21012, 'rms_log_path' => 'temp/rms.log'],
+        ]);
+
+        return $mockService;
     }
 
     #[Test]
