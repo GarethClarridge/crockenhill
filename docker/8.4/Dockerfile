@@ -59,6 +59,23 @@ RUN apt-get update && apt-get upgrade -y \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
+# Speech denoiser: the DeepFilterNet CLI, MIT OR Apache-2.0 (audio-only plan §12.3, B21). Upstream release
+# v0.5.6 publishes no checksums or signatures, so each architecture's artifact is pinned by the sha256 taken
+# when it was fetched from the release (2026-11-19). The aarch64 artifact is byte-identical to the binary
+# heard in listening rounds 1–5. An architecture without a pinned artifact fails the build.
+ARG TARGETARCH
+RUN set -eu; \
+    arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch" in \
+        amd64) asset=x86_64-unknown-linux-musl; sha256=70775e251eee44c0f2451a1e833326cf8bcbbe304d3e7cd12851e6fce72ef7da ;; \
+        arm64) asset=aarch64-unknown-linux-gnu; sha256=14e02a1c0028f3ca0bdf83b62b3336e56ba0556894ef295a95e8573f06557166 ;; \
+        *) echo "No pinned deep-filter artifact for $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /usr/local/bin/deep-filter "https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-$asset"; \
+    echo "$sha256  /usr/local/bin/deep-filter" | sha256sum -c -; \
+    chmod 0755 /usr/local/bin/deep-filter; \
+    /usr/local/bin/deep-filter --version
+
 # Audio classifier weights (scripts/classify_audio.py), baked at the revision
 # the script pins so no run fetches a model at runtime.
 ENV HF_HOME=/opt/huggingface
