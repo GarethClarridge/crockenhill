@@ -8,6 +8,7 @@ use App\Actions\IngestChurchServiceSourceRevision;
 use App\Enums\ChurchServiceItemSource;
 use App\Enums\ChurchServiceOccurrenceState;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ServiceSectionType;
 use App\Services\Import\UnevidencedCanonicalItemGuard;
 use Database\Factories\ChurchServiceItemFactory;
@@ -19,6 +20,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 
@@ -160,8 +162,13 @@ class ChurchServiceItem extends Model
             'livestream_processing_id' => [
                 'nullable',
                 'uuid',
+                // The whole-service run the item was observed in, whatever its medium.
                 Rule::exists('media_processing_logs', 'processing_id')
-                    ->where('processing_type', MediaType::Livestream->value),
+                    ->where(fn (QueryBuilder $run) => $run->where(fn (QueryBuilder $wholeService) => $wholeService
+                        ->where('processing_intent', ProcessingIntent::WholeService->value)
+                        ->orWhere(fn (QueryBuilder $legacy) => $legacy
+                            ->whereNull('processing_intent')
+                            ->where('processing_type', MediaType::Livestream->value)))),
             ],
             'livestream_service_section_id' => ['nullable', 'integer', 'min:1', 'max:9223372036854775807', 'exists:service_sections,id'],
         ];

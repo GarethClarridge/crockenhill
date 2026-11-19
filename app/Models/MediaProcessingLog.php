@@ -2143,11 +2143,16 @@ class MediaProcessingLog extends Model
         return $this->usesSegmentationPipeline();
     }
 
-    public static function makeDedupKey(string $fileHash, MediaType $mediaType, string $videoMode, ?int $ownerUserId): string
+    /**
+     * A whole service recorded as sound is a different request from the same file uploaded as a
+     * sermon, so its intent is part of the key. Every other key is exactly as it always was.
+     */
+    public static function makeDedupKey(string $fileHash, MediaType $mediaType, string $videoMode, ?int $ownerUserId, ?ProcessingIntent $intent = null): string
     {
         $callerScope = $ownerUserId === null ? 'system' : "user:{$ownerUserId}";
+        $key = "{$fileHash}:{$callerScope}:{$mediaType->value}:{$videoMode}";
 
-        return "{$fileHash}:{$callerScope}:{$mediaType->value}:{$videoMode}";
+        return $mediaType === MediaType::Audio && $intent === ProcessingIntent::WholeService ? "{$key}:whole_service" : $key;
     }
 
     public function buildDedupKey(): ?string
@@ -2160,7 +2165,8 @@ class MediaProcessingLog extends Model
             $this->file_hash,
             $this->processing_type,
             $this->videoProcessingMode(),
-            $this->owner_user_id
+            $this->owner_user_id,
+            $this->processing_intent,
         );
     }
 

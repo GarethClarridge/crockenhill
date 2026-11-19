@@ -8,6 +8,7 @@ use App\Data\LivestreamProcessingResult;
 use App\Data\ProcessingResult;
 use App\Data\StandardProcessingResponse;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\Video\VideoSegmentationService;
@@ -245,6 +246,24 @@ class LivestreamSegmentationServiceTest extends TestCase
     }
 
     // ---- retryProcessing ----
+
+    #[Test]
+    public function it_retries_a_failed_service_recorded_as_sound(): void
+    {
+        MediaProcessingLog::factory()->audio()->failed()->create([
+            'processing_id' => 'retry-audio-service',
+            'processing_intent' => ProcessingIntent::WholeService,
+            'current_step' => 'transcribing_audio_failed',
+        ]);
+
+        $this->pipelineBuilder->shouldReceive('serviceAudioChainJobClasses')
+            ->andReturn((new ProcessingPipelineBuilder)->serviceAudioChainJobClasses());
+        $dummyLog = MediaProcessingLog::factory()->audio()->pending()->make();
+        $this->pipelineBuilder->shouldReceive('buildLivestreamParallelJobs')->andReturn([new CleanupTemporaryFiles($dummyLog)]);
+        $this->pipelineBuilder->shouldReceive('buildLivestreamChainJobs')->andReturn([new CleanupTemporaryFiles($dummyLog)]);
+
+        $this->assertSame('pending', $this->service->retryProcessing('retry-audio-service')->status);
+    }
 
     #[Test]
     public function it_retries_failed_processing(): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Data;
 
 use App\Data\StandardProcessingResponse;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -98,6 +99,14 @@ class StandardProcessingResponseTest extends TestCase
         $this->assertSame('extraction', $response->additionalData['processing_steps'][0]['step']);
         $this->assertTrue($response->additionalData['processing_metadata']['trim_requested']);
         $this->assertSame('media-processing', $response->additionalData['queue_name']);
+    }
+
+    #[Test]
+    public function a_service_recorded_as_sound_reports_its_segments_like_a_livestream(): void
+    {
+        $log = MediaProcessingLog::factory()->audio()->completed()->create(['processing_intent' => ProcessingIntent::WholeService]);
+
+        $this->assertArrayHasKey('segments_count', StandardProcessingResponse::fromProcessingLog($log)->additionalData);
     }
 
     #[Test]

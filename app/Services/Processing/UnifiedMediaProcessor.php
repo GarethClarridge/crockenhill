@@ -11,6 +11,7 @@ use App\Data\SermonMetadata;
 use App\Data\StandardProcessingResponse;
 use App\Data\VideoProcessingOptions;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Exceptions\InvalidFileException;
 use App\Models\MediaProcessingLog;
@@ -52,7 +53,7 @@ class UnifiedMediaProcessor
      * @param  string  $type  The media type string (audio, video, livestream)
      * @param  UploadedFile  $file  The uploaded media file
      * @param  string|null  $clientFileDate  Optional date provided by the client
-     * @param  array{auto_trim?: bool, video_processing_mode?: string, processing_metadata?: array<string, mixed>, dedup_key?: string, skip_file_hash?: bool}  $options  Processing configuration
+     * @param  array{auto_trim?: bool, video_processing_mode?: string, processing_metadata?: array<string, mixed>, dedup_key?: string, skip_file_hash?: bool, processing_intent?: string}  $options  Processing configuration
      * @param  SermonService|null  $serviceOverride  Operator-selected service; when set, overrides automatic detection
      * @param  string|null  $serviceDateOverride  Server-derived service date; when set, overrides inferred recording dates
      * @return ProcessingResult The result of the initiation attempt
@@ -104,9 +105,10 @@ class UnifiedMediaProcessor
             : $this->computeFileHash($file);
         $videoMode = VideoProcessingOptions::resolveMode($options);
         $ownerUserId = $this->authenticatedOwnerUserId();
+        $intent = ProcessingIntent::tryFrom((string) ($options['processing_intent'] ?? ''));
         $dedupKey = is_string($options['dedup_key'] ?? null)
             ? $options['dedup_key']
-            : ($fileHash !== null ? $this->buildDedupKey($fileHash, $mediaType, $videoMode, $ownerUserId) : null);
+            : ($fileHash !== null ? $this->buildDedupKey($fileHash, $mediaType, $videoMode, $ownerUserId, $intent) : null);
 
         $duplicate = $this->findActiveDuplicate($dedupKey);
 
@@ -116,7 +118,19 @@ class UnifiedMediaProcessor
 
         try {
             return match ($mediaType) {
-                MediaType::Audio => $this->processAudio($file, $clientFileDate, $fileHash, $dedupKey, $serviceOverride, $serviceDateOverride),
+                // A whole service recorded as sound takes the service intake, cut by the service chain.
+                MediaType::Audio => $intent === ProcessingIntent::WholeService
+                    ? $this->livestreamService()->startProcessing(
+                        $file,
+                        $clientFileDate,
+                        $fileHash,
+                        $dedupKey,
+                        $serviceOverride,
+                        $serviceDateOverride,
+                        $options['processing_metadata'] ?? [],
+                        MediaType::Audio,
+                    )
+                    : $this->processAudio($file, $clientFileDate, $fileHash, $dedupKey, $serviceOverride, $serviceDateOverride),
                 MediaType::Video => $this->processDirectVideo($file, $clientFileDate, $fileHash, $options, $dedupKey, $serviceOverride, $serviceDateOverride),
                 MediaType::Livestream => $this->livestreamService()->startProcessing(
                     $file,
@@ -411,9 +425,9 @@ class UnifiedMediaProcessor
             && $activeContext->toArray() === $stagingContext;
     }
 
-    private function buildDedupKey(string $fileHash, MediaType $mediaType, string $videoMode, ?int $ownerUserId): string
+    private function buildDedupKey(string $fileHash, MediaType $mediaType, string $videoMode, ?int $ownerUserId, ?ProcessingIntent $intent = null): string
     {
-        return MediaProcessingLog::makeDedupKey($fileHash, $mediaType, $videoMode, $ownerUserId);
+        return MediaProcessingLog::makeDedupKey($fileHash, $mediaType, $videoMode, $ownerUserId, $intent);
     }
 
     private function authenticatedOwnerUserId(): ?int

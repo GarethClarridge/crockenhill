@@ -8,11 +8,13 @@ use App\Data\LivestreamProcessingResult;
 use App\Data\ProcessingResult;
 use App\Data\StandardProcessingResponse;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Models\HistoricImportOperation;
 use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\MediaCodecFingerprint;
+use App\Services\Media\SourceMediaCapabilityProbe;
 use App\Services\Media\Video\VideoSegmentationService;
 use App\Services\Media\Video\VideoStorageService;
 use App\Services\Processing\ProcessingInitiator;
@@ -63,8 +65,11 @@ class LivestreamSegmentationService
      */
     /**
      * @param  array<string, mixed>  $processingMetadata
+     * @param  MediaType  $medium  what was uploaded: a livestream, or a whole service recorded as
+     *                             sound only (an audio upload with the whole-service intent), whose
+     *                             probed capabilities decide its outputs before anything is cut
      */
-    public function startProcessing(UploadedFile $videoFile, ?string $clientFileDate = null, ?string $fileHash = null, ?string $dedupKey = null, ?SermonService $serviceOverride = null, ?string $serviceDateOverride = null, array $processingMetadata = []): ProcessingResult
+    public function startProcessing(UploadedFile $videoFile, ?string $clientFileDate = null, ?string $fileHash = null, ?string $dedupKey = null, ?SermonService $serviceOverride = null, ?string $serviceDateOverride = null, array $processingMetadata = [], MediaType $medium = MediaType::Livestream): ProcessingResult
     {
         try {
             Log::info('Starting livestream processing', $this->sanitizeArrayForLog([
@@ -104,7 +109,14 @@ class LivestreamSegmentationService
             $tempPath = $uploadResult['temp_path'];
             $originalFilename = $uploadResult['original_filename'];
 
-            if (! $this->segmentationService->validateVideoFile($fullPath)) {
+            // A failed probe is a failure, never "no picture" (audio-only plan §11.1).
+            $capabilities = $medium === MediaType::Audio ? app(SourceMediaCapabilityProbe::class)->probe($fullPath) : null;
+
+            if ($capabilities !== null && ! $capabilities->hasAudio) {
+                throw new Exception('The recording has no audio stream to process.');
+            }
+
+            if ($capabilities === null && ! $this->segmentationService->validateVideoFile($fullPath)) {
                 throw new Exception('Invalid video file format');
             }
 
@@ -126,9 +138,13 @@ class LivestreamSegmentationService
                 ]),
             ];
 
+            if ($medium === MediaType::Audio) {
+                $additionalLogData['processing_intent'] = ProcessingIntent::WholeService;
+            }
+
             $processingLog = $this->processingInitiator->initiateProcessing(
                 $videoFile,
-                MediaType::Livestream,
+                $medium,
                 $clientFileDate,
                 $additionalLogData,
                 serviceOverride: $serviceOverride,
@@ -146,6 +162,10 @@ class LivestreamSegmentationService
 
                 $processingLog->historic_import_operation_id = $operation->id;
                 $processingLog->save();
+            }
+
+            if ($capabilities !== null) {
+                $processingLog->putSourceCapabilities($capabilities);
             }
 
             $this->orchestrator->start($processingLog);
@@ -231,7 +251,7 @@ class LivestreamSegmentationService
     {
         $processingLog = MediaProcessingLog::query()
             ->where('processing_id', $processingId)
-            ->where('processing_type', MediaType::Livestream)
+            ->wholeService()
             ->first();
 
         if (! $processingLog) {
@@ -259,7 +279,7 @@ class LivestreamSegmentationService
     {
         $processingLog = MediaProcessingLog::query()
             ->where('processing_id', $processingId)
-            ->where('processing_type', MediaType::Livestream)
+            ->wholeService()
             ->first();
 
         if (! $processingLog) {

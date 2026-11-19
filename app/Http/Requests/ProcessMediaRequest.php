@@ -6,6 +6,7 @@ namespace App\Http\Requests;
 
 use App\Data\VideoProcessingOptions;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Services\Processing\MediaValidationService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
@@ -40,6 +41,13 @@ class ProcessMediaRequest extends MediaProcessingRequest
             // the input is correctly typed early in the validation lifecycle.
             'type' => [$this->route('type') ? 'nullable' : 'required', 'string', 'max:20', Rule::enum(MediaType::class)],
             ...VideoProcessingOptions::validationRules($mediaType),
+            // "This is a whole service": an audio upload only, since a livestream always is one.
+            'processing_intent' => [
+                'nullable',
+                'string',
+                Rule::enum(ProcessingIntent::class),
+                Rule::prohibitedIf($mediaType !== MediaType::Audio),
+            ],
         ];
     }
 
@@ -70,6 +78,7 @@ class ProcessMediaRequest extends MediaProcessingRequest
             'type.enum' => 'The media type must be '.implode(', ', MediaType::values()).'.',
             'auto_trim.prohibited' => 'Auto-trim is only available for sermon video uploads while the feature is enabled.',
             'video_processing_mode.in' => 'The selected video processing mode is invalid.',
+            'processing_intent.prohibited' => 'Only an audio upload can be marked as a whole service.',
             'video_processing_mode.prohibited' => 'Video processing mode is only available for sermon video uploads while the feature is enabled.',
         ];
     }
