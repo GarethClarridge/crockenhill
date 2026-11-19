@@ -6,7 +6,6 @@ namespace App\Services\Media\Audio;
 
 use App\Enums\AudioProfile;
 use App\Exceptions\DenoiserUnavailableException;
-use App\Exceptions\SpeechTreatmentHeld;
 use App\Exceptions\VideoProcessingException;
 use App\Models\MediaProcessingLog;
 use Symfony\Component\Process\Process;
@@ -16,7 +15,7 @@ use Symfony\Component\Process\Process;
  * historic alike.
  *
  * 1. Hum: the part's mains harmonics are measured and each one that stands out
- *    is notched; hum still standing out after the notch holds the part.
+ *    is notched; what is left after the notch is measured and reported.
  * 2. The notched part is brought to the working level and given to the model
  *    (`deep-filter -D`). A model failure holds the part; it is never answered
  *    by a quieter treatment.
@@ -46,9 +45,8 @@ class SpeechTreatmentChooser
 
     /**
      * @param  list<array{start: float, end: float, text?: string}>  $cues  the service transcript's cues, on the input's axis
-     * @return array{choice: string, model_wav: string|null, notches: list<string>, afftdn: string|null, working_gain_db: float, hum: array<string, mixed>, hum_after_notch: array<string, mixed>|null, windows: list<array{start: float, end: float}>, short_of_windows: bool, scores: array<string, float|null>, thresholds: array<string, float|int>}
+     * @return array{choice: string, model_wav: string|null, notches: list<string>, afftdn: string|null, working_gain_db: float, hum: array<string, mixed>, hum_after_notch: array<string, mixed>|null, windows: list<array{start: float, end: float}>, short_of_windows: bool, checked: bool, denoiser_sha256: string|null, scores: array<string, float|null>, thresholds: array<string, float|int>}
      *
-     * @throws SpeechTreatmentHeld when hum survives its notch
      * @throws DenoiserUnavailableException when the model cannot treat the part
      */
     public function choose(MediaProcessingLog $log, string $input, float $start, float $duration, array $cues, string $workDirectory): array
@@ -63,33 +61,35 @@ class SpeechTreatmentChooser
         $notched = $notches === [] ? $untreated : $this->render($untreated, 0.0, $duration, $notches, $workDirectory.'/notched.wav');
         $humAfter = null;
 
+        // Hum left after the notch is measured and reported, not held: on the off-speed archive tapes it
+        // wanders with the tape's speed past a narrow notch (round 3: 7 of 12 still above the line), and
+        // those are the tapes the model was chosen for. The word check is what guards the voice.
         if ($notches !== []) {
             $humAfter = $this->hum->scan($notched, 0.0, $duration);
-            $remaining = array_filter($humAfter['harmonics'], static fn (array $harmonic): bool => $harmonic['prominence_db'] >= $thresholds['hum_notch_db']);
-
-            if ($remaining !== []) {
-                throw new SpeechTreatmentHeld('Mains hum still stands out after its notch: '.json_encode(array_values($remaining)));
-            }
         }
 
         $loudness = $this->integratedLoudness($notched);
         $gain = $loudness === null ? 0.0 : max(-$settings->maxGainDb, min($settings->maxGainDb, AudioTreatmentSettings::WORKING_LUFS - $loudness));
         $prepared = $this->render($notched, 0.0, $duration, [sprintf('volume=%.2FdB', $gain)], $workDirectory.'/prepared.wav');
-        $model = $this->denoiser->denoise($prepared, $workDirectory);
 
+        // The untreated windows first: the model runs only when there are words to check it against.
         $windows = $this->windows($cues, $start, $duration, $thresholds);
-        $scores = ['model' => $this->kept($log, $untreated, $model, $windows, $thresholds, $workDirectory)];
+        $references = $this->references($log, $untreated, $windows, $thresholds, $workDirectory);
+        $model = $references === [] ? null : $this->denoiser->denoise($prepared, $workDirectory);
+        $scores = ['model' => $model === null ? null : $this->kept($log, $references, $model, $windows, $thresholds, $workDirectory)];
         $choice = self::MODEL;
         $afftdn = null;
 
-        if ($scores['model'] !== null && $scores['model'] < $thresholds['min_content_words_kept']) {
+        // Unchecked (no transcript, or no speech to place a window on) is not a pass: the model is kept
+        // only when a transcriber found it kept the words; otherwise the part keeps today's treatment.
+        if ($scores['model'] === null || $scores['model'] < $thresholds['min_content_words_kept']) {
             $pause = $this->treatment->pauseLevel($notched, 0.0, $duration, $settings);
             $afftdn = $pause === null || $loudness === null ? null : $settings->denoiseForPause($pause - $loudness);
             $choice = self::UNTREATED;
 
             if ($afftdn !== null) {
                 $today = $this->render($prepared, 0.0, $duration, ['afftdn='.$afftdn], $workDirectory.'/today.wav');
-                $scores['today'] = $this->kept($log, $untreated, $today, $windows, $thresholds, $workDirectory);
+                $scores['today'] = $references === [] ? null : $this->kept($log, $references, $today, $windows, $thresholds, $workDirectory);
                 $choice = $scores['today'] === null || $scores['today'] >= $thresholds['min_content_words_kept'] ? self::TODAY : self::UNTREATED;
             }
         }
@@ -104,6 +104,8 @@ class SpeechTreatmentChooser
             'hum_after_notch' => $humAfter,
             'windows' => array_map(static fn (array $window): array => ['start' => $window['start'] + $start, 'end' => $window['end'] + $start], $windows),
             'short_of_windows' => count($windows) < $thresholds['min_windows'],
+            'checked' => $scores['model'] !== null,
+            'denoiser_sha256' => $model === null ? null : $this->denoiser->binarySha256(),
             'scores' => array_map(static fn (?float $score): ?float => $score === null ? null : round($score, 3), $scores),
             'thresholds' => $thresholds,
         ];
@@ -173,16 +175,38 @@ class SpeechTreatmentChooser
     }
 
     /**
+     * The untreated transcript of each window with enough content words to judge by, keyed by window.
+     *
+     * @param  list<array{start: float, end: float}>  $windows
+     * @param  array{min_window_content_words: int}  $thresholds
+     * @return array<int, string>
+     */
+    private function references(MediaProcessingLog $log, string $untreated, array $windows, array $thresholds, string $workDirectory): array
+    {
+        $references = [];
+
+        foreach ($windows as $index => $window) {
+            $text = $this->transcripts->text($log, $this->window($untreated, $window, $workDirectory.'/window-u-'.$index.'.wav'));
+
+            if (count(ContentWordsKept::contentWords($text)) >= max(1, $thresholds['min_window_content_words'])) {
+                $references[$index] = $text;
+            }
+        }
+
+        return $references;
+    }
+
+    /**
+     * @param  array<int, string>  $references
      * @param  list<array{start: float, end: float}>  $windows
      * @param  array{min_window_content_words: int}  $thresholds
      */
-    private function kept(MediaProcessingLog $log, string $untreated, string $treated, array $windows, array $thresholds, string $workDirectory): ?float
+    private function kept(MediaProcessingLog $log, array $references, string $treated, array $windows, array $thresholds, string $workDirectory): ?float
     {
         $scores = [];
 
-        foreach ($windows as $index => $window) {
-            $reference = $this->transcripts->text($log, $this->window($untreated, $window, $workDirectory.'/window-u-'.$index.'.wav'));
-            $candidate = $this->transcripts->text($log, $this->window($treated, $window, $workDirectory.'/window-t-'.$index.'.wav'));
+        foreach ($references as $index => $reference) {
+            $candidate = $this->transcripts->text($log, $this->window($treated, $windows[$index], $workDirectory.'/window-t-'.$index.'.wav'));
             $scores[] = ContentWordsKept::forWindow($reference, $candidate, $thresholds['min_window_content_words']);
         }
 

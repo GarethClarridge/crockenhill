@@ -207,6 +207,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                     withPublicAudio: true,
                     withVideo: $withVideo,
                     sourceMap: $this->processingLog->serviceSourceMap(),
+                    speechRun: $this->processingLog,
                 );
 
                 if ($withVideo) {

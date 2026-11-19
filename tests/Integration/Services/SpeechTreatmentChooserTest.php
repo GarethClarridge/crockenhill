@@ -6,7 +6,6 @@ namespace Tests\Integration\Services;
 
 use App\Contracts\ServiceTranscriptionInterface;
 use App\Data\ChurchServiceTranscript;
-use App\Exceptions\SpeechTreatmentHeld;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\Audio\MainsHumScan;
 use App\Services\Media\Audio\SpeechTreatmentChooser;
@@ -95,6 +94,7 @@ class SpeechTreatmentChooserTest extends TestCase
         $this->assertSame(SpeechTreatmentChooser::MODEL, $choice['choice']);
         $this->assertFileExists((string) $choice['model_wav']);
         $this->assertSame(1.0, $choice['scores']['model']);
+        $this->assertSame(hash_file('sha256', $this->directory.'/deep-filter'), $choice['denoiser_sha256']);
         $this->assertSame([], $choice['notches']);
         $this->assertCount(5, $choice['windows']);
         $this->assertFalse($choice['short_of_windows']);
@@ -130,18 +130,35 @@ class SpeechTreatmentChooserTest extends TestCase
     }
 
     #[Test]
-    public function hum_that_survives_its_notch_holds_the_part(): void
+    public function a_part_with_nothing_to_check_keeps_today_s_tier_and_never_runs_the_model(): void
+    {
+        Config::set('media-processing.speech_treatment.deep_filter.binary', $this->directory.'/absent');
+        $work = $this->directory.'/unchecked';
+        mkdir($work);
+
+        $choice = app(SpeechTreatmentChooser::class)->choose(MediaProcessingLog::factory()->livestream()->create(), $this->speech(), 0.0, 60.0, [], $work);
+
+        $this->assertSame(SpeechTreatmentChooser::TODAY, $choice['choice']);
+        $this->assertFalse($choice['checked']);
+        $this->assertSame(['model' => null, 'today' => null], $choice['scores']);
+        $this->assertSame(0, $this->decodes);
+    }
+
+    #[Test]
+    public function hum_left_after_its_notch_is_reported_and_does_not_hold_the_part(): void
     {
         $this->standIn('cp "$4" "$3/$(basename "$4")"');
         $this->mock(MainsHumScan::class, function (MockInterface $scan): void {
             $scan->shouldReceive('scan')->andReturn(['harmonics' => [
-                ['nominal_hz' => 50.0, 'found_hz' => 50.0, 'prominence_db' => 40.0],
+                ['nominal_hz' => 50.0, 'found_hz' => 50.8, 'prominence_db' => 34.0],
             ], 'segments' => 1, 'seconds' => 60.0]);
         });
 
-        $this->expectException(SpeechTreatmentHeld::class);
+        $choice = $this->choose($this->speech(), 60.0);
 
-        $this->choose($this->speech(), 60.0);
+        $this->assertSame(['bandreject=f=50.80:width_type=q:w=30'], $choice['notches']);
+        $this->assertSame(34.0, $choice['hum_after_notch']['harmonics'][0]['prominence_db']);
+        $this->assertSame(SpeechTreatmentChooser::MODEL, $choice['choice']);
     }
 
     #[Test]

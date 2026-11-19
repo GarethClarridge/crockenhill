@@ -23,6 +23,7 @@ final readonly class AudioTreatmentSettings
     /**
      * @param  list<array{above: float, denoise: string}>  $denoiseByPause  noise-adaptive denoise, used when `$denoise` is null:
      *                                                                      the first rule whose `above` the part's pause level exceeds
+     * @param  list<string>  $notches  one part's mains-hum notches, chosen by its own scan (audio-only plan §12.3)
      */
     public function __construct(
         public AudioProfile $profile,
@@ -36,6 +37,7 @@ final readonly class AudioTreatmentSettings
         public ?string $deEss = null,
         public ?string $dynamics = null,
         public array $denoiseByPause = [],
+        public array $notches = [],
     ) {}
 
     /** @param  array<string, mixed>  $overrides */
@@ -95,7 +97,19 @@ final readonly class AudioTreatmentSettings
     public function withDenoise(?string $denoise): self
     {
         return new self($this->profile, $this->targetLufs, $this->truePeak, $this->lra, $this->maxGainDb,
-            $this->highPassHz, $this->humHz, $denoise, $this->deEss, $this->dynamics);
+            $this->highPassHz, $this->humHz, $denoise, $this->deEss, $this->dynamics, notches: $this->notches);
+    }
+
+    /**
+     * These settings for a speech part whose treatment was already chosen: its own notches and exactly
+     * the denoise chosen for it (null for none), with no pause rule left to choose again.
+     *
+     * @param  list<string>  $notches
+     */
+    public function forChosenPart(array $notches, ?string $denoise): self
+    {
+        return new self($this->profile, $this->targetLufs, $this->truePeak, $this->lra, $this->maxGainDb,
+            $this->highPassHz, $this->humHz, $denoise, $this->deEss, $this->dynamics, [], $notches);
     }
 
     /**
@@ -173,7 +187,7 @@ final readonly class AudioTreatmentSettings
             }
         }
 
-        return $filters;
+        return [...$filters, ...$this->notches];
     }
 
     /** @return array<string, mixed> */
@@ -191,6 +205,7 @@ final readonly class AudioTreatmentSettings
             'de_ess' => $this->deEss,
             'dynamics' => $this->dynamics,
             'denoise_by_pause' => $this->denoiseByPause,
+            ...($this->notches === [] ? [] : ['notches' => $this->notches]),
         ];
     }
 

@@ -38,7 +38,7 @@ class DeepFilterDenoiserTest extends TestCase
     #[Test]
     public function the_denoised_part_is_returned_when_it_keeps_every_sample(): void
     {
-        $this->standIn('cp "$4" "$3/$(basename "$4")"');
+        $this->standIn('mkdir -p "$3"; cp "$4" "$3/$(basename "$4")"');
 
         $output = app(DeepFilterDenoiser::class)->denoise($this->part(), $this->directory);
 
@@ -47,12 +47,23 @@ class DeepFilterDenoiserTest extends TestCase
     }
 
     #[Test]
-    public function a_changed_length_holds_the_part(): void
+    public function the_hops_the_model_drops_at_the_end_come_from_its_padding_and_the_part_keeps_its_length(): void
     {
-        $this->standIn('/usr/bin/ffmpeg -v error -y -i "$4" -t 1.5 "$3/$(basename "$4")"');
+        // As the release does with -D: the start aligned, three 480-sample hops missing at the end.
+        $this->standIn('mkdir -p "$3"; n=$(/usr/bin/ffprobe -v error -show_entries stream=duration_ts -of csv=p=0 "$4"); /usr/bin/ffmpeg -v error -y -i "$4" -af "atrim=end_sample=$((n - 1440))" "$3/$(basename "$4")"');
+
+        $output = app(DeepFilterDenoiser::class)->denoise($this->part(), $this->directory);
+
+        $this->assertSame(96000, app(DeepFilterDenoiser::class)->sampleCount($output));
+    }
+
+    #[Test]
+    public function a_part_returned_shorter_than_it_went_in_holds_it(): void
+    {
+        $this->standIn('mkdir -p "$3"; /usr/bin/ffmpeg -v error -y -i "$4" -t 1.5 "$3/$(basename "$4")"');
 
         $this->expectException(DenoiserUnavailableException::class);
-        $this->expectExceptionMessage("changed the part's length (96000 samples in, 72000 out)");
+        $this->expectExceptionMessage('returned less than the part (96000 samples in, 72000 out)');
 
         app(DeepFilterDenoiser::class)->denoise($this->part(), $this->directory);
     }

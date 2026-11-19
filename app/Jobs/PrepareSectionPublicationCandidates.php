@@ -515,6 +515,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                     : ['from' => $removal['from'], 'instruments_path' => $instrumentsPath, 'instruments_start' => $removal['instruments_start']],
                 withVideo: $withVideo,
                 sourceMap: $this->processingLog->serviceSourceMap(),
+                speechRun: $this->processingLog,
             );
             $tempAudioPath = $media->audioPath;
 
