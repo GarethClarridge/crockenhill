@@ -208,6 +208,6 @@ class SpeechTreatmentChooserTest extends TestCase
         $binary = $this->directory.'/deep-filter';
         file_put_contents($binary, "#!/bin/sh\n{$body}\n");
         chmod($binary, 0755);
-        Config::set('media-processing.audio_treatment.deep_filter.binary', $binary);
+        Config::set('media-processing.speech_treatment.deep_filter.binary', $binary);
     }
 }

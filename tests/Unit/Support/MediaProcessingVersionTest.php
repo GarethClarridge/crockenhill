@@ -32,6 +32,26 @@ class MediaProcessingVersionTest extends TestCase
         ], MediaProcessingVersion::signature());
     }
 
+    /**
+     * The per-part speech treatment changes the cut's audio, not the evidence the cut is planned from,
+     * so like A5 it stays out of the signature and banked edge decodes stay valid; each part's choice and
+     * thresholds are recorded on the run instead (audio-only plan §12.3).
+     */
+    #[Test]
+    public function the_speech_treatment_choice_keeps_the_entire_banked_evidence_signature(): void
+    {
+        $before = MediaProcessingVersion::signature();
+
+        config([
+            'media-processing.speech_treatment.selection.hum_notch_db' => 99.0,
+            'media-processing.speech_treatment.deep_filter.binary' => '/elsewhere/deep-filter',
+        ]);
+
+        $this->assertSame($before, MediaProcessingVersion::signature());
+        $this->assertArrayNotHasKey('speech_selection', (array) config('media-processing.audio_treatment'));
+        $this->assertArrayNotHasKey('deep_filter', (array) config('media-processing.audio_treatment'));
+    }
+
     #[Test]
     public function libx264_cuts_keep_the_video_stamp_they_were_given_before_videotoolbox(): void
     {

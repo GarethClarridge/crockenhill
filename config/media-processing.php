@@ -360,6 +360,33 @@ return [
     | Bump media_processing_version whenever this block's behaviour changes.
     |
     */
+    /*
+    | How each speech part's treatment is chosen (audio-only plan §12.3): hum notch, the DeepFilterNet
+    | model, a transcriber's check against the untreated version, and the fallbacks.
+    */
+    'speech_treatment' => [
+        // Thresholds, not switches. Like A5, kept out of the processing signature (it changes the cut's
+        // audio, not the evidence the cut is planned from); each part's choice and thresholds are recorded
+        // on the run instead.
+        'selection' => [
+            // A mains harmonic this far above its neighbours is notched. Fitted 11-19 on round 3 with the
+            // pipeline's own scan: clean recordings reach 12.0 dB, hummy fundamentals start at 16.6 (58).
+            'hum_notch_db' => 15.0,
+            // The model's version must keep this share of the untreated version's content words (mean of the
+            // windows); else the afftdn tier, else untreated. Harmed versions 0.00–0.60, fine 0.80 and above.
+            'min_content_words_kept' => 0.77,
+            'min_window_content_words' => 5,
+            'window_seconds' => 11.0,
+            'min_windows' => 4,
+            'max_windows' => 6,
+        ],
+        // The DeepFilterNet CLI (`deep-filter`), pinned per architecture in the images (B21).
+        'deep_filter' => [
+            'binary' => env('DEEP_FILTER_BINARY', '/usr/local/bin/deep-filter'),
+            'timeout_seconds' => (int) env('DEEP_FILTER_TIMEOUT_SECONDS', 3600),
+        ],
+    ],
+
     'audio_treatment' => [
         'speech' => [
             'target_lufs' => -16.0,
@@ -392,25 +419,6 @@ return [
             'dynamics' => null,
             'max_gain_db' => 30.0,
             'denoise_by_pause' => [],
-        ],
-        // How a speech part's treatment is chosen (audio-only plan §12.3). Thresholds, not switches: they are
-        // bound into the processing signature once the chooser is wired into the cut (B22).
-        'speech_selection' => [
-            // A mains harmonic this far above its neighbours is notched. Fitted 11-19 on round 3 with the
-            // pipeline's own scan: clean recordings reach 12.0 dB, hummy fundamentals start at 16.6 (58).
-            'hum_notch_db' => 15.0,
-            // The model's version must keep this share of the untreated version's content words (mean of the
-            // windows); else the afftdn tier, else untreated. Harmed versions 0.00–0.60, fine 0.80 and above.
-            'min_content_words_kept' => 0.77,
-            'min_window_content_words' => 5,
-            'window_seconds' => 11.0,
-            'min_windows' => 4,
-            'max_windows' => 6,
-        ],
-        // The DeepFilterNet CLI (`deep-filter`), pinned per architecture in the images (B21).
-        'deep_filter' => [
-            'binary' => env('DEEP_FILTER_BINARY', '/usr/local/bin/deep-filter'),
-            'timeout_seconds' => (int) env('DEEP_FILTER_TIMEOUT_SECONDS', 3600),
         ],
         // Each part of the encoded output must land this close to its target.
         'loudness_tolerance_lu' => 1.0,

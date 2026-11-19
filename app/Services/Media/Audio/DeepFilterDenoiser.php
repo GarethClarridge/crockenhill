@@ -27,7 +27,7 @@ class DeepFilterDenoiser
      */
     public function denoise(string $preparedWav, string $workDirectory): string
     {
-        $binary = (string) config('media-processing.audio_treatment.deep_filter.binary');
+        $binary = (string) config('media-processing.speech_treatment.deep_filter.binary');
 
         if ($binary === '' || ! is_file($binary) || ! is_executable($binary)) {
             throw new DenoiserUnavailableException("The deep-filter binary is not installed at [{$binary}].");
@@ -40,7 +40,7 @@ class DeepFilterDenoiser
         }
 
         $process = new Process([$binary, '-D', '-o', $outputDirectory, $preparedWav]);
-        $process->setTimeout((float) config('media-processing.audio_treatment.deep_filter.timeout_seconds', 3600));
+        $process->setTimeout((float) config('media-processing.speech_treatment.deep_filter.timeout_seconds', 3600));
 
         try {
             $process->run();

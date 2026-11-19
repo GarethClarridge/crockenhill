@@ -114,7 +114,7 @@ class SpeechTreatmentChooser
      */
     public function thresholds(): array
     {
-        $config = (array) config('media-processing.audio_treatment.speech_selection', []);
+        $config = (array) config('media-processing.speech_treatment.selection', []);
 
         return [
             'hum_notch_db' => (float) ($config['hum_notch_db'] ?? 15.0),

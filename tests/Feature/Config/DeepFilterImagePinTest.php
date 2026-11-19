@@ -21,7 +21,7 @@ class DeepFilterImagePinTest extends TestCase
     #[Test]
     public function both_images_pin_each_architecture_s_artifact_by_digest_at_the_configured_path(): void
     {
-        $binary = (string) config('media-processing.audio_treatment.deep_filter.binary');
+        $binary = (string) config('media-processing.speech_treatment.deep_filter.binary');
         $this->assertSame('/usr/local/bin/deep-filter', $binary);
 
         foreach (['Dockerfile', 'docker/8.4/Dockerfile'] as $file) {

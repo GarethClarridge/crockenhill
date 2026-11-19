@@ -71,7 +71,7 @@ class DeepFilterDenoiserTest extends TestCase
     #[Test]
     public function a_missing_binary_or_a_timeout_holds_the_part(): void
     {
-        Config::set('media-processing.audio_treatment.deep_filter.binary', $this->directory.'/absent');
+        Config::set('media-processing.speech_treatment.deep_filter.binary', $this->directory.'/absent');
 
         try {
             app(DeepFilterDenoiser::class)->denoise($this->part(), $this->directory);
@@ -81,7 +81,7 @@ class DeepFilterDenoiserTest extends TestCase
         }
 
         $this->standIn('sleep 5');
-        Config::set('media-processing.audio_treatment.deep_filter.timeout_seconds', 1);
+        Config::set('media-processing.speech_treatment.deep_filter.timeout_seconds', 1);
 
         $this->expectException(DenoiserUnavailableException::class);
         $this->expectExceptionMessage('timed out');
@@ -94,7 +94,7 @@ class DeepFilterDenoiserTest extends TestCase
         $binary = $this->directory.'/deep-filter';
         file_put_contents($binary, "#!/bin/sh\n{$body}\n");
         chmod($binary, 0755);
-        Config::set('media-processing.audio_treatment.deep_filter.binary', $binary);
+        Config::set('media-processing.speech_treatment.deep_filter.binary', $binary);
     }
 
     private function part(): string
