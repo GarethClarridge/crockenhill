@@ -1140,6 +1140,28 @@ CREATE TABLE `sermon_processing_steps` (
   CONSTRAINT `sermon_processing_steps_processing_id_foreign` FOREIGN KEY (`processing_id`) REFERENCES `media_processing_logs` (`processing_id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `sermon_redirects`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `sermon_redirects` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `from_sermon_id` int unsigned NOT NULL,
+  `to_sermon_id` int unsigned NOT NULL,
+  `historic_import_operation_id` bigint unsigned NOT NULL,
+  `release_batch_key` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `prior_publication_state` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reason` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `sermon_redirects_from_sermon_id_unique` (`from_sermon_id`),
+  KEY `sermon_redirects_release_batch_index` (`historic_import_operation_id`,`release_batch_key`),
+  KEY `sermon_redirects_to_sermon_id_index` (`to_sermon_id`),
+  CONSTRAINT `sermon_redirects_from_sermon_id_foreign` FOREIGN KEY (`from_sermon_id`) REFERENCES `sermons` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `sermon_redirects_historic_import_operation_id_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `sermon_redirects_to_sermon_id_foreign` FOREIGN KEY (`to_sermon_id`) REFERENCES `sermons` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `sermon_scripture_filters`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -1332,7 +1354,7 @@ CREATE TABLE `service_sections` (
   `published_at` timestamp NULL DEFAULT NULL,
   `extracted_video_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `extracted_audio_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `output_media_kind` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `output_media_kind` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `asset_disk` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `extracted_at` timestamp NULL DEFAULT NULL,
   `unpublished_expires_at` timestamp NULL DEFAULT NULL,
@@ -1478,8 +1500,8 @@ CREATE TABLE `song_videos` (
   `service_section_id` bigint unsigned DEFAULT NULL,
   `church_service_id` bigint unsigned DEFAULT NULL,
   `video_file_path` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-  `media_kind` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'video',
-  `mime_type` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'video/mp4',
+  `media_kind` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'video',
+  `mime_type` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'video/mp4',
   `duration` double DEFAULT NULL,
   `recorded_date` date DEFAULT NULL,
   `is_featured` tinyint(1) NOT NULL DEFAULT '0',
@@ -1945,3 +1967,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_17_172952_creat
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_181832_add_processing_intent_to_media_processing_logs_table',115);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_185217_add_audio_service_to_sermon_source_type',116);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_191116_add_output_media_kind_to_service_sections_and_song_videos',117);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_19_110103_create_sermon_redirects_table',118);

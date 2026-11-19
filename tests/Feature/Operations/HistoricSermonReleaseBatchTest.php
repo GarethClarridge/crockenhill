@@ -6,6 +6,7 @@ namespace Tests\Feature\Operations;
 
 use App\Enums\ChurchServiceSource;
 use App\Enums\HistoricImportOperationState;
+use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionType;
@@ -15,6 +16,7 @@ use App\Models\HistoricImportReleaseAsset;
 use App\Models\HistoricImportReleaseAttempt;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Models\SermonRedirect;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\SongUsageReport;
@@ -193,6 +195,114 @@ class HistoricSermonReleaseBatchTest extends TestCase
      * An operation still mid-flight has not passed its exact audit or no-op
      * rerun, so nothing it produced may become public yet.
      */
+    /**
+     * Version 1 signs clip ids, not what each clip is. An audio clip released under it would
+     * reach a page whose player was chosen from an unsigned column, so it is refused.
+     */
+    #[Test]
+    public function a_first_version_authorisation_cannot_release_an_audio_clip(): void
+    {
+        $operation = $this->completedOperation();
+        $clip = $this->quarantinedSongVideo($operation, MediaOutputKind::Audio);
+        $path = $this->authorisation($operation, [], [$clip->id]);
+
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path])->assertFailed();
+
+        $this->assertSame(SermonPublicationState::Quarantined, $clip->fresh()->publication_state);
+    }
+
+    #[Test]
+    public function a_second_version_authorisation_signs_each_clips_kind_and_mime(): void
+    {
+        $operation = $this->completedOperation();
+        $clip = $this->quarantinedSongVideo($operation, MediaOutputKind::Audio);
+
+        $wrong = $this->authorisation($operation, [], [$clip->id], overrides: $this->secondVersion([
+            'song_video_media' => [['id' => $clip->id, 'media_kind' => 'video', 'mime_type' => 'video/mp4']],
+        ]));
+        $this->artisan('historic-import:release-batch', ['authorisation' => $wrong])->assertFailed();
+        $this->assertSame(SermonPublicationState::Quarantined, $clip->fresh()->publication_state);
+
+        $right = $this->authorisation($operation, [], [$clip->id], overrides: $this->secondVersion([
+            'authorisation_id' => 'release-2026-11-19',
+            'song_video_media' => [['id' => $clip->id, 'media_kind' => 'audio', 'mime_type' => 'audio/mpeg']],
+        ]));
+        $this->artisan('historic-import:release-batch', ['authorisation' => $right])->assertSuccessful();
+        $this->assertSame(SermonPublicationState::Published, $clip->fresh()->publication_state);
+    }
+
+    /**
+     * The second side of a cassette joins the first as one service, so one public sermon stands
+     * where two did. Every URL of the absorbed one leads to the survivor, its feed item goes, and
+     * a rollback puts it back exactly as it was.
+     */
+    #[Test]
+    public function an_absorbed_second_part_redirects_to_its_survivor_until_rolled_back(): void
+    {
+        $operation = $this->completedOperation();
+        $survivor = $this->quarantinedSermon($operation);
+        $absorbed = Sermon::factory()->create([
+            'date' => '2026-01-04',
+            'service' => SermonService::Evening,
+            'slug' => 'side-b-continued',
+            'publication_state' => SermonPublicationState::Published,
+        ]);
+        $path = $this->authorisation($operation, [$survivor->id], [], overrides: $this->secondVersion([
+            'sermon_redirects' => [['from_sermon_id' => $absorbed->id, 'to_sermon_id' => $survivor->id]],
+        ]));
+
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path])->assertSuccessful();
+
+        $survivor->refresh();
+        $this->assertSame(SermonPublicationState::Quarantined, $absorbed->fresh()->publication_state);
+        $this->assertDatabaseHas('sermon_redirects', ['from_sermon_id' => $absorbed->id, 'to_sermon_id' => $survivor->id]);
+        $this->assertFalse(app(SermonRepository::class)->publicSermonQuery()->whereKey($absorbed)->exists());
+        $this->assertFalse(Sermon::query()->whereVisibleInSitemap()->whereKey($absorbed)->exists(), 'The sitemap drops the absorbed sermon.');
+
+        $this->get('/christ/talks/2026/01/side-b-continued')
+            ->assertStatus(301)->assertRedirect(route('sermons.show.dated', ['year' => '2026', 'month' => '01', 'sermon' => $survivor->slug]));
+        $this->get('/christ/talks/side-b-continued')->assertStatus(301)->assertRedirect(route('sermons.show', $survivor->slug));
+        $this->get('/christ/talks/side-b-continued/audio')->assertStatus(301)->assertRedirect(route('sermons.audio', $survivor->slug));
+        $this->get('/christ/talks/side-b-continued/transcript')->assertStatus(301)->assertRedirect(route('sermons.transcript', $survivor->slug));
+        $this->get('/christ/talks/side-b-continued/thumbnail/card')->assertStatus(301);
+        $this->get(route('api.sermons.show', $absorbed))->assertStatus(301)->assertRedirect(route('api.sermons.show', $survivor));
+        $this->get(route('podcast.feed', 'evening'))->assertOk()->assertDontSee('sermon-'.$absorbed->id);
+
+        $this->artisan('historic-import:roll-back-sermon-redirects', [
+            'operation' => $operation->operation_id,
+            'batch' => 'batch-one',
+        ])->assertSuccessful();
+
+        $this->assertSame(SermonPublicationState::Published, $absorbed->fresh()->publication_state);
+        $this->assertSame(0, SermonRedirect::query()->count());
+        $this->get('/christ/talks/2026/01/side-b-continued')->assertOk();
+    }
+
+    #[Test]
+    public function a_redirect_must_lead_from_a_published_sermon_outside_the_batch_to_one_inside_it(): void
+    {
+        $operation = $this->completedOperation();
+        $survivor = $this->quarantinedSermon($operation);
+        $outsider = Sermon::factory()->create(['publication_state' => SermonPublicationState::Published]);
+        $quarantined = Sermon::factory()->create(['publication_state' => SermonPublicationState::Quarantined]);
+
+        foreach ([
+            'into a sermon outside the batch' => [$quarantined->id, $outsider->id],
+            'from a sermon that is not public' => [$quarantined->id, $survivor->id],
+            'from the survivor itself' => [$survivor->id, $survivor->id],
+        ] as $case => [$from, $to]) {
+            $path = $this->authorisation($operation, [$survivor->id], [], overrides: $this->secondVersion([
+                'authorisation_id' => 'release-'.md5($case),
+                'batch_key' => 'batch-'.md5($case),
+                'sermon_redirects' => [['from_sermon_id' => $from, 'to_sermon_id' => $to]],
+            ]));
+
+            $this->artisan('historic-import:release-batch', ['authorisation' => $path])->assertFailed();
+            $this->assertSame(SermonPublicationState::Quarantined, $survivor->fresh()->publication_state, $case);
+            $this->assertSame(0, SermonRedirect::query()->count(), $case);
+        }
+    }
+
     #[Test]
     public function a_batch_is_refused_until_its_operation_passes_exact_closeout(): void
     {
@@ -877,17 +987,31 @@ class HistoricSermonReleaseBatchTest extends TestCase
         ]);
     }
 
-    private function quarantinedSongVideo(HistoricImportOperation $operation): SongVideo
+    private function quarantinedSongVideo(HistoricImportOperation $operation, MediaOutputKind $kind = MediaOutputKind::Video): SongVideo
     {
         $songVideo = SongVideo::factory()->quarantined()->create([
             'historic_import_operation_id' => $operation->id,
+            'media_kind' => $kind,
+            'mime_type' => $kind === MediaOutputKind::Audio ? 'audio/mpeg' : 'video/mp4',
         ]);
         $songVideo->forceFill([
-            'video_file_path' => "song-videos/{$operation->id}/{$songVideo->id}/song.mp4",
+            'video_file_path' => "song-videos/{$operation->id}/{$songVideo->id}/song.".($kind === MediaOutputKind::Audio ? 'mp3' : 'mp4'),
         ])->save();
         Storage::disk('historic_quarantine')->put($songVideo->video_file_path, 'song-video-bytes');
 
         return $songVideo;
+    }
+
+    /**
+     * The second authorisation version: each clip's kind and MIME, and the sermons the batch
+     * absorbs, are signed with the membership.
+     *
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function secondVersion(array $overrides): array
+    {
+        return ['version' => 2, 'song_video_media' => [], 'sermon_redirects' => [], ...$overrides];
     }
 
     /**

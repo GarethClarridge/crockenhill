@@ -6,6 +6,7 @@ namespace App\Services\Import;
 
 use App\Contracts\HistoricReleaseObjectStore;
 use App\Data\HistoricReleaseObject;
+use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
 use App\Models\HistoricImportOperation;
 use App\Models\HistoricImportReleaseAsset;
@@ -84,6 +85,7 @@ class HistoricSermonPublicationService
         private readonly HistoricReleaseDestinationGuard $destinations,
         private readonly HistoricReleaseReviewHolds $reviewHolds,
         private readonly RetiredRunReplacement $replacements,
+        private readonly HistoricSermonRedirects $redirects,
     ) {}
 
     public function release(HistoricImportOperation $operation, Sermon $sermon): Sermon
@@ -122,6 +124,11 @@ class HistoricSermonPublicationService
         $sermons = $this->operationSermons($operation, $sermonIds);
         $songVideos = $this->operationSongVideos($operation, $songVideoIds);
         $songUsageReports = $this->operationSongUsageReports($operation, $songUsageReportIds);
+        $this->assertSignedClipMedia($songVideos, $authorisation);
+        $batchKey = is_array($authorisation) && is_string($authorisation['batch_key'] ?? null) ? $authorisation['batch_key'] : '';
+        /** @var list<array{from_sermon_id: int, to_sermon_id: int}> $redirects */
+        $redirects = is_array($authorisation) && is_array($authorisation['sermon_redirects'] ?? null) ? $authorisation['sermon_redirects'] : [];
+        $this->redirects->assertApplicable($operation, $batchKey, $redirects);
 
         /**
          * Plan §4.2.1, asked once and up front. The object store refuses the
@@ -149,10 +156,13 @@ class HistoricSermonPublicationService
         );
 
         if ($attempt->state === HistoricImportReleaseAttempt::StateCompleted) {
-            return $this->replacements->replace(
+            $released = $this->replacements->replace(
                 $operation,
                 $this->alreadyReleased($attempt, $sermons, $songVideos, $songUsageReports),
             );
+            $this->redirects->apply($operation, $batchKey, $redirects);
+
+            return $released;
         }
 
         $this->assertQuarantined($sermons, $songVideos, $songUsageReports);
@@ -220,7 +230,44 @@ class HistoricSermonPublicationService
             throw $exception;
         }
 
-        return $this->replacements->replace($operation, $released);
+        $released = $this->replacements->replace($operation, $released);
+        // After the commit, as the fold is: a failure leaves the survivor published beside the
+        // absorbed sermon, and the batch's retry applies what is left.
+        $this->redirects->apply($operation, $batchKey, $redirects);
+
+        return $released;
+    }
+
+    /**
+     * What each clip is decides the player a page shows, so it must be signed. A version 1
+     * authorisation (and a direct release) signs no kind and may release video clips only.
+     *
+     * @param  list<SongVideo>  $songVideos
+     * @param  array<string, mixed>|null  $authorisation
+     */
+    private function assertSignedClipMedia(array $songVideos, ?array $authorisation): void
+    {
+        $signed = is_array($authorisation) && is_array($authorisation['song_video_media'] ?? null)
+            ? collect($authorisation['song_video_media'])->keyBy('id')
+            : null;
+
+        foreach ($songVideos as $songVideo) {
+            if ($signed === null) {
+                if ($songVideo->media_kind !== MediaOutputKind::Video) {
+                    throw new RuntimeException("Song clip {$songVideo->id} is {$songVideo->media_kind->value}, which this authorisation does not sign.");
+                }
+
+                continue;
+            }
+
+            $entry = $signed->get($songVideo->id);
+
+            if (! is_array($entry)
+                || $entry['media_kind'] !== $songVideo->media_kind->value
+                || $entry['mime_type'] !== $songVideo->mime_type) {
+                throw new RuntimeException("Song clip {$songVideo->id} is not the kind and MIME its authorisation signs.");
+            }
+        }
     }
 
     /**
@@ -286,8 +333,13 @@ class HistoricSermonPublicationService
         array $songUsageReports,
         string $targetDiskName,
     ): HistoricImportReleaseAttempt {
+        // A version 1 authorisation is hashed as it was signed, without the empty version 2 fields
+        // authorize() adds, so an attempt claimed before version 2 existed still resumes.
+        $hashed = is_array($authorisation) && ($authorisation['version'] ?? 1) === 1
+            ? array_diff_key($authorisation, ['song_video_media' => true, 'sermon_redirects' => true])
+            : $authorisation;
         $authorisationHash = CanonicalJson::hash(
-            $authorisation ?? ['unauthorised_direct_release' => true],
+            $hashed ?? ['unauthorised_direct_release' => true],
         );
         $membershipHash = CanonicalJson::hash([
             'sermon_ids' => $sermonIds,

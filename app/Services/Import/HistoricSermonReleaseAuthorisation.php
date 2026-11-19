@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Import;
 
 use App\Enums\HistoricImportOperationState;
+use App\Enums\MediaOutputKind;
 use App\Models\HistoricImportOperation;
 use App\Support\CanonicalJson;
 use DateTimeImmutable;
@@ -56,23 +57,37 @@ final class HistoricSermonReleaseAuthorisation
      *     declared_counts: array{sermons: int, song_videos: int, song_usage_reports: int},
      *     roles: array{release_owner: string, independent_verifier: string, rollback_owner: string},
      *     observation_ends_at: string,
-     *     signature: array<string, mixed>
+     *     signature: array<string, mixed>,
+     *     song_video_media: list<array{id: int, media_kind: string, mime_type: string}>|null,
+     *     sermon_redirects: list<array{from_sermon_id: int, to_sermon_id: int}>
      * }
+     *
+     * Version 2 adds two signed lists. `song_video_media` names what each clip is (its kind and
+     * MIME), so a page's player is chosen from a signed fact; `sermon_redirects` names the
+     * published sermons the batch absorbs, each into a sermon the batch releases. A version 1
+     * authorisation signs neither: it returns `song_video_media` null, which the release reads
+     * as "video only", and no redirects.
      */
     public function authorize(string $path, string $signingKey): array
     {
         $authorisation = $this->decode($path);
-
-        $this->exactKeys($authorisation, [
+        $version = $authorisation['version'] ?? null;
+        $keys = [
             'format', 'version', 'authorisation_id', 'operation_id', 'target_fingerprint',
             'release_identifier', 'expires_at', 'batch_key', 'sermon_ids', 'song_video_ids',
             'song_usage_report_ids', 'declared_counts', 'roles', 'observation_ends_at', 'signature',
-        ], 'release authorisation');
+        ];
 
         if ($authorisation['format'] !== 'crockenhill-historic-release-authorisation'
-            || $authorisation['version'] !== 1) {
+            || ! in_array($version, [1, 2], true)) {
             throw new RuntimeException('The historic release authorisation format is unsupported.');
         }
+
+        $this->exactKeys(
+            $authorisation,
+            $version === 2 ? [...$keys, 'song_video_media', 'sermon_redirects'] : $keys,
+            'release authorisation',
+        );
 
         if (! is_string($authorisation['authorisation_id']) || trim($authorisation['authorisation_id']) === '') {
             throw new RuntimeException('The historic release authorisation id is missing.');
@@ -97,7 +112,10 @@ final class HistoricSermonReleaseAuthorisation
         $this->assertObservation($authorisation, $expiresAt);
         $this->assertFinalisedEvidence($authorisation);
 
-        /** @var array{format: string, version: int, authorisation_id: string, operation_id: string, target_fingerprint: string, release_identifier: string, expires_at: string, batch_key: string, sermon_ids: list<int>, song_video_ids: list<int>, song_usage_report_ids: list<int>, declared_counts: array{sermons: int, song_videos: int, song_usage_reports: int}, roles: array{release_owner: string, independent_verifier: string, rollback_owner: string}, observation_ends_at: string, signature: array<string, mixed>} $authorisation */
+        $authorisation['song_video_media'] = $version === 2 ? $this->songVideoMedia($authorisation) : null;
+        $authorisation['sermon_redirects'] = $version === 2 ? $this->sermonRedirects($authorisation) : [];
+
+        /** @var array{format: string, version: int, authorisation_id: string, operation_id: string, target_fingerprint: string, release_identifier: string, expires_at: string, batch_key: string, sermon_ids: list<int>, song_video_ids: list<int>, song_usage_report_ids: list<int>, declared_counts: array{sermons: int, song_videos: int, song_usage_reports: int}, roles: array{release_owner: string, independent_verifier: string, rollback_owner: string}, observation_ends_at: string, signature: array<string, mixed>, song_video_media: list<array{id: int, media_kind: string, mime_type: string}>|null, sermon_redirects: list<array{from_sermon_id: int, to_sermon_id: int}>} $authorisation */
         return $authorisation;
     }
 
@@ -311,6 +329,98 @@ final class HistoricSermonReleaseAuthorisation
             || $counts['song_usage_reports'] !== count($songUsageReportIds)) {
             throw new RuntimeException('The release authorisation declared counts do not match its enumerated records.');
         }
+    }
+
+    /**
+     * Exactly one signed kind and MIME for every named clip.
+     *
+     * @param  array<string, mixed>  $authorisation
+     * @return list<array{id: int, media_kind: string, mime_type: string}>
+     */
+    private function songVideoMedia(array $authorisation): array
+    {
+        $media = $authorisation['song_video_media'];
+
+        if (! is_array($media) || ! array_is_list($media)) {
+            throw new RuntimeException('The release authorisation song_video_media must be a list.');
+        }
+
+        $entries = [];
+
+        foreach ($media as $entry) {
+            if (! is_array($entry)) {
+                throw new RuntimeException('The release authorisation song_video_media entries must be objects.');
+            }
+
+            $this->exactKeys($entry, ['id', 'media_kind', 'mime_type'], 'release authorisation song_video_media entry');
+
+            if (! is_int($entry['id']) || ! is_string($entry['media_kind']) || ! is_string($entry['mime_type'])
+                || MediaOutputKind::tryFrom($entry['media_kind']) === null || $entry['mime_type'] === '') {
+                throw new RuntimeException('The release authorisation song_video_media entry is malformed.');
+            }
+
+            $entries[] = ['id' => $entry['id'], 'media_kind' => $entry['media_kind'], 'mime_type' => $entry['mime_type']];
+        }
+
+        $ids = array_column($entries, 'id');
+        $named = $authorisation['song_video_ids'];
+        sort($ids);
+        sort($named);
+
+        if ($ids !== $named) {
+            throw new RuntimeException('The release authorisation song_video_media must name exactly its song videos.');
+        }
+
+        return $entries;
+    }
+
+    /**
+     * Each redirect leads from a sermon outside the batch to one the batch releases, and each
+     * absorbed sermon is absorbed once.
+     *
+     * @param  array<string, mixed>  $authorisation
+     * @return list<array{from_sermon_id: int, to_sermon_id: int}>
+     */
+    private function sermonRedirects(array $authorisation): array
+    {
+        $redirects = $authorisation['sermon_redirects'];
+
+        if (! is_array($redirects) || ! array_is_list($redirects)) {
+            throw new RuntimeException('The release authorisation sermon_redirects must be a list.');
+        }
+
+        $pairs = [];
+
+        foreach ($redirects as $redirect) {
+            if (! is_array($redirect)) {
+                throw new RuntimeException('The release authorisation sermon_redirects entries must be objects.');
+            }
+
+            $this->exactKeys($redirect, ['from_sermon_id', 'to_sermon_id'], 'release authorisation sermon redirect');
+
+            $from = $redirect['from_sermon_id'];
+            $to = $redirect['to_sermon_id'];
+
+            if (! is_int($from) || ! is_int($to) || $from < 1 || $to < 1) {
+                throw new RuntimeException('The release authorisation sermon redirect must name positive sermon ids.');
+            }
+
+            if ($from === $to || in_array($from, $authorisation['sermon_ids'], true)) {
+                throw new RuntimeException("Sermon {$from} is released by this batch and cannot also be absorbed by it.");
+            }
+
+            if (! in_array($to, $authorisation['sermon_ids'], true)) {
+                throw new RuntimeException("Sermon {$from} must be absorbed into a sermon this batch releases.");
+            }
+
+            $pairs[] = ['from_sermon_id' => $from, 'to_sermon_id' => $to];
+        }
+
+        if (count(array_unique(array_column($pairs, 'from_sermon_id'))) !== count($pairs)) {
+            throw new RuntimeException('The release authorisation absorbs a sermon more than once.');
+        }
+
+        return $pairs;
     }
 
     /**
