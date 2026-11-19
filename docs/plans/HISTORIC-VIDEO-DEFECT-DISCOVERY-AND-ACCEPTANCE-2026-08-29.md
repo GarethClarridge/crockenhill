@@ -9,6 +9,8 @@ Weekly processing stays paused until historic completion (G5/R8, reaffirmed 11-0
 checklist that makes that possible; nothing freezes until each of its rows is done or disposed of.
 **Weekly runs on production with the OpenAI Whisper API (operator 11-16, R13)**, so the checklist
 now also proves the rules on that backend before the freeze (rows 9–15).
+**OpenAI retires both production transcription models on 2027-02-26.** See
+[the production transcription migration](#production-transcription-migration-planned-2026-11-19) in §4.2.
 
 **Start here (11-17):** [§4.1f "Work packages to the last round"](#work-packages-to-the-last-round-review-2026-11-17--follow-these-the-text-below-is-the-record)
 is the ordered list of everything left (W1–W17), with a done-when for each and the operator
@@ -2527,6 +2529,38 @@ five cases; it did not establish a rate or provider equivalence. No speculative 
 for that unreproduced case. Direct-mode timed transcription/repetition work is the decided legacy
 transcript follow-up in programme §6 (after historic completion and weekly take-over), not a blocker
 for this livestream round. Another backend needs its own verification before use.
+
+#### Production transcription migration (planned 2026-11-19)
+
+Replace `whisper-1` for weekly services and `gpt-4o-transcribe` for standalone sermon uploads
+**before 2027-02-26**, when OpenAI shuts down both models. The weekly backend in R13/R20 is the
+baseline for the existing take-over work. If take-over lands after the shutdown, verify the chosen
+replacement on production for W17. This assessment uses the recorded weekly setup and checked-in
+code. Confirm the live model settings and deployed revision at the server visit.
+[OpenAI deprecation schedule](https://developers.openai.com/api/docs/deprecations)
+
+| Path | Current model | Proposed next step |
+|---|---|---|
+| Weekly full-service transcription and output edges | `whisper-1`, $0.36/audio hour. The full-service pass supplies timed cues for structure, song matching and sermon slicing. Edge decodes supply word ends for cuts. | Trial **ElevenLabs Scribe v3** first ($0.20/audio hour on self-serve batch plans, released 11-09) and **Microsoft MAI-Transcribe-2** as the price challenger ($0.10/audio hour through the end of 2026, Azure preview). Both return word timings. Recheck Microsoft’s ongoing rate and availability before choosing. A 90-minute service costs $0.54 today, about $0.30 with Scribe or $0.15 at Microsoft’s introductory rate, before edge calls and plan fees. [Scribe models](https://elevenlabs.io/docs/overview/models) · [ElevenLabs pricing](https://elevenlabs.io/docs/changelog/2026/11/17) · [Microsoft launch pricing](https://microsoft.ai/news/mai-transcribe-2-is-the-fastest-most-accurate-and-cheapest-speech-recognition-model-in-the-world/) · [Azure word timings](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe) |
+| Standalone sermon uploads | `gpt-4o-transcribe`, about $0.36/audio hour. The caller consumes transcript text. | Migrate to **`gpt-transcribe`**, released in July 2026, at $0.27/audio hour. Use the existing file endpoint and read `text` from the JSON response. Verify a standalone upload through transcript storage and analysis. OpenAI documents word and segment timestamps only for `whisper-1`, so the weekly path needs a provider that supplies them. [OpenAI pricing](https://developers.openai.com/api/docs/pricing) · [File migration](https://developers.openai.com/cookbook/examples/migrating_from_whisper_to_gpt_transcribe) · [Timestamp support](https://developers.openai.com/api/docs/guides/speech-to-text) |
+| Local Mac and historic processing | whisper.cpp `large-v3-turbo`, plus the second server running the same model with DTW for aligned edges. No per-minute API charge. | Keep both local servers as the baseline. Trial **Parakeet TDT 0.6B v2 via Core ML** if transcription throughput becomes a bottleneck. Measure wall-clock time and replay the cut checks before adopting it. [NVIDIA model card](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) · [FluidAudio](https://github.com/FluidInference/FluidAudio) |
+
+**Selection evidence.** The public benchmark gives word error rates of 1.9% for Scribe v3, 2.0% for
+MAI-Transcribe-2, 3.3% for `gpt-transcribe` and 4.0% for `gpt-4o-transcribe`. Score Crockenhill's own
+audio before selecting the weekly backend. Compare exact Bible references and names, missing speech
+over outros, and invented words over music or silence. For cut quality, listen to consequential
+changes in the resulting clips. [Artificial Analysis benchmark](https://artificialanalysis.ai/speech-to-text/non-streaming/)
+
+1. Run both weekly candidates on a few complete services with varied audio and replay the existing
+   song-end sample through the same cut rules. Reuse the banked R20 decodes. Against the local DTW
+   baseline, `whisper-1` matched 140 of 149 ends and left audible speech in 3 of 149. Record changes
+   against the heard rulings as well as the baseline, including speech left in or singing cut early.
+   Record latency, billed audio and the cost of edge calls. [Decision register, R20](HISTORIC-IMPORT-DECISIONS-2026-09-03.md)
+2. Check the chosen provider's timed cues through service structure and sermon transcript slicing,
+   then check its word ends through the song-end agreement rule. Record the provider, model and
+   timing method in the stored evidence so replay uses the right baseline.
+3. Verify both production upload paths on the deployed revision before the shutdown date. Reuse the
+   weekly take-over evidence where it covers that model and revision.
 
 ### 4.3 Acceptance evidence still owed
 
