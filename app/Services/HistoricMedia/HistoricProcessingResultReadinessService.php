@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\HistoricMedia;
 
+use App\Jobs\AnalyzeSegments;
 use App\Data\HistoricProcessingResultReadiness;
 use App\Enums\MediaOutputKind;
 use App\Enums\ProcessingStatus;
@@ -33,7 +34,9 @@ class HistoricProcessingResultReadinessService
         $processingLog->loadMissing(['sermon', 'processingSteps', 'serviceSections']);
 
         // An excluded run (a rehearsal, a private occasion) is never exported, so nothing else about it is asked.
-        if ($processingLog->isExcluded()) {
+        // R2: a silent run that keeps a confirmed sermon without a recording exports that record, and is
+        // audited like any other; an unconfirmed silent source stays excluded.
+        if ($processingLog->isExcluded() && ! $this->keepsConfirmedSilentSermon($processingLog)) {
             $reason = $processingLog->processing_metadata?->toArray()['exclusion']['reason'] ?? 'no reason recorded';
 
             return new HistoricProcessingResultReadiness(
@@ -125,6 +128,17 @@ class HistoricProcessingResultReadinessService
             reasons: array_values(array_unique($reasons)),
             logicalHash: $logicalHash,
         );
+    }
+
+    /**
+     * Whether a run excluded for exact silence still carries the confirmed sermon it recorded
+     * without a recording ({@see AnalyzeSegments::keepConfirmedSermonRecord()}).
+     */
+    private function keepsConfirmedSilentSermon(MediaProcessingLog $processingLog): bool
+    {
+        return $processingLog->isExcludedSilentAudio()
+            && $processingLog->sermon instanceof Sermon
+            && $processingLog->sermon->hasNoRecording();
     }
 
     /**

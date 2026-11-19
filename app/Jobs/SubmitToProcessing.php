@@ -272,6 +272,7 @@ class SubmitToProcessing implements ShouldQueue
     {
         $updates = [
             'audio_file_path' => $this->processingLog->audio_file_path,
+            ...(filled($this->processingLog->audio_file_path) ? $sermon->recordingRecoveredAttributes() : []),
             'source_type' => SermonCreationOptions::serviceSourceType($this->processingLog),
             'livestream_processing_id' => $this->processingLog->processing_id,
             'segment_start_time' => $this->processingLog->sermon_start_time,

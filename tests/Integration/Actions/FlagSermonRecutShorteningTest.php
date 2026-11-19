@@ -126,6 +126,81 @@ class FlagSermonRecutShorteningTest extends TestCase
         $this->assertNotContains(FlagSermonRecutShortening::FLAG, $this->section->fresh()->metadata->toArray()['review_flags'] ?? []);
     }
 
+    /**
+     * Review finding 3: a paired tape's first cut, before submission links the sermon, meets two
+     * rows for its date and service. The identity binding names the survivor (here the second
+     * part, as in 323/322) and the intake measured its bytes, so the cut is still assessed.
+     */
+    #[Test]
+    public function a_paired_tapes_first_cut_is_assessed_against_its_bound_survivor(): void
+    {
+        $survivor = Sermon::factory()->create([
+            'date' => '2005-06-12', 'service' => SermonService::Evening, 'content_type' => TalkType::Sermon,
+            'audio_file_path' => 'sermons/audio/2005/06/survivor.mp3', 'asset_disk' => 'public',
+        ]);
+        $this->run->update(['processing_metadata' => [
+            'sermon_binding' => ['main_sermon_id' => $survivor->id, 'absorbed_sermon_ids' => [$this->incumbent->id], 'linked_section_sermon_ids' => []],
+            'incumbent_recording' => ['sermon_id' => $survivor->id, 'duration_seconds' => 2900.0, 'sha256' => str_repeat('b', 64)],
+        ]]);
+
+        $assessment = app(FlagSermonRecutShortening::class)($this->run->fresh(), 2300.0);
+
+        $this->assertNotNull($assessment, 'Two rows for the date no longer stop the check.');
+        $this->assertSame($survivor->id, $assessment['incumbent_sermon_id']);
+        $this->assertTrue($assessment['held']);
+        $this->assertSame(600.0, $assessment['lost_seconds']);
+    }
+
+    #[Test]
+    public function the_incumbent_is_hashed_when_it_is_measured(): void
+    {
+        $this->oldFileMeasures(2800.0);
+
+        $measured = app(FlagSermonRecutShortening::class)->measureIncumbent($this->run);
+
+        $this->assertSame(hash('sha256', 'old recording'), $measured['sha256'] ?? null);
+        $this->assertSame(2800.0, $measured['duration_seconds'] ?? null);
+    }
+
+    /**
+     * The comparison made before the cut stands, even when the published key has since changed.
+     */
+    #[Test]
+    public function the_assessment_uses_the_measurement_taken_before_the_cut(): void
+    {
+        $this->oldFileMeasures(2800.0);
+        $before = app(FlagSermonRecutShortening::class)->measureIncumbent($this->run);
+        Storage::disk('public')->put('sermons/audio/2005/06/old.mp3', 'the re-cut, written over the old key');
+        $this->oldFileMeasures(2400.0);
+
+        $assessment = app(FlagSermonRecutShortening::class)($this->run, 2400.0, $before);
+
+        $this->assertTrue($assessment['held'], 'Measured after the overwrite, the re-cut would have been compared with itself.');
+        $this->assertSame(hash('sha256', 'old recording'), $assessment['incumbent_sha256']);
+    }
+
+    #[Test]
+    public function an_acceptance_passes_only_the_comparison_it_was_given_for(): void
+    {
+        $this->oldFileMeasures(2800.0);
+        $this->run->update(['processing_metadata' => [FlagSermonRecutShortening::ACCEPTANCE_KEY => [
+            'incumbent_sermon_id' => $this->incumbent->id,
+            'incumbent_sha256' => hash('sha256', 'old recording'),
+            'new_duration_seconds' => 2400.0,
+            'accepted_by_user_id' => 1,
+        ]]]);
+
+        $accepted = app(FlagSermonRecutShortening::class)($this->run->fresh(), 2400.4);
+        $this->assertFalse($accepted['held']);
+        $this->assertSame(1, $accepted['accepted']['accepted_by_user_id'] ?? null);
+        $this->assertNotContains(FlagSermonRecutShortening::FLAG, $this->section->fresh()->metadata->toArray()['review_flags'] ?? []);
+
+        $this->assertTrue(app(FlagSermonRecutShortening::class)($this->run->fresh(), 2100.0)['held'], 'A different cut is held again.');
+
+        Storage::disk('public')->put('sermons/audio/2005/06/old.mp3', 'a different published recording');
+        $this->assertTrue(app(FlagSermonRecutShortening::class)($this->run->fresh(), 2400.0)['held'], 'A different incumbent is held again.');
+    }
+
     private function oldFileMeasures(float $seconds): void
     {
         $probe = $this->createStub(ExtractedMediaDurationProbe::class);

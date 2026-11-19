@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Queries;
 
+use App\Actions\FlagSermonRecutShortening;
 use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -565,6 +566,11 @@ class ServiceReviewDashboardQuery
             && ($section->metadata?->raw['sermon_boundary']['method'] ?? null) === 'identified_sections'
             && ($section->metadata?->raw['sermon_boundary']['requires_review'] ?? false) === true) {
             return 'sermon composition review required';
+        }
+
+        // Accepting a much shorter re-cut publishes it over the recording visitors hear: one at a time.
+        if (in_array(FlagSermonRecutShortening::FLAG, (array) ($section->metadata?->raw['review_flags'] ?? []), true)) {
+            return 'recut comparison required';
         }
 
         $reviewReasons = collect($this->reviewReasons($section));

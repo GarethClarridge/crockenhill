@@ -275,6 +275,37 @@ class MediaProcessingRunTransitionService
     }
 
     /**
+     * Resolve a run's manual review on the operator's decision, with no segment selection.
+     *
+     * Used when the review asked a question about the cut, not which segment to cut — a
+     * re-cut held for shortening — so the resumed run cuts from its sermon section as before.
+     */
+    public function confirmManualReview(MediaProcessingLog $processingLog, int $userId): bool
+    {
+        $manualReview = $processingLog->processing_metadata->manualReview
+            ?? ProcessingManualReviewMetadata::fromArray($processingLog->manualReviewMetadata());
+
+        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
+        $metadata['manual_review'] = (new ProcessingManualReviewMetadata(
+            status: 'confirmed',
+            reasonCode: $manualReview?->reasonCode,
+            reasonMessage: $manualReview?->reasonMessage,
+            flaggedAt: $manualReview?->flaggedAt,
+            speechSegments: $manualReview instanceof ProcessingManualReviewMetadata ? $manualReview->speechSegments : [],
+            confirmedSegmentId: null,
+            confirmedByUserId: $userId,
+            confirmedAt: now()->toIso8601String(),
+        ))->toArray();
+
+        return $processingLog->update([
+            'status' => ProcessingStatus::Pending,
+            'current_step' => 'manual_review_confirmed',
+            'error_message' => null,
+            'processing_metadata' => $metadata,
+        ]);
+    }
+
+    /**
      * Update the current processing step without changing the overall status.
      *
      * @param  MediaProcessingLog  $processingLog  The log record to update

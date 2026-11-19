@@ -22,6 +22,7 @@ use App\Enums\ServiceSectionType;
 use App\Jobs\AutoPublishServiceSection;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\PrepareSectionPublicationCandidates;
+use App\Support\PublicationCandidate;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\SendCompletionNotification;
 use App\Models\ChurchService;
@@ -1141,6 +1142,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'talk_type' => ['proposed' => 'childrens_talk', 'reviewed' => ['value' => 'testimony', 'user_id' => 1, 'at' => now()->toIso8601String()]],
         ]);
         $section->save();
+        PublicationCandidateFixture::recordDigests($section);
 
         $videoExtractor = $this->createMock(VideoExtractionService::class);
         $videoExtractor->expects($this->never())->method('extractMedia');
@@ -1154,6 +1156,39 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         );
 
         $this->assertSame('sermons/sections/kept/video.mp4', $section->refresh()->extracted_video_path);
+    }
+
+    /**
+     * Review finding 9: a candidate is reused only while its files are the bytes it was cut to;
+     * one whose file changed at the same key is cut again.
+     */
+    #[Test]
+    public function a_candidate_whose_file_changed_under_its_key_is_cut_again(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        config([
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
+        ]);
+        $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create(['source_file_path' => 'livestreams/source.mp4']);
+        Storage::disk('public')->put('sermons/sections/kept/video.mp4', 'kept-video');
+        Storage::disk('public')->put('sermons/sections/kept/audio.mp3', 'kept-audio');
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id, 'section_type' => ServiceSectionType::ShortTalk->value,
+            'asset_disk' => 'public', 'extracted_video_path' => 'sermons/sections/kept/video.mp4', 'extracted_audio_path' => 'sermons/sections/kept/audio.mp3',
+        ]);
+        $section->metadata = ServiceSectionMetadata::fromArray([
+            'publication_candidate_extraction' => ['processing_id' => $processingLog->processing_id, 'media_signature' => $section->mediaSignature(), ...$this->cutUnderCurrentProcessing()],
+        ]);
+        $section->save();
+        $section = PublicationCandidateFixture::recordDigests($section);
+
+        $this->assertTrue(PublicationCandidate::bytesMatch($section));
+        Storage::disk('public')->put('sermons/sections/kept/audio.mp3', 'other-audio-of-the-same-length');
+        $this->assertFalse(PublicationCandidate::bytesMatch($section->fresh()));
     }
 
     /**

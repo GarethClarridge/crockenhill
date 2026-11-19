@@ -11,6 +11,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\ScripturePassage;
 use App\Models\Sermon;
+use App\Models\ServiceSection;
 use App\Services\HistoricMedia\HistoricProcessingResultBundle;
 use App\Services\HistoricMedia\HistoricProcessingResultBundleImporter;
 use App\Services\HistoricMedia\HistoricProcessingResultInventory;
@@ -634,6 +635,117 @@ class ProductionSermonBindingTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('binding');
         app(HistoricProcessingResultBundle::class)->validate($this->rehash($bound));
+    }
+
+    /**
+     * Review finding 4 (233/235): staging retyped 233 as the section's partner talk and kept its
+     * slug; production holds both rows under other primary keys. The binding carries a census-
+     * verified target for the section, so both rows are replaced in place and keep their URLs.
+     */
+    #[Test]
+    public function a_section_target_replaces_the_partner_talk_in_place_beside_the_main_sermon(): void
+    {
+        [$main, $partner, $bundle, $sectionKey] = $this->partnerTalkFixture();
+
+        $bound = app(ProductionSermonBinding::class)->bind($bundle, $this->folder.'/census.jsonl', [
+            ['processing_key' => 'approved-run', 'target_sermon_id' => $main->id, 'section_targets' => [$sectionKey => $partner->id]],
+        ]);
+        Bus::fake();
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $plan = $importer->prepareService($bound);
+        $this->assertSame('create', $plan->classification, $plan->reason);
+        $result = $importer->importService($bound, $plan->planHash);
+
+        $this->assertDatabaseCount('sermons', 2);
+        $this->assertSame($main->id, $result['processing_log']->sermon_id);
+        $main->refresh();
+        $partner->refresh();
+        $this->assertSame('production-main-address', $main->slug);
+        $this->assertSame('partner-talk-address', $partner->slug);
+        $this->assertSame('partner_update', $partner->content_type->value, 'The staging retype is applied.');
+        $this->assertSame('approved-run', $partner->livestream_processing_id);
+        $this->assertSame('approved partner audio', Storage::disk('historic_quarantine')->get($partner->audio_file_path));
+        $this->assertSame('old partner audio', Storage::disk('binding_old')->get('old-partner.mp3'));
+        $this->assertCount(1, $partner->getAttribute('media_replacement_history'));
+        $this->assertSame($partner->id, ServiceSection::query()->where('media_processing_log_id', $result['processing_log']->id)->whereNotNull('published_sermon_id')->value('published_sermon_id'));
+
+        $secondPlan = $importer->prepareService($bound);
+        $this->assertSame('already_present', $secondPlan->classification, $secondPlan->reason);
+    }
+
+    #[Test]
+    public function a_partner_talk_whose_slug_production_holds_must_be_given_a_section_target(): void
+    {
+        [$main, , $bundle] = $this->partnerTalkFixture();
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('enumerate its section target');
+
+        app(ProductionSermonBinding::class)->bind($bundle, $this->folder.'/census.jsonl', [
+            ['processing_key' => 'approved-run', 'target_sermon_id' => $main->id],
+        ]);
+    }
+
+    /** @return array{Sermon, Sermon, array<string, mixed>, string} */
+    private function partnerTalkFixture(): array
+    {
+        $localMain = Sermon::factory()->create([
+            'slug' => 'local-main-address', 'date' => '2026-08-02', 'service' => 'morning', 'content_type' => 'sermon',
+            'reference' => null, 'preacher' => 'Unknown', 'preacher_id' => null,
+            'audio_file_path' => 'approved.mp3', 'video_file_path' => null, 'transcript_file_path' => null, 'thumbnail_file_path' => null,
+        ]);
+        $localPartner = Sermon::factory()->create([
+            'slug' => 'partner-talk-address', 'date' => '2026-08-02', 'service' => 'morning', 'content_type' => 'partner_update',
+            'reference' => null, 'preacher' => 'Unknown', 'preacher_id' => null,
+            'audio_file_path' => 'partner.mp3', 'video_file_path' => null, 'transcript_file_path' => null, 'thumbnail_file_path' => null,
+        ]);
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create([
+            'processing_id' => 'approved-run', 'sermon_id' => $localMain->id, 'file_hash' => str_repeat('e', 64),
+            'audio_file_path' => null, 'video_file_path' => null, 'transcript_file_path' => null,
+            'processing_metadata' => ['service_artifacts' => []], 'church_service_id' => null,
+        ]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id, 'section_type' => 'short_talk', 'section_order' => 1,
+            'published_sermon_id' => $localPartner->id, 'needs_manual_review' => false, 'source_segment_ids' => [],
+        ]);
+        $graph = app(HistoricProcessingResultInventory::class)->build($run);
+        $sectionKey = collect($graph['publications'])->whereNotNull('section_key')->value('section_key');
+        $section->deleteQuietly();
+        $localPartner->deleteQuietly();
+        $localMain->deleteQuietly();
+        $run->deleteQuietly();
+
+        // Production: both rows, under primary keys staging never used.
+        $partner = Sermon::factory()->create([
+            'id' => 9233, 'slug' => 'partner-talk-address', 'date' => '2026-08-02', 'service' => 'morning', 'content_type' => 'sermon',
+            'reference' => null, 'audio_file_path' => 'old-partner.mp3', 'video_file_path' => null,
+            'transcript_file_path' => null, 'thumbnail_file_path' => null, 'asset_disk' => 'binding_old',
+        ]);
+        $main = Sermon::factory()->create([
+            'id' => 9235, 'slug' => 'production-main-address', 'date' => '2026-08-02', 'service' => 'morning', 'content_type' => 'sermon',
+            'reference' => null, 'audio_file_path' => 'old-main.mp3', 'video_file_path' => null,
+            'transcript_file_path' => null, 'thumbnail_file_path' => null, 'asset_disk' => 'binding_old',
+        ]);
+        Storage::disk('binding_old')->put('old-partner.mp3', 'old partner audio');
+        Storage::disk('binding_old')->put('old-main.mp3', 'old main audio');
+        Storage::disk('historic_staging')->put('approved.mp3', 'approved audio');
+        Storage::disk('historic_staging')->put('partner.mp3', 'approved partner audio');
+        Storage::disk('historic_staging')->put('partner.mp4', 'approved partner video');
+        app(ProductionCensusExporter::class)->export($this->folder.'/census.jsonl', false);
+        $bundle = app(HistoricProcessingResultBundle::class)->make(str_repeat('a', 64), ['version' => 1], [[
+            'date' => '2026-08-02', 'service' => 'morning',
+            'source_manifest_hash' => str_repeat('b', 64), 'evidence_set_hash' => str_repeat('c', 64),
+            'pre_review_hash' => str_repeat('d', 64), 'media_graph' => $graph,
+            'livestream_source_revision' => [], 'assets' => [
+                ['path' => 'approved.mp3', 'size' => 14, 'sha256' => hash('sha256', 'approved audio'), 'kind' => 'audio', 'roles' => ['publication:main:audio_file_path']],
+                ['path' => 'partner.mp3', 'size' => 22, 'sha256' => hash('sha256', 'approved partner audio'), 'kind' => 'audio', 'roles' => [
+                    "publication:{$sectionKey}:partner_update:audio_file_path", "section:{$sectionKey}:extracted_audio_path",
+                ]],
+                ['path' => 'partner.mp4', 'size' => 22, 'sha256' => hash('sha256', 'approved partner video'), 'kind' => 'video', 'roles' => ["section:{$sectionKey}:extracted_video_path"]],
+            ],
+        ]]);
+
+        return [$main, $partner, $bundle, (string) $sectionKey];
     }
 
     /** @param array<string, mixed> $bundle @return array<string, mixed> */

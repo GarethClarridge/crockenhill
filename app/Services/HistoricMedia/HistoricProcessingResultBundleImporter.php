@@ -74,6 +74,7 @@ class HistoricProcessingResultBundleImporter
 
         $binding = $this->bindings->forService($bundle, $serviceIndex);
         $this->bindings->verifyTarget($binding);
+        $this->bindings->verifySectionTargets($binding);
         $classification = $this->classify($service, $operation, $binding);
         $planHash = CanonicalJson::hash([
             'bundle_hash' => $bundle['bundle_hash'],
@@ -112,6 +113,7 @@ class HistoricProcessingResultBundleImporter
         }
 
         $this->bindings->verifyTarget($plan->productionBinding, true);
+        $this->bindings->verifySectionTargets($plan->productionBinding, true);
 
         if ($plan->classification === 'already_present' && $plan->existingProcessingLogId !== null) {
             $existing = MediaProcessingLog::query()->findOrFail($plan->existingProcessingLogId);

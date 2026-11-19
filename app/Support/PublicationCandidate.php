@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Support;
 
 use App\Enums\AudioProfile;
+use App\Enums\MediaOutputKind;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\DeadFeedExcision;
 use App\Services\Media\Audio\AudioTreatmentSettings;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Whether a section's publication candidate still sounds as publication would.
@@ -22,6 +24,99 @@ use App\Services\Media\Audio\AudioTreatmentSettings;
  */
 final class PublicationCandidate
 {
+    /** Where a candidate's provenance keeps the size and sha256 of each file it was cut to. */
+    public const DIGESTS_KEY = 'media_digests';
+
+    private const DIGESTED_FIELDS = ['extracted_audio_path', 'extracted_video_path'];
+
+    /**
+     * The size and sha256 of each file the section's candidate was just cut to, for its provenance.
+     *
+     * Reuse and promotion check the bytes against these: the path alone let a different playable
+     * file be published under the reviewed candidate's id (implementation review finding 9).
+     *
+     * @return array<string, array{size: int, sha256: string}>
+     */
+    public static function digests(ServiceSection $section, string $disk): array
+    {
+        $digests = [];
+
+        foreach (self::DIGESTED_FIELDS as $field) {
+            $path = $section->getAttribute($field);
+
+            $digest = is_string($path) && $path !== '' ? self::digestOf($disk, $path) : null;
+
+            // A file that cannot be read gets no digest, and the candidate then neither reuses nor publishes.
+            if ($digest !== null) {
+                $digests[$field] = $digest;
+            }
+        }
+
+        return $digests;
+    }
+
+    /**
+     * Whether every file the candidate records is still the bytes it was cut to. A candidate
+     * prepared before digests were recorded cannot show that, so it does not match.
+     */
+    public static function bytesMatch(ServiceSection $section): bool
+    {
+        $recorded = $section->metadata?->raw['publication_candidate_extraction'][self::DIGESTS_KEY] ?? null;
+
+        if (! is_array($recorded) || $recorded === []) {
+            return false;
+        }
+
+        foreach ($recorded as $field => $digest) {
+            $path = in_array($field, self::DIGESTED_FIELDS, true) ? $section->getAttribute($field) : null;
+
+            if (! is_string($path) || $path === '' || ! is_array($digest)
+                || self::digestOf($section->extractedAssetDisk(), $path) !== ['size' => $digest['size'] ?? null, 'sha256' => $digest['sha256'] ?? null]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether these bytes, about to be published as the section's clip, are the ones it was reviewed as.
+     *
+     * @param  array{size: int, sha256: string}  $bytes
+     */
+    public static function isReviewedClip(ServiceSection $section, array $bytes): bool
+    {
+        $field = $section->outputMediaKind() === MediaOutputKind::Audio ? 'extracted_audio_path' : 'extracted_video_path';
+        $digest = $section->metadata?->raw['publication_candidate_extraction'][self::DIGESTS_KEY][$field] ?? null;
+
+        return is_array($digest) && ($digest['size'] ?? null) === $bytes['size'] && ($digest['sha256'] ?? null) === $bytes['sha256'];
+    }
+
+    /** @return array{size: int, sha256: string}|null */
+    private static function digestOf(string $disk, string $path): ?array
+    {
+        $storage = Storage::disk($disk);
+
+        if (! $storage->exists($path)) {
+            return null;
+        }
+
+        $stream = $storage->readStream($path);
+
+        if (! is_resource($stream)) {
+            return null;
+        }
+
+        try {
+            $context = hash_init('sha256');
+            $size = hash_update_stream($context, $stream);
+
+            return ['size' => $size, 'sha256' => hash_final($context)];
+        } finally {
+            fclose($stream);
+        }
+    }
+
     /**
      * The media comparison used by extraction reuse and recorded-cut boundary evidence.
      * End reasons are assessed separately: extraction reuse historically compares only sound/spans.

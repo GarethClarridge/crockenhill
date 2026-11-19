@@ -173,7 +173,7 @@ class RecutPublishedSongPromotionTest extends TestCase
             'metadata' => ['publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Music)],
         ]);
 
-        app(SongPublicationHandler::class)->publish($section->fresh());
+        app(SongPublicationHandler::class)->publish(PublicationCandidateFixture::recordDigests($section));
         app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
 
         $songPath = 'sermons/songs/'.$song->id.'/'.$section->id.'.mp4';
@@ -198,6 +198,6 @@ class RecutPublishedSongPromotionTest extends TestCase
             ],
         ]);
 
-        app(SongPublicationHandler::class)->publish($section->fresh());
+        app(SongPublicationHandler::class)->publish(PublicationCandidateFixture::recordDigests($section));
     }
 }

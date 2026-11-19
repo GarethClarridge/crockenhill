@@ -94,6 +94,38 @@ class RecordingTailAssessmentTest extends TestCase
     }
 
     /**
+     * Review finding 10: an earlier prayer's Amen, minutes before the sound ends, used to mark an
+     * untranscribed ending complete; a stale fragment, partial. Neither says how the tape ends.
+     */
+    #[Test]
+    public function words_far_from_the_last_sound_send_a_padded_ending_to_review(): void
+    {
+        $rms = $this->levels([[0.0, 1500.0, -22.0], [1500.0, 2520.0, null]]);
+
+        foreach ([
+            'an earlier Amen' => [['start' => 1200.0, 'end' => 1205.0, 'text' => 'Let us pray. Lord, hear us. Amen.']],
+            'a stale fragment' => [['start' => 1300.0, 'end' => 1304.0, 'text' => 'and so when Paul writes']],
+            'nothing transcribed' => [],
+        ] as $case => $cues) {
+            $result = app(RecordingTailAssessment::class)->assess($rms, 1500.0, $cues, 400.0);
+
+            $this->assertSame('ambiguous_ending', $result['decision'], $case);
+            $this->assertNull($result['partial_recording'], $case);
+            $this->assertNull($result['last_words'], $case);
+        }
+    }
+
+    #[Test]
+    public function words_from_before_the_final_span_do_not_judge_its_ending(): void
+    {
+        $rms = $this->levels([[0.0, 1500.0, -22.0], [1500.0, 2520.0, null]]);
+        $cues = [['start' => 1488.0, 'end' => 1499.0, 'text' => 'the reading ends here. Amen.']];
+
+        $this->assertSame('ambiguous_ending', app(RecordingTailAssessment::class)->assess($rms, 1500.0, $cues, 1495.0)['decision']);
+        $this->assertSame('complete_padded', app(RecordingTailAssessment::class)->assess($rms, 1500.0, $cues, 1400.0)['decision']);
+    }
+
+    /**
      * @param  list<array{0: float, 1: float, 2: float|null}>  $spans  start, end, level (null = digital zero)
      * @return list<array{time: float, rms: float}>
      */

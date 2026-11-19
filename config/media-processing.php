@@ -761,6 +761,8 @@ return [
         'min_seconds' => 15.0,
         'runs_into_seconds' => 5.0,
         'trim_margin_seconds' => 0.5,
+        // The last words judge an ending only when they end this close to the last sound.
+        'last_words_within_seconds' => 10.0,
     ],
 
     'section_publishing' => [

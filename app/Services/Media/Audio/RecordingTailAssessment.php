@@ -19,6 +19,10 @@ namespace App\Services\Media\Audio;
  *
  * A transcriber often closes the last line with a full stop even where the speaker was cut off,
  * so the rule errs towards review rather than a false flag.
+ *
+ * The last words are the final cue inside the sermon's last span that ends near the last sound.
+ * An earlier line — a prayer's Amen minutes before, a stale fragment — says nothing about how
+ * the recording ends, so with no such cue the ending is held for review (review finding 10).
  */
 class RecordingTailAssessment
 {
@@ -35,18 +39,21 @@ class RecordingTailAssessment
      *     last_words: string|null,
      *     sermon_end_seconds: float,
      *     tail: array{floor_db: float, min_seconds: float, recording_end_seconds: float|null, last_audible_seconds: float|null, padded_seconds: float, padded: bool},
-     *     thresholds: array{runs_into_seconds: float, trim_margin_seconds: float}
+     *     thresholds: array{runs_into_seconds: float, trim_margin_seconds: float, last_words_within_seconds: float}
      * }
      */
-    public function assess(array $rms, float $sermonEnd, array $cues): array
+    public function assess(array $rms, float $sermonEnd, array $cues, ?float $spanStart = null): array
     {
         $floor = (float) config('media-processing.recording_tail.floor_db', -80.0);
         $minimum = (float) config('media-processing.recording_tail.min_seconds', 15.0);
         $runsInto = (float) config('media-processing.recording_tail.runs_into_seconds', 5.0);
         $margin = (float) config('media-processing.recording_tail.trim_margin_seconds', 0.5);
+        $within = (float) config('media-processing.recording_tail.last_words_within_seconds', 10.0);
 
         $tail = $this->tail($rms, $floor, $minimum);
-        $lastWords = $this->lastWords($cues, $sermonEnd);
+        $lastWords = $tail['last_audible_seconds'] === null
+            ? null
+            : $this->lastWords($cues, $spanStart ?? -INF, min($sermonEnd, (float) $tail['last_audible_seconds']), $within);
         $decision = match (true) {
             ! $tail['padded'] => 'no_padding',
             $sermonEnd < (float) $tail['last_audible_seconds'] - $runsInto => 'padding_after_content',
@@ -66,7 +73,7 @@ class RecordingTailAssessment
             'last_words' => $lastWords,
             'sermon_end_seconds' => $sermonEnd,
             'tail' => $tail,
-            'thresholds' => ['runs_into_seconds' => $runsInto, 'trim_margin_seconds' => $margin],
+            'thresholds' => ['runs_into_seconds' => $runsInto, 'trim_margin_seconds' => $margin, 'last_words_within_seconds' => $within],
         ];
     }
 
@@ -108,16 +115,18 @@ class RecordingTailAssessment
     }
 
     /**
-     * The sermon's last spoken line: the last cue that starts before its end.
+     * The sermon's last spoken line: the last cue inside its final span, ending within reach of
+     * where the sound ends. None when the words near the end were not transcribed.
      *
      * @param  list<array{start: float, end: float, text: string}>  $cues
      */
-    private function lastWords(array $cues, float $sermonEnd): ?string
+    private function lastWords(array $cues, float $spanStart, float $soundEnd, float $within): ?string
     {
         $last = null;
 
         foreach ($cues as $cue) {
-            if ($cue['start'] < $sermonEnd && trim($cue['text']) !== '' && ($last === null || $cue['start'] >= $last['start'])) {
+            if ($cue['start'] >= $spanStart && $cue['start'] < $soundEnd && $cue['end'] >= $soundEnd - $within
+                && trim($cue['text']) !== '' && ($last === null || $cue['start'] >= $last['start'])) {
                 $last = $cue;
             }
         }

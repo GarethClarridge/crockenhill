@@ -102,7 +102,7 @@ class SaveSermonDetails
         $this->afterReferenceSave($sermon, $changed, $reference);
     }
 
-    /** @return array{reference: ?string, reference_provenance: ?SermonReferenceProvenance, scripture_passage_id: ?int, partial_recording: bool} */
+    /** @return array{reference: ?string, reference_provenance: ?SermonReferenceProvenance, scripture_passage_id: ?int, partial_recording: bool, recording_metadata?: array<string, mixed>} */
     private function referenceUpdates(Sermon $sermon, ?string $reference, bool $partialRecording): array
     {
         $changed = $sermon->reference !== $reference;
@@ -115,7 +115,29 @@ class SaveSermonDetails
                 ? $passage?->id
                 : $sermon->scripture_passage_id,
             'partial_recording' => $partialRecording,
+            ...$this->partialRecordingOwnership($sermon, $partialRecording),
         ];
+    }
+
+    /**
+     * R1: an operator's change to whether the sermon is a partial recording is theirs from then on.
+     * Recorded as `manual` with who made it, so a retried tail assessment never undoes it, whichever
+     * way it went (review finding 11).
+     *
+     * @return array{recording_metadata?: array<string, mixed>}
+     */
+    private function partialRecordingOwnership(Sermon $sermon, bool $partialRecording): array
+    {
+        if ((bool) $sermon->partial_recording === $partialRecording) {
+            return [];
+        }
+
+        return ['recording_metadata' => [
+            ...($sermon->recording_metadata ?? []),
+            'partial_recording_source' => 'manual',
+            'partial_recording_set_by_user_id' => auth()->id(),
+            'partial_recording_set_at' => now()->toIso8601String(),
+        ]];
     }
 
     private function afterReferenceSave(Sermon $sermon, bool $referenceChanged, ?string $newReference): void

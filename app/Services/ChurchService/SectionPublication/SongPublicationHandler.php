@@ -233,6 +233,12 @@ class SongPublicationHandler implements SectionPublicationHandler
 
             $clipSeconds = $this->measuredClipSeconds($localInputPath, $section);
             $publishedBytes = $this->publishedBytes($localInputPath);
+
+            // Only the reviewed candidate's bytes publish under its id; nothing has moved yet.
+            if (! PublicationCandidate::isReviewedClip($section, $publishedBytes)) {
+                throw new \RuntimeException('Song candidate file is not the one prepared for review; prepare the candidate again before publishing');
+            }
+
             $promotedPath = $this->promoteExtractedVideo($section, $videoPath);
         } finally {
             if ($localTempDownload !== null && file_exists($localTempDownload)) {

@@ -48,17 +48,31 @@ class MainsHumScan
      */
     public function scan(string $input, float $start, float $duration): array
     {
-        $samples = $this->decode($input, $start, $duration);
-        $segments = $this->segmentStarts(count($samples));
-        $power = array_fill(0, intdiv(self::SEGMENT_SAMPLES, 2) + 1, 0.0);
+        $decoded = $this->decode($input, $start, $duration);
 
-        foreach ($segments as $offset) {
-            $segment = $this->windowed($samples, $offset);
-            $spectrum = $this->powerSpectrum($segment);
+        try {
+            $count = intdiv((int) filesize($decoded), 2);
+            $segments = $this->segmentStarts($count);
+            $power = array_fill(0, intdiv(self::SEGMENT_SAMPLES, 2) + 1, 0.0);
+            $handle = fopen($decoded, 'rb');
 
-            foreach ($spectrum as $bin => $value) {
-                $power[$bin] += $value;
+            if ($handle === false) {
+                throw new VideoProcessingException('Could not read the decoded part to measure its hum.');
             }
+
+            try {
+                foreach ($segments as $offset) {
+                    $spectrum = $this->powerSpectrum($this->windowed($this->segment($handle, $offset)));
+
+                    foreach ($spectrum as $bin => $value) {
+                        $power[$bin] += $value;
+                    }
+                }
+            } finally {
+                fclose($handle);
+            }
+        } finally {
+            @unlink($decoded);
         }
 
         $binHz = self::SAMPLE_RATE / self::SEGMENT_SAMPLES;
@@ -84,7 +98,7 @@ class MainsHumScan
         return [
             'harmonics' => $harmonics,
             'segments' => count($segments),
-            'seconds' => round(count($samples) / self::SAMPLE_RATE, 2),
+            'seconds' => round($count / self::SAMPLE_RATE, 2),
         ];
     }
 
@@ -108,25 +122,55 @@ class MainsHumScan
     }
 
     /**
-     * @return list<float>
+     * Decode the part to a temporary raw file rather than into memory.
+     *
+     * Only the sampled segments are ever read back: the whole decode as a PHP float array cost
+     * about 400 MiB for a 45-minute part and exhausted the 512 MiB worker limit at 70 minutes
+     * (implementation review finding 7, 2026-11-19).
+     *
+     * @return string the path of the decoded mono s16le samples
      */
-    private function decode(string $input, float $start, float $duration): array
+    private function decode(string $input, float $start, float $duration): string
     {
+        $output = tempnam(sys_get_temp_dir(), 'hum-scan-');
+
+        if ($output === false) {
+            throw new VideoProcessingException('Could not create a file to decode the part into.');
+        }
+
         $process = new Process([
             (string) config('media-processing.ffmpeg.ffmpeg_path', '/usr/bin/ffmpeg'),
-            '-v', 'error', '-nostdin',
+            '-v', 'error', '-nostdin', '-y',
             '-ss', sprintf('%.3F', $start), '-t', sprintf('%.3F', $duration), '-i', $input,
             '-map', '0:a:0', '-ac', '1', '-ar', (string) self::SAMPLE_RATE,
-            '-f', 's16le', '-c:a', 'pcm_s16le', '-',
+            '-f', 's16le', '-c:a', 'pcm_s16le', $output,
         ]);
         $process->setTimeout(1800);
         $process->run();
 
         if (! $process->isSuccessful()) {
+            @unlink($output);
+
             throw new VideoProcessingException('Could not decode the part to measure its hum: '.trim($process->getErrorOutput()));
         }
 
-        $values = unpack('s*', $process->getOutput());
+        return $output;
+    }
+
+    /**
+     * One segment's samples from the decoded file, as many as remain when the part is shorter.
+     *
+     * @param  resource  $handle
+     * @return list<float>
+     */
+    private function segment($handle, int $offset): array
+    {
+        if (fseek($handle, $offset * 2) !== 0) {
+            return [];
+        }
+
+        $bytes = fread($handle, self::SEGMENT_SAMPLES * 2);
+        $values = is_string($bytes) && $bytes !== '' ? unpack('s*', $bytes) : false;
 
         return $values === false ? [] : array_map(static fn (int $value): float => $value / 32768, array_values($values));
     }
@@ -152,16 +196,16 @@ class MainsHumScan
     }
 
     /**
-     * @param  list<float>  $samples
+     * @param  list<float>  $samples  one segment, zero-padded when short
      * @return list<float>
      */
-    private function windowed(array $samples, int $offset): array
+    private function windowed(array $samples): array
     {
         $n = self::SEGMENT_SAMPLES;
         $segment = [];
 
         for ($i = 0; $i < $n; $i++) {
-            $segment[] = ($samples[$offset + $i] ?? 0.0) * (0.5 - 0.5 * cos(2 * M_PI * $i / ($n - 1)));
+            $segment[] = ($samples[$i] ?? 0.0) * (0.5 - 0.5 * cos(2 * M_PI * $i / ($n - 1)));
         }
 
         return $segment;

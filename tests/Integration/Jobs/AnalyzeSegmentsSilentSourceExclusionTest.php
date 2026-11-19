@@ -14,6 +14,7 @@ use App\Models\HistoricImportAlert;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\SermonProcessingStep;
+use App\Services\HistoricMedia\HistoricProcessingResultReadinessService;
 use App\Services\Media\Video\VideoSegmentationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -198,6 +199,11 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
         $this->assertTrue($sermon->hasNoRecording());
         $this->assertSame('exact_silence', $sermon->recording_metadata['no_recording']['reason']);
         $this->assertSame($sermon->id, $processingLog->fresh()->sermon_id);
+
+        // Review finding 5: the exclusion that stops speech analysis does not stop the record's export.
+        $reasons = app(HistoricProcessingResultReadinessService::class)->audit($processingLog->fresh())->reasons;
+        $this->assertSame([], array_values(array_filter($reasons, static fn (string $reason): bool => str_contains($reason, 'excluded'))), implode("\n", $reasons));
+        $this->assertSame([], array_values(array_filter($reasons, static fn (string $reason): bool => str_starts_with($reason, 'Main sermon'))), implode("\n", $reasons));
     }
 
     #[Test]
@@ -215,6 +221,10 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
 
         $this->assertSame(0, Sermon::query()->count());
         $this->assertTrue($processingLog->fresh()->isExcludedSilentAudio());
+        $this->assertSame(
+            ['Processing run is excluded (source_audio_silent); it is not exported.'],
+            app(HistoricProcessingResultReadinessService::class)->audit($processingLog->fresh())->reasons,
+        );
     }
 
     private function silentAnalysis(): VideoSegmentationService

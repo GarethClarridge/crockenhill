@@ -152,7 +152,9 @@ class LivestreamSegmentationService
         $disk = (string) config('media-processing.storage.temp_disk', 'local');
         $storedParts = [];
         $workingPath = 'livestream/temp/'.Str::uuid()->toString().'.flac';
-        $begun = false;
+        // Once a run row names the working source it is the run's to keep: a failure to dispatch
+        // after that must leave it for the retry the deduplicated resubmission resolves to.
+        $runOwnsWorkingSource = false;
 
         try {
             $sourceParts = [];
@@ -172,16 +174,16 @@ class LivestreamSegmentationService
             $assembled = app(ServiceSourceAssembler::class)->assemble($sourceParts, Storage::disk($disk)->path($workingPath));
             $map = $assembled['map'];
 
-            $result = $this->beginRun($parts[0], [
+            return $this->beginRun($parts[0], [
                 'temp_path' => $workingPath,
                 'full_path' => $assembled['working_path'],
                 'original_filename' => $parts[0]->getClientOriginalName(),
                 'file_size' => (int) $map->workingBytes,
                 'mime_type' => 'audio/flac',
-            ], $clientFileDate, $membershipHash, $dedupKey, $serviceOverride, $serviceDateOverride, $processingMetadata, MediaType::Audio, $map);
-            $begun = true;
-
-            return $result;
+            ], $clientFileDate, $membershipHash, $dedupKey, $serviceOverride, $serviceDateOverride, $processingMetadata, MediaType::Audio, $map,
+                onPersisted: static function () use (&$runOwnsWorkingSource): void {
+                    $runOwnsWorkingSource = true;
+                });
         } catch (Exception $e) {
             Log::error('Failed to start processing a service in parts', $this->sanitizeArrayForLog([
                 'error' => $e->getMessage(),
@@ -194,7 +196,7 @@ class LivestreamSegmentationService
                 Storage::disk($disk)->delete($storedPart);
             }
 
-            if (! $begun) {
+            if (! $runOwnsWorkingSource) {
                 Storage::disk($disk)->delete($workingPath);
             }
         }
@@ -205,8 +207,9 @@ class LivestreamSegmentationService
      *
      * @param  array{temp_path: string, full_path: string, original_filename: string, file_size: int, mime_type: string|null}  $uploadResult
      * @param  array<string, mixed>  $processingMetadata
+     * @param  (callable(): void)|null  $onPersisted  told once the run row names the source
      */
-    private function beginRun(UploadedFile $videoFile, array $uploadResult, ?string $clientFileDate, ?string $fileHash, ?string $dedupKey, ?SermonService $serviceOverride, ?string $serviceDateOverride, array $processingMetadata, MediaType $medium, ?ServiceSourceMap $sourceMap = null): ProcessingResult
+    private function beginRun(UploadedFile $videoFile, array $uploadResult, ?string $clientFileDate, ?string $fileHash, ?string $dedupKey, ?SermonService $serviceOverride, ?string $serviceDateOverride, array $processingMetadata, MediaType $medium, ?ServiceSourceMap $sourceMap = null, ?callable $onPersisted = null): ProcessingResult
     {
         $fullPath = $uploadResult['full_path'];
         $tempPath = $uploadResult['temp_path'];
@@ -252,6 +255,10 @@ class LivestreamSegmentationService
             serviceOverride: $serviceOverride,
             serviceDateOverride: $serviceDateOverride,
         );
+
+        if ($onPersisted !== null && $processingLog->exists) {
+            $onPersisted();
+        }
 
         $historicOperationId = data_get($processingMetadata, 'historic_import.operation_id');
 

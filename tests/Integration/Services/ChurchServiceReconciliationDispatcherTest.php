@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
+use App\Events\ChurchServiceCanonicalListChanged;
 use App\Jobs\ReconcileServiceSections;
 use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
@@ -60,6 +62,26 @@ class ChurchServiceReconciliationDispatcherTest extends TestCase
         $this->assertArrayHasKey('triggered_at', $history[1]);
 
         Bus::assertDispatched(ReconcileServiceSections::class, 1);
+    }
+
+    /**
+     * Review finding 13: runs were chosen by media type, so a corrected order of service left a
+     * completed audio service's sections and song links stale. Every whole-service run is chosen;
+     * a sermon uploaded on its own is still not a service.
+     */
+    #[Test]
+    public function a_changed_service_list_reconciles_a_completed_service_recorded_as_sound(): void
+    {
+        Bus::fake([ReconcileServiceSections::class]);
+        $churchService = ChurchService::factory()->create(['date' => '2008-05-04', 'service' => SermonService::Morning->value]);
+        $identity = ['extracted_date' => $churchService->date, 'extracted_service' => $churchService->service];
+        $audioService = MediaProcessingLog::factory()->audio()->completed()->create([...$identity, 'processing_intent' => ProcessingIntent::WholeService]);
+        MediaProcessingLog::factory()->audio()->completed()->create([...$identity, 'processing_intent' => ProcessingIntent::Sermon]);
+
+        event(new ChurchServiceCanonicalListChanged($churchService->id, 'openlp', [['action' => 'reordered']]));
+
+        Bus::assertDispatched(ReconcileServiceSections::class, 1);
+        Bus::assertDispatched(ReconcileServiceSections::class, fn (ReconcileServiceSections $job): bool => $job->processingLog->is($audioService));
     }
 
     #[Test]

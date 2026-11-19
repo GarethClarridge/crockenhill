@@ -8,6 +8,7 @@ use App\Actions\FlagSermonAudioLengthMismatch;
 use App\Actions\FlagSermonAudioLoudnessMissed;
 use App\Actions\FlagSermonAudioPartUntreated;
 use App\Actions\FlagSermonAudioSpeechNearNoise;
+use App\Actions\AcceptSermonRecutShortening;
 use App\Actions\FlagSermonRecutShortening;
 use App\Actions\FlagSermonRunsIntoRecordingEnd;
 use App\Data\ServiceSectionMetadata;
@@ -40,6 +41,7 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class ExtractSermon extends ProcessingJob implements ShouldQueue
 {
@@ -149,6 +151,9 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 'segment_count' => count($extractionPlan['segments']),
             ]);
 
+            // Measured before anything is written: a re-cut must never be compared with itself.
+            $incumbentRecording = app(FlagSermonRecutShortening::class)->measureIncumbent($this->processingLog);
+
             $tempDisk = (string) config('media-processing.storage.temp_disk', 'local');
             $isS3TempDisk = $this->isS3Disk($tempDisk);
             $sourceFilePath = $this->requireSourceFilePath();
@@ -220,7 +225,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
 
                 $audioExtractionResult = $videoExtractor->storePublicAudio(
                     (string) $media->audioPath,
-                    $this->processingLog->processing_id.'_sermon.mp3',
+                    self::publicAudioFilename($this->processingLog->processing_id, $incumbentRecording),
                 );
 
                 $sermonAudioPath = $audioExtractionResult['audio_path'];
@@ -252,7 +257,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             (new FlagSermonAudioPartUntreated)($this->processingLog, $media);
             (new FlagSermonAudioLoudnessMissed)($this->processingLog, $media);
             (new FlagSermonAudioSpeechNearNoise)($this->processingLog, $media);
-            app(FlagSermonRecutShortening::class)($this->processingLog, $audioDuration ?? $observedDuration);
+            $shortening = app(FlagSermonRecutShortening::class)($this->processingLog, $audioDuration ?? $observedDuration, $incumbentRecording);
 
             /**
              * Read before the update: the trim block about to be overwritten is
@@ -317,6 +322,10 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 ChurchServiceProcessingTimeline::EXTRACT_SERMON,
                 sprintf('Extracted sermon media using %s plan', $extractionPlan['mode'])
             );
+
+            if (($shortening['held'] ?? false) === true) {
+                $this->parkForRecutShortening($shortening);
+            }
 
             // Job chain will automatically proceed to next job
 
@@ -685,6 +694,55 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             ->whereKey((int) $sectionId)
             ->where('section_type', 'sermon')
             ->first();
+    }
+
+    /**
+     * Where the cut's public MP3 is written.
+     *
+     * With a published recording in place the cut is staged at a key of its own, named for the
+     * incumbent's bytes so a retry of the same comparison rewrites the same staged file: the
+     * published key keeps serving the original until submission switches the sermon to the cut.
+     *
+     * @param  array{sermon_id: int, audio_file_path: string, duration_seconds: float|null, basis: string, sha256: string|null}|null  $incumbentRecording
+     */
+    public static function publicAudioFilename(string $processingId, ?array $incumbentRecording): string
+    {
+        $default = $processingId.'_sermon.mp3';
+
+        if ($incumbentRecording === null) {
+            return $default;
+        }
+
+        $staged = $processingId.'_sermon_'.substr($incumbentRecording['sha256'] ?? hash('sha256', $incumbentRecording['audio_file_path']), 0, 12).'.mp3';
+
+        return $staged === basename($incumbentRecording['audio_file_path'])
+            ? $processingId.'_sermon_'.Str::lower(Str::random(12)).'.mp3'
+            : $staged;
+    }
+
+    /**
+     * Stop before submission while a re-cut much shorter than the published recording awaits the
+     * operator: the cut is staged, the sermon keeps its file, and only song candidates go on.
+     *
+     * Confirming the sermon section accepts this comparison ({@see AcceptSermonRecutShortening})
+     * and resumes the run, whose re-extraction then passes the check and submits the cut.
+     *
+     * @param  array<string, mixed>  $shortening
+     */
+    private function parkForRecutShortening(array $shortening): void
+    {
+        $reasonMessage = $shortening['old_duration_seconds'] === null
+            ? 'The published recording could not be measured, so the re-cut is held before it replaces it. Compare the two, then confirm the sermon section to publish the re-cut.'
+            : sprintf(
+                'The re-cut is %.0f s shorter than the published recording (%.0f s), so it is held before it replaces it. Compare the two, then confirm the sermon section to publish the re-cut.',
+                (float) $shortening['lost_seconds'],
+                (float) $shortening['old_duration_seconds'],
+            );
+
+        $this->markProcessingRunForManualReview($this->processingLog, FlagSermonRecutShortening::FLAG, $reasonMessage);
+        $this->processingLog->refresh();
+        $this->notifyManualReviewRequired($reasonMessage, []);
+        $this->keepSectionCandidatePreparation();
     }
 
     private function keepSectionCandidatePreparation(): void

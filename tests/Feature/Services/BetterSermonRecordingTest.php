@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Services;
 
+use App\Data\SourceMediaCapabilities;
 use App\Enums\ProcessingStatus;
 use App\Enums\TalkType;
 use App\Models\ChurchService;
@@ -171,6 +172,36 @@ class BetterSermonRecordingTest extends TestCase
         $retired->putRetirement(['recorded_by' => 'operator', 'note' => 'Re-imported in the round.']);
 
         $this->assertNull(app(BetterSermonRecording::class)->holderFor($reimport, 2000.0));
+    }
+
+    /**
+     * Review finding 6: an MP3 service carries no picture height (or only its cover art's), and
+     * read as unrankable it missed the video sermon it should adopt; submission then refused the
+     * lower-ranked audio replacement before its songs were prepared.
+     */
+    #[Test]
+    public function a_service_recorded_as_sound_adopts_the_sermon_a_video_recording_holds(): void
+    {
+        $video = $this->recording(360, 400_000);
+        $sermon = $this->sermonOf($video, 2000.0);
+
+        foreach ([[], ['height' => 600, 'bit_rate' => 128_000]] as $format) {
+            $audio = MediaProcessingLog::factory()->create([
+                'church_service_id' => $this->service->id,
+                'status' => ProcessingStatus::Completed,
+                'processing_metadata' => [
+                    'format_details' => $format,
+                    'source_capabilities' => (new SourceMediaCapabilities(true, 0, 'mp3', 44100, 2,
+                        $format === [] ? SourceMediaCapabilities::PICTURE_ABSENT : SourceMediaCapabilities::PICTURE_ATTACHED_ONLY,
+                        $format === [] ? null : 1, $format === [] ? null : 'mjpeg', 3600.0))->toArray(),
+                ],
+            ]);
+
+            $found = app(BetterSermonRecording::class)->holderFor($audio, 2000.0);
+
+            $this->assertTrue($sermon->is($found['sermon'] ?? null), 'Cover art is no picture; any video outranks the sound.');
+            $this->assertNull(app(BetterSermonRecording::class)->holderFor($video, 2000.0), 'The video never adopts from the sound.');
+        }
     }
 
     private function recording(int $height, int $bitRate): MediaProcessingLog

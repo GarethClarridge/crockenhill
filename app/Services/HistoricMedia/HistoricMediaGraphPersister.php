@@ -268,8 +268,15 @@ class HistoricMediaGraphPersister
                 'preacher' => $preacher->name ?? ($publication['preacher_display_name'] ?? null),
                 'preacher_id' => $preacher?->id,
             ];
-            $boundMain = $plan->productionBinding !== null && $key === 'main';
-            $target = $boundMain ? $this->bindings->verifyTarget($plan->productionBinding, true) : null;
+            /**
+             * The run's main sermon is bound by its entry; a section's publication (a partner
+             * talk such as 233's) by the section target the binding carries for it, so it
+             * replaces its own production row rather than colliding with that row's slug.
+             */
+            $entry = $key === 'main'
+                ? $plan->productionBinding
+                : $this->bindings->sectionEntry($plan->productionBinding, $key);
+            $target = $entry === null ? null : $this->bindings->verifyTarget($entry, true);
             $existing = $this->resolveExistingPublication($publication, $processingId, $run, $created, $target?->id);
             if ($plan->productionBinding !== null && $target === null && $existing instanceof Sermon) {
                 throw new RuntimeException('Explicit create binding resolved an existing production sermon.');
@@ -278,7 +285,6 @@ class HistoricMediaGraphPersister
                 if ($existing instanceof Sermon && $existing->isNot($target)) {
                     throw new RuntimeException('Production binding conflicts with a strong sermon identity.');
                 }
-                $entry = $plan->productionBinding;
                 $history = $target->getAttribute('media_replacement_history') ?? [];
                 $history[] = [
                     'binding_hash' => $entry['binding_hash'],
@@ -291,7 +297,12 @@ class HistoricMediaGraphPersister
                     )->all(),
                     'replaced_at' => now()->toIso8601String(),
                 ];
-                $replacement = $this->boundReplacementAttributes($target, $attributes, $entry['corrections'] ?? []);
+                $corrections = $entry['corrections'] ?? [];
+                if (isset($entry['section_key']) && $target->content_type->value !== $publication['content_type']) {
+                    // A section's talk retyped in staging keeps the retype: it is the section's talk now.
+                    $corrections['content_type'] = $publication['content_type'];
+                }
+                $replacement = $this->boundReplacementAttributes($target, $attributes, $corrections);
                 $history[array_key_last($history)] += [
                     'unapplied_local_values' => $replacement['unapplied'],
                     'filled_from_local' => $replacement['filled'],

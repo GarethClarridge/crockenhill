@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Actions\SaveSermonDetails;
 use App\Data\SermonCreationOptions;
 use App\Enums\PreacherSource;
 use App\Enums\ProcessingIntent;
@@ -18,6 +19,7 @@ use App\Exceptions\SermonRichnessDowngradeException;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
+use App\Models\User;
 use App\Models\ServiceSection;
 use App\Services\Sermon\SermonCreationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -995,6 +997,29 @@ class SermonCreationServiceTest extends TestCase
 
         $this->assertTrue($sermon->fresh()->partial_recording);
         $this->assertSame('complete_padded', $sermon->fresh()->recording_metadata['decision']);
+    }
+
+    /**
+     * Review finding 11: the operator clears a pipeline-set partial flag; a retry of the same run's
+     * assessment used to set it again, since the save did not say who cleared it.
+     */
+    #[Test]
+    public function an_operators_clear_of_a_pipeline_partial_flag_survives_a_retry(): void
+    {
+        $run = $this->runWithTail('lost_ending', true, '2009-03-22');
+        $sermon = $this->service->createSermon($run, $this->tailOptions('2009-03-22'));
+        $this->assertTrue($sermon->fresh()->partial_recording);
+
+        $this->actingAs(User::factory()->create());
+        app(SaveSermonDetails::class)->correctReference($sermon->fresh(), $sermon->reference, false);
+        $this->assertSame('manual', $sermon->fresh()->recording_metadata['partial_recording_source']);
+
+        $retried = $this->service->createSermon($run->fresh(), $this->tailOptions('2009-03-22'));
+
+        $this->assertSame($sermon->id, $retried->id);
+        $this->assertFalse($retried->fresh()->partial_recording, 'The manual clear survives the retried assessment.');
+        $this->assertSame('manual', $retried->fresh()->recording_metadata['partial_recording_source']);
+        $this->assertSame('lost_ending', $retried->fresh()->recording_metadata['decision'], 'The assessment is still recorded beside it.');
     }
 
     #[Test]

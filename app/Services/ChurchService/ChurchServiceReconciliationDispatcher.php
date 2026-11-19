@@ -24,9 +24,10 @@ class ChurchServiceReconciliationDispatcher
         $queue = (string) config('media-processing.queues.livestream', 'livestream-processing');
 
         // A superseded run lost its service to a later run; detecting it again only fails it (943).
+        // Every whole-service run is reconciled, a service recorded as sound included (review finding 13).
         $matchingRuns = $this->identityResolver
             ->scopeMatchesIdentity(
-                MediaProcessingLog::query()->livestream()->completed()->notSuperseded(),
+                MediaProcessingLog::query()->wholeService()->completed()->notSuperseded(),
                 $serviceDate,
                 $churchService->service
             )

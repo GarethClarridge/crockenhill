@@ -8,6 +8,7 @@ use App\Actions\FlagSermonAudioLengthMismatch;
 use App\Actions\FlagSermonAudioLoudnessMissed;
 use App\Actions\FlagSermonAudioPartUntreated;
 use App\Actions\FlagSermonAudioSpeechNearNoise;
+use App\Actions\FlagSermonRecutShortening;
 use App\Actions\HoldSectionForContentReview;
 use App\Enums\AudioProfile;
 use App\Enums\ProcessingIntent;
@@ -1798,6 +1799,82 @@ class ExtractSermonTest extends TestCase
         $this->assertFalse($log->fresh()->isReExtraction());
 
         @unlink($videoFile);
+        @unlink($extractedAudioFile);
+    }
+
+    /**
+     * Review finding 2: a re-cut of a sermon already published is compared with the published
+     * bytes as they stood before the cut, written to a key of its own, and parked before
+     * submission while held, so the published URL keeps serving the original throughout review.
+     */
+    #[Test]
+    public function a_much_shorter_recut_is_staged_beside_the_published_file_and_parks_before_submission(): void
+    {
+        config(['media-processing.storage.temp_disk' => 'local', 'filesystems.disks.local.driver' => 'local']);
+        Storage::fake('public');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+        Mail::fake();
+
+        $tempDir = storage_path('app/livestreams');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+        file_put_contents($tempDir.'/recut-service.mp3', str_repeat("\xFF\xFB", 512));
+        $extractedDir = storage_path('app/extracted');
+        if (! is_dir($extractedDir)) {
+            mkdir($extractedDir, 0755, true);
+        }
+        $extractedAudioFile = $extractedDir.'/recut-service.mp3';
+        file_put_contents($extractedAudioFile, str_repeat("\xFF\xFB", 512));
+
+        $log = MediaProcessingLog::factory()->audio()->pending()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_start_time' => 600.0,
+            'sermon_end_time' => 1800.0,
+            'source_file_path' => 'livestreams/recut-service.mp3',
+        ]);
+        $publishedKey = "sermons/audio/{$log->processing_id}_sermon.mp3";
+        Storage::disk('public')->put($publishedKey, 'the published recording');
+        $sermon = Sermon::factory()->create(['audio_file_path' => $publishedKey, 'asset_disk' => 'public']);
+        $log->update(['sermon_id' => $sermon->id]);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id, 'section_type' => 'sermon',
+            'start_time' => 600.0, 'end_time' => 1800.0, 'duration' => 1200.0, 'needs_manual_review' => false,
+            'metadata' => ['confidence_level' => 'high', 'classification_mode' => 'openlp_aligned'],
+        ]);
+
+        $published = $this->createStub(ExtractedMediaDurationProbe::class);
+        $published->method('durationOf')->willReturn(2800.0);
+        $this->app->instance(ExtractedMediaDurationProbe::class, $published);
+
+        $sha = hash('sha256', 'the published recording');
+        $extractor = $this->createMock(VideoExtractionService::class);
+        $extractor->method('extractMedia')->willReturn(new ExtractedMedia(null, 'temp/recut-service.mp3', null, [
+            'passed' => true, 'expected_samples' => 57_600_000, 'observed_samples' => 57_600_000, 'sample_rate' => 48000, 'tolerance_samples' => 2305,
+        ]));
+        $extractor->expects($this->once())
+            ->method('storePublicAudio')
+            ->with($this->anything(), "{$log->processing_id}_sermon_".substr($sha, 0, 12).'.mp3')
+            ->willReturn(['audio_path' => 'extracted/recut-service.mp3', 'full_path' => $extractedAudioFile, 'size' => 1024]);
+
+        Log::shouldReceive('info')->zeroOrMoreTimes();
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        $job = new ExtractSermon($log);
+        $job->chain([new SubmitToProcessing($log), new PrepareSectionPublicationCandidates($log)]);
+        $candidateJob = $job->chained[1];
+        $this->runJob($job, $extractor, $this->createStub(VideoStorageService::class), $this->probeWithDuration(1200.0));
+
+        $this->assertSame([$candidateJob], $job->chained, 'Submission waits for the operator; song candidates go on.');
+        $log->refresh();
+        $this->assertSame('manual_review_required', $log->current_step);
+        $this->assertSame(FlagSermonRecutShortening::FLAG, $log->manualReviewMetadata()['reason_code'] ?? null);
+        $this->assertSame($sha, $log->processing_metadata->toArray()['recut_shortening']['incumbent_sha256']);
+        $this->assertTrue($log->processing_metadata->toArray()['recut_shortening']['held']);
+        $this->assertSame($publishedKey, $sermon->fresh()->audio_file_path);
+        $this->assertSame('the published recording', Storage::disk('public')->get($publishedKey));
+
+        @unlink($tempDir.'/recut-service.mp3');
         @unlink($extractedAudioFile);
     }
 

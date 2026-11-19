@@ -567,6 +567,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                         'media_signature' => $section->mediaSignature(),
                         'media_processing' => MediaProcessingVersion::signature(),
                         'audio_treatment' => $media->audio,
+                        PublicationCandidate::DIGESTS_KEY => PublicationCandidate::digests($section, $this->candidateDisk()),
                         'extracted_at' => now()->toIso8601String(),
                     ],
                 ]
@@ -661,10 +662,12 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
         // A candidate cut under other processing or other audio settings does not sound as
         // publication would: publication no longer treats it again, so it is re-cut.
+        // Reused only while the files are still the bytes the candidate was cut to.
         return ($provenance['processing_id'] ?? null) === $this->processingLog->processing_id
             && ($provenance['media_signature'] ?? null) === $section->mediaSignature()
             && MediaProcessingVersion::matches($provenance['media_processing'] ?? null)
-            && PublicationCandidate::settingsMatch($provenance['audio_treatment']['settings'] ?? null, $this->processingLog, $handler->audioProfile());
+            && PublicationCandidate::settingsMatch($provenance['audio_treatment']['settings'] ?? null, $this->processingLog, $handler->audioProfile())
+            && PublicationCandidate::bytesMatch($section);
     }
 
     protected function onJobFailure(Throwable $exception): void

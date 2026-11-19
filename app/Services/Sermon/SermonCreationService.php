@@ -123,7 +123,8 @@ class SermonCreationService
      *
      * A lost ending sets `partial_recording`, a complete one clears a flag the pipeline set before;
      * an ambiguous ending changes nothing and waits for the operator. A flag the pipeline did not
-     * set (by hand, or imported) is never touched, so a retry keeps a manual decision.
+     * set (by hand, or imported) is never touched, nor one the operator cleared, so a retry keeps a
+     * manual decision.
      */
     private function withRecordingEnd(Sermon $sermon, MediaProcessingLog $processingLog, SermonCreationOptions $options): Sermon
     {
@@ -134,7 +135,9 @@ class SermonCreationService
         }
 
         $recorded = $sermon->recording_metadata ?? [];
-        $pipelineOwnsFlag = ! $sermon->partial_recording || ($recorded['partial_recording_source'] ?? null) === 'pipeline';
+        $source = $recorded['partial_recording_source'] ?? null;
+        // An operator's decision either way is theirs (`manual`); otherwise the pipeline owns an unset flag or one it set.
+        $pipelineOwnsFlag = $source !== 'manual' && (! $sermon->partial_recording || $source === 'pipeline');
         $proposed = $assessment['partial_recording'] ?? null;
         $updates = ['recording_metadata' => [
             ...$recorded,
@@ -467,6 +470,7 @@ class SermonCreationService
 
         if (filled($options->audioFilePath)) {
             $updates['audio_file_path'] = $options->audioFilePath;
+            $updates += $existing->recordingRecoveredAttributes();
         }
 
         if (filled($options->videoFilePath)) {
@@ -541,6 +545,10 @@ class SermonCreationService
 
         if ($incoming === MediaType::Audio || $incoming === MediaType::Livestream) {
             $updates['audio_file_path'] = $options->audioFilePath;
+
+            if (filled($options->audioFilePath)) {
+                $updates += $existing->recordingRecoveredAttributes();
+            }
         }
 
         if (($incoming === MediaType::Video || $incoming === MediaType::Livestream) && $options->videoFilePath) {

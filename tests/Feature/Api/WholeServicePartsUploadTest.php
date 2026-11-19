@@ -10,6 +10,7 @@ use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
+use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\UnifiedMediaProcessor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -17,7 +18,9 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Mockery;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 use Tests\Traits\BuildsTestScenarios;
@@ -160,6 +163,32 @@ class WholeServicePartsUploadTest extends TestCase
     /**
      * @param  array<string, mixed>  $payload
      */
+    /**
+     * Review finding 8: the run was persisted before its chain was dispatched, and a dispatch
+     * failure deleted the assembled source it names; the resubmission then deduplicated to a
+     * pending row with nothing to process. The run owns the source once it names it.
+     */
+    #[Test]
+    public function a_dispatch_failure_leaves_the_run_its_working_source_for_the_resubmission_and_retry(): void
+    {
+        $orchestrator = $this->mock(ProcessingRunOrchestrator::class);
+        $orchestrator->shouldReceive('start')->once()->andThrow(new RuntimeException('Queue unavailable'));
+        $parts = fn (): array => ['parts' => [$this->wav('side-a.wav', 440, 1.0), $this->wav('side-b.wav', 880, 1.0)]];
+
+        $this->upload($parts())->assertServerError();
+
+        $run = MediaProcessingLog::query()->sole();
+        $this->assertNotNull($run->source_file_path);
+        Storage::disk('local')->assertExists((string) $run->source_file_path);
+
+        $this->assertStringContainsString($run->processing_id, (string) $this->upload($parts())->assertSuccessful()->getContent());
+        $this->assertSame(1, MediaProcessingLog::query()->count(), 'The resubmission resolves to the pending run.');
+
+        $orchestrator->shouldReceive('start')->once()->with(Mockery::on(fn (MediaProcessingLog $log): bool => $log->is($run)));
+        app(ProcessingRunOrchestrator::class)->start($run->fresh());
+        Storage::disk('local')->assertExists((string) $run->fresh()->source_file_path);
+    }
+
     private function upload(array $payload): TestResponse
     {
         return $this->withToken($this->token())

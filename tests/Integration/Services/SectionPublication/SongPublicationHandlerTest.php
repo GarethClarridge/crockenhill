@@ -117,6 +117,7 @@ class SongPublicationHandlerTest extends TestCase
             ...($section->metadata?->toArray() ?? []),
             'publication_candidate_extraction' => $this->candidate(),
         ]]);
+        PublicationCandidateFixture::recordDigests($section);
     }
 
     /**
@@ -138,7 +139,33 @@ class SongPublicationHandlerTest extends TestCase
             'publication_candidate_extraction' => $candidate,
         ]]);
 
-        return $section->fresh();
+        return PublicationCandidateFixture::recordDigests($section);
+    }
+
+    /**
+     * Review finding 9: the reviewed candidate's id published whatever file sat at its key. A
+     * different playable clip of the same length is refused before anything moves.
+     */
+    #[Test]
+    public function a_clip_substituted_after_review_is_refused_before_any_byte_moves(): void
+    {
+        Storage::fake('public');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+        $song = Song::factory()->create();
+        $section = $this->makePublishableSection($song, 'sections/reviewed.mp4');
+        Storage::disk('public')->put('sections/reviewed.mp4', 'reviewed-clip');
+        $section = PublicationCandidateFixture::recordDigests($section);
+        Storage::disk('public')->put('sections/reviewed.mp4', 'replaced-clip');
+
+        try {
+            $this->handler->publish($section);
+            $this->fail('A substituted clip must not publish.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('not the one prepared for review', $exception->getMessage());
+        }
+
+        $this->assertFalse(SongVideo::query()->where('service_section_id', $section->id)->exists());
+        $this->assertSame('replaced-clip', Storage::disk('public')->get('sections/reviewed.mp4'));
     }
 
     #[Test]
@@ -521,6 +548,7 @@ class SongPublicationHandlerTest extends TestCase
         Storage::disk('public')->put($audioPath, 'extracted-song-audio');
         $section = $this->makePublishableSection($song, 'unused.mp4');
         $section->forceFill(['output_media_kind' => MediaOutputKind::Audio, 'extracted_video_path' => null, 'extracted_audio_path' => $audioPath])->save();
+        $section = PublicationCandidateFixture::recordDigests($section);
 
         $this->assertTrue($this->handler->hasReusableExtractedMedia($section->fresh()));
         $this->handler->publish($section->fresh());
@@ -839,6 +867,7 @@ class SongPublicationHandlerTest extends TestCase
         $song = Song::factory()->create();
         $section = $this->makePublishableSection($song, 'sections/old.mp4');
         Storage::disk('public')->put('sections/old.mp4', 'old-sound');
+        $section = PublicationCandidateFixture::recordDigests($section);
         $this->handler->publish($section);
         $published = SongVideo::query()->where('service_section_id', $section->id)->firstOrFail();
 
@@ -861,6 +890,7 @@ class SongPublicationHandlerTest extends TestCase
         $song = Song::factory()->create();
         $section = $this->makePublishableSection($song, 'sections/first.mp4');
         Storage::disk('public')->put('sections/first.mp4', 'first-cut');
+        $section = PublicationCandidateFixture::recordDigests($section);
         $this->handler->publish($section);
         Storage::disk('public')->put('sections/second.mp4', 'edges-moved');
 
@@ -944,7 +974,7 @@ class SongPublicationHandlerTest extends TestCase
         $section = $this->makePublishableSection($song, 'sections/good.mp4');
         $section->forceFill(['start_time' => 600.0, 'end_time' => 840.0, 'duration' => 240.0])->save();
         Storage::disk('public')->put('sections/good.mp4', 'good-sound');
-        $this->handler->publish($section->fresh());
+        $this->handler->publish(PublicationCandidateFixture::recordDigests($section));
         Storage::disk('public')->put('sections/missed.mp4', 'off-target-sound');
 
         $recut = $this->recut($section, 'sections/missed.mp4', $this->candidate(report: [
@@ -966,7 +996,7 @@ class SongPublicationHandlerTest extends TestCase
         $section = $this->makePublishableSection(Song::factory()->create(), 'sections/old.mp4');
         $section->forceFill(['start_time' => 600.0, 'end_time' => 840.0, 'duration' => 240.0])->save();
         Storage::disk('public')->put('sections/old.mp4', 'accepted-song');
-        $this->handler->publish($section->fresh());
+        $this->handler->publish(PublicationCandidateFixture::recordDigests($section));
         Storage::disk('public')->put('sections/new.mp4', 'short-fragment');
         $section->refresh()->forceFill(['end_time' => 640.0, 'duration' => 40.0])->save();
         $recut = $this->recut($section, 'sections/new.mp4', $this->candidate());

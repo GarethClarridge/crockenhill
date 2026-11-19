@@ -30,6 +30,13 @@ use Throwable;
  * measured the incumbent's bytes carries that measurement, bound to their sha256, in
  * `processing_metadata.incumbent_recording`. Weekly and historic runs share the rule.
  *
+ * The incumbent is measured, and its bytes hashed, *before* the re-cut is written
+ * ({@see self::measureIncumbent()}), and a held re-cut never reaches the sermon: extraction stages
+ * it at its own key and parks the run before submission, so the published file keeps serving its
+ * original bytes throughout review. The operator's acceptance ({@see AcceptSermonRecutShortening})
+ * is bound to the incumbent's hash and the re-cut's length, so the resumed run passes this check
+ * for that comparison and no other.
+ *
  * A dropped last point or prayer can pass this check; the sermon-end checks (K16) hold those
  * independently. The operator decides; nothing is dropped automatically.
  */
@@ -37,8 +44,11 @@ class FlagSermonRecutShortening
 {
     public const FLAG = 'sermon_recut_much_shorter';
 
-    /** Where the last old duration came from: the file itself, or the intake's measurement of it. */
-    private string $basis = 'measured_file';
+    /** Run metadata holding the operator's acceptance of one held comparison. */
+    public const ACCEPTANCE_KEY = 'recut_shortening_acceptance';
+
+    /** How far the resumed re-cut may differ in length from the one the operator accepted. */
+    private const ACCEPTED_LENGTH_TOLERANCE_SECONDS = 1.0;
 
     public function __construct(
         private readonly SermonStorageService $storage,
@@ -46,9 +56,14 @@ class FlagSermonRecutShortening
     ) {}
 
     /**
-     * @return array<string, mixed>|null the assessment, or null when there is no incumbent recording
+     * The published recording this run would replace, measured and hashed as it stands now.
+     *
+     * Call it before anything is written for the re-cut: a re-extraction of the same run used to
+     * overwrite the published key first, and then measured the new bytes as the old.
+     *
+     * @return array{sermon_id: int, audio_file_path: string, duration_seconds: float|null, basis: string, sha256: string|null}|null
      */
-    public function __invoke(MediaProcessingLog $run, float $newDuration): ?array
+    public function measureIncumbent(MediaProcessingLog $run): ?array
     {
         $incumbent = $this->incumbent($run);
 
@@ -56,22 +71,84 @@ class FlagSermonRecutShortening
             return null;
         }
 
-        $oldDuration = $this->measuredOldDuration($run, $incumbent);
+        $info = $this->storage->getSermonFileInfo($incumbent);
+
+        try {
+            $disk = Storage::disk($info['disk']);
+
+            if ($disk->exists($info['path'])) {
+                return [
+                    'sermon_id' => $incumbent->id,
+                    'audio_file_path' => (string) $incumbent->audio_file_path,
+                    'duration_seconds' => $this->durations->durationOf($disk->path($info['path'])),
+                    'basis' => 'measured_file',
+                    'sha256' => $this->sha256($info['disk'], $info['path']),
+                ];
+            }
+        } catch (Throwable) {
+            // Fall through to the intake's measurement of the same bytes, or hold as unassessable.
+        }
+
+        $recorded = data_get($run->processing_metadata?->toArray(), 'incumbent_recording');
+
+        if (is_array($recorded)
+            && ($recorded['sermon_id'] ?? null) === $incumbent->id
+            && is_numeric($recorded['duration_seconds'] ?? null)
+            && is_string($recorded['sha256'] ?? null)) {
+            return [
+                'sermon_id' => $incumbent->id,
+                'audio_file_path' => (string) $incumbent->audio_file_path,
+                'duration_seconds' => (float) $recorded['duration_seconds'],
+                'basis' => 'intake_measurement:'.$recorded['sha256'],
+                'sha256' => $recorded['sha256'],
+            ];
+        }
+
+        return [
+            'sermon_id' => $incumbent->id,
+            'audio_file_path' => (string) $incumbent->audio_file_path,
+            'duration_seconds' => null,
+            'basis' => 'unassessable',
+            'sha256' => null,
+        ];
+    }
+
+    /**
+     * `$measured` is the incumbent as {@see self::measureIncumbent()} found it before the cut; it is
+     * measured now when omitted, which is only right when nothing has been written for the re-cut.
+     *
+     * @param  array{sermon_id: int, audio_file_path: string, duration_seconds: float|null, basis: string, sha256: string|null}|null  $measured
+     * @return array<string, mixed>|null the assessment, or null when there is no incumbent recording
+     */
+    public function __invoke(MediaProcessingLog $run, float $newDuration, ?array $measured = null): ?array
+    {
+        $measured ??= $this->measureIncumbent($run);
+
+        if ($measured === null) {
+            return null;
+        }
+
+        $oldDuration = $measured['duration_seconds'];
         $seconds = (float) config('media-processing.replacement.shortening.seconds', 120.0);
         $fraction = (float) config('media-processing.replacement.shortening.fraction', 0.10);
         $lost = $oldDuration === null ? null : $oldDuration - $newDuration;
         $held = $oldDuration === null || ($lost >= $seconds && $lost >= $fraction * $oldDuration);
+        $acceptance = $held ? $this->acceptanceCovering($run, $measured, $newDuration) : null;
 
         $assessment = [
-            'incumbent_sermon_id' => $incumbent->id,
+            'incumbent_sermon_id' => $measured['sermon_id'],
+            'incumbent_audio_file_path' => $measured['audio_file_path'],
+            'incumbent_sha256' => $measured['sha256'],
             'old_duration_seconds' => $oldDuration,
-            'old_duration_basis' => $oldDuration === null ? 'unassessable' : $this->basis,
+            'old_duration_basis' => $measured['basis'],
             'new_duration_seconds' => $newDuration,
             'lost_seconds' => $lost,
             'lost_fraction' => $lost === null || $oldDuration <= 0 ? null : $lost / $oldDuration,
             'thresholds' => ['seconds' => $seconds, 'fraction' => $fraction],
-            'held' => $held,
+            'held' => $held && $acceptance === null,
+            'accepted' => $acceptance,
         ];
+        $held = $assessment['held'];
 
         $run->writeProcessingMetadata(static function (array $metadata) use ($assessment): array {
             $metadata['recut_shortening'] = $assessment;
@@ -87,13 +164,20 @@ class FlagSermonRecutShortening
     }
 
     /**
-     * The sermon this run re-cuts: the one it is bound to, or the single sermon recorded for its
-     * date and service. More than one candidate is not guessed between.
+     * The sermon this run re-cuts: the one it is linked to, the survivor its identity binding names
+     * (a paired tape's first cut, before submission links it), or the single sermon recorded for
+     * its date and service. More than one candidate is not guessed between.
      */
     private function incumbent(MediaProcessingLog $run): ?Sermon
     {
         if ($run->sermon instanceof Sermon) {
             return $run->sermon;
+        }
+
+        $boundId = data_get($run->processing_metadata?->toArray(), 'sermon_binding.main_sermon_id');
+
+        if (is_int($boundId)) {
+            return Sermon::query()->find($boundId);
         }
 
         if ($run->extracted_date === null || $run->extracted_service === null) {
@@ -110,34 +194,43 @@ class FlagSermonRecutShortening
         return $candidates->count() === 1 ? $candidates->first() : null;
     }
 
-    private function measuredOldDuration(MediaProcessingLog $run, Sermon $incumbent): ?float
+    private function sha256(string $disk, string $path): ?string
     {
-        $info = $this->storage->getSermonFileInfo($incumbent);
+        $stream = Storage::disk($disk)->readStream($path);
+
+        if (! is_resource($stream)) {
+            return null;
+        }
 
         try {
-            $disk = Storage::disk($info['disk']);
+            $context = hash_init('sha256');
+            hash_update_stream($context, $stream);
 
-            if ($disk->exists($info['path'])) {
-                $this->basis = 'measured_file';
+            return hash_final($context);
+        } finally {
+            fclose($stream);
+        }
+    }
 
-                return $this->durations->durationOf($disk->path($info['path']));
-            }
-        } catch (Throwable) {
-            // Fall through to the intake's measurement of the same bytes, or hold as unassessable.
+    /**
+     * The operator's acceptance, when it was given for this incumbent's bytes and a re-cut of this length.
+     *
+     * @param  array{sermon_id: int, audio_file_path: string, duration_seconds: float|null, basis: string, sha256: string|null}  $measured
+     * @return array<string, mixed>|null
+     */
+    private function acceptanceCovering(MediaProcessingLog $run, array $measured, float $newDuration): ?array
+    {
+        $acceptance = data_get($run->processing_metadata?->toArray(), self::ACCEPTANCE_KEY);
+
+        if (! is_array($acceptance)
+            || ($acceptance['incumbent_sermon_id'] ?? null) !== $measured['sermon_id']
+            || ($acceptance['incumbent_sha256'] ?? null) !== $measured['sha256']
+            || ! is_numeric($acceptance['new_duration_seconds'] ?? null)
+            || abs((float) $acceptance['new_duration_seconds'] - $newDuration) > self::ACCEPTED_LENGTH_TOLERANCE_SECONDS) {
+            return null;
         }
 
-        $recorded = data_get($run->processing_metadata?->toArray(), 'incumbent_recording');
-
-        if (is_array($recorded)
-            && ($recorded['sermon_id'] ?? null) === $incumbent->id
-            && is_numeric($recorded['duration_seconds'] ?? null)
-            && is_string($recorded['sha256'] ?? null)) {
-            $this->basis = 'intake_measurement:'.$recorded['sha256'];
-
-            return (float) $recorded['duration_seconds'];
-        }
-
-        return null;
+        return $acceptance;
     }
 
     private function apply(ServiceSection $section, bool $owed): void

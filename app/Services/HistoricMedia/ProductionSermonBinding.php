@@ -7,6 +7,7 @@ namespace App\Services\HistoricMedia;
 use App\Enums\SermonService;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Models\ServiceSection;
 use App\Services\Import\ProductionCensusExporter;
 use App\Services\Scripture\ScriptureReferenceResolver;
 use App\Services\Scripture\SermonScriptureFilterIndexService;
@@ -64,7 +65,7 @@ class ProductionSermonBinding
         $targets = [];
         $allocated = [];
         foreach ($mapping as $item) {
-            if (! is_array($item) || array_diff(array_keys($item), ['processing_key', 'target_sermon_id', 'corrections']) !== []
+            if (! is_array($item) || array_diff(array_keys($item), ['processing_key', 'target_sermon_id', 'corrections', 'section_targets']) !== []
                 || ! is_string($item['processing_key'] ?? null)
                 || ! array_key_exists('target_sermon_id', $item)
                 || ($item['target_sermon_id'] !== null && (! is_int($item['target_sermon_id']) || $item['target_sermon_id'] < 1))
@@ -81,6 +82,17 @@ class ProductionSermonBinding
             if ($target !== null) {
                 $targets[$target] = true;
             }
+            $sectionTargets = $item['section_targets'] ?? [];
+            if (! is_array($sectionTargets) || ($sectionTargets !== [] && array_is_list($sectionTargets))) {
+                throw new RuntimeException('Production binding section targets must map section keys to sermon ids.');
+            }
+            foreach ($sectionTargets as $sectionKey => $sectionTarget) {
+                if (! is_string($sectionKey) || ! is_int($sectionTarget) || $sectionTarget < 1 || isset($targets[$sectionTarget])) {
+                    throw new RuntimeException('Invalid or doubly mapped production section target.');
+                }
+                $this->guardHeld($sectionTarget);
+                $targets[$sectionTarget] = true;
+            }
         }
         $sourceHash = $bundle['bundle_hash'];
         foreach ($bundle['services'] as &$service) {
@@ -90,6 +102,7 @@ class ProductionSermonBinding
             }
             $target = $runs[$key]['target_sermon_id'];
             $corrections = $runs[$key]['corrections'];
+            $sectionTargets = $runs[$key]['section_targets'] ?? [];
             unset($runs[$key]);
             $row = $target === null ? null : ($census['sermons'][$target] ?? null);
             if ($target !== null && ! is_array($row)) {
@@ -128,11 +141,13 @@ class ProductionSermonBinding
                 $this->validateOldAssets($row);
                 $this->retarget($service, $main['slug'], $row['slug'], true);
             }
+            $sectionEntries = $this->bindSectionTargets($service, $census['sermons'], $sectionTargets, $this->mainPublication($service)['slug']);
             $entries[] = [
                 'processing_key' => $key, 'target_sermon_id' => $target,
                 'corrections' => $corrections, 'slug_allocation' => $allocation,
                 'graph_hash' => $service['media_graph']['logical_hash'],
                 'previous_row' => $row, 'previous_row_hash' => CanonicalJson::hash($row),
+                ...($sectionEntries === [] ? [] : ['section_targets' => $sectionEntries]),
             ];
         }
         unset($service);
@@ -178,6 +193,10 @@ class ProductionSermonBinding
             }
             $target = $entry['target_sermon_id'];
             $this->guardHeld($target);
+            if (is_int($target) && isset($targets[$target])) {
+                throw new RuntimeException('Invalid, duplicate or mismatched production binding target.');
+            }
+            $this->validateSectionTargets($entry, $service, $targets);
             $corrections = $this->normaliseCorrections($entry['corrections'] ?? null, $target);
             if ($target === null) {
                 if ($entry['previous_row'] !== null) {
@@ -249,7 +268,7 @@ class ProductionSermonBinding
                 || CanonicalJson::hash($matching[0]['previous_row'] ?? null) !== $entry['previous_row_hash']
                 || $target->livestream_processing_id !== $entry['processing_key']
                 || $target->slug !== $entry['previous_row']['slug']
-                || ! MediaProcessingLog::query()->where('processing_id', $entry['processing_key'])->where('sermon_id', $target->id)->exists()) {
+                || ! $this->ownsReplacement($entry, $target)) {
                 throw new RuntimeException('Production census replacement history or ownership differs.');
             }
             $row = $entry['previous_row'];
@@ -263,6 +282,179 @@ class ProductionSermonBinding
         }
 
         return $target;
+    }
+
+    /**
+     * Every section target of a run's binding, rechecked as {@see self::verifyTarget()} checks the main one.
+     *
+     * @param  array<string, mixed>|null  $entry
+     */
+    public function verifySectionTargets(?array $entry, bool $lock = false): void
+    {
+        foreach ($entry['section_targets'] ?? [] as $section) {
+            $this->verifyTarget($this->sectionEntry($entry, $section['section_key']), $lock);
+        }
+    }
+
+    /**
+     * The binding of one section's publication, shaped as a run's own entry so the replacement
+     * path treats it the same way: a census-verified production row replaced in place.
+     *
+     * @param  array<string, mixed>|null  $entry
+     * @return array<string, mixed>|null
+     */
+    public function sectionEntry(?array $entry, string $sectionKey): ?array
+    {
+        foreach ($entry['section_targets'] ?? [] as $section) {
+            if (($section['section_key'] ?? null) === $sectionKey) {
+                return [
+                    'processing_key' => $entry['processing_key'],
+                    'section_key' => $sectionKey,
+                    'target_sermon_id' => $section['target_sermon_id'],
+                    'corrections' => [],
+                    'previous_row' => $section['previous_row'],
+                    'previous_row_hash' => $section['previous_row_hash'],
+                    'binding_hash' => $entry['binding_hash'],
+                    'census_sha256' => $entry['census_sha256'],
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A replayed replacement is still owned by its run: the run's sermon for the main
+     * publication, the run's section for a section's.
+     *
+     * @param  array<string, mixed>  $entry
+     */
+    private function ownsReplacement(array $entry, Sermon $target): bool
+    {
+        if (! isset($entry['section_key'])) {
+            return MediaProcessingLog::query()->where('processing_id', $entry['processing_key'])->where('sermon_id', $target->id)->exists();
+        }
+
+        return ServiceSection::query()
+            ->where('published_sermon_id', $target->id)
+            ->whereHas('processingLog', fn ($query) => $query->where('processing_id', $entry['processing_key']))
+            ->exists();
+    }
+
+    /**
+     * Bind each named section publication to its census row, and refuse a section publication
+     * whose slug a census sermon already holds without a binding: on import that slug would
+     * conflict with the unbound publication (233/235, review finding 4).
+     *
+     * @param  array<string, mixed>  $service
+     * @param  array<int, array<string, mixed>>  $census
+     * A section publication that is the main sermon under another key carries the main slug and
+     * is bound with it.
+     *
+     * @param  array<string, int>  $sectionTargets
+     * @return list<array{section_key: string, target_sermon_id: int, previous_row: array<string, mixed>, previous_row_hash: string}>
+     */
+    private function bindSectionTargets(array &$service, array $census, array $sectionTargets, string $mainSlug): array
+    {
+        $entries = [];
+        $censusSlugs = array_column($census, 'slug');
+
+        foreach ($service['media_graph']['publications'] as $publication) {
+            $sectionKey = $publication['section_key'] ?? null;
+
+            if ($sectionKey === null || $publication['slug'] === $mainSlug || isset($sectionTargets[$sectionKey])) {
+                continue;
+            }
+
+            if (in_array($publication['slug'], $censusSlugs, true)) {
+                throw new RuntimeException('Section publication slug belongs to an unmapped census sermon; enumerate its section target: '.$sectionKey);
+            }
+        }
+
+        ksort($sectionTargets);
+
+        foreach ($sectionTargets as $sectionKey => $target) {
+            $publication = $this->sectionPublication($service, $sectionKey);
+            $row = $census[$target] ?? null;
+
+            if ($publication['slug'] === $mainSlug) {
+                throw new RuntimeException('A section publication that is the main sermon is bound by the run, not as a section.');
+            }
+
+            if (! is_array($row)) {
+                throw new RuntimeException('Production section target is absent from census.');
+            }
+
+            // The content type may differ: staging retyped the row as the section's talk (233 from
+            // sermon to partner update), and the replacement applies that retype as a correction.
+            if (! $this->sameService($row, $service)) {
+                throw new RuntimeException('Production section target service identity differs from census.');
+            }
+
+            $this->validateOldAssets($row);
+            $this->retarget($service, $publication['slug'], $row['slug'], true);
+            $entries[] = [
+                'section_key' => $sectionKey, 'target_sermon_id' => $target,
+                'previous_row' => $row, 'previous_row_hash' => CanonicalJson::hash($row),
+            ];
+        }
+
+        return $entries;
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry
+     * @param  array<string, mixed>  $service
+     * @param  array<int, true>  $targets
+     */
+    private function validateSectionTargets(array $entry, array $service, array &$targets): void
+    {
+        $sections = $entry['section_targets'] ?? [];
+
+        if (! is_array($sections) || ! array_is_list($sections)) {
+            throw new RuntimeException('Invalid production section targets.');
+        }
+
+        foreach ($sections as $section) {
+            $target = is_array($section) ? ($section['target_sermon_id'] ?? null) : null;
+            $row = is_array($section) ? ($section['previous_row'] ?? null) : null;
+
+            if (! is_int($target) || $target < 1 || isset($targets[$target]) || ! is_array($row)
+                || ! is_string($section['section_key'] ?? null)
+                || ($row['id'] ?? null) !== $target
+                || ($section['previous_row_hash'] ?? null) !== CanonicalJson::hash($row)
+                || ! $this->sameService($row, $service)) {
+                throw new RuntimeException('Invalid, duplicate or mismatched production section target.');
+            }
+
+            $this->guardHeld($target);
+            $publication = $this->sectionPublication($service, $section['section_key']);
+
+            if (($row['slug'] ?? null) !== $publication['slug']) {
+                throw new RuntimeException('Production section target does not match its publication.');
+            }
+
+            $targets[$target] = true;
+            $this->validateOldAssets($row);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $service
+     * @return array<string, mixed>
+     */
+    private function sectionPublication(array $service, string $sectionKey): array
+    {
+        $matches = array_values(array_filter(
+            $service['media_graph']['publications'] ?? [],
+            static fn (array $item): bool => ($item['section_key'] ?? null) === $sectionKey,
+        ));
+
+        if (count($matches) !== 1) {
+            throw new RuntimeException('Production section target names no single publication: '.$sectionKey);
+        }
+
+        return $matches[0];
     }
 
     /** @param array<string, mixed> $row */
@@ -352,19 +544,27 @@ class ProductionSermonBinding
      */
     public function comparableHash(array $graph, ?array $entry, bool $expected = false): string
     {
-        if (($entry['target_sermon_id'] ?? null) === null) {
+        $rows = ($entry['target_sermon_id'] ?? null) === null ? [] : [$entry['previous_row']];
+
+        foreach ($entry['section_targets'] ?? [] as $section) {
+            $rows[] = $section['previous_row'];
+        }
+
+        if ($rows === []) {
             return $graph['logical_hash'];
         }
 
-        if ($expected && ($entry['previous_row']['partial_recording'] ?? false)) {
-            foreach ($graph['publications'] as &$publication) {
-                if ($publication['slug'] === $entry['previous_row']['slug']) {
-                    $publication['partial_recording'] = true;
+        foreach ($rows as $row) {
+            if ($expected && ($row['partial_recording'] ?? false)) {
+                foreach ($graph['publications'] as &$publication) {
+                    if ($publication['slug'] === $row['slug']) {
+                        $publication['partial_recording'] = true;
+                    }
                 }
+                unset($publication);
             }
-            unset($publication);
+            $graph = $this->maskKeptEditorial($graph, $row['slug']);
         }
-        $graph = $this->maskKeptEditorial($graph, $entry['previous_row']['slug']);
 
         return app(HistoricProcessingResultInventory::class)->logicalHash($graph);
     }

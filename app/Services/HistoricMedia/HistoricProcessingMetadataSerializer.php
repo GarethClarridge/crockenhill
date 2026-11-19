@@ -61,6 +61,9 @@ class HistoricProcessingMetadataSerializer
         // The decision travels on the sermon's own `recording_metadata`.
         'recording_tail',
         'reconciliation_triggers',
+        // The shortening comparison and the operator's acceptance of it judge this machine's incumbent.
+        'recut_shortening',
+        'recut_shortening_acceptance',
         'rescinded_exclusions',
         'retirement',
         'sermon_adopted',

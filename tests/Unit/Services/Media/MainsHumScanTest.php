@@ -78,6 +78,26 @@ class MainsHumScanTest extends TestCase
         $this->assertSame(1, app(MainsHumScan::class)->scan($path, 10, 20)['segments']);
     }
 
+    /**
+     * Review finding 7: the whole 2 kHz decode as a PHP array exhausted the 512 MiB worker limit
+     * on a 70-minute part. Only the sampled segments are held now, whatever the part's length.
+     */
+    #[Test]
+    public function a_seventy_five_minute_part_is_scanned_in_a_small_fraction_of_the_worker_limit(): void
+    {
+        $path = $this->directory.'/long-part.wav';
+        (new Process(['/usr/bin/ffmpeg', '-v', 'error', '-y', '-f', 'lavfi',
+            '-i', 'anoisesrc=color=pink:amplitude=0.2:sample_rate=2000:duration=4500:seed=7', $path]))->setTimeout(300)->mustRun();
+        $baseline = memory_get_usage();
+        memory_reset_peak_usage();
+
+        $scan = app(MainsHumScan::class)->scan($path, 0, 4500);
+
+        $this->assertSame(8, $scan['segments']);
+        $this->assertEqualsWithDelta(4500.0, $scan['seconds'], 1.0);
+        $this->assertLessThan(64 * 1024 * 1024, memory_get_peak_usage() - $baseline, 'The scan holds segments, not the whole part.');
+    }
+
     private function recording(string $name, ?float $humHz, int $seconds = 40): string
     {
         $path = $this->directory.'/'.$name;

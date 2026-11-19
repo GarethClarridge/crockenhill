@@ -6,7 +6,9 @@ namespace Tests\Support;
 
 use App\Enums\AudioProfile;
 use App\Jobs\PrepareSectionPublicationCandidates;
+use App\Models\ServiceSection;
 use App\Services\Media\Audio\AudioTreatmentSettings;
+use App\Support\PublicationCandidate;
 use App\Support\MediaProcessingVersion;
 use Illuminate\Support\Str;
 
@@ -28,6 +30,23 @@ final class PublicationCandidateFixture
             'media_processing' => MediaProcessingVersion::signature(),
             'audio_treatment' => self::audioReport($profile, $overrides, $report),
         ];
+    }
+
+    /**
+     * Record, as preparation does, the bytes of the files the section's candidate names now.
+     * Call it once the files are in place: reuse and publication check them (review finding 9).
+     */
+    public static function recordDigests(ServiceSection $section): ServiceSection
+    {
+        $section->refresh();
+        $metadata = $section->metadata?->toArray() ?? [];
+        $metadata['publication_candidate_extraction'] = [
+            ...($metadata['publication_candidate_extraction'] ?? []),
+            PublicationCandidate::DIGESTS_KEY => PublicationCandidate::digests($section, $section->extractedAssetDisk()),
+        ];
+        $section->update(['metadata' => $metadata]);
+
+        return $section->fresh() ?? $section;
     }
 
     /**

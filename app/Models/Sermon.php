@@ -592,6 +592,33 @@ class Sermon extends Model implements Sitemapable
         return $this->recording_availability === RecordingAvailability::NoRecording;
     }
 
+    /**
+     * R2: what a sermon kept without a recording takes on when a verified recording is attached.
+     *
+     * It has a recording again, so the public page, the API and readiness must say so; the reason
+     * it had none is kept as provenance under `recovered_from_no_recording` (review finding 12).
+     *
+     * @return array{recording_availability?: RecordingAvailability, recording_metadata?: array<string, mixed>}
+     */
+    public function recordingRecoveredAttributes(): array
+    {
+        if (! $this->hasNoRecording()) {
+            return [];
+        }
+
+        $metadata = $this->recording_metadata ?? [];
+        $previous = is_array($metadata['no_recording'] ?? null) ? $metadata['no_recording'] : [];
+        unset($metadata['no_recording']);
+
+        return [
+            'recording_availability' => RecordingAvailability::Available,
+            'recording_metadata' => [
+                ...$metadata,
+                'recovered_from_no_recording' => [...$previous, 'recovered_at' => now()->toIso8601String()],
+            ],
+        ];
+    }
+
     public function hasVideo(): bool
     {
         return filled($this->video_file_path);

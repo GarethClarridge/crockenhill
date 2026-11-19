@@ -47,7 +47,7 @@ class FlagSermonRunsIntoRecordingEnd
         }
 
         $sermonEnd = $segments[$last]['end_time'];
-        $assessment = $this->assessment->assess($rms, $sermonEnd, $this->cues($run));
+        $assessment = $this->assessment->assess($rms, $sermonEnd, $this->cues($run), (float) $segments[$last]['start_time']);
         $trimTo = $assessment['trim_to_seconds'];
         $cut = $trimTo !== null && $sermonEnd > $trimTo && $trimTo > $segments[$last]['start_time'] ? $trimTo : null;
 

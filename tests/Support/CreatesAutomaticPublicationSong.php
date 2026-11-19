@@ -38,7 +38,7 @@ trait CreatesAutomaticPublicationSong
         Storage::disk('public')->put($section->extracted_video_path, 'video');
         $this->storeAutomaticSongEvidence($section);
 
-        return $section->fresh();
+        return PublicationCandidateFixture::recordDigests($section);
     }
 
     /** @param list<array{start: float, end: float, text: string}>|null $cues */
