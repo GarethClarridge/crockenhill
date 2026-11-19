@@ -7,8 +7,8 @@ namespace App\Models;
 use App\Data\ThumbnailMetadata;
 use App\Data\ThumbnailMetadataCast;
 use App\Enums\MediaType;
-use App\Enums\ProcessingIntent;
 use App\Enums\PreacherSource;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonReferenceProvenance;
 use App\Enums\SermonService;
@@ -29,7 +29,6 @@ use App\Support\MediaAssetPath;
 use App\Support\PlaceholderSermonTitle;
 use App\Support\SermonProcessingState;
 use Database\Factories\SermonFactory;
-use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Collection;
@@ -39,6 +38,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Spatie\Sitemap\Contracts\Sitemapable;
@@ -85,6 +85,7 @@ use Spatie\Sitemap\Tags\Url;
  * @property bool $show_summary
  * @property bool $show_points
  * @property bool $partial_recording
+ * @property array<string, mixed>|null $recording_metadata how the recording ends, and where `partial_recording` came from
  * @property ?string $transcript_file_path
  * @property ?string $thumbnail_file_path
  * @property ?Carbon $thumbnail_generated_at
@@ -171,6 +172,7 @@ class Sermon extends Model implements Sitemapable
         'show_summary', // Toggle to show/hide AI-generated summary
         'show_points', // Toggle to show/hide AI-generated points
         'partial_recording', // Only part of the talk was recorded; the public page says so
+        'recording_metadata',
         'transcript_file_path', // Renamed from 'transcript_path' for consistency
         'thumbnail_file_path', // Renamed from 'thumbnail_path' for consistency
         'thumbnail_generated_at', // Timestamp when thumbnail was generated
@@ -213,6 +215,7 @@ class Sermon extends Model implements Sitemapable
             'show_summary' => 'boolean',
             'show_points' => 'boolean',
             'partial_recording' => 'boolean',
+            'recording_metadata' => 'array',
             'source_type' => SermonSourceType::class,
             'video_quality_status' => SermonVideoQualityStatus::class,
             'video_visibility_override' => SermonVideoVisibilityOverride::class,

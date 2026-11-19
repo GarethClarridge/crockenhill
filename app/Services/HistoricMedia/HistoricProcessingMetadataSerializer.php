@@ -58,6 +58,8 @@ class HistoricProcessingMetadataSerializer
         'public_audio',
         'purge',
         're_extraction',
+        // The decision travels on the sermon's own `recording_metadata`.
+        'recording_tail',
         'reconciliation_triggers',
         'rescinded_exclusions',
         'retirement',

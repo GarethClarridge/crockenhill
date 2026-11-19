@@ -324,6 +324,7 @@ class HistoricProcessingResultInventory
             'show_summary' => $sermon->show_summary,
             'show_points' => $sermon->show_points,
             'partial_recording' => $sermon->partial_recording,
+            'recording_metadata' => $sermon->recording_metadata,
             'duration' => $sermon->duration,
             'segment_start_time' => $sermon->segment_start_time,
             'segment_end_time' => $sermon->segment_end_time,

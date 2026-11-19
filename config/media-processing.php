@@ -722,6 +722,20 @@ return [
         ],
     ],
 
+    /*
+    | How a recording ends (audio-only plan R1, §4.7). A trailing run of RMS frames at or below
+    | `floor_db` lasting at least `min_seconds` to the end of the file is padding: a codec's digital
+    | floor reads -inf or below -90 dB, a noise-gated stream -84 to -95 dB. Padding alone proves no
+    | loss; a sermon that ends within `runs_into_seconds` of the last audible moment is judged on
+    | its last words. A span running into padding is cut `trim_margin_seconds` after the last sound.
+    */
+    'recording_tail' => [
+        'floor_db' => -80.0,
+        'min_seconds' => 15.0,
+        'runs_into_seconds' => 5.0,
+        'trim_margin_seconds' => 0.5,
+    ],
+
     'section_publishing' => [
         'enabled' => env('SERVICE_SECTION_PUBLISHING_ENABLED', true),
         'handlers' => [

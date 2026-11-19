@@ -92,7 +92,7 @@ class SermonCreationService
             ?? $this->findByDateServiceAndType($sermonDate, $service, $options);
 
         if (blank($existing)) {
-            return $this->withReviewedSeries($this->createFresh($processingLog, $options, $sermonDate, $service), $options);
+            return $this->withRecordingEnd($this->withReviewedSeries($this->createFresh($processingLog, $options, $sermonDate, $service), $options), $processingLog, $options);
         }
 
         $this->assertNotSeeded($existing);
@@ -102,7 +102,7 @@ class SermonCreationService
         $incomingLevel = $this->detectIncomingRichness($processingLog, $options);
         $action = $this->decideUpsertAction($existingLevel, $incomingLevel);
 
-        return $this->withReviewedSeries(match ($action) {
+        return $this->withRecordingEnd($this->withReviewedSeries(match ($action) {
             SermonUpsertAction::Enrich => $this->enrichExisting($existing, $processingLog, $options),
             SermonUpsertAction::Replace => $this->replaceExisting($existing, $processingLog, $options),
             SermonUpsertAction::Reject => $this->rejectOrForce(
@@ -113,7 +113,44 @@ class SermonCreationService
                 $existingLevel,
                 $incomingLevel,
             ),
-        }, $options);
+        }, $options), $processingLog, $options);
+    }
+
+    /**
+     * R1: the main sermon takes the run's judgement of how its recording ends.
+     *
+     * A lost ending sets `partial_recording`, a complete one clears a flag the pipeline set before;
+     * an ambiguous ending changes nothing and waits for the operator. A flag the pipeline did not
+     * set (by hand, or imported) is never touched, so a retry keeps a manual decision.
+     */
+    private function withRecordingEnd(Sermon $sermon, MediaProcessingLog $processingLog, SermonCreationOptions $options): Sermon
+    {
+        $assessment = data_get($processingLog->processing_metadata?->toArray(), 'recording_tail');
+
+        if ($options->publishingSection instanceof ServiceSection || ! is_array($assessment)) {
+            return $sermon;
+        }
+
+        $recorded = $sermon->recording_metadata ?? [];
+        $pipelineOwnsFlag = ! $sermon->partial_recording || ($recorded['partial_recording_source'] ?? null) === 'pipeline';
+        $proposed = $assessment['partial_recording'] ?? null;
+        $updates = ['recording_metadata' => [
+            ...$recorded,
+            'tail' => $assessment['tail'] ?? null,
+            'decision' => $assessment['decision'] ?? null,
+            'last_words' => $assessment['last_words'] ?? null,
+            'processing_id' => $processingLog->processing_id,
+            'assessed_at' => now()->toIso8601String(),
+        ]];
+
+        if (is_bool($proposed) && $pipelineOwnsFlag) {
+            $updates['partial_recording'] = $proposed;
+            $updates['recording_metadata']['partial_recording_source'] = $proposed ? 'pipeline' : null;
+        }
+
+        $sermon->forceFill($updates)->save();
+
+        return $sermon;
     }
 
     /**

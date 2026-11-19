@@ -974,6 +974,59 @@ class SermonCreationServiceTest extends TestCase
     }
 
     #[Test]
+    public function a_sermon_that_lost_its_ending_to_the_recording_is_marked_partial(): void
+    {
+        $sermon = $this->service->createSermon($this->runWithTail('lost_ending', true, '2009-03-01'), $this->tailOptions('2009-03-01'));
+
+        $this->assertTrue($sermon->fresh()->partial_recording);
+        $this->assertSame('pipeline', $sermon->fresh()->recording_metadata['partial_recording_source']);
+        $this->assertSame('lost_ending', $sermon->fresh()->recording_metadata['decision']);
+    }
+
+    #[Test]
+    public function a_hand_set_partial_flag_survives_a_recut_that_finds_the_ending_complete(): void
+    {
+        Sermon::factory()->create([
+            'date' => '2009-03-08', 'service' => SermonService::Morning, 'content_type' => TalkType::Sermon,
+            'partial_recording' => true, 'recording_metadata' => null, 'audio_file_path' => 'sermons/a.mp3', 'video_file_path' => null,
+        ]);
+
+        $sermon = $this->service->createSermon($this->runWithTail('complete_padded', false, '2009-03-08'), $this->tailOptions('2009-03-08'));
+
+        $this->assertTrue($sermon->fresh()->partial_recording);
+        $this->assertSame('complete_padded', $sermon->fresh()->recording_metadata['decision']);
+    }
+
+    #[Test]
+    public function an_ambiguous_ending_changes_no_flag(): void
+    {
+        $sermon = $this->service->createSermon($this->runWithTail('ambiguous_ending', null, '2009-03-15'), $this->tailOptions('2009-03-15'));
+
+        $this->assertFalse($sermon->fresh()->partial_recording);
+        $this->assertSame('ambiguous_ending', $sermon->fresh()->recording_metadata['decision']);
+    }
+
+    private function runWithTail(string $decision, ?bool $partial, string $date): MediaProcessingLog
+    {
+        return MediaProcessingLog::factory()->audio()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'extracted_date' => $date, 'extracted_service' => SermonService::Morning,
+            'processing_metadata' => ['recording_tail' => [
+                'decision' => $decision, 'partial_recording' => $partial, 'last_words' => 'words',
+                'tail' => ['padded' => true, 'padded_seconds' => 300.0],
+            ]],
+        ]);
+    }
+
+    private function tailOptions(string $date): SermonCreationOptions
+    {
+        return new SermonCreationOptions(
+            audioFilePath: "sermons/audio/{$date}.mp3", originalFilename: 'service.mp3',
+            sourceType: SermonSourceType::AudioService, service: SermonService::Morning, date: $date,
+        );
+    }
+
+    #[Test]
     public function an_audio_service_cut_does_not_displace_a_sermon_with_video(): void
     {
         $videoLog = MediaProcessingLog::factory()->livestream()->create();

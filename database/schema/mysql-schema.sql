@@ -1148,9 +1148,9 @@ CREATE TABLE `sermon_redirects` (
   `from_sermon_id` int unsigned NOT NULL,
   `to_sermon_id` int unsigned NOT NULL,
   `historic_import_operation_id` bigint unsigned NOT NULL,
-  `release_batch_key` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `prior_publication_state` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `reason` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `release_batch_key` varchar(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `prior_publication_state` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reason` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
@@ -1222,6 +1222,7 @@ CREATE TABLE `sermons` (
   `points` text CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci,
   `show_points` tinyint(1) NOT NULL DEFAULT '0',
   `partial_recording` tinyint(1) NOT NULL DEFAULT '0',
+  `recording_metadata` json DEFAULT NULL,
   `transcript_file_path` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `thumbnail_file_path` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `thumbnail_generated_at` timestamp NULL DEFAULT NULL,
@@ -1968,3 +1969,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_181832_add_p
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_185217_add_audio_service_to_sermon_source_type',116);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_191116_add_output_media_kind_to_service_sections_and_song_videos',117);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_19_110103_create_sermon_redirects_table',118);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_19_112100_add_recording_metadata_to_sermons_table',119);

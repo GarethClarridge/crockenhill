@@ -404,6 +404,82 @@ class ExtractSermonTest extends TestCase
         @unlink($extractedAudioFile);
     }
 
+    /**
+     * R1: a sermon that runs on into minutes of digital zero is cut at its last sound, and an
+     * ending with no words to judge it by is held for the operator rather than marked partial.
+     */
+    #[Test]
+    public function a_sermon_running_into_digital_padding_is_cut_at_its_last_sound_and_held(): void
+    {
+        config(['media-processing.storage.temp_disk' => 'local']);
+        config(['filesystems.disks.local.driver' => 'local']);
+
+        $tempDir = storage_path('app/livestreams');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+        $sourceFile = $tempDir.'/padded-service.mp3';
+        file_put_contents($sourceFile, str_repeat("\xFF\xFB", 512));
+        $extractedDir = storage_path('app/extracted');
+        if (! is_dir($extractedDir)) {
+            mkdir($extractedDir, 0755, true);
+        }
+        $extractedAudioFile = $extractedDir.'/padded-service.mp3';
+        file_put_contents($extractedAudioFile, str_repeat("\xFF\xFB", 512));
+
+        $lines = [];
+        for ($frame = 0; $frame * 0.5 < 2000.0; $frame++) {
+            $time = $frame * 0.5;
+            $lines[] = "frame:{$frame} pts:{$frame} pts_time:{$time}";
+            $lines[] = 'lavfi.astats.Overall.RMS_level='.($time < 1500.0 ? '-24.0' : '-inf');
+        }
+        Storage::disk('local')->put('temp/rms_padded.log', implode("\n", $lines));
+
+        $log = MediaProcessingLog::factory()->audio()->pending()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_start_time' => 600.0,
+            'sermon_end_time' => 1800.0,
+            'source_file_path' => 'livestreams/padded-service.mp3',
+            'rms_log_path' => 'temp/rms_padded.log',
+        ]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id, 'section_type' => 'sermon',
+            'start_time' => 600.0, 'end_time' => 1800.0, 'duration' => 1200.0, 'needs_manual_review' => false,
+            'metadata' => ['confidence_level' => 'high', 'classification_mode' => 'openlp_aligned'],
+        ]);
+
+        $mockExtractor = $this->createMock(VideoExtractionService::class);
+        $mockExtractor->expects($this->once())
+            ->method('extractMedia')
+            ->with(
+                $this->anything(),
+                $this->callback(fn (array $spans): bool => abs((float) end($spans)['end_time'] - 1500.0) < 1.0),
+                AudioProfile::Speech, $this->anything(), $this->anything(), $this->anything(), true, $this->anything(), false, $this->anything(),
+            )
+            ->willReturn(new ExtractedMedia(null, 'temp/padded-service.mp3', null, [
+                'passed' => true, 'expected_samples' => 43_224_000, 'observed_samples' => 43_224_000, 'sample_rate' => 48000, 'tolerance_samples' => 2305,
+            ]));
+        $mockExtractor->expects($this->once())
+            ->method('storePublicAudio')
+            ->willReturn(['audio_path' => 'extracted/padded-service.mp3', 'full_path' => $extractedAudioFile, 'size' => 1024]);
+
+        Log::shouldReceive('info')->zeroOrMoreTimes();
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        $this->runJob(new ExtractSermon($log), $mockExtractor, $this->createStub(VideoStorageService::class));
+
+        $tail = $log->fresh()->processing_metadata->toArray()['recording_tail'];
+        $this->assertSame('ambiguous_ending', $tail['decision']);
+        // The extraction plan already stops at the last sound; the trim is the backstop for one that does not.
+        $this->assertEqualsWithDelta(1500.0, $tail['sermon_end_seconds'], 1.0);
+        $this->assertEqualsWithDelta(500.0, $tail['tail']['padded_seconds'], 1.0);
+        $this->assertContains('sermon_runs_into_recording_end', $section->fresh()->metadata->toArray()['review_flags']);
+
+        @unlink($sourceFile);
+        @unlink($extractedAudioFile);
+        Storage::disk('local')->delete('temp/rms_padded.log');
+    }
+
     #[Test]
     public function it_uses_named_section_bounds_even_when_the_legacy_preference_is_disabled(): void
     {

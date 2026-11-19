@@ -9,6 +9,7 @@ use App\Actions\FlagSermonAudioLoudnessMissed;
 use App\Actions\FlagSermonAudioPartUntreated;
 use App\Actions\FlagSermonAudioSpeechNearNoise;
 use App\Actions\FlagSermonRecutShortening;
+use App\Actions\FlagSermonRunsIntoRecordingEnd;
 use App\Data\ServiceSectionMetadata;
 use App\Data\ServiceSermonAbsence;
 use App\Data\ServiceStructure;
@@ -24,8 +25,8 @@ use App\Services\Media\Video\VideoExtractionService;
 use App\Services\Media\Video\VideoStorageService;
 use App\Services\Processing\ProcessingNotificationRouter;
 use App\Services\Processing\ProcessingRunOrchestrator;
-use App\Services\Processing\SermonMetadataIntegrationService;
 use App\Services\Processing\RequiredMediaOutputs;
+use App\Services\Processing\SermonMetadataIntegrationService;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\BetterSermonRecording;
 use App\Services\Sermon\SermonExtractionPlanResolver;
@@ -111,6 +112,20 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 $this->logStepSkipped(ChurchServiceProcessingTimeline::EXTRACT_SERMON, 'Awaiting manual sermon review');
 
                 return;
+            }
+
+            // R1: a sermon running into digital padding is cut at its last sound, and its ending judged.
+            $endsAtLastSound = app(FlagSermonRunsIntoRecordingEnd::class)($this->processingLog, $extractionPlan['segments']);
+
+            if ($endsAtLastSound !== null) {
+                $lastSpan = count($extractionPlan['segments']) - 1;
+                $extractionPlan['segments'] = array_map(
+                    static fn (array $span, int $index): array => $index === $lastSpan
+                        ? ['start_time' => $span['start_time'], 'end_time' => $endsAtLastSound]
+                        : $span,
+                    $extractionPlan['segments'],
+                    array_keys($extractionPlan['segments']),
+                );
             }
 
             $firstSegment = $extractionPlan['segments'][0] ?? null;

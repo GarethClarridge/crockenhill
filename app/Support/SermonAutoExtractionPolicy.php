@@ -9,12 +9,13 @@ use App\Actions\FlagSermonAudioLengthMismatch;
 use App\Actions\FlagSermonAudioLoudnessMissed;
 use App\Actions\FlagSermonAudioPartUntreated;
 use App\Actions\FlagSermonAudioSpeechNearNoise;
-use App\Actions\FlagSermonRecutShortening;
 use App\Actions\FlagSermonPartsNotExtracted;
+use App\Actions\FlagSermonRecutShortening;
 use App\Actions\FlagSermonTextPredatesEvidence;
 use App\Actions\HoldSectionForContentReview;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\TranscriptCueBoundaries;
+use App\Services\Media\Audio\RecordingTailAssessment;
 
 /**
  * Decides whether a section's review state still permits automatic sermon
@@ -99,6 +100,7 @@ class SermonAutoExtractionPolicy
         FlagSermonAudioLoudnessMissed::FLAG,
         FlagSermonAudioSpeechNearNoise::FLAG,
         FlagSermonRecutShortening::FLAG,
+        RecordingTailAssessment::FLAG,
         FlagPublishedReferenceContradictsSermon::FLAG,
     ];
 
