@@ -47,6 +47,12 @@ class FlagSermonRecutShortening
     /** Run metadata holding the operator's acceptance of one held comparison. */
     public const ACCEPTANCE_KEY = 'recut_shortening_acceptance';
 
+    /** The `sermon_binding.source` of a run the operator's identity bindings tied to an archive row. */
+    private const ARCHIVE_BINDING_SOURCE = 'audio_only_identity_bindings';
+
+    /** What `waived` records when the archive binding stood in for the operator's confirmation. */
+    public const WAIVED_BY_ARCHIVE_BINDING = 'archive_binding';
+
     /** How far the resumed re-cut may differ in length from the one the operator accepted. */
     private const ACCEPTED_LENGTH_TOLERANCE_SECONDS = 1.0;
 
@@ -134,6 +140,7 @@ class FlagSermonRecutShortening
         $lost = $oldDuration === null ? null : $oldDuration - $newDuration;
         $held = $oldDuration === null || ($lost >= $seconds && $lost >= $fraction * $oldDuration);
         $acceptance = $held ? $this->acceptanceCovering($run, $measured, $newDuration) : null;
+        $waived = $held && $acceptance === null && $this->isBoundToArchiveRow($run);
 
         $assessment = [
             'incumbent_sermon_id' => $measured['sermon_id'],
@@ -145,8 +152,9 @@ class FlagSermonRecutShortening
             'lost_seconds' => $lost,
             'lost_fraction' => $lost === null || $oldDuration <= 0 ? null : $lost / $oldDuration,
             'thresholds' => ['seconds' => $seconds, 'fraction' => $fraction],
-            'held' => $held && $acceptance === null,
+            'held' => $held && $acceptance === null && ! $waived,
             'accepted' => $acceptance,
+            'waived' => $waived ? self::WAIVED_BY_ARCHIVE_BINDING : null,
         ];
         $held = $assessment['held'];
 
@@ -161,6 +169,18 @@ class FlagSermonRecutShortening
         }
 
         return $assessment;
+    }
+
+    /**
+     * Whether the operator's identity bindings declared the archive row this run replaces.
+     *
+     * Such a row holds a whole side nobody hears, and the ruling (11-20) is that the pipeline's
+     * cut replaces it, so a much shorter cut is the expected outcome and not a reason to hold. The
+     * loss is still measured and recorded on the assessment.
+     */
+    private function isBoundToArchiveRow(MediaProcessingLog $run): bool
+    {
+        return data_get($run->processing_metadata?->toArray(), 'sermon_binding.source') === self::ARCHIVE_BINDING_SOURCE;
     }
 
     /**

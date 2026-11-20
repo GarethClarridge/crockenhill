@@ -151,6 +151,39 @@ class FlagSermonRecutShorteningTest extends TestCase
         $this->assertSame(600.0, $assessment['lost_seconds']);
     }
 
+    /**
+     * The operator's identity bindings declare the archive row the audio-only run stands in for.
+     * That row's recording is a whole side nobody hears, and the ruling is that the pipeline's cut
+     * replaces it, so a shorter cut is expected and not held. The loss is still recorded.
+     */
+    #[Test]
+    public function a_cut_bound_to_an_archive_row_by_the_identity_bindings_is_recorded_but_not_held(): void
+    {
+        $this->oldFileMeasures(2900.0);
+        $this->run->update(['processing_metadata' => [
+            'sermon_binding' => ['main_sermon_id' => $this->incumbent->id, 'source' => 'audio_only_identity_bindings'],
+        ]]);
+
+        $assessment = app(FlagSermonRecutShortening::class)($this->run->fresh(), 2000.0);
+
+        $this->assertFalse($assessment['held']);
+        $this->assertSame('archive_binding', $assessment['waived'] ?? null);
+        $this->assertSame(900.0, $assessment['lost_seconds']);
+        $this->assertNotContains(FlagSermonRecutShortening::FLAG, $this->section->fresh()->metadata->toArray()['review_flags'] ?? []);
+        $this->assertFalse($this->section->fresh()->needs_manual_review);
+    }
+
+    #[Test]
+    public function a_binding_from_anywhere_else_still_holds_a_much_shorter_cut(): void
+    {
+        $this->oldFileMeasures(2900.0);
+        $this->run->update(['processing_metadata' => [
+            'sermon_binding' => ['main_sermon_id' => $this->incumbent->id, 'source' => 'something_else'],
+        ]]);
+
+        $this->assertTrue(app(FlagSermonRecutShortening::class)($this->run->fresh(), 2000.0)['held']);
+    }
+
     #[Test]
     public function the_incumbent_is_hashed_when_it_is_measured(): void
     {
