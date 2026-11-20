@@ -582,7 +582,8 @@ class SermonCreationService
         $this->refreshAiField($existing, $updates, 'series', filled($options->id3Series)
             ? $options->id3Series
             : ($options->aiAnalysis['series'] ?? null));
-        if ($existing->reference_provenance !== SermonReferenceProvenance::Curated) {
+        if ($existing->reference_provenance !== SermonReferenceProvenance::Curated
+            && ! $this->boundRowKeepsItsProvidedReference($existing, $processingLog)) {
             $this->refreshAiField($existing, $updates, 'reference', filled($options->id3Reference)
                 ? $options->id3Reference
                 : ($options->aiAnalysis['reference'] ?? null));
@@ -701,6 +702,18 @@ class SermonCreationService
         if (filled($options->aiAnalysis['points'] ?? null)) {
             $updates['points'] = $options->aiAnalysis['points'];
         }
+    }
+
+    /**
+     * An archive row an identity binding names carries the reference it was given, before references
+     * recorded their provenance. A re-cut bound to that row keeps it: the analysis refreshes a legacy
+     * row's reference only when the run is not bound to it, and fills one the row lacks.
+     */
+    private function boundRowKeepsItsProvidedReference(Sermon $existing, MediaProcessingLog $processingLog): bool
+    {
+        $boundId = data_get($processingLog->processing_metadata?->toArray(), 'sermon_binding.main_sermon_id');
+
+        return $boundId === $existing->id && filled($existing->reference);
     }
 
     /**

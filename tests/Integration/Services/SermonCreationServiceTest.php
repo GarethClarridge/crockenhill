@@ -89,6 +89,34 @@ class SermonCreationServiceTest extends TestCase
     }
 
     #[Test]
+    #[TestWith(['Ephesians 2', true, 'Ephesians 2'])]
+    #[TestWith(['Ephesians 2', false, 'Ephesians 2:1-22'])]
+    #[TestWith([null, true, 'Ephesians 2:1-22'])]
+    public function a_bound_archive_rows_provided_reference_is_kept_and_a_blank_one_is_filled(?string $reference, bool $bound, string $expected): void
+    {
+        $existing = Sermon::factory()->create([
+            'date' => '2009-07-19', 'service' => SermonService::Morning,
+            'content_type' => TalkType::Sermon, 'source_type' => SermonSourceType::AudioUpload,
+            'audio_file_path' => 'audio/old.mp3', 'video_file_path' => null,
+            'livestream_processing_id' => null, 'reference' => $reference,
+            'reference_provenance' => null,
+        ]);
+        $log = MediaProcessingLog::factory()->audio()->create([
+            'processing_metadata' => $bound ? ['sermon_binding' => ['main_sermon_id' => $existing->id]] : [],
+        ]);
+
+        $result = $this->service->createSermon($log, new SermonCreationOptions(
+            audioFilePath: 'audio/new.mp3', originalFilename: 'replacement.mp3',
+            sourceType: SermonSourceType::AudioUpload,
+            date: '2009-07-19', service: SermonService::Morning,
+            aiAnalysis: ['reference' => 'Ephesians 2:1-22'],
+        ));
+
+        $this->assertSame($existing->id, $result->id);
+        $this->assertSame($expected, $result->reference);
+    }
+
+    #[Test]
     public function it_refuses_to_replace_media_owned_by_another_storage_custody(): void
     {
         config(['media-processing.storage.sermon_disk' => 'historic_staging']);
