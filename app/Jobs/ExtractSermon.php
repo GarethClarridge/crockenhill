@@ -11,6 +11,7 @@ use App\Actions\FlagSermonAudioSpeechNearNoise;
 use App\Actions\AcceptSermonRecutShortening;
 use App\Actions\FlagSermonRecutShortening;
 use App\Actions\FlagSermonRunsIntoRecordingEnd;
+use App\Actions\TrimSermonLeadingQuiet;
 use App\Data\ServiceSectionMetadata;
 use App\Data\ServiceSermonAbsence;
 use App\Data\ServiceStructure;
@@ -128,6 +129,13 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                     $extractionPlan['segments'],
                     array_keys($extractionPlan['segments']),
                 );
+            }
+
+            // A cut that opens on many near-silent seconds starts just ahead of the voice.
+            $startsAtVoice = app(TrimSermonLeadingQuiet::class)($this->processingLog, $extractionPlan['segments']);
+
+            if ($startsAtVoice !== null) {
+                $extractionPlan['segments'][0] = ['start_time' => $startsAtVoice, 'end_time' => $extractionPlan['segments'][0]['end_time']];
             }
 
             $firstSegment = $extractionPlan['segments'][0] ?? null;

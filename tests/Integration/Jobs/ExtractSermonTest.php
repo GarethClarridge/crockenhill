@@ -481,6 +481,80 @@ class ExtractSermonTest extends TestCase
         Storage::disk('local')->delete('temp/rms_padded.log');
     }
 
+    /**
+     * A sermon whose cut opens on a hundred near-silent seconds is cut from a second before its voice.
+     */
+    #[Test]
+    public function a_sermon_cut_that_opens_on_a_long_quiet_stretch_starts_just_before_the_voice(): void
+    {
+        config(['media-processing.storage.temp_disk' => 'local']);
+        config(['filesystems.disks.local.driver' => 'local']);
+
+        $tempDir = storage_path('app/livestreams');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+        $sourceFile = $tempDir.'/quiet-open-service.mp3';
+        file_put_contents($sourceFile, str_repeat("\xFF\xFB", 512));
+        $extractedDir = storage_path('app/extracted');
+        if (! is_dir($extractedDir)) {
+            mkdir($extractedDir, 0755, true);
+        }
+        $extractedAudioFile = $extractedDir.'/quiet-open-service.mp3';
+        file_put_contents($extractedAudioFile, str_repeat("\xFF\xFB", 512));
+
+        $lines = [];
+        for ($frame = 0; $frame * 0.5 < 2000.0; $frame++) {
+            $time = $frame * 0.5;
+            $lines[] = "frame:{$frame} pts:{$frame} pts_time:{$time}";
+            $lines[] = 'lavfi.astats.Overall.RMS_level='.($time < 700.0 ? '-50.0' : '-24.0');
+        }
+        Storage::disk('local')->put('temp/rms_quiet_open.log', implode("\n", $lines));
+
+        $log = MediaProcessingLog::factory()->audio()->pending()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_start_time' => 600.0,
+            'sermon_end_time' => 1800.0,
+            'source_file_path' => 'livestreams/quiet-open-service.mp3',
+            'rms_log_path' => 'temp/rms_quiet_open.log',
+        ]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id, 'section_type' => 'sermon',
+            'start_time' => 600.0, 'end_time' => 1800.0, 'duration' => 1200.0, 'needs_manual_review' => false,
+            'metadata' => ['confidence_level' => 'high', 'classification_mode' => 'openlp_aligned'],
+        ]);
+
+        $mockExtractor = $this->createMock(VideoExtractionService::class);
+        $mockExtractor->expects($this->once())
+            ->method('extractMedia')
+            ->with(
+                $this->anything(),
+                $this->callback(fn (array $spans): bool => abs((float) $spans[0]['start_time'] - 699.0) < 1.0),
+                AudioProfile::Speech, $this->anything(), $this->anything(), $this->anything(), true, $this->anything(), false, $this->anything(),
+            )
+            ->willReturn(new ExtractedMedia(null, 'temp/quiet-open-service.mp3', null, [
+                'passed' => true, 'expected_samples' => 1, 'observed_samples' => 1, 'sample_rate' => 48000, 'tolerance_samples' => 2305,
+            ]));
+        $mockExtractor->expects($this->once())
+            ->method('storePublicAudio')
+            ->willReturn(['audio_path' => 'extracted/quiet-open-service.mp3', 'full_path' => $extractedAudioFile, 'size' => 1024]);
+
+        Log::shouldReceive('info')->zeroOrMoreTimes();
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        $this->runJob(new ExtractSermon($log), $mockExtractor, $this->createStub(VideoStorageService::class));
+
+        $quiet = $log->fresh()->processing_metadata->toArray()['leading_quiet'];
+        $this->assertSame('trimmed', $quiet['decision']);
+        $this->assertEqualsWithDelta(600.0, $quiet['original_start'], 0.001);
+        $this->assertEqualsWithDelta(699.0, $quiet['new_start'], 1.0);
+        $this->assertNotNull($section->fresh());
+
+        @unlink($sourceFile);
+        @unlink($extractedAudioFile);
+        Storage::disk('local')->delete('temp/rms_quiet_open.log');
+    }
+
     #[Test]
     public function it_uses_named_section_bounds_even_when_the_legacy_preference_is_disabled(): void
     {

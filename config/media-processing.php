@@ -768,6 +768,21 @@ return [
         'last_words_within_seconds' => 10.0,
     ],
 
+    /*
+    | A cut that opens on a long stretch of near-silence. Transcribers start a cue at the first sound they
+    | hear, and on a quiet or mumbled opening spread its words across many seconds, so a cut placed from the
+    | words can begin well before anything audible (stage C canary, 2004-12-19: 11 s). The level log says
+    | where the voice is: the first sustained run of windows within `below_speech_db` of the cut's own speech
+    | level. A cut that opens more than `max_lead_seconds` before it starts `keep_before_seconds` ahead of it,
+    | unless the transcript puts a whole cue inside the stretch that would go.
+    */
+    'leading_quiet' => [
+        'below_speech_db' => 12.0,
+        'max_lead_seconds' => 3.0,
+        'keep_before_seconds' => 1.0,
+        'speech_window_seconds' => 300.0,
+    ],
+
     'section_publishing' => [
         'enabled' => env('SERVICE_SECTION_PUBLISHING_ENABLED', true),
         'handlers' => [
