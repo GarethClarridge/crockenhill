@@ -120,7 +120,7 @@ class SpeechTreatmentChooser
 
         return [
             'hum_notch_db' => (float) ($config['hum_notch_db'] ?? 15.0),
-            'min_content_words_kept' => (float) ($config['min_content_words_kept'] ?? 0.77),
+            'min_content_words_kept' => (float) ($config['min_content_words_kept'] ?? 0.76),
             'min_window_content_words' => (int) ($config['min_window_content_words'] ?? 5),
             'window_seconds' => (float) ($config['window_seconds'] ?? 11.0),
             'min_windows' => (int) ($config['min_windows'] ?? 4),

@@ -374,7 +374,10 @@ return [
             'hum_notch_db' => 15.0,
             // The model's version must keep this share of the untreated version's content words (mean of the
             // windows); else the afftdn tier, else untreated. Harmed versions 0.00–0.60, fine 0.80 and above.
-            'min_content_words_kept' => 0.77,
+            // Lowered from 0.77 on 2026-11-20, a provisional line: at the stage C canary the model's 0.769 on
+            // sermon 235 was heard and preferred over the afftdn tier it had been refused for, while 142's
+            // 0.754 and 0.722 stayed refused, as heard. One recording either side of the line; revisit on more.
+            'min_content_words_kept' => 0.76,
             'min_window_content_words' => 5,
             'window_seconds' => 11.0,
             'min_windows' => 4,

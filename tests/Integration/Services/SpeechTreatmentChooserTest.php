@@ -177,6 +177,18 @@ class SpeechTreatmentChooserTest extends TestCase
     }
 
     #[Test]
+    public function the_content_word_line_is_0_76_by_configuration_and_by_default(): void
+    {
+        $chooser = app(SpeechTreatmentChooser::class);
+
+        $this->assertSame(0.76, $chooser->thresholds()['min_content_words_kept']);
+
+        Config::set('media-processing.speech_treatment.selection', []);
+
+        $this->assertSame(0.76, $chooser->thresholds()['min_content_words_kept']);
+    }
+
+    #[Test]
     public function windows_start_on_cues_lie_inside_the_part_and_spread_across_it(): void
     {
         $chooser = app(SpeechTreatmentChooser::class);
