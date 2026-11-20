@@ -22,7 +22,7 @@ final readonly class ServiceSourceMap
     public const int SCHEMA_VERSION = 1;
 
     /**
-     * @param  list<array{ordinal: int, source_key: string, sha256: string, bytes: int, decoded_samples: int, source_sample_rate: int|null, axis_start_sample: int, axis_end_sample: int}>  $parts
+     * @param  list<array{ordinal: int, source_key: string, sha256: string, bytes: int, decoded_samples: int, trimmed_head_samples?: int, trimmed_tail_samples?: int, source_sample_rate: int|null, axis_start_sample: int, axis_end_sample: int}>  $parts
      */
     public function __construct(
         public array $parts,
@@ -161,6 +161,10 @@ final readonly class ServiceSourceMap
             'total_samples' => $this->totalSamples,
             'parts' => array_map(static fn (array $part): array => [
                 $part['ordinal'], $part['sha256'], $part['bytes'], $part['decoded_samples'], $part['axis_start_sample'],
+                // Only a trimmed join adds to the identity, so a map made before trimming keeps its hash.
+                ...(($part['trimmed_head_samples'] ?? 0) + ($part['trimmed_tail_samples'] ?? 0) > 0
+                    ? [$part['trimmed_head_samples'] ?? 0, $part['trimmed_tail_samples'] ?? 0]
+                    : []),
             ], $this->parts),
         ]));
     }
@@ -203,7 +207,7 @@ final readonly class ServiceSourceMap
                 return null;
             }
 
-            $parts[] = [
+            $entry = [
                 'ordinal' => (int) ($part['ordinal'] ?? 0),
                 'source_key' => (string) ($part['source_key'] ?? ''),
                 'sha256' => (string) ($part['sha256'] ?? ''),
@@ -213,6 +217,17 @@ final readonly class ServiceSourceMap
                 'axis_start_sample' => (int) ($part['axis_start_sample'] ?? -1),
                 'axis_end_sample' => (int) ($part['axis_end_sample'] ?? -1),
             ];
+
+            // Kept only where the stored map has them, so a map made before trimming round-trips unchanged.
+            if (array_key_exists('trimmed_head_samples', $part)) {
+                $entry['trimmed_head_samples'] = (int) $part['trimmed_head_samples'];
+            }
+
+            if (array_key_exists('trimmed_tail_samples', $part)) {
+                $entry['trimmed_tail_samples'] = (int) $part['trimmed_tail_samples'];
+            }
+
+            $parts[] = $entry;
         }
 
         $axis = $value['axis'];

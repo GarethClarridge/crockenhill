@@ -30,6 +30,20 @@ class ServiceSourceAssembler
 
     private const int BYTES_PER_SAMPLE = 2;
 
+    /** Level, in dBFS over a 20 ms window, at or below which a stretch at a join counts as silence. */
+    private const float SILENCE_DBFS = -45.0;
+
+    private const float WINDOW_SECONDS = 0.02;
+
+    /** The most of either side of a join that is looked at for silence. */
+    private const float MAX_SCAN_SECONDS = 120.0;
+
+    /** Silence kept on each side of a join, so the speech still pauses where the tape was turned. */
+    private const float KEPT_SECONDS = 0.25;
+
+    /** Silence at a join, both sides together, past which it is cut. A shorter pause is left as recorded. */
+    private const float CUT_ABOVE_SECONDS = 1.5;
+
     public function __construct(private readonly SourceMediaCapabilityProbe $probe) {}
 
     /**
@@ -85,6 +99,8 @@ class ServiceSourceAssembler
 
             $mapParts = [];
             $axisStart = 0;
+            $silences = [];
+            $frameBytes = $channels * self::BYTES_PER_SAMPLE;
 
             foreach ($parts as $index => $part) {
                 $pcm = $attempt.'/part-'.$part->ordinal.'.pcm';
@@ -104,9 +120,25 @@ class ServiceSourceAssembler
                 }
 
                 $samples = intdiv($bytes, $frameBytes);
+                $silences[$index] = [
+                    'pcm' => $pcm,
+                    'samples' => $samples,
+                    'head' => $this->silentFrames($pcm, $frameBytes, $sampleRate, $samples, tail: false),
+                    'tail' => $this->silentFrames($pcm, $frameBytes, $sampleRate, $samples, tail: true),
+                ];
+            }
+
+            $trims = $this->trims($silences, $sampleRate);
+
+            foreach ($parts as $index => $part) {
+                $pcm = $silences[$index]['pcm'];
+                $samples = $silences[$index]['samples'];
+                [$headTrim, $tailTrim] = $trims[$index];
+                $kept = $samples - $headTrim - $tailTrim;
                 $partHandle = fopen($pcm, 'rb');
 
-                if ($partHandle === false || stream_copy_to_stream($partHandle, $joinedHandle) !== $bytes) {
+                if ($partHandle === false || fseek($partHandle, $headTrim * $frameBytes) !== 0
+                    || stream_copy_to_stream($partHandle, $joinedHandle, $kept * $frameBytes) !== $kept * $frameBytes) {
                     throw new RuntimeException("Part {$part->ordinal} [{$part->sourceKey}] could not be joined.");
                 }
 
@@ -119,11 +151,13 @@ class ServiceSourceAssembler
                     'sha256' => $part->sha256,
                     'bytes' => $part->bytes,
                     'decoded_samples' => $samples,
+                    'trimmed_head_samples' => $headTrim,
+                    'trimmed_tail_samples' => $tailTrim,
                     'source_sample_rate' => $capabilities[$index]->audioSampleRate,
                     'axis_start_sample' => $axisStart,
-                    'axis_end_sample' => $axisStart + $samples,
+                    'axis_end_sample' => $axisStart + $kept,
                 ];
-                $axisStart += $samples;
+                $axisStart += $kept;
             }
 
             fclose($joinedHandle);
@@ -170,6 +204,101 @@ class ServiceSourceAssembler
 
             @rmdir($attempt);
         }
+    }
+
+    /**
+     * How much of each part's head and tail to drop. Tape sides are turned over mid-recording, so the
+     * silence on either side of a join can run to many seconds and sit in the middle of a sentence. When
+     * the two together pass {@see self::CUT_ABOVE_SECONDS}, each side keeps a quarter second and loses the
+     * rest. The first part's head and the last part's tail are not joins and are never touched, and a part
+     * that is nothing but silence is left whole.
+     *
+     * @param  array<int, array{pcm: string, samples: int, head: int, tail: int}>  $silences
+     * @return array<int, array{0: int, 1: int}> head and tail frames to drop, per part
+     */
+    private function trims(array $silences, int $sampleRate): array
+    {
+        $trims = [];
+        $kept = (int) round(self::KEPT_SECONDS * $sampleRate);
+        $threshold = (int) round(self::CUT_ABOVE_SECONDS * $sampleRate);
+        $last = array_key_last($silences);
+
+        $heads = array_fill_keys(array_keys($silences), 0);
+        $tails = $heads;
+
+        foreach ($silences as $index => $silence) {
+            if ($index === $last) {
+                continue;
+            }
+
+            $next = $silences[$index + 1];
+
+            if ($silence['tail'] + $next['head'] <= $threshold
+                || $silence['tail'] >= $silence['samples'] || $next['head'] >= $next['samples']) {
+                continue;
+            }
+
+            $tails[$index] = max(0, $silence['tail'] - $kept);
+            $heads[$index + 1] = max(0, $next['head'] - $kept);
+        }
+
+        foreach (array_keys($silences) as $index) {
+            $trims[$index] = [$heads[$index], $tails[$index]];
+        }
+
+        return $trims;
+    }
+
+    /**
+     * The frames of silence at one end of a decoded part, counted in 20 ms windows from that end until one
+     * is louder than {@see self::SILENCE_DBFS}, looking no further than {@see self::MAX_SCAN_SECONDS}.
+     */
+    private function silentFrames(string $pcm, int $frameBytes, int $sampleRate, int $samples, bool $tail): int
+    {
+        $frameBytes = max(1, $frameBytes);
+        $window = max(1, (int) round(self::WINDOW_SECONDS * $sampleRate));
+        $limit = min($samples, (int) round(self::MAX_SCAN_SECONDS * $sampleRate));
+        $handle = fopen($pcm, 'rb');
+
+        if ($handle === false) {
+            throw new RuntimeException("Could not read [{$pcm}] to find the silence at its edge.");
+        }
+
+        $floor = 32768.0 * (10 ** (self::SILENCE_DBFS / 20.0));
+        $silent = 0;
+
+        try {
+            while ($silent + $window <= $limit) {
+                $startFrame = $tail ? $samples - $silent - $window : $silent;
+
+                if (fseek($handle, $startFrame * $frameBytes) !== 0) {
+                    break;
+                }
+
+                $bytes = (string) fread($handle, $window * $frameBytes);
+                $values = unpack('s*', $bytes);
+
+                if ($values === false || $values === []) {
+                    break;
+                }
+
+                $sum = 0.0;
+
+                foreach ($values as $value) {
+                    $sum += $value * $value;
+                }
+
+                if (sqrt($sum / count($values)) > $floor) {
+                    break;
+                }
+
+                $silent += $window;
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        return $silent;
     }
 
     private function verifyBytes(ServiceSourcePart $part): void

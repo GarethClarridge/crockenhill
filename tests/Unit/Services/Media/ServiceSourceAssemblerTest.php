@@ -134,17 +134,78 @@ class ServiceSourceAssemblerTest extends TestCase
         app(ServiceSourceAssembler::class)->assemble([$this->part(1, 'a', $a), $this->part(2, 'b', $b)], $this->directory.'/working.flac');
     }
 
+    #[Test]
+    public function a_long_silence_either_side_of_the_join_is_cut_to_a_short_pause(): void
+    {
+        $a = $this->wav('a.wav', 440, 2.0, 8000, tailSilence: 6.0);
+        $b = $this->wav('b.wav', 880, 1.5, 8000, headSilence: 3.0);
+
+        $map = app(ServiceSourceAssembler::class)->assemble([
+            $this->part(1, 'side-a', $a),
+            $this->part(2, 'side-b', $b),
+        ], $this->directory.'/working.flac')['map'];
+
+        // 2 s of speech, 0.25 s of the 6 s tail, 0.25 s of the 3 s head, 1.5 s of speech.
+        $this->assertSame(32000, $map->totalSamples);
+        $this->assertSame(64000, $map->parts[0]['decoded_samples']);
+        $this->assertSame(18000, $map->parts[0]['axis_end_sample']);
+        $this->assertSame(46000, $map->parts[0]['trimmed_tail_samples']);
+        $this->assertSame(0, $map->parts[0]['trimmed_head_samples']);
+        $this->assertSame(18000, $map->parts[1]['axis_start_sample']);
+        $this->assertSame(22000, $map->parts[1]['trimmed_head_samples']);
+        $this->assertSame([2.25], $map->joinSeconds());
+        $this->assertEqualsWithDelta(4.0, $map->durationSeconds(), 0.001);
+        $this->assertSame($map->sha256(), \App\Data\ServiceSourceMap::fromArray($map->toArray())?->sha256());
+    }
+
+    #[Test]
+    public function a_short_pause_at_the_join_is_left_as_recorded(): void
+    {
+        $a = $this->wav('a.wav', 440, 2.0, 8000, tailSilence: 0.6);
+        $b = $this->wav('b.wav', 880, 1.5, 8000, headSilence: 0.5);
+
+        $map = app(ServiceSourceAssembler::class)->assemble([
+            $this->part(1, 'side-a', $a),
+            $this->part(2, 'side-b', $b),
+        ], $this->directory.'/working.flac')['map'];
+
+        $this->assertSame(0, $map->parts[0]['trimmed_tail_samples']);
+        $this->assertSame(0, $map->parts[1]['trimmed_head_samples']);
+        $this->assertEqualsWithDelta(4.6, $map->durationSeconds(), 0.001);
+    }
+
+    #[Test]
+    public function a_part_that_is_all_silence_is_never_trimmed_away(): void
+    {
+        $a = $this->wav('a.wav', 440, 2.0, 8000);
+        $silent = $this->directory.'/silent.wav';
+        (new Process(['/usr/bin/ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono', '-t', '4', '-c:a', 'pcm_s16le', $silent]))->mustRun();
+
+        $map = app(ServiceSourceAssembler::class)->assemble([
+            $this->part(1, 'side-a', $a),
+            $this->part(2, 'side-b', $silent),
+        ], $this->directory.'/working.flac')['map'];
+
+        $this->assertSame(0, $map->parts[1]['trimmed_head_samples']);
+        $this->assertEqualsWithDelta(6.0, $map->durationSeconds(), 0.001);
+    }
+
     private function part(int $ordinal, string $key, string $path): ServiceSourcePart
     {
         return new ServiceSourcePart($ordinal, $key, $path, (string) hash_file('sha256', $path), (int) filesize($path));
     }
 
-    private function wav(string $name, int $frequency, float $seconds, int $rate): string
+    private function wav(string $name, int $frequency, float $seconds, int $rate, float $headSilence = 0.0, float $tailSilence = 0.0): string
     {
         $path = $this->directory.'/'.$name;
+        $filters = array_filter([
+            $headSilence > 0 ? sprintf('adelay=%d:all=1', (int) round($headSilence * 1000)) : null,
+            $tailSilence > 0 ? sprintf('apad=pad_dur=%s', $tailSilence) : null,
+        ]);
         (new Process([
             '/usr/bin/ffmpeg', '-v', 'error', '-y', '-f', 'lavfi',
             '-i', "sine=frequency={$frequency}:duration={$seconds}:sample_rate={$rate}",
+            ...($filters === [] ? [] : ['-af', implode(',', $filters)]),
             '-c:a', 'pcm_s16le', $path,
         ]))->mustRun();
 
