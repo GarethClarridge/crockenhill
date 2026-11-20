@@ -149,6 +149,24 @@ class ProcessingRunOrchestrator
      */
     public function resumeAfterManualReview(MediaProcessingLog $processingLog): void
     {
+        $stagingContext = $processingLog->historicStagingContext();
+
+        if ($stagingContext instanceof HistoricStagingContext) {
+            $this->stagingContextRegistry->within($stagingContext, fn () => $this->dispatchPostReviewChain($processingLog));
+
+            return;
+        }
+
+        $this->dispatchPostReviewChain($processingLog);
+    }
+
+    /**
+     * The chain is serialised with the staging context active at dispatch, so a historic run resumed
+     * from outside its batch must enter that context first or its workers look for the run's
+     * retained source under the plain temp root.
+     */
+    private function dispatchPostReviewChain(MediaProcessingLog $processingLog): void
+    {
         match ($processingLog->processingPipelineProfile()) {
             'livestream', 'service_audio' => $this->dispatchChain(
                 $this->pipelineBuilder->buildLivestreamPostReviewChainJobs($processingLog),
