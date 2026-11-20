@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace App\Services\HistoricMedia;
 
 use App\Data\HistoricStagingContext;
+use App\Enums\ChurchServiceItemSource;
 use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
+use App\Models\ChurchService;
 use App\Models\HistoricImportOperation;
+use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Services\Processing\UnifiedMediaProcessor;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use RuntimeException;
+use Throwable;
 
 /**
  * Dispatches the 2003–2013 audio-only services from the approved identity
@@ -288,15 +292,27 @@ final class HistoricAudioServiceDispatcher
         $options = ['dedup_key' => $jobKey, 'processing_metadata' => $metadata];
         $date = Carbon::parse($item['date'])->toDateString();
 
-        $result = count($files) > 1
-            ? $this->processor->processServiceParts($files, null, $options, $item['service'], $date)
-            : $this->processor->process(
-                'audio',
-                $files[0],
-                options: [...$options, 'processing_intent' => ProcessingIntent::WholeService->value],
-                serviceOverride: $item['service'],
-                serviceDateOverride: $date,
-            );
+        $churchService = $this->ensureChurchService($date, $item['service']);
+
+        try {
+            $result = count($files) > 1
+                ? $this->processor->processServiceParts($files, null, $options, $item['service'], $date)
+                : $this->processor->process(
+                    'audio',
+                    $files[0],
+                    options: [...$options, 'processing_intent' => ProcessingIntent::WholeService->value],
+                    serviceOverride: $item['service'],
+                    serviceDateOverride: $date,
+                );
+        } catch (Throwable $exception) {
+            $this->discardUnusedChurchService($churchService);
+
+            throw $exception;
+        }
+
+        if (! $result->success) {
+            $this->discardUnusedChurchService($churchService);
+        }
 
         return [
             'occasion_key' => $item['occasion_key'],
@@ -304,5 +320,35 @@ final class HistoricAudioServiceDispatcher
             'outcome' => $result->success ? 'dispatched' : 'refused',
             'detail' => $result->success ? null : $result->message,
         ];
+    }
+
+    /**
+     * The occasion's church service, made before its run so that detection starts with the id it will
+     * keep. Services before about 2010 have no row, and the projection step used to create one after
+     * the ensemble snapshot recorded `church_service_id` as null, which made the banked evidence stale
+     * from birth: the run held for review and its question could not be answered.
+     *
+     * @return array{service: ChurchService, created: bool}
+     */
+    private function ensureChurchService(string $date, SermonService $service): array
+    {
+        $churchService = ChurchService::query()->firstOrCreate(
+            ['date' => $date, 'service' => $service->value],
+            ['source' => ChurchServiceItemSource::Livestream->value, 'needs_review' => false],
+        );
+
+        return ['service' => $churchService, 'created' => $churchService->wasRecentlyCreated];
+    }
+
+    /**
+     * A refused run leaves behind no service this dispatch made, unless something has since linked to it.
+     *
+     * @param  array{service: ChurchService, created: bool}  $churchService
+     */
+    private function discardUnusedChurchService(array $churchService): void
+    {
+        if ($churchService['created'] && ! MediaProcessingLog::query()->where('church_service_id', $churchService['service']->id)->exists()) {
+            $churchService['service']->delete();
+        }
     }
 }

@@ -7,6 +7,7 @@ namespace Tests\Integration\Services\HistoricMedia;
 use App\Data\ProcessingResult;
 use App\Enums\HistoricImportOperationState;
 use App\Enums\SermonService;
+use App\Models\ChurchService;
 use App\Models\HistoricImportOperation;
 use App\Models\Sermon;
 use App\Services\HistoricMedia\HistoricAudioServiceDispatcher;
@@ -30,6 +31,9 @@ class HistoricAudioServiceDispatcherTest extends TestCase
     /** @var list<array{string, array<string, mixed>}> */
     private array $calls = [];
 
+    /** @var list<bool> whether the occasion's church service existed when each run was created */
+    private array $churchServiceExisted = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -45,11 +49,13 @@ class HistoricAudioServiceDispatcherTest extends TestCase
 
         $this->mock(UnifiedMediaProcessor::class, function (MockInterface $processor): void {
             $processor->shouldReceive('process')->andReturnUsing(function (string $type, UploadedFile $file, ?string $date, array $options, ?SermonService $service, ?string $serviceDate): ProcessingResult {
+                $this->churchServiceExisted[] = ChurchService::query()->whereDate('date', $serviceDate)->where('service', $service?->value)->exists();
                 $this->calls[] = ['single', ['type' => $type, 'files' => [$file->getClientOriginalName()], 'options' => $options, 'service' => $service, 'date' => $serviceDate]];
 
                 return ProcessingResult::success('run-'.count($this->calls), 'ok');
             });
             $processor->shouldReceive('processServiceParts')->andReturnUsing(function (array $files, ?string $date, array $options, ?SermonService $service, ?string $serviceDate): ProcessingResult {
+                $this->churchServiceExisted[] = ChurchService::query()->whereDate('date', $serviceDate)->where('service', $service?->value)->exists();
                 $this->calls[] = ['parts', ['files' => array_map(static fn (UploadedFile $f): string => $f->getClientOriginalName(), $files), 'options' => $options, 'service' => $service, 'date' => $serviceDate]];
 
                 return ProcessingResult::success('run-'.count($this->calls), 'ok');
@@ -122,6 +128,63 @@ class HistoricAudioServiceDispatcherTest extends TestCase
         $this->assertSame(235, $binding['main_sermon_id']);
         $this->assertSame([233], $binding['linked_section_sermon_ids']);
         $this->assertSame(235, $this->calls[0][1]['options']['processing_metadata']['incumbent_recording']['sermon_id']);
+    }
+
+    #[Test]
+    public function the_occasions_church_service_exists_before_the_run_is_created(): void
+    {
+        $this->sermon(493, '2009-01-25', 'evening');
+        $this->sermon(142, '2004-12-19', 'evening');
+        $this->sermon(143, '2004-12-19', 'evening');
+        [$path, $operation] = $this->bindings([
+            $this->service('2009-01-25-evening', '2009-01-25', 'evening', [493]),
+            $this->service('2004-12-19-evening', '2004-12-19', 'evening', [142, 143], absorbed: [143]),
+        ]);
+
+        app(HistoricAudioServiceDispatcher::class)->dispatch($path, $operation, ['2009-01-25-evening', '2004-12-19-evening']);
+
+        $this->assertSame([true, true], $this->churchServiceExisted);
+        $this->assertSame(1, ChurchService::query()->whereDate('date', '2009-01-25')->where('service', 'evening')->count());
+    }
+
+    #[Test]
+    public function an_existing_church_service_is_reused_untouched(): void
+    {
+        $this->sermon(833, '2003-08-30', 'evening');
+        $existing = ChurchService::factory()->create(['date' => '2003-08-30', 'service' => 'evening']);
+        $before = $existing->fresh()->getAttributes();
+        [$path, $operation] = $this->bindings([$this->service('2003-08-30-evening', '2003-08-30', 'evening', [833])]);
+
+        app(HistoricAudioServiceDispatcher::class)->dispatch($path, $operation, ['2003-08-30-evening']);
+
+        $this->assertSame(1, ChurchService::query()->count());
+        $this->assertSame($before, $existing->fresh()->getAttributes());
+    }
+
+    #[Test]
+    public function a_dry_run_creates_no_church_service(): void
+    {
+        $this->sermon(493, '2009-01-25', 'evening');
+        [$path, $operation] = $this->bindings([$this->service('2009-01-25-evening', '2009-01-25', 'evening', [493])]);
+
+        app(HistoricAudioServiceDispatcher::class)->dispatch($path, $operation, ['2009-01-25-evening'], dryRun: true);
+
+        $this->assertSame(0, ChurchService::query()->count());
+    }
+
+    #[Test]
+    public function a_refused_run_leaves_no_church_service_that_the_dispatch_created(): void
+    {
+        $this->mock(UnifiedMediaProcessor::class, function (MockInterface $processor): void {
+            $processor->shouldReceive('process')->andReturn(ProcessingResult::failure('run-refused', 'refused', 'refused'));
+        });
+        $this->sermon(493, '2009-01-25', 'evening');
+        [$path, $operation] = $this->bindings([$this->service('2009-01-25-evening', '2009-01-25', 'evening', [493])]);
+
+        $results = app(HistoricAudioServiceDispatcher::class)->dispatch($path, $operation, ['2009-01-25-evening']);
+
+        $this->assertSame('refused', $results[0]['outcome']);
+        $this->assertSame(0, ChurchService::query()->count());
     }
 
     #[Test]
