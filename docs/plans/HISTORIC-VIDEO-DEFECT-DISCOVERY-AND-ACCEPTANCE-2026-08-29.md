@@ -8,7 +8,8 @@ Weekly processing stays paused until historic completion (G5/R8, reaffirmed 11-0
 **The next round is meant to be the last corpus-wide one (operator 11-10, G13).** §4.1f is the
 checklist that makes that possible; nothing freezes until each of its rows is done or disposed of.
 **Weekly runs on production with the OpenAI Whisper API (operator 11-16, R13)**, so the checklist
-now also proves the rules on that backend before the freeze (rows 9–15).
+now also proves the rules on that backend (rows 9–15). Since 11-20 (R21) the production
+backend's measurement runs after the round, on whisper-1's replacement, before the weekly take-over.
 **OpenAI retires both production transcription models on 2027-02-26.** See
 [the production transcription migration](#production-transcription-migration-planned-2026-11-19) in §4.2.
 
@@ -1805,7 +1806,7 @@ address typed `sermon`. No data pass is in flight.
 against the code and database first. Failing test before a fix. No test or Dusk run during a data
 pass; tests only from the main checkout. Nothing here authorises a round, a production change
 or a release: those are the operator's (list at the end). Paid model and transcription calls are
-authorised only for W3, W4, W5 and W11, within R17's $12 ceiling in total; stop and ask before
+authorised only for W3, W5 and W11 (W4 moved after the round, R21), within R17's $12 ceiling in total; stop and ask before
 going past it. A build that moves a
 cut owes W13 again. Put evidence in `storage/scratch/<topic>-<date>-wpNN/report.md` and update
 the state column here in place; no diaries.
@@ -1820,7 +1821,7 @@ the state column here in place; no diaries.
 | 6 Production census and rehearsal | Tooling built; server visit owed | W10 |
 | 7 Talk-type detection and confirmation | 11-17: proposals stored on 283 of 334 (255 by model, $0.31); 201 of 225 typed match the labels, no exposing error. Bar ruled (T12); automatic confirmation, T11 withholding and the approval change built (`31b5d9278`) and applied: 165 confirmed, 6 withheld, 163 of 334 still questions. **W11 done.** Talks still wait on a named speaker (P8, W12) (`talk-types-20261117-wp11/report.md`) | W11 |
 | 8 Repair route | Done 11-14 | — |
-| 9 Weekly backend | 11-17: W3 decided (R20): production song ends use whisper-1 word ends through the same rule (sample: speech left in 3 of 149, upper bound 5.8%, accepted as residue); built (`02f1c34bd`): an OpenAI-provider run banks all four song-end windows and plans cuts with none unavailable; local timing unchanged. **W3 done.** W4 not started | W4 |
+| 9 Weekly backend | 11-17: W3 decided (R20): production song ends use whisper-1 word ends through the same rule (sample: speech left in 3 of 149, upper bound 5.8%, accepted as residue); built (`02f1c34bd`): an OpenAI-provider run banks all four song-end windows and plans cuts with none unavailable; local timing unchanged. **W3 done.** 11-20: W4 moved out of the pre-freeze work to the transcription migration (R21) | — |
 | 10 Fresh-services trial | Moved after the round as the take-over validation (R16, 11-17) | W17 |
 | 11 CI-validated revision | 11-17: green again from `213a433cc` (W1 done: parallel-token disk roots in two tests, the song handler's audio rule); owed again on the candidate | W13 |
 | 12 Windows derived twice | Built (`c0e81c4d6`); evidence top-up not counted | W13 |
@@ -1838,7 +1839,7 @@ Compare the CI test environment (`.github/workflows/deploy.yml`) with `.env.test
 fix. *Done when* the Deploy workflow is green on HEAD. A green push deploys; that is safe while
 production processing is paused.
 
-**W2 — Put the operator decisions to the operator, once.** W3, W4, W5, W11 and W12 wait on them.
+**W2 — Put the operator decisions to the operator, once.** W3, W5, W11 and W12 wait on them.
 Gather the "Operator decisions" list at the end of this block into one page or message: for each,
 the evidence in two or three sentences, the recommendation and the cost or risk (register Q11).
 Record each answer in the register with its date before the package that needs it starts.
@@ -1862,14 +1863,20 @@ figures then decide whether it fits. Whichever is chosen is one shared code path
 when* the choice is ruled in the register, built, and an OpenAI-provider run prepares edges and
 plans cuts with no refusal. A change that moves cuts owes W13.
 
-**W4 — Measure whisper-1 against the rulings (row 9c).** Every edge threshold was fitted on
-whisper.cpp tokens; whisper-1 has never been scored, and on production it also makes the
-full-service transcript that structure and song matching read. Declare a sample of 10 services
-and a seed. Cost at the 11-17 prices: a 70-minute full transcript is about $0.42, its edge
-windows about $0.15, and four structure draws on gpt-5.6-luna about $0.10, so about $7 for 10
-services, inside R17's $12 ceiling. Prepare edges and plan cuts with the OpenAI provider in a process of its own
-(evidence is namespaced by provider), read-only replay; compare with local cuts and banked
-rulings. *Done when* each difference class is fixed in shared code or named residue with a hold.
+**W4 — Moved after the round (11-20, register R21).** No longer pre-freeze. The round transcribes
+locally on whisper.cpp, the backend its thresholds were fitted on, and whisper-1 is retired on
+2027-02-26, so this measurement is now step 1 of the
+[production transcription migration](#production-transcription-migration-planned-2026-11-19), run on
+the replacement backend before W17. The original brief below is kept as the record.
+
+> *Original brief (11-17):* Every edge threshold was fitted on
+> whisper.cpp tokens; whisper-1 has never been scored, and on production it also makes the
+> full-service transcript that structure and song matching read. Declare a sample of 10 services
+> and a seed. Cost at the 11-17 prices: a 70-minute full transcript is about $0.42, its edge
+> windows about $0.15, and four structure draws on gpt-5.6-luna about $0.10, so about $7 for 10
+> services, inside R17's $12 ceiling. Prepare edges and plan cuts with the OpenAI provider in a process of its own
+> (evidence is namespaced by provider), read-only replay; compare with local cuts and banked
+> rulings. *Done when* each difference class is fixed in shared code or named residue with a hold.
 
 **W5 — Resolve the open review classes down to edge cases (row 3; register G16).** These are
 not residue yet. Keep building shared fixes until only edge cases are left.
@@ -1891,8 +1898,8 @@ RA5 sections also wait on talk type or speaker; do W11 and W12 first, then recou
 1. **48 song labels** where the catalogue song exists and only the label differs (Q6: "a title
    variant is not a question").
 2. **Other song identities:** 19 single-source, 10 from a suspect transcript, 4 title-marker
-   mismatches, 20 unidentifiable. 12 of the 20 are "Happy Birthday": ask the operator once whether
-   a birthday song makes a clip at all.
+   mismatches, 20 unidentifiable. 12 of the 20 are "Happy Birthday", which makes no clip and asks
+   no question (register S13).
 3. **35 transcript-repetition suspects** (§4.1d RA4: tell legitimate repetition from decoder
    loops before re-decoding).
 4. **173 low-confidence structures** (103 flagged, 70 by score). Find why first: low confidence is
@@ -2178,11 +2185,10 @@ settle (an unnamed speaker among it, P8), and the release decisions reserved to 
 Count what is left per service in W9, on the round, and in W17 (Q15).
 
 **Operator decisions, to put together:** the song-end timing route after W3's measurement; the
-bars for automatic talk types and speaker names, once measured (W11, W12); whether a birthday song
-makes a clip (W5); the edge cases left after W5, once, at W13; review of service 569 (W8); the
+bars for automatic talk types and speaker names, once measured (W11, W12); the edge cases left after W5, once, at W13; review of service 569 (W8); the
 server visit (W10); dispatch authority (W14); where the originals from 2026-08-30 are (W17).
 Decided 11-17: the $12 ceiling for paid measurement calls (R17); classes are resolved, not
-parked (G16); the three converted batch-only tests from `wp74` are kept; 1019 stays held into
+parked (G16); the three converted batch-only tests from `wp74` are kept; a birthday song makes no clip (S13); 1019 stays held into
 the round as named residue (X15).
 
 **Status: planned 11-10 from a review the operator asked for; nothing built, run or decided by
@@ -2551,7 +2557,8 @@ audio before selecting the weekly backend. Compare exact Bible references and na
 over outros, and invented words over music or silence. For cut quality, listen to consequential
 changes in the resulting clips. [Artificial Analysis benchmark](https://artificialanalysis.ai/speech-to-text/non-streaming/)
 
-1. Run both weekly candidates on a few complete services with varied audio and replay the existing
+1. **Carries W4 (register R21, 11-20); after the round, before W17.** Run both weekly candidates on
+   a declared sample of 10 services with a seed, and on a few complete services with varied audio, and replay the existing
    song-end sample through the same cut rules. Reuse the banked R20 decodes. Against the local DTW
    baseline, `whisper-1` matched 140 of 149 ends and left audible speech in 3 of 149. Record changes
    against the heard rulings as well as the baseline, including speech left in or singing cut early.
