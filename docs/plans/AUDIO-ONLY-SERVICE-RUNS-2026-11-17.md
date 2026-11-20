@@ -324,6 +324,9 @@ disk high-water mark, paid-call spend and retry amplification; set worker widths
 spend limit (the register's $12 cap is for named pre-freeze work, not this) and pause/resume criteria from
 them. Production runs the OpenAI Whisper backend (R13); these runs are local.
 
+**Joined to the last round (11-20, register G17).** Stage C passes before the round's freeze (video plan
+§4.1f W18), and stage D runs on the round's frozen revision as its own operation, after the video round.
+
 **D. The rest**, in passes as the video corpus was, measured on the held-out set first. **Q3a done before
 the first production change** to any public row.
 

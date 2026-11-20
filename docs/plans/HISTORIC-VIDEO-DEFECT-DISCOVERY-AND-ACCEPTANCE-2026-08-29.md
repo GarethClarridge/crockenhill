@@ -1830,6 +1830,7 @@ the state column here in place; no diaries.
 | 15 Pending production actions | Not reconciled since 10-16 | W10 |
 | 16 Production configuration and capacity (new) | Unknown: droplet size, `.env.production` values, image contents, time per service | W10 |
 | 17 Speaker naming (new; G15) | §4.1e not started; 455 local sermons await a name | W12 |
+| 18 Archive canary (new; G17) | 11-20: canary runs on `../crockenhill-audio-canary`; 4 defects fixed; holds open on 511, 516, 518, 154, 128, 241, 540, 545 and 498; A3 ground truth and the export/import/release/rollback rehearsal not done | W18 |
 
 **W1 — Master green.** Three tests fail in CI only, all checking media inside a run's recorded
 staging context: `ExtractedSectionMediaCheckerTest::all_reuse_checks_…`,
@@ -1899,7 +1900,11 @@ RA5 sections also wait on talk type or speaker; do W11 and W12 first, then recou
    variant is not a question").
 2. **Other song identities:** 19 single-source, 10 from a suspect transcript, 4 title-marker
    mismatches, 20 unidentifiable. 12 of the 20 are "Happy Birthday", which makes no clip and asks
-   no question (register S13).
+   no question (register S13). **Not built (checked 11-20):** an unaccompanied "Happy Birthday"
+   still reads as a song without music and goes to a reviewer (`SongSectionWithoutMusic`), and
+   §361 still carries `unmatched_song_section`. Build S13 in the shared song step, failing test
+   first: a birthday song keeps its order-of-service place, makes no clip and raises no question,
+   weekly and historic alike. Apply it to the 12 sections and recount.
 3. **35 transcript-repetition suspects** (§4.1d RA4: tell legitimate repetition from decoder
    loops before re-decoding).
 4. **173 low-confidence structures** (103 flagged, 70 by score). Find why first: low confidence is
@@ -2162,13 +2167,23 @@ cut. *Done when* the bar is ruled, naming is built and tested, the pass is appli
 placeholder preacher is either named or waiting as a counted question. PROD-ACTIONS item 1 (off on
 production) stands until this is deployed. A rota found later is one more written source in step 3.
 
-**W13 — Candidate revision (rows 1, 11, 12).** After the last cut-changing commit: full gates and
+**W18 — Archive canary passes on the candidate (row 18; register G17).** The 2003–13 audio-only
+archive runs on the same frozen revision as the round, so its canary must pass before the freeze:
+[audio-only plan](AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md) §8 stage C's content, publication and effort
+bar, A3's written ground truth, the open holds settled, and the capacity figures (§8) that size the
+archive dispatch. A defect it finds is a commit before W13, like any other. *Done when* stage C's
+pass is recorded and the held-out recordings for stage D are named.
+
+**W13 — Candidate revision (rows 1, 11, 12, 18).** After the last cut-changing commit: full gates and
 CI green; evidence top-up for moved windows; the guarded replay (harness in
 `final-replay-20261114/`) with post-flight PASS; inventory and routes; moved ends reconciled
 against rulings (words and levels first, a page only for what needs the ear); K21 recount; then
-the freeze record: membership, routes, held list, named residue.
+the freeze record: membership, routes, held list, named residue, for both the video corpus and the
+audio-only archive (G17).
 
-**W14 — The round.** Runbook §§3–8, on the operator's dispatch authority. **W15 — After it**,
+**W14 — The round.** Runbook §§3–8, on the operator's dispatch authority. Two operations on the one
+frozen revision (G17): the video round first, then the audio-only archive (stage D), each with its
+own membership, holds, measurements and rollback, and never running at once. **W15 — After it**,
 single-run routes only: R15's backfill and demotion, `verify-output-generations --hash`, held
 releases, audit §7, thumbnails (regenerated after W12's names), AM15. A class defect found later is a commit plus the single-run routes
 over the named runs, never another corpus-wide dispatch. **W16** production convergence
