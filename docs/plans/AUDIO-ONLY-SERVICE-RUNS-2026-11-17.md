@@ -1096,3 +1096,221 @@ PHPStan 0 errors. No archive recording was processed.
 Behaviour changes to know: a candidate prepared before digests existed is re-cut on its next
 preparation and cannot publish until it is; a staged re-cut that is later superseded leaves its old
 staged MP3 on the public disk for cleanup rather than deleting it.
+
+## 14. Stage C canary log, 2026-11-20 and 11-21
+
+The canary is the frozen clone `crockenhill-audio-canary` (DB `crockenhill_rehearsal_audio_canary`, local Whisper). Nothing in it is public.
+
+### 14.1 Code changes made during the canary
+
+| Commit | Change | Test |
+|---|---|---|
+| `713c460d1` | A held historic run resumes inside its recorded staging context (`ProcessingRunOrchestrator::resumeAfterManualReview`), so its retained source is found. Before this, every resumed run failed "Original video file not found". | `it_resumes_a_historic_run_inside_its_recorded_staging_context` |
+| `c831a6171` | `FlagSermonRecutShortening` records but does not hold a much shorter cut when `sermon_binding.source` is `audio_only_identity_bindings` (the pipeline's cut replaces the archive's whole-side row). Any other binding still holds. | `FlagSermonRecutShorteningTest` (two cases) |
+| `60568c0fc` | `TrimSermonLeadingQuiet::forSpans()` judges the opening of every span for a long quiet lead-in, not only the first. Audited as `leading_quiet_spans`. | `TrimSermonLeadingQuietTest` |
+
+`AcceptSermonRecutShorteningTest` is a known flake (about 20%, random-status factory); it fails the same without these changes.
+
+### 14.2 Outcomes by occasion
+
+- **Completed:** 38, 63, 128, 130, 142, 154, 163, 216, 241, 246, 321, 323, 514, 535 and the earlier 233/235, 493, 537 cases.
+- **Source audio is largely missing, so no sermon is published:** 37 (silent 141–2031 s), 498 (unobservable 150–2343 s), 540 (digital silence 425–1865 s), 545 (420–1410 s), 516 and 518. For 540 the staged part's sha256 equals the manifest's, so the silence is in the archive's own file and not from assembly. The transcript guard refused 540 and 545 ("no transcript evidence for 71.4% / 49.1% of its span"). **Ruling 11-21: all six are marked `partial_recording`** (source `manual`) on their rows. Their failed runs were not retried.
+- **Still held:** 511 (children's service, last ~1000 s unintelligible); the composition reviews for 516 and 518.
+
+### 14.3 Second listening page, 11-21 (https://claude.ai/artifact/7hVnnAzEdihkfiQorUoUuN)
+
+Five delivered cuts, each with its start, join pause and end. 130 and 323 were ruled fine. Three problems were found:
+
+| Run | Answer | Cause measured from the source | State |
+|---|---|---|---|
+| 142 | The second half of the join is just noise | Part two opens at 2682.67 s; the voice starts near 2708 s (about 25 s of room noise at about -35 dB). The trim only judged the first span. | **Fixed** in `60568c0fc`. Not yet re-cut in the canary. |
+| 241 | The join has no speech | The reading and the sermon meet at 3012.92 s, so the planner makes no cut between them (the 1050 rule). The reading's voice ends near 2999 s and the sermon's first words are near 3026 s: about 27 s of non-speech sits in the output. The noise is only about 10 dB under the speech, with a cough at -6 dB, so the level trim cannot separate it, and the whole-second cue start (3012.9 s) is 13 s early. | **Open.** Needs word-timed placement of both edges of a join where parts meet. |
+| 128 | The reading's and the sermon's Amens are clipped | The transcript has "Amen." at 1509.8–1510.4 s and the edge decode puts the next line's first word ("Well,") at 1509.94 s, inside it, so the cut falls at 1510.31 s while the Amen decays to about 1510.55 s. The sermon's end (3249.74 s) is the same kind. | **Open**, see below. |
+
+The operator's direction on 11-21: word times are needed for the end of a span as well as the start.
+
+### 14.4 The cue-end floor that was tried and reverted
+
+A rule that stops an end falling before the closing cue's end plus the 0.3 s tail, when the decode places the next line's first word inside the closing cue, made 128's red test pass. It also moved ruled endings in `RuledEndingsRegressionTest` and its shards: 4 in the edge-test file and about 9 across the sets for the first version (1077 by +1.45 s), and 7 for the narrowed version (1138 by +2.7 s). Early decodes are common in the ruled set and most of those cuts were accepted as they stood. Everything was reverted (code, test and the one fixture edited). **Lesson:** a cue-based floor on spoken ends contradicts the ruled endings; do not retry it without a measurement across the ruled set.
+
+### 14.5a Edge windows denoised, 11-21 (measurement only, no code)
+
+Proposal under test: build the edge rules' level evidence from a denoised stretch of about ±30 s around
+each planned edge, rather than from the raw recording. The 16 edges of 128, 130, 142 and 241 were cut ±35 s
+from the original sides (the canary's staging copies were reclaimed), and run through the pipeline's
+`deep-filter -D`. Margin = 90th minus 10th percentile of 50 ms windows over ±30 s. Files, scripts and
+`margins.json` are in `storage/scratch/audio-only-20261121-denoise-edges/`.
+
+| | Raw | Raw + 80 Hz high-pass | Denoised | Denoised + 80 Hz high-pass |
+|---|---|---|---|---|
+| 128, 130, 142 (13 edges) | 22–30 dB | 22–33 dB | 50–66 dB | 55–80 dB |
+| 241 (3 edges) | **8–14 dB** | 20–29 dB | 33–44 dB | 57–64 dB |
+
+- **142 (start of part two):** denoised, 2680–2706 s sits at −70 to −82 dB with the voice at 2707 s (−27). Raw it was
+  −35 to −41 against −22, which `60568c0fc` may already handle. Denoised, it is unambiguous.
+- **128 (reading's Amen):** denoised, the Amen runs 1510.05–1510.60 s and is below −60 dB by 1510.60, under −78 by 1510.70.
+  The next word starts at 1511.30. The delivered cut (1510.31) is at the Amen's loudest point. This is the evidence
+  §14.5 item 1 needs, and it does not depend on the decode's timing for "Well,".
+- **241 (touching parts):** most of the gap's energy is **below 50 Hz** (rumble), which `deep-filter` leaves.
+  So denoising alone left the gap at −33 to −36 dB against speech at −24. With an 80 Hz high-pass before measuring,
+  2999–3008 and 3016–3025 s fall to −66 to −85 dB. Bursts remain at 3002, 3009–3010 and 3013–3014 s (−36 to −47 dB,
+  the cough among them), so a level rule alone would still see sound there. The split needs "no words" as well,
+  as §14.5 item 2 already says.
+- **130 (the join that worked)** has raw margins like 128's and 142's. The level evidence was no better there:
+  its edges happened to fall in long, clear pauses.
+- Denoising lowers the speech level (p90) by 5–13 dB. So the denoised stretch is evidence for where sound stops
+  and starts, never audio to cut. Whether it eats quiet word onsets is unmeasured: the ruled-endings replay must show it.
+
+**Ruled-endings replay, 11-21 — denoised levels must not replace the level log.** For every ruled-endings
+fixture, ±45 s around each ruled point was re-cut from the source (951 windows, 593 fixtures, 24.6 h), then
+measured four ways at the pipeline's settings (48 kHz frames of 1024 samples, kept as stereo, 8 kHz `astats`):
+
+- trim: the fixture's own levels, cut to the windows
+- raw: re-measured
+- hp: 80 Hz high-pass
+- dn: `deep-filter -D`, then high-pass
+- dng: as dn, but first gained to −23 LUFS (±40 dB) as `SpeechTreatmentChooser` does. Without that gain,
+  `deep-filter` returns digital silence on quiet windows: 232 of the 951 had more than 20% `-inf` frames.
+
+The threshold was mapped by rank, so the same share of the window's levels falls below it. Each set was replayed
+through `CueSafeExtractionPlan` and judged by `assertRuledEdge`. On the original levels, all 1,589 rulings are met.
+Scripts and outputs are in `storage/scratch/ruled-endings-denoise-replay-20261121/`.
+
+On the 1,204 rulings that could be judged in every set (1,045 distinct):
+
+| Set | Cut moved > 0.05 s | Ruling no longer met | Of those, moved inward |
+|---|---|---|---|
+| trim | 6 | 0 | — |
+| raw | 15 | 4 | 1 |
+| hp | 40 | 13 (11 rulings) | 7 |
+| dn | 152 | 104 (90 rulings, 8.6%) | 85 |
+| **dng** | **153** | **109 (95 rulings, 9.1%)** | **92** |
+
+- The pipeline's gain does not rescue it: dng breaks 109, and 94 of them are the same rulings dn breaks.
+
+- The two controls hold. Cutting the level log to windows changes nothing. Re-measuring moves 4 rulings, which is
+  the measurement path's own noise.
+- Denoised levels pull cuts **inward across sound**: median shift 2.7 s. Broken: 34 song ends and 39 other ends
+  (sermon Amens, held words), plus 28 other starts. The denoiser removes quiet sound that the rulings count as
+  sound: sung tails, held words, room tone before a voice. This is the onset-eating risk named above, now measured.
+- The high-pass alone breaks 13. It is cheaper, but not free either.
+- 285–363 rulings per variant set could not be judged. The decode window is chosen from the levels, so new levels
+  pick a new window, and the fixture holds no words for it (`OutputEdgeTimingsMissing`). Trim loses 85 the same way,
+  because the plan places every edge of the run, and some edges fall outside the windows. Judging them would need
+  new Whisper decodes.
+- `deep-filter` throughput: about 3× realtime per core (951 windows in about an hour on 8 workers).
+
+**Consequence for §14.5:** keep the raw level log for every edge. Use a denoised, high-passed stretch only as
+*extra* evidence at a join, on every source alike. It answers one narrow question: is the gap really free of speech?
+Read it together with "no words" (241). It must never be the level the cut is placed on.
+
+**Join check, 11-21 — one check for every join, video and audio alike.** Joins are consecutive output segments in
+the 596 ruled-set plans: 331 joins, 139 of them touching. Each was measured as dng over ±30 s and decoded with the
+pipeline's edge request (whisper.cpp large-v3-turbo). The canary's five joins were measured the same way.
+
+- A *voiced run* has denoised frames ≥ p90 − 25 dB, lasts ≥ 0.3 s and is overlapped by a decoded word (±0.25 s,
+  since whisper.cpp emits zero-length words).
+- *Dead air* is the time kept from the last voiced run before the end cut to the first one after the start cut.
+- A cut *cuts in* when a voiced run carries on ≥ 0.15 s past it.
+- Scripts and results: `storage/scratch/join-check-20261121/`.
+
+| Canary join | Dead air | Cuts in | Verdict heard |
+|---|---|---|---|
+| 241 m1 (touching) | 28.1 s | — | bad |
+| 142 e1→s2 | 24.2 s | — | bad |
+| 128 e1→s2 | 1.3 s | end, yes | bad (Amen clipped) |
+| 130 m1 (touching) | 2.4 s | — | fine |
+| 130 e2→s3 | 4.6 s | no | fine |
+
+- All five canary joins are classified correctly, and they stay correct at a minimum run of 0.4 s. At 0.2 s, a cough
+  masks 241. Words alone are not enough: Whisper smeared one phrase across 241's whole gap. Levels alone are not
+  enough either: the cough and bursts look like speech.
+- Raw level does not separate the failures. The dead stretch sits 13 dB (241) and 22 dB (142) under the window's p90,
+  inside the −20 to −40 dB range of ordinary video gaps. So a raw-margin trigger would not pick the canary out.
+- **Video:** median dead air is 3.1 s (p90 12.7 s). 106 of 331 joins have ≥ 5 s, and 62 have ≥ 8 s. That count is
+  sensitive to the threshold: 84–150 joins across p90 − 30 to −20 dB. Of 192 cut joins, 13 cut in at the end and
+  11 at the start.
+- Spot checks of the video cut-in flags show real defects: 3c21ce64 cuts mid-"reading" at 2279.00, and 249ce9a3 cuts
+  mid-"Dave" at 2170.76. Others leave a blip of the next sentence's onset: 012943ab, 30c51075, 4bcd5fca.
+- **The ruled set cannot validate this on video.** Of the 192 cut joins, only 7 end and 3 start edges are ruled.
+  None of the 24 cut-in flags is ruled. Video joins have never been listened to as joins. "Joins work on video" is
+  untested, not proven.
+- Two things confound video dead air:
+  - Music kept next to a song. The denoiser removes it, so it reads as "no speech", but it is not dead air.
+  - A 35–60 s Whisper window that opens in music can hallucinate "Thank you." and drop speech (222d0228: voice from
+    2211.5 s, words from 2215.2 s). The pipeline decodes shorter windows placed on speech. This is a limit of this
+    measurement, not of the pipeline.
+
+So the check finds the canary's failures, and it flags video joins too. What those flags are worth needs listening:
+a page sampling flagged and unflagged joins from both media.
+
+**Join listening page, 11-21 (https://claude.ai/artifact/M1zfsx7iBqkwAyFpkjtro2):** 33 joins, blind to the
+flags. Video: 10 cut-in flags, 8 with ≥ 8 s of dead air, 5 with 5–8 s, and 7 unflagged controls. Audio-only: the three
+canary joins nobody had listened to as joins. 537 (5.4 s) and 235 (6.0 s) are flagged; 514 (0.9 s) is not. The
+check also finds the canary's earlier five, which are already ruled, so they are not asked again. Answers save to
+`rulings/<question id>`. The flags behind each question are in
+`storage/scratch/join-check-20261121/listen/answers-map.json`, and the builder is `build_listen.py`.
+
+**Operator's answers (33 of 33, saved in `listen/answers/rulings/`):**
+
+| What the check said | Joins | Heard as wrong |
+|---|---|---|
+| Cuts into speech | 10 (all edited) | 6, all on the flagged side (3 end, 3 start); 4 fine |
+| ≥ 5 s with no speech, touching parts | 8 (6 video, audio 537 and 235) | 0 |
+| ≥ 5 s with no speech, edited | 7 | 5 "too long a gap", all after the start cut (7.7–28.9 s) |
+| Passed | 8 (514 audio, 7 video) | 2: both starts cut into (15e48c48, re-asked, is fine) |
+
+**Operator's rulings, 11-21** (corrections to my first reading):
+
+- **No song may be in a join between two speech sections.** Music at a join is a defect, not a confound to discount.
+- **A blip of a word is not acceptable.**
+- **5 s removed is pointless; 5 min removed probably is not.**
+
+Read with those rulings:
+
+- **Touching parts:** 1.5–7.5 s pauses all sounded fine, including both audio-only joins. Only canary 241's 28 s
+  was too long.
+- **Edited joins:** every gap heard was *after the start cut* (5 of 7):
+  - 68c88f92 keeps the outro of the song "What gift of grace" (removed, 1903–2191 s) after the join, which is a
+    defect under the rulings.
+  - e68eedaa (7.7 s) was heard as fine.
+  - 4170f098 is **a measurement failure, not a song or a gap**. The song is removed before the join, and the
+    sermon opens on sound straight away (the clip runs at −15 to −20 dB from the join). My decode window there
+    opened in the song and returned no words, and its denoised levels collapsed to `-inf`. So its "25 s" was never
+    real.
+- **Cutting into speech:** precision 6/10, recall 6/8.
+  - The four false flags were heard as fine, so they leave no audible blip. I had wrongly called them blips
+    from word timings.
+  - Three are end cuts at a word boundary where the sound runs on unbroken: e5580aa2 "word. | We're",
+    4bcd5fca "reconciliation | (and)", 30c51075 "morning. | Let". The fourth is a start (d2d241cb). The
+    0.15 s carry rule reads continuous sound across a word boundary as a word being cut.
+  - Both misses are starts that begin mid-sentence in a micro-pause between words: cada0690 "…particular | text",
+    af851a4b "…promised | and how". The levels drop there, so no voiced run crosses the cut. Word timings don't
+    separate these from fine starts either. A start needs sentence-level evidence: does the kept part begin a
+    sentence?
+- **15e48c48: fine, once re-asked.** The cut removes 5 min (2036 → 2336 s): the prayer before the sermon, the song
+  "Yes Finished! The Messiah Dies", and the children's dismissal. The first answer ("a 5 second cut is pointless")
+  was given to my label "0:05:00 removed", which reads as 5 s. Labels now read "5 min 0 s removed" (page version 2),
+  and the re-asked answer is "fine".
+- **Audio-only:** all three joins were fine. No answer splits by medium.
+
+**Join defects heard, in all:** 13 of 33 joins (all video). That is 6 speech cuts the check found, 2 mid-sentence
+starts it missed, and 5 long gaps after a start cut (one of them a kept song outro). "Joins work on video" does not
+hold: the canary's failures are one class across both media. What to change is open, for the next session; candidates
+are listed in §14.5 Next item 5.
+
+### 14.5 Next
+
+1. **A level-based spoken-end rule** (proposal, not decided): extend an end to where the level has fallen back to the floor, capped at about 0.6 s, and measure it against the ruled-endings set before it ships. This is the proposed fix for 128's Amens.
+2. **Word-timed placement where parts meet** (241): split the contiguous reading and sermon at the reading's last word plus tail and the sermon's first word minus a short lead, only when the stretch between holds no words. The 1050 case (placing both edges dropped the sermon's first sentence) is the regression to guard.
+3. Re-cut 142, 241 and 128 on the canary with the new code, then put them on a third listening page with song clips (241's carol, the carols in 142/143 and 322/323) and the other accepted cuts (38, 63, 154, 163, 216, 246, 321, 535).
+4. Release rehearsal: export, import into a production-shaped destination, signed release and rollback, with the 233/235 mapping (`processing_key`/`section_key` from the run's bundle; template `storage/scratch/audio-only-20261118/a3/mapping-233-235.template.json`).
+5. **Joins, every source alike (from §14.5a's join page; not decided):**
+   - no music between two speech sections at a join;
+   - no long no-speech stretch after a start cut;
+   - a start must begin a sentence, needing sentence-level evidence;
+   - no word blips, with the cut-in test made to tell continuous sound across a word boundary from a word being cut.
+   
+   Guard against a failed decode or denoise reading as "no speech" (4170f098). This overlaps items 1 and 2, so decide
+   them together.
+6. Still open from earlier: the `s235-edge` listening question; making the speech-check window choice repeatable; the weekly audio-only upload fixture case; §13.3 acceptance items and the capacity measurement; `max_cost_minor_units` (200) is not enforced anywhere.
