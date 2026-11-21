@@ -1299,18 +1299,113 @@ starts it missed, and 5 long gaps after a start cut (one of them a kept song out
 hold: the canary's failures are one class across both media. What to change is open, for the next session; candidates
 are listed in §14.5 Next item 5.
 
+### 14.5b Join defects traced to the rules that placed them, 11-21 (analysis; no code)
+
+Each of the 16 joins heard as defects (13 video from the join page, plus canary 241, 142 and 128) was traced to the rule
+that placed its cut, through the plan's `cue_edge_widening` entries in
+`storage/scratch/join-check-20261121/dump.jsonl`. Each rule was then counted across the 192 edited video joins in the
+ruled-set plans, against the join check's flags (`results-25-0.3-dng.json`). The flags are the check's, not heard,
+except where a run is named.
+
+There are five causes. Four of them share one fault: **a transcript timestamp is used as the cut itself**. Words
+should say which pause to cut in; the levels should place the cut inside it.
+
+| | Cause | Heard | Across the 192 edited joins |
+|---|---|---|---|
+| **C1** | **An end is held to the next line's cue start.** Beside a song, `CueSafeExtractionPlan::beforeNextLine` bounds the end at the start of the following cue, with no level check. Cue starts are coarse (whole seconds in some transcripts). So the cut can land inside the last kept word: 3c21ce64 at 2279.00, before "word." (2279.64–2279.96); 249ce9a3 at 2170.76, inside "Dave." (to 2171.06). The tail branch can also run on into the next line: b801cb72 ends 0.26 s into "Let's". | 3 ends; canary 128's Amen is the same family (a decoded next-word onset used as a ceiling) | 24 ends held this way, 9 flagged as cutting in (37%), against 3 of 168 for every other end (2%). 10 of the 24 fall inside the kept word. |
+| **C2** | **Starts in a transcript gap are never placed.** `OutputEdgeWordTimings::timingWindow` returns null when no cue touches the edge and there are not cues within 1 s on both sides ("an edge in a longer silence, which whole cues place"). The section boundary is then used as it is, with no audit entry. After a removed song, that "silence" is the song's outro (68c88f92, 2190.63), speech Whisper dropped after music (af851a4b, 1995.95), or a dead feed under a 30 s smeared cue (09617a06, 1789.05). | 3 | 46 of 192 starts (24%); 15 of them have ≥ 5 s of non-speech. |
+| **C3** | **A start can begin mid-sentence.** The start goes to the word pause nearest the section start. The cue can itself begin mid-sentence (cada0690 "particular \| text", 4a35cf41 "was \| right."). The section boundary can be late (69a30297 "recently, \| but"). Or the decode can lose the opening, so the nearest pause is 20.7 s on (928c74c8, "every"). Ends have `SpokenEdgeSentenceCheck`; spoken starts have no sentence rule (song starts have `afterSongOpeningSentence`). | 4 (including both of the check's misses) | 14 starts cut at a zero-length pause, 6 flagged as cutting in (43%). |
+| **C4** | **Long non-speech after a start.** Its sources are first words smeared over the gap, song outros and room noise. | 5 | 39 starts have a first word longer than 1.5 s. `60568c0fc`'s every-span trim was replayed on the 42 starts with ≥ 5 s of non-speech: it fixes 19, leaves 4 still at ≥ 5 s, and does nothing for 19. 16 of those 19 follow a song, where outro or noise sits above its p75 − 12 dB floor (5d6f3ec1 and 68c88f92 among them; 679c5a30 and 09617a06 are fixed). |
+| **C5** | **Parts that meet are never cut** (the 1050 rule), so 241's 28 s stays. | 1 (audio) | Touching video joins of 1.5–7.5 s all sounded fine. |
+
+142 is expected to be fixed by `60568c0fc`. The check's four false cut-in flags are a fault in the measurement script
+(it reads continuous sound across a word boundary as a word being cut), not in the pipeline.
+
+**Why C1's floor differs from the reverted §14.4 floor.** §14.4 floored ends at the closing cue's end, another
+timestamp, and it moved accepted ruled endings. C1's floor is the decoded end of the word the plan already chose to
+keep. Of the 43 ruled ends that could be matched to a replayed plan, none has its cut inside that word, and only 5
+were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, so the replay must still confirm it.
+
+**Operator's decisions, 11-21:**
+
+- **D1. Touching parts differ by medium.**
+  - *Audio:* split where the gap is longer than 6 s (confirmed 11-21; 537 at 5.1 s and 235 at 5.6 s stay unsplit).
+  - *Video:* never split touching parts, however long the gap. On video, viewers can see the recording is not broken,
+    and a join is jarring.
+- **D2. The join check runs in the pipeline on every output**, for every source. It is **recorded only**: a flag
+  never holds a run. On the listening page the cut-in flag was right 6 times in 10, so as a hold it would stop
+  about 4 good joins in 10.
+
+**Fix plan, in this order. Each step starts with red tests from the heard joins:**
+
+1. **J1 (C1): spoken ends are placed by sound, not by the next cue's start.**
+   - `beforeNextLine` gets two limits: never before the kept word's decoded end, and never past the point where the
+     next word's sound starts rising.
+   - The end goes in the quiet between them, using `beforeNextWordSound`'s dip rule.
+   - Where there is no quiet (continuous sound), raise the existing unresolved-edge question, never a silent cut.
+   - This replaces the old item 1 (128's Amens).
+   - Red tests: 3c21ce64, 249ce9a3, b801cb72, 128.
+2. **J2 (C2 + C3): a spoken start begins at the first word of a sentence, found from the words.**
+   - Every start at a join is decoded, including one in a transcript gap: from the section start to the first cue's
+     end, with a margin.
+   - From those words, search backwards into the removed section's tail for the sentence start: the word after
+     sentence-final punctuation or after a pause of about 0.5 s or more. Never go into singing or music (timeline),
+     and never before the previous kept part's end.
+   - A start may not jump forward into a cue whose opening the decode did not hear (928c74c8).
+   - With no sentence start in reach, ask.
+   - Red tests: cada0690, af851a4b, 4a35cf41, 69a30297, 928c74c8, 68c88f92.
+3. **J3 (rest of C4): a start is no earlier than its first heard word.**
+   - `smearedOpening` applies to every spoken start, not only after a song fade.
+   - `afterSongSound` runs the song-end rule even when the decode window at the song's end is null. That is why
+     68c88f92's outro survived.
+   - The denoised, high-passed stretch from §14.5a only answers "is this gap free of speech?", read together with
+     "no words". It never places the cut. A failed decode or denoise must never read as "no speech" (4170f098).
+4. **J4 (C5, audio only, per D1): split parts that meet when the gap is longer than 6 s.**
+   - The gap must hold no decoded words, and the denoised check must agree it holds no speech.
+   - Both edges are placed by word timings. 1050 (placing both edges dropped the sermon's first sentence) is the
+     regression to guard.
+   - Video keeps the 1050 rule.
+5. **J4b (decided 11-21): a video run's MP3 follows the audio rule.** The video keeps its touching parts whole, but
+   its MP3 is split by J4, because there is no picture to show the recording is not broken. 40 of the 139 touching
+   video joins (40 of 117 runs) have more than 6 s of non-speech; some of that is music beside a song.
+   - **Spans:** the planner returns the video's span list and an MP3 span list. The MP3's list is the video's with
+     J4's gaps taken out between parts that meet.
+   - **Extraction:** where the two lists differ, `ExtractSermon` cuts the video without its MP3 and makes the MP3 in
+     a second, audio-only `extractMedia` call, the path audio-only runs already use. Where they match, the one
+     encode makes both files, as now.
+   - **Guard:** this undoes a deliberate design. The MP3 has been split from the video's own treated sound since a
+     second cut lost 12 historic sermons' closing words. So the MP3's spans may differ from the video's only by gaps
+     removed between two parts that meet. Its outer edges, and every edited join, must be identical. A test pins
+     this, and the extraction refuses a pair of lists that breaks it.
+   - **Checks that assume equal files:**
+     - `FlagSermonAudioLengthMismatch` compares each file with its own planned length.
+     - `FlagSermonRecutShortening` measures the MP3 against the MP3.
+     - The `trim` record stores both lists, and re-cut detection reads both.
+     - The audio-only release bundle carries the MP3's list.
+   - **Tests:**
+     - A touching video join over 6 s gives one video span and two MP3 spans.
+     - One under 6 s gives a single encode.
+     - The guard refuses MP3 spans whose outer edge differs from the video's.
+6. **J5 (D2): the join check in the pipeline.**
+   - After the plan is final, each join's measures are recorded on the run: dead air either side, cut-in, music at
+     the join, and whether the decode and denoise succeeded.
+   - Fix the cut-in test first, so continuous sound across a word boundary is not read as a cut word.
+   - Recorded only (D2): a flag never holds the run.
+
+**Validation:**
+
+- A join regression set from the 38 heard joins (the join page's 33 plus the canary's 5).
+- After each step, the join check is re-run over the 192 edited joins, with flag counts compared per cause.
+- `RuledEndingsRegressionTest` stays green.
+- A listening page of every join whose cut moved.
+- Only 10 edited-join edges are ruled, so the ruled set cannot prove these steps by itself.
+
 ### 14.5 Next
 
-1. **A level-based spoken-end rule** (proposal, not decided): extend an end to where the level has fallen back to the floor, capped at about 0.6 s, and measure it against the ruled-endings set before it ships. This is the proposed fix for 128's Amens.
-2. **Word-timed placement where parts meet** (241): split the contiguous reading and sermon at the reading's last word plus tail and the sermon's first word minus a short lead, only when the stretch between holds no words. The 1050 case (placing both edges dropped the sermon's first sentence) is the regression to guard.
+1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)
+   and 2 (word-timed placement where parts meet, now audio only per D1).
+2. *(Folded into item 1.)*
 3. Re-cut 142, 241 and 128 on the canary with the new code, then put them on a third listening page with song clips (241's carol, the carols in 142/143 and 322/323) and the other accepted cuts (38, 63, 154, 163, 216, 246, 321, 535).
 4. Release rehearsal: export, import into a production-shaped destination, signed release and rollback, with the 233/235 mapping (`processing_key`/`section_key` from the run's bundle; template `storage/scratch/audio-only-20261118/a3/mapping-233-235.template.json`).
-5. **Joins, every source alike (from §14.5a's join page; not decided):**
-   - no music between two speech sections at a join;
-   - no long no-speech stretch after a start cut;
-   - a start must begin a sentence, needing sentence-level evidence;
-   - no word blips, with the cut-in test made to tell continuous sound across a word boundary from a word being cut.
-   
-   Guard against a failed decode or denoise reading as "no speech" (4170f098). This overlaps items 1 and 2, so decide
-   them together.
+5. *(The join requirements listed here on 11-21 are now causes C1–C5 and steps J1–J5 in §14.5b.)*
 6. Still open from earlier: the `s235-edge` listening question; making the speech-check window choice repeatable; the weekly audio-only upload fixture case; §13.3 acceptance items and the capacity measurement; `max_cost_minor_units` (200) is not enforced anywhere.
