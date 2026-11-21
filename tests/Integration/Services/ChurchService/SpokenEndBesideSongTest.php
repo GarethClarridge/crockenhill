@@ -57,7 +57,7 @@ class SpokenEndBesideSongTest extends TestCase
 
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log, $spans, sermonEnd: true);
 
-        $this->assertSame($nextStart, $plan['segments'][0]['end_time']);
+        $this->assertSame($nextStart, $plan['segments'][0]['end_time'], json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
         $this->assertSame($nextStart, collect($plan['cue_edge_widening'])->last()['next_line_starts_at']);
     }
 
@@ -98,7 +98,7 @@ class SpokenEndBesideSongTest extends TestCase
 
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log, $spans, sermonEnd: true);
 
-        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['end_time'], 0.02);
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['end_time'], 0.02, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -192,7 +192,7 @@ class SpokenEndBesideSongTest extends TestCase
 
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log, [['start_time' => 2088.46, 'end_time' => 4033.0]], sermonEnd: true);
 
-        $this->assertLessThan(4030.40, $plan['segments'][0]['end_time']);
+        $this->assertLessThan(4030.40, $plan['segments'][0]['end_time'], json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -580,6 +580,89 @@ class SpokenEndBesideSongTest extends TestCase
         $evidence = app(OutputEdgeWordTimings::class);
 
         $this->assertNull($evidence->window($evidence->cues($log), 3755.0, $log->duration, $log));
+    }
+
+    /**
+     * Canary 128 (11-21): the reading's "Amen." is cued 1509.8–1510.4, the next cue starts early (1510.0), and
+     * the edge decode puts the next line's first word, "Well,", at 1509.94, inside the Amen. The decoded onset is no pause, so it never bounds the end (it
+     * fell at 1510.31, the Amen's loudest point). The Amen's sound is gone by 1510.6 and "Well," rises at 1511.3:
+     * the end goes in the quiet between them.
+     */
+    #[Test]
+    public function an_end_beside_a_song_goes_in_the_quiet_after_a_word_the_decode_overlaps(): void
+    {
+        $log = $this->service([
+            ['start' => 1500.0, 'end' => 1509.8, 'text' => 'who is doing his work.'],
+            ['start' => 1509.8, 'end' => 1510.4, 'text' => 'Amen.'],
+            ['start' => 1510.0, 'end' => 1516.0, 'text' => "Well, we're going to look at that passage in just a few moments."],
+        ], [['sermon', 0.0, 1510.4], ['song', 1530.0, 1700.0]]);
+        $this->withLevels($log, [[1510.65, 1511.25, -75.0], [1510.55, 1510.65, -52.0]]);
+        $spans = [['start_time' => 0.0, 'end_time' => 1510.4]];
+        $this->introduction($log, $spans, [2, false, 2], [2, false, 2]);
+        $this->bank($log, 1510.4, [
+            ['start' => 1508.9, 'end' => 1509.7, 'word' => ' work.'],
+            ['start' => 1509.8, 'end' => 1509.94, 'word' => ' Amen.'],
+            ['start' => 1509.94, 'end' => 1510.01, 'word' => ' Well,'],
+            ['start' => 1511.3, 'end' => 1511.5, 'word' => ' we'],
+        ]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log, $spans, sermonEnd: true);
+
+        $this->assertGreaterThan(1510.54, $plan['segments'][0]['end_time'], json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+        $this->assertLessThan(1511.3, $plan['segments'][0]['end_time']);
+    }
+
+    /**
+     * A next cue that starts well before the kept word ("Amen." decoded 99.2–99.9, the next cue at 98.5) no longer
+     * cuts into it. With the sound up through the whole stretch after the word there is no quiet to end in, so the end is
+     * the operator's to place.
+     */
+    #[Test]
+    public function an_end_raised_out_of_a_word_into_continuous_sound_is_left_to_the_operator(): void
+    {
+        $log = $this->service([
+            ['start' => 98.0, 'end' => 100.0, 'text' => 'Amen.'],
+            ['start' => 98.5, 'end' => 102.0, 'text' => "Let's stand and sing."],
+        ], [['sermon', 0.0, 100.0], ['song', 105.0, 200.0]]);
+        $this->withLevels($log, [], 50.0);
+        $spans = [['start_time' => 0.0, 'end_time' => 100.0]];
+        $this->introduction($log, $spans, [1, false, 1], [1, false, 1]);
+        $this->bank($log, 100.0, [
+            ['start' => 99.2, 'end' => 99.9, 'word' => ' Amen.'],
+            ['start' => 100.4, 'end' => 100.6, 'word' => " Let's"],
+        ]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log, $spans, sermonEnd: true);
+
+        $this->assertNotSame([], CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']), json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+        $this->assertGreaterThanOrEqual(99.9, $plan['segments'][0]['end_time']);
+        $this->assertLessThanOrEqual(100.4, $plan['segments'][0]['end_time']);
+    }
+
+    /**
+     * The run's level log: speech at −25 dB every 0.02 s across the cues, each stretch at its level
+     * (later over earlier), and the threshold pinned at −50 dB.
+     *
+     * @param  list<array{0: float, 1: float, 2: float}>  $stretches
+     * @param  float  $from  Where the 400 s of levels begin
+     */
+    private function withLevels(MediaProcessingLog $log, array $stretches, float $from = 1400.0): void
+    {
+        config(['media-processing.segmentation.adaptive_thresholds.enabled' => false, 'media-processing.segmentation.rms_threshold' => -50.0]);
+        $lines = [];
+        for ($step = 0; $step < 20000; $step++) {
+            $time = $from + $step * 0.02;
+            $level = -25.0;
+            foreach ($stretches as [$stretchFrom, $stretchTo, $stretchLevel]) {
+                if ($time >= $stretchFrom - 0.0001 && $time < $stretchTo - 0.0001) {
+                    $level = $stretchLevel;
+                }
+            }
+            $lines[] = sprintf('frame:%d pts:%d pts_time:%.2f', $step, $step * 960, $time);
+            $lines[] = 'lavfi.astats.Overall.RMS_level='.sprintf('%.1f', $level);
+        }
+        $log->forceFill(['rms_log_path' => 'service-transcripts/spoken-end.rms.log'])->save();
+        Storage::disk('local')->put('service-transcripts/spoken-end.rms.log', implode("\n", $lines)."\n");
     }
 
     /**

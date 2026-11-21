@@ -1345,6 +1345,28 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
    - Where there is no quiet (continuous sound), raise the existing unresolved-edge question, never a silent cut.
    - This replaces the old item 1 (128's Amens).
    - Red tests: 3c21ce64, 249ce9a3, b801cb72, 128.
+   - **Built 11-21 (`CueSafeExtractionPlan::placedBySound`, uncommitted when written).** Red tests are in
+     `JoinEndPlacementTest` (the three captured runs: cuts 2279.00, 2170.76, 1763.66 before; 2279.96, between 2171.06 and 2171.6, 1763.40
+     after) and `SpokenEndBesideSongTest` (128 and the no-quiet question). **It is narrower than written above, because
+     the first, wider version moved ruled endings in 9 runs** (932, 973, 1132, 1135, 1159, 1210, 1270, 1288, 1348), and its
+     level-rise ceiling fired on breaths and the congregation (973 at 3041.51, 1132 at 1649.02). What stands:
+     - A cut is never more than 0.2 s inside the kept word's decoded end. The margin is measured: ruled-right cuts sit
+       0.02, 0.12 and 0.15 s inside a decoded end (1135, 1154); the heard defects sit 0.3 s and 0.96 s inside. Past it, the
+       cut is raised to the decoded end, and the tail stays short of any decoded next word that sound does not run on into.
+     - A tail that carries the cut past the next cue's start into sound that is up goes back to that cue's start
+       (b801cb72). 1340's ruled cut moves 3271.89 → 3271.76 by this rule, inside its ruling.
+     - A decoded next-word start with sound running on into it from the kept word, and no 20 dB quiet between, is no
+       pause (128's "Well," at 1509.94 inside the Amen). The cut moves on into the first quiet before the next word.
+     - A cut J1 raised into continuous sound is the existing unresolved-edge question (`spoken_end_thought_unresolved`),
+       with `end_by_sound` in the audit. A cut J1 did not move never asks.
+     - The decode's word before the pause can be the next line's own first word (a second Amen, "Let's"), or a word said
+       again (1273): both keep the old cue-start bound. A word decoded more than 0.5 s after the cue starts is replaced by
+       the copy of the closing line's last word nearest its cue.
+     - Fixtures: the recorded live cuts of `run-1023-2026-10-23`, `run-1277-2026-10-23` and the three `run-1340-*` files
+       were updated (1023 and 1277 held the heard defects themselves). Their rulings pass.
+     - **Not done:** the join check over the 192 edited joins and the listening page of moved cuts, which need the staging
+       media and scripts in `storage/scratch/join-check-20261121`. Until they run, the counts in the C1 row are unconfirmed
+       for the new code.
 2. **J2 (C2 + C3): a spoken start begins at the first word of a sentence, found from the words.**
    - Every start at a join is decoded, including one in a transcript gap: from the section start to the first cue's
      end, with a margin.
