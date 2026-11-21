@@ -132,10 +132,8 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             }
 
             // A cut that opens on many near-silent seconds starts just ahead of the voice.
-            $startsAtVoice = app(TrimSermonLeadingQuiet::class)($this->processingLog, $extractionPlan['segments']);
-
-            if ($startsAtVoice !== null) {
-                $extractionPlan['segments'][0] = ['start_time' => $startsAtVoice, 'end_time' => $extractionPlan['segments'][0]['end_time']];
+            foreach (app(TrimSermonLeadingQuiet::class)->forSpans($this->processingLog, $extractionPlan['segments']) as $index => $startsAtVoice) {
+                $extractionPlan['segments'][$index] = ['start_time' => $startsAtVoice, 'end_time' => $extractionPlan['segments'][$index]['end_time']];
             }
 
             $firstSegment = $extractionPlan['segments'][0] ?? null;

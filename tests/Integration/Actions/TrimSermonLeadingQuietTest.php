@@ -31,6 +31,24 @@ class TrimSermonLeadingQuietTest extends TestCase
     }
 
     #[Test]
+    public function a_later_span_that_opens_on_many_quiet_seconds_also_starts_a_second_before_its_voice(): void
+    {
+        $log = $this->recording(quietUntil: 0.0, cues: [], quietRanges: [[2682.0, 2708.0]]);
+
+        $starts = app(TrimSermonLeadingQuiet::class)->forSpans($log, [
+            ['start_time' => 1515.7, 'end_time' => 1602.2],
+            ['start_time' => 2682.67, 'end_time' => 3472.6],
+        ]);
+
+        $this->assertSame([1], array_keys($starts));
+        $this->assertEqualsWithDelta(2707.0, $starts[1], 0.15);
+        $audit = $log->fresh()->processing_metadata->toArray()['leading_quiet_spans'];
+        $this->assertSame('none', $audit[0]['decision']);
+        $this->assertSame('trimmed', $audit[1]['decision']);
+        $this->assertEqualsWithDelta(2682.67, $audit[1]['original_start'], 0.001);
+    }
+
+    #[Test]
     public function a_short_quiet_opening_is_left_as_planned(): void
     {
         $log = $this->recording(quietUntil: 1507.0, cues: []);
@@ -61,17 +79,19 @@ class TrimSermonLeadingQuietTest extends TestCase
      * A recording of loud speech from `$quietUntil`, and hiss 20 dB lower before it, logged every 0.1 s.
      *
      * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  list<array{0: float, 1: float}>  $quietRanges  further stretches of hiss
      */
-    private function recording(float $quietUntil, array $cues): MediaProcessingLog
+    private function recording(float $quietUntil, array $cues, array $quietRanges = []): MediaProcessingLog
     {
         Storage::fake('local');
         config(['media-processing.storage.temp_disk' => 'local']);
         $lines = [];
 
-        for ($frame = 0; $frame * 0.1 < 2000.0; $frame++) {
+        for ($frame = 0; $frame * 0.1 < 3600.0; $frame++) {
             $time = round($frame * 0.1, 4);
             $lines[] = "frame:{$frame} pts:{$frame} pts_time:{$time}";
-            $lines[] = 'lavfi.astats.Overall.RMS_level='.($time < $quietUntil ? '-46.0' : '-26.0');
+            $quiet = $time < $quietUntil || array_any($quietRanges, static fn (array $range): bool => $time >= $range[0] && $time < $range[1]);
+            $lines[] = 'lavfi.astats.Overall.RMS_level='.($quiet ? '-46.0' : '-26.0');
         }
 
         Storage::disk('local')->put('temp/rms.log', implode("\n", $lines));

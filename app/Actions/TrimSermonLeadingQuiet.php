@@ -49,6 +49,42 @@ class TrimSermonLeadingQuiet
         return $assessment['decision'] === 'trimmed' ? $assessment['new_start'] : null;
     }
 
+    /**
+     * Every span is judged on its own opening, because a span after a join opens on the quiet between two
+     * parts of the recording just as the first can (stage C canary, 2004-12-19: 25 s of room noise after the join).
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $segments  the plan's spans, in cut order
+     * @return array<int, float> the new start of each span that moves, by span index
+     */
+    public function forSpans(MediaProcessingLog $run, array $segments): array
+    {
+        $rms = $this->rms($run);
+
+        if ($segments === [] || $rms === null) {
+            return [];
+        }
+
+        $cues = $this->cues($run);
+        $assessments = array_map(fn (array $span): array => $this->assessment->assess($rms, (float) $span['start_time'], (float) $span['end_time'], $cues), $segments);
+
+        $run->writeProcessingMetadata(static function (array $metadata) use ($assessments): array {
+            $metadata['leading_quiet'] = $assessments[0];
+            $metadata['leading_quiet_spans'] = $assessments;
+
+            return $metadata;
+        });
+
+        $starts = [];
+
+        foreach ($assessments as $index => $assessment) {
+            if ($assessment['decision'] === 'trimmed' && $assessment['new_start'] !== null) {
+                $starts[$index] = $assessment['new_start'];
+            }
+        }
+
+        return $starts;
+    }
+
     /** @return list<array{time: float, rms: float}>|null */
     private function rms(MediaProcessingLog $run): ?array
     {
