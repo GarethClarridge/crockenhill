@@ -20,6 +20,7 @@ use App\Services\ChurchService\Structure\UntranscribedSpeechBeforeSection;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\RmsAnalysisService;
 use App\Services\Media\Audio\UntranscribedSpeechRecovery;
+use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\ServiceArtifactDisk;
 use App\Support\ServiceTimestamp;
@@ -455,6 +456,8 @@ class CueSafeExtractionPlan
         }
         $last = array_key_last($spans);
         $sectionSpans = $spans;
+        // J4: on audio only, a join with more than 6 s of no voice is cut out, not played through.
+        $audioOnly = ! $songEnds && ! app(RequiredMediaOutputs::class)->requiresMainVideo($log);
         $audit = [];
         /** @var list<array{start: float, end: float, word: string}>|null $heardWords */
         $heardWords = null;
@@ -465,7 +468,7 @@ class CueSafeExtractionPlan
                 // (1050's reading ends where its sermon starts; placing both edges dropped the
                 // sermon's first sentence).
                 $neighbour = $edge === 'end' ? ($sectionSpans[$index + 1]['start_time'] ?? null) : ($sectionSpans[$index - 1]['end_time'] ?? null);
-                if ($neighbour !== null && abs($neighbour - $original) < 0.001) {
+                if ($neighbour !== null && abs($neighbour - $original) < 0.001 && ! $this->splitsAt($log, $original, $audioOnly)) {
                     continue;
                 }
                 $movedFrom = null;
@@ -654,6 +657,15 @@ class CueSafeExtractionPlan
 
         return ['segments' => $merged, 'cue_edge_widening' => $audit, 'audio_fade_out' => $songEnds ? ($ending['fade_out'] ?? null) : null,
             'audio_voice_removal' => $songEnds ? ($ending['voice_removal'] ?? null) : null, 'ended_before' => $endedBefore];
+    }
+
+    /**
+     * Whether the touching join at a cut is split (J4): the join check's banked measure says it keeps more
+     * than 6 s with no voice, and the run's output is audio only.
+     */
+    private function splitsAt(MediaProcessingLog $log, float $cut, bool $audioOnly): bool
+    {
+        return $audioOnly && JoinSplit::splits(JoinSplit::recordedAt($log->processing_metadata?->raw[JoinSpeechEvidence::METADATA_KEY] ?? null, $cut), audioOnly: true);
     }
 
     /**

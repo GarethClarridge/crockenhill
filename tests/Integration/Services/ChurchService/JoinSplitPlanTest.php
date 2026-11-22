@@ -1,0 +1,86 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Integration\Services\ChurchService;
+
+use App\Data\ChurchServiceTranscript;
+use App\Exceptions\OutputEdgeTimingsMissing;
+use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\JoinSpeechEvidence;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/**
+ * J4 (audio-only plan §14.5b): the plan stops skipping a touching join only for an audio run whose banked
+ * join check shows more than 6 s with no voice. A split join has both edges placed by word timings, so with a
+ * cue over the cut and no decode banked the plan asks for the decode; a join left whole asks for nothing (1050).
+ */
+class JoinSplitPlanTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const SPANS = [['start_time' => 50.0, 'end_time' => 100.0], ['start_time' => 100.0, 'end_time' => 150.0]];
+
+    #[Test]
+    public function an_audio_join_with_dead_air_has_both_edges_placed_by_words(): void
+    {
+        $log = $this->logWith(video: false, deadBoth: 28.14);
+
+        $this->expectException(OutputEdgeTimingsMissing::class);
+
+        app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
+    }
+
+    #[Test]
+    public function a_video_join_stays_whole_however_long_the_dead_air(): void
+    {
+        $log = $this->logWith(video: true, deadBoth: 28.14);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
+
+        $this->assertSame(self::SPANS, $plan['segments']);
+    }
+
+    #[Test]
+    public function an_audio_join_with_six_seconds_or_less_stays_whole(): void
+    {
+        $log = $this->logWith(video: false, deadBoth: 6.0);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
+
+        $this->assertSame(self::SPANS, $plan['segments']);
+    }
+
+    #[Test]
+    public function an_audio_join_with_no_join_check_stays_whole(): void
+    {
+        $log = $this->logWith(video: false, deadBoth: null);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
+
+        $this->assertSame(self::SPANS, $plan['segments']);
+    }
+
+    private function transcript(): ChurchServiceTranscript
+    {
+        return new ChurchServiceTranscript([
+            ['start' => 96.0, 'end' => 104.0, 'text' => 'and so we come to the end'],
+        ], 200.0, ChurchServiceTranscript::SOURCE_MOCK);
+    }
+
+    private function logWith(bool $video, ?float $deadBoth): MediaProcessingLog
+    {
+        $log = $video ? MediaProcessingLog::factory()->video()->create(['duration' => 200.0]) : MediaProcessingLog::factory()->audio()->create(['duration' => 200.0]);
+        if ($deadBoth !== null) {
+            $log->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, JoinSpeechEvidence::METADATA_KEY => ['rule' => JoinSpeechEvidence::RULE, 'joins' => [[
+                'end' => 100.0, 'start' => 100.0, 'touching' => true, 'evidence' => 'complete', 'dead_words' => 0.0, 'dead_speech' => $deadBoth,
+                'dead_both' => $deadBoth, 'dead_end' => $deadBoth / 2, 'dead_start' => $deadBoth / 2, 'end_cuts_in' => false, 'start_cuts_in' => false, 'word_over_end' => false,
+            ]]]]);
+        }
+
+        return $log->fresh();
+    }
+}

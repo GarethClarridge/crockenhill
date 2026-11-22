@@ -1453,6 +1453,14 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
      stretch, and `tests/Fixtures/JoinChecks/run-241-2026-11-22.json` holds that (read-only export;
      `JoinSpeechMeasureRun241Test`). J4's red test starts from it.
    - **Not done:** the measure is not yet run over the 192 edited joins; J5's cut-in fix and the recorded counts per cause.
+   - **J4 built 11-22 (`JoinSplit`, `CueSafeExtractionPlan::splitsAt`; tests `JoinSplitTest`, `JoinSplitPlanTest`).** On an audio-only
+     output (not a song plan), a touching join is no longer skipped when the run's banked `join_check` records it `complete`,
+     `dead_both` over 6 s, and no `end_cuts_in`, `start_cuts_in` or `word_over_end`. Both edges then go through the ordinary
+     word rules, like any other edge. Video keeps the 1050 rule. Missing evidence never splits.
+   - **Not shown:** that the word rules put 241's two edges where the denoised stretch says (14.8 s back, 13.3 s on). 241 has the
+     banked evidence but no planner capture, and its smeared phrase is exactly what the edge rules must see through. Run the
+     plan on the canary clone with the operator's say-so, or capture it, before J4 is called done. The plan reads the join check
+     recorded by the edge step, so a run's first plan after a re-cut is whole until the edge step has run again.
 5. **J4b (decided 11-21): a video run's MP3 follows the audio rule.** The video keeps its touching parts whole, but
    its MP3 is split by J4, because there is no picture to show the recording is not broken. 40 of the 139 touching
    video joins (40 of 117 runs) have more than 6 s of non-speech; some of that is music beside a song.
