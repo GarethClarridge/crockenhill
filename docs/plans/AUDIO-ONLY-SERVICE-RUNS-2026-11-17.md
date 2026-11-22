@@ -1627,6 +1627,16 @@ one owner (A3, A4).
 
 **Out of D25.** Music-only gaps (mostly short song-edge trims) are left to D6, E7 and E14; A2 counts them so a pattern would show.
 
+**A0 built 11-22 (`ServiceSectionSyncService::pairMovedSongs`, `movedSongPayload`; tests in `ServiceSectionSyncServiceTest`).** A song
+whose bounds moved keeps its row, its bound `SongVideo` (same ID, address, featured state) and its published state when it is the only
+stored song of the same order-of-service item that overlaps the incoming one, and no other incoming song of that item overlaps the
+stored one. Pairing runs before position pairing, so an inserted section no longer takes the song's row. The published file paths stay
+(a published row must name its media); the span is part of the media signature, so the kept clip reads as stale and the next cut
+replaces it. `metadata.moved_from` records the old bounds. A different item over the same span, or an ambiguous overlap, takes the old
+route and releases the clip. The old "a moved bound supersedes" case was removed from `a_section_whose_span_or_type_changed_is_superseded`
+by decision D25; the type-change case stays. **Not yet shown:** that the re-cut and publish replace the clip under the same video ID
+end to end (A5's check), and a failed-review or retry path; those need the re-cut route.
+
 ### 14.5 Next
 
 1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)

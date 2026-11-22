@@ -158,7 +158,8 @@ class ServiceSectionSyncService
             );
             $this->keepUnplacedHoldHistory($processingLog, $heldContent, $classifiedSections);
 
-            $pairs = $this->pairWithExisting($existingByOrder->values()->all(), $classifiedSections);
+            $movedSongs = [];
+            $pairs = $this->pairWithExisting($existingByOrder->values()->all(), $classifiedSections, $movedSongs);
             $claimedIds = array_map(static fn (ServiceSection $section): int => $section->id, $pairs);
             $this->parkMovingRows($existingByOrder->all(), $pairs, $classifiedSections);
 
@@ -193,7 +194,9 @@ class ServiceSectionSyncService
                 if ($existing instanceof ServiceSection) {
                     $signatureChanged = $this->hasMaterialSignatureChange($existing, $payload);
 
-                    if ($signatureChanged) {
+                    if ($signatureChanged && isset($movedSongs[$index])) {
+                        $payload = array_merge($payload, $this->movedSongPayload($existing, $payload));
+                    } elseif ($signatureChanged) {
                         $this->cleanupExtractedAssets($existing);
                         $this->notifyHandlerOfRemoval($existing);
                         $this->detachSongVideos($existing);
@@ -262,11 +265,14 @@ class ServiceSectionSyncService
      * section. Pairing by position alone compared every section after an inserted or removed
      * one with its neighbour's row and deleted that row's extracted media.
      *
+     * Between the two, a song that moved keeps its row (D25 A0): see {@see self::pairMovedSongs()}.
+     *
      * @param  array<int, ServiceSection>  $existing
      * @param  array<int, ClassifiedSection>  $classifiedSections
+     * @param  array<int, true>  $movedSongs  Filled with the incoming indexes paired as moved songs.
      * @return array<int, ServiceSection>
      */
-    private function pairWithExisting(array $existing, array $classifiedSections): array
+    private function pairWithExisting(array $existing, array $classifiedSections, array &$movedSongs = []): array
     {
         $pairs = [];
         $claimed = [];
@@ -285,6 +291,10 @@ class ServiceSectionSyncService
             }
         }
 
+        foreach ($this->pairMovedSongs($existing, $classifiedSections, $pairs, $claimed) as $index) {
+            $movedSongs[$index] = true;
+        }
+
         foreach ($classifiedSections as $index => $sectionData) {
             if (isset($pairs[$index])) {
                 continue;
@@ -301,6 +311,86 @@ class ServiceSectionSyncService
         }
 
         return $pairs;
+    }
+
+    /**
+     * Pairs a song whose bounds moved with the row that holds its published clip (D25 A0).
+     *
+     * Identity is the order-of-service item plus overlapping spans, and only where the pairing is
+     * unique both ways: one incoming song overlaps exactly one unclaimed stored song of the same
+     * item, and that stored song overlaps no other unpaired incoming song of the item. Anything
+     * else (a different item, two candidates, a split) is a different performance and takes the
+     * ordinary route, which releases the old clip. Pairing runs before position pairing, or an
+     * inserted section would hand the song's row to its neighbour.
+     *
+     * @param  array<int, ServiceSection>  $existing
+     * @param  array<int, ClassifiedSection>  $classifiedSections
+     * @param  array<int, ServiceSection>  $pairs
+     * @param  array<int, true>  $claimed
+     * @return list<int> incoming indexes paired here
+     */
+    private function pairMovedSongs(array $existing, array $classifiedSections, array &$pairs, array &$claimed): array
+    {
+        $songRows = array_values(array_filter($existing, static fn (ServiceSection $row): bool => ! isset($claimed[$row->id])
+            && $row->section_type === ServiceSectionType::Song
+            && $row->church_service_item_id !== null
+            && $row->songVideos->isNotEmpty()));
+        $incomingSongs = array_filter($classifiedSections, static fn (array $data, int $index): bool => ! isset($pairs[$index])
+            && $data['section_type'] === ServiceSectionType::Song->value
+            && $data['church_service_item_id'] !== null, ARRAY_FILTER_USE_BOTH);
+
+        $overlaps = static fn (ServiceSection $row, array $data): bool => $row->church_service_item_id === $data['church_service_item_id']
+            && (float) $row->start_time < $data['end_time']
+            && $data['start_time'] < (float) $row->end_time;
+
+        $paired = [];
+
+        foreach ($incomingSongs as $index => $data) {
+            $candidates = array_values(array_filter($songRows, static fn (ServiceSection $row): bool => $overlaps($row, $data)));
+
+            if (count($candidates) !== 1) {
+                continue;
+            }
+
+            $row = $candidates[0];
+            $rivals = array_filter($incomingSongs, static fn (array $other): bool => $overlaps($row, $other));
+
+            if (count($rivals) !== 1) {
+                continue;
+            }
+
+            $pairs[$index] = $row;
+            $claimed[$row->id] = true;
+            $paired[] = $index;
+        }
+
+        return $paired;
+    }
+
+    /**
+     * What a moved song's row carries into its new bounds: the published clip stays bound and
+     * public until the corrected cut replaces it under the same video, so nothing is quarantined
+     * and the publication state and the published file paths are kept (a published row must name
+     * its media). The span is part of the media signature, so the kept extract reads as stale and
+     * the next cut replaces it; `moved_from` records where the clip was cut from.
+     *
+     * @param  array{section_type: string, start_time: float, end_time: float, church_service_item_id: int|null, title: ?string, confidence: float|null, metadata: array<string, mixed>}  $incomingPayload
+     * @return array<string, mixed>
+     */
+    private function movedSongPayload(ServiceSection $existing, array $incomingPayload): array
+    {
+        $previous = $this->buildSignatureFromExisting($existing);
+
+        return [
+            'metadata' => array_merge($incomingPayload['metadata'], [
+                'moved_from' => [
+                    'at' => CarbonImmutable::now()->toIso8601String(),
+                    'start_time' => $previous['start_time'],
+                    'end_time' => $previous['end_time'],
+                    'published_sermon_id' => $existing->published_sermon_id,
+                ],
+            ]),
+        ];
     }
 
     /**
