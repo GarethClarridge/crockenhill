@@ -66,7 +66,7 @@ final class InteriorSpeechCoverage
             return [];
         }
 
-        $lost = $this->clip($this->subtract($this->union($before), $this->union($after)), $interior);
+        $lost = $this->clip(self::subtract($this->union($before), $this->union($after)), $interior);
 
         return $this->speechIn($lost, $cues, $timeline);
     }
@@ -79,7 +79,7 @@ final class InteriorSpeechCoverage
      */
     public function uncoveredWithin(ServiceStructure $structure, float $from, float $to, array $cues, ?AudioTimeline $timeline): array
     {
-        $gaps = $this->subtract([[$from, $to]], $this->union($structure));
+        $gaps = self::subtract([[$from, $to]], $this->union($structure));
 
         return $this->speechIn($gaps, $cues, $timeline);
     }
@@ -121,7 +121,7 @@ final class InteriorSpeechCoverage
 
         usort($spoken, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
 
-        foreach ($this->subtract($regions, $spoken) as [$start, $end]) {
+        foreach (self::subtract($regions, $spoken) as [$start, $end]) {
             if ($end - $start >= self::MINIMUM_SECONDS && $timeline->speechShare($start, $end) > 0.0) {
                 $found[] = ['start' => $start, 'end' => $end, 'text' => ''];
             }
@@ -143,7 +143,17 @@ final class InteriorSpeechCoverage
     /** @return list<array{0: float, 1: float}> */
     private function union(ServiceStructure $structure): array
     {
-        $spans = array_map(static fn ($section): array => [(float) $section->startTime, (float) $section->endTime], $structure->sections);
+        return self::mergeSpans(array_map(static fn ($section): array => [(float) $section->startTime, (float) $section->endTime], $structure->sections));
+    }
+
+    /**
+     * The union of spans, as disjoint [start, end] pairs in order. Touching spans join.
+     *
+     * @param  list<array{0: float, 1: float}>  $spans
+     * @return list<array{0: float, 1: float}>
+     */
+    public static function mergeSpans(array $spans): array
+    {
         usort($spans, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
         $merged = [];
 
@@ -167,7 +177,7 @@ final class InteriorSpeechCoverage
      * @param  list<array{0: float, 1: float}>  $remove  Sorted by start
      * @return list<array{0: float, 1: float}>
      */
-    private function subtract(array $from, array $remove): array
+    public static function subtract(array $from, array $remove): array
     {
         $pieces = $from;
 

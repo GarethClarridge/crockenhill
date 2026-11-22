@@ -1648,6 +1648,15 @@ is not guarded (answers recorded before A1 apply unchanged); (b) no "part of the
 (c) the 1 s floor and "any timeline speech" test are unmeasured against source audio both ways, so the refusal is provisional. 128's two
 questions can now be answered on the page, with (c) still owed.
 
+**A2 built 11-22 (`InteriorSpeechAudit`, `service:audit-interior-speech`; tests `InteriorSpeechAuditTest`, `AuditInteriorSpeechCommandTest`).** Shares
+its interval arithmetic with A1 (`InteriorSpeechCoverage::mergeSpans`/`subtract`), not with the sermon check. Buckets per gap of ≥ 1 s:
+`words_and_speech` (cue ∩ timeline speech, overlapping cues counted once), `speech_without_words`, `music_only`, `missing_evidence`,
+`silence`, each needing ≥ 1 s of its sound. Eligible = sections, not superseded (X1, X4), no recorded exclusion; X7 by `--except=942
+--except=974 --except=1363`. `--execute` records `interior_speech_audit` on the run; nothing holds or fails. **Dry run, local, 11-22
+(451 runs):** 716 words+speech, 1,405 speech without words, 140 music only, 4 missing evidence, 216 silence. Not comparable with the
+first measure (804 / 1,389 / 239 / 10): that counted any overlap in 496 runs, this needs a second of each sound in eligible runs.
+**Nothing recorded yet.** Delete the command at A6 (docblock).
+
 ### 14.5 Next
 
 1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)
