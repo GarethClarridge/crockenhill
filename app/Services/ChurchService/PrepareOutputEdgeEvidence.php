@@ -149,8 +149,24 @@ class PrepareOutputEdgeEvidence
         $summary['sentence_check'] = $this->sentenceCheck->prepare($run, $composition['selected_section_ids'], $composition['introduction'] ?? null);
         $run->refresh();
         $this->resolver->compose($run);
+        $summary['join_check'] = $this->recordJoinCheck($run);
 
         return $summary;
+    }
+
+    /**
+     * The join check of the plan as it now stands (J5), recorded only: a failure is reported in the summary
+     * and never holds the run (D2), and the plan it measures is never changed by it.
+     *
+     * @return array<string, mixed>
+     */
+    private function recordJoinCheck(MediaProcessingLog $run): array
+    {
+        try {
+            return app(JoinSpeechEvidence::class)->record($run, $this->resolver->resolve($run)['segments']);
+        } catch (\Throwable $exception) {
+            return ['error' => $exception->getMessage()];
+        }
     }
 
     /**
