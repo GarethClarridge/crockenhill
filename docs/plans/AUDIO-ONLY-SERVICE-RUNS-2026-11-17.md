@@ -1459,7 +1459,12 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
      the start defect 1293 stay. **Recall on starts is 1 of 3**: 1106 cut at a word's onset and 1016 began mid-sentence (C3, not a cut word).
      Across the 192 edited joins (offline, from the banked windows) the flags fall from 13 to 7 (ends) and from 11 to 4 (starts). Ten heard joins is a small sample and the
      margins (0.05 and 0.08 s) sit inside decode error; the flag is recorded only (D2). It never blocked J4: a touching join has no cut-in.
-   - **Not done:** the measure is not yet run over the 192 edited joins in the pipeline, with the recorded counts per cause.
+   - **Measure run over the banked windows 11-22 (read-only; `storage/scratch/join-check-20261121/measure-parity.php`, via tinker: no database
+     or disk writes).** The shipped PHP `JoinSpeechMeasure` over all 331 video joins (192 edited, 139 touching) agrees with `analyse.py` on every
+     dead-air figure and `word_over_end`, and narrows the cut-in flags as above (7 ends, 4 starts on the edited joins). Dead air over 6 s:
+     40 touching joins (J4b's 40 of 139) and 48 edited ones. This is not the pipeline's own decode and denoise over those runs: that
+     would write banked files and touch the real database, so it waits for a run that needs it. A per-cause count (C1–C4) still comes
+     from `dump.jsonl`'s rule traces, not from the measure.
    - **J4 built 11-22 (`JoinSplit`, `CueSafeExtractionPlan::splitsAt`; tests `JoinSplitTest`, `JoinSplitPlanTest`).** On an audio-only
      output (not a song plan), a touching join is no longer skipped when the run's banked `join_check` records it `complete`,
      `dead_both` over 6 s, and no `end_cuts_in`, `start_cuts_in` or `word_over_end`. Both edges then go through the ordinary
