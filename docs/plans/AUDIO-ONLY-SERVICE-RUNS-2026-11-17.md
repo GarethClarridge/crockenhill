@@ -1430,6 +1430,18 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
    - Both edges are placed by word timings. 1050 (placing both edges dropped the sermon's first sentence) is the
      regression to guard.
    - Video keeps the 1050 rule.
+   - **Not started, 11-22 (blocked, not skipped).** Three things are missing, and none is a code question:
+     1. **No fixture.** 241 is the only audio join over 6 s with a red test to write, and it exists only in the canary clone's
+        database. `scripts/ruled-endings/capture.php` resolves the planner inside a rolled-back transaction on the database it
+        is pointed at. Two replays have leaked or deleted data that way (10-29, 11-07), so it is not run against the canary
+        clone without the operator's say-so, and a capture holds no gap decode for it either.
+     2. **Words and levels cannot find 241's dead stretch.** Whisper smeared one phrase across its whole gap, and the noise
+        is 10 dB under speech with rumble below 50 Hz (§14.5a). The "no speech" check J4 needs is the denoised, high-passed
+        stretch, which only exists in `storage/scratch/join-check-20261121/denoise_gained.sh`. Putting it in the pipeline is
+        J5's first half, so J5's measure comes before J4's split, not after.
+     3. **J4b changes `ExtractSermon`'s plan shape** (two span lists, a second audio-only extraction, five checks that assume
+        equal files). It should start from J4 working on audio-only runs.
+     Suggested order: J5's measures (denoise in the pipeline, recorded only) → capture 241 with the measure banked → J4 → J4b.
 5. **J4b (decided 11-21): a video run's MP3 follows the audio rule.** The video keeps its touching parts whole, but
    its MP3 is split by J4, because there is no picture to show the recording is not broken. 40 of the 139 touching
    video joins (40 of 117 runs) have more than 6 s of non-speech; some of that is music beside a song.
