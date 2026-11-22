@@ -1547,7 +1547,14 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
 1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)
    and 2 (word-timed placement where parts meet, now audio only per D1).
 2. *(Folded into item 1.)*
-3. Re-cut 142, 241 and 128 on the canary with the new code, then put them on a third listening page with song clips (241's carol, the carols in 142/143 and 322/323) and the other accepted cuts (38, 63, 154, 163, 216, 246, 321, 535).
+3. **Re-cuts 11-22 (canary clone at `250f58091`, current master):** **142 (`5c0da1ed`) re-cut cleanly**: parts 1515.73–1602.24 and 2705.81–3472.61,
+   853.3 s, opens with 0.52 s of quiet (no leading-quiet trim needed), join recorded as an edited join with 4.57 s of dead air.
+   **241 (`47ccabd8`) is held** at `sermon_edge_unresolved`: the reading's opening start (2894.54, section 366729) has no answer, so
+   extraction refuses. The plan splits as intended (reading ends 2999.30, sermon starts 3025.26). It needs an edge answer, which is the
+   operator's ear. **128 (`ca291e6c`) is refused by `EnsembleReviewGate::projectionRefusal`**: its banked ensemble answers were never projected
+   into its sections (`sections_synced` false, stamp mismatch, sections 365965 and 365973 still flagged `ensemble_disagrees`); the gate only
+   guards re-extraction, so its 11-20 completion never hit it. The command the refusal names (`historic-import:rerun-recompose`) works on
+   corpus snapshots, which a canary run is not in, so 128 waits for a decision on how to re-project it. Then put them on a third listening page with song clips (241's carol, the carols in 142/143 and 322/323) and the other accepted cuts (38, 63, 154, 163, 216, 246, 321, 535).
 4. Release rehearsal: export, import into a production-shaped destination, signed release and rollback, with the 233/235 mapping (`processing_key`/`section_key` from the run's bundle; template `storage/scratch/audio-only-20261118/a3/mapping-233-235.template.json`).
 5. *(The join requirements listed here on 11-21 are now causes C1–C5 and steps J1–J5 in §14.5b.)*
 6. Still open from earlier: the `s235-edge` listening question; making the speech-check window choice repeatable; the weekly audio-only upload fixture case; §13.3 acceptance items and the capacity measurement; `max_cost_minor_units` (200) is not enforced anywhere.
