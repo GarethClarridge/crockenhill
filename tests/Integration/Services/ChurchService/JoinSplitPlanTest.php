@@ -7,6 +7,7 @@ namespace Tests\Integration\Services\ChurchService;
 use App\Data\ChurchServiceTranscript;
 use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\AudioSpanPair;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\JoinSpeechEvidence;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -42,6 +43,39 @@ class JoinSplitPlanTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
 
         $this->assertSame(self::SPANS, $plan['segments']);
+        $this->assertNull($plan['audio_segments'], 'with no decode banked the MP3 is cut with the video, as before');
+    }
+
+    #[Test]
+    public function a_video_runs_mp3_is_split_where_the_video_keeps_the_join_whole(): void
+    {
+        $log = $this->logWith(video: true, deadBoth: 28.14);
+        $this->bankWords([['start' => 97.5, 'end' => 97.9, 'word' => 'end'], ['start' => 120.0, 'end' => 120.4, 'word' => 'Now']]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
+
+        $this->assertSame(self::SPANS, $plan['segments'], 'the video keeps its touching parts whole');
+        $this->assertSame([['start_time' => 50.0, 'end_time' => 98.2], ['start_time' => 119.5, 'end_time' => 150.0]], $plan['audio_segments']);
+        $this->assertSame($plan['audio_segments'], AudioSpanPair::guarded($plan['segments'], $plan['audio_segments']));
+    }
+
+    #[Test]
+    public function a_video_runs_mp3_is_one_encode_where_no_join_splits(): void
+    {
+        $log = $this->logWith(video: true, deadBoth: 6.0);
+        $this->bankWords([['start' => 97.5, 'end' => 97.9, 'word' => 'end'], ['start' => 120.0, 'end' => 120.4, 'word' => 'Now']]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
+
+        $this->assertNull($plan['audio_segments']);
+    }
+
+    #[Test]
+    public function an_audio_only_run_has_no_second_list(): void
+    {
+        $log = $this->logWith(video: false, deadBoth: 6.0);
+
+        $this->assertNull(app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript())['audio_segments']);
     }
 
     #[Test]
@@ -62,6 +96,13 @@ class JoinSplitPlanTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
 
         $this->assertSame(self::SPANS, $plan['segments']);
+    }
+
+    /** @param  list<array{start: float, end: float, word: string}>  $words */
+    private function bankWords(array $words): void
+    {
+        $this->instance(JoinSpeechEvidence::class, \Mockery::mock(JoinSpeechEvidence::class)->makePartial()
+            ->shouldReceive('wordsAround')->andReturn($words)->getMock());
     }
 
     private function transcript(): ChurchServiceTranscript

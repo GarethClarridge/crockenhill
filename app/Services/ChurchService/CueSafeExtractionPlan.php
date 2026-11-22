@@ -368,7 +368,7 @@ class CueSafeExtractionPlan
      * talk, so the two meet and play straight through, as a sermon's silent joins do. A talk's or song's
      * output takes the operator's start and end ({@see OutputEdgeAnswers}).
      *
-     * @return array{segments: list<array{start_time: float, end_time: float}>, cue_edge_widening: list<array<string, mixed>>, audio_fade_out: float|null, audio_voice_removal?: array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null, dead_feed_excisions?: list<array<string, mixed>>, dead_feed_input_identity?: string}
+     * @return array{segments: list<array{start_time: float, end_time: float}>, audio_segments?: list<array{start_time: float, end_time: float}>|null, cue_edge_widening: list<array<string, mixed>>, audio_fade_out: float|null, audio_voice_removal?: array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null, dead_feed_excisions?: list<array<string, mixed>>, dead_feed_input_identity?: string}
      */
     public function forSection(ServiceSection $section, ?ChurchServiceTranscript $transcript = null): array
     {
@@ -430,9 +430,9 @@ class CueSafeExtractionPlan
      * @param  OutputEdgeAnswers|null  $edgeAnswers  The operator's start and end for this output, applied after every edge rule
      * @param  ChurchServiceTranscript|null  $transcript  Read-only candidate evidence; never installs a transcript on the run
      * @param  string|null  $songLyrics  The song's own lyrics, which protect its last sung word from the tail cut ({@see SongTailLastLyric})
-     * @return array{segments: list<array{start_time: float, end_time: float}>, cue_edge_widening: list<array<string, mixed>>, audio_fade_out: float|null, audio_voice_removal?: array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null, ended_before: list<array{start_time: float, end_time: float}>} `ended_before`: the trailing parts a K16 end falls before, left out of the output; `audio_voice_removal`: where the song's voice gives way to its separated instruments (E29)
+     * @return array{segments: list<array{start_time: float, end_time: float}>, audio_segments: list<array{start_time: float, end_time: float}>|null, cue_edge_widening: list<array<string, mixed>>, audio_fade_out: float|null, audio_voice_removal?: array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null, ended_before: list<array{start_time: float, end_time: float}>} `audio_segments`: a video run's MP3 spans where J4 splits a join the video keeps whole (J4b), else null; `ended_before`: the trailing parts a K16 end falls before, left out of the output; `audio_voice_removal`: where the song's voice gives way to its separated instruments (E29)
      */
-    public function forSpans(MediaProcessingLog $log, array $spans, bool $songEnds = false, bool $sermonEnd = false, ?OutputEdgeAnswers $edgeAnswers = null, ?ChurchServiceTranscript $transcript = null, ?string $songLyrics = null): array
+    public function forSpans(MediaProcessingLog $log, array $spans, bool $songEnds = false, bool $sermonEnd = false, ?OutputEdgeAnswers $edgeAnswers = null, ?ChurchServiceTranscript $transcript = null, ?string $songLyrics = null, ?bool $splitJoins = null): array
     {
         $evidence = app(OutputEdgeWordTimings::class);
         $cues = $transcript->cues ?? $evidence->cues($log);
@@ -463,7 +463,7 @@ class CueSafeExtractionPlan
         $last = array_key_last($spans);
         $sectionSpans = $spans;
         // J4: on audio only, a join with more than 6 s of no voice is cut out, not played through.
-        $audioOnly = ! $songEnds && ! app(RequiredMediaOutputs::class)->requiresMainVideo($log);
+        $audioOnly = ! $songEnds && ($splitJoins ?? ! app(RequiredMediaOutputs::class)->requiresMainVideo($log));
         $audit = [];
         /** @var list<array{start: float, end: float, word: string}>|null $heardWords */
         $heardWords = null;
@@ -677,8 +677,52 @@ class CueSafeExtractionPlan
         $ending = array_values(array_filter($audit, static fn (array $entry): bool => ($entry['span_index'] ?? null) === $lastSpan
             && $entry['edge'] === 'end' && isset($entry['fade_out'])))[0] ?? [];
 
-        return ['segments' => $merged, 'cue_edge_widening' => $audit, 'audio_fade_out' => $songEnds ? ($ending['fade_out'] ?? null) : null,
-            'audio_voice_removal' => $songEnds ? ($ending['voice_removal'] ?? null) : null, 'ended_before' => $endedBefore];
+        $plan = ['segments' => $merged, 'cue_edge_widening' => $audit, 'audio_fade_out' => $songEnds ? ($ending['fade_out'] ?? null) : null,
+            'audio_voice_removal' => $songEnds ? ($ending['voice_removal'] ?? null) : null, 'ended_before' => $endedBefore,
+            'audio_segments' => null];
+
+        // J4b: a video keeps its touching parts whole, but its MP3 is split where J4 would split an audio-only run.
+        if ($splitJoins === null && ! $songEnds && ! $audioOnly && $this->anyJoinSplits($log, $sectionSpans)) {
+            $plan['audio_segments'] = $this->audioSegmentsFor($log, $plan['segments'], fn (): array => $this->forSpans(
+                $log, $composedSpans, sermonEnd: $sermonEnd, edgeAnswers: $edgeAnswers, transcript: $transcript, songLyrics: $songLyrics, splitJoins: true,
+            )['segments']);
+        }
+
+        return $plan;
+    }
+
+    /**
+     * The MP3's spans for a video run (J4b), or null where the MP3 is cut with the video: no join splits, or the
+     * split list breaks {@see AudioSpanPair}'s rule, in which case the one encode makes both as before.
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $video
+     * @param  \Closure(): list<array{start_time: float, end_time: float}>  $split
+     * @return list<array{start_time: float, end_time: float}>|null
+     */
+    private function audioSegmentsFor(MediaProcessingLog $log, array $video, \Closure $split): ?array
+    {
+        try {
+            $audio = AudioSpanPair::guarded($video, $split());
+        } catch (\InvalidArgumentException|OutputEdgeTimingsMissing) {
+            return null;
+        }
+
+        return AudioSpanPair::differs($video, $audio) ? $audio : null;
+    }
+
+    /**
+     * @param  list<array{start_time: float, end_time: float}>  $spans
+     */
+    private function anyJoinSplits(MediaProcessingLog $log, array $spans): bool
+    {
+        foreach ($spans as $index => $span) {
+            $next = $spans[$index + 1]['start_time'] ?? null;
+            if ($next !== null && abs((float) $next - (float) $span['end_time']) < 0.001 && $this->splitsAt($log, (float) $span['end_time'], true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

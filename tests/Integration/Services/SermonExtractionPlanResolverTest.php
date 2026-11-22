@@ -57,7 +57,7 @@ class SermonExtractionPlanResolverTest extends TestCase
         $candidate = ChurchServiceTranscript::fromCues([['start' => 90, 'end' => 105, 'text' => 'The sermon opening']], 500, ChurchServiceTranscript::SOURCE_MOCK);
         $this->mock(CueSafeExtractionPlan::class, function (MockInterface $mock) use ($candidate): void {
             $mock->shouldReceive('forSpans')->once()->withArgs(static fn ($run, $spans, $songEnds, $sermonEnd, $answers, $transcript): bool => $sermonEnd && $transcript === $candidate)
-                ->andReturn(['segments' => [['start_time' => 90.0, 'end_time' => 200.0]], 'cue_edge_widening' => [], 'audio_fade_out' => null]);
+                ->andReturn(['segments' => [['start_time' => 90.0, 'end_time' => 200.0]], 'audio_segments' => null, 'cue_edge_widening' => [], 'audio_fade_out' => null]);
         });
         $beforeRun = $log->fresh()->getRawOriginal();
         $beforeSections = $log->serviceSections()->orderBy('id')->get()->map->getRawOriginal()->all();

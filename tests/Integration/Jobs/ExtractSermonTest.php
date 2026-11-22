@@ -101,6 +101,111 @@ class ExtractSermonTest extends TestCase
     }
 
     #[Test]
+    public function a_video_runs_mp3_is_made_in_a_second_audio_only_call_where_its_spans_differ(): void
+    {
+        config(['media-processing.storage.temp_disk' => 'local']);
+        $tempDir = storage_path('app/livestreams');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+        file_put_contents($tempDir.'/test-video.mp4', str_repeat("\x00", 1024));
+        $extractedDir = storage_path('app/extracted');
+        if (! is_dir($extractedDir)) {
+            mkdir($extractedDir, 0755, true);
+        }
+        $audioFile = $extractedDir.'/sermon-audio.mp3';
+        file_put_contents($audioFile, str_repeat("\xFF\xFB", 512));
+
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create([
+            'sermon_start_time' => 300.0,
+            'sermon_end_time' => 2100.0,
+            'source_file_path' => 'livestreams/test-video.mp4',
+        ]);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::Sermon,
+            'start_time' => 300.0,
+            'end_time' => 2100.0,
+            'duration' => 1800.0,
+            'needs_manual_review' => false,
+        ]);
+        $video = [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]];
+        $mp3 = [['start_time' => 300.0, 'end_time' => 990.0], ['start_time' => 1020.0, 'end_time' => 2100.0]];
+        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver->method('resolve')->willReturn([
+            'mode' => 'concat_spans', 'source' => 'service_sections', 'segments' => $video, 'audio_segments' => $mp3,
+            'metadata' => ['requires_review' => false, 'reason' => null, 'strategy' => 'identified_sections'],
+        ]);
+
+        $calls = [];
+        $extractor = $this->createMock(VideoExtractionService::class);
+        $extractor->expects($this->exactly(2))->method('extractMedia')->willReturnCallback(
+            function (string $path, array $segments, $profile, $name, $fade = null, array $overrides = [], bool $withPublicAudio = false, $voice = null, bool $withVideo = true) use (&$calls): ExtractedMedia {
+                $calls[] = ['segments' => $segments, 'audio' => $withPublicAudio, 'video' => $withVideo];
+
+                return $this->extracted('extracted/sermon-video.mp4');
+            },
+        );
+        $extractor->method('storePublicAudio')->willReturn([
+            'audio_path' => 'extracted/sermon-audio.mp3', 'full_path' => $audioFile, 'original_size' => 1, 'final_size' => 1, 'size' => 1048576,
+            'compression_applied' => false, 'compression_ratio' => 1.0, 'valid_for_transcription' => true,
+        ]);
+        Log::shouldReceive('info')->zeroOrMoreTimes();
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        (new ExtractSermon($log))->handle(
+            $extractor,
+            $this->createStub(VideoStorageService::class),
+            app(StorageAdapterHelper::class),
+            $resolver,
+            new ExtractedMediaDurationProbe(app(StorageAdapterHelper::class), $this->probeWithDuration(1790.0)),
+        );
+
+        $this->assertSame([$video, $mp3], [$calls[0]['segments'], $calls[1]['segments']]);
+        $this->assertSame([false, true], [$calls[0]['audio'], $calls[1]['audio']], 'the video is cut without its MP3');
+        $this->assertSame([true, false], [$calls[0]['video'], $calls[1]['video']]);
+        $this->assertEquals($mp3, data_get($log->fresh()->processing_metadata?->toArray(), 'trim.audio_segments'));
+
+        @unlink($tempDir.'/test-video.mp4');
+        @unlink($audioFile);
+    }
+
+    #[Test]
+    public function the_extraction_refuses_an_mp3_list_whose_outer_edge_differs_from_the_video(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create(['source_file_path' => 'livestreams/test-video.mp4']);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Sermon,
+            'start_time' => 300.0, 'end_time' => 2100.0, 'duration' => 1800.0, 'needs_manual_review' => false,
+        ]);
+        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver->method('resolve')->willReturn([
+            'mode' => 'concat_spans', 'source' => 'service_sections',
+            'segments' => [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]],
+            'audio_segments' => [['start_time' => 300.0, 'end_time' => 990.0], ['start_time' => 1020.0, 'end_time' => 2100.0], ['start_time' => 2100.0, 'end_time' => 2200.0]],
+            'metadata' => ['requires_review' => false, 'reason' => null, 'strategy' => 'identified_sections'],
+        ]);
+        $extractor = $this->createMock(VideoExtractionService::class);
+        $extractor->expects($this->never())->method('extractMedia');
+        Log::shouldReceive('info')->zeroOrMoreTimes();
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+        Log::shouldReceive('error')->zeroOrMoreTimes();
+
+        try {
+            (new ExtractSermon($log))->handle(
+                $extractor,
+                $this->createStub(VideoStorageService::class),
+                app(StorageAdapterHelper::class),
+                $resolver,
+                new ExtractedMediaDurationProbe(app(StorageAdapterHelper::class), $this->probeWithDuration(1790.0)),
+            );
+            $this->fail('A pair of lists that breaks the rule must be refused.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertStringContainsString('MP3', $exception->getMessage());
+        }
+    }
+
+    #[Test]
     public function it_updates_processing_log_with_extraction_data(): void
     {
         config(['media-processing.storage.temp_disk' => 'local']);

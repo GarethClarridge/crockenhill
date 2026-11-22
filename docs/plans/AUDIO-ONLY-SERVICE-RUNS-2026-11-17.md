@@ -1494,6 +1494,17 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
      - A touching video join over 6 s gives one video span and two MP3 spans.
      - One under 6 s gives a single encode.
      - The guard refuses MP3 spans whose outer edge differs from the video's.
+   - **Built 11-22 (first slice: the span-list pair and its guard; tests `AudioSpanPairTest`, `JoinSplitPlanTest`, `ExtractSermonTest`).**
+     `CueSafeExtractionPlan::forSpans` returns `audio_segments` for a video run: the plan planned again as audio-only, kept only
+     if `AudioSpanPair::guarded` accepts it (same part count; outer edges and every edge not at a touching join identical; a split
+     edge stays inside its own part) and it differs from the video's list, else null and the one encode makes both. A missing
+     decode in that second pass gives null, never an error. `ExtractSermon` takes the outer edits made to the video's list
+     (recording end, leading quiet) onto the MP3's, guards again and **throws** on a pair that breaks the rule; where the lists
+     differ it cuts the video with `withPublicAudio: false` and makes the MP3 in a second `withVideo: false` call. The length
+     check compares the MP3 with the video's observed length less the removed gap; `trim.audio_segments` records the list.
+   - **Not done in J4b:** a dead-feed excision on a video run drops the MP3 list (cut with the video, as before); the edge step does
+     not yet decode the split join's words for a video run (without banked words the MP3 stays whole); re-cut detection still reads
+     the video's spans only; the release bundle for a video run does not carry the MP3's list; no run has been replayed on the canary.
 6. **J5 (D2): the join check in the pipeline.**
    - After the plan is final, each join's measures are recorded on the run: dead air either side, cut-in, music at
      the join, and whether the decode and denoise succeeded.

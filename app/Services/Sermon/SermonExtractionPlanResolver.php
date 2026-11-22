@@ -745,7 +745,7 @@ class SermonExtractionPlanResolver
 
     /**
      * @param  array{section_id: int, start_time: float, end_time: float}|null  $heldSpanAuthority
-     * @return array{mode: 'single_span'|'concat_spans', source: 'service_sections', segments: list<array{start_time: float, end_time: float}>, metadata: array<string, mixed>}
+     * @return array{mode: 'single_span'|'concat_spans', source: 'service_sections', segments: list<array{start_time: float, end_time: float}>, audio_segments?: list<array{start_time: float, end_time: float}>|null, metadata: array<string, mixed>}
      */
     public function resolve(MediaProcessingLog $processingLog, ?array $heldSpanAuthority = null, ?ChurchServiceTranscript $transcript = null): array
     {
@@ -846,6 +846,9 @@ class SermonExtractionPlanResolver
             'mode' => count($spans) > 1 ? 'concat_spans' : 'single_span',
             'source' => 'service_sections',
             'segments' => $spans,
+            // J4b: a video run's MP3 spans, where J4 splits a join the video keeps whole. A dead-feed excision
+            // changes the video's own spans, which the MP3's list was not planned against, so it is cut with the video.
+            'audio_segments' => $excision['dead_feed_excisions'] === [] ? $cuePlan['audio_segments'] : null,
             'metadata' => [
                 ...$composition,
                 'cue_edge_widening' => $cuePlan['cue_edge_widening'],
