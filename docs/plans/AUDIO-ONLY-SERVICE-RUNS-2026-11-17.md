@@ -1442,6 +1442,17 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
      3. **J4b changes `ExtractSermon`'s plan shape** (two span lists, a second audio-only extraction, five checks that assume
         equal files). It should start from J4 working on audio-only runs.
      Suggested order: J5's measures (denoise in the pipeline, recorded only) → capture 241 with the measure banked → J4 → J4b.
+   - **Unblocked 11-22.** J5's first half is built (`JoinSpeechEvidence`, `JoinDenoisedLevels`, `JoinSpeechMeasure`; commit
+     `633ae33bf`): at the end of the edge step each join's ±35 s stretches are decoded and denoised, banked under
+     `join-check-words-*` and `join-check-levels-*` (never `edge-words-`, which the song-end rules read), and the measures are
+     recorded in `join_check` on the run. A failed decode or denoise is `evidence: missing`, never dead air. The canary
+     clone was merged with master (`a54fe05aa`) and run 21036 (241) prepared: the join at 3012.92 s measures 28.14 s of
+     dead air (14.80 before, 13.34 after) where the words alone see 0, because whisper smeared one phrase over the gap.
+   - **241's fixture is the banked evidence, not a planner capture.** `capture.php` replays the planner inside a rolled-back
+     transaction and is built for ruled edges, so it was not run on the clone. J4 reads the plan's join plus the banked
+     stretch, and `tests/Fixtures/JoinChecks/run-241-2026-11-22.json` holds that (read-only export;
+     `JoinSpeechMeasureRun241Test`). J4's red test starts from it.
+   - **Not done:** the measure is not yet run over the 192 edited joins; J5's cut-in fix and the recorded counts per cause.
 5. **J4b (decided 11-21): a video run's MP3 follows the audio rule.** The video keeps its touching parts whole, but
    its MP3 is split by J4, because there is no picture to show the recording is not broken. 40 of the 139 touching
    video joins (40 of 117 runs) have more than 6 s of non-speech; some of that is music beside a song.
