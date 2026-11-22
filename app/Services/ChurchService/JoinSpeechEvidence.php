@@ -68,6 +68,41 @@ class JoinSpeechEvidence
     }
 
     /**
+     * The plan's spans as they stood before J4 split a join: each pair of spans whose adjoining edges the audit says were
+     * placed as a split join goes back to the one cut they were split from. The check records the join the plan was
+     * OFFERED. Recording the split join instead would leave the next plan no touching join to split, so a re-cut would
+     * come out whole and the one after split again.
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $segments
+     * @param  list<array<string, mixed>>  $audit  The plan's `cue_edge_widening`
+     * @return list<array{start_time: float, end_time: float}>
+     */
+    public static function withSplitsRestored(array $segments, array $audit): array
+    {
+        $split = static fn (string $edge, float $time): ?int => array_find_key(
+            $audit,
+            static fn (array $entry): bool => ($entry['reason'] ?? null) === CueSafeExtractionPlan::SPLIT_JOIN_EDGE && ($entry['edge'] ?? null) === $edge
+                && abs((float) ($entry['time'] ?? -1.0) - $time) < 0.001,
+        );
+        /** @var array<int, float> $endsAt index of the span whose end goes back to the cut */
+        $endsAt = [];
+        foreach ($segments as $index => $segment) {
+            $next = $segments[$index + 1] ?? null;
+            $endEntry = $split('end', (float) $segment['end_time']);
+            $startEntry = $next === null ? null : $split('start', (float) $next['start_time']);
+            if ($endEntry !== null && $startEntry !== null
+                && abs((float) $audit[$endEntry]['original_time'] - (float) $audit[$startEntry]['original_time']) < 0.001) {
+                $endsAt[$index] = (float) $audit[$endEntry]['original_time'];
+            }
+        }
+
+        return array_map(static fn (array $segment, int $index): array => [
+            'start_time' => $endsAt[$index - 1] ?? (float) $segment['start_time'],
+            'end_time' => $endsAt[$index] ?? (float) $segment['end_time'],
+        ], $segments, array_keys($segments));
+    }
+
+    /**
      * Banks what a join's cuts need and records the measures on the run.
      *
      * @param  list<array{start_time: float, end_time: float}>  $segments

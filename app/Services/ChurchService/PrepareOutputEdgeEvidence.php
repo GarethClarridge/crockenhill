@@ -163,7 +163,9 @@ class PrepareOutputEdgeEvidence
     private function recordJoinCheck(MediaProcessingLog $run): array
     {
         try {
-            return app(JoinSpeechEvidence::class)->record($run, $this->resolver->resolve($run)['segments']);
+            $plan = $this->resolver->resolve($run);
+
+            return app(JoinSpeechEvidence::class)->record($run, JoinSpeechEvidence::withSplitsRestored($plan['segments'], $plan['metadata']['cue_edge_widening'] ?? []));
         } catch (\Throwable $exception) {
             return ['error' => $exception->getMessage()];
         }
