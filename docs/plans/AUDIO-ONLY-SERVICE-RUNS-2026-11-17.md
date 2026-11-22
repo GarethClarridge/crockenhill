@@ -1481,8 +1481,9 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
        decode smeared the whole phrase back over 3008 to 3027, so even retimed its words sit 10 s early. This bounds the
        start only; the words still place it.
      - **Result for 241:** reading ends 2999.30, sermon starts 3025.26 (denoised speech at 3026.26): 26 s of the 28 s removed.
-     - **Risk to check by ear:** the denoiser eats quiet onsets, so a first word spoken very quietly could be cut into by the
-       start bound; the 1 s margin is a guess, not a measurement. 241's start belongs on the next listening page.
+     - **Heard 11-22 (listening page `https://claude.ai/artifact/Cy4d5kMpJFbjG6mC1U7pwr`, from the join check's banked window, level-matched, not the treated cut):**
+       241's new start is fine (the sermon's first word is whole), and the 1 s before it holds no voice, only noise or silence. The 1 s
+       margin on `dead_start` stands. One join, so it is not a measurement of the margin for quieter onsets.
      - **Still unresolved on 241:** `sermon_edge_unresolved` comes from the reading's opening start (2895.4, `spoken_start_sentence_unresolved`),
        which was unresolved before J4.
 5. **J4b (decided 11-21): a video run's MP3 follows the audio rule.** The video keeps its touching parts whole, but
