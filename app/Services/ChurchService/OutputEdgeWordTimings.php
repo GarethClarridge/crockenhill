@@ -16,6 +16,20 @@ use RuntimeException;
 /** Durable edge-only evidence. Readers never decode audio or borrow full-service word timings. */
 class OutputEdgeWordTimings
 {
+    /** The `window_rule` of a spoken start's lead-in decode ({@see self::leadInWindow()}). */
+    public const LEAD_IN_RULE = 'spoken-start-lead-in-v1';
+
+    /** How far before a spoken start the sentence it opens in is searched for: sentences run to about 15 s. */
+    public const LEAD_IN_REACH = 15.0;
+
+    /** Past the first cue's end, so its last word is heard whole. */
+    private const LEAD_IN_MARGIN = 1.0;
+
+    /** How far past a start in a transcript gap the first word is looked for. */
+    private const LEAD_IN_FORWARD = 8.0;
+
+    private const LEAD_IN_FORWARD_CAP = 30.0;
+
     public function __construct(private OutputEdgeDecodeWindow $decodeWindows) {}
 
     /** @return list<array{start: float, end: float, text: string}> */
@@ -100,6 +114,32 @@ class OutputEdgeWordTimings
         $end = max(array_column($touching, 'end'));
 
         return ['start' => max(0.0, $start - 1), 'end' => min($duration ?? INF, $end + 1), 'cues' => $touching];
+    }
+
+    /**
+     * The words a spoken start is judged against (J2, audio-only plan §14.5b): from {@see self::LEAD_IN_REACH}
+     * before the start, into the removed section's tail, to the end of the first cue that reaches the
+     * start or follows it, with a margin. A start in a transcript gap, which {@see self::timingWindow()}
+     * leaves unplaced, is decoded the same way. It is a wide window, so it never joins the heard words
+     * the timing guards count ({@see self::bankedWindows()}).
+     *
+     * The window depends on the span's own start and the cues alone, never on a neighbouring span, so the
+     * edge step and the plan derive the same one.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @return array{start: float, end: float, window_rule: string}
+     */
+    public function leadInWindow(array $cues, float $start, ?float $duration): array
+    {
+        $first = null;
+        foreach ($cues as $cue) {
+            if ($cue['end'] > $start + 0.001 && ($first === null || $cue['end'] < $first['end'])) {
+                $first = $cue;
+            }
+        }
+        $end = $first === null ? $start + self::LEAD_IN_FORWARD : min($first['end'] + self::LEAD_IN_MARGIN, $start + self::LEAD_IN_FORWARD_CAP);
+
+        return ['start' => max(0.0, $start - self::LEAD_IN_REACH), 'end' => min($duration ?? INF, $end), 'window_rule' => self::LEAD_IN_RULE];
     }
 
     /** @param array{start: float, end: float, cues?: list<array{start: float, end: float, text: string}>, window_rule?: string, word_timing?: string} $window

@@ -27,12 +27,14 @@ class PrepareOutputEdgeWordTimings
         private StorageAdapterHelper $storage,
     ) {}
 
-    /** @param list<array{start_time: float, end_time: float}> $spans
+    /**
+     * @param  list<array{start_time: float, end_time: float}>  $spans
+     * @param  array<string, array{start: float, end: float, window_rule?: string, word_timing?: string}>  $extraWindows  Decoded with the spans' own, keyed by kind (a spoken start's lead-in, J2)
      * @return array{windows: int, decoded: int, compute_seconds: float}
      */
-    public function prepare(MediaProcessingLog $log, array $spans, ?ChurchServiceTranscript $transcript = null): array
+    public function prepare(MediaProcessingLog $log, array $spans, ?ChurchServiceTranscript $transcript = null, array $extraWindows = []): array
     {
-        return $this->prepareWindows($log, $this->windows($log, $spans, $transcript));
+        return $this->prepareWindows($log, [...$this->windows($log, $spans, $transcript), ...$extraWindows]);
     }
 
     /**

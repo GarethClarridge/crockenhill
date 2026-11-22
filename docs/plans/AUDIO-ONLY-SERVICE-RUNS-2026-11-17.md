@@ -1376,6 +1376,33 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
    - A start may not jump forward into a cue whose opening the decode did not hear (928c74c8).
    - With no sentence start in reach, ask.
    - Red tests: cada0690, af851a4b, 4a35cf41, 69a30297, 928c74c8, 68c88f92.
+   - **Built 11-21 (`CueSafeExtractionPlan::withSentenceStarts` and `sentenceStartFor`; `OutputEdgeWordTimings::leadInWindow`).**
+     Red tests are `JoinStartPlacementTest`, on the six captured runs with their lead-in decodes
+     (`tests/Fixtures/JoinStarts/lead-ins.json`, decoded 11-21 from the staging media with the pipeline's own edge-window
+     request, host whisper.cpp large-v3-turbo). With the pass off, the six fail. What stands:
+     - **The edge step decodes a lead-in for every spoken start** (the sermon's spans and each Bible reading and short
+       talk): 15 s before the section's start to the end of the first cue that reaches or follows it, plus 1 s, at most
+       30 s on. It is a `window_rule` window (`spoken-start-lead-in-v1`), so it never joins the heard words the timing
+       guards count. It depends on the section start and the cues alone. It rides on the existing `prepare()` call
+       (`extraWindows`), so no extra decode job is added. **A run banked before this change has no lead-in decode, and its
+       starts are left as they were until `historic-import:prepare-output-edges` is run on it.**
+     - **The rule runs after the after-song rule.** A start is kept where the word before it closes a sentence (`. ? ! …`)
+       and no word straddles it. Otherwise it moves back to the nearest first word after such a stop, within the lead-in and
+       never before the previous part's end or the cut the song before it makes (`songCutBefore`, shared with
+       `afterSongSound`). With no stop in reach, the nearest word after a pause of 0.5 s or more, or after silence back to the
+       floor. A pause alone never makes a start a sentence start ("was | right."). The cut goes in the middle of the pause,
+       0.1 to 0.5 s before the word. Moving back over music (timeline music share ≥ 0.2) is refused.
+     - **With nothing to move to, it asks** (`spoken_start_sentence_unresolved`, in `unresolvedEdges`, the answer
+       identity and the unresolved-excerpt export), and the start stays.
+     - **Results on the six:** cada0690 → 2357.10 ("It's customary"); 4a35cf41 → 2521.49 (before "Maybe"); 928c74c8 → 1515.18
+       ("I think we would all agree", where the pause rule had carried it 20 s on); 69a30297 → 2285.63; **af851a4b asks**
+       (its sentence began over the end of the song before it, whose cut holds the start at 1995.71); **68c88f92 asks** (the
+       decode smears "Do" over 17 s, so no sentence start can be read).
+     - **Not fixed by J2, left to J3:** a smeared first word. 4a35cf41's "Maybe" is decoded as 5 s long, so the new start
+       carries about 4.5 s of dead lead-in. 69a30297's "I don't" is smeared too, so the nearest stop or pause found is "know
+       whether", still mid-sentence, though no longer at "but".
+     - **Not done:** the join check over the 192 edited joins and the listening page of moved starts (staging media and
+       scripts, as for J1). The 46 gap starts and 14 mid-sentence starts in the C2/C3 rows are counts for the old code.
 3. **J3 (rest of C4): a start is no earlier than its first heard word.**
    - `smearedOpening` applies to every spoken start, not only after a song fade.
    - `afterSongSound` runs the song-end rule even when the decode window at the song's end is null. That is why

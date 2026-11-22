@@ -64,7 +64,19 @@ class PrepareOutputEdgeEvidence
         foreach ($this->cutPlans->spokenEndsBesideSongs($run, $sermonSpans) as $edge) {
             $spans[] = ['start_time' => $edge, 'end_time' => $edge];
         }
-        $summary = ['song_introduction' => $introduction, ...($innerParts === [] ? [] : ['part_song_introductions' => $innerParts])] + $this->prepare->prepare($run->fresh() ?? throw new \RuntimeException('Processing run disappeared'), $spans);
+        // Where each spoken output starts, and the sentence it opens in, decoded before its start is placed (J2).
+        $edgeEvidence = app(OutputEdgeWordTimings::class);
+        $leadIns = [];
+        $cues = $edgeEvidence->cues($run);
+        foreach ([...$sermonSpans, ...$this->resolver->withIntroduction($sermonSpans, $sermonSections, $composition['introduction'] ?? null)] as $span) {
+            $window = $edgeEvidence->leadInWindow($cues, (float) $span['start_time'], $run->duration);
+            $leadIns[$edgeEvidence->kind($edgeEvidence->identity($run, $window))] = $window;
+        }
+        foreach ($run->serviceSections()->whereIn('section_type', [ServiceSectionType::BibleReading, ServiceSectionType::ShortTalk])->orderBy('start_time')->get() as $section) {
+            $window = $edgeEvidence->leadInWindow($cues, (float) $section->start_time, $run->duration);
+            $leadIns[$edgeEvidence->kind($edgeEvidence->identity($run, $window))] = $window;
+        }
+        $summary = ['song_introduction' => $introduction, ...($innerParts === [] ? [] : ['part_song_introductions' => $innerParts])] + $this->prepare->prepare($run->fresh() ?? throw new \RuntimeException('Processing run disappeared'), $spans, extraWindows: $leadIns);
         $run->refresh();
         $knownEdges = array_merge(...array_map(array_values(...), $spans));
         $exposed = $this->sentenceCheck->outputEdges($run, array_values($run->serviceSections()->orderBy('start_time')->get()->all()), $composition['selected_section_ids'], $composition['introduction'] ?? null);
