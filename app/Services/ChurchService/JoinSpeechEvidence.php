@@ -13,6 +13,7 @@ use App\Services\Media\Audio\DeepFilterDenoiser;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Audio\ServiceAudioWindowExtractor;
 use App\Services\Processing\StorageAdapterHelper;
+use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\MediaProcessingVersion;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -27,7 +28,7 @@ use Illuminate\Support\Facades\Storage;
  * decode, and a measure that is only recorded must not be able to move a cut.
  *
  * It is recorded only (D2). A failed decode or denoise is written as a failure, never as an empty stretch, and
- * nothing here holds a run. The joins are those of the plan {@see \App\Services\Sermon\SermonExtractionPlanResolver::resolve()}
+ * nothing here holds a run. The joins are those of the plan {@see SermonExtractionPlanResolver::resolve()}
  * returns, so the extraction's own late trims of an outer edge are not in it.
  */
 class JoinSpeechEvidence
@@ -107,6 +108,16 @@ class JoinSpeechEvidence
     public function window(float $cut, ?float $duration): array
     {
         return ['start' => round(max(0.0, $cut - self::REACH), 3), 'end' => round(min($duration ?? INF, $cut + self::REACH), 3)];
+    }
+
+    /**
+     * The words the join check banked around a cut, or null when they were never banked for this run's code.
+     *
+     * @return list<array{start: float, end: float, word: string}>|null
+     */
+    public function wordsAround(MediaProcessingLog $run, float $cut): ?array
+    {
+        return $this->bankedWords($run, $this->window($cut, $run->duration));
     }
 
     /**

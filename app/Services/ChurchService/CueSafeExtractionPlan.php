@@ -277,6 +277,12 @@ class CueSafeExtractionPlan
     /** How far before its first heard word a start is cut, where nothing smeared the word's timing. */
     private const FIRST_WORD_LEAD = 0.5;
 
+    /** How far before the denoised stretch's first speech a split join's start may be cut. */
+    private const SPLIT_START_MARGIN = 1.0;
+
+    /** The audit reason of an edge of a split join ({@see self::splitJoinEdge()}). */
+    public const SPLIT_JOIN_EDGE = 'split_join_edge';
+
     /** A word decoded over this long is smeared wherever it falls (68c88f92's "do", 17 s); no word is said so slowly. */
     private const SMEARED_ANYWHERE = 3.0;
 
@@ -468,8 +474,12 @@ class CueSafeExtractionPlan
                 // (1050's reading ends where its sermon starts; placing both edges dropped the
                 // sermon's first sentence).
                 $neighbour = $edge === 'end' ? ($sectionSpans[$index + 1]['start_time'] ?? null) : ($sectionSpans[$index - 1]['end_time'] ?? null);
-                if ($neighbour !== null && abs($neighbour - $original) < 0.001 && ! $this->splitsAt($log, $original, $audioOnly)) {
-                    continue;
+                $atSplitJoin = false;
+                if ($neighbour !== null && abs($neighbour - $original) < 0.001) {
+                    $atSplitJoin = $this->splitsAt($log, $original, $audioOnly);
+                    if (! $atSplitJoin) {
+                        continue;
+                    }
                 }
                 $movedFrom = null;
                 $besideSong = false;
@@ -488,6 +498,16 @@ class CueSafeExtractionPlan
                     }
                 }
                 $time = $original;
+                if ($atSplitJoin && ($placed = $this->splitJoinEdge($log, $original, $edge)) !== null) {
+                    $span[$key] = $placed['time'];
+                    $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $original, 'time' => $placed['time'],
+                        'seconds_added' => abs($placed['time'] - $original), 'seconds_moved' => $placed['time'] - $original,
+                        'window' => null, 'cue' => null, 'cues' => [], 'chosen_pause' => $placed['chosen_pause'],
+                        'word_before' => $placed['word_before'], 'word_after' => $placed['word_after'], 'reason' => self::SPLIT_JOIN_EDGE,
+                        'sentence_check' => null, 'text_disagreement' => false, 'moved_beside_song_from' => null, 'song_introduction' => null];
+
+                    continue;
+                }
                 $window = $evidence->timingWindow($cues, $original, $log->duration);
                 if ($songEnds && $edge === 'end') {
                     $decision = $this->songEnd($log, $cues, $window, $original, $levels, $timeline,
@@ -506,6 +526,8 @@ class CueSafeExtractionPlan
                 if ($window !== null) {
                     $payload = $evidence->read($log, $window);
                     $words = $payload['words'];
+                    // J4: a phrase the decoder smeared over the dead air must not read as speech inside it (run 241).
+                    $words = $atSplitJoin ? self::withoutSmear($words, $payload['tokens'] ?? $words) : $words;
                     if ($words !== []) {
                         $decision = $this->placedEdge($log, $words, $window, $cues, $original, $edge, $songEnds,
                             closingLine: $besideSong ? ($songIntroduction['line'] ?? null) : null);
@@ -657,6 +679,58 @@ class CueSafeExtractionPlan
 
         return ['segments' => $merged, 'cue_edge_widening' => $audit, 'audio_fade_out' => $songEnds ? ($ending['fade_out'] ?? null) : null,
             'audio_voice_removal' => $songEnds ? ($ending['voice_removal'] ?? null) : null, 'ended_before' => $endedBefore];
+    }
+
+    /**
+     * Where one edge of a split join (J4) goes: in the pause around the cut that the join check's banked words show,
+     * with the decoder's smear taken out of them. An end sits {@see self::SPOKEN_END_TAIL} after the last heard word
+     * (at most half the pause), a start {@see self::FIRST_WORD_LEAD} before the first (the smeared word's own
+     * {@see self::SMEARED_WORD_SECONDS}). Null where the words were never banked, and the ordinary rules then place the edge.
+     *
+     * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null}|null
+     */
+    private function splitJoinEdge(MediaProcessingLog $log, float $cut, string $edge): ?array
+    {
+        $banked = app(JoinSpeechEvidence::class)->wordsAround($log, $cut);
+        if ($banked === null || $banked === []) {
+            return null;
+        }
+        $join = JoinSplit::recordedAt($log->processing_metadata?->raw[JoinSpeechEvidence::METADATA_KEY] ?? null, $cut);
+
+        return $this->splitEdgeFrom($banked, app(JoinSpeechEvidence::class)->window($cut, $log->duration), $join, $cut, $edge);
+    }
+
+    /**
+     * {@see self::splitJoinEdge()} from the banked words, the stretch they cover and the join as the check recorded it.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $banked
+     * @param  array{start: float, end: float}  $window
+     * @param  array<string, mixed>|null  $join
+     * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null}|null
+     */
+    public function splitEdgeFrom(array $banked, array $window, ?array $join, float $cut, string $edge): ?array
+    {
+        $words = self::withoutSmear($banked, $banked);
+        $pause = array_find($this->pauses($words, $window), static fn (array $pause): bool => $pause['start'] <= $cut + 0.001 && $pause['end'] >= $cut - 0.001);
+        if ($pause === null) {
+            return null;
+        }
+        if ($edge === 'end') {
+            $from = max((float) ($pause['word_before']['end'] ?? $pause['start']), (float) $pause['start']);
+            $time = $from + min(self::SPOKEN_END_TAIL, max(0.0, ((float) $pause['end'] - $from) / 2));
+        } else {
+            $lead = ($pause['word_after']['smeared'] ?? false) ? self::SMEARED_WORD_SECONDS : self::FIRST_WORD_LEAD;
+            $time = max((float) $pause['start'], (float) ($pause['word_after']['start'] ?? $pause['end']) - $lead);
+            // A phrase smeared over the whole gap keeps early word times even once retimed (241's "Tell me if I'm right"
+            // sat 10 s early): the denoised stretch says where speech resumes, and the start is never earlier than a
+            // second before it. It only bounds the start; the word rules still place it.
+            if (is_numeric($join['dead_start'] ?? null)) {
+                $time = max($time, $cut + (float) $join['dead_start'] - self::SPLIT_START_MARGIN);
+            }
+        }
+
+        return ['time' => round($time, 3), 'chosen_pause' => ['start' => (float) $pause['start'], 'end' => (float) $pause['end']],
+            'word_before' => $pause['word_before'], 'word_after' => $pause['word_after']];
     }
 
     /**
@@ -4433,7 +4507,7 @@ class CueSafeExtractionPlan
      *
      * @param  list<array{start: float, end: float, word: string}>  $words
      * @param  array{start: float, end: float}  $window
-     * @return list<array{start: float, end: float, length: float, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null}>
+     * @return list<array{start: float, end: float, length: float, word_before: array{start: float, end: float, word: string, smeared?: bool}|null, word_after: array{start: float, end: float, word: string, smeared?: bool}|null}>
      */
     private function pauses(array $words, array $window): array
     {

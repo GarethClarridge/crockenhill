@@ -1457,10 +1457,22 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
      output (not a song plan), a touching join is no longer skipped when the run's banked `join_check` records it `complete`,
      `dead_both` over 6 s, and no `end_cuts_in`, `start_cuts_in` or `word_over_end`. Both edges then go through the ordinary
      word rules, like any other edge. Video keeps the 1050 rule. Missing evidence never splits.
-   - **Not shown:** that the word rules put 241's two edges where the denoised stretch says (14.8 s back, 13.3 s on). 241 has the
-     banked evidence but no planner capture, and its smeared phrase is exactly what the edge rules must see through. Run the
-     plan on the canary clone with the operator's say-so, or capture it, before J4 is called done. The plan reads the join check
-     recorded by the edge step, so a run's first plan after a re-cut is whole until the edge step has run again.
+   - **Shown 11-22 on the canary clone (run 21036, replay in a rolled-back transaction with read-only disks, autocommit off, faked HTTP;
+     the row's `updated_at` unchanged).** The first replay was red: the reading's end moved 14.4 s *forward* to 3027.3 (the smeared
+     "Tell me if I'm right" read as its tail), past the sermon's start, so the spans overlapped and merged back into one. Two
+     changes (`CueSafeExtractionPlan::splitEdgeFrom`, `JoinSpeechEvidence::wordsAround`; tests `JoinSplitEdgesRun241Test`):
+     - **A split join's edges are placed from the join check's banked ±35 s words**, not the edge window (which reaches 1 s
+       either side of the cut and never saw the reading's last word at 2999.0), with the smear taken out. The end sits
+       0.3 s after the last heard word; the start 0.5 s (0.33 s if smeared) before the first. Without banked words the
+       ordinary rules place the edge, as before.
+     - **The start is never earlier than 1 s before where the denoised stretch says speech resumes** (`dead_start`). The
+       decode smeared the whole phrase back over 3008 to 3027, so even retimed its words sit 10 s early. This bounds the
+       start only; the words still place it.
+     - **Result for 241:** reading ends 2999.30, sermon starts 3025.26 (denoised speech at 3026.26): 26 s of the 28 s removed.
+     - **Risk to check by ear:** the denoiser eats quiet onsets, so a first word spoken very quietly could be cut into by the
+       start bound; the 1 s margin is a guess, not a measurement. 241's start belongs on the next listening page.
+     - **Still unresolved on 241:** `sermon_edge_unresolved` comes from the reading's opening start (2895.4, `spoken_start_sentence_unresolved`),
+       which was unresolved before J4.
 5. **J4b (decided 11-21): a video run's MP3 follows the audio rule.** The video keeps its touching parts whole, but
    its MP3 is split by J4, because there is no picture to show the recording is not broken. 40 of the 139 touching
    video joins (40 of 117 runs) have more than 6 s of non-speech; some of that is music beside a song.
