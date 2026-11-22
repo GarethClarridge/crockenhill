@@ -11,6 +11,9 @@ namespace App\Services\ChurchService;
  * voice is, and a gap with no run and no decoded word holds no speech. This is evidence about a join,
  * recorded on the run and never a cut: it places nothing and a flag from it never holds the run (D2).
  *
+ * A cut is "in" a word only when a voiced run carries on past it *and* a decoded word holds it ({@see self::END_INSIDE},
+ * {@see self::START_INSIDE}): continuous sound across a word boundary is not a cut word.
+ *
  * A run is a stretch at or above the window's 90th-percentile level less {@see self::RELATIVE_DB}, lasting
  * {@see self::MINIMUM_RUN} seconds, with a single quiet frame bridged. A run is voiced when a decoded word
  * (padded, since whisper.cpp emits zero-length words) overlaps it.
@@ -28,6 +31,23 @@ final class JoinSpeechMeasure
     public const float CARRY = 0.15;
 
     public const float WORD_PADDING = 0.25;
+
+    /**
+     * A decoded word holds an end cut when it began this far before it. Voice runs on across a cut that falls
+     * between two words (the join page's runs 967, 1049 and 1300, heard fine); the cuts heard as cut words
+     * (2279, 1277, 1239) were 0.09 s or more into one. Word times are only good to about 0.05 s.
+     */
+    public const float END_INSIDE = 0.05;
+
+    /**
+     * The same for a start cut, wider because a word's own onset blurs forward: run 041's start sat 0.06 s into a
+     * word and was heard fine, run 1293's 0.20 s into "every" was not. Two heard start defects (1106, 1016) are not
+     * caught: one cut at a word's onset and one was a sentence that began mid-way, which is C3's, not a cut word.
+     */
+    public const float START_INSIDE = 0.08;
+
+    /** A word that holds a cut must also run this far past it, on the far side. */
+    public const float FAR_SIDE = 0.02;
 
     /** With no sound or word to stop at, how far from a cut dead air is counted. */
     private const float REACH = 30.0;
@@ -134,8 +154,10 @@ final class JoinSpeechMeasure
             'dead_both' => $dead($voiced),
             'dead_end' => round($end - $lastBefore($end, $voiced), 2),
             'dead_start' => round($firstAfter($start, $voiced) - $start, 2),
-            'end_cuts_in' => $joined && array_any($voiced, static fn (array $run): bool => $run[0] < $end - 0.02 && $run[1] >= $end + self::CARRY),
-            'start_cuts_in' => $joined && array_any($voiced, static fn (array $run): bool => $run[0] <= $start - self::CARRY && $run[1] > $start + 0.02),
+            'end_cuts_in' => $joined && array_any($voiced, static fn (array $run): bool => $run[0] < $end - 0.02 && $run[1] >= $end + self::CARRY)
+                && array_any($words, static fn (array $word): bool => $word[0] < $end - self::END_INSIDE && $word[1] > $end + self::FAR_SIDE),
+            'start_cuts_in' => $joined && array_any($voiced, static fn (array $run): bool => $run[0] <= $start - self::CARRY && $run[1] > $start + 0.02)
+                && array_any($words, static fn (array $word): bool => $word[0] < $start - self::START_INSIDE && $word[1] > $start + self::FAR_SIDE),
             'word_over_end' => $joined && array_any($words, static fn (array $word): bool => $word[0] < $end - 0.05 && $word[1] > $end + self::CARRY),
         ];
     }

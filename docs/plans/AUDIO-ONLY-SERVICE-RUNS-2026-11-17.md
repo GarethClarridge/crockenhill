@@ -1452,7 +1452,14 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
      transaction and is built for ruled edges, so it was not run on the clone. J4 reads the plan's join plus the banked
      stretch, and `tests/Fixtures/JoinChecks/run-241-2026-11-22.json` holds that (read-only export;
      `JoinSpeechMeasureRun241Test`). J4's red test starts from it.
-   - **Not done:** the measure is not yet run over the 192 edited joins; J5's cut-in fix and the recorded counts per cause.
+   - **Cut-in fix built 11-22 (`JoinSpeechMeasure`; tests `JoinSpeechMeasureTest`).** A voiced run carrying on past a cut no longer
+     counts as a cut word by itself: a decoded word must also hold the cut. Ends: the word began more than 0.05 s before it and runs
+     0.02 s past. Starts: more than 0.08 s before. Measured on the 10 heard cut-in flags (`storage/scratch/join-check-20261121`, the
+     banked windows): the four heard fine (967, 1049, 1300 end; 041 start) are cleared, and the end defects (2279, 1277, 1239) and
+     the start defect 1293 stay. **Recall on starts is 1 of 3**: 1106 cut at a word's onset and 1016 began mid-sentence (C3, not a cut word).
+     Across the 192 edited joins (offline, from the banked windows) the flags fall from 13 to 7 (ends) and from 11 to 4 (starts). Ten heard joins is a small sample and the
+     margins (0.05 and 0.08 s) sit inside decode error; the flag is recorded only (D2). It never blocked J4: a touching join has no cut-in.
+   - **Not done:** the measure is not yet run over the 192 edited joins in the pipeline, with the recorded counts per cause.
    - **J4 built 11-22 (`JoinSplit`, `CueSafeExtractionPlan::splitsAt`; tests `JoinSplitTest`, `JoinSplitPlanTest`).** On an audio-only
      output (not a song plan), a touching join is no longer skipped when the run's banked `join_check` records it `complete`,
      `dead_both` over 6 s, and no `end_cuts_in`, `start_cuts_in` or `word_over_end`. Both edges then go through the ordinary

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Services\ChurchService;
 
 use App\Services\ChurchService\JoinSpeechMeasure;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -121,6 +122,57 @@ class JoinSpeechMeasureTest extends TestCase
         self::assertTrue($cut['word_over_end']);
         self::assertFalse($touching['end_cuts_in'], 'a touching join keeps the sound whole');
         self::assertFalse($touching['word_over_end']);
+    }
+
+    /**
+     * Sound that carries on past a cut is a cut word only where a decoded word holds the cut. The four joins the
+     * operator heard as fine (967, 1049, 1300 and 041) all had the voice running on across the cut, with the cut
+     * at a word's edge. The true defects (2279, 1277, 1239 and 1293) had it well inside a word.
+     *
+     * @return array<string, array{0: float, 1: float, 2: bool}> cut, the start of the word that follows, whether it cuts in
+     */
+    public static function endCuts(): array
+    {
+        return [
+            'run 967: the next word starts on the cut' => [2.495, 2.49, false],
+            'run 1049: the next word starts 0.01 s before the cut' => [3.52, 3.51, false],
+            'run 1300: the next word starts 0.09 s after the cut' => [2.24, 2.33, false],
+            'run 1277: the next word began 0.12 s before the cut' => [3.66, 3.54, true],
+            'run 2279: the cut is 0.11 s into the word' => [3.0, 2.89, true],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('endCuts')]
+    public function an_end_cut_is_inside_a_word_only_when_the_word_began_well_before_it(float $cut, float $nextWordStart, bool $cutsIn): void
+    {
+        $words = [$this->word(1.0, min($cut - 0.1, $nextWordStart - 0.03), 'before'), $this->word($nextWordStart, $nextWordStart + 0.5, 'next')];
+        $window = ['start' => 0.0, 'end' => 35.0, 'levels' => $this->levels(0.0, 35.0, [[1.0, $nextWordStart + 0.5]]), 'words' => $words];
+
+        $measure = JoinSpeechMeasure::measure($cut, 30.0, [$window]);
+
+        self::assertSame($cutsIn, $measure['end_cuts_in']);
+    }
+
+    /** @return array<string, array{0: float, 1: float, 2: bool}> the start, where the word that holds it began, whether it cuts in */
+    public static function startCuts(): array
+    {
+        return [
+            'run 041: the word began 0.06 s before the start' => [10.72, 10.66, false],
+            'run 1293: "every" began 0.20 s before the start' => [10.36, 10.16, true],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('startCuts')]
+    public function a_start_cut_is_inside_a_word_only_when_the_word_began_well_before_it(float $start, float $wordStart, bool $cutsIn): void
+    {
+        $words = [$this->word($wordStart - 0.5, $wordStart - 0.02, 'before'), $this->word($wordStart, $wordStart + 0.3, 'held')];
+        $window = ['start' => 0.0, 'end' => 35.0, 'levels' => $this->levels(0.0, 35.0, [[$wordStart - 0.5, 20.0]]), 'words' => $words];
+
+        $measure = JoinSpeechMeasure::measure(1.0, $start, [$window]);
+
+        self::assertSame($cutsIn, $measure['start_cuts_in']);
     }
 
     #[Test]
