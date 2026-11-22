@@ -1637,6 +1637,17 @@ route and releases the clip. The old "a moved bound supersedes" case was removed
 by decision D25; the type-change case stays. **Not yet shown:** that the re-cut and publish replace the clip under the same video ID
 end to end (A5's check), and a failed-review or retry path; those need the re-cut route.
 
+**A1 built 11-22 (`InteriorSpeechCoverage`, `AnswerServiceStructureEnsembleQuestion::refuseNewlyUncoveredSpeech`, `ShowChurchService::uncoveredSpeechByQuestion`;
+tests `InteriorSpeechCoverageTest` and four in `DetectServiceStructureTest`).** *Check 1:* `executeAll` compares the section union before and
+after the batch, over the *before* structure's interior, and refuses (nothing banked) when sections that covered speech no longer do. Speech = a
+cue with timeline speech under it, or timeline speech no cue covers; stretches under 1 s are ignored. A missing timeline refuses only when coverage
+was actually lost, never reading as silence. 128's fixture: the booklet no-row `accept` passes; deleting the notices is refused. *Check 2:* the
+answer page shows "Speech no section covers" with the words on any question whose span holds uncovered speech, pointing to "Correct it myself".
+The page's "Remove claim" button is unchanged (the server guard refuses where it would lose speech). **Not yet done:** (a) banked-answer replay
+is not guarded (answers recorded before A1 apply unchanged); (b) no "part of the section before/after" shortcut, only the correction form;
+(c) the 1 s floor and "any timeline speech" test are unmeasured against source audio both ways, so the refusal is provisional. 128's two
+questions can now be answered on the page, with (c) still owed.
+
 ### 14.5 Next
 
 1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)

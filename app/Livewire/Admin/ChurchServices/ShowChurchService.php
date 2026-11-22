@@ -7,6 +7,7 @@ namespace App\Livewire\Admin\ChurchServices;
 use App\Actions\ConfirmLivestreamSermonSegment;
 use App\Actions\DeleteLivestreamUpload;
 use App\Actions\ServiceReview\AnswerServiceStructureEnsembleQuestion;
+use App\Data\ServiceStructure;
 use App\Actions\ServiceReview\ResolvePendingStructureMerge;
 use App\Actions\ServiceReview\ReviewChurchServiceEvidence;
 use App\Enums\ChurchServiceProposalStatus;
@@ -26,6 +27,7 @@ use App\Models\User;
 use App\Presenters\ChurchServiceShowPresenter;
 use App\Queries\ChurchServiceProcessingRunQuery;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
+use App\Services\ChurchService\Structure\InteriorSpeechCoverage;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Support\ServiceTimestamp;
@@ -170,6 +172,7 @@ class ShowChurchService extends Component
                 }
             }
 
+            $uncovered = $current ? $this->uncoveredSpeechByQuestion($run, $composition, $cues) : [];
             $hasServiceAudio = collect(ServiceArtifactStorage::recordedFor($run))
                 ->contains(static fn (array $entry): bool => $entry['kind'] === 'audio');
 
@@ -179,7 +182,7 @@ class ShowChurchService extends Component
                 'deferred_count' => count(array_filter($questions, static fn (array $question): bool => ($question['deferred'] ?? false) === true)),
                 'stale_count' => count($composition['stale_rulings'] ?? []),
                 'applied_count' => count($composition['applied_rulings'] ?? []),
-                'questions' => array_map(function (array $question) use ($cues, $run): array {
+                'questions' => array_map(function (array $question) use ($cues, $run, $uncovered): array {
                     $nearby = [];
 
                     if (is_numeric($question['start_time'] ?? null) && is_numeric($question['end_time'] ?? null)) {
@@ -199,6 +202,7 @@ class ShowChurchService extends Component
                         ...$question,
                         'clip' => $this->ensembleQuestionClip($question),
                         'context' => array_slice($nearby, 0, 12),
+                        'uncovered_speech' => $uncovered[$question['question_id'] ?? ''] ?? [],
                         'audio_url' => $media['audio_url'] ?? null,
                         'video_url' => $media['video_url'] ?? null,
                     ];
@@ -207,6 +211,42 @@ class ShowChurchService extends Component
         }
 
         return $panels;
+    }
+
+    /**
+     * Speech inside each open question's span that the composed structure gives to no section
+     * (D25 A1), by question id.
+     *
+     * @param  array<string, mixed>  $composition
+     * @param  array<mixed>  $cues
+     * @return array<string, list<array{start: float, end: float, text: string}>>
+     */
+    private function uncoveredSpeechByQuestion(MediaProcessingLog $run, array $composition, array $cues): array
+    {
+        if (! is_array($composition['structure'] ?? null)) {
+            return [];
+        }
+
+        $structure = ServiceStructure::fromArray($composition['structure']);
+
+        $coverage = app(InteriorSpeechCoverage::class);
+        $timeline = $coverage->timelineFor($run);
+        $cues = array_values(array_filter($cues, 'is_array'));
+        $found = [];
+
+        foreach ($composition['disputes'] ?? [] as $question) {
+            if (! is_array($question) || ! is_numeric($question['start_time'] ?? null) || ! is_numeric($question['end_time'] ?? null)) {
+                continue;
+            }
+
+            $stretches = $coverage->uncoveredWithin($structure, (float) $question['start_time'], (float) $question['end_time'], $cues, $timeline);
+
+            if ($stretches !== []) {
+                $found[(string) ($question['question_id'] ?? '')] = $stretches;
+            }
+        }
+
+        return $found;
     }
 
     public function answerEnsembleQuestion(int $processingLogId, string $questionId, string $kind, ?int $slot = null): void

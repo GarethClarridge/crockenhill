@@ -1105,6 +1105,99 @@ class DetectServiceStructureTest extends TestCase
         $this->assertSame([true, true], $talkFlags());
     }
 
+    /** D25 A1: "leave it out" must not turn a stretch someone speaks over into a gap. */
+    #[Test]
+    public function an_answer_that_would_newly_uncover_speech_is_refused_and_banks_nothing(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$log, $admin, $songQuestion] = $this->songDisputeRun(speechAt: [[595, 700, 0.05, 0.9]]);
+
+        try {
+            app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $songQuestion['question_id'], 'remove', $admin);
+            $this->fail('The answer should have been refused.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertStringContainsString('uncover', $exception->getMessage());
+        }
+
+        $this->assertSame([], $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble_rulings'] ?? []);
+    }
+
+    /** D25 A1: the same answer over a stretch with no speech is the ordinary removal of a false item. */
+    #[Test]
+    public function an_answer_that_uncovers_only_silence_is_accepted(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$log, $admin, $songQuestion] = $this->songDisputeRun(speechAt: []);
+
+        $result = app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $songQuestion['question_id'], 'remove', $admin);
+
+        $this->assertTrue($result['sections_synced']);
+    }
+
+    /** D25 A1 second check: speech already uncovered inside a question's span is shown with the question. */
+    #[Test]
+    public function a_question_shows_the_speech_in_its_span_that_no_section_covers(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$log, $admin, $song] = $this->songDisputeRun(speechAt: [[595, 700, 0.05, 0.9]]);
+        $metadata = $log->processing_metadata->toArray();
+        $bank = $metadata['service_structure_ensemble'];
+        $sections = $bank[0]['composition']['structure']['sections'];
+        $bank[0]['composition']['structure']['sections'] = array_values(array_filter($sections, static fn (array $section): bool => (float) $section['start_time'] !== 595.0));
+        $metadata['service_structure_ensemble'] = $bank;
+        $log->forceFill(['processing_metadata' => $metadata])->save();
+
+        Livewire::actingAs($admin)->test(ShowChurchService::class, ['churchService' => $log->churchService])
+            ->assertSee('Speech no section covers')
+            ->assertSee('Correct it myself');
+    }
+
+    /** D25 A1 second check: a question over silence is not annotated. */
+    #[Test]
+    public function a_question_over_silence_shows_no_uncovered_speech_note(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$log, $admin] = $this->songDisputeRun(speechAt: []);
+
+        Livewire::actingAs($admin)->test(ShowChurchService::class, ['churchService' => $log->churchService])
+            ->assertDontSee('Speech no section covers');
+    }
+
+    /**
+     * @param  list<array{0: int, 1: int, 2: float, 3: float}>  $speechAt
+     * @return array{0: MediaProcessingLog, 1: User, 2: array<string, mixed>}
+     */
+    private function songDisputeRun(array $speechAt): array
+    {
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create(['church_service_id' => ChurchService::factory()->create()->id]);
+        $this->storeTranscript($log);
+        $this->storeAudioTimeline($log, $speechAt);
+        $this->coveringSegments($log);
+        $talkFirst = ServiceStructure::fromSections([
+            $this->section('welcome', 0.0, 120.0),
+            $this->section('short_talk', 125.0, 415.0),
+            $this->referencedSection('bible_reading', 420.0, 590.0, readingReference: 'Psalm 23'),
+            $this->section('song', 595.0, 700.0),
+            $this->referencedSection('sermon', 710.0, 2200.0, sermonReference: 'Luke 15:1-10'),
+            $this->section('song', 2210.0, 2400.0),
+        ], model: 'mock');
+        $talkAfter = ServiceStructure::fromSections([
+            $this->section('welcome', 0.0, 120.0),
+            $this->section('prayer', 125.0, 415.0),
+            $this->referencedSection('bible_reading', 420.0, 590.0, readingReference: 'Psalm 23'),
+            $this->section('short_talk', 595.0, 700.0),
+            $this->referencedSection('sermon', 710.0, 2200.0, sermonReference: 'Luke 15:1-10'),
+            $this->section('song', 2210.0, 2400.0),
+        ], model: 'mock');
+        MockServiceStructureService::useStructureSequence($talkFirst, $talkAfter, $talkFirst, $talkAfter);
+        $this->runJob($log);
+        $disputes = $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'][0]['composition']['disputes'] ?? [];
+        $song = collect($disputes)->firstWhere('type', 'song');
+        $this->assertIsArray($song);
+
+        return [$log->fresh(), User::factory()->admin()->create(), $song];
+    }
+
     /** F01: fresh draws agreeing on the wrong reference at the answered times raise no question. */
     #[Test]
     public function an_answered_reference_outranks_fresh_draws_that_agree_on_another(): void

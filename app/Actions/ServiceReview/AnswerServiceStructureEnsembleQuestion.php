@@ -12,6 +12,7 @@ use App\Models\ServiceSection;
 use App\Models\User;
 use App\Services\ChurchService\ServiceSectionSyncService;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
+use App\Services\ChurchService\Structure\InteriorSpeechCoverage;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleRulingApplier;
 use App\Services\Sermon\SermonExtractionPlanResolver;
@@ -36,6 +37,7 @@ class AnswerServiceStructureEnsembleQuestion
         private readonly EnsembleReviewGate $gate,
         private readonly ServiceSectionSyncService $sync,
         private readonly SermonExtractionPlanResolver $extractionPlan,
+        private readonly InteriorSpeechCoverage $coverage,
     ) {}
 
     /**
@@ -180,6 +182,10 @@ class AnswerServiceStructureEnsembleQuestion
                 throw new InvalidArgumentException('The correction does not pass structural validation: '.implode(', ', $after['failure_codes']));
             }
 
+            if ($settles) {
+                $this->refuseNewlyUncoveredSpeech($log, $evidence, $before, $after);
+            }
+
             $sectionsSynced = false;
             $extractionPlan = $evidence['composition']['extraction_plan'] ?? null;
 
@@ -226,6 +232,44 @@ class AnswerServiceStructureEnsembleQuestion
 
             return [...$after, 'sections_synced' => $sectionsSynced, 'already_applied' => $alreadyApplied];
         });
+    }
+
+    /**
+     * D25 (audio-only plan §14.5c A1): the batch, applied as a whole, may not leave speech the
+     * sections covered before without a section. "Leave it out" for a stretch someone speaks over
+     * is a gap, not a removal; the answer must give the speech to a neighbour or a type instead.
+     *
+     * Measured over the structure's original interior, so dropping the last section counts. Every
+     * answer kind is in scope, since a replacement can trim claims beside it. A stretch already
+     * uncovered before the batch is not this batch's loss (it is shown with its question).
+     *
+     * @param  array<string, mixed>  $evidence
+     * @param  array<string, mixed>  $before
+     * @param  array<string, mixed>  $after
+     */
+    private function refuseNewlyUncoveredSpeech(MediaProcessingLog $log, array $evidence, array $before, array $after): void
+    {
+        $snapshot = $this->replay->snapshot($evidence);
+        $cues = is_array($snapshot['transcript']['cues'] ?? null) ? array_values(array_filter($snapshot['transcript']['cues'], 'is_array')) : [];
+        $lost = $this->coverage->newlyUncovered(
+            ServiceStructure::fromArray($before['structure']),
+            ServiceStructure::fromArray($after['structure']),
+            $cues,
+            $this->coverage->timelineFor($log),
+        );
+
+        if ($lost === []) {
+            return;
+        }
+
+        $first = $lost[0];
+
+        throw new InvalidArgumentException(sprintf(
+            'The answer would uncover speech no section covers (%s–%s s%s); give it to a neighbouring section or a type instead of leaving it out.',
+            round($first['start'], 1),
+            round($first['end'], 1),
+            $first['text'] === '' ? '' : ': "'.Str::limit($first['text'], 60).'"',
+        ));
     }
 
     /**
