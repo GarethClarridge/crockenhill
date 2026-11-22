@@ -218,6 +218,29 @@ class DeadFeedExcision
         return $result;
     }
 
+    /**
+     * The MP3's spans of a video run after the same excision the video's took (J4b), or null where the pair no longer
+     * keeps to {@see AudioSpanPair}'s rule: an excision inside a gap the MP3 already removed leaves the lists with
+     * different part counts, and the MP3 is then cut with the video, as before.
+     *
+     * @param  list<ServiceSection>  $sections
+     * @param  list<array{start_time: float, end_time: float}>  $excisedVideo  The video's spans after {@see self::apply()}
+     * @param  list<array{start_time: float, end_time: float}>  $audio  The MP3's spans before any excision
+     * @param  array<string, mixed>|null  $evidence  Explicit evidence for read-only replay, as for {@see self::apply()}
+     * @return list<array{start_time: float, end_time: float}>|null
+     */
+    public function audioSegmentsAfter(MediaProcessingLog $log, array $sections, array $excisedVideo, array $audio, ?array $evidence = null): ?array
+    {
+        $excised = $this->apply($log, $sections, $audio, $evidence)['segments'];
+        try {
+            $excised = AudioSpanPair::guarded($excisedVideo, $excised);
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
+
+        return AudioSpanPair::differs($excisedVideo, $excised) ? $excised : null;
+    }
+
     /** @return array<string, mixed>|null */
     private function read(MediaProcessingLog $log): ?array
     {

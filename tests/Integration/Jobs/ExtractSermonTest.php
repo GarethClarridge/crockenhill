@@ -165,6 +165,7 @@ class ExtractSermonTest extends TestCase
         $this->assertSame([false, true], [$calls[0]['audio'], $calls[1]['audio']], 'the video is cut without its MP3');
         $this->assertSame([true, false], [$calls[0]['video'], $calls[1]['video']]);
         $this->assertEquals($mp3, data_get($log->fresh()->processing_metadata?->toArray(), 'trim.audio_segments'));
+        $this->assertEquals($mp3, data_get($log->fresh()->processing_metadata?->toArray(), 'sermon_extraction_plan.audio_segments'));
 
         @unlink($tempDir.'/test-video.mp4');
         @unlink($audioFile);

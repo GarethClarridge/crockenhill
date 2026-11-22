@@ -1502,8 +1502,11 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
      (recording end, leading quiet) onto the MP3's, guards again and **throws** on a pair that breaks the rule; where the lists
      differ it cuts the video with `withPublicAudio: false` and makes the MP3 in a second `withVideo: false` call. The length
      check compares the MP3 with the video's observed length less the removed gap; `trim.audio_segments` records the list.
-   - **Not done in J4b:** a dead-feed excision on a video run drops the MP3 list (cut with the video, as before); re-cut detection still reads
-     the video's spans only; the release bundle for a video run does not carry the MP3's list.
+   - **Gaps closed 11-22.** A dead-feed excision takes the same interior seams out of the MP3's list (`DeadFeedExcision::audioSegmentsAfter`);
+     where an excision falls inside a gap the MP3 already removed, the part counts differ, the guard refuses, and the MP3 is cut with the
+     video. `sermon_extraction_plan.audio_segments` records the list beside `trim.audio_segments`. Re-cut detection needs no change: it
+     decides whether the stored *video* may be replaced, and J4b never changes the video's spans; the MP3's replacement stays under
+     `FlagSermonRecutShortening`. The release bundle exports `trim` whole, so `audio_segments` travels with it.
    - **Shown 11-22 on the canary clone (run 21036 = 241, `requiresMainVideo` stubbed true; rolled-back transaction, autocommit off, read-only disks, faked HTTP; `updated_at` unchanged; script `storage/scratch/canary/j4b-241-as-video.php` in the clone).** The video list keeps the join whole (2894.54–3012.92, 3012.92–3675.43); `audio_segments` is 2894.54–2999.30 and 3025.26–3675.43, outer edges identical, guard accepted. The clone holds only audio-only archive runs, so this is a real run's banked evidence under a stubbed video decision, not a real video run: none has banked join evidence yet.
      No edge-step change was needed: `JoinSpeechEvidence::record` banks words and levels for every join of every run at the end of the edge
      step, video included, so the resolve that `ExtractSermon` makes afterwards already sees them. Until that step has run, the MP3 stays whole.

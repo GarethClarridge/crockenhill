@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Actions\AcceptSermonRecutShortening;
 use App\Actions\FlagSermonAudioLengthMismatch;
 use App\Actions\FlagSermonAudioLoudnessMissed;
 use App\Actions\FlagSermonAudioPartUntreated;
 use App\Actions\FlagSermonAudioSpeechNearNoise;
-use App\Actions\AcceptSermonRecutShortening;
 use App\Actions\FlagSermonRecutShortening;
 use App\Actions\FlagSermonRunsIntoRecordingEnd;
 use App\Actions\TrimSermonLeadingQuiet;
@@ -600,7 +600,6 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
         return AudioSpanPair::differs($video, $audio) ? $audio : null;
     }
 
-
     /**
      * @param  list<array{start_time: float, end_time: float}>  $segments
      */
@@ -881,7 +880,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
      * through MediaProcessingLog::extractedSermonMediaDuration(); the emitted
      * video's FFprobe result is stored separately as observed duration.
      *
-     * @param  array{mode: string, source: string, segments: list<array{start_time: float, end_time: float}>, metadata: array<string, mixed>}  $extractionPlan
+     * @param  array{mode: string, source: string, segments: list<array{start_time: float, end_time: float}>, audio_segments?: list<array{start_time: float, end_time: float}>|null, metadata: array<string, mixed>}  $extractionPlan
      */
     private function recordExtractionPlanAudit(array $extractionPlan): void
     {
@@ -893,6 +892,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             'reason' => $extractionPlan['metadata']['reason'] ?? null,
             'sermon_boundary' => $extractionPlan['metadata']['sermon_boundary'] ?? null,
             'segments' => $extractionPlan['segments'],
+            'audio_segments' => $extractionPlan['audio_segments'] ?? null,
             'cue_edge_widening' => $extractionPlan['metadata']['cue_edge_widening'] ?? [],
             'selected_section_ids' => $extractionPlan['metadata']['selected_section_ids'] ?? [],
             'media_processing' => MediaProcessingVersion::signature(),

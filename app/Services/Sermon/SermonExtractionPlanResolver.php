@@ -846,9 +846,11 @@ class SermonExtractionPlanResolver
             'mode' => count($spans) > 1 ? 'concat_spans' : 'single_span',
             'source' => 'service_sections',
             'segments' => $spans,
-            // J4b: a video run's MP3 spans, where J4 splits a join the video keeps whole. A dead-feed excision
-            // changes the video's own spans, which the MP3's list was not planned against, so it is cut with the video.
-            'audio_segments' => $excision['dead_feed_excisions'] === [] ? $cuePlan['audio_segments'] : null,
+            // J4b: a video run's MP3 spans, where J4 splits a join the video keeps whole. A dead-feed excision takes
+            // the same interior seams out of the MP3's list; where that leaves the pair breaking its rule, the MP3 is cut with the video.
+            'audio_segments' => $excision['dead_feed_excisions'] === [] || $cuePlan['audio_segments'] === null
+                ? $cuePlan['audio_segments']
+                : app(DeadFeedExcision::class)->audioSegmentsAfter($processingLog, $selectedSections, $spans, $cuePlan['audio_segments']),
             'metadata' => [
                 ...$composition,
                 'cue_edge_widening' => $cuePlan['cue_edge_widening'],
