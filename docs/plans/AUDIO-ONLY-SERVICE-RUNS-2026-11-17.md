@@ -1502,9 +1502,10 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
      (recording end, leading quiet) onto the MP3's, guards again and **throws** on a pair that breaks the rule; where the lists
      differ it cuts the video with `withPublicAudio: false` and makes the MP3 in a second `withVideo: false` call. The length
      check compares the MP3 with the video's observed length less the removed gap; `trim.audio_segments` records the list.
-   - **Not done in J4b:** a dead-feed excision on a video run drops the MP3 list (cut with the video, as before); the edge step does
-     not yet decode the split join's words for a video run (without banked words the MP3 stays whole); re-cut detection still reads
+   - **Not done in J4b:** a dead-feed excision on a video run drops the MP3 list (cut with the video, as before); re-cut detection still reads
      the video's spans only; the release bundle for a video run does not carry the MP3's list; no run has been replayed on the canary.
+     No edge-step change was needed: `JoinSpeechEvidence::record` banks words and levels for every join of every run at the end of the edge
+     step, video included, so the resolve that `ExtractSermon` makes afterwards already sees them. Until that step has run, the MP3 stays whole.
 6. **J5 (D2): the join check in the pipeline.**
    - After the plan is final, each join's measures are recorded on the run: dead air either side, cut-in, music at
      the join, and whether the decode and denoise succeeded.
