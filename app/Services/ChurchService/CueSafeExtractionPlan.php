@@ -267,6 +267,18 @@ class CueSafeExtractionPlan
      */
     public const SPOKEN_START_UNRESOLVED = 'spoken_start_sentence_unresolved';
 
+    /** The audit reason for a spoken start moved on to its first heard word, past silence or a smeared lead-in (J3). */
+    public const SPOKEN_START_FIRST_WORD = 'spoken_start_first_word';
+
+    /** A start in a pause this long, with the sentence's first word after it, is at a sentence start: speakers do not pause so within one. */
+    private const SENTENCE_START_LONG_PAUSE = 3.0;
+
+    /** How far before its first heard word a start is cut, where nothing smeared the word's timing. */
+    private const FIRST_WORD_LEAD = 0.5;
+
+    /** A word decoded over this long is smeared wherever it falls (68c88f92's "do", 17 s); no word is said so slowly. */
+    private const SMEARED_ANYWHERE = 3.0;
+
     /** A pause this long before a word makes it a start when no sentence-final stop is in reach. */
     private const SENTENCE_START_PAUSE = 0.5;
 
@@ -1767,6 +1779,18 @@ class CueSafeExtractionPlan
     }
 
     /**
+     * Whether every sound level in the stretch is under the speech threshold, and the stretch is covered.
+     *
+     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
+     */
+    private function quietThroughout(array $levels, float $from, float $to): bool
+    {
+        $samples = $this->samplesBetween($levels, $from, $to);
+
+        return $samples !== [] && ! array_any($samples, static fn (array $sample): bool => ! is_finite($sample['rms']) ? false : $sample['rms'] >= $levels['threshold']);
+    }
+
+    /**
      * Whether the levels fall below their threshold for {@see self::SAME_WORD_QUIET} or longer between two times.
      *
      * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
@@ -2770,16 +2794,20 @@ class CueSafeExtractionPlan
             $window = $evidence->leadInWindow($cues, $original, $log->duration);
             $time = (float) $spans[$index]['start_time'];
             try {
-                $words = $evidence->read($log, $window)['words'];
+                $payload = $evidence->read($log, $window);
             } catch (OutputEdgeTimingsMissing) {
                 continue;
             }
+            $words = self::withoutSmear($payload['words'], $payload['tokens'] ?? $payload['words']);
             $floor = max($window['start'], (float) ($spans[$index - 1]['end_time'] ?? 0.0));
             // A start is not carried back into the sound of the song before it.
             $floor = max($floor, $this->songCutBefore($log, $cues, $original)['time'] ?? 0.0);
             $result = self::sentenceStartFor($words, $time, $floor);
             if ($result['kind'] === 'kept') {
-                continue;
+                $result = $this->onFirstHeardWord($log, $result, $time);
+                if ($result['kind'] === 'kept') {
+                    continue;
+                }
             }
             if ($result['kind'] === 'moved') {
                 if (! $timelineRead) {
@@ -2789,11 +2817,18 @@ class CueSafeExtractionPlan
                     $result = ['kind' => 'unresolved', 'time' => $time, 'word_before' => $result['word_before'], 'word_after' => $result['word_after'], 'into_music' => true];
                 }
             }
-            $moved = $result['kind'] === 'moved';
+            $moved = in_array($result['kind'], ['moved', 'first_word'], true);
             $placed = $moved ? $result['time'] : $time;
+            if ($placed >= $spans[$index]['end_time']) {
+                continue;
+            }
             $audit[] = ['span_index' => $index, 'edge' => 'start', 'original_time' => $original, 'time' => $placed,
                 'seconds_added' => abs($placed - $original), 'seconds_moved' => $placed - $original,
-                'reason' => $moved ? self::SPOKEN_START_SENTENCE : self::SPOKEN_START_UNRESOLVED,
+                'reason' => match ($result['kind']) {
+                    'first_word' => self::SPOKEN_START_FIRST_WORD,
+                    'moved' => self::SPOKEN_START_SENTENCE,
+                    default => self::SPOKEN_START_UNRESOLVED,
+                },
                 'placed_before' => $time, 'window' => $window, 'cue' => null, 'cues' => [],
                 'chosen_pause' => $result['word_before'] === null ? null : ['start' => $result['word_before']['end'], 'end' => $result['word_after']['start'] ?? $placed],
                 'word_before' => $result['word_before'], 'word_after' => $result['word_after'],
@@ -2807,6 +2842,94 @@ class CueSafeExtractionPlan
     }
 
     /**
+     * The words with the decoder's smear taken out (J3). The decoder spreads a word back over the silence
+     * before it: 4a35cf41's "Maybe" over 5 s, the 17 s "do" of 68c88f92's "Do you have your Bibles". Such a word
+     * opens a run of speech (the first word, one after a pause of {@see self::OBSERVED_PAUSE}, or one after another
+     * smeared word) and is decoded over more than {@see self::LONGEST_SPOKEN_WORD}, or is decoded over more than
+     * {@see self::SMEARED_ANYWHERE} wherever it falls. It was said at the end of that stretch, as
+     * {@see self::smearedOpening()} reads it after a song: it is put {@see self::SMEARED_WORD_SECONDS} before the
+     * word after it said at speaking pace, and a run of them one such step each. A slow word inside a run
+     * ("recently," at 1.1 s) is left alone, and so is a smeared word with no word at speaking pace after it.
+     * A word's own length is its letters' (a stop's token stretches the word before it over the silence after).
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words  Lexical, in time order
+     * @param  list<array{start: float, end: float, word: string}>  $tokens  The decoder's own tokens
+     * @return list<array{start: float, end: float, word: string, smeared: bool}>
+     */
+    public static function withoutSmear(array $words, array $tokens): array
+    {
+        $lettered = array_values(array_filter($tokens, static fn (array $token): bool => preg_match('/[\p{L}\p{N}]/u', $token['word']) === 1));
+        $smeared = [];
+        $opening = true;
+
+        foreach ($words as $index => $word) {
+            $lettersEnd = $word['start'];
+            foreach ($lettered as $token) {
+                if ($token['start'] >= $word['start'] - 0.001 && $token['end'] <= $word['end'] + 0.001) {
+                    $lettersEnd = max($lettersEnd, $token['end']);
+                }
+            }
+            $length = $lettersEnd - $word['start'];
+            $opening = $opening || ($index > 0 && ! ($smeared[$index - 1] ?? false) && $word['start'] - $words[$index - 1]['end'] >= self::OBSERVED_PAUSE);
+            $smeared[$index] = ($opening && $length > self::LONGEST_SPOKEN_WORD) || $length > self::SMEARED_ANYWHERE;
+            $opening = $smeared[$index];
+        }
+
+        $retimed = [];
+        $anchor = null;
+        $distance = 0;
+
+        for ($index = count($words) - 1; $index >= 0; $index--) {
+            $word = $words[$index];
+            $retimed[$index] = ['start' => $word['start'], 'end' => $word['end'], 'word' => $word['word'], 'smeared' => false];
+            if (! $smeared[$index]) {
+                [$anchor, $distance] = [$word['start'], 0];
+
+                continue;
+            }
+            if ($anchor === null) {
+                continue;
+            }
+            $distance++;
+            $start = max($word['start'], $anchor - self::SMEARED_WORD_SECONDS * $distance);
+            $retimed[$index] = ['start' => $start, 'end' => $start + self::SMEARED_WORD_SECONDS, 'word' => $word['word'], 'smeared' => true];
+        }
+        ksort($retimed);
+
+        return array_values($retimed);
+    }
+
+    /**
+     * J3: a start already at a sentence's first word begins no earlier than the word is heard. Where the
+     * word is more than {@see self::FIRST_WORD_LEAD} on, the start moves up to that far before it when the
+     * word's timing was smeared (the decoder spread it back over the dead air, so its end is the word), or
+     * when the sound levels show the stretch is quiet. Non-speech that is not quiet, and so might be a word
+     * the decode dropped, is left in.
+     *
+     * @param  array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}  $result
+     * @return array{kind: 'kept'|'moved'|'unresolved'|'first_word', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}
+     */
+    private function onFirstHeardWord(MediaProcessingLog $log, array $result, float $time): array
+    {
+        $after = $result['word_after'];
+        if ($after === null || $after['start'] - $time <= self::FIRST_WORD_LEAD) {
+            return $result;
+        }
+        $smeared = ($after['smeared'] ?? false) === true;
+        $lead = $smeared ? self::SMEARED_WORD_SECONDS : self::FIRST_WORD_LEAD;
+        $placed = $after['start'] - $lead;
+        if ($placed <= $time) {
+            return $result;
+        }
+        $levels = $this->levels($log);
+        if (! $smeared && ($levels === null || ! $this->quietThroughout($levels, $time, $placed))) {
+            return $result;
+        }
+
+        return [...$result, 'kind' => 'first_word', 'time' => $placed, 'rule' => $smeared ? 'smeared_word' : 'quiet_lead_in'];
+    }
+
+    /**
      * Whether a start is at a sentence's first word, and where the sentence it is in begins when not.
      * The start is kept where the word before it closes a sentence and no word straddles it. Otherwise
      * the nearest earlier word after sentence-final punctuation is taken, within reach and not before
@@ -2814,7 +2937,7 @@ class CueSafeExtractionPlan
      * enough for a start the rule is judging ("was | right."), so only a stop keeps one.
      *
      * @param  list<array{start: float, end: float, word: string}>  $words  Lexical words, punctuation joined
-     * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, rule?: string}
+     * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string, smeared?: bool}|null, rule?: string}
      */
     public static function sentenceStartFor(array $words, float $time, float $floor): array
     {
@@ -2830,7 +2953,8 @@ class CueSafeExtractionPlan
         }
         $inside = $next < $count && $words[$next]['start'] < $time - self::SENTENCE_START_SLACK;
         $previous = $words[$next - 1] ?? null;
-        if (! $inside && ($previous === null || self::closesSentence($previous['word']))) {
+        if (! $inside && ($previous === null || self::closesSentence($previous['word'])
+            || (isset($words[$next]) && $words[$next]['start'] - $previous['end'] >= self::SENTENCE_START_LONG_PAUSE))) {
             return self::sentenceStartResult('kept', $time, $previous, $words[$next] ?? null);
         }
 
@@ -2862,14 +2986,18 @@ class CueSafeExtractionPlan
     /**
      * @param  'kept'|'moved'|'unresolved'  $kind
      * @param  array{start: float, end: float, word: string}|null  $before
-     * @param  array{start: float, end: float, word: string}|null  $after
-     * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, rule?: string}
+     * @param  array{start: float, end: float, word: string, smeared?: bool}|null  $after
+     * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string, smeared?: bool}|null, rule?: string}
      */
     private static function sentenceStartResult(string $kind, float $time, ?array $before, ?array $after, ?string $rule = null): array
     {
         $result = ['kind' => $kind, 'time' => $time,
             'word_before' => $before === null ? null : ['start' => $before['start'], 'end' => $before['end'], 'word' => $before['word']],
-            'word_after' => $after === null ? null : ['start' => $after['start'], 'end' => $after['end'], 'word' => $after['word']]];
+            'word_after' => match (true) {
+                $after === null => null,
+                ($after['smeared'] ?? false) === true => ['start' => $after['start'], 'end' => $after['end'], 'word' => $after['word'], 'smeared' => true],
+                default => ['start' => $after['start'], 'end' => $after['end'], 'word' => $after['word']],
+            }];
 
         return $rule === null ? $result : [...$result, 'rule' => $rule];
     }

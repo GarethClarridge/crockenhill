@@ -1394,13 +1394,10 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
        0.1 to 0.5 s before the word. Moving back over music (timeline music share ≥ 0.2) is refused.
      - **With nothing to move to, it asks** (`spoken_start_sentence_unresolved`, in `unresolvedEdges`, the answer
        identity and the unresolved-excerpt export), and the start stays.
-     - **Results on the six:** cada0690 → 2357.10 ("It's customary"); 4a35cf41 → 2521.49 (before "Maybe"); 928c74c8 → 1515.18
-       ("I think we would all agree", where the pause rule had carried it 20 s on); 69a30297 → 2285.63; **af851a4b asks**
-       (its sentence began over the end of the song before it, whose cut holds the start at 1995.71); **68c88f92 asks** (the
-       decode smears "Do" over 17 s, so no sentence start can be read).
-     - **Not fixed by J2, left to J3:** a smeared first word. 4a35cf41's "Maybe" is decoded as 5 s long, so the new start
-       carries about 4.5 s of dead lead-in. 69a30297's "I don't" is smeared too, so the nearest stop or pause found is "know
-       whether", still mid-sentence, though no longer at "but".
+     - **Results on the six (with J3's retiming, below):** cada0690 → 2356.60 (before "It's customary"); 4a35cf41 → 2526.13 (before
+       "Maybe"); 69a30297 → 2286.73 ("I don't know whether", not "but if you go"); 928c74c8 → 1518.84 ("I think we would all
+       agree", where the pause rule had carried it 20 s on); 68c88f92 → 2200.39 (J3: "Do you have your Bibles"); **af851a4b asks**
+       (its sentence began over the end of the song before it, whose cut holds the start at 1995.71).
      - **Not done:** the join check over the 192 edited joins and the listening page of moved starts (staging media and
        scripts, as for J1). The 46 gap starts and 14 mid-sentence starts in the C2/C3 rows are counts for the old code.
 3. **J3 (rest of C4): a start is no earlier than its first heard word.**
@@ -1409,6 +1406,25 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
      68c88f92's outro survived.
    - The denoised, high-passed stretch from §14.5a only answers "is this gap free of speech?", read together with
      "no words". It never places the cut. A failed decode or denoise must never read as "no speech" (4170f098).
+   - **Built 11-22 (`CueSafeExtractionPlan::withoutSmear`, `onFirstHeardWord`; same pass as J2, tests in `JoinStartPlacementTest`).**
+     - **Smear is taken out of the lead-in words before J2 reads them.** A word decoded over more than 1.0 s that opens a run
+       of speech (the first word, one after a pause of 0.5 s, or one after another smeared word), or any word over 3.0 s, was
+       said at the end of that stretch. It is put 0.33 s before the next word said at speaking pace, a run of them one step
+       each (`smearedOpening`'s rule, now applied to every spoken start). A slow word inside a run ("recently," at 1.1 s) is
+       not smeared: reading every word over 1.0 s as smeared made a false pause there. A word's length is its letters', since
+       a stop's token stretches the word before it over the silence after.
+     - **A start kept at a sentence start moves on to its first heard word** (`spoken_start_first_word`) when that word is
+       more than 0.5 s on, and either its timing was smeared (the start goes 0.33 s before it) or the sound levels are under
+       the speech threshold for the whole stretch (0.5 s before it). Non-speech that is not quiet is left in, since it might be
+       a word the decode dropped. A pause of 3 s or more before the first word now counts as a sentence start for judging.
+     - **68c88f92 is fixed:** the decode's 17 s "do" is retimed to 2200.72 and the start goes to 2200.39, so the outro does not
+       survive into the sermon. J2's question for it is no longer needed.
+     - **The after-song rule with no decode window is unchanged.** `afterSongSound` still runs the song-end rule with a null
+       window; 68c88f92's outro is now trimmed by the first-word rule instead. If the intent was that the rule must not run
+       there, say so and it is a separate change.
+     - **Not built:** the denoised, high-passed stretch from §14.5a. It would need `deep-filter` run in the pipeline, which is
+       J5's work. Until then the only "free of speech" evidence is the sound levels, and a failed or missing level reads as
+       "not quiet", never as "no speech" (4170f098's guard holds by construction).
 4. **J4 (C5, audio only, per D1): split parts that meet when the gap is longer than 6 s.**
    - The gap must hold no decoded words, and the denoised check must agree it holds no speech.
    - Both edges are placed by word timings. 1050 (placing both edges dropped the sermon's first sentence) is the
