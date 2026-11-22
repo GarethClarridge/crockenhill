@@ -1542,6 +1542,91 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
 - A listening page of every join whose cut moved.
 - Only 10 edited-join edges are ruled, so the ruled set cannot prove these steps by itself.
 
+### 14.5c Every sound belongs to a section (D25), 11-22 (plan; no code)
+
+**Why.** 128's recompose asked whether the notices after the sermon should be left out. "Leave it out" is recorded as a `remove`,
+which `ServiceStructureEnsembleRulingApplier::settle` applies by deleting the section (lines 622–627): the stretch becomes a gap, not
+part of a neighbour. Nothing checks it afterwards. The structure prompt asks the model to "cover the whole recording" and leave gaps
+only for silence (`OpenAiServiceStructureService.php:40`), but `ServiceStructureValidator::checkCoverage` fails a structure only below
+70% speech coverage, and `sermon_uncovered_speech` looks only at gaps inside the sermon's own span.
+
+**Measured 11-22** (`storage/scratch/section-coverage-20261122/`, read-only, 496 local runs with sections; `gaps.json` lists every
+interior gap of ≥ 1 s, `speech_gaps.json` the speech ones with their words). 2,662 gaps in 409 runs. 804 (299 runs) have at least a
+second of transcript words and timeline speech somewhere in the gap; 1,389 more have timeline speech and no words; 239 hold music
+(median 3.4 s); 10 lack both inputs. Of the 804, 477 end at a song and are mostly, not all, its spoken introduction (thanks, Amens and
+lyric fragments among them); 62 non-song gaps carry ≥ 15 s of words (930's reading, 18426's notices, 1301's Romans 11; 18432's call to
+worship sits in the 477). 1361's 406 s is Whisper hallucinating over singing.
+
+**First version rejected 11-22.** Codex review (`review-report.md`, same folder) found that the first C1–C7: gave every gap to the
+item after it by adjacency, so C2 swallowed C3–C4; kept a song's old clip start as a second set of times, against E2; aimed a global
+hard failure at validation when the hole is local to an answer; and used a measure too loose to decide ownership. Moving song starts
+also changes section identity in `ServiceSectionSyncService` (type and both bounds), which detaches or quarantines extracted media
+(444 of the 477 songs have an extracted video locally). **Operator 11-22:** published media can be wrong too; replace it with corrected
+versions. So a moved section is re-cut and its media replaced, never protected by leaving a gap.
+
+**Second review 11-22** (`review-report-2.md`) kept D25 and found two steps wrong as written: the replacement route loses a moved
+song's published identity at sync, before any re-cut (now A0), and a before/after union check misses 128 itself, because its "leave it
+out" answers delete no row and its uncovered stretch already existed (A1 rewritten). Mixed stretches are split or shared, not given to
+one owner (A3, A4).
+
+**Steps (in order).**
+
+0. **A0 — a moved section keeps its published identity (prerequisite for A4/A5, and for any re-cut that moves a published song).**
+   Today `ServiceSectionSyncService` pairs rows by type and both bounds to the millisecond, then by order; a moved song start detaches
+   its published video into quarantine, nulls the video's section link and clears the section's extract, publication and song-match
+   state (lines 193–249, 269–303, 883–911). Publication then finds the video to replace by that section link
+   (`SongPublicationHandler` 218–279, 379–435; `PrepareSectionPublicationCandidates` 336–367), so it can create a second video or
+   overwrite the path the quarantined row still names. Build: sync carries a unique same-performance binding (section ↔ published
+   video) across moved bounds and reorderings; the corrected clip is staged and verified, then replaces the old one under the same
+   video ID and address, keeping featured state, holds and custody. Tests: moved start, reorder, retry, failed review, unchanged render
+   and a genuine song substitution (which must not inherit the old video). Historic release keeps its own authorisation (G4, G10, R11).
+1. **A1 — the answer guard (D25d), two checks.** Applied to each atomic batch of answers, never answer by answer (dependent answers
+   would fail in between), and to banked answers on replay.
+   - **Coverage after the batch:** the union of sections over the run's **original** interior after the batch is applied; speech newly
+     uncovered refuses the batch. Every answer kind is in scope (written and unwritten `accept`, `choose`, `correct`, `remove`), since a
+     replacement can trim other claims.
+   - **Uncovered speech inside the question:** speech already uncovered within the settled question's span is shown with the question
+     and resolved or recorded by its output consequence (D16), so an answer cannot settle a stretch while leaving its gap unexamined.
+   The answer page offers "part of the section before/after" or a type in place of "leave it out" where the span holds speech.
+   Deferral, explained sermon absence and accepted degraded coverage keep their own paths. A chosen neighbour is banked by recording,
+   order-of-service item and content span (a repeated hymn title alone is ambiguous). Banked answers that now fail are re-asked only
+   where the contradiction is attributable, under their original ruling key and scope. Before the refusal goes live, test its speech
+   test against source audio both ways: a smeared cue or sung lyric must not veto removing a false item, and a transcript omission must
+   not let speech through (missing evidence never passes as silence; untranscribed speech is D23's mark-and-ask).
+   **Fixture: 128.** Its saved composition already has notices at 3252.35–3351.07 and the booklet dispute inside them; both "leave it
+   out" buttons bank an unwritten `accept` with an absent resolution and no target, deleting nothing. The hymn instructions at
+   3351.07–3392.8 are uncovered before any answer (the next `other` starts at 3394.87). The first check must pass the booklet answer; the
+   second must surface the hymn instructions.
+2. **A2 — the audit, recorded only.** One interval service, shared with `SermonExtractionPlanResolver::uncoveredSpeech` for the
+   arithmetic only (the sermon check keeps its cue-safe gaps, per-cue subtraction and missing-evidence behaviour). Words count as speech
+   only where cue and classifier windows intersect; overlapping cues are not double-counted. Buckets: words + speech, speech without
+   words (D23 unobservable), music only, missing evidence. Run over eligible runs only (X1, X4, X7 exclusions applied), and recorded on
+   the run, never a hold or a validation failure.
+3. **A3 — classify the stretches by their words.** Each A2 stretch with words is classed: introduction (of which item), closing words
+   of the item before, handover, content, lyric or hallucination, unclear. A stretch may be **mixed** — words before a hymn can finish
+   the sermon and introduce the hymn — and is then split at the evidenced transition or shared by both items (E4), keeping whole shared
+   cues and word pauses (E3–E5). Thanks spoken after a song go forward (E24/F2), not back. A repeated lyric proves neither speech nor
+   hallucination (S11). Method chosen after a source-checked sample of mixed stretches, intact introductions and omissions, with false
+   assignments measured on separate recordings (text rules first; a model call only if the rules miss and the cost is agreed). Unclear
+   stretches stay recorded as uncovered; disputed delivery and faded transitions are heard at normal speed (Q14).
+4. **A4 — ownership rules (D25a–c) through D9.** Replay the banked draws with the rules applied, and show per run what changes: section
+   bounds and identity, song, sermon and talk cuts, sermon composition (a song's start bounds the sermon's end and the
+   reading-introduction search), bindings (no two sections share a song item; D18 for shared `other` items), holds and questions.
+   An introduction joins its song section and clip (E9); musical introductions stay governed by D6. Content becomes a typed or `other`
+   section, asked only where its type could change an output (D16). Recompute both outputs either side of a moved edge: a song's new
+   start moves the sermon's spoken end and can exclude a concluding prayer; reading-introduction recognition reads the previous section's
+   type and end (K18/K20); an inserted `other` can break a short join or hide omitted preaching from `sermon_uncovered_speech`. Settle
+   bindings (no two sections share a song item) and hold placement before projection, and feed changed ownership back into the
+   composer's filler-relevance comparison. The operator approves the changes; counterexamples become fixtures.
+5. **A5 — re-cut and replace.** Requires A0. Runs whose cuts change go through the re-cut route (E11); unchanged outputs are reused
+   (G8). A listening page of every song clip whose start moved, and of the substantial content stretches that gained a section.
+6. **A6 — a local check.** Detection and the answer path record any interior speech gap A2 finds, after answers are applied as well as
+   before. It fails hard only for a consequential new loss (A1); otherwise it stays observational, since D25 permits evidenced
+   uncovered sound. Acceptance is measured, not a zero count: omissions, contamination and operator minutes on an independent sample of
+   changed and unchanged cases, then on R16's production backend (D24, Q15). The 70% floor stays as the gross-failure guard.
+
+**Out of D25.** Music-only gaps (mostly short song-edge trims) are left to D6, E7 and E14; A2 counts them so a pattern would show.
+
 ### 14.5 Next
 
 1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)
@@ -1558,9 +1643,13 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
    through `AnswerServiceStructureEnsembleQuestion` is a no-op by design (sections are only re-projected while a run has no extracted
    media). The corpus recompose does fit a canary run: `historic-import:rerun-snapshot 21029`, then `historic-import:rerun-recompose <snapshot> 21029 --execute`
    (banked draws, no model call, media deferred) put the stamps in agreement and cleared `sections_synced`, but recomposing under today's rules
-   raised **five new structure questions on the notices after the sermon** (disputes 3252.3–3326.5 "Invitation to take booklets", present in two of
-   four draws, and 3351.1–3392.8; majority decisions at 348.3–424.0, 461.8–515.0 and 3326.5–3392.8). The gate refuses re-extraction until they are
-   answered. None concerns the sermon's own cut. Then put them on a third listening page with song clips (241's carol, the carols in 142/143 and 322/323) and the other accepted cuts (38, 63, 154, 163, 216, 246, 321, 535).
+   raised two disputes and three majority decisions (disputes 3252.3–3326.5 "Invitation to take booklets", present in two of
+   four draws, and 3351.1–3392.8; majority decisions at 348.3–424.0, 461.8–515.0 and 3326.5–3392.8). **Corrected 11-22:** this was first
+   recorded as "five new structure questions on the notices"; the operator page asks **two** (54:12–55:27 and 55:51–56:33), the first two
+   majority decisions concern short talks inside the 183.69–515.03 talk, and majorities do not block the gate (`EnsembleReviewGate` 130–139).
+   The booklet dispute lies inside the existing notices section (3252.35–3351.07); the hymn instructions at 3351.07–3392.8 are already
+   uncovered. None concerns the sermon's own cut. **These wait for D25(d) (§14.5c A1, whose fixture they are); do not answer them with
+   "leave it out".** Then put them on a third listening page with song clips (241's carol, the carols in 142/143 and 322/323) and the other accepted cuts (38, 63, 154, 163, 216, 246, 321, 535).
 4. Release rehearsal: export, import into a production-shaped destination, signed release and rollback, with the 233/235 mapping (`processing_key`/`section_key` from the run's bundle; template `storage/scratch/audio-only-20261118/a3/mapping-233-235.template.json`).
 5. *(The join requirements listed here on 11-21 are now causes C1–C5 and steps J1–J5 in §14.5b.)*
 6. Still open from earlier: the `s235-edge` listening question; making the speech-check window choice repeatable; the weekly audio-only upload fixture case; §13.3 acceptance items and the capacity measurement; `max_cost_minor_units` (200) is not enforced anywhere.
