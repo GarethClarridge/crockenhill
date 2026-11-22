@@ -1554,7 +1554,13 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
    operator's ear. **128 (`ca291e6c`) is refused by `EnsembleReviewGate::projectionRefusal`**: its banked ensemble answers were never projected
    into its sections (`sections_synced` false, stamp mismatch, sections 365965 and 365973 still flagged `ensemble_disagrees`); the gate only
    guards re-extraction, so its 11-20 completion never hit it. The command the refusal names (`historic-import:rerun-recompose`) works on
-   corpus snapshots, which a canary run is not in, so 128 waits for a decision on how to re-project it. Then put them on a third listening page with song clips (241's carol, the carols in 142/143 and 322/323) and the other accepted cuts (38, 63, 154, 163, 216, 246, 321, 535).
+   corpus snapshots, which a canary run is not in, so 128 waits for a decision on how to re-project it. **Tried 11-22:** re-applying its four recorded answers
+   through `AnswerServiceStructureEnsembleQuestion` is a no-op by design (sections are only re-projected while a run has no extracted
+   media). The corpus recompose does fit a canary run: `historic-import:rerun-snapshot 21029`, then `historic-import:rerun-recompose <snapshot> 21029 --execute`
+   (banked draws, no model call, media deferred) put the stamps in agreement and cleared `sections_synced`, but recomposing under today's rules
+   raised **five new structure questions on the notices after the sermon** (disputes 3252.3–3326.5 "Invitation to take booklets", present in two of
+   four draws, and 3351.1–3392.8; majority decisions at 348.3–424.0, 461.8–515.0 and 3326.5–3392.8). The gate refuses re-extraction until they are
+   answered. None concerns the sermon's own cut. Then put them on a third listening page with song clips (241's carol, the carols in 142/143 and 322/323) and the other accepted cuts (38, 63, 154, 163, 216, 246, 321, 535).
 4. Release rehearsal: export, import into a production-shaped destination, signed release and rollback, with the 233/235 mapping (`processing_key`/`section_key` from the run's bundle; template `storage/scratch/audio-only-20261118/a3/mapping-233-235.template.json`).
 5. *(The join requirements listed here on 11-21 are now causes C1–C5 and steps J1–J5 in §14.5b.)*
 6. Still open from earlier: the `s235-edge` listening question; making the speech-check window choice repeatable; the weekly audio-only upload fixture case; §13.3 acceptance items and the capacity measurement; `max_cost_minor_units` (200) is not enforced anywhere.
