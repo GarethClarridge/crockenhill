@@ -1785,9 +1785,30 @@ again as the repair decodes (`decode.php`; the group's own span, not the repair'
 **Rule for L1b (from this).** The retry already decodes ±30 s and keeps only the block's span. Widen the replaced span outward from
 the block over adjacent suspect cues inside the padding: a line said twice (twin within 60 s, outside the block) always; a zero-length
 cue only where it touches the block or another replaced cue. Replace there only where the retry heard words; where it heard none,
-keep the stored text (1315's case). Distance backs the split: every zero-length cue judged damage is within 1 s of its block (978,
+keep the stored text (1315's case). *(Revisited the same day: see "Wider than the loops" below.)* Distance backs the split: every zero-length cue judged damage is within 1 s of its block (978,
 991, 1005, 1020 ×2, 1025, 1280), the two that were not are 16 and 20 s away (1344, 1315); damaged twice-said lines run up to 29 s
 out (1073, 1197, 1231). Caption tags in upper case ("CHOIR", "SINGS") are not words in a retry.
+
+**Wider than the loops, measured 11-23** (operator: "were there wider problems in transcription?"; `storage/scratch/loop-wider-20261123/`).
+The same two signs over all 453 transcripts, outside songs and blocks: within 30 s of a block 13.8 zero-length and 30.6 twice-said
+lines per hour (2.3 h); further out in the same runs 1.5 and 8.5 per hour (118.8 h); runs with no block 0.7 and 7.0 (153.5 h). Twice-
+said lines *separated* by other lines read as genuine (sermon refrains, Psalm 24, "next picture"). Lines said twice *back to back*:
+299 stretches in 193 runs, 30 s+ from any block. Listened: 20, one per run, seeded draw (page "Repeated Lines Listening"; asked how many
+times the line is said, the decode shown as a guide).
+
+| Heard | Count | Fresh decode (repair's path, ±30 s) |
+|---|---|---|
+| Really said as often as stored | 9 | right on 8; wrote 1042's repeat once |
+| Said once (written twice) | 8 | right on all 8 |
+| Not said at all (1220) | 1 | right (no such line) |
+| Said once, then sung as a song's first line (1180) | 1 | right |
+| Page fault: no ⚑ shown (1020; zero-length cues fell outside the flag test) | 1 | – |
+
+So about half of the back-to-back repeats away from loops are invented (≈150 lines in ≈100 runs at this rate), and the fresh decode is
+right on 18 of 19, its one miss dropping a real repeat (the harmless direction). Loops, the damage beside them and these doubles are
+one fault seen at three sizes, and the same decode fixes all three. Proposed: a back-to-back repeated line becomes a suspect stretch
+the repair decodes again (as loops are), and L1b keeps the retry's words over suspect lines beside a loop, both through
+`TranscriptRepetitionRepair`. Not yet asked: why the full-run decode doubles lines that the edge decode does not.
 
 ### 14.5 Next
 
