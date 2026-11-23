@@ -1,7 +1,7 @@
 # Audio-Only Service Runs for the 2003–2013 Recordings
 
 **Date:** 2026-11-17 · **Revised:** 2026-11-19, after the implementation review (§13).
-**Status:** B01–B22, including B18b, implemented through `8ef9901fb` (§11.5–§11.6). The review recommends
+**Status (11-23):** the second implementation review (§15) found three blockers and recommends holding the 773-recording dispatch. B01–B22, including B18b, implemented through `8ef9901fb` (§11.5–§11.6). The first review recommended
 holding the archive canary and weekly rollout pending the fixes and acceptance checks in §13.
 Q1–Q4, Q6, Q7 settled; Q5 replaced by an automatic per-part choice, settled 11-19 (§12.3). Nothing
 processed, exported or released.
@@ -1759,6 +1759,36 @@ pages show the pipeline's own output. **Preview, local** (`preview.php` → `pre
 1401.9 (heard 1403); 1323 unchanged in words, its stray "Amen." now at 3584.0; 1197 14:12 still wrong (L1b). Neither run installed:
 the next draw on each repairs it through `DetectServiceStructure` (L1), so there is no hand install.
 
+**L1b sample, listened 11-23** (`storage/scratch/loop-damage-20261123/`; page "Loop Damage Listening"). The population, not a sample:
+every stretch within 30 s of a recorded block, outside song sections, whose stored text has a zero-length cue of 3+ words or a line of
+20+ characters said again within 60 s with its twin outside any block. 50 raw candidates → 24 groups in 23 runs after dropping loop
+continuations and twins inside a block. Each stretch played twice: stored text (suspects ⚑, loop collapsed) and the stretch decoded
+again as the repair decodes (`decode.php`; the group's own span, not the repair's ±30 s). 23 answered, 1378 not.
+
+| Signal | Decoded better | Stored | Both | Can't tell |
+|---|---|---|---|---|
+| said twice only (12) | 11 | – | – | 1 (983) |
+| zero-length only (7) | 4 | 1 (1315) | 1 (1344) | 1 (1020 12:03) |
+| both signals (4) | 4 | – | – | – |
+
+- Both "can't tell" notes say the decode's *words* are right and its span too short: 1020 12:03 decoded only the middle; on 983 (Psalm
+  29 read aloud) it ends mid-sentence at the window edge and the damage runs beyond the group ("some of the incorrect words in the
+  previous transcription are from this point"). Both are the sample decode's narrow window; the repair's retry is ±30 s.
+- **Said twice is damage every time it was judged (15 of 15).** No genuine repeat was found, though the page warned of them.
+- **Zero length alone is not**: 1315's is a real sung repeat ("Lost in wonder, love and praise" at a hymn's end, outside its song
+  section) that the decode left out; 1344's ("before too long.") is the right words with no length.
+- **Invented "Amen" over quiet singing, 3 more** (1150, 1280, 1288; operator: "they cover very quiet singing"). With 1323 that is 4:
+  no longer one case. The decode wrote none of them.
+- The decode is not perfect either: 1365 lost the first two sung lines; 1344's block decoded to "CHOIR / SINGS / The / End" (caption
+  tags and stray words, not a loop, so the screen would keep them).
+
+**Rule for L1b (from this).** The retry already decodes ±30 s and keeps only the block's span. Widen the replaced span outward from
+the block over adjacent suspect cues inside the padding: a line said twice (twin within 60 s, outside the block) always; a zero-length
+cue only where it touches the block or another replaced cue. Replace there only where the retry heard words; where it heard none,
+keep the stored text (1315's case). Distance backs the split: every zero-length cue judged damage is within 1 s of its block (978,
+991, 1005, 1020 ×2, 1025, 1280), the two that were not are 16 and 20 s away (1344, 1315); damaged twice-said lines run up to 29 s
+out (1073, 1197, 1231). Caption tags in upper case ("CHOIR", "SINGS") are not words in a retry.
+
 ### 14.5 Next
 
 1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)
@@ -1785,3 +1815,165 @@ the next draw on each repairs it through `DetectServiceStructure` (L1), so there
 4. Release rehearsal: export, import into a production-shaped destination, signed release and rollback, with the 233/235 mapping (`processing_key`/`section_key` from the run's bundle; template `storage/scratch/audio-only-20261118/a3/mapping-233-235.template.json`).
 5. *(The join requirements listed here on 11-21 are now causes C1–C5 and steps J1–J5 in §14.5b.)*
 6. Still open from earlier: the `s235-edge` listening question; making the speech-check window choice repeatable; the weekly audio-only upload fixture case; §13.3 acceptance items and the capacity measurement; `max_cost_minor_units` (200) is not enforced anywhere.
+
+## 15. Second implementation review, 2026-11-23
+
+**Reviewer:** Codex (`gpt-6.2-astra`, medium effort), read-only, across the 61 commits `710a4bd27..48a815c06` (B01–B22, the
+§13 fixes, the stage C canary fixes, J1–J5/J4b, D25 A0–A2, L1/L2). No tests, processing, database writes or canary-clone access.
+Brief and reports: `storage/scratch/codex-review-20261123/` (`brief.md`, `report.md`, `full-report.md`).
+
+**Recommendation:** hold the 773-recording dispatch until the blockers are fixed and the three conditions in §15.3 are met.
+
+**Verification status.** Blockers 1–3 were checked against the code on 11-23. The 14 major findings are the reviewer's claims
+and still need checking against the code before any fix. Each fix starts with a failing test.
+
+### 15.1 Blockers
+
+1. **A silent staging recording can withdraw playable production media.** When an import replaces a bound sermon
+   (`HistoricMediaGraphPersister.php:300–322`), it writes the incoming `audio_file_path` (null for a silent source) and quarantine
+   over a target that may hold verified playable audio. `ProductionSermonBinding.php:137,470` permits such a target.
+   `SilentSermonExportImportTest.php:73` deletes the destination rows before importing, so the test never meets this case.
+   *Checked 11-23:* the audio path is overwritten unconditionally; how `recording_availability` is carried through
+   `boundReplacementAttributes` was not traced. **Do:** enforce R2 at the destination, where the playable alternative exists. Test a
+   shifted-ID incumbent with real audio: its page, enclosure and GUID across import, release and rollback.
+2. **A correctly signed release can absorb an unrelated published sermon.** `HistoricSermonReleaseAuthorisation::sermonRedirects`
+   (384–423) checks only that each source is outside the batch, each target is inside it, and no source repeats. An empty list
+   passes, and so does a published source from another occasion. Applying the redirect quarantines that source
+   (`HistoricSermonRedirects.php:54,92`), and nothing there consults the identity bindings. *Checked 11-23.* **Do:** compare the
+   batch's exact destination pairs against the approved identity bindings mapped through the production census, including the
+   reversed 323/322 pair and the separate 233/235 talk. Test omitted, swapped and unrelated sources.
+3. **Ordinary processing produces metadata that cannot be exported.** These keys appear in none of `PORTABLE_KEYS`,
+   `LOCAL_ONLY_KEYS` or `RUNTIME_KEYS`, so `HistoricProcessingMetadataSerializer::serialize` throws "Unclassified processing
+   metadata" on any run that carries them:
+   - `leading_quiet` and `leading_quiet_spans` (`TrimSermonLeadingQuiet.php:44,71–72`)
+   - `join_check` (`JoinSpeechEvidence::METADATA_KEY`)
+   - `interior_speech_audit` (`AuditInteriorSpeechCommand.php:64`)
+   - `transcript_repetition_repair` (`TranscriptRepetitionRepair::METADATA_KEY`)
+
+   Separately, `trim` and `sermon_extraction_plan` are in `LOCAL_ONLY_KEYS`, so they are dropped. That contradicts §14.5b's claim
+   that the bundle carries J4b's MP3 spans. *Checked 11-23.* **Do:** classify the new keys, carry each output's final spans and
+   duration in a portable form, and round-trip the actual canary metadata in a test.
+
+### 15.2 Major findings (unverified)
+
+4. **J4 can treat audible, untranscribed speech as removable dead air.** `JoinSpeechMeasure.php:124–161` discards every voiced run
+   that no decoded word overlaps, so a decode that returns no words can produce a long `dead_both` over audible speech. At a
+   touching join, all three cut-in flags are false by construction. `JoinSplit.php:24–45` reads a time-matched summary without
+   checking that its evidence is current, so a failed refresh can leave an old summary in use (`JoinSpeechEvidence.php:116,135`,
+   `PrepareOutputEdgeEvidence.php:165–170`). **Do:** require current banked evidence when the summary is used, expire failed
+   summaries, and keep unexplained audible spans (D23). The six-second ruling stands. The 331-join parity shows the arithmetic
+   matches; it does not show deletion is safe on the 40 touching joins above 6 s.
+5. **A late quiet trim can break a real video cut, and the feed reports the wrong duration for a split MP3.** `ExtractSermon.php`
+   (136–141, 217–241, 285–287, 593–598) trims every video span's opening before it validates the separate MP3 list. Moving a later
+   span's start can open a gap at a touching video seam, and only the MP3's two outer edges are updated, so `AudioSpanPair`
+   (50–58) can throw. The two renders choose treatment independently, and only the MP3 report drives the loudness checks. RSS
+   uses the row's duration, which prefers the video's (`MediaProcessingLog.php:1167`, `PodcastFeedService.php:153`). The 241 replay
+   stubbed video capability and encoded neither file. **Do:** keep touching video seams touching, validate and keep each file's
+   final spans and treatment, use the MP3's measured duration for its enclosure, and rehearse two real encodes.
+6. **B22 can silently clear the existing low-speech-margin hold (K13).** The settings used after the treatment is chosen drop the
+   pause rules, and those rules are what enable the pause measurement (`AudioTreatmentSettings.php:109`,
+   `SectionAudioTreatment.php:73–88`). A null margin then drops out of the near-noise results, and
+   `FlagSermonAudioSpeechNearNoise.php:37–49` withdraws the flag (`ExtractedMedia.php:96`). **Do:** measure the original part
+   whatever filter is chosen, keep the hold through a re-cut, and test it on a part that is already held.
+7. **The transcript repair depends on which entry point and provider ran it.** `RecoverTranscriptRepetitionCommand.php:208,253`
+   still installs segment-timed text under the same artifact kind as the aligned-word path, and once the loop is gone the next draw
+   skips the stretch. That can fix 1197's 16 s timing error in place. On the weekly path, the OpenAI adapter supplies standalone
+   words, and `WordTimedCues.php:80–82` concatenates tokens verbatim; the local fixture supplies leading spaces
+   (`OpenAiServiceTranscriptionServiceTest.php:257`). **Do:** route the command through the shared aligned repair, and test both
+   token formats before running it on the 167.
+8. **A retry can lose words at an overlapping loop, and a failed retry can leave the loop as text.** A later empty retry clears the
+   cues earlier retries kept (by midpoint), marks its whole block unobservable, and then stops earlier words filling the overlap
+   (`ServiceTranscriptRepetitionRecovery.php:86,102,125,202`, `TranscriptRepetitionRepair.php:74–81`). On an older transcript with no
+   screening stamp, a failed decode leaves the newly found suspects unrecorded, and downstream code reads the null stamp as an empty
+   list (`ServiceStructureEnsembleInput.php:52`). `OutputEdgeWordTimings.php:36–47` reads raw cues. **Do:** merge successful
+   evidence before marking intervals uncovered, persist the remaining suspects even when the decode fails, and give the cue readers
+   that place cuts the same repaired view. The 0.3 s tail and midpoint rule need listening on differing segmentations; the 1323
+   fixture alone cannot prove words are kept.
+9. **D25's answer guard can approve losing continuous speech.** Two adjacent 0.7 s cues covering 1.4 s of speech each pass A1's
+   floor, and are then subtracted from the gap, leaving nothing to inspect (`InteriorSpeechCoverage.php:107–126`). A2 appends every
+   cue that overlaps by 0.5 s before intersecting with the classifier, so a mixed gap's text can include sung words
+   (`InteriorSpeechAudit.php:64–92`). **Do:** apply the floor to the union of speech intervals, give A3 only text those intervals
+   support, and test adjacent short cues, mixed gaps and banked-answer replay.
+10. **A moved published song can lose its identity before its service item is resolved.** Incoming draws can have a null
+    order-of-service item (`ServiceStructure.php:197`), and A0 requires the same non-null item before projection settles the match
+    (`ServiceSectionSyncService.php:199–205,338–344,447–451`). A moved row can therefore fall through to detachment and quarantine.
+    The regression fixture supplies the resolved ID (`ServiceSectionSyncServiceTest.php:1569`). **Do:** resolve the candidate before
+    detaching. Prove the song ID, address, feature state and custody hold through a move, a failed replacement, a retry and a
+    genuine substitution.
+11. **A replay can undo a redirect rollback, and the origin checks miss public caches.** Retrying a completed batch reapplies the
+    signed redirects that rollback deleted (`HistoricSermonPublicationService.php:158–165`, `HistoricSermonRedirects.php:118–122`).
+    Clients can keep the permanent 301 (`RedirectAbsorbedSermon.php:51`). RSS enclosures can go straight to storage or the CDN, and
+    the served sitemap is a generated file (`PodcastFeedService.php:148–153`, `SitemapService.php:239`). The release test checks
+    routes and the sitemap query only (`HistoricSermonReleaseBatchTest.php:260–278`). **Do:** record the rolled-back state durably,
+    use a reversible redirect during the rollback window, and regenerate and fetch the real XML. Check the original enclosure bytes
+    (P7), the survivor's GUID, and a client that saw the first redirect.
+12. **The 0.76 treatment decision can rest on one usable window.** For fixed bounds and cues the windows are placed
+    deterministically, but they can yield a single eligible reference, and the score averages whatever remains. A transcript read
+    failure can become an unchecked fallback (`SpeechTreatmentChooser.php:76–106,147–171`, `ContentWordsKept.php:61`,
+    `ServiceTranscriptReader.php:59`). §12.3 itself found that one-window subsets admitted three inaudible versions, and `ef1fb550e`
+    rests on three answers. Cost: up to 12 decodes of 11 s per fully sampled part, 18 when checking the fallback, before retries or
+    J4b's second render. `DeepFilterDenoiser.php:131–140` loads the whole PCM output into PHP to count samples, which is about
+    494 MiB for 90 min at 48 kHz mono. **Do:** record the eligible windows and their input hashes, tell unreadable evidence apart
+    from a genuinely short part, compare repeated cuts with held-out listening, stream the sample count, and measure the longest
+    qualifying part under the production memory limit.
+13. **Two first-archive-cut protections cover more cases than their evidence supports.** The shortening waiver tests only the
+    archive source label, so it also waives an unmeasurable incumbent and a later much shorter re-cut of an already-cut sermon
+    (`FlagSermonRecutShortening.php:85–104,141–143,183,247–249`). The weekly case fails the other way: a Spaces incumbent's
+    disk-relative path is handed to FFprobe as a local filename, so a measurable remote file can be held as unassessable
+    (`ExtractedMediaDurationProbe.php:40–52`). **Do:** bind the waiver to the current approved whole-side bytes and target, stage
+    remote bytes for measuring, and bind acceptance to the reviewed candidate's bytes as well, since an equal-length re-cut can hold
+    different words.
+14. **The canary's service-identity fix is historic-only** (`815d28cf9`). The archive dispatcher creates the occasion before the
+    draw (`HistoricAudioServiceDispatcher.php:295,325–340`); normal detection only looks it up (`DetectServiceStructure.php:857–880`).
+    With no weekly service row beforehand, projection can introduce its ID after the ensemble snapshot, and `EnsembleReviewGate.php:236`
+    then refuses the operator's answer as stale. That breaks the no-historic-only rule. **Do:** move identity resolution to the
+    common whole-service path, and test a weekly audio upload that has no prior service or order of service.
+15. **B15/B16 still lose operator decisions at boundaries.** A bound import keeps a production partial flag (an OR) but replaces
+    its `manual` provenance with staging metadata, so a later complete assessment can clear it (`HistoricMediaGraphPersister.php:253,413`).
+    Exact silence is the only production caller of the no-recording action. A confirmed missing or unusable recording has no such
+    intake, and the lookup takes the occasion's first sermon (`SermonCreationService.php:137–154`, `AnalyzeSegments.php:183–209`,
+    `RecordSermonWithoutRecording.php:55–64`). **Do:** keep manual ownership on import, and provide one evidence-backed operator path
+    that names the surviving sermon and checks for playable media.
+16. **An MP3-only correction drops out of the re-cut decision.** The deferred plan and the before/after snapshots keep only the main
+    segments (`RecordDeferredCorpusRerunMedia.php:146–153`, `HistoricRerunState.php:239–251`, `HistoricRerunDiff.php:58`), so a 26 s
+    change to the MP3 alone shows no plan difference. The shortening check runs after extraction is already chosen. **Do:** compare
+    the spans per medium, treat an older MP3 as sharing its video's spans, and keep permission to replace the video separate.
+17. **A weekly first cut can lose its banked speech checks and ignore an explicit denoise override.** The window checks register
+    artifacts through a separate model instance (`SpeechCheckWindowTranscripts.php:58`, `ServiceArtifactStorage.php:363`). With no
+    incumbent, the shortening check returns early (`FlagSermonRecutShortening.php:133`) and extraction writes its older in-memory
+    metadata over the new entries (`ExtractSermon.php:298–304`). A repeat can then pay again and choose a different treatment. The
+    chooser starts from default settings, so an operator's `denoise=off` can still run deep-filter
+    (`SpeechTreatmentChooser.php:55,78`, `VideoExtractionService.php:184–188`). **Do:** merge extraction results into the current
+    row, honour the override, and check that a second job reuses the first job's banked calls.
+
+### 15.3 Before the 773-recording dispatch
+
+1. **Prove content on the frozen candidate.** Set aside independent ground truth for the first and last substantive words, joins,
+   songs, partials and exclusions. The original §8 A3 ground truth is not the same as D25's A3 gap classification. Finish L1b/L3/L4
+   and D25 A3–A6 against heard examples, including speech owned in both directions and mixed cases. Settle 128's two current disputes
+   and 241's opening question, then hear their delivered cuts, the outstanding 235 edge and the moved songs. Include weekly audio,
+   plain sermon audio and a real video/MP3 pair. None of the 596 ruled-endings fixtures carries the new lead-in or join-check
+   sidecars, so replay with fresh evidence and listen to moved edges at normal speed.
+2. **Prove publication and reversal.** Close blockers 1–3 and findings 11, 13, 15 and 16. Complete §13.3 on a production-shaped
+   destination, including:
+   - 233/235 with shifted IDs
+   - an absorbed pair
+   - a playable incumbent opposite a silent source
+   - shortening holds on the same run and on a fresh run
+
+   Compare hashes, real HTTP/CDN responses, GUIDs, the served sitemap and private song access before release, after release, after
+   rollback and after retry. Verify Q3a before changing a production row.
+3. **Prove the operation is bounded.** Measure p95 runtime, queue waits, disk and memory high-water marks, retries, paid calls,
+   holds and operator minutes. Enforce the spend ceiling (`max_cost_minor_units` is still unenforced, §14.5 item 6), or an
+   equivalent measured stop, before dispatch. Admission checks the plan hash and notification mode but can dispatch against a
+   closed or expired operation; reject those cases, and test pause and resume. Under G17, pass stage C before the freeze, then
+   dispatch audio separately on that revision. R21 puts production-provider qualification before weekly takeover.
+
+### 15.4 Confirmed correct by the reviewer
+
+- Dispatch checks the approved bindings hash and each selected source's size and SHA-256. Assembly checks the joined FLAC against
+  the assembled PCM (`HistoricAudioServiceDispatcher.php:73–109,213–220`, `ServiceSourceAssembler.php:172–180`).
+- Plain audio and whole-service audio take separate intake paths. The join check rebuilds the originally offered touching seam,
+  which settles the split/whole flip `f12a5e664` addressed (`UnifiedMediaProcessor.php:109–134`, `JoinSpeechEvidence.php:80`).
+- RSS GUIDs derive from sermon IDs, both feed cache paths filter out zero-length enclosures, and v2 requires a media entry for
+  every named song clip (`rss/feed.blade.php:54`, `PodcastFeedService.php:62–78`, `HistoricSermonReleaseAuthorisation.php:365–374`).
