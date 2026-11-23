@@ -1846,6 +1846,13 @@ after.
 - **RT3 Carry the 09-24 window rulings.** Before any text changes: each window ruled new-wrong or both-wrong on the 32 runs still on
   stored text becomes a hold the new transcript inherits, since content holds re-check on a transcript change and the new decode
   there is the text already heard to be wrong. (Windows on the 13 runs since re-decoded are checked for the same.)
+  **Done 11-23, narrower than planned.** Re-counted from the verdicts file: 109 ruled windows (58 new-wrong + 51 both-wrong), of which 79
+  are on 34 runs still on stored text, 24 on 19 runs already re-decoded and 6 on 4 superseded runs (the plan's 32 and 13 were loose). A hold
+  needs a sermon, short-talk or song section the window mostly lies in; of the 79, 32 lie in no section (23 of them on runs 962 and 1019,
+  outside anything cut) and 36 in prayers, readings and notices, which the release gate does not refuse on. Rule used: the 30 s window
+  overlaps the section by at least 15 s. **Ten sections held** (`source_audio`, evidence = verdicts file hash): 2291, 3397, 4382, 4583,
+  4608 (stored) and 1453, 1462, 4322, 173367, 176320 (re-decoded). Left unheld for overlap under 15 s: 923, 1189, 2014, 2623, 3287,
+  3396, 3714 (stored); 671, 4225 (re-decoded). Work in `storage/scratch/rt3-20261123/` (`map.php`, `map.json`).
 - **RT4 Dispatch.** Runbook discipline: snapshot, pinned commit, preflight (queues, worker code, mounts: the command verifies each
   run's staged source on the drive, so the CBC drive is mounted), `--max` batches. ~14 h; no tests or Dusk while it runs.
 - **RT5 Re-detect the same runs** (`rerun-redetect`), so sections are not read from old text over a new transcript. Measured from
