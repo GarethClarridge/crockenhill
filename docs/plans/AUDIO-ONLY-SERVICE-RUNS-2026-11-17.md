@@ -1709,6 +1709,16 @@ The screen's 14 misses are mostly "Thank you." ×5–15 at 1–2 s and short phr
 - **L4** Prove on 1197 and 1323 first (fixtures, then a listening check that the recovered text matches the audio, as H10b found the
   retry wrong in 58/352 windows), then run over the 167 runs with recorded blocks. Local Whisper only; then rebuild the A3 sample.
 
+**L1 and L2 built 11-23.** *L1:* `TranscriptRepetitionRepair` runs in `DetectServiceStructure` after `UntranscribedSpeechRecovery`, on
+every fresh draw and reconcile, never on a recompose (its banked draws keep their text). It decodes from the run's recorded audio
+(not the source video, which cleanup removes), writes the `normalized-repetition-recovered` kind the command already used, rescreens,
+and records each attempt under `transcript_repetition_repair`. Fixed on the way: a retry that heard nothing removed the loop and banked
+the span, but `changedAnything()` ignored it, so the loop was never written away (`emptied`). *L2:* `ChurchServiceTranscript::
+withSuspectBlocksUnobservable` turns recorded blocks into `repetition_suspect` unobservable windows (shown to the model as TRANSCRIPT
+UNOBSERVABLE) in the ensemble snapshot, the single-draw transcript and A2's audit. A1's coverage is unchanged: it reads timeline
+speech, which a loop does not remove. Tests: `TranscriptRepetitionRepairTest`, three in `DetectServiceStructureTest`, one each in
+`AuditInteriorSpeechCommandTest` and `ChurchServiceTranscriptDataTest`. **Not yet:** L3, and L4's run over 1197 and 1323.
+
 ### 14.5 Next
 
 1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)

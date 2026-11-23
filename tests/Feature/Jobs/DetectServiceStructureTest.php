@@ -38,6 +38,7 @@ use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\SilenceSnapService;
 use App\Services\Media\Audio\AudioTimeline;
+use App\Services\Media\Audio\TranscriptRepetitionRepair;
 use App\Services\Media\Audio\UntranscribedSpeechRecovery;
 use App\Services\Processing\ProcessingPipelineBuilder;
 use App\Services\Sermon\SermonCandidateConfidenceService;
@@ -1267,6 +1268,97 @@ class DetectServiceStructureTest extends TestCase
         $this->runJob($log);
 
         $this->assertNotSame(ProcessingStatus::Failed, $log->refresh()->status);
+    }
+
+    /**
+     * A looping stretch is decoded again before a fresh draw, after untranscribed speech, whose
+     * splice can itself carry a loop (§14.5c L1: 1197 and 1323 were drawn on their loops).
+     */
+    #[Test]
+    public function a_fresh_draw_repairs_looping_transcript_stretches_after_recovering_speech(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
+        $this->storeTranscript($log);
+        $this->coveringSegments($log);
+        MockServiceStructureService::useStructure($this->validStructure());
+        $order = [];
+        $this->mock(UntranscribedSpeechRecovery::class, function (MockInterface $mock) use (&$order): void {
+            $mock->shouldReceive('recover')->once()->andReturnUsing(static function () use (&$order): array {
+                $order[] = 'speech';
+
+                return ['stretches' => 0, 'recovered' => 0];
+            });
+        });
+        $this->mock(TranscriptRepetitionRepair::class, function (MockInterface $mock) use ($log, &$order): void {
+            $mock->shouldReceive('repair')->once()->withArgs(static fn (MediaProcessingLog $run): bool => $run->is($log))
+                ->andReturnUsing(static function () use (&$order): array {
+                    $order[] = 'repetition';
+
+                    return ['blocks' => 0, 'recovered' => 0, 'unavailable' => 0, 'still_looping' => 0];
+                });
+        });
+
+        $this->runJob($log);
+
+        $this->assertSame(['speech', 'repetition'], $order);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->refresh()->status);
+    }
+
+    /** §14.5c L2: a loop still recorded on the run reaches the detector as unobservable, not as words. */
+    #[Test]
+    public function the_detector_reads_a_recorded_loop_as_unobservable(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
+        $this->storeTranscript($log);
+        $log->writeProcessingMetadata(static function (array $metadata): array {
+            $metadata['service_transcript_suspect_blocks'] = [['start' => 2200.0, 'end' => 2410.0, 'reason' => 'repeated_phrase_loop']];
+
+            return $metadata;
+        });
+        $this->coveringSegments($log);
+        MockServiceStructureService::useStructure($this->validStructure());
+        $seen = [];
+        $this->app->extend(ServiceStructureInterface::class, static function (ServiceStructureInterface $inner) use (&$seen): ServiceStructureInterface {
+            return new class($inner, $seen) implements ServiceStructureInterface
+            {
+                /** @param list<ChurchServiceTranscript> $seen */
+                public function __construct(private readonly ServiceStructureInterface $inner, private array &$seen) {}
+
+                public function detect(ChurchServiceTranscript $transcript, array $oosItems, ?string $processingId = null, array $feedback = [], ?AudioTimeline $audioTimeline = null, ?string $model = null): ServiceStructure
+                {
+                    $this->seen[] = $transcript;
+
+                    return $this->inner->detect($transcript, $oosItems, $processingId, $feedback, $audioTimeline, $model);
+                }
+            };
+        });
+
+        $this->runJob($log->fresh());
+
+        $this->assertNotSame([], $seen);
+        foreach ($seen as $transcript) {
+            $this->assertNotContains('Praise my soul the King of heaven.', array_column($transcript->cues, 'text'));
+            $this->assertStringContainsString('[2200-2410] TRANSCRIPT UNOBSERVABLE', $transcript->toPromptText());
+        }
+    }
+
+    /** A recompose makes no draw: its banked draws must keep reading the text they were drawn on. */
+    #[Test]
+    public function a_recompose_does_not_repair_looping_transcript_stretches(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [, $log, $dispute, $admin] = $this->disputedReadingRun();
+        app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
+        $this->requestRecompose($log, $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'][0]['attempt_id']);
+        $this->mock(TranscriptRepetitionRepair::class, function (MockInterface $mock): void {
+            $mock->shouldNotReceive('repair');
+        });
+
+        $this->runJob($log->fresh());
+
+        $this->assertArrayNotHasKey(DetectServiceStructure::RECOMPOSE_KEY, $log->fresh()?->processing_metadata?->toArray() ?? []);
     }
 
     /** A recompose makes no draw: its banked draws must keep reading the text they were drawn on. */

@@ -79,6 +79,6 @@ class AuditInteriorSpeechCommand extends Command
         $raw = $log->storedServiceTranscriptContents();
         $decoded = is_string($raw) ? json_decode($raw, true) : null;
 
-        return is_array($decoded) ? array_values(array_filter(ChurchServiceTranscript::fromArray($decoded)->cues, 'is_array')) : [];
+        return is_array($decoded) ? array_values(array_filter(ChurchServiceTranscript::fromArray($decoded)->withSuspectBlocksUnobservable($log->recordedTranscriptSuspectBlocks() ?? [])->cues, 'is_array')) : [];
     }
 }

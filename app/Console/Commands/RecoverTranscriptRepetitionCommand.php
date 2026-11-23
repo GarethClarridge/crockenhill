@@ -16,6 +16,7 @@ use App\Services\Media\Audio\ServiceAudioWindowExtractor;
 use App\Services\Media\Audio\ServiceTranscriptReader;
 use App\Services\Media\Audio\ServiceTranscriptRepetitionRecovery;
 use App\Services\Media\Audio\ServiceTranscriptRepetitionScreen;
+use App\Services\Media\Audio\TranscriptRepetitionRepair;
 use Closure;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
@@ -50,7 +51,7 @@ use Throwable;
 class RecoverTranscriptRepetitionCommand extends Command
 {
     /** Kept distinct so the pre-recovery transcript survives its own correction. */
-    public const RECOVERED_KIND = 'normalized-repetition-recovered';
+    public const RECOVERED_KIND = TranscriptRepetitionRepair::ARTIFACT_KIND;
 
     protected $signature = 'service:recover-transcript-repetition
         {--run=* : Processing run ids to recover}

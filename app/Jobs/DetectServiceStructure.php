@@ -35,6 +35,7 @@ use App\Services\ChurchService\Structure\ValidationContext;
 use App\Services\ChurchService\Structure\ValidationResult;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Media\Audio\AudioTimeline;
+use App\Services\Media\Audio\TranscriptRepetitionRepair;
 use App\Services\Media\Audio\UntranscribedSpeechRecovery;
 use App\Services\Processing\MediaProcessingIdentityResolver;
 use App\Services\Processing\ProcessingNotificationRouter;
@@ -154,10 +155,13 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
 
         $this->logStepStart(ChurchServiceProcessingTimeline::DETECT_SERVICE_STRUCTURE);
 
-        // A draw reads the transcript, so speech it has no line for is decoded first. A recompose
-        // draws nothing, and its banked draws must keep the text they were drawn on.
+        // A draw reads the transcript, so speech it has no line for is decoded first, then any
+        // looping stretch, whatever wrote it, so no draw reads a loop as words. A recompose draws
+        // nothing, and its banked draws must keep the text they were drawn on.
         if ($this->reconcile || $this->recomposeRequest() === null) {
             app(UntranscribedSpeechRecovery::class)->recover($this->processingLog);
+            $this->processingLog->refresh();
+            app(TranscriptRepetitionRepair::class)->repair($this->processingLog);
             $this->processingLog->refresh();
         }
 
@@ -804,9 +808,10 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
             throw new \RuntimeException("Full-service transcript artifact missing: {$transcriptPath}");
         }
 
+        // A loop the repair could not decode again is read as speech without words (§14.5c L2).
         $transcript = ChurchServiceTranscript::fromArray(
             json_decode((string) Storage::disk($artifactDisk)->get($transcriptPath), true)
-        );
+        )->withSuspectBlocksUnobservable($this->processingLog->recordedTranscriptSuspectBlocks() ?? []);
 
         if ($transcript->isEmpty()) {
             throw new \RuntimeException('Stored full-service transcript contains no cues.');

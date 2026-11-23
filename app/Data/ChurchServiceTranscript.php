@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Data;
 
+use App\Models\MediaProcessingLog;
+
 /**
  * A full-service timestamped transcript: the ordered timed cues produced by a
  * single whole-recording transcription pass, used as the evidence base for
@@ -283,6 +285,36 @@ final readonly class ChurchServiceTranscript extends JsonData
     public function isEmpty(): bool
     {
         return $this->cues === [];
+    }
+
+    /**
+     * This transcript as a reader of its words should see it: each recorded repetition-screen block
+     * becomes an unobservable window, and the cues inside it (by midpoint, as the repair splices)
+     * leave the text. A loop the repair could not decode again is known not to be what was said
+     * there, so it is read as speech without words (§14.5c L2), never as text.
+     *
+     * @param  list<array<string, mixed>>  $blocks  As recorded by {@see MediaProcessingLog::recordedTranscriptSuspectBlocks()}
+     */
+    public function withSuspectBlocksUnobservable(array $blocks): self
+    {
+        $spans = array_values(array_filter(array_map(
+            static fn (array $block): ?array => is_numeric($block['start'] ?? null) && is_numeric($block['end'] ?? null) && (float) $block['end'] > (float) $block['start']
+                ? ['start' => (float) $block['start'], 'end' => (float) $block['end'], 'reason' => 'repetition_suspect']
+                : null,
+            $blocks,
+        )));
+
+        if ($spans === []) {
+            return $this;
+        }
+
+        $cues = array_values(array_filter($this->cues, static function (array $cue) use ($spans): bool {
+            $midpoint = ($cue['start'] + $cue['end']) / 2;
+
+            return ! array_any($spans, static fn (array $span): bool => $midpoint >= $span['start'] && $midpoint < $span['end']);
+        }));
+
+        return self::fromCues($cues, $this->duration, $this->source, [...$this->unobservableWindows, ...$spans]);
     }
 
     /**

@@ -47,7 +47,9 @@ class ServiceStructureEnsembleInput
             throw new RuntimeException('Ensemble detection source artifacts are missing.');
         }
 
-        $transcript = ChurchServiceTranscript::fromArray(json_decode($transcriptRaw, true, flags: JSON_THROW_ON_ERROR));
+        // A loop the repair could not decode again is read as speech without words (§14.5c L2).
+        $transcript = ChurchServiceTranscript::fromArray(json_decode($transcriptRaw, true, flags: JSON_THROW_ON_ERROR))
+            ->withSuspectBlocksUnobservable($log->recordedTranscriptSuspectBlocks() ?? []);
 
         try {
             $timeline = AudioTimeline::fromJson($timelineRaw);

@@ -40,6 +40,24 @@ class AuditInteriorSpeechCommandTest extends TestCase
         $this->assertEqualsWithDelta(200.0, $audit['gaps'][0]['start'], 0.001);
     }
 
+    /** §14.5c L2: a recorded loop is speech without words, as 1197's introduction to the reading was. */
+    #[Test]
+    public function a_recorded_loop_counts_as_speech_without_words(): void
+    {
+        $log = $this->runWithAGap();
+        $log->writeProcessingMetadata(static function (array $metadata): array {
+            $metadata['service_transcript_suspect_blocks'] = [['start' => 204.0, 'end' => 256.0, 'reason' => 'repeated_phrase_loop']];
+
+            return $metadata;
+        });
+
+        $this->artisan('service:audit-interior-speech', ['--execute' => true])->assertSuccessful();
+
+        $buckets = $log->fresh()->processing_metadata->toArray()['interior_speech_audit']['buckets'];
+        $this->assertSame(0, $buckets['words_and_speech']);
+        $this->assertSame(1, $buckets['speech_without_words']);
+    }
+
     #[Test]
     public function superseded_and_named_runs_are_skipped(): void
     {

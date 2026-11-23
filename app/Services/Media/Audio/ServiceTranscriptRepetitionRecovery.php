@@ -62,6 +62,7 @@ class ServiceTranscriptRepetitionRecovery
         $recovered = 0;
         $unavailable = 0;
         $stillLooping = 0;
+        $emptied = 0;
         $wordsBefore = 0;
         $wordsAfter = 0;
 
@@ -117,6 +118,7 @@ class ServiceTranscriptRepetitionRecovery
 
             if ($kept === []) {
                 $windows[] = ['start' => $block->start, 'end' => $block->end, 'reason' => 'repetition_retry_empty'];
+                $emptied++;
 
                 continue;
             }
@@ -138,6 +140,7 @@ class ServiceTranscriptRepetitionRecovery
             stillLooping: $stillLooping,
             loopedWordsRemoved: $wordsBefore,
             wordsRecovered: $wordsAfter,
+            emptied: $emptied,
         );
     }
 
