@@ -172,9 +172,10 @@ class TranscribeFullService extends ProcessingJob implements ShouldQueue
                 $supersededTranscript,
             );
 
-            $transcriptPath = app(ServiceArtifactStorage::class)->putJson(
+            $artifacts = app(ServiceArtifactStorage::class);
+            $transcriptPath = $artifacts->putJson(
                 $this->processingLog->processing_id,
-                'normalized',
+                $artifacts->unusedKind($this->processingLog->processing_id, 'normalized'),
                 $recoveredTranscript->toArray(),
             );
 

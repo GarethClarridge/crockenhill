@@ -141,6 +141,34 @@ class TranscribeFullServiceTest extends TestCase
     }
 
     /**
+     * 117 of the 252 runs decoded before the 09-17 fix already hold a file at the path a new
+     * `normalized` transcript would take. `putJson()` replaces in place, so a re-transcription
+     * would destroy the old text, which is also the way back. The new text takes a path of its own.
+     */
+    #[Test]
+    public function it_never_overwrites_a_transcript_file_that_already_holds_the_path(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
+        Storage::disk('local')->put((string) $log->source_file_path, 'fake video bytes');
+        $basePath = 'service-transcripts/unknown-date/other-'.$log->processing_id.'.normalized.json';
+        Storage::disk('local')->put($basePath, 'the old transcript, untracked');
+
+        MockServiceTranscriptionService::useTranscript(ChurchServiceTranscript::fromCues([
+            ['start' => 0.0, 'end' => 20.0, 'text' => 'The new decode.'],
+        ], 200.0, ChurchServiceTranscript::SOURCE_MOCK));
+
+        $this->runJob($log);
+
+        $installed = (string) $log->refresh()->serviceTranscriptPath();
+
+        $this->assertSame('the old transcript, untracked', Storage::disk('local')->get($basePath));
+        $this->assertNotSame($basePath, $installed);
+        $this->assertStringStartsWith('service-transcripts/unknown-date/other-'.$log->processing_id.'.normalized-', $installed);
+        $stored = ChurchServiceTranscript::fromArray(json_decode((string) Storage::disk('local')->get($installed), true));
+        $this->assertSame('The new decode.', $stored->cues[0]['text']);
+    }
+
+    /**
      * Recovering the 2026-09-05 outage re-dispatches transcription for runs
      * whose transcript survived intact on the volume. Transcription is the most
      * expensive step in the pipeline and the recording has not changed, so a

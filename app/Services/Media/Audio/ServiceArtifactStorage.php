@@ -127,6 +127,35 @@ final class ServiceArtifactStorage
     }
 
     /**
+     * The kind to write a new artifact under so that no file already on the disk is replaced.
+     *
+     * {@see self::putJson()} replaces in place, which is right for a retry and wrong for text
+     * that must stay as the way back: a re-transcription that took the path of an older
+     * `normalized` file would destroy it. When the plain kind's path is free it is returned
+     * unchanged; otherwise the kind is suffixed with the time, then with a counter.
+     */
+    public function unusedKind(string $processingId, string $kind): string
+    {
+        $disk = Storage::disk($this->artifactDisk());
+
+        if (! $disk->exists($this->pathForKind($processingId, $kind, []))) {
+            return $kind;
+        }
+
+        $stamped = $kind.'-'.now()->utc()->format('Ymd-His');
+
+        for ($counter = 1; $counter < 1000; $counter++) {
+            $candidate = $counter === 1 ? $stamped : $stamped.'-'.$counter;
+
+            if (! $disk->exists($this->pathForKind($processingId, $candidate, []))) {
+                return $candidate;
+            }
+        }
+
+        throw new RuntimeException('No unused artifact path for kind '.$kind);
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @param  array<string, mixed>  $context  Provenance recorded alongside the artifact
      */

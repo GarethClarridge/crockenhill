@@ -14,8 +14,10 @@ use App\Services\HistoricMedia\ListeningRouting;
 use App\Services\HistoricMedia\StagedSourceVerification;
 use App\Services\HistoricMedia\TranscriptLossHolds;
 use App\Services\Media\Audio\AudioChunkingService;
+use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingRunOrchestrator;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -29,10 +31,11 @@ use Throwable;
  * starts it again from full-service transcription and lets detection follow. It carries the
  * batch's guards ({@see CorpusRerunGuard}), the shared re-detection guards (not retired or
  * superseded, source present) and a hash-verified staged source, plus its own grounds, any
- * of three: a live transcript-loss hold on the text the run holds now ({@see TranscriptLossHolds}),
+ * of four: a live transcript-loss hold on the text the run holds now ({@see TranscriptLossHolds}),
  * an H10b listening route of `new_better` on that same text, frozen in the snapshot
- * ({@see ListeningRouting}), or a transcript made from audio shorter than the recording
- * ({@see self::truncatedTranscript()}).
+ * ({@see ListeningRouting}), a transcript made from audio shorter than the recording
+ * ({@see self::truncatedTranscript()}), or no full-run decode recorded since the 09-17 context
+ * fix ({@see self::lacksDecodeSinceContextFix()}); the fourth is plan §14.5c RT1.
  *
  * The dispatch is the one {@see RetranscribeHistoricVideoRun} proved on 980, 1258, 1343 and
  * 1287: supersede any recovery replay stamp, reopen at `transcribe_full_service` and start the
@@ -55,6 +58,13 @@ final class RetranscribeForCorpusRerun
 
     /** How much shorter than the recording the audio a transcript was made from may be. */
     private const TRUNCATION_SECONDS = 60.0;
+
+    /**
+     * When the context fix (`7bed913ac`) reached the workers. A full-run decode made before it
+     * invents back-to-back repeats and zero-length lines at several times the rate of one made
+     * since (plan §14.5c: 1.73 against 0.52 doubles an hour).
+     */
+    public const CONTEXT_FIX_AT = '2026-09-17T13:28:00+00:00';
 
     public function __construct(
         private readonly CorpusRerunGuard $guard,
@@ -83,6 +93,7 @@ final class RetranscribeForCorpusRerun
             $holds !== [] => sprintf('%d transcript-loss hold%s', count($holds), count($holds) === 1 ? '' : 's'),
             $listening => 'listening rated the new decode better',
             $truncated !== null => sprintf('transcript made from %.0f of %.0f s of the recording', $truncated['transcribed'], $truncated['recording']),
+            $this->lacksDecodeSinceContextFix($run) => 'no full-run decode recorded since the 09-17 context fix',
             default => throw new \LogicException('A run that passed the grounds check has no grounds.'),
         };
 
@@ -146,6 +157,34 @@ final class RetranscribeForCorpusRerun
     }
 
     /**
+     * Whether the run has no `raw` service artifact (a full-run decode's banked response) recorded
+     * at or after the context fix.
+     *
+     * A run whose installed text came from a decode before it, or from one never banked, has no
+     * such artifact; a re-transcription records one, so the ground ends once it has been used.
+     */
+    private function lacksDecodeSinceContextFix(MediaProcessingLog $run): bool
+    {
+        $fixedAt = CarbonImmutable::parse(self::CONTEXT_FIX_AT);
+        $entries = $run->processing_metadata?->toArray()[ServiceArtifactStorage::METADATA_KEY] ?? [];
+
+        foreach (is_array($entries) ? $entries : [] as $entry) {
+            $kind = is_array($entry) ? ($entry['kind'] ?? null) : null;
+            $recordedAt = is_array($entry) ? ($entry['recorded_at'] ?? null) : null;
+
+            if (! is_string($kind) || ! is_string($recordedAt) || ! preg_match('/^(?:part-\d+-)?raw(?:-chunk-\d+)?$/', $kind)) {
+                continue;
+            }
+
+            if (CarbonImmutable::parse($recordedAt)->greaterThanOrEqualTo($fixedAt)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Whether a corpus re-run stamp records a transcription round, which detected nothing.
      *
      * @param  array<string, mixed>  $stamp
@@ -198,7 +237,7 @@ final class RetranscribeForCorpusRerun
             return 'run is not a livestream pipeline';
         }
 
-        if ($this->transcriptLoss->on($run) === [] && ! $snapshot->listeningRoutesToRetranscription($run) && $this->truncatedTranscript($run) === null) {
+        if ($this->transcriptLoss->on($run) === [] && ! $snapshot->listeningRoutesToRetranscription($run) && $this->truncatedTranscript($run) === null && ! $this->lacksDecodeSinceContextFix($run)) {
             return 'run has no live transcript-loss hold and no new_better listening route on its current transcript, so there are no grounds to re-transcribe it';
         }
 

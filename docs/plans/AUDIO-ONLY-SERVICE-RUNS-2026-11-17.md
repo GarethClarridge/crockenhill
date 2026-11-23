@@ -1837,10 +1837,12 @@ after.
 **R-steps, re-transcribe the pre-fix runs (planned 11-23; not started).**
 - **RT1 Grounds.** `historic-import:rerun-retranscribe` admits a run only on a transcript-loss hold, a `new_better` route or a
   truncated transcript. Add a fourth: the run's installed transcript has no full-run decode recorded since 09-17 13:28 UTC
-  (`7bed913ac`), i.e. no `raw` service artifact at or after it. Test first.
+  (`7bed913ac`), i.e. no `raw` service artifact at or after it. **Built 11-23**, tests first.
 - **RT2 Immutable path.** 117 of the 252 (list from `loop-wider-20261123/basefile.php`) already hold an untracked file at
-  `….normalized.json`, so `TranscribeFullService`'s `putJson('normalized')` would throw "Conflicting immutable artifact". The
-  re-transcription must write a path of its own and leave the old file where it is (it is also the undo). Reproduce with a test first.
+  `….normalized.json`, and `TranscribeFullService`'s `putJson('normalized')` replaces a file in place without complaint (the "Conflicting
+  immutable artifact" error belongs to `putJsonOnce`, used only by the failed-transcript repair), so the old text would have been destroyed
+  silently. The re-transcription writes a path of its own and leaves the old file where it is (it is also the undo). **Built 11-23:**
+  `ServiceArtifactStorage::unusedKind()`; test written first and shown failing.
 - **RT3 Carry the 09-24 window rulings.** Before any text changes: each window ruled new-wrong or both-wrong on the 32 runs still on
   stored text becomes a hold the new transcript inherits, since content holds re-check on a transcript change and the new decode
   there is the text already heard to be wrong. (Windows on the 13 runs since re-decoded are checked for the same.)
