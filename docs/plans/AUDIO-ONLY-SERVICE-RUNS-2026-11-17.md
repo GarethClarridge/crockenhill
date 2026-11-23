@@ -1808,7 +1808,24 @@ So about half of the back-to-back repeats away from loops are invented (≈150 l
 right on 18 of 19, its one miss dropping a real repeat (the harmless direction). Loops, the damage beside them and these doubles are
 one fault seen at three sizes, and the same decode fixes all three. Proposed: a back-to-back repeated line becomes a suspect stretch
 the repair decodes again (as loops are), and L1b keeps the retry's words over suspect lines beside a loop, both through
-`TranscriptRepetitionRepair`. Not yet asked: why the full-run decode doubles lines that the edge decode does not.
+`TranscriptRepetitionRepair`.
+
+**Why the full-run decode doubles lines (checked 11-23, `byage.php`).** The cause was already found and fixed on 09-17
+(`7bed913ac`, `LocalWhisperDecoding`: whisper-server carried its own earlier text forward and locked into it). The doubled
+transcripts are the ones never decoded since. Every listened run with an invented double has no full-run decode on record (base
+transcript from early September); five of the nine with a real repeat were decoded again on 09-25 or 10-11 (Tier A). Over the corpus,
+outside songs and 30 s+ from loops:
+
+| Full-run decode | Runs | Hours | Back-to-back doubles | Zero-length lines | Runs with a loop | Blocks |
+|---|---|---|---|---|---|---|
+| After the 09-17 fix | 201 | 129.8 | 0.52/h | 0.12/h | 22% | 63 |
+| None on record (before it) | 252 | 142.7 | 1.73/h | 1.89/h | 50% | 373 |
+
+0.52/h is about the rate of real repeats (half the sample), so a decode made since the fix barely invents them; the old 252 runs carry
+about three times the doubles, sixteen times the zero-length lines and six times the loops. Re-transcribing every run was considered
+and rejected on 09-24 (Log 09-24 §4.0 decision 2: the fresh full-run decode was wrong in 58 of 352 windows), and nothing here reopens
+that: the short-window retry was right 18 of 19 on doubles and 19 of 23 beside loops, so the repair stays targeted. A double becomes a
+suspect stretch on every transcript, weekly or historic, and in practice fires on the old 252.
 
 ### 14.5 Next
 
