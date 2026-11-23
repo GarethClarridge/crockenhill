@@ -1733,6 +1733,23 @@ it. Within overlapping blocks every retry now offers its words, kept where no cu
 one decode was tried first and lost more: the 170 s window heard nothing for those 30 s. **Next:** listen to the two repaired stretches
 against the audio, then L3, then run the repair over the 167 runs.
 
+**L4 listening, 11-23** (page "Loop Repair Listening", https://claude.ai/artifact/AeCxHdAp1on21VtkvudRuw; text shown = `run-<id>.json`
+`repaired`; rulings in `answers/rulings/`). **3 of 4 right, 1 partly.** 1323 7:04–9:04 right. 1323 58:42–1:00:30 right, but the
+"Amen." the retry puts after the hymn (3580.6) is a hallucination. 1197 23:07–23:45 right in words, **wrong in time**: the speech starts
+at 23:23, but the retry's first cue runs 1387.4–1407.2, one 20 s segment for 11 words, opening at the loop's start. 1197 14:12–14:17
+**partly**: the loop was the visible part of a wider fault. The stored transcript says the same 25 s passage twice (833–851 and
+857–865), the first copy with zero-length cues ("842 842"), and puts "Can you? / Lying in the manger. / You can see some of the animals"
+where the operator hears none of them; after "minds" the audio says "…at the Christmas time: food and presents and family gatherings".
+The repair replaced only the 5 s the screen flagged, so its text now duplicates the line after it.
+Measured (`damage.php`, crude): 148 of the 525 recorded blocks have a zero-length cue of 3+ words within 30 s; repeated lines nearby are
+common too but confounded by sung choruses. **Not installed** on either run.
+- **L1a** The retry's cues take their times from its word timings (as `UntranscribedSpeechRecovery` already builds cues), not from
+  Whisper's segment bounds, which start where the window or a pause starts. A4 moves the sermon start to the introduction's first
+  word, so a 16 s early start would put 16 s of hymn into the sermon.
+- **L1b** Widen what a loop repair replaces to the damaged region round it: neighbouring zero-length cues and a passage the transcript
+  says twice. Source-checked sample first (choruses repeat for real).
+- The hallucinated "Amen" after a hymn is noted, not fixed: one case.
+
 ### 14.5 Next
 
 1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)
