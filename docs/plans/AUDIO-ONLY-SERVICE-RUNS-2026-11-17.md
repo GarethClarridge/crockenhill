@@ -1657,6 +1657,58 @@ its interval arithmetic with A1 (`InteriorSpeechCoverage::mergeSpans`/`subtract`
 first measure (804 / 1,389 / 239 / 10): that counted any overlap in 496 runs, this needs a second of each sound in eligible runs.
 **Nothing recorded yet.** Delete the command at A6 (docblock).
 
+**A3 sample, ruled 11-23** (`storage/scratch/a3-sample-20261123/`: `gaps.json` = the 716, `pick.json`, `build.py`, `answers/rulings/`;
+page "Gap Words Listening"). 12 words+speech gaps heard against their text. **9 next item** (1180, 1197, 1239, 1254, 1285, 1299, 1332,
+1343, 18429), **2 content** (1270 a call-to-worship reading before a song; 1323 the opening of the prayer after it), **1 defer** (1328: the
+song's musical outro, then a spoken quote of the hymn that starts the prayer). **None before, none both, none sung, none nothing.**
+Findings:
+- **Repeated text is no evidence either way (S11 confirmed).** I read 1180, 1197 and 1323 as sung lyrics or a loop; all three were
+  speech (an introduction to the reading, an introduction to the song, the start of a prayer). The words repeat; the audio is speech.
+  The classifier must rest on timeline speech plus neighbour context, never on repetition.
+- **"Amen. Well, let's sing…" and "Amen. Thank you, Laura…" went whole to the next item** (1332, 1299, 1285); no split was asked for.
+  The Amen was not ruled as the closing prayer's, so a split rule has no ruled case yet.
+- **A gap can start mid-sentence** (18429, 1254): the previous section ends inside the introduction; the operator wants the whole
+  introduction with the next item (18429: it begins at 21:50, before the gap). A4 moves the edge to the sentence start, not just
+  the gap to the next item.
+- **An introduction to a reading belongs with the reading's cut** (1197, 18429, operator: "I'd ideally like this included in the
+  sermon cut").
+- Next-item-by-default matches 9 of 12 and 1 of the 3 exceptions (1323) too; the remaining content case (1270) is `other`→song with
+  56 s of a reading. One case does not make a content rule; the non-song gaps of ≥ 15 s (62 on 11-22) need their own sample.
+
+**Review of the sample, 11-23 (supersedes the first finding above).** 1197 and 1323 are not "repeated words that proved nothing":
+"And the Lord is born in human form" ×22 and "Oh, for grace to trust him" ×18 then "No, for grace…" ×10, each about once a second,
+are decoding loops. The operator heard speech under them, so **the real words are missing**: 1197's introduction to the reading (wanted
+in the sermon cut) has no text. 1180's "I cast my mind to Calvary" ×2 is a real quote of the song's first line. So the rule is not
+"repetition is no evidence"; it is that a **loop is a known-bad transcript that must be recovered before A3 reads it**, and a short
+repeat is not a loop.
+Second: "introduction" mixes two things the operator separates. **Ownership** (D25: which section's span holds the stretch) can
+default to the next item. **Cut content** cannot: a handover ("I've asked John to bring our readings… Thank you, John", 1285; "let's
+stand") belongs to the next span but adds nothing to a sermon cut, while a substantive introduction ("we're making our way through
+Luke… today 18:35–43", 18429) belongs in the sermon cut when that reading is preached on. A3 splits *introduction* into **handover**
+and **substantive**; the sermon cut starts at the substantive sentence's start (18429: 21:50).
+
+**Loop count, 11-23** (`storage/scratch/loop-count-20261123/`, read-only: `scan.php` → `loops.json`; `screen_all.php` →
+`screen_blocks.json`). 487 runs hold a full-service transcript, all `local_whisper`. 3+ consecutive near-identical cues (≥ 8
+characters): 646 spans in 230 runs, 429 of them inside songs (sung repeats and lyric loops). Outside songs at ≤ 2 s per cue: **58
+spans with 5+ repeats in 45 runs (1,293 s), 10 inside sermons**; 73 with 3–4 repeats in 55 runs (mostly rhetoric, e.g. "In all
+things." ×3). "Thank you." at Whisper's 30 s window cadence: 88 spans in 78 runs, mostly over music.
+**The machinery exists and is not applied.** `ServiceTranscriptRepetitionScreen` (in the pipeline since P8-Q14) flags 44 of the 58
+clear loops, including 1197 and 1323, and 167 runs have their blocks recorded on the row. But `ServiceTranscriptRepetitionRecovery`
+runs only from `service:recover-transcript-repetition`: 58 runs hold a `repetition-recovered` transcript; 1197 and 1323 hold
+`speech-recovered` ones with their loops intact (later recovery kinds do not re-run repetition recovery); 13 recovered runs still
+loop (19 blocks). Structure detection, A2's audit and A3 do not read the suspect blocks, so they treat looped text as words.
+The screen's 14 misses are mostly "Thank you." ×5–15 at 1–2 s and short phrases below its 4-repeat/12-word boundary.
+
+**L1–L4 — loops are recovered before A3 (inserted ahead of A3; A0–A2 unchanged).**
+- **L1** Repetition recovery becomes a pipeline step after every transcript write (first decode and each later recovery kind), not a
+  one-shot command; a block whose retry still loops is banked unobservable (D23), as the recovery already does. Weekly and historic
+  alike.
+- **L2** Every consumer of transcript words (structure detection, A1/A2 speech coverage, A3) reads a recorded suspect block as
+  speech without words, never as text.
+- **L3** Close the screen's measured misses: fast "Thank you." chains over speech, and the short-phrase floor, tested against the 14.
+- **L4** Prove on 1197 and 1323 first (fixtures, then a listening check that the recovered text matches the audio, as H10b found the
+  retry wrong in 58/352 windows), then run over the 167 runs with recorded blocks. Local Whisper only; then rebuild the A3 sample.
+
 ### 14.5 Next
 
 1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)
