@@ -52,26 +52,10 @@ class TranscriptRepetitionRepair
      */
     public function repair(MediaProcessingLog $log): array
     {
-        $none = ['blocks' => 0, 'recovered' => 0, 'unavailable' => 0, 'still_looping' => 0];
-        $transcript = $this->transcripts->tryRead($log);
+        $result = $this->preview($log);
 
-        if (! $transcript instanceof ChurchServiceTranscript || $this->screen->screen($transcript) === []) {
-            return $none;
-        }
-
-        $audio = ClassifyServiceAudio::recordedAudio($log);
-        $isDownloaded = $audio !== null && $this->storage->isS3CompatibleDisk(Storage::disk($audio['disk']));
-        $local = $audio === null ? null : $this->storage->downloadToTemp($audio['path'], $audio['disk'], 'local', 'temp/transcript-repetition');
-
-        try {
-            $result = $this->recovery->recover(
-                $transcript,
-                fn (float $start, float $end): ?ChurchServiceTranscript => $local === null ? null : $this->decode($log, $local, $start, $end),
-            );
-        } finally {
-            if ($isDownloaded && is_string($local)) {
-                $this->storage->cleanupTempFile($local);
-            }
+        if (! $result instanceof TranscriptRepetitionRecoveryResult) {
+            return ['blocks' => 0, 'recovered' => 0, 'unavailable' => 0, 'still_looping' => 0];
         }
 
         $outcome = [
@@ -101,8 +85,40 @@ class TranscriptRepetitionRepair
     }
 
     /**
-     * No priming, for the reason {@see ServiceTranscriptRecovery} records: the whole-service prompt
-     * makes the model invent service-shaped speech over music, reproducing the loop.
+     * What {@see self::repair()} would install, decoded the same way and written nowhere; null when
+     * the run has no readable transcript or nothing loops. A listening page built from this shows the
+     * text the pipeline would write, not an approximation of it.
+     */
+    public function preview(MediaProcessingLog $log): ?TranscriptRepetitionRecoveryResult
+    {
+        $transcript = $this->transcripts->tryRead($log);
+
+        if (! $transcript instanceof ChurchServiceTranscript || $this->screen->screen($transcript) === []) {
+            return null;
+        }
+
+        $audio = ClassifyServiceAudio::recordedAudio($log);
+        $isDownloaded = $audio !== null && $this->storage->isS3CompatibleDisk(Storage::disk($audio['disk']));
+        $local = $audio === null ? null : $this->storage->downloadToTemp($audio['path'], $audio['disk'], 'local', 'temp/transcript-repetition');
+
+        try {
+            $result = $this->recovery->recover(
+                $transcript,
+                fn (float $start, float $end): ?ChurchServiceTranscript => $local === null ? null : $this->decode($log, $local, $start, $end),
+            );
+        } finally {
+            if ($isDownloaded && is_string($local)) {
+                $this->storage->cleanupTempFile($local);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Decoded as words with aligned ends, unprimed (the edge decode sends no prompt), and cued by
+     * {@see WordTimedCues}: the retry's segments start where the window does, so on 1197 the
+     * introduction to the reading began 16 s early, inside the hymn (L4 listening, 2026-11-23).
      */
     private function decode(MediaProcessingLog $log, string $audio, float $start, float $end): ?ChurchServiceTranscript
     {
@@ -110,7 +126,9 @@ class TranscriptRepetitionRepair
             $clip = $this->extractor->extract($audio, $start, $end, $log->processing_id);
 
             try {
-                return $this->transcription->transcribeService($clip, $log->processing_id.'-repetition-'.((int) round($start)), '');
+                $words = WordTimedCues::aligned(EdgeWindowWords::refitted($this->transcription->transcribeEdgeWindow($clip, true)));
+
+                return ChurchServiceTranscript::fromCues(WordTimedCues::cues($words), $end - $start, ChurchServiceTranscript::SOURCE_LOCAL_WHISPER);
             } finally {
                 $this->extractor->delete($clip);
             }

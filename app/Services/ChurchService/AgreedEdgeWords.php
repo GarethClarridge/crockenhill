@@ -24,7 +24,7 @@ class AgreedEdgeWords
     public const WORD_SECONDS = 1.0;
 
     /** How long before its aligned end a word after a pause starts. */
-    private const AFTER_PAUSE = 0.8;
+    public const AFTER_PAUSE = 0.8;
 
     /**
      * @param  array<string, list<array{start: float, end: float, word: string}>>  $words  Each window's decoder tokens, by window name

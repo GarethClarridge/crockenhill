@@ -1750,6 +1750,15 @@ common too but confounded by sung choruses. **Not installed** on either run.
   says twice. Source-checked sample first (choruses repeat for real).
 - The hallucinated "Amen" after a hymn is noted, not fixed: one case.
 
+**L1a built 11-23.** Probe on 1197 first: whisper.cpp's *plain* word starts were no better ("Well" 1387.5, "our" 1401.1, spread over
+the hymn's last seconds); the DTW server's aligned ends put the same words at 1402.7–1403.5. So the repair decodes with
+`transcribeEdgeWindow($clip, aligned: true)` (OpenAI returns its own word ends as aligned) and builds cues with `WordTimedCues`: the edge
+words' timing rule (`AgreedEdgeWords::AFTER_PAUSE`, 0.8 s, now public) with punctuation kept, and the word-to-cue builder moved out of
+`UntranscribedSpeechRecovery`. `TranscriptRepetitionRepair::preview()` decodes as `repair()` would and writes nothing, so listening
+pages show the pipeline's own output. **Preview, local** (`preview.php` → `preview-<id>.json`): 1197's introduction now starts at
+1401.9 (heard 1403); 1323 unchanged in words, its stray "Amen." now at 3584.0; 1197 14:12 still wrong (L1b). Neither run installed:
+the next draw on each repairs it through `DetectServiceStructure` (L1), so there is no hand install.
+
 ### 14.5 Next
 
 1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)
