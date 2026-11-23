@@ -1822,10 +1822,35 @@ outside songs and 30 s+ from loops:
 | None on record (before it) | 252 | 142.7 | 1.73/h | 1.89/h | 50% | 373 |
 
 0.52/h is about the rate of real repeats (half the sample), so a decode made since the fix barely invents them; the old 252 runs carry
-about three times the doubles, sixteen times the zero-length lines and six times the loops. Re-transcribing every run was considered
-and rejected on 09-24 (Log 09-24 §4.0 decision 2: the fresh full-run decode was wrong in 58 of 352 windows), and nothing here reopens
-that: the short-window retry was right 18 of 19 on doubles and 19 of 23 beside loops, so the repair stays targeted. A double becomes a
-suspect stretch on every transcript, weekly or historic, and in practice fires on the old 252.
+about three times the doubles, sixteen times the zero-length lines and six times the loops.
+
+**09-24's "don't re-transcribe every run" reopened (operator, 11-23).** It rested on the fresh decode being wrong in 58 of 352
+listened windows. Re-counted with that day's button mapping (`h10b-corpus-20260922/listening/verdicts-20260924-operator-mapping.json`),
+the same windows had the *stored* text wrong in 291: new right 240, new wrong 58, both wrong 51, can't tell 3; where both texts looked
+clean, new right 83 to 31. The 45 runs then kept on stored text (13 stored better, 5 mixed, 14 neither, plus 13 since re-decoded)
+mostly rest on one window each (23 of 45); 25 of the 58 new-wrong windows were the new decode repeating, which L1 now repairs. Cost:
+the 252 runs hold 198 h of audio and the Tier A batch decoded at 0.07× real time, so about 14 h of local Whisper. **Decision:
+re-transcribe all 252, before stage C, so A3, L1b and the canary measure the transcripts the round will use.** The doubles repair is
+dropped (a decode since the fix doubles at the real-repeat rate); L1–L2 stay (22% of re-decoded runs have a loop); L1b is re-measured
+after.
+
+**R-steps, re-transcribe the pre-fix runs (planned 11-23; not started).**
+- **RT1 Grounds.** `historic-import:rerun-retranscribe` admits a run only on a transcript-loss hold, a `new_better` route or a
+  truncated transcript. Add a fourth: the run's installed transcript has no full-run decode recorded since 09-17 13:28 UTC
+  (`7bed913ac`), i.e. no `raw` service artifact at or after it. Test first.
+- **RT2 Immutable path.** 117 of the 252 (list from `loop-wider-20261123/basefile.php`) already hold an untracked file at
+  `….normalized.json`, so `TranscribeFullService`'s `putJson('normalized')` would throw "Conflicting immutable artifact". The
+  re-transcription must write a path of its own and leave the old file where it is (it is also the undo). Reproduce with a test first.
+- **RT3 Carry the 09-24 window rulings.** Before any text changes: each window ruled new-wrong or both-wrong on the 32 runs still on
+  stored text becomes a hold the new transcript inherits, since content holds re-check on a transcript change and the new decode
+  there is the text already heard to be wrong. (Windows on the 13 runs since re-decoded are checked for the same.)
+- **RT4 Dispatch.** Runbook discipline: snapshot, pinned commit, preflight (queues, worker code, mounts: the command verifies each
+  run's staged source on the drive, so the CBC drive is mounted), `--max` batches. ~14 h; no tests or Dusk while it runs.
+- **RT5 Re-detect the same runs** (`rerun-redetect`), so sections are not read from old text over a new transcript. Measured from
+  `laravel.log` (19 runs, 11-02 → 11-16): a detection is a median 4 calls, 71k input tokens (23k cached) and 19k output tokens;
+  252 runs ≈ 18M input and 4.8M output tokens on flex. The round re-detects them again, so this is the extra cost of going early.
+- **RT6 Measure again:** the near-loop and doubles scans (`loop-wider-20261123/scan.php`, `byage.php`) on the new transcripts; L1b
+  only if near-loop damage remains. Then re-prepare the stage C clone from the re-transcribed state.
 
 ### 14.5 Next
 
