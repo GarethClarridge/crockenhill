@@ -1719,6 +1719,20 @@ UNOBSERVABLE) in the ensemble snapshot, the single-draw transcript and A2's audi
 speech, which a loop does not remove. Tests: `TranscriptRepetitionRepairTest`, three in `DetectServiceStructureTest`, one each in
 `AuditInteriorSpeechCommandTest` and `ChurchServiceTranscriptDataTest`. **Not yet:** L3, and L4's run over 1197 and 1323.
 
+**L4 dry decode, 11-23** (`storage/scratch/loop-repair-20261123/dry.php` → `dry-both.json`; nothing written to the runs). The repair's
+own decode over each block, from the recorded audio. **1197 1387–1425** now reads "Well, let's turn in our Bibles to Matthew chapter 2…
+not only this morning, but this evening, and tomorrow morning, God willing": the substantive introduction the operator wants in the
+sermon cut. **1323 3521–3630** reads "…Oh, for grace to trust Him more. Amen. For God so loved the world… shall not perish but have
+eternal life. For God did not send his Son… Lord, we want to thank you for our time together", matching the operator's note (verses
+leading into the prayer). Their other blocks are sung text, now as sung rather than looped. 9 blocks, 9 recovered, none still looping.
+**Two recovery defects found and fixed on the way** (`ServiceTranscriptRepetitionRecoveryTest`, fixture
+`run-1323-overlapping-loop-blocks.json`): (1) original cues were cleared by *overlap* but retry cues kept by *midpoint*, so a cue
+crossing a block edge was lost from both sides; both now use the midpoint. (2) 1323's two blocks overlap, and the opening of John 3:16
+has its midpoint in the first block, whose 140 s retry (opening in singing) heard nothing after the Amen; only the second retry heard
+it. Within overlapping blocks every retry now offers its words, kept where no cue already holds that time. Merging the blocks into
+one decode was tried first and lost more: the 170 s window heard nothing for those 30 s. **Next:** listen to the two repaired stretches
+against the audio, then L3, then run the repair over the 167 runs.
+
 ### 14.5 Next
 
 1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)

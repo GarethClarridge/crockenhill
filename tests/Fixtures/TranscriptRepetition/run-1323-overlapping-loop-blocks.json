@@ -1,0 +1,465 @@
+{
+ "source": "run 1323 (2021-05-16 morning) full-service transcript, 3497.86-3661.86; \u00a714.5c L4, 2026-11-23",
+ "cues": [
+  {
+   "start": 3497.86,
+   "end": 3500.86,
+   "text": "\"Jesus, Jesus, how I trust him.\""
+  },
+  {
+   "start": 3501.86,
+   "end": 3506.86,
+   "text": "\"How I proved him o'er and o'er.\""
+  },
+  {
+   "start": 3507.86,
+   "end": 3510.86,
+   "text": "\"Jesus, Jesus, precious Jesus.\""
+  },
+  {
+   "start": 3511.86,
+   "end": 3515.86,
+   "text": "\"Oh, for grace to trust him more.\""
+  },
+  {
+   "start": 3516.86,
+   "end": 3517.86,
+   "text": "\"Jesus, Jesus, precious Jesus.\""
+  },
+  {
+   "start": 3518.86,
+   "end": 3520.86,
+   "text": "\"Oh, for grace to trust him more.\""
+  },
+  {
+   "start": 3521.86,
+   "end": 3523.86,
+   "text": "\"Jesus, Jesus, how I trust him.\""
+  },
+  {
+   "start": 3523.86,
+   "end": 3524.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3524.86,
+   "end": 3525.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3526.86,
+   "end": 3527.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3527.86,
+   "end": 3528.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3529.86,
+   "end": 3530.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3531.86,
+   "end": 3532.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3532.86,
+   "end": 3533.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3533.86,
+   "end": 3534.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3534.86,
+   "end": 3535.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3536.86,
+   "end": 3537.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3538.86,
+   "end": 3539.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3540.86,
+   "end": 3541.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3542.86,
+   "end": 3543.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3544.86,
+   "end": 3545.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3545.86,
+   "end": 3546.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3546.86,
+   "end": 3547.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3547.86,
+   "end": 3548.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3549.86,
+   "end": 3550.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3550.86,
+   "end": 3551.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3551.86,
+   "end": 3552.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3552.86,
+   "end": 3553.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3553.86,
+   "end": 3554.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3554.86,
+   "end": 3555.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3555.86,
+   "end": 3556.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3556.86,
+   "end": 3557.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3557.86,
+   "end": 3558.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3558.86,
+   "end": 3559.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3559.86,
+   "end": 3560.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3560.86,
+   "end": 3561.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3561.86,
+   "end": 3562.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3562.86,
+   "end": 3563.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3563.86,
+   "end": 3564.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3564.86,
+   "end": 3565.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3565.86,
+   "end": 3566.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3566.86,
+   "end": 3567.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3567.86,
+   "end": 3568.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3568.86,
+   "end": 3569.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3579.86,
+   "end": 3581.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3581.86,
+   "end": 3583.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3583.86,
+   "end": 3584.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3584.86,
+   "end": 3585.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3585.86,
+   "end": 3586.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3586.86,
+   "end": 3587.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3587.86,
+   "end": 3588.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3588.86,
+   "end": 3589.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3589.86,
+   "end": 3590.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3590.86,
+   "end": 3591.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3591.86,
+   "end": 3592.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3592.86,
+   "end": 3593.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3593.86,
+   "end": 3594.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3594.86,
+   "end": 3595.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3595.86,
+   "end": 3596.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3596.86,
+   "end": 3597.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3597.86,
+   "end": 3598.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3598.86,
+   "end": 3599.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3599.86,
+   "end": 3600.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3600.86,
+   "end": 3601.86,
+   "text": "\"Oh, for grace to trust him.\""
+  },
+  {
+   "start": 3609.86,
+   "end": 3610.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3610.86,
+   "end": 3611.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3611.86,
+   "end": 3612.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3612.86,
+   "end": 3613.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3613.86,
+   "end": 3614.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3614.86,
+   "end": 3615.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3615.86,
+   "end": 3616.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3616.86,
+   "end": 3617.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3617.86,
+   "end": 3618.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3618.86,
+   "end": 3619.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3619.86,
+   "end": 3620.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3620.86,
+   "end": 3621.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3621.86,
+   "end": 3622.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3622.86,
+   "end": 3623.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3623.86,
+   "end": 3624.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3624.86,
+   "end": 3625.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3625.86,
+   "end": 3626.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3626.86,
+   "end": 3627.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3627.86,
+   "end": 3628.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3628.86,
+   "end": 3629.86,
+   "text": "\"No, for grace to trust him.\""
+  },
+  {
+   "start": 3629.86,
+   "end": 3633.88,
+   "text": "broken a promise and you never will break a promise"
+  },
+  {
+   "start": 3635.1,
+   "end": 3639.7200000000003,
+   "text": "It's impossible for you to do so You would cease to be God if you broke even one"
+  },
+  {
+   "start": 3639.86,
+   "end": 3641.86,
+   "text": "\"One little promise.\""
+  },
+  {
+   "start": 3641.86,
+   "end": 3644.86,
+   "text": "\"We thank you that we can rely upon your word.\""
+  },
+  {
+   "start": 3644.86,
+   "end": 3649.27,
+   "text": "\"We thank you that we can know for certain that if we trust"
+  },
+  {
+   "start": 3649.27,
+   "end": 3650.86,
+   "text": "in Jesus.\""
+  },
+  {
+   "start": 3650.86,
+   "end": 3658.86,
+   "text": "\"Then eternal life is your gift to us.\""
+  },
+  {
+   "start": 3658.86,
+   "end": 3661.86,
+   "text": "\"Help us to trust him more.\""
+  }
+ ]
+}
