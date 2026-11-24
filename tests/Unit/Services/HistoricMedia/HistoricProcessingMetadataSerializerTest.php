@@ -108,6 +108,111 @@ class HistoricProcessingMetadataSerializerTest extends TestCase
         $this->assertSame('deep_filter', $result['audio_treatment']['parts'][0]['denoise']);
     }
 
+    /**
+     * Review blocker 3 (audio-only plan §15.1, 2026-11-23): ordinary processing wrote blocks no list
+     * classified, so every canary run failed export on `join_check`, and the spans each file was cut
+     * from were dropped with `trim` and `sermon_extraction_plan`. The destination reads those spans
+     * back (`recordedSermonExtractionSpans`, `sermonDurationForRecord`, `storedSermonVideoSpans`), so
+     * without them an imported concat cut falls back to its outer window.
+     *
+     * The fixture is canary run 142's real metadata (`5c0da1ed`, read from the clone on 2026-11-24).
+     */
+    #[Test]
+    public function a_canary_run_exports_its_cut_and_join_evidence(): void
+    {
+        $metadata = json_decode(
+            (string) file_get_contents(base_path('tests/Fixtures/HistoricExport/canary-run-142-metadata.json')),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+
+        $result = (new HistoricProcessingMetadataSerializer)->serialize($metadata);
+
+        $spans = [
+            ['end_time' => 1602.24, 'start_time' => 1515.73],
+            ['end_time' => 3472.61, 'start_time' => 2705.81],
+        ];
+        $this->assertSame($spans, $result['trim']['segments']);
+        $this->assertSame($metadata['trim']['observed_duration'], $result['trim']['observed_duration']);
+        $this->assertSame($metadata['trim']['audio_duration'], $result['trim']['audio_duration']);
+        $this->assertSame($spans, $result['sermon_extraction_plan']['segments']);
+        $this->assertSame('concat_spans', $result['sermon_extraction_plan']['mode']);
+
+        $this->assertSame($metadata['join_check'], $result['join_check']);
+        $this->assertSame($metadata['leading_quiet'], $result['leading_quiet']);
+        $this->assertSame($metadata['leading_quiet_spans'], $result['leading_quiet_spans']);
+
+        // The plan's local section ids and its edge audit stay with this machine.
+        $this->assertArrayNotHasKey('sermon_boundary', $result['sermon_extraction_plan']);
+        $this->assertArrayNotHasKey('selected_section_ids', $result['sermon_extraction_plan']);
+        $this->assertArrayNotHasKey('cue_edge_widening', $result['sermon_extraction_plan']);
+    }
+
+    /**
+     * The destination stores the serialized block, adds `historic_promotion`, and its readiness audit
+     * builds the inventory again from that row. The second serialization must match the first.
+     */
+    #[Test]
+    public function an_exported_canary_run_serializes_the_same_at_the_destination(): void
+    {
+        $metadata = json_decode(
+            (string) file_get_contents(base_path('tests/Fixtures/HistoricExport/canary-run-142-metadata.json')),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+        $serializer = new HistoricProcessingMetadataSerializer;
+
+        $exported = $serializer->serialize($metadata);
+        $imported = [...$exported, 'historic_promotion' => ['logical_hash' => str_repeat('e', 64)]];
+
+        $this->assertSame($exported, $serializer->serialize($imported));
+    }
+
+    /**
+     * J4b: a video run's MP3 can be cut from a different span list, so each file's spans travel.
+     */
+    #[Test]
+    public function a_video_runs_separate_mp3_spans_travel_with_the_cut(): void
+    {
+        $video = [['start_time' => 2894.54, 'end_time' => 3012.92], ['start_time' => 3012.92, 'end_time' => 3675.43]];
+        $audio = [['start_time' => 2894.54, 'end_time' => 2999.30], ['start_time' => 3025.26, 'end_time' => 3675.43]];
+
+        $result = (new HistoricProcessingMetadataSerializer)->serialize([
+            'trim' => ['segments' => $video, 'audio_segments' => $audio, 'observed_duration' => 780.9, 'audio_duration' => 754.9],
+            'sermon_extraction_plan' => ['segments' => $video, 'audio_segments' => $audio, 'selected_section_ids' => [366729, 366730]],
+        ]);
+
+        $this->assertSame($audio, $result['trim']['audio_segments']);
+        $this->assertSame(754.9, $result['trim']['audio_duration']);
+        $this->assertSame($audio, $result['sermon_extraction_plan']['audio_segments']);
+    }
+
+    /**
+     * A span carrying anything beyond its two times is not a shape anyone classified.
+     */
+    #[Test]
+    public function a_span_with_an_unexpected_field_fails_the_export_closed(): void
+    {
+        $this->expectException(RuntimeException::class);
+
+        (new HistoricProcessingMetadataSerializer)->serialize([
+            'trim' => ['segments' => [['start_time' => 1.0, 'end_time' => 2.0, 'section_id' => 366730]]],
+        ]);
+    }
+
+    /**
+     * The operator's interior-speech audit and the record of transcript repair attempts are local
+     * review history, like `transcript_span_repair`: the repaired transcript itself travels.
+     */
+    #[Test]
+    public function the_interior_speech_audit_and_repetition_repair_record_stay_local(): void
+    {
+        $this->assertSame([], (new HistoricProcessingMetadataSerializer)->serialize([
+            'interior_speech_audit' => ['gaps' => [], 'audited_at' => '2026-11-22T10:00:00+00:00'],
+            'transcript_repetition_repair' => [['blocks' => 1, 'recovered' => 1, 'recorded_at' => '2026-11-23T10:00:00+00:00']],
+        ]));
+    }
+
     #[Test]
     public function an_unclassified_metadata_block_fails_the_export_closed(): void
     {

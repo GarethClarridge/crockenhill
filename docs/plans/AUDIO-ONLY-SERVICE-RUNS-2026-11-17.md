@@ -1524,7 +1524,8 @@ were held to the next line (3 keep, 1 outward, 1 inward). The sample is small, s
      where an excision falls inside a gap the MP3 already removed, the part counts differ, the guard refuses, and the MP3 is cut with the
      video. `sermon_extraction_plan.audio_segments` records the list beside `trim.audio_segments`. Re-cut detection needs no change: it
      decides whether the stored *video* may be replaced, and J4b never changes the video's spans; the MP3's replacement stays under
-     `FlagSermonRecutShortening`. The release bundle exports `trim` whole, so `audio_segments` travels with it.
+     `FlagSermonRecutShortening`. ~~The release bundle exports `trim` whole, so `audio_segments` travels with it.~~ *Wrong when written: `trim` was local-only
+     and dropped (§15.1 blocker 3). Since 11-24, `trim` and `sermon_extraction_plan` both export their span lists.*
    - **Shown 11-22 on the canary clone (run 21036 = 241, `requiresMainVideo` stubbed true; rolled-back transaction, autocommit off, read-only disks, faked HTTP; `updated_at` unchanged; script `storage/scratch/canary/j4b-241-as-video.php` in the clone).** The video list keeps the join whole (2894.54–3012.92, 3012.92–3675.43); `audio_segments` is 2894.54–2999.30 and 3025.26–3675.43, outer edges identical, guard accepted. The clone holds only audio-only archive runs, so this is a real run's banked evidence under a stubbed video decision, not a real video run: none has banked join evidence yet.
      No edge-step change was needed: `JoinSpeechEvidence::record` banks words and levels for every join of every run at the end of the edge
      step, video included, so the resolve that `ExtractSermon` makes afterwards already sees them. Until that step has run, the MP3 stays whole.
@@ -1890,8 +1891,12 @@ after.
 
 ### 14.5 Next
 
-1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b**, in that order. They replace the old items 1 (level-based spoken end for 128's Amens)
-   and 2 (word-timed placement where parts meet, now audio only per D1).
+1. **Joins: J1, J2, J3, J4, J4b and J5 in §14.5b are built** (`1246ca860`–`f12a5e664`, 11-21 to 11-22; reviewed in §15). They replaced
+   the old items 1 (level-based spoken end for 128's Amens) and 2 (word-timed placement where parts meet, now audio only per D1).
+   **Still open:** §14.5b's validation (the join check re-run over the 192 edited joins under the new code, and a listening page
+   of every moved cut), which needs a planner replay on the staging media and so waits for the operator's say-so; and review
+   findings 4 and 5 (§15.2), which concern J4 and J4b and are not yet checked against the code. The release rehearsal (item 4)
+   waits on §15.1's blockers, starting with blocker 3.
 2. *(Folded into item 1.)*
 3. **Re-cuts 11-22 (canary clone at `250f58091`, current master):** **142 (`5c0da1ed`) re-cut cleanly**: parts 1515.73–1602.24 and 2705.81–3472.61,
    853.3 s, opens with 0.52 s of quiet (no leading-quiet trim needed), join recorded as an edited join with 4.57 s of dead air.
@@ -1952,6 +1957,32 @@ and still need checking against the code before any fix. Each fix starts with a 
    Separately, `trim` and `sermon_extraction_plan` are in `LOCAL_ONLY_KEYS`, so they are dropped. That contradicts §14.5b's claim
    that the bundle carries J4b's MP3 spans. *Checked 11-23.* **Do:** classify the new keys, carry each output's final spans and
    duration in a portable form, and round-trip the actual canary metadata in a test.
+
+   **Fixed 11-24 (`HistoricProcessingMetadataSerializer`).** Of the 11-24 canary clone's runs, 2 carried `join_check`, 17
+   `leading_quiet` and 1 `leading_quiet_spans`. No run in either the clone or the local database carried the other two keys.
+   - **Portable:**
+     - `join_check`, `leading_quiet` and `leading_quiet_spans`: evidence for the cut, all numeric; J4 reads `join_check` when
+       it plans.
+     - `trim`: kept to its spans (`segments`, `audio_segments`), durations (`observed_duration`, `audio_duration`, …) and
+       plan mode.
+     - `sermon_extraction_plan`: kept to its spans, mode, strategy, reason and `media_processing` signature.
+
+     These spans matter at the destination: `recordedSermonExtractionSpans`, `sermonDurationForRecord` and
+     `storedSermonVideoSpans` read them. Without them, an imported concat cut falls back to its outer window, which is the
+     P8-Q13b inflation.
+   - **Left behind:** the plan's `sermon_boundary` and `selected_section_ids` (local section rows) and `cue_edge_widening`
+     (the edge audit). A span carrying any field besides its two times fails the export.
+   - **Local-only:** `interior_speech_audit` (the operator's D25 audit, read by nothing in the pipeline) and
+     `transcript_repetition_repair` (attempt history, like `transcript_span_repair`; the repaired transcript travels).
+   - **Tests:**
+     - `HistoricProcessingMetadataSerializerTest` uses run 142's real metadata
+       (`tests/Fixtures/HistoricExport/canary-run-142-metadata.json`). It checks that the export is idempotent at the
+       destination, and covers J4b's MP3 spans and the span guard.
+     - `HistoricProcessingResultBundleRoundTripTest::a_cut_and_its_join_evidence_round_trip_from_real_canary_metadata`
+       exports and imports into a database with shifted primary keys. The logical hash matches, and the imported run reads
+       back the same spans (1515.73–1602.24, 2705.81–3472.61) and duration. The test was red on the old serializer.
+   - **A run that carries `trim` now has a different logical hash.** A bundle or readiness audit recorded before this commit
+     will not match a rebuild, so it is exported again.
 
 ### 15.2 Major findings (unverified)
 

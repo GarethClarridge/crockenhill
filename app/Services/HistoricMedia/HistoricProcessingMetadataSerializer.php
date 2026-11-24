@@ -24,6 +24,44 @@ class HistoricProcessingMetadataSerializer
         'source_capabilities',
         'incumbent_recording',
         'audio_treatment',
+        // Each output's spans and duration; the destination reads them back (MediaProcessingLog).
+        'trim',
+        'sermon_extraction_plan',
+        // Evidence for the cut: what J4 read to split a join, and why a span's opening moved.
+        'join_check',
+        'leading_quiet',
+        'leading_quiet_spans',
+    ];
+
+    /** The fields of `trim` that describe the files: their spans, durations and how they were planned. */
+    private const TRIM_FIELDS = [
+        'original_duration',
+        'final_duration',
+        'observed_duration',
+        'audio_duration',
+        'trim_start',
+        'trim_end',
+        'segments',
+        'audio_segments',
+        'source',
+        'strategy',
+        'mode',
+    ];
+
+    /**
+     * The fields of `sermon_extraction_plan` that travel. Its `sermon_boundary` and
+     * `selected_section_ids` name local section rows, and `cue_edge_widening` is the edge audit,
+     * which stays with the local review evidence; the sections the export carries are their result.
+     */
+    private const EXTRACTION_PLAN_FIELDS = [
+        'source',
+        'mode',
+        'strategy',
+        'reason',
+        'segments',
+        'audio_segments',
+        'media_processing',
+        'resolved_at',
     ];
 
     /**
@@ -51,6 +89,8 @@ class HistoricProcessingMetadataSerializer
         'historic_tail_recovery',
         'id3_metadata',
         'identity_correction',
+        // The operator's D25 audit of uncovered speech: local review evidence, read by nothing in the pipeline.
+        'interior_speech_audit',
         'manual_review',
         'media_outputs',
         'metadata_conflicts',
@@ -72,7 +112,6 @@ class HistoricProcessingMetadataSerializer
         'sermon_composition_review',
         'sermon_creation_completed_at',
         'sermon_derived_from_service_transcript',
-        'sermon_extraction_plan',
         'sermon_series_suggestion',
         'service_extraction_method',
         'service_structure_ensemble_ruling_corrections',
@@ -85,8 +124,9 @@ class HistoricProcessingMetadataSerializer
         'superseded_transcript_recovery_replays',
         'transcript_content',
         'transcript_recovery_replay',
+        // A record of each repair attempt; the repaired transcript and its unobservable windows travel.
+        'transcript_repetition_repair',
         'transcript_span_repair',
-        'trim',
         'unplaced_content_hold_records',
         'unresolved_edge_answers',
         'untranscribed_speech_recovery',
@@ -179,6 +219,14 @@ class HistoricProcessingMetadataSerializer
                 $value = $this->portableServiceStructure($value);
             }
 
+            if ($key === 'trim' && is_array($value)) {
+                $value = $this->portableCut($key, $value, self::TRIM_FIELDS);
+            }
+
+            if ($key === 'sermon_extraction_plan' && is_array($value)) {
+                $value = $this->portableCut($key, $value, self::EXTRACTION_PLAN_FIELDS);
+            }
+
             if ($key === 'service_artifacts' && is_array($value)) {
                 $value = array_values(array_filter(
                     $value,
@@ -192,6 +240,29 @@ class HistoricProcessingMetadataSerializer
         }
 
         ksort($portable);
+
+        return $portable;
+    }
+
+    /**
+     * A cut's record, kept to the listed fields. Its span lists carry only their two times, so a
+     * span that names anything else (a section row, say) fails the export rather than travelling.
+     *
+     * @param  array<string, mixed>  $cut
+     * @param  list<string>  $fields
+     * @return array<string, mixed>
+     */
+    private function portableCut(string $key, array $cut, array $fields): array
+    {
+        $portable = array_intersect_key($cut, array_flip($fields));
+
+        foreach (['segments', 'audio_segments'] as $spansKey) {
+            foreach ((array) ($portable[$spansKey] ?? []) as $span) {
+                if (! is_array($span) || array_diff(array_keys($span), ['start_time', 'end_time']) !== []) {
+                    throw new RuntimeException("Portable processing metadata has a span with unexpected fields in {$key}.{$spansKey}.");
+                }
+            }
+        }
 
         return $portable;
     }
