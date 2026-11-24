@@ -1858,8 +1858,24 @@ after.
 - **RT5 Re-detect the same runs** (`rerun-redetect`), so sections are not read from old text over a new transcript. Measured from
   `laravel.log` (19 runs, 11-02 → 11-16): a detection is a median 4 calls, 71k input tokens (23k cached) and 19k output tokens;
   252 runs ≈ 18M input and 4.8M output tokens on flex. The round re-detects them again, so this is the extra cost of going early.
+  **Deferred to the round (operator, 11-24).** Nothing before the round reads these runs' sections on main: the stage C canary
+  detects on its own clone, RT6 reads transcripts only, and section times are audio seconds, so old sections still sit over the new
+  text. A pre-round sample that compares sections with words (A3's non-song gaps) re-detects only its own runs first. RT4 finished
+  11-24: 251 of 252 re-transcribed, 0 failed (1143 had failed before and is outside it).
 - **RT6 Measure again:** the near-loop and doubles scans (`loop-wider-20261123/scan.php`, `byage.php`) on the new transcripts; L1b
   only if near-loop damage remains. Then re-prepare the stage C clone from the re-transcribed state.
+  **Measured 11-24** (`storage/scratch/rt6-20261124/`: `byage.php`, `scan.php`, copies of the 11-23 scans with the RT4 re-decodes as
+  their own group). Outside songs and 30 s+ from loops; song spans are still the old detections (RT5 deferred):
+
+  | Full-run decode | Runs | Hours | Back-to-back doubles | Zero-length lines | Runs with a loop | Blocks |
+  |---|---|---|---|---|---|---|
+  | After the 09-17 fix, before RT4 | 201 | 129.8 | 0.52/h | 0.12/h | 22% | 63 |
+  | RT4 re-decode (the old 252, was 1.73/h, 1.89/h, 50%, 373) | 251 | 139.6 | 0.64/h | 0.07/h | 13% | 44 |
+
+  The re-decodes now match the runs decoded since the fix: doubles at about the real-repeat rate, zero-length lines down 27×, loop
+  blocks down 8×. **Near-loop damage (L1b's population: within 30 s of a block, outside songs):** 0.2 h of speech on RT4 runs with no
+  zero-length or said-twice cue; 0.5 h with 1 and 2 on the other runs. The 11-23 population was 50 raw candidates; about 3 remain.
+  **L1b is not built.** The said-twice rate away from loops is the same everywhere (5.3–5.7/h), so it is the corpus's ordinary repetition, not damage.
 
 ### 14.5 Next
 
