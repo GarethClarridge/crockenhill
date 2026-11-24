@@ -1876,6 +1876,12 @@ after.
   blocks down 8×. **Near-loop damage (L1b's population: within 30 s of a block, outside songs):** 0.2 h of speech on RT4 runs with no
   zero-length or said-twice cue; 0.5 h with 1 and 2 on the other runs. The 11-23 population was 50 raw candidates; about 3 remain.
   **L1b is not built.** The said-twice rate away from loops is the same everywhere (5.3–5.7/h), so it is the corpus's ordinary repetition, not damage.
+  **The stage C clone is kept, not re-prepared (operator, 11-24).** The canary's 27 runs (ids 20952–21045) are its own, decoded on the
+  clone on 11-19/20 by post-fix code; the 252 re-transcribed runs are older main rows the canary never reads. Re-preparing would only
+  discard its completed cuts, rulings and open holds. When canary work resumes, move the clone to current master and apply new
+  migrations to its database only. **The round re-detects all 251 unaided:** none still has banked ensemble draws that fit
+  (`EnsembleReviewGate::inputIsCurrent` compares transcript path and hash; RT2 gave each a new path), so even an unnamed
+  `rerun-redetect` takes them and none can be routed to recompose (`storage/scratch/rt6-20261124/fit.php`).
 
 ### 14.5 Next
 
@@ -2037,8 +2043,8 @@ and still need checking against the code before any fix. Each fix starts with a 
 ### 15.3 Before the 773-recording dispatch
 
 1. **Prove content on the frozen candidate.** Set aside independent ground truth for the first and last substantive words, joins,
-   songs, partials and exclusions. The original §8 A3 ground truth is not the same as D25's A3 gap classification. Finish L1b/L3/L4
-   and D25 A3–A6 against heard examples, including speech owned in both directions and mixed cases. Settle 128's two current disputes
+   songs, partials and exclusions. The original §8 A3 ground truth is not the same as D25's A3 gap classification. Finish L3/L4 (L1b
+   is not needed after re-transcription, §14.5c RT6) and D25 A3–A6 against heard examples, including speech owned in both directions and mixed cases. Settle 128's two current disputes
    and 241's opening question, then hear their delivered cuts, the outstanding 235 edge and the moved songs. Include weekly audio,
    plain sermon audio and a real video/MP3 pair. None of the 596 ruled-endings fixtures carries the new lead-in or join-check
    sidecars, so replay with fresh evidence and listen to moved edges at normal speed.

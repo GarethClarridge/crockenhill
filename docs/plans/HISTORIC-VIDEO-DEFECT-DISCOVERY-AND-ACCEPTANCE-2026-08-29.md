@@ -2179,7 +2179,10 @@ CI green; evidence top-up for moved windows; the guarded replay (harness in
 `final-replay-20261114/`) with post-flight PASS; inventory and routes; moved ends reconciled
 against rulings (words and levels first, a page only for what needs the ear); K21 recount; then
 the freeze record: membership, routes, held list, named residue, for both the video corpus and the
-audio-only archive (G17).
+audio-only archive (G17). The 251 runs re-transcribed on 11-23/24 (audio-only plan §14.5c RT4; register
+R22) still carry sections detected from their old text, so their route is re-detect, never recompose;
+none has banked draws that fit its new transcript (checked 11-24), so `rerun-redetect` takes them
+even unnamed.
 
 **W14 — The round.** Runbook §§3–8, on the operator's dispatch authority. Two operations on the one
 frozen revision (G17): the video round first, then the audio-only archive (stage D), each with its
