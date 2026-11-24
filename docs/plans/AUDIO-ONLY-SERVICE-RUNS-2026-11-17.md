@@ -1882,6 +1882,11 @@ after.
   migrations to its database only. **The round re-detects all 251 unaided:** none still has banked ensemble draws that fit
   (`EnsembleReviewGate::inputIsCurrent` compares transcript path and hash; RT2 gave each a new path), so even an unnamed
   `rerun-redetect` takes them and none can be routed to recompose (`storage/scratch/rt6-20261124/fit.php`).
+  **Disk cleared 11-24 (runbook §9).** The pre-RT4 dump (`/Volumes/Staging/_pre-rt4-20261123/crockenhill.sql.gz`, sha256 `8c98296b…cb5c`,
+  completed 11-23 21:58:19) passed `gzip -t`, has no `USE` line and restored into a side database with `sql_log_bin=0`: 62 of 64 tables
+  equal live, the two others by RT4's own writes (`job_batches` +251, `sermon_processing_steps` +279). It has no binlog coordinate, so the
+  purge stopped at the file holding 21:58 (`PURGE BINARY LOGS TO 'binlog.000162'`, which spans 11-17 16:36 → 11-23 22:37 and is kept).
+  Free space 7.6 → 20 GiB. Future pre-pass dumps should add `--source-data=2` so the purge point is exact.
 
 ### 14.5 Next
 
