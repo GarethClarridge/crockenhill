@@ -2034,6 +2034,19 @@ and still need checking against the code before any fix. Each fix starts with a 
    `PrepareOutputEdgeEvidence.php:165–170`). **Do:** require current banked evidence when the summary is used, expire failed
    summaries, and keep unexplained audible spans (D23). The six-second ruling stands. The 331-join parity shows the arithmetic
    matches; it does not show deletion is safe on the 40 touching joins above 6 s.
+
+   **Checked 11-24: confirmed, not yet fixed.**
+   - **Untranscribed speech counts as dead air.** A decode that succeeds with no words banks `[]`, not null, so
+     `measureJoin` records `evidence: complete`. `measure` then drops every speech run as unvoiced, and `dead_both` reads as
+     the full reach on both sides. `JoinSplit::splits` checks only `dead_both`.
+   - **A stale summary can be used.** If `recordJoinCheck` throws, it returns `['error' => …]` and leaves the previous
+     `join_check` in place, and `JoinSplit::recordedAt` matches that by cut time alone. Nothing compares its `rule` or
+     `recorded_at` with the current evidence.
+   - **Proposed fix:**
+     - Split only where `dead_speech` is over 6 s as well. That is the stretch with no denoised speech run at all, whatever
+       the words say, so it is D23's "keep unexplained audible spans". Run 241 still splits (its `dead_speech` is 28.14).
+     - Have the J4 reader refuse a summary whose `rule` is not the current one, or that was recorded before the run's
+       latest banked join evidence.
 5. **A late quiet trim can break a real video cut, and the feed reports the wrong duration for a split MP3.** `ExtractSermon.php`
    (136–141, 217–241, 285–287, 593–598) trims every video span's opening before it validates the separate MP3 list. Moving a later
    span's start can open a gap at a touching video seam, and only the MP3's two outer edges are updated, so `AudioSpanPair`
@@ -2041,6 +2054,23 @@ and still need checking against the code before any fix. Each fix starts with a 
    uses the row's duration, which prefers the video's (`MediaProcessingLog.php:1167`, `PodcastFeedService.php:153`). The 241 replay
    stubbed video capability and encoded neither file. **Do:** keep touching video seams touching, validate and keep each file's
    final spans and treatment, use the MP3's measured duration for its enclosure, and rehearse two real encodes.
+
+   **Checked 11-24: all three parts confirmed, not yet fixed.**
+   - **The trim breaks a touching video seam.** `TrimSermonLeadingQuiet::forSpans` trims every span's opening, including
+     one that starts where the span before it ends. On a video run that opens a gap of up to `max_lead_seconds` (3 s) where
+     D1 keeps touching parts whole.
+   - **The MP3 list then refuses.** `audioSegmentsFor` (`ExtractSermon.php:584–601`) copies only the video's two outer
+     edges onto the MP3 list. A moved interior start leaves the MP3 span opening before the video's, `AudioSpanPair::guarded`
+     throws, and the extraction fails loudly, not silently.
+   - **The feed's duration is wrong for a split MP3.** `PodcastFeedService::enrichSermonForFeed` sets `itunes:duration`
+     from `sermons.duration`, which `sermonDurationForRecord` fills with the video's observed length
+     (`trim.observed_duration`). A split MP3 is overstated by the removed gap.
+   - **No real run has met it yet:** the canary clone holds only audio-only runs, so no video run has had an MP3 split.
+   - **Proposed fix:**
+     - Trim only spans with no touching seam before them on video.
+     - Apply the same trims to the MP3 list, keeping its interior split edges.
+     - Record the MP3's own measured duration (`trim.audio_duration`) as the duration the feed reports, while the video
+       keeps its own.
 6. **B22 can silently clear the existing low-speech-margin hold (K13).** The settings used after the treatment is chosen drop the
    pause rules, and those rules are what enable the pause measurement (`AudioTreatmentSettings.php:109`,
    `SectionAudioTreatment.php:73–88`). A null margin then drops out of the near-noise results, and
