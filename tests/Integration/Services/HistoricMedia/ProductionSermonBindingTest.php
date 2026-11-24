@@ -686,6 +686,107 @@ class ProductionSermonBindingTest extends TestCase
         ]);
     }
 
+    /**
+     * Review blocker 1 (R2): a staging run that heard no recording brings no audio. Bound over a
+     * production sermon whose audio has bytes, it would withdraw that audio, and nothing at the
+     * destination judged those bytes. The binding refuses it before any production row is written.
+     */
+    #[Test]
+    public function a_silent_publication_cannot_withdraw_production_audio_it_never_judged(): void
+    {
+        [$target, $bundle] = $this->silentFixture([hash('sha256', 'a different archive copy')], 9241);
+
+        $refusal = null;
+
+        try {
+            $this->bind($bundle, $target->id);
+        } catch (RuntimeException $exception) {
+            $refusal = $exception->getMessage();
+        }
+
+        $this->assertNotNull($refusal, 'A silent publication was bound over playable production audio.');
+        $this->assertStringContainsString('playable production audio', $refusal);
+        $target->refresh();
+        $this->assertSame('old.mp3', $target->audio_file_path);
+        $this->assertSame('production-public-address', $target->slug);
+        $this->assertNull($target->getAttribute('media_replacement_history'));
+        $this->assertSame('old audio', Storage::disk('binding_old')->get('old.mp3'));
+    }
+
+    /**
+     * Where production's audio is byte for byte a source the run judged silent, the verdict is about
+     * those very bytes, so the record is kept and the media withdrawn (R2).
+     */
+    #[Test]
+    public function a_silent_publication_replaces_production_audio_that_is_its_own_judged_source(): void
+    {
+        [$target, $bundle] = $this->silentFixture([hash('sha256', 'old audio')]);
+
+        $bound = $this->bind($bundle, $target->id);
+        Bus::fake();
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+
+        $target->refresh();
+        $this->assertNull($target->audio_file_path);
+        $this->assertSame('no_recording', $target->recording_availability?->value);
+        $this->assertSame('old.mp3', $target->media_replacement_history[0]['previous_row']['audio_file_path']);
+    }
+
+    /** Production audio that is already missing is not a playable recording to protect. */
+    #[Test]
+    public function a_silent_publication_may_replace_production_audio_that_is_missing(): void
+    {
+        [$target, $bundle] = $this->silentFixture([hash('sha256', 'a different archive copy')], null, ['audio_file_path' => 'gone.mp3']);
+
+        $bound = $this->bind($bundle, $target->id);
+
+        $this->assertSame($target->id, $bound['production_binding']['entries'][0]['target_sermon_id']);
+    }
+
+    /**
+     * @param  list<string>  $sourceHashes
+     * @param  array<string, mixed>  $targetOverrides
+     * @return array{Sermon, array<string, mixed>}
+     */
+    private function silentFixture(array $sourceHashes, ?int $targetId = null, array $targetOverrides = []): array
+    {
+        $source = Sermon::factory()->create([
+            'title' => 'Approved local title', 'slug' => 'local-address', 'date' => '2026-08-02', 'service' => 'morning',
+            'reference' => null, 'preacher' => 'Unknown', 'preacher_id' => null,
+            'audio_file_path' => null, 'video_file_path' => null, 'transcript_file_path' => null, 'thumbnail_file_path' => null,
+            'recording_availability' => 'no_recording',
+        ]);
+        $run = MediaProcessingLog::factory()->audio()->completed()->create([
+            'processing_id' => 'approved-run', 'sermon_id' => $source->id, 'file_hash' => str_repeat('e', 64),
+            'audio_file_path' => null, 'video_file_path' => null, 'transcript_file_path' => null, 'church_service_id' => null,
+            'processing_metadata' => [
+                'service_artifacts' => [],
+                'historic_import' => ['sources' => array_map(static fn (string $sha): array => ['sha256' => $sha, 'size' => 9], $sourceHashes)],
+            ],
+        ]);
+        $graph = app(HistoricProcessingResultInventory::class)->build($run);
+        $source->deleteQuietly();
+        $run->deleteQuietly();
+        $target = Sermon::factory()->create([
+            ...($targetId === null ? [] : ['id' => $targetId]),
+            'slug' => 'production-public-address', 'date' => '2026-08-02', 'service' => 'morning', 'reference' => null,
+            'audio_file_path' => 'old.mp3', 'video_file_path' => null, 'transcript_file_path' => null,
+            'thumbnail_file_path' => null, 'asset_disk' => 'binding_old',
+            ...$targetOverrides,
+        ]);
+        Storage::disk('binding_old')->put('old.mp3', 'old audio');
+        app(ProductionCensusExporter::class)->export($this->folder.'/census.jsonl', false);
+        $bundle = app(HistoricProcessingResultBundle::class)->make(str_repeat('a', 64), ['version' => 1], [[
+            'date' => '2026-08-02', 'service' => 'morning',
+            'source_manifest_hash' => str_repeat('b', 64), 'evidence_set_hash' => str_repeat('c', 64),
+            'pre_review_hash' => str_repeat('d', 64), 'media_graph' => $graph,
+            'livestream_source_revision' => [], 'assets' => [],
+        ]]);
+
+        return [$target, $bundle];
+    }
+
     /** @return array{Sermon, Sermon, array<string, mixed>, string} */
     private function partnerTalkFixture(): array
     {

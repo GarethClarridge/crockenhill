@@ -223,6 +223,41 @@ class ProductionSermonBinding
             }
             $targets[$target] = true;
             $this->validateOldAssets($row);
+            $this->guardPlayableIncumbent($row, $this->mainPublication($service), $service);
+        }
+    }
+
+    /**
+     * R2 at the destination (review blocker 1, 2026-11-23): a run that heard no usable recording
+     * brings no audio, and replacing a bound row writes that absence over production's. Where the
+     * census shows production holding audio with bytes, nothing judged those bytes unless they are
+     * one of the very sources this run heard as silent. Otherwise the binding is refused: a failed or
+     * silent decode never withdraws an existing playable sermon. Production audio already missing is
+     * no recording to protect.
+     *
+     * @param  array<string, mixed>  $row
+     * @param  array<string, mixed>  $publication
+     * @param  array<string, mixed>  $service
+     */
+    private function guardPlayableIncumbent(array $row, array $publication, array $service): void
+    {
+        if (! blank($publication['audio_file_path'] ?? null)) {
+            return;
+        }
+
+        $audio = $row['_assets']['audio_file_path'] ?? null;
+
+        if (! is_array($audio) || ($audio['status'] ?? null) !== 'hashed' || ! is_int($audio['bytes'] ?? null) || $audio['bytes'] < 1) {
+            return;
+        }
+
+        $judged = array_column((array) data_get($service, 'media_graph.metadata.historic_import.sources', []), 'sha256');
+
+        if (! in_array($audio['sha256'] ?? null, $judged, true)) {
+            throw new RuntimeException(
+                "Production sermon {$row['id']} holds playable production audio this run never judged, and its publication has no recording; "
+                .'match the recording or leave the run out (R2).',
+            );
         }
     }
 
@@ -344,13 +379,11 @@ class ProductionSermonBinding
     /**
      * Bind each named section publication to its census row, and refuse a section publication
      * whose slug a census sermon already holds without a binding: on import that slug would
-     * conflict with the unbound publication (233/235, review finding 4).
+     * conflict with the unbound publication (233/235, review finding 4). A section publication that
+     * is the main sermon under another key carries the main slug and is bound with it.
      *
      * @param  array<string, mixed>  $service
      * @param  array<int, array<string, mixed>>  $census
-     * A section publication that is the main sermon under another key carries the main slug and
-     * is bound with it.
-     *
      * @param  array<string, int>  $sectionTargets
      * @return list<array{section_key: string, target_sermon_id: int, previous_row: array<string, mixed>, previous_row_hash: string}>
      */
@@ -436,6 +469,7 @@ class ProductionSermonBinding
 
             $targets[$target] = true;
             $this->validateOldAssets($row);
+            $this->guardPlayableIncumbent($row, $publication, $service);
         }
     }
 

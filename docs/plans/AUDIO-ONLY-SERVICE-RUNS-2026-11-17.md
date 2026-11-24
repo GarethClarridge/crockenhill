@@ -1940,6 +1940,23 @@ and still need checking against the code before any fix. Each fix starts with a 
    *Checked 11-23:* the audio path is overwritten unconditionally; how `recording_availability` is carried through
    `boundReplacementAttributes` was not traced. **Do:** enforce R2 at the destination, where the playable alternative exists. Test a
    shifted-ID incumbent with real audio: its page, enclosure and GUID across import, release and rollback.
+
+   **Fixed 11-24 (`ProductionSermonBinding::guardPlayableIncumbent`).**
+   - **The rule:** a publication with no audio may not bind to a production row whose census shows audio that is
+     `hashed` and has bytes, unless those bytes are one of the run's own sources (`historic_import.sources[].sha256`).
+     In that case the silence verdict is about production's own file. Audio already missing in production is no
+     recording to protect.
+   - **Where it runs:** in `validate()`, for the main target and every section target. So it refuses at binding, and
+     again at prepare and import, before any production row is written.
+   - **`recording_availability`** is not in `KEPT_FIELDS`, so the staging value is applied: `no_recording` arrives with
+     the withdrawn audio and `available` with new audio.
+   - **Tests** (`ProductionSermonBindingTest`):
+     - Target 9241 has real audio and is refused. Its row, slug, bytes and history are untouched.
+     - A target whose audio is the run's own judged source is replaced and marked `no_recording`, with the old path kept
+       in the replacement history.
+     - A target whose audio is missing binds.
+   - **Release and rollback are not exercised.** The refused case never reaches them, and the accepted case is the
+     ordinary replacement path the existing release tests cover.
 2. **A correctly signed release can absorb an unrelated published sermon.** `HistoricSermonReleaseAuthorisation::sermonRedirects`
    (384–423) checks only that each source is outside the batch, each target is inside it, and no source repeats. An empty list
    passes, and so does a published source from another occasion. Applying the redirect quarantines that source
