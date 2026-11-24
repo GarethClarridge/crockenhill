@@ -8,6 +8,7 @@ use App\Enums\SermonPublicationState;
 use App\Models\HistoricImportOperation;
 use App\Models\Sermon;
 use App\Models\SermonRedirect;
+use App\Services\HistoricMedia\ProductionSermonBinding;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -35,9 +36,12 @@ final class HistoricSermonRedirects
      * Refuse a batch whose redirects cannot all be applied, before anything is published.
      *
      * @param  list<array{from_sermon_id: int, to_sermon_id: int}>  $redirects
+     * @param  iterable<Sermon>  $releasedSermons
      */
-    public function assertApplicable(HistoricImportOperation $operation, string $batchKey, array $redirects): void
+    public function assertApplicable(HistoricImportOperation $operation, string $batchKey, array $redirects, iterable $releasedSermons): void
     {
+        $this->assertProved($redirects, $releasedSermons);
+
         foreach ($redirects as $redirect) {
             $existing = SermonRedirect::query()->where('from_sermon_id', $redirect['from_sermon_id'])->first();
 
@@ -56,6 +60,43 @@ final class HistoricSermonRedirects
             if (! $from instanceof Sermon || $from->publication_state !== SermonPublicationState::Published) {
                 throw new RuntimeException("Sermon {$redirect['from_sermon_id']} is not a published sermon this batch can absorb.");
             }
+        }
+    }
+
+    /**
+     * The signed redirects must be exactly the pairs the import proved (review blocker 2, 2026-11-23).
+     *
+     * The signature says who approved the list, not that the list is right: on its own it let a batch
+     * absorb any published sermon, from any occasion. The import binds each absorbed row against the
+     * production census and records it on the survivor's latest replacement
+     * ({@see ProductionSermonBinding}), so the pairs a batch may redirect
+     * are those of the sermons it releases. An omitted, swapped or unrelated pair is refused.
+     *
+     * @param  list<array{from_sermon_id: int, to_sermon_id: int}>  $redirects
+     * @param  iterable<Sermon>  $releasedSermons
+     */
+    private function assertProved(array $redirects, iterable $releasedSermons): void
+    {
+        $proved = [];
+
+        foreach ($releasedSermons as $sermon) {
+            $history = $sermon->getAttribute('media_replacement_history');
+            $latest = is_array($history) && $history !== [] ? $history[array_key_last($history)] : null;
+
+            foreach ((array) ($latest['absorbed_sermon_ids'] ?? []) as $absorbedId) {
+                $proved[] = "{$absorbedId}>{$sermon->id}";
+            }
+        }
+
+        $signed = array_map(static fn (array $redirect): string => "{$redirect['from_sermon_id']}>{$redirect['to_sermon_id']}", $redirects);
+        sort($proved);
+        sort($signed);
+
+        if ($signed !== $proved) {
+            throw new RuntimeException(
+                'The signed redirects are not the absorbed pairs this batch\'s import proved: signed ['
+                .implode(', ', $signed).'], proved ['.implode(', ', $proved).'].',
+            );
         }
     }
 

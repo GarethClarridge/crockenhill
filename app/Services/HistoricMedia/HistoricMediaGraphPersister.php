@@ -295,6 +295,8 @@ class HistoricMediaGraphPersister
                     'previous_scripture_filters' => $target->scriptureFilters()->get()->map(
                         static fn (SermonScriptureFilter $filter): array => $filter->getRawOriginal(),
                     )->all(),
+                    // The census-proved rows this run absorbed; release checks its signed redirects against them.
+                    'absorbed_sermon_ids' => array_column($entry['absorbed_targets'] ?? [], 'target_sermon_id'),
                     'replaced_at' => now()->toIso8601String(),
                 ];
                 $corrections = $entry['corrections'] ?? [];

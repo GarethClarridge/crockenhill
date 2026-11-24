@@ -230,9 +230,25 @@ class HistoricProcessingMetadataSerializerTest extends TestCase
         $this->assertSame([], (new HistoricProcessingMetadataSerializer)->serialize([
             'speaker_identification' => ['decision' => 'skipped'],
             'sermon_composition' => ['parts' => []],
-            // Local sermon ids; the destination binds through its own production mapping.
-            'sermon_binding' => ['main_sermon_id' => 235, 'absorbed_sermon_ids' => [], 'linked_section_sermon_ids' => [233]],
         ]));
+    }
+
+    /**
+     * Review blocker 2: the destination has to know how many published rows a run absorbed, or a
+     * production mapping can leave one out. The local sermon ids mean nothing there and stay behind;
+     * the counts and the rule travel, and the mapping names the production rows.
+     */
+    #[Test]
+    public function a_sermon_binding_travels_as_its_rule_and_counts_without_local_ids(): void
+    {
+        $result = (new HistoricProcessingMetadataSerializer)->serialize([
+            'sermon_binding' => [
+                'main_sermon_id' => 142, 'absorbed_sermon_ids' => [143], 'linked_section_sermon_ids' => [],
+                'rule' => 'ordered_join', 'source' => 'audio_only_identity_bindings', 'bindings_sha256' => str_repeat('f', 64),
+            ],
+        ]);
+
+        $this->assertSame(['sermon_binding' => ['absorbed_parts' => 1, 'linked_sections' => 0, 'rule' => 'ordered_join']], $result);
     }
 
     #[Test]

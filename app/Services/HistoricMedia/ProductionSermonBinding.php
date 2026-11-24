@@ -65,7 +65,7 @@ class ProductionSermonBinding
         $targets = [];
         $allocated = [];
         foreach ($mapping as $item) {
-            if (! is_array($item) || array_diff(array_keys($item), ['processing_key', 'target_sermon_id', 'corrections', 'section_targets']) !== []
+            if (! is_array($item) || array_diff(array_keys($item), ['processing_key', 'target_sermon_id', 'corrections', 'section_targets', 'absorbed_targets']) !== []
                 || ! is_string($item['processing_key'] ?? null)
                 || ! array_key_exists('target_sermon_id', $item)
                 || ($item['target_sermon_id'] !== null && (! is_int($item['target_sermon_id']) || $item['target_sermon_id'] < 1))
@@ -93,6 +93,20 @@ class ProductionSermonBinding
                 $this->guardHeld($sectionTarget);
                 $targets[$sectionTarget] = true;
             }
+            $absorbedTargets = $item['absorbed_targets'] ?? [];
+            if (! is_array($absorbedTargets) || ! array_is_list($absorbedTargets)) {
+                throw new RuntimeException('Production binding absorbed targets must list sermon ids.');
+            }
+            foreach ($absorbedTargets as $absorbedTarget) {
+                if (! is_int($absorbedTarget) || $absorbedTarget < 1) {
+                    throw new RuntimeException('Invalid production absorbed target.');
+                }
+                if (isset($targets[$absorbedTarget])) {
+                    throw new RuntimeException('Doubly mapped production sermon id.');
+                }
+                $this->guardHeld($absorbedTarget);
+                $targets[$absorbedTarget] = true;
+            }
         }
         $sourceHash = $bundle['bundle_hash'];
         foreach ($bundle['services'] as &$service) {
@@ -103,6 +117,7 @@ class ProductionSermonBinding
             $target = $runs[$key]['target_sermon_id'];
             $corrections = $runs[$key]['corrections'];
             $sectionTargets = $runs[$key]['section_targets'] ?? [];
+            $absorbedTargets = $runs[$key]['absorbed_targets'] ?? [];
             unset($runs[$key]);
             $row = $target === null ? null : ($census['sermons'][$target] ?? null);
             if ($target !== null && ! is_array($row)) {
@@ -142,12 +157,24 @@ class ProductionSermonBinding
                 $this->retarget($service, $main['slug'], $row['slug'], true);
             }
             $sectionEntries = $this->bindSectionTargets($service, $census['sermons'], $sectionTargets, $this->mainPublication($service)['slug']);
+            $absorbedEntries = [];
+            foreach ($absorbedTargets as $absorbedTarget) {
+                $absorbedRow = $census['sermons'][$absorbedTarget] ?? null;
+                if (! is_array($absorbedRow)) {
+                    throw new RuntimeException('Production absorbed target is absent from census: '.$absorbedTarget);
+                }
+                $absorbedEntries[] = [
+                    'target_sermon_id' => $absorbedTarget,
+                    'previous_row' => $absorbedRow, 'previous_row_hash' => CanonicalJson::hash($absorbedRow),
+                ];
+            }
             $entries[] = [
                 'processing_key' => $key, 'target_sermon_id' => $target,
                 'corrections' => $corrections, 'slug_allocation' => $allocation,
                 'graph_hash' => $service['media_graph']['logical_hash'],
                 'previous_row' => $row, 'previous_row_hash' => CanonicalJson::hash($row),
                 ...($sectionEntries === [] ? [] : ['section_targets' => $sectionEntries]),
+                ...($absorbedEntries === [] ? [] : ['absorbed_targets' => $absorbedEntries]),
             ];
         }
         unset($service);
@@ -197,6 +224,7 @@ class ProductionSermonBinding
                 throw new RuntimeException('Invalid, duplicate or mismatched production binding target.');
             }
             $this->validateSectionTargets($entry, $service, $targets);
+            $this->validateAbsorbedTargets($entry, $service, $targets);
             $corrections = $this->normaliseCorrections($entry['corrections'] ?? null, $target);
             if ($target === null) {
                 if ($entry['previous_row'] !== null) {
@@ -470,6 +498,56 @@ class ProductionSermonBinding
             $targets[$target] = true;
             $this->validateOldAssets($row);
             $this->guardPlayableIncumbent($row, $publication, $service);
+        }
+    }
+
+    /**
+     * The production rows a run absorbs (review blocker 2, 2026-11-23). A run that joined two
+     * published parts carries how many it absorbed (`sermon_binding.absorbed_parts`); the mapping
+     * must name exactly that many census rows, each of the same occasion and replacing nothing else.
+     * Release later reads them from the survivor's replacement history, so a signed redirect can
+     * only absorb a row this binding proved.
+     *
+     * @param  array<string, mixed>  $entry
+     * @param  array<string, mixed>  $service
+     * @param  array<int, true>  $targets
+     */
+    private function validateAbsorbedTargets(array $entry, array $service, array &$targets): void
+    {
+        $absorbed = $entry['absorbed_targets'] ?? [];
+        $expected = data_get($service, 'media_graph.metadata.sermon_binding.absorbed_parts', 0);
+
+        if (! is_array($absorbed) || ! array_is_list($absorbed) || ! is_int($expected)) {
+            throw new RuntimeException('Invalid production absorbed targets.');
+        }
+
+        if (count($absorbed) !== $expected) {
+            throw new RuntimeException("The run absorbed {$expected} published part(s); its binding names ".count($absorbed).' absorbed target(s).');
+        }
+
+        if ($absorbed !== [] && ! is_int($entry['target_sermon_id'] ?? null)) {
+            throw new RuntimeException('Absorbed parts need a replacement target to be absorbed into.');
+        }
+
+        foreach ($absorbed as $item) {
+            $target = is_array($item) ? ($item['target_sermon_id'] ?? null) : null;
+            $row = is_array($item) ? ($item['previous_row'] ?? null) : null;
+
+            if (! is_int($target) || $target < 1 || ! is_array($row) || ($row['id'] ?? null) !== $target
+                || ($item['previous_row_hash'] ?? null) !== CanonicalJson::hash($row)) {
+                throw new RuntimeException('Invalid production absorbed target.');
+            }
+
+            if (isset($targets[$target]) || $target === $entry['target_sermon_id']) {
+                throw new RuntimeException('Doubly mapped production sermon id.');
+            }
+
+            if (! $this->sameService($row, $service)) {
+                throw new RuntimeException("Production absorbed target {$target} is not a sermon of this occasion.");
+            }
+
+            $this->guardHeld($target);
+            $targets[$target] = true;
         }
     }
 

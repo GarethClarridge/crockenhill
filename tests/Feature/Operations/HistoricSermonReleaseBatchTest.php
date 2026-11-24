@@ -247,6 +247,7 @@ class HistoricSermonReleaseBatchTest extends TestCase
             'slug' => 'side-b-continued',
             'publication_state' => SermonPublicationState::Published,
         ]);
+        $this->provedAbsorbing($survivor, [$absorbed->id]);
         $path = $this->authorisation($operation, [$survivor->id], [], overrides: $this->secondVersion([
             'sermon_redirects' => [['from_sermon_id' => $absorbed->id, 'to_sermon_id' => $survivor->id]],
         ]));
@@ -301,6 +302,76 @@ class HistoricSermonReleaseBatchTest extends TestCase
             $this->assertSame(SermonPublicationState::Quarantined, $survivor->fresh()->publication_state, $case);
             $this->assertSame(0, SermonRedirect::query()->count(), $case);
         }
+    }
+
+    /**
+     * Review blocker 2: a correctly signed release could absorb any published sermon. The redirects
+     * must now be exactly the pairs the import proved against the production census, which it
+     * recorded on each survivor's replacement history.
+     */
+    #[Test]
+    public function a_batch_redirects_exactly_the_absorbed_pairs_its_import_proved(): void
+    {
+        $operation = $this->completedOperation();
+        $first = $this->quarantinedSermon($operation);
+        $second = $this->quarantinedSermon($operation);
+        $sideB = fn (string $slug): Sermon => Sermon::factory()->create([
+            'date' => '2026-01-04', 'service' => SermonService::Morning, 'slug' => $slug,
+            'publication_state' => SermonPublicationState::Published,
+        ]);
+        $firstB = $sideB('first-side-b');
+        $secondB = $sideB('second-side-b');
+        $partnerTalk = $sideB('partner-talk');
+        $outsider = Sermon::factory()->create(['publication_state' => SermonPublicationState::Published]);
+        $this->provedAbsorbing($first, [$firstB->id]);
+        $this->provedAbsorbing($second, [$secondB->id]);
+        $proved = [
+            ['from_sermon_id' => $firstB->id, 'to_sermon_id' => $first->id],
+            ['from_sermon_id' => $secondB->id, 'to_sermon_id' => $second->id],
+        ];
+
+        foreach ([
+            'omitted' => [$proved[0]],
+            'none at all' => [],
+            'swapped between survivors' => [
+                ['from_sermon_id' => $firstB->id, 'to_sermon_id' => $second->id],
+                ['from_sermon_id' => $secondB->id, 'to_sermon_id' => $first->id],
+            ],
+            'an unrelated published sermon' => [...$proved, ['from_sermon_id' => $outsider->id, 'to_sermon_id' => $first->id]],
+            'a partner talk the import bound as a section' => [...$proved, ['from_sermon_id' => $partnerTalk->id, 'to_sermon_id' => $second->id]],
+        ] as $case => $redirects) {
+            $path = $this->authorisation($operation, [$first->id, $second->id], [], overrides: $this->secondVersion([
+                'authorisation_id' => 'release-'.md5($case),
+                'batch_key' => 'batch-'.md5($case),
+                'sermon_redirects' => $redirects,
+            ]));
+
+            $this->artisan('historic-import:release-batch', ['authorisation' => $path])->assertFailed();
+            $this->assertSame(SermonPublicationState::Quarantined, $first->fresh()->publication_state, $case);
+            $this->assertSame(SermonPublicationState::Published, $partnerTalk->fresh()->publication_state, $case);
+            $this->assertSame(SermonPublicationState::Published, $outsider->fresh()->publication_state, $case);
+            $this->assertSame(0, SermonRedirect::query()->count(), $case);
+        }
+
+        $path = $this->authorisation($operation, [$first->id, $second->id], [], overrides: $this->secondVersion([
+            'authorisation_id' => 'release-exact', 'batch_key' => 'batch-exact',
+            'sermon_redirects' => array_reverse($proved),
+        ]));
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path])->assertSuccessful();
+        $this->assertSame(2, SermonRedirect::query()->count(), 'The proved pairs apply in any order.');
+    }
+
+    /**
+     * What the import records on a bound survivor: the census rows its run absorbed.
+     *
+     * @param  list<int>  $absorbedIds
+     */
+    private function provedAbsorbing(Sermon $survivor, array $absorbedIds): void
+    {
+        $survivor->forceFill(['media_replacement_history' => [
+            ['processing_key' => 'earlier-run', 'absorbed_sermon_ids' => []],
+            ['processing_key' => 'approved-run', 'absorbed_sermon_ids' => $absorbedIds],
+        ]])->saveQuietly();
     }
 
     #[Test]

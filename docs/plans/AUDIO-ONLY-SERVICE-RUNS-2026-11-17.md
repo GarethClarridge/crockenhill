@@ -1963,6 +1963,30 @@ and still need checking against the code before any fix. Each fix starts with a 
    (`HistoricSermonRedirects.php:54,92`), and nothing there consults the identity bindings. *Checked 11-23.* **Do:** compare the
    batch's exact destination pairs against the approved identity bindings mapped through the production census, including the
    reversed 323/322 pair and the separate 233/235 talk. Test omitted, swapped and unrelated sources.
+
+   **Fixed 11-24.** The destination had nothing to compare against: the approved pairs lived only in staging's
+   `sermon_binding`, which was local-only and held local ids. Now:
+   1. **The bundle carries the count.** `sermon_binding` exports as `{absorbed_parts, linked_sections, rule}`, with no ids.
+   2. **The production mapping names the absorbed rows.** Each run lists `absorbed_targets: [<production ids>]` beside
+      `section_targets`. `ProductionSermonBinding::validateAbsorbedTargets` checks them at binding and again at import:
+      - exactly `absorbed_parts` rows;
+      - each one in the census and of the same date and service;
+      - none held, mapped twice, or the survivor itself;
+      - the survivor must be a replacement target;
+      - the hash-bound `previous_row` is kept, as for section targets.
+   3. **The import records them.** Each survivor's replacement history entry gets `absorbed_sermon_ids`.
+   4. **Release refuses anything else.** `HistoricSermonRedirects::assertProved` refuses unless the signed redirects are
+      exactly the pairs on the latest history entry of each sermon the batch releases. A version 1 authorisation signs no
+      redirects, so it now refuses a batch whose survivors proved an absorption, rather than leaving both parts public.
+   - **Tests:**
+     - `ProductionSermonBindingTest`: the absorbed row is bound and recorded. The mapping is refused when the row is
+       omitted, when there is one too many, when it names another occasion, the survivor itself or a row absent from the
+       census, or when the run absorbed nothing. Absorbed targets are covered by the binding hash.
+     - `HistoricSermonReleaseBatchTest`: refuses an omitted pair, no pairs at all, pairs swapped between two survivors
+       (the 323/322 shape), an unrelated published sermon, and a same-occasion partner talk (the 233 shape). The proved
+       pairs release in either order.
+   - **Operator action:** every ordered-join run (the 16 `SETTLED_JOINS`, 142/143 and the rest) needs `absorbed_targets`
+     in its production mapping. The 233/235 template needs none: 233 is a section target, not absorbed.
 3. **Ordinary processing produces metadata that cannot be exported.** These keys appear in none of `PORTABLE_KEYS`,
    `LOCAL_ONLY_KEYS` or `RUNTIME_KEYS`, so `HistoricProcessingMetadataSerializer::serialize` throws "Unclassified processing
    metadata" on any run that carries them:

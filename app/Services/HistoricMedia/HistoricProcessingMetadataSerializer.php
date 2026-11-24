@@ -31,6 +31,8 @@ class HistoricProcessingMetadataSerializer
         'join_check',
         'leading_quiet',
         'leading_quiet_spans',
+        // As counts and its rule only; see portableSermonBinding().
+        'sermon_binding',
     ];
 
     /** The fields of `trim` that describe the files: their spans, durations and how they were planned. */
@@ -133,8 +135,6 @@ class HistoricProcessingMetadataSerializer
         'upload_time',
         'video_quality',
         'visual_analysis_progress',
-        // Local sermon ids the run re-cuts; the destination binds through ProductionSermonBinding.
-        'sermon_binding',
     ];
 
     /**
@@ -219,6 +219,10 @@ class HistoricProcessingMetadataSerializer
                 $value = $this->portableServiceStructure($value);
             }
 
+            if ($key === 'sermon_binding' && is_array($value)) {
+                $value = $this->portableSermonBinding($value);
+            }
+
             if ($key === 'trim' && is_array($value)) {
                 $value = $this->portableCut($key, $value, self::TRIM_FIELDS);
             }
@@ -242,6 +246,29 @@ class HistoricProcessingMetadataSerializer
         ksort($portable);
 
         return $portable;
+    }
+
+    /**
+     * The sermon rows a run re-cuts are local ids, which mean nothing at the destination; there the
+     * production mapping names the rows (ProductionSermonBinding). What must travel is how many
+     * published parts the run absorbed and how many sections it linked, so a mapping that leaves an
+     * absorbed row out is refused (review blocker 2, 2026-11-23). The block is idempotent: a block
+     * already in this form is carried as it is.
+     *
+     * @param  array<string, mixed>  $binding
+     * @return array{absorbed_parts: int, linked_sections: int, rule: string}
+     */
+    private function portableSermonBinding(array $binding): array
+    {
+        $count = static fn (string $ids, string $carried): int => is_array($binding[$ids] ?? null)
+            ? count($binding[$ids])
+            : (is_int($binding[$carried] ?? null) ? $binding[$carried] : 0);
+
+        return [
+            'absorbed_parts' => $count('absorbed_sermon_ids', 'absorbed_parts'),
+            'linked_sections' => $count('linked_section_sermon_ids', 'linked_sections'),
+            'rule' => (string) ($binding['rule'] ?? ''),
+        ];
     }
 
     /**

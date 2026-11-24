@@ -128,7 +128,7 @@ class HistoricSermonPublicationService
         $batchKey = is_array($authorisation) && is_string($authorisation['batch_key'] ?? null) ? $authorisation['batch_key'] : '';
         /** @var list<array{from_sermon_id: int, to_sermon_id: int}> $redirects */
         $redirects = is_array($authorisation) && is_array($authorisation['sermon_redirects'] ?? null) ? $authorisation['sermon_redirects'] : [];
-        $this->redirects->assertApplicable($operation, $batchKey, $redirects);
+        $this->redirects->assertApplicable($operation, $batchKey, $redirects, $sermons);
 
         /**
          * Plan §4.2.1, asked once and up front. The object store refuses the

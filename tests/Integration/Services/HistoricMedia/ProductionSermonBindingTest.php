@@ -22,6 +22,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
@@ -745,6 +746,105 @@ class ProductionSermonBindingTest extends TestCase
     }
 
     /**
+     * Review blocker 2: a run that joined two published parts absorbs the second. The mapping names
+     * the production row it absorbs, checked against the census like any target, and the import
+     * records it on the survivor, which is what release later checks its signed redirects against.
+     */
+    #[Test]
+    public function an_absorbed_part_is_bound_to_its_census_row_and_recorded_on_the_survivor(): void
+    {
+        [$target, $bundle] = $this->fixture(9142, [], [$this->sideB(9143)], $this->absorbedOne());
+
+        $bound = $this->bindWith($bundle, ['processing_key' => 'approved-run', 'target_sermon_id' => $target->id, 'absorbed_targets' => [9143]]);
+        Bus::fake();
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+
+        $history = $target->fresh()->getAttribute('media_replacement_history');
+        $this->assertSame([9143], $history[array_key_last($history)]['absorbed_sermon_ids']);
+        $this->assertSame('published', Sermon::query()->find(9143)?->publication_state->value, 'Import absorbs nothing; release does.');
+    }
+
+    /**
+     * @return iterable<string, array{list<int>, string}>
+     */
+    public static function badAbsorbedTargets(): iterable
+    {
+        yield 'omitted' => [[], 'absorbed'];
+        yield 'one too many' => [[9143, 9144], 'absorbed'];
+        yield 'another occasion' => [[9145], 'absorbed'];
+        yield 'the survivor itself' => [[9142], 'Doubly mapped'];
+        yield 'absent from the census' => [[9999], 'absorbed'];
+    }
+
+    /**
+     * @param  list<int>  $absorbed
+     */
+    #[Test]
+    #[DataProvider('badAbsorbedTargets')]
+    public function a_mapping_must_name_exactly_the_absorbed_rows_of_the_same_occasion(array $absorbed, string $message): void
+    {
+        [$target, $bundle] = $this->fixture(9142, [], [
+            $this->sideB(9143), $this->sideB(9144, 'side-b-again'), $this->sideB(9145, 'other-day', '2026-08-09'),
+        ], $this->absorbedOne());
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage($message);
+
+        $this->bindWith($bundle, ['processing_key' => 'approved-run', 'target_sermon_id' => $target->id, 'absorbed_targets' => $absorbed]);
+    }
+
+    #[Test]
+    public function a_run_that_absorbed_nothing_may_not_name_an_absorbed_row(): void
+    {
+        [$target, $bundle] = $this->fixture(9142, [], [$this->sideB(9143)]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('absorbed');
+
+        $this->bindWith($bundle, ['processing_key' => 'approved-run', 'target_sermon_id' => $target->id, 'absorbed_targets' => [9143]]);
+    }
+
+    #[Test]
+    public function absorbed_targets_are_covered_by_the_binding_hash(): void
+    {
+        [$target, $bundle] = $this->fixture(9142, [], [$this->sideB(9143), $this->sideB(9144, 'side-b-again')], $this->absorbedOne());
+        $bound = $this->bindWith($bundle, ['processing_key' => 'approved-run', 'target_sermon_id' => $target->id, 'absorbed_targets' => [9143]]);
+        $bound['production_binding']['entries'][0]['absorbed_targets'][0]['target_sermon_id'] = 9144;
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('binding hash');
+
+        app(HistoricProcessingResultBundle::class)->validate($this->rehash($bound));
+    }
+
+    /** @return array<string, mixed> */
+    private function absorbedOne(): array
+    {
+        return ['sermon_binding' => ['main_sermon_id' => 1, 'absorbed_sermon_ids' => [2], 'linked_section_sermon_ids' => [], 'rule' => 'ordered_join']];
+    }
+
+    /** @return array<string, mixed> */
+    private function sideB(int $id, string $slug = 'side-b-continued', string $date = '2026-08-02'): array
+    {
+        return [
+            'id' => $id, 'slug' => $slug, 'date' => $date, 'service' => 'morning', 'reference' => null,
+            'publication_state' => 'published', 'audio_file_path' => null, 'video_file_path' => null,
+            'transcript_file_path' => null, 'thumbnail_file_path' => null, 'asset_disk' => 'binding_old',
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $bundle
+     * @param  array<string, mixed>  $mapping
+     * @return array<string, mixed>
+     */
+    private function bindWith(array $bundle, array $mapping): array
+    {
+        return app(ProductionSermonBinding::class)->bind($bundle, $this->folder.'/census.jsonl', [$mapping]);
+    }
+
+    /**
      * @param  list<string>  $sourceHashes
      * @param  array<string, mixed>  $targetOverrides
      * @return array{Sermon, array<string, mixed>}
@@ -872,9 +972,10 @@ class ProductionSermonBindingTest extends TestCase
     /**
      * @param  array<string, mixed>  $targetOverrides
      * @param  list<array<string, mixed>>  $occupants
+     * @param  array<string, mixed>  $runMetadata
      * @return array{Sermon, array<string, mixed>}
      */
-    private function fixture(?int $targetId = null, array $targetOverrides = [], array $occupants = []): array
+    private function fixture(?int $targetId = null, array $targetOverrides = [], array $occupants = [], array $runMetadata = []): array
     {
         $source = Sermon::factory()->create([
             'title' => 'Approved local title', 'summary' => 'Approved local summary',
@@ -887,7 +988,7 @@ class ProductionSermonBindingTest extends TestCase
             'processing_id' => 'approved-run', 'sermon_id' => $source->id,
             'file_hash' => str_repeat('e', 64),
             'audio_file_path' => null, 'video_file_path' => null, 'transcript_file_path' => null,
-            'processing_metadata' => ['service_artifacts' => []], 'church_service_id' => null,
+            'processing_metadata' => ['service_artifacts' => [], ...$runMetadata], 'church_service_id' => null,
         ]);
         $graph = app(HistoricProcessingResultInventory::class)->build($run);
         $source->deleteQuietly();
