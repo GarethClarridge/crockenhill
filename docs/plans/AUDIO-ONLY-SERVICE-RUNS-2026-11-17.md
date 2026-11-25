@@ -2554,3 +2554,77 @@ provisional; the window hashes and held-out listening are not done). Each fix st
   which settles the split/whole flip `f12a5e664` addressed (`UnifiedMediaProcessor.php:109–134`, `JoinSpeechEvidence.php:80`).
 - RSS GUIDs derive from sermon IDs, both feed cache paths filter out zero-length enclosures, and v2 requires a media entry for
   every named song clip (`rss/feed.blade.php:54`, `PodcastFeedService.php:62–78`, `HistoricSermonReleaseAuthorisation.php:365–374`).
+
+### 15.5 Stage C re-run checklist (written 11-25; not started)
+
+The canary clone (`../crockenhill-audio-canary`, operation `historic-8389fb913ddbdf22532255be83b48843`, `planned`, deadline
+2026-12-31) was kept on 11-24 with its 27 runs, rulings and holds. This brings it up to date and finishes §8's stage C. Nothing
+here starts until the operator says go. Run the clone's artisan with
+`docker exec -u 501 -w /var/www/html crockenhill-audio-canary-canary-tools-1 php artisan`.
+
+**Cost.** The 11-19 → 11-22 canary made 238 paid chat calls for 27 runs, ~1.65M input (0.60M cached) and ~0.44M output tokens:
+about $0.40–0.75 in all at R17's prices, mostly flex. That is 2–3 cents a service, almost all of it the four structure draws.
+Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-service dispatch is roughly $10–25.
+
+**0. Before anything runs**
+- [ ] No data pass on main: `ps -eo etime,command | grep artisan`. The host Whisper (:2022) and classifier (:2023) are shared
+      with main, so no main pass runs alongside.
+- [ ] Docker free space ≥ 20 GiB (binlog purge if not, runbook §9), and `/Volumes/Staging` mounted (the clone's disks are under
+      `/Volumes/Staging/AudioCanary/`).
+- [ ] The clone's `.env` still blanks `HOST_FFMPEG_URL`, because the host ffmpeg maps main's real paths.
+
+**1. Bring the clone to the candidate**
+- [ ] Pin the commit: `git fetch origin master && git checkout -B audio-canary-20261119 <master HEAD>`. Record it here.
+- [ ] Apply pending migrations to the canary database only, after `migrate:status` lists them. At least
+      `2026_11_25_083414` (`rolled_back_at`) and `2026_11_25_151806` (`audio_duration`).
+- [ ] Restart the canary workers. Check `ps` ELAPSED and that `CodeRevision` equals main's.
+- [ ] **Freeze point.** Parts 3–5 need the frozen candidate: 8(c) rebuilt and heard in the replay (§15.3 item 1), then the one
+      `MediaProcessingVersion` bump (§15.2). Parts 2a–2c do not, and can run first.
+
+**2. Measurements that do not need the freeze**
+- [ ] **2a. Pause and resume, live** (§15.3 item 3). Use `ROUND_TOOLS=crockenhill-audio-canary-canary-tools-1
+      ROUND_PROJECT=crockenhill-audio-canary scripts/historic-round/round.sh pause` mid-cut. Confirm it runs as a user that can
+      write the clone's storage: it runs as `sail`, and the clone uses uid 501. Then:
+      - every queue is paused and the in-flight job finishes;
+      - `historic-import:dispatch-audio-services` refuses ("paused");
+      - `resume` lets work continue, and the cut completes and matches a cut that was not paused.
+- [ ] **2b. Memory, 12(c).** Find the longest speech part that qualifies for the denoiser among the canary runs (235's sermon
+      part is 1,626.9 s; check for longer). Run its speech treatment under the production PHP `memory_limit`, and record peak
+      RSS (`/usr/bin/time -v`). Compare it with the 1,968 MiB droplet, less what else runs there.
+- [ ] **2c. Weekly audio-only upload with no email, 14.** Upload one recent audio-only service through the ordinary upload path,
+      with no order-of-service email for that date. Then check:
+      - the church-service row exists before the ensemble snapshot;
+      - any hold is answerable (evidence current);
+      - the cut, treatment and MP3 duration are as expected.
+      The operator picks the recording. It runs on local Whisper; production's provider (R13, R21) is qualified separately.
+
+**3. Re-run the canary set on the frozen candidate**
+- [ ] Withdraw and re-dispatch the canary occasions in `bindings-canary.json` (`UnifiedMediaProcessor::cancel()` clears the
+      dedup key). Re-apply the recorded rulings where the evidence still fits; anything newly raised is a finding.
+- [ ] Check content against the ground truth (`storage/scratch/audio-only-20261118/a3/GROUND-TRUTH.md`, §8's pass criteria):
+      - first and last substantive words, every join, songs, partials and exclusions;
+      - 128's two disputes, 241's opening, the 235 edge (`s235-edge`) and the moved songs;
+      - 8(c)'s moved edges heard at normal speed.
+- [ ] One listening page for what needs the operator's ear only (triage from words and levels first).
+
+**4. Real-bundle release rehearsal** (the parts the rehearsal test cannot cover)
+- [ ] Export the completed canary runs (`historic:export-processing-results`) and the matching convergence bundle.
+- [ ] Production-shaped destination: a separate database and separate disks, rows under shifted primary keys, and an app pointed
+      at it so real HTTP responses can be read. **Never activate the staging context on it, and mount the staging disks
+      read-only** (the 10-29 and 11-07 incidents).
+- [ ] Census (taken after `de926189e`). Then bind with the 233/235 mapping (template `a3/mapping-233-235.template.json`) and
+      `absorbed_targets` for every ordered join.
+- [ ] Converge (Bundles A and B), sign and release, roll back, retry. Before and after each step, compare:
+      - each sermon's page, audio, API, feed GUID and duration, and served sitemap;
+      - song clips and private song access.
+- [ ] Q3a before any production row changes.
+
+**5. Capacity** (§8, §15.3 item 3)
+- [ ] From the re-run: eligible minutes, throughput per stage, p95 wall time, queue waits, CPU, disk high-water mark, memory peak
+      (2b), retries, holds and operator minutes per service.
+- [ ] Paid calls: total the `OpenAI chat completion usage` lines by operation, as above. That is the spend check between passes
+      that replaced `max_cost_minor_units`.
+- [ ] Set worker widths, the free-space floor and pause/resume criteria from these numbers.
+
+**Pass:** §8's content, publication and effort criteria. A repeatable defect is fixed, and its cases are re-run before the
+773-recording dispatch (stage D, held-out set first, after the video round under G17).
