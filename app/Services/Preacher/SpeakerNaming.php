@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Preacher;
 
 use App\Data\SpeakerNamingVerdict;
+use App\Enums\TalkType;
 use App\Models\Sermon;
+use App\Models\ServiceSection;
 use App\Models\SpeakerEmbedding;
 use App\Models\SpeakerNameMention;
 
@@ -37,26 +39,51 @@ class SpeakerNaming
     public function evidenceForSermon(Sermon $sermon): array
     {
         return [
-            'written' => $this->writtenEvidence($sermon),
-            'voice' => $this->voiceEvidence($sermon),
+            'written' => $this->writtenEvidence($sermon->date->toDateString(), $sermon->service?->value, ['preaching']),
+            'voice' => $this->voiceEvidence(['sermon_id' => $sermon->id]),
+        ];
+    }
+
+    public function verdictForSection(ServiceSection $section): SpeakerNamingVerdict
+    {
+        $evidence = $this->evidenceForSection($section);
+
+        return $this->rule->decide($evidence['written'], $evidence['voice']);
+    }
+
+    /**
+     * A talk's evidence: what its own service's order and email name for a talk, and its voice.
+     *
+     * A talk whose type is confirmed as a children's talk reads only children's-talk mentions;
+     * any other talk reads the other-talk mentions as well, since the type is often not yet known.
+     *
+     * @return array{written: list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}>, voice: list<array{preacher_id: int, similarity: float, recordings: int}>}
+     */
+    public function evidenceForSection(ServiceSection $section): array
+    {
+        $service = $section->churchServiceItem?->churchService;
+        $roles = $section->publicationTalkType() === TalkType::ChildrensTalk ? ['childrens_talk'] : ['childrens_talk', 'other_talk'];
+
+        return [
+            'written' => $service === null ? [] : $this->writtenEvidence($service->date->toDateString(), $service->service->value, $roles),
+            'voice' => $this->voiceEvidence(['service_section_id' => $section->id]),
         ];
     }
 
     /**
-     * Preaching mentions bound to this sermon's date, from current extractions only. A mention
-     * with the sermon's own service is exact; one with no service is date-only. A mention
-     * naming the other service that day is evidence about a different recording.
+     * Mentions of these roles bound to a date, from current extractions only. A mention with the
+     * recording's own service is exact; one with no service is date-only. A mention naming the
+     * other service that day is evidence about a different recording.
      *
+     * @param  list<string>  $roles
      * @return list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}>
      */
-    private function writtenEvidence(Sermon $sermon): array
+    private function writtenEvidence(string $date, ?string $service, array $roles): array
     {
-        $date = $sermon->date->toDateString();
-        $service = $sermon->service?->value;
         $written = [];
 
         SpeakerNameMention::query()
-            ->where('role', 'preaching')
+            ->whereIn('role', $roles)
             ->whereDate('target_date', $date)
             ->whereHas('extraction', fn ($query) => $query->whereNull('superseded_at'))
             ->get()
@@ -98,12 +125,13 @@ class SpeakerNaming
     }
 
     /**
+     * @param  array<string, int>  $key  The sermon or talk section the embedding belongs to.
      * @return list<array{preacher_id: int, similarity: float, recordings: int}>
      */
-    private function voiceEvidence(Sermon $sermon): array
+    private function voiceEvidence(array $key): array
     {
         $embedding = SpeakerEmbedding::query()
-            ->where('sermon_id', $sermon->id)
+            ->where($key)
             ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
             ->where('status', SpeakerEmbedding::STATUS_EMBEDDED)
             ->first();

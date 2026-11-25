@@ -6,8 +6,6 @@ namespace Tests\Feature\Operations;
 
 use App\Actions\Publication\ApproveSectionForPublication;
 use App\Actions\ServiceReview\SaveServiceSection;
-use App\Contracts\SpeakerIdentificationInterface;
-use App\Data\SpeakerMatchResult;
 use App\Enums\AudioProfile;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -20,7 +18,6 @@ use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
-use App\Models\SpeakerProfile;
 use App\Models\User;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
@@ -35,6 +32,7 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Concerns\SeedsSpeakerVoices;
 use Tests\Support\PublicationCandidateFixture;
 use Tests\TestCase;
 
@@ -51,6 +49,7 @@ use Tests\TestCase;
 class TalkPublicationWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+    use SeedsSpeakerVoices;
 
     /**
      * @return array<string, array{TalkType}>
@@ -98,18 +97,10 @@ class TalkPublicationWorkflowTest extends TestCase
         Storage::disk('local')->put('livestreams/source.mp4', 'source-video');
 
         $preacher = Preacher::factory()->create(['name' => 'Mary Helper']);
-        $profile = SpeakerProfile::factory()->create(['preacher_id' => $preacher->id, 'is_active' => true]);
-
-        // The speaker-identification provider is the only AI dependency; mock it to a match
-        // so the children's-talk speaker resolves automatically (no manual review needed).
-        $speakerService = $this->createStub(SpeakerIdentificationInterface::class);
-        $speakerService->method('identify')->willReturn(SpeakerMatchResult::matched(
-            $profile->load('preacher'),
-            0.93,
-            0.61,
-            [$profile->id => 0.93],
-        ));
-        $this->instance(SpeakerIdentificationInterface::class, $speakerService);
+        // The voice encoder is the only AI dependency; stage a library and a voice it matches so the
+        // children's-talk speaker resolves automatically (no manual review needed).
+        $this->commonSpeaker($preacher);
+        $this->sectionVoice([0.99, 0.141]);
 
         $section = ServiceSection::factory()->create([
             'media_processing_log_id' => $processingLog->id,

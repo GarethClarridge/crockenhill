@@ -39,11 +39,12 @@ class SpeakerVoiceLibrary
         $vector = $subject->embedding;
         $subjectSermon = $subject->sermon;
 
-        if ($vector === null || $subjectSermon === null) {
+        if ($vector === null || ($subjectSermon === null && $subject->service_section_id === null)) {
             return [];
         }
 
-        $subjectDate = $subjectSermon->date->toDateString();
+        // A talk is a different recording from any sermon that day, so nothing is skipped for it.
+        $subjectDate = $subjectSermon?->date->toDateString();
         $best = [];
         $counts = [];
 

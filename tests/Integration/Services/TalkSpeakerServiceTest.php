@@ -5,24 +5,32 @@ declare(strict_types=1);
 namespace Tests\Integration\Services;
 
 use App\Actions\HoldSectionForContentReview;
-use App\Contracts\SpeakerIdentificationInterface;
-use App\Data\SpeakerMatchResult;
+use App\Data\SpeakerEmbeddingResult;
+use App\Enums\PreacherSource;
 use App\Enums\ServiceSectionType;
+use App\Models\ChurchService;
+use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
+use App\Models\Sermon;
 use App\Models\ServiceSection;
-use App\Models\SpeakerProfile;
+use App\Models\SpeakerEmbedding;
+use App\Models\SpeakerNameExtraction;
+use App\Models\SpeakerNameMention;
+use App\Services\Preacher\EcapaSpeakerIdentificationService;
 use App\Services\Preacher\TalkSpeakerService;
 use App\Support\MediaAssetPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Concerns\SeedsSpeakerVoices;
 use Tests\TestCase;
 
 class TalkSpeakerServiceTest extends TestCase
 {
     use RefreshDatabase;
+    use SeedsSpeakerVoices;
 
     /**
      * Put a real file behind a section's audio path.
@@ -39,13 +47,19 @@ class TalkSpeakerServiceTest extends TestCase
         return $path;
     }
 
+    private function encoderMustNotRun(): void
+    {
+        $encoder = $this->createMock(EcapaSpeakerIdentificationService::class);
+        $encoder->expects($this->never())->method('extractEmbedding');
+        $this->instance(EcapaSpeakerIdentificationService::class, $encoder);
+    }
+
     // ── detectAndStore ────────────────────────────────────────────────────────
 
     #[Test]
     public function dispositioning_a_speaker_question_recomputes_review_using_current_policy(): void
     {
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldNotReceive('identify');
+        $this->encoderMustNotRun();
 
         foreach ([
             [['structure_oos_cross_type_inversion'], false],
@@ -70,8 +84,7 @@ class TalkSpeakerServiceTest extends TestCase
     #[Test]
     public function it_does_nothing_when_section_type_is_not_childrens_talk(): void
     {
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldNotReceive('identify');
+        $this->encoderMustNotRun();
 
         $this->app->forgetInstance(TalkSpeakerService::class);
 
@@ -96,8 +109,7 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.provider' => 'null',
         ]);
 
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldNotReceive('identify');
+        $this->encoderMustNotRun();
 
         $this->app->forgetInstance(TalkSpeakerService::class);
 
@@ -127,8 +139,7 @@ class TalkSpeakerServiceTest extends TestCase
     #[Test]
     public function it_dispositions_rather_than_reviews_when_the_audio_path_is_absent(): void
     {
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldNotReceive('identify');
+        $this->encoderMustNotRun();
 
         $this->app->forgetInstance(TalkSpeakerService::class);
 
@@ -164,17 +175,8 @@ class TalkSpeakerServiceTest extends TestCase
         ]);
 
         $preacher = Preacher::factory()->create(['name' => 'Shadow Talk Speaker']);
-        SpeakerProfile::factory()->create(['preacher_id' => $preacher->id]);
-
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldReceive('identify')->once()->andReturn(new SpeakerMatchResult(
-            matched: true,
-            matchedPreacherId: $preacher->id,
-            matchedPreacherName: $preacher->name,
-            topScore: 0.92,
-            secondScore: 0.45,
-            margin: 0.47,
-        ));
+        $this->commonSpeaker($preacher);
+        $this->sectionVoice([0.99, 0.141]);
 
         $this->stageSectionAudio();
         $this->app->forgetInstance(TalkSpeakerService::class);
@@ -217,12 +219,8 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.provider' => 'null',
         ]);
 
-        SpeakerProfile::factory()->create(['preacher_id' => Preacher::factory()->create()->id]);
-
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldReceive('identify')->once()->andReturn(
-            SpeakerMatchResult::noMatch(0.40, 0.35, [], 'Score below threshold')
-        );
+        $this->commonSpeaker(Preacher::factory()->create());
+        $this->sectionVoice([0.0, 1.0]);
 
         $this->stageSectionAudio();
         $this->app->forgetInstance(TalkSpeakerService::class);
@@ -259,20 +257,8 @@ class TalkSpeakerServiceTest extends TestCase
 
         $preacher = Preacher::factory()->create(['name' => 'Jane Smith']);
 
-        // A SpeakerProfile must exist so eligibleProfiles() returns a non-empty collection
-        SpeakerProfile::factory()->create(['preacher_id' => $preacher->id]);
-
-        $matchResult = new SpeakerMatchResult(
-            matched: true,
-            matchedPreacherId: $preacher->id,
-            matchedPreacherName: $preacher->name,
-            topScore: 0.92,
-            secondScore: 0.45,
-            margin: 0.47,
-        );
-
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldReceive('identify')->once()->andReturn($matchResult);
+        $this->commonSpeaker($preacher);
+        $this->sectionVoice([0.99, 0.141]);
 
         $this->stageSectionAudio();
         $this->app->forgetInstance(TalkSpeakerService::class);
@@ -314,17 +300,8 @@ class TalkSpeakerServiceTest extends TestCase
         ]);
 
         $preacher = Preacher::factory()->create(['name' => 'Jane Smith']);
-        SpeakerProfile::factory()->create(['preacher_id' => $preacher->id]);
-
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldReceive('identify')->once()->andReturn(new SpeakerMatchResult(
-            matched: true,
-            matchedPreacherId: $preacher->id,
-            matchedPreacherName: $preacher->name,
-            topScore: 0.92,
-            secondScore: 0.45,
-            margin: 0.47,
-        ));
+        $this->commonSpeaker($preacher);
+        $this->sectionVoice([0.99, 0.141]);
 
         $this->stageSectionAudio();
         $this->app->forgetInstance(TalkSpeakerService::class);
@@ -368,11 +345,8 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.provider' => 'null',
         ]);
 
-        // A SpeakerProfile must exist so eligibleProfiles() returns a non-empty collection
-        SpeakerProfile::factory()->create();
-
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldReceive('identify')->once()->andReturn(SpeakerMatchResult::noMatch(topScore: 0.4));
+        $this->commonSpeaker(Preacher::factory()->create());
+        $this->sectionVoice([0.0, 1.0]);
 
         $this->stageSectionAudio();
         $this->app->forgetInstance(TalkSpeakerService::class);
@@ -395,17 +369,14 @@ class TalkSpeakerServiceTest extends TestCase
     }
 
     #[Test]
-    public function it_keeps_a_prediction_without_opening_review_when_no_compatible_profile_exists(): void
+    public function it_waits_for_a_person_when_no_voice_and_no_written_name_can_name_the_speaker(): void
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.mode' => 'enforce',
-            'media-processing.speaker_identification.provider' => 'resemblyzer',
-            'media-processing.speaker_identification.model_version' => 'v1.0',
         ]);
 
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldNotReceive('identify');
+        $this->sectionVoice([0.99, 0.141]);
 
         $this->stageSectionAudio();
         $this->app->forgetInstance(TalkSpeakerService::class);
@@ -422,13 +393,14 @@ class TalkSpeakerServiceTest extends TestCase
         $section->save();
 
         $fresh = $section->fresh();
-        $this->assertFalse($fresh->needs_manual_review);
-        $this->assertSame('no_profiles', $fresh->metadata['talk_speaker']['predicted']['outcome'] ?? null);
-        $this->assertNotContains('talk_speaker_review', $fresh->metadata['review_flags'] ?? []);
+        // Nothing known about anyone: the talk waits for a person rather than going unasked.
+        $this->assertTrue($fresh->needs_manual_review);
+        $this->assertSame('no_match', $fresh->metadata['talk_speaker']['predicted']['outcome'] ?? null);
+        $this->assertContains('talk_speaker_review', $fresh->metadata['review_flags'] ?? []);
     }
 
     #[Test]
-    public function it_withdraws_review_for_a_short_talk_even_when_profiles_exist(): void
+    public function it_withdraws_review_for_a_short_talk_even_when_a_voice_library_exists(): void
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
@@ -437,13 +409,11 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.provider' => 'null',
         ]);
 
-        // The profile is the point: before 2026-09-03 an eligible profile sent every
+        // The library is the point: before 2026-09-03 an eligible library sent every
         // non-matching outcome down the review branch, so a 12-second talk opened a
         // question about audio too short to answer it.
-        SpeakerProfile::factory()->create();
 
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldNotReceive('identify');
+        $this->encoderMustNotRun();
 
         $this->stageSectionAudio();
         $this->app->forgetInstance(TalkSpeakerService::class);
@@ -479,10 +449,7 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.provider' => 'null',
         ]);
 
-        SpeakerProfile::factory()->create();
-
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldNotReceive('identify');
+        $this->encoderMustNotRun();
 
         // Path recorded, file gone — the ordinary state of a published section whose audio
         // has been cleaned up while the run's full audio is retained.
@@ -508,7 +475,7 @@ class TalkSpeakerServiceTest extends TestCase
     }
 
     #[Test]
-    public function it_keeps_the_named_shortlist_when_the_model_cannot_separate_the_candidates(): void
+    public function it_keeps_the_named_shortlist_when_the_voice_cannot_name_one_speaker(): void
     {
         config([
             'media-processing.speaker_identification.enabled' => true,
@@ -519,20 +486,9 @@ class TalkSpeakerServiceTest extends TestCase
 
         $first = Preacher::factory()->create(['name' => 'Mark Drury']);
         $second = Preacher::factory()->create(['name' => 'Laurie Everest']);
-        SpeakerProfile::factory()->create(['preacher_id' => $first->id]);
-
-        $candidates = [
-            ['preacher_id' => $first->id, 'preacher_name' => 'Mark Drury', 'score' => 0.838],
-            ['preacher_id' => $second->id, 'preacher_name' => 'Laurie Everest', 'score' => 0.751],
-        ];
-
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldReceive('identify')->once()->andReturn(SpeakerMatchResult::noMatch(
-            topScore: 0.838,
-            secondScore: 0.751,
-            reason: 'Margin below threshold',
-            candidates: $candidates,
-        ));
+        $this->commonSpeaker($first, [1.0, 0.0], recordings: 3);
+        $this->commonSpeaker($second, [0.6, 0.8], recordings: 1);
+        $this->sectionVoice([0.99, 0.141]);
 
         $this->stageSectionAudio();
         $this->app->forgetInstance(TalkSpeakerService::class);
@@ -553,8 +509,9 @@ class TalkSpeakerServiceTest extends TestCase
 
         // The question stays open — but it is now a shortlist rather than a blank.
         $this->assertTrue($fresh->needs_manual_review);
-        // assertEquals, not assertSame: the metadata wrapper canonicalises JSON key order.
-        $this->assertEquals($candidates, $fresh->metadata?->toArray()['talk_speaker']['predicted']['candidates'] ?? null);
+        $candidates = $fresh->metadata?->toArray()['talk_speaker']['predicted']['candidates'] ?? [];
+        $this->assertSame([$first->id, $second->id], array_column($candidates, 'preacher_id'));
+        $this->assertSame(['Mark Drury', 'Laurie Everest'], array_column($candidates, 'preacher_name'));
     }
 
     /**
@@ -579,10 +536,7 @@ class TalkSpeakerServiceTest extends TestCase
             ],
         ]);
 
-        SpeakerProfile::factory()->create();
-
-        $speaker = $this->mock(SpeakerIdentificationInterface::class);
-        $speaker->shouldNotReceive('identify');
+        $this->encoderMustNotRun();
 
         $this->app->forgetInstance(TalkSpeakerService::class);
 
@@ -605,6 +559,126 @@ class TalkSpeakerServiceTest extends TestCase
         $this->assertSame('error', $fresh->metadata?->toArray()['talk_speaker']['predicted']['outcome'] ?? null);
         $this->assertContains('talk_speaker_review', $fresh->metadata?->toArray()['review_flags'] ?? []);
         $this->assertTrue($fresh->needs_manual_review);
+    }
+
+    // ── The naming rule for talks ─────────────────────────────────────────────
+
+    /**
+     * @return array{0: ServiceSection, 1: ChurchService}
+     */
+    private function talkInService(string $date = '2026-11-22', string $service = 'morning'): array
+    {
+        $churchService = ChurchService::factory()->create(['date' => $date, 'service' => $service]);
+        $item = ChurchServiceItem::factory()->create(['church_service_id' => $churchService->id]);
+
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
+            'church_service_item_id' => $item->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'extracted_audio_path' => 'sections/talk.mp3',
+            'duration' => 120,
+            'metadata' => ['classification_mode' => 'llm_structure'],
+        ]);
+
+        return [$section, $churchService];
+    }
+
+    private function talkMention(ChurchService $service, Preacher $preacher, string $role, ?string $on = null): void
+    {
+        SpeakerNameMention::factory()->create([
+            'speaker_name_extraction_id' => SpeakerNameExtraction::factory()->create(['superseded_at' => null])->id,
+            'target_date' => $service->date->toDateString(),
+            'target_service' => $on ?? $service->service->value,
+            'role' => $role,
+            'spoken_name' => $preacher->name,
+            'resolution' => 'full_name',
+            'preacher_id' => $preacher->id,
+            'candidate_preacher_ids' => [$preacher->id],
+        ]);
+    }
+
+    private function enforceTalkNaming(): void
+    {
+        config([
+            'media-processing.speaker_identification.enabled' => true,
+            'media-processing.speaker_identification.mode' => 'enforce',
+            'media-processing.speaker_identification.min_duration' => 30,
+        ]);
+        $this->stageSectionAudio();
+        $this->app->forgetInstance(TalkSpeakerService::class);
+    }
+
+    #[Test]
+    public function a_visitor_is_named_when_the_talks_own_written_name_and_the_voice_agree(): void
+    {
+        $this->enforceTalkNaming();
+        $visitor = Preacher::factory()->create(['name' => 'Guy Visitor']);
+        $this->commonSpeaker($visitor, [1.0, 0.0], recordings: 2);
+        $this->sectionVoice([0.99, 0.141]);
+        [$section, $service] = $this->talkInService();
+        $this->talkMention($service, $visitor, 'childrens_talk');
+
+        app(TalkSpeakerService::class)->detectAndStore($section);
+        $section->save();
+
+        $data = $section->fresh()->metadata->toArray()['talk_speaker'];
+        $this->assertSame('matched', $data['predicted']['outcome']);
+        $this->assertSame('text_and_voice', $data['predicted']['naming']['basis']);
+        $this->assertSame($visitor->id, $data['reviewed']['preacher_id']);
+    }
+
+    #[Test]
+    public function a_name_written_for_the_other_service_that_day_is_not_this_talks_evidence(): void
+    {
+        $this->enforceTalkNaming();
+        $visitor = Preacher::factory()->create(['name' => 'Guy Visitor']);
+        $this->commonSpeaker($visitor, [1.0, 0.0], recordings: 2);
+        $this->sectionVoice([0.99, 0.141]);
+        [$section, $service] = $this->talkInService(service: 'morning');
+        $this->talkMention($service, $visitor, 'childrens_talk', on: 'evening');
+
+        app(TalkSpeakerService::class)->detectAndStore($section);
+
+        $data = $section->metadata->toArray()['talk_speaker'];
+        $this->assertNotSame('matched', $data['predicted']['outcome']);
+        $this->assertArrayNotHasKey('reviewed', $data);
+    }
+
+    #[Test]
+    public function a_sermon_preacher_the_same_day_may_still_be_recognised_in_a_talk(): void
+    {
+        $this->enforceTalkNaming();
+        $mark = Preacher::factory()->create(['name' => 'Mark Drury']);
+        $this->commonSpeaker($mark);
+        $sameDay = Sermon::factory()->create([
+            'date' => '2026-11-22', 'service' => 'morning', 'preacher_id' => $mark->id,
+            'preacher' => $mark->name, 'preacher_source' => PreacherSource::Id3->value,
+        ]);
+        SpeakerEmbedding::factory()->create(['sermon_id' => $sameDay->id, 'embedding' => [1.0, 0.0]]);
+        $this->sectionVoice([0.99, 0.141]);
+        [$section] = $this->talkInService();
+
+        app(TalkSpeakerService::class)->detectAndStore($section);
+
+        $this->assertSame($mark->id, $section->metadata->toArray()['talk_speaker']['reviewed']['preacher_id'] ?? null);
+    }
+
+    #[Test]
+    public function the_voice_is_measured_once_per_audio_file(): void
+    {
+        $this->enforceTalkNaming();
+        $this->commonSpeaker(Preacher::factory()->create());
+
+        $encoder = $this->createMock(EcapaSpeakerIdentificationService::class);
+        $encoder->expects($this->once())->method('extractEmbedding')->willReturn(SpeakerEmbeddingResult::success([0.0, 1.0], 120.0, 5));
+        $this->instance(EcapaSpeakerIdentificationService::class, $encoder);
+        $this->app->forgetInstance(TalkSpeakerService::class);
+        [$section] = $this->talkInService();
+
+        app(TalkSpeakerService::class)->detectAndStore($section);
+        app(TalkSpeakerService::class)->detectAndStore($section);
+
+        $this->assertSame(1, SpeakerEmbedding::query()->where('service_section_id', $section->id)->count());
     }
 
     // ── storeManualReview ─────────────────────────────────────────────────────

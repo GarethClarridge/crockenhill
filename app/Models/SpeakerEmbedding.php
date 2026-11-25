@@ -15,7 +15,8 @@ use Illuminate\Support\Carbon;
  * A recording's voice embedding under one encoder version. Holds no name; see the migration.
  *
  * @property int $id
- * @property int $sermon_id
+ * @property int|null $sermon_id
+ * @property int|null $service_section_id
  * @property string $provider
  * @property string $model_version
  * @property string $audio_sha256
@@ -43,6 +44,7 @@ class SpeakerEmbedding extends Model
      */
     protected $fillable = [
         'sermon_id',
+        'service_section_id',
         'provider',
         'model_version',
         'audio_sha256',
@@ -57,6 +59,7 @@ class SpeakerEmbedding extends Model
     {
         return [
             'sermon_id' => 'integer',
+            'service_section_id' => 'integer',
             'window_count' => 'integer',
             'duration_used' => 'float',
         ];
@@ -83,5 +86,13 @@ class SpeakerEmbedding extends Model
     public function sermon(): BelongsTo
     {
         return $this->belongsTo(Sermon::class);
+    }
+
+    /**
+     * @return BelongsTo<ServiceSection, $this>
+     */
+    public function serviceSection(): BelongsTo
+    {
+        return $this->belongsTo(ServiceSection::class);
     }
 }

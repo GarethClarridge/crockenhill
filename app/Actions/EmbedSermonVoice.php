@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Models\Sermon;
+use App\Models\ServiceSection;
 use App\Models\SpeakerEmbedding;
 use App\Services\Preacher\EcapaSpeakerIdentificationService;
 use App\Support\MediaAssetPath;
@@ -58,12 +59,34 @@ class EmbedSermonVoice
     }
 
     /**
+     * Where a talk section's own audio is: its asset disk, then the default sermon disk.
+     *
+     * @return array{disk: string, path: string}|null
+     */
+    public function locateSection(ServiceSection $section): ?array
+    {
+        $path = trim((string) $section->extracted_audio_path);
+
+        if ($path === '') {
+            return null;
+        }
+
+        foreach (array_values(array_unique(array_filter([$section->asset_disk, MediaAssetPath::disk()]))) as $disk) {
+            if (Storage::disk($disk)->exists($path)) {
+                return ['disk' => $disk, 'path' => $path];
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Whether a usable embedding already exists for this audio hash.
      */
-    public function isCurrent(Sermon $sermon, string $hash): bool
+    public function isCurrent(Sermon|ServiceSection $subject, string $hash): bool
     {
         $existing = SpeakerEmbedding::query()
-            ->where('sermon_id', $sermon->id)
+            ->where($this->keyFor($subject))
             ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
             ->first();
 
@@ -75,7 +98,7 @@ class EmbedSermonVoice
      *
      * @param  array{disk: string, path: string}  $located
      */
-    public function embed(Sermon $sermon, array $located, string $hash): string
+    public function embed(Sermon|ServiceSection $subject, array $located, string $hash): string
     {
         $result = $this->encoder->extractEmbedding($located['path'], $located['disk']);
         $status = match (true) {
@@ -85,7 +108,7 @@ class EmbedSermonVoice
         };
 
         SpeakerEmbedding::query()->updateOrCreate(
-            ['sermon_id' => $sermon->id, 'model_version' => EcapaSpeakerIdentificationService::MODEL_VERSION],
+            $this->keyFor($subject) + ['model_version' => EcapaSpeakerIdentificationService::MODEL_VERSION],
             [
                 'provider' => EcapaSpeakerIdentificationService::PROVIDER,
                 'audio_sha256' => $hash,
@@ -98,5 +121,15 @@ class EmbedSermonVoice
         );
 
         return $status;
+    }
+
+    /**
+     * The column that ties a row to its recording: a sermon, or a talk's section.
+     *
+     * @return array<string, int>
+     */
+    private function keyFor(Sermon|ServiceSection $subject): array
+    {
+        return $subject instanceof Sermon ? ['sermon_id' => $subject->id] : ['service_section_id' => $subject->id];
     }
 }

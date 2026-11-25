@@ -5,11 +5,9 @@ declare(strict_types=1);
 namespace Tests\Integration\Jobs;
 
 use App\Actions\HoldSectionForContentReview;
-use App\Contracts\SpeakerIdentificationInterface;
 use App\Data\ChurchServiceTranscript;
 use App\Data\HistoricStagingContext;
 use App\Data\ServiceSectionMetadata;
-use App\Data\SpeakerMatchResult;
 use App\Enums\AudioProfile;
 use App\Enums\MediaOutputKind;
 use App\Enums\ProcessingIntent;
@@ -22,7 +20,6 @@ use App\Enums\ServiceSectionType;
 use App\Jobs\AutoPublishServiceSection;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\PrepareSectionPublicationCandidates;
-use App\Support\PublicationCandidate;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\SendCompletionNotification;
 use App\Models\ChurchService;
@@ -33,7 +30,6 @@ use App\Models\Preacher;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\SongVideo;
-use App\Models\SpeakerProfile;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\ChurchService\SectionPublication\SongPublicationHandler;
@@ -52,6 +48,7 @@ use App\Services\Processing\StorageAdapterHelper;
 use App\Support\ChurchServiceProcessingTimeline;
 use App\Support\MediaAssetPath;
 use App\Support\MediaProcessingVersion;
+use App\Support\PublicationCandidate;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
@@ -62,6 +59,7 @@ use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
+use Tests\Concerns\SeedsSpeakerVoices;
 use Tests\Support\BanksNoWordOutputEdges;
 use Tests\Support\PublicationCandidateFixture;
 use Tests\TestCase;
@@ -71,6 +69,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
     use BanksNoWordOutputEdges;
     use CreatesHistoricImportOperations;
     use DatabaseTransactions;
+    use SeedsSpeakerVoices;
 
     protected function setUp(): void
     {
@@ -530,18 +529,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         Storage::disk('public')->put('sermons/audio/section.mp3', 'section-audio');
 
         $preacher = Preacher::factory()->create(['name' => 'Alice Speaker']);
-        $profile = SpeakerProfile::factory()->create(['preacher_id' => $preacher->id, 'is_active' => true]);
-
-        $speakerService = $this->createMock(SpeakerIdentificationInterface::class);
-        $speakerService->expects($this->once())
-            ->method('identify')
-            ->willReturn(SpeakerMatchResult::matched(
-                $profile->load('preacher'),
-                0.91,
-                0.66,
-                [$profile->id => 0.91]
-            ));
-        $this->instance(SpeakerIdentificationInterface::class, $speakerService);
+        $this->commonSpeaker($preacher);
+        $this->sectionVoice([0.99, 0.141]);
 
         $section = ServiceSection::factory()->create([
             'media_processing_log_id' => $processingLog->id,
@@ -765,18 +754,9 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         Storage::disk('public')->put('sermons/audio/section.mp3', 'section-audio');
 
         $preacher = Preacher::factory()->create(['name' => 'Alice Speaker']);
-        $profile = SpeakerProfile::factory()->create(['preacher_id' => $preacher->id, 'is_active' => true]);
-
-        $speakerService = $this->createMock(SpeakerIdentificationInterface::class);
-        $speakerService->expects($this->once())
-            ->method('identify')
-            ->willReturn(SpeakerMatchResult::noMatch(
-                0.88,
-                0.84,
-                [$profile->id => 0.88],
-                'Margin below threshold'
-            ));
-        $this->instance(SpeakerIdentificationInterface::class, $speakerService);
+        // Heard on too few recordings for the voice alone to name them: a shortlist, not a name.
+        $this->commonSpeaker($preacher, [1.0, 0.0], recordings: 3);
+        $this->sectionVoice([0.99, 0.141]);
 
         $section = ServiceSection::factory()->create([
             'media_processing_log_id' => $processingLog->id,
@@ -851,18 +831,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         Storage::disk('public')->put('sermons/audio/section.mp3', 'section-audio');
 
         $preacher = Preacher::factory()->create(['name' => 'Bob Preacher']);
-        $profile = SpeakerProfile::factory()->create(['preacher_id' => $preacher->id, 'is_active' => true]);
-
-        $speakerService = $this->createMock(SpeakerIdentificationInterface::class);
-        $speakerService->expects($this->once())
-            ->method('identify')
-            ->willReturn(SpeakerMatchResult::matched(
-                $profile->load('preacher'),
-                0.93,
-                0.68,
-                [$profile->id => 0.93]
-            ));
-        $this->instance(SpeakerIdentificationInterface::class, $speakerService);
+        $this->commonSpeaker($preacher);
+        $this->sectionVoice([0.99, 0.141]);
 
         $section = ServiceSection::factory()->create([
             'media_processing_log_id' => $processingLog->id,

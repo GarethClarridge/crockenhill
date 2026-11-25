@@ -30,6 +30,9 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
  * genuine open question. That is the same laundering shape as the unscoped song-match
  * recompute of 2026-09-03 — a command that looks safe because every individual write is
  * defensible.
+ *
+ * A dry run still measures each section's voice and stores that embedding (it caches the audio's
+ * voice, names no one and changes no review state), so a later `--execute` does not repeat the work.
  */
 class RedetectTalkSpeakersCommand extends Command
 {
