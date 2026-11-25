@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Actions\ApplySpeakerNaming;
 use App\Data\SpeakerNamingVerdict;
 use App\Enums\PreacherSource;
-use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\SpeakerEmbedding;
 use App\Services\Preacher\EcapaSpeakerIdentificationService;
@@ -15,8 +15,6 @@ use App\Services\Preacher\SpeakerNamingRule;
 use App\Services\Preacher\SpeakerVoiceLibrary;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Preview and measure the speaker-naming rule (video plan §4.1f W12 steps 5–6).
@@ -53,7 +51,7 @@ class NameSpeakersCommand extends Command
 
     protected $description = 'Preview or measure the speaker-naming rule; never writes a name.';
 
-    public function handle(SpeakerNaming $naming, SpeakerNamingRule $rule, SpeakerVoiceLibrary $library): int
+    public function handle(SpeakerNaming $naming, SpeakerNamingRule $rule, SpeakerVoiceLibrary $library, ApplySpeakerNaming $applier): int
     {
         $measure = (bool) $this->option('measure');
         $apply = (bool) $this->option('apply');
@@ -78,7 +76,7 @@ class NameSpeakersCommand extends Command
         $verdicts = [];
         $detail = (bool) $this->option('detail');
 
-        $this->recordings($measure, $this->fromDate(), $this->excludedIds(), $sermonIds)->lazyById(200)->each(function (Sermon $sermon) use ($naming, $rule, $library, $measure, $apply, $undoPath, $cohortOf, $counts, $minCommon, $detail, &$report, &$conflicts, &$verdicts, &$bars, &$applied, &$undo): void {
+        $this->recordings($measure, $this->fromDate(), $this->excludedIds(), $sermonIds)->lazyById(200)->each(function (Sermon $sermon) use ($naming, $rule, $library, $applier, $measure, $apply, $undoPath, $cohortOf, $counts, $minCommon, $detail, &$report, &$conflicts, &$verdicts, &$bars, &$applied, &$undo): void {
             $evidence = $naming->evidenceForSermon($sermon);
             $verdict = $rule->decide($evidence['written'], $evidence['voice']);
             $cohort = $measure ? ($cohortOf[$sermon->preacher_id] ?? 'visitor') : 'unnamed';
@@ -87,7 +85,8 @@ class NameSpeakersCommand extends Command
                 $report = $this->tally($report, $bucket, $verdict, $evidence['voice'], $measure ? $sermon->preacher_id : null);
             }
 
-            if ($apply && $verdict->outcome === SpeakerNamingVerdict::NAMED && $verdict->preacherId !== null && $this->writeName($sermon, $verdict, $undo)) {
+            if ($apply && $verdict->outcome === SpeakerNamingVerdict::NAMED && $verdict->preacherId !== null && ($before = $applier->name($sermon, $verdict)) !== null) {
+                $undo[] = $before;
                 $applied++;
                 file_put_contents($undoPath, json_encode($undo, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
             }
@@ -121,8 +120,6 @@ class NameSpeakersCommand extends Command
         $output = $report['all'] + ['conflicts' => $conflicts, 'cohorts' => array_diff_key($report, ['all' => true])];
         if ($apply) {
             $output['applied'] = $applied;
-            Cache::forget('admin_preacher_list');
-            Cache::forget('public_preacher_list');
         }
         if ($measure) {
             $output['voice_alone'] = ['min_recordings' => $minCommon, 'bars' => $this->formatBars($bars)];
@@ -204,59 +201,6 @@ class NameSpeakersCommand extends Command
             ->pluck('recordings', 'preacher_id')
             ->map(fn (mixed $count): int => (int) $count)
             ->all();
-    }
-
-    /**
-     * Write a named verdict as an automatic name, unless the name was confirmed in the meantime.
-     *
-     * The source is re-read under a row lock: identification takes minutes, and a name a tag or a
-     * person has since confirmed must never be overwritten by a result computed before it existed.
-     * The source `speaker_model` marks the name as automatic, so the voice library (which trusts only
-     * `id3` and `manual`) never takes it as reference. What the row held before goes into `$undo`.
-     *
-     * @param  list<array<string, mixed>>  $undo
-     */
-    private function writeName(Sermon $sermon, SpeakerNamingVerdict $verdict, array &$undo): bool
-    {
-        $preacher = Preacher::query()->find($verdict->preacherId);
-
-        if (! $preacher instanceof Preacher) {
-            return false;
-        }
-
-        $confirmed = [PreacherSource::Id3->value, PreacherSource::Manual->value];
-
-        return DB::transaction(function () use ($sermon, $verdict, $preacher, $confirmed, &$undo): bool {
-            $current = Sermon::query()
-                ->whereKey($sermon->id)
-                ->where(fn (Builder $query) => $query->whereNull('preacher_source')->orWhereNotIn('preacher_source', $confirmed))
-                ->lockForUpdate()
-                ->first();
-
-            if (! $current instanceof Sermon) {
-                return false;
-            }
-
-            $undo[] = [
-                'id' => $current->id,
-                'preacher' => $current->getRawOriginal('preacher'),
-                'preacher_id' => $current->preacher_id,
-                'preacher_source' => $current->getRawOriginal('preacher_source'),
-                'preacher_confidence' => $current->preacher_confidence,
-                'needs_preacher_review' => (bool) $current->needs_preacher_review,
-                'naming' => $verdict->toArray(),
-            ];
-
-            $current->forceFill([
-                'preacher_id' => $preacher->id,
-                'preacher' => $preacher->name,
-                'preacher_source' => PreacherSource::SpeakerModel,
-                'preacher_confidence' => $verdict->voiceSimilarity,
-                'needs_preacher_review' => false,
-            ])->save();
-
-            return true;
-        });
     }
 
     private function cohortFor(int $count): string
