@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\ChurchService;
 
+use App\Services\ChurchService\JoinSpeechMeasure;
 use App\Services\ChurchService\JoinSplit;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -37,6 +38,31 @@ class JoinSplitTest extends TestCase
     {
         $this->assertFalse(JoinSplit::splits([...$this->run241(), 'dead_both' => 6.0], audioOnly: true));
         $this->assertTrue(JoinSplit::splits([...$this->run241(), 'dead_both' => 6.01], audioOnly: true));
+    }
+
+    /**
+     * Review finding 4 (2026-11-23): a decode that returns no words over a voice is banked as `[]`, so the check is
+     * complete and every denoised run counts as unvoiced. `dead_both` then reads the whole stretch as dead air.
+     */
+    #[Test]
+    public function audible_speech_the_decode_found_no_words_in_is_kept_whole(): void
+    {
+        $levels = [];
+        for ($time = 2977.9; $time < 3047.9; $time += 0.1) {
+            $levels[] = [round($time, 1), -20.0];
+        }
+        $measured = JoinSpeechMeasure::measure(3012.9, 3012.9, [['start' => 2977.9, 'end' => 3047.9, 'levels' => $levels, 'words' => []]]);
+        $join = ['end' => 3012.9, 'start' => 3012.9, 'touching' => true, 'evidence' => 'complete', ...$measured];
+
+        $this->assertGreaterThan(JoinSplit::MINIMUM_GAP, $join['dead_both']);
+        $this->assertFalse(JoinSplit::splits($join, audioOnly: true));
+    }
+
+    #[Test]
+    public function a_join_with_an_unworded_voice_inside_six_seconds_is_kept_whole(): void
+    {
+        $this->assertFalse(JoinSplit::splits([...$this->run241(), 'dead_speech' => 6.0], audioOnly: true));
+        $this->assertTrue(JoinSplit::splits([...$this->run241(), 'dead_speech' => 6.01], audioOnly: true));
     }
 
     #[Test]

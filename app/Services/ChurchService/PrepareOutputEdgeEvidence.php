@@ -167,6 +167,12 @@ class PrepareOutputEdgeEvidence
 
             return app(JoinSpeechEvidence::class)->record($run, JoinSpeechEvidence::withSplitsRestored($plan['segments'], $plan['metadata']['cue_edge_widening'] ?? []));
         } catch (\Throwable $exception) {
+            try {
+                app(JoinSpeechEvidence::class)->expire($run->fresh() ?? $run, $exception->getMessage());
+            } catch (\Throwable) {
+                // The check stays recorded-only; J4 still refuses a summary whose evidence is not current.
+            }
+
             return ['error' => $exception->getMessage()];
         }
     }

@@ -739,7 +739,7 @@ class CueSafeExtractionPlan
         if ($banked === null || $banked === []) {
             return null;
         }
-        $join = JoinSplit::recordedAt($log->processing_metadata?->raw[JoinSpeechEvidence::METADATA_KEY] ?? null, $cut);
+        $join = app(JoinSpeechEvidence::class)->recordedJoinAt($log, $cut);
 
         return $this->splitEdgeFrom($banked, app(JoinSpeechEvidence::class)->window($cut, $log->duration), $join, $cut, $edge);
     }
@@ -783,7 +783,7 @@ class CueSafeExtractionPlan
      */
     private function splitsAt(MediaProcessingLog $log, float $cut, bool $audioOnly): bool
     {
-        return $audioOnly && JoinSplit::splits(JoinSplit::recordedAt($log->processing_metadata?->raw[JoinSpeechEvidence::METADATA_KEY] ?? null, $cut), audioOnly: true);
+        return $audioOnly && JoinSplit::splits(app(JoinSpeechEvidence::class)->recordedJoinAt($log, $cut), audioOnly: true);
     }
 
     /**

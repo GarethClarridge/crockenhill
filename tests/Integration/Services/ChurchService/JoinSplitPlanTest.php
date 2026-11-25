@@ -101,7 +101,7 @@ class JoinSplitPlanTest extends TestCase
     /** @param  list<array{start: float, end: float, word: string}>  $words */
     private function bankWords(array $words): void
     {
-        $this->instance(JoinSpeechEvidence::class, \Mockery::mock(JoinSpeechEvidence::class)->makePartial()
+        $this->instance(JoinSpeechEvidence::class, \Mockery::mock(app(JoinSpeechEvidence::class))
             ->shouldReceive('wordsAround')->andReturn($words)->getMock());
     }
 
@@ -112,12 +112,27 @@ class JoinSplitPlanTest extends TestCase
         ], 200.0, ChurchServiceTranscript::SOURCE_MOCK);
     }
 
-    private function logWith(bool $video, ?float $deadBoth): MediaProcessingLog
+    /**
+     * Review finding 4 (2026-11-23): a check whose evidence is no longer the run's current evidence (a refresh that
+     * died after banking, a new media-processing version) splits nothing, however much dead air it recorded.
+     */
+    #[Test]
+    public function an_audio_join_whose_check_was_measured_on_other_evidence_stays_whole(): void
+    {
+        $log = $this->logWith(video: false, deadBoth: 28.14, evidenceIdentity: 'measured-on-older-evidence');
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
+
+        $this->assertSame(self::SPANS, $plan['segments']);
+    }
+
+    private function logWith(bool $video, ?float $deadBoth, ?string $evidenceIdentity = null): MediaProcessingLog
     {
         $log = $video ? MediaProcessingLog::factory()->video()->create(['duration' => 200.0]) : MediaProcessingLog::factory()->audio()->create(['duration' => 200.0]);
         if ($deadBoth !== null) {
+            $identity = $evidenceIdentity ?? app(JoinSpeechEvidence::class)->evidenceIdentity($log, 100.0, 100.0);
             $log->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, JoinSpeechEvidence::METADATA_KEY => ['rule' => JoinSpeechEvidence::RULE, 'joins' => [[
-                'end' => 100.0, 'start' => 100.0, 'touching' => true, 'evidence' => 'complete', 'dead_words' => 0.0, 'dead_speech' => $deadBoth,
+                'end' => 100.0, 'start' => 100.0, 'touching' => true, 'evidence' => 'complete', 'evidence_identity' => $identity, 'dead_words' => 0.0, 'dead_speech' => $deadBoth,
                 'dead_both' => $deadBoth, 'dead_end' => $deadBoth / 2, 'dead_start' => $deadBoth / 2, 'end_cuts_in' => false, 'start_cuts_in' => false, 'word_over_end' => false,
             ]]]]);
         }

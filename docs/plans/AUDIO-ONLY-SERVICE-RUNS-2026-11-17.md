@@ -2047,6 +2047,22 @@ and still need checking against the code before any fix. Each fix starts with a 
        the words say, so it is D23's "keep unexplained audible spans". Run 241 still splits (its `dead_speech` is 28.14).
      - Have the J4 reader refuse a summary whose `rule` is not the current one, or that was recorded before the run's
        latest banked join evidence.
+
+   **Fixed 11-25.**
+   - `JoinSplit::splits` now needs `dead_speech` over 6 s as well as `dead_both`.
+     - On the banked windows (`results-25-0.3-dng.json`, offline), 7 of the 41 touching joins with `dead_both` over 6 s
+       now stay whole. In each, the words run right through the cut (`dead_words` 0, a smeared decode) but an
+       unworded voice sits within 2–6 s of it. Examples: 1305 and 1295. Staying whole is the safe direction.
+   - Each complete join now records an `evidence_identity`: a digest of the banked word and level artifacts it was
+     measured from.
+     - J4 reads joins only through `JoinSpeechEvidence::recordedJoinAt`. That refuses a check made under another
+       `rule`, and a join whose digest is not the one the run would bank now (another media-processing version,
+       decoder or denoiser, or a refresh that died after banking).
+     - Checks recorded before 11-25 carry no digest, so they split nothing until the edge step records them again.
+   - Two cases now expire the old check (`joins: []`, with the `error` if there was one):
+     - a refresh that throws;
+     - a plan that no longer has a join.
+   - Tests: `JoinSplitTest`, `JoinSpeechEvidenceTest`, `JoinSplitPlanTest`.
 5. **A late quiet trim can break a real video cut, and the feed reports the wrong duration for a split MP3.** `ExtractSermon.php`
    (136–141, 217–241, 285–287, 593–598) trims every video span's opening before it validates the separate MP3 list. Moving a later
    span's start can open a gap at a touching video seam, and only the MP3's two outer edges are updated, so `AudioSpanPair`

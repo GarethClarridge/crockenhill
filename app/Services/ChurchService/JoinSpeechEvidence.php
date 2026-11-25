@@ -114,6 +114,8 @@ class JoinSpeechEvidence
         /** @var array{joins: int, decoded: int, measured: int, failures: list<array{window: string, reason: string}>} $summary */
         $summary = ['joins' => count($joins), 'decoded' => 0, 'measured' => 0, 'failures' => []];
         if ($joins === []) {
+            $this->expire($run);
+
             return $summary;
         }
         $windows = [];
@@ -137,6 +139,54 @@ class JoinSpeechEvidence
         ]]);
 
         return $summary;
+    }
+
+    /**
+     * Withdraw a check the run can no longer stand behind: its plan no longer joins, or its refresh failed. A run that
+     * never had one is left without one. Review finding 4 (2026-11-23): an old check left in place was matched by cut
+     * time alone, so J4 could split on a summary the current plan was never measured for.
+     */
+    public function expire(MediaProcessingLog $run, ?string $reason = null): void
+    {
+        if (! is_array($run->processing_metadata?->raw[self::METADATA_KEY] ?? null)) {
+            return;
+        }
+        $run->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, self::METADATA_KEY => array_filter([
+            'rule' => self::RULE, 'reach_seconds' => self::REACH, 'recorded_at' => now()->toIso8601String(), 'joins' => [], 'error' => $reason,
+        ], static fn (mixed $value): bool => $value !== null)]);
+    }
+
+    /**
+     * The join recorded at a cut, only while the check was made under this rule and from the evidence the run would
+     * bank now. A check measured on other words or levels (another media-processing version, decoder or denoiser, or a
+     * refresh that died after banking) answers nothing.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function recordedJoinAt(MediaProcessingLog $run, float $cut): ?array
+    {
+        $recorded = $run->processing_metadata?->raw[self::METADATA_KEY] ?? null;
+        if (! is_array($recorded) || ($recorded['rule'] ?? null) !== self::RULE) {
+            return null;
+        }
+        $join = JoinSplit::recordedAt($recorded, $cut);
+        if ($join === null || ! is_string($join['evidence_identity'] ?? null)) {
+            return null;
+        }
+
+        return hash_equals($this->evidenceIdentity($run, (float) $join['end'], (float) $join['start']), $join['evidence_identity']) ? $join : null;
+    }
+
+    /** The banked words and levels a join between these cuts is measured from, as one digest. */
+    public function evidenceIdentity(MediaProcessingLog $run, float $end, float $start): string
+    {
+        $kinds = [];
+        foreach ([$end, $start] as $cut) {
+            $window = $this->window($cut, $run->duration);
+            $kinds[$window['start'].'|'.$window['end']] = [$this->kind('words', $this->wordsIdentity($run, $window)), $this->kind('levels', $this->levelsIdentity($run, $window))];
+        }
+
+        return hash('sha256', json_encode(array_values($kinds), JSON_THROW_ON_ERROR));
     }
 
     /** @return array{start: float, end: float} */
@@ -265,7 +315,8 @@ class JoinSpeechEvidence
         }
         $summary['measured']++;
 
-        return [...$entry, 'evidence' => 'complete', ...JoinSpeechMeasure::measure($join['end'], $join['start'], $stretches)];
+        return [...$entry, 'evidence' => 'complete', 'evidence_identity' => $this->evidenceIdentity($run, $join['end'], $join['start']),
+            ...JoinSpeechMeasure::measure($join['end'], $join['start'], $stretches)];
     }
 
     /**

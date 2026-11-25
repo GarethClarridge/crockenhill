@@ -26,6 +26,8 @@ class JoinSpeechEvidenceTest extends TestCase
 {
     use DatabaseTransactions;
 
+    private const array TOUCHING = [['start_time' => 0.0, 'end_time' => 50.0], ['start_time' => 50.0, 'end_time' => 100.0]];
+
     private string $directory;
 
     private int $decodes = 0;
@@ -170,6 +172,71 @@ class JoinSpeechEvidenceTest extends TestCase
 
         self::assertSame(['error' => 'plan broke'], $summary);
         self::assertArrayNotHasKey('join_check', $run->fresh()->processing_metadata->toArray());
+    }
+
+    #[Test]
+    public function a_recorded_join_is_read_back_while_its_evidence_is_current(): void
+    {
+        $run = $this->recordedRun();
+        app(JoinSpeechEvidence::class)->record($run, self::TOUCHING);
+
+        $join = app(JoinSpeechEvidence::class)->recordedJoinAt($run->fresh(), 50.0);
+
+        self::assertSame('complete', $join['evidence'] ?? null);
+    }
+
+    /**
+     * Review finding 4 (2026-11-23): a refresh that throws used to leave the last summary in place, and J4 matched it
+     * by cut time alone, so a split could rest on a summary the current plan never had measured.
+     */
+    #[Test]
+    public function a_failed_refresh_expires_the_join_check_it_could_not_replace(): void
+    {
+        $run = $this->recordedRun();
+        app(JoinSpeechEvidence::class)->record($run, self::TOUCHING);
+        $this->mock(SermonExtractionPlanResolver::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('resolve')->andThrow(new \RuntimeException('plan broke'));
+        });
+
+        (new \ReflectionMethod(PrepareOutputEdgeEvidence::class, 'recordJoinCheck'))->invoke(app(PrepareOutputEdgeEvidence::class), $run->fresh());
+
+        $recorded = $run->fresh()->processing_metadata['join_check'];
+        self::assertSame([], $recorded['joins']);
+        self::assertSame('plan broke', $recorded['error']);
+        self::assertNull(app(JoinSpeechEvidence::class)->recordedJoinAt($run->fresh(), 50.0));
+    }
+
+    #[Test]
+    public function a_plan_that_no_longer_joins_clears_the_old_check(): void
+    {
+        $run = $this->recordedRun();
+        app(JoinSpeechEvidence::class)->record($run, self::TOUCHING);
+
+        app(JoinSpeechEvidence::class)->record($run->fresh(), [['start_time' => 0.0, 'end_time' => 100.0]]);
+
+        self::assertSame([], $run->fresh()->processing_metadata['join_check']['joins']);
+    }
+
+    #[Test]
+    public function a_check_measured_on_other_evidence_is_not_read_back(): void
+    {
+        $run = $this->recordedRun();
+        app(JoinSpeechEvidence::class)->record($run, self::TOUCHING);
+
+        Config::set('media-processing.media_processing_version', (int) config('media-processing.media_processing_version') + 1);
+
+        self::assertNull(app(JoinSpeechEvidence::class)->recordedJoinAt($run->fresh(), 50.0));
+    }
+
+    #[Test]
+    public function a_check_recorded_under_another_rule_is_not_read_back(): void
+    {
+        $run = $this->recordedRun();
+        app(JoinSpeechEvidence::class)->record($run, self::TOUCHING);
+        $run->fresh()->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata,
+            'join_check' => [...$metadata['join_check'], 'rule' => 'join-check-v0']]);
+
+        self::assertNull(app(JoinSpeechEvidence::class)->recordedJoinAt($run->fresh(), 50.0));
     }
 
     private function recordedRun(): MediaProcessingLog
