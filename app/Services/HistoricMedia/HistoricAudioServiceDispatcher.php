@@ -16,6 +16,7 @@ use App\Models\Sermon;
 use App\Services\Processing\UnifiedMediaProcessor;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Queue;
 use RuntimeException;
 use Throwable;
 
@@ -56,6 +57,7 @@ final class HistoricAudioServiceDispatcher
         private readonly HistoricStagingContextRegistry $stagingContextRegistry,
         private readonly HistoricProcessingFingerprint $fingerprints,
         private readonly HistoricProcessingThroughput $throughput,
+        private readonly HistoricRerunWatch $rerunWatch,
     ) {}
 
     /**
@@ -82,6 +84,7 @@ final class HistoricAudioServiceDispatcher
         }
 
         $this->assertOperationAdmitsWork($operation);
+        $this->assertWorkersAreNotPaused();
 
         $bindings = json_decode((string) file_get_contents($bindingsPath), true, flags: JSON_THROW_ON_ERROR);
         $services = [];
@@ -127,6 +130,21 @@ final class HistoricAudioServiceDispatcher
 
         if ($operation->accepted_deadline === null || $operation->accepted_deadline->isPast()) {
             throw new RuntimeException("Operation [{$operation->operation_id}] has no live accepted deadline.");
+        }
+    }
+
+    /**
+     * A paused queue is the operator's stop (`round.sh pause`): autotick dispatches nothing while any worker
+     * queue is paused, and neither does this. The queues are the watch's own list, the one `pause` and
+     * `resume` act on, so a stop and its release are read from the same flags that set them.
+     */
+    private function assertWorkersAreNotPaused(): void
+    {
+        $connection = (string) config('queue.default');
+        $paused = array_values(array_filter($this->rerunWatch->queues(), static fn (string $queue): bool => Queue::isPaused($connection, $queue)));
+
+        if ($paused !== []) {
+            throw new RuntimeException('Worker queues are paused ('.implode(', ', $paused).'); resume the round before dispatching.');
         }
     }
 

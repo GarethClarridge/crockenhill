@@ -11,10 +11,12 @@ use App\Models\ChurchService;
 use App\Models\HistoricImportOperation;
 use App\Models\Sermon;
 use App\Services\HistoricMedia\HistoricAudioServiceDispatcher;
+use App\Services\HistoricMedia\HistoricRerunWatch;
 use App\Services\Processing\UnifiedMediaProcessor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use Mockery\MockInterface;
@@ -286,6 +288,32 @@ class HistoricAudioServiceDispatcherTest extends TestCase
         $this->expectRefusal(fn () => $dispatcher->dispatch($path, $operation, ['2003-08-30-evening'], dryRun: true), $message);
         $this->assertSame([], $this->calls);
         $this->assertSame(0, ChurchService::query()->count());
+    }
+
+    /**
+     * §15.3 item 3, pause and resume: `round.sh pause` pauses every worker queue and autotick then dispatches
+     * nothing, but this dispatch never looked, so a pass could be queued behind an operator's stop.
+     */
+    #[Test]
+    public function a_paused_round_dispatches_nothing_until_it_is_resumed(): void
+    {
+        $this->sermon(833, '2003-08-30', 'evening');
+        [$path, $operation] = $this->bindings([$this->service('2003-08-30-evening', '2003-08-30', 'evening', [833])]);
+        $dispatcher = app(HistoricAudioServiceDispatcher::class);
+        $connection = (string) config('queue.default');
+        $queues = app(HistoricRerunWatch::class)->queues();
+        $this->assertNotEmpty($queues);
+
+        Queue::pause($connection, $queues[array_key_last($queues)]);
+
+        $this->expectRefusal(fn () => $dispatcher->dispatch($path, $operation, ['2003-08-30-evening']), 'paused');
+        $this->expectRefusal(fn () => $dispatcher->dispatch($path, $operation, ['2003-08-30-evening'], dryRun: true), 'paused');
+        $this->assertSame([], $this->calls);
+        $this->assertSame(0, ChurchService::query()->count());
+
+        Queue::resume($connection, $queues[array_key_last($queues)]);
+
+        $this->assertSame('dispatched', $dispatcher->dispatch($path, $operation, ['2003-08-30-evening'])[0]['outcome']);
     }
 
     #[Test]

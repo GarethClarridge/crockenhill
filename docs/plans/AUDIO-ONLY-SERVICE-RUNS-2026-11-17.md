@@ -2480,7 +2480,17 @@ provisional; the window hashes and held-out listening are not done). Each fix st
        it now.
      - The checkpoint's `accepted_cost_minor_units` (the video checkpoint planner) is likewise a sum nothing
        enforces. It is left for the video tooling's closeout.
-   - **Pause and resume are still untested.**
+   - **Pause and resume.** `round.sh pause` pauses every queue in `HistoricRerunWatch::queues()`, and autotick
+     already dispatched nothing while one was paused. The audio dispatch never checked, so a pass could be queued
+     behind the operator's stop. It now refuses, dry runs included, while any of those queues is paused, and
+     dispatches again once they resume. Test: `a_paused_round_dispatches_nothing_until_it_is_resumed`.
+     - **Coverage of the pause.** Every queue an audio run's jobs name comes from `media-processing.queues.*`, the
+       historic stage queues or `speaker_identification.queue`, which reads the same env variable. All of these
+       are on the paused list.
+     - **Not on the list:** the Redis connection's own default queue (`REDIS_QUEUE`). It matches
+       `MEDIA_PROCESSING_QUEUE_DEFAULT` only while neither is overridden, as in every checkout today.
+     - **Still owed at stage C:** the live exercise, runbook §4.1 (b): `round.sh pause` mid-cut, check the
+       workers go idle and the flags are set, then resume.
 
 ### 15.4 Confirmed correct by the reviewer
 
