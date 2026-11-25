@@ -1929,8 +1929,9 @@ Brief and reports: `storage/scratch/codex-review-20261123/` (`brief.md`, `report
 **Recommendation:** hold the 773-recording dispatch until the blockers are fixed and the three conditions in §15.3 are met.
 
 **Verification status.** Blockers 1–3 were checked against the code on 11-23. By 11-25 every major finding had been checked
-against the code and all hold: 4, 5, 11, 13, 15 and 16 are fixed; 6, 7, 8, 9, 10, 12, 14 and 17 were confirmed on 11-25 and are
-not yet fixed. Each fix starts with a failing test.
+against the code and all hold. Fixed (5's feed duration is still open): 4, 5, 6, 7, 9, 10, 11, 13, 14, 15, 16 and 17.
+Fixed in part: 8 (its cue-reader part is held for a ruled-endings re-capture) and 12 (the threshold of two windows is
+provisional; the window hashes and held-out listening are not done). Each fix started with a failing test.
 
 ### 15.1 Blockers
 
@@ -2120,6 +2121,17 @@ not yet fixed. Each fix starts with a failing test.
    is withdrawn from a section that had it. The chooser reads a pause level only on its fallback branch and does not return it.
    A model-chosen part is also measured on the denoised WAV, so a margin taken there would be the wrong one: measure the
    original part.
+
+   **Fixed 11-25.** Each new test was red on the old code.
+   - The chooser measures the original part's pause level (hum-notched, before any denoise) whatever treatment it
+     chooses, and reports it as `pause_relative` in the choice. `VideoExtractionService` puts it on the chosen
+     part when that part's own settings measured none (`PartLoudness::withPauseRelative`), so K13 reads a margin
+     on every chosen part. A model-chosen part is still measured on the denoised sound for loudness; only the
+     margin comes from the original.
+   - Cost: one extra pause pass per speech part (it was already made on the fallback branch).
+   - Test: `SpeechTreatmentInCutTest::a_chosen_part_reports_the_pause_margin_of_its_original_sound`. A part that
+     is already held, carried through a re-cut end to end, is not tested as one scenario; the withdrawal rule
+     itself is covered by the flag's own tests.
 7. **The transcript repair depends on which entry point and provider ran it.** `RecoverTranscriptRepetitionCommand.php:208,253`
    still installs segment-timed text under the same artifact kind as the aligned-word path, and once the loop is gone the next draw
    skips the stretch. That can fix 1197's 16 s timing error in place. On the weekly path, the OpenAI adapter supplies standalone
@@ -2132,6 +2144,19 @@ not yet fixed. Each fix starts with a failing test.
    `transcribeEdgeWindow()` returns bare words (`'Amen'`, `'Let'`). `WordTimedCues::cues()` joins them with no separator, so the
    shared repair that runs before every draw would write "AmenLet" on the weekly backend. The command is the narrower risk; the
    pipeline repair on OpenAI is the live one.
+
+   **Fixed 11-25. Each new test was red on the old code.**
+   - **Provider format.** `WordTimedCues::cues` recognises whisper-1's word list (two or more lettered tokens, none
+     opening with a space; whisper.cpp opens every word with one) and joins its words with a space.
+     - The adapter's banked words are unchanged. Prefixing the space in the adapter was tried first and reverted:
+       it changed banked evidence and broke 65 ruled-endings fixtures.
+     - A single word split into tokens (" B" + "ibles") stays whole.
+   - **Entry point.** `TranscriptRepetitionRepair::decode` is public and the command calls it, so the command and
+     the pipeline decode by aligned words and install the same kind of text under `ARTIFACT_KIND`. The command's
+     own segment-timed decode is gone.
+   - Tests: `WordTimedCuesTest`, `OpenAiServiceTranscriptionServiceTest`, `RecoverTranscriptRepetitionCommandTest`
+     (`it_installs_word_timed_text_and_never_a_segment_timed_decode`).
+   - Still to do before running the command on the 167: the review's ask to rehearse it on real runs.
 8. **A retry can lose words at an overlapping loop, and a failed retry can leave the loop as text.** A later empty retry clears the
    cues earlier retries kept (by midpoint), marks its whole block unobservable, and then stops earlier words filling the overlap
    (`ServiceTranscriptRepetitionRecovery.php:86,102,125,202`, `TranscriptRepetitionRepair.php:74–81`). On an older transcript with no
@@ -2150,6 +2175,23 @@ not yet fixed. Each fix starts with a failing test.
      `ServiceStructureEnsembleInput` reads the missing stamp as `?? []`, so the loop reads as words. Reach is limited to
      transcripts installed without a screening stamp.
    - **Cue readers.** `OutputEdgeWordTimings::cues()` reads the installed cues with no `withSuspectBlocksUnobservable()`.
+
+   **(a) and (b) fixed 11-25; (c) held.**
+   - **(a) Lost words.** `ServiceTranscriptRepetitionRecovery::recover` keeps what the retries heard apart from the
+     transcript's own cues. A retry that hears nothing now clears only the loop text, never an earlier retry's
+     words, and marks unobservable only the part of its block that no retry heard words in.
+     - A later block that heard something still owns the shared span, as before.
+     - Test: `a_later_empty_retry_leaves_the_words_an_overlapping_retry_kept`, the mirror of the 1323 case.
+     - The review's ask for listening on differing segmentations still stands; this proves the arithmetic only.
+   - **(b) Unrecorded suspects.** When no decode changed anything and the run has no screening stamp, `repair()`
+     records the screen's suspect blocks against the existing transcript. Test:
+     `a_failed_decode_still_records_the_suspects_on_a_transcript_with_no_stamp`.
+   - **(c) Cue readers: NOT fixed, deliberately.** Giving `OutputEdgeWordTimings::cues` the repaired view
+     (`withSuspectBlocksUnobservable`) was built and tested, then removed: it changed the cuts of 65 ruled-endings
+     fixtures, so it would move cuts the operator has already ruled on. It needs the ruled-endings set
+     re-captured and the changed cuts listened to first. The other cue readers already use the repaired view.
+     *Operator, 11-25:* hold it until §15.3 item 1. That replay already re-captures with fresh evidence and listens to
+     moved edges at normal speed, so 8(c) is rebuilt and heard there rather than in a re-capture of its own.
 9. **D25's answer guard can approve losing continuous speech.** Two adjacent 0.7 s cues covering 1.4 s of speech each pass A1's
    floor, and are then subtracted from the gap, leaving nothing to inspect (`InteriorSpeechCoverage.php:107–126`). A2 appends every
    cue that overlaps by 0.5 s before intersecting with the classifier, so a mixed gap's text can include sung words
@@ -2160,6 +2202,19 @@ not yet fixed. Each fix starts with a failing test.
    subtracts every cue's span before looking for wordless speech, so two adjacent 0.7 s cues report nothing. In
    `InteriorSpeechAudit::gap()`, text is gathered from every cue overlapping by 0.5 s with no classifier check. A3 is not built,
    so the second half governs A3's input rather than a live answer.
+
+   **Fixed 11-25. Each new test was red on the old code.**
+   - **Floor on the union.** `InteriorSpeechCoverage` joins speech pieces that touch or lie within 0.5 s
+     (`JOIN_SECONDS`) and applies the 1 s floor to the joined stretch, so two adjacent 0.7 s cues report 1.4 s of
+     speech, with their text joined.
+   - **Untranscribed speech** is now the classifier's own speech windows inside the untranscribed time
+     (`AudioTimeline::speechSpans`), not the whole stretch because some window of it speaks. That is finer than
+     before, so a lost region reports less untranscribed speech than it did.
+   - **A2 text.** With a timeline, a cue's text joins a gap's text only where the classifier hears speech under the
+     overlap; sung words no longer reach A3's input. Without a timeline the text is kept, as before.
+   - Tests: `InteriorSpeechCoverageTest::adjacent_short_cues_count_as_the_continuous_speech_they_are`,
+     `InteriorSpeechAuditTest::a_gaps_text_leaves_out_cues_whose_overlap_holds_no_speech`. Banked-answer replay is
+     not re-tested here.
 10. **A moved published song can lose its identity before its service item is resolved.** Incoming draws can have a null
     order-of-service item (`ServiceStructure.php:197`), and A0 requires the same non-null item before projection settles the match
     (`ServiceSectionSyncService.php:199–205,338–344,447–451`). A moved row can therefore fall through to detachment and quarantine.
@@ -2171,6 +2226,17 @@ not yet fixed. Each fix starts with a failing test.
     which is null when no draw cited an item. `pairMovedSongs()` drops a null incoming item and requires the same item on both
     sides, so a moved published song with a null item falls to the `signatureChanged` branch: assets cleaned, handler notified,
     song videos detached. Projection binds the item only after sync.
+    **Fixed 11-25. Each new test was red on the old code.**
+    - Pairing no longer needs the incoming draw to cite an item. `pairMovedSongs` accepts a draw with a null item
+      as the same song only where it names the stored row's own title (case and punctuation ignored); a different
+      or missing title is a substitution and takes the ordinary route.
+      - It still pairs only where the match is unique both ways: a draw over two stored songs pairs with neither.
+      - A moved row keeps the item it was bound to; the draw's silence does not overwrite it.
+    - Tests: `a_moved_song_whose_draw_names_no_item_keeps_its_clip_item_and_publication`,
+      `an_itemless_draw_that_names_a_different_song_is_a_substitution_and_releases_the_clip`,
+      `an_itemless_draw_over_two_stored_songs_is_not_paired`.
+    - **Not covered:** "a failed replacement" and "a retry" from the review's list. The pairing rule is one decision
+      per sync, so a retry meets the same rule; a failed replacement is the existing quarantine route.
 11. **A replay can undo a redirect rollback, and the origin checks miss public caches.** Retrying a completed batch reapplies the
     signed redirects that rollback deleted (`HistoricSermonPublicationService.php:158–165`, `HistoricSermonRedirects.php:118–122`).
     Clients can keep the permanent 301 (`RedirectAbsorbedSermon.php:51`). RSS enclosures can go straight to storage or the CDN, and
@@ -2227,6 +2293,21 @@ not yet fixed. Each fix starts with a failing test.
       chosen as `TODAY` unchecked, and nothing tells that apart from a genuinely short part.
     - **Memory.** `DeepFilterDenoiser::sampleCount()` takes the whole s16le stream through `getOutput()`: about 494 MiB as one
       PHP string for 90 minutes, on a 1,968 MiB production droplet.
+
+    **Fixed 11-25, except where noted. Each new test was red on the old code.**
+    - **(a) One window.** The model now runs only where at least `speech_treatment.selection.min_references`
+      windows have enough content words to judge it by. The line is **2**, a provisional choice: the review shows
+      one window is too few and nothing yet measures a better number. With fewer, the part keeps today's treatment,
+      as a part with nothing to check always did. The report carries `references`, `short_of_references` and the
+      threshold. Revisit it with held-out listening in the round. *Operator, 11-25:* 2 accepted as the
+      provisional floor, until the window hashes and held-out listening measure it.
+    - **(b) Unreadable transcript.** The report carries `transcript_readable`, so a part whose transcript could not
+      be read is recorded as such. It still takes today's treatment unchecked; refusing the cut is a separate decision.
+    - **(c) Memory.** `DeepFilterDenoiser::sampleCount` streams the decoded PCM past a counter and holds none of it
+      (test: a 300 s part, 28.8 MB, adds under 8 MB). Measuring the longest qualifying part under the production
+      memory limit is still to do.
+    - **Not done:** recording each window's input hash, and held-out listening of repeated cuts.
+    - Tests: `SpeechTreatmentChooserTest`, `SpeechTreatmentInCutTest`, `DeepFilterDenoiserTest`.
 13. **Two first-archive-cut protections cover more cases than their evidence supports.** The shortening waiver tests only the
     archive source label, so it also waives an unmeasurable incumbent and a later much shorter re-cut of an already-cut sermon
     (`FlagSermonRecutShortening.php:85–104,141–143,183,247–249`). The weekly case fails the other way: a Spaces incumbent's
@@ -2270,6 +2351,15 @@ not yet fixed. Each fix starts with a failing test.
     exists. `EnsembleReviewGate::snapshotIsCurrent()` compares the snapshot's `church_service_id` with the run's, so a row that
     projection creates afterwards makes the snapshot stale. A weekly upload with no row beforehand (no order-of-service email)
     meets this.
+
+    **Fixed 11-25. The new test was red on the old code.**
+    - `DetectServiceStructure::resolveChurchService` now finds or creates the occasion's church service (source
+      `livestream`, `needs_review` false) before detection snapshots its evidence, for every run, as the archive
+      dispatcher did. Projection then finds the row instead of introducing it, so the snapshot's `church_service_id`
+      stays the run's.
+    - The dispatcher's own `ensureChurchService` stays: it also removes a row it made when a run is refused.
+    - Test: `DetectServiceStructureTest::detection_gives_a_run_with_no_church_service_row_its_identity_before_it_snapshots_the_evidence`.
+    - Not run: a weekly upload through the real email-less path. The test drives the job with the mock structure.
 15. **B15/B16 still lose operator decisions at boundaries.** A bound import keeps a production partial flag (an OR) but replaces
     its `manual` provenance with staging metadata, so a later complete assessment can clear it (`HistoricMediaGraphPersister.php:253,413`).
     Exact silence is the only production caller of the no-recording action. A confirmed missing or unusable recording has no such
@@ -2334,6 +2424,23 @@ not yet fixed. Each fix starts with a failing test.
     - **Ignored override.** `VideoExtractionService` runs the chooser for every speech cut with a run, whatever the settings.
       The chooser starts from `AudioTreatmentSettings::for(Speech)` with no run overrides, so with `denoise=off` it can still
       choose the model (deep-filter).
+
+    **Fixed 11-25. Each new test was red on the old code.**
+    - **(a) Lost checks.** `ExtractSermon` merges its results into the stored row's metadata, not its own older copy,
+      so the speech checks banked while the cut was made survive. Test:
+      `ExtractSermonTest::extraction_keeps_the_speech_checks_banked_while_it_ran`. A second job reusing the first's
+      banked calls end to end is not tested separately; `SpeechTreatmentChooserTest::a_re_cut_reads_its_banked_window_transcripts_instead_of_decoding_again`
+      covers the reuse once the entries exist.
+    - **(b) Ignored override.** A run whose `audio_treatment_overrides` set the denoise (to "off" or to a filter)
+      no longer goes through the chooser at all, so the model cannot run; the profile's own settings apply, as
+      before the chooser existed. Tests: `SpeechTreatmentInCutTest::an_operators_denoise_off_stops_the_chooser_running_the_model`
+      and `an_operators_fixed_denoise_replaces_the_choice_too`.
+    - A cut with such an override has no `speech_choice` report and no hum notch from the scan; set `hum_hz` for one.
+
+    **Not bumped:** `MediaProcessingVersion`. Findings 6, 12(a) and 17(b) change what a cut's treatment can be, and the
+    file's own note says to bump it for treatment changes. Left for the operator, since a bump marks every earlier run
+    stale; each part's choice and thresholds are recorded on the run either way. *Operator, 11-25:* bump once,
+    after 8(c) and 12(a) settle, so earlier runs go stale in one wave rather than two.
 
 ### 15.3 Before the 773-recording dispatch
 
