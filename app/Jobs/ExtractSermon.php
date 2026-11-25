@@ -118,6 +118,9 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 return;
             }
 
+            // The video's spans before the late edge edits below, so the MP3's list can follow each one (J4b).
+            $plannedSegments = $extractionPlan['segments'];
+
             // R1: a sermon running into digital padding is cut at its last sound, and its ending judged.
             $endsAtLastSound = app(FlagSermonRunsIntoRecordingEnd::class)($this->processingLog, $extractionPlan['segments']);
 
@@ -132,13 +135,17 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 );
             }
 
-            // A cut that opens on many near-silent seconds starts just ahead of the voice.
-            foreach (app(TrimSermonLeadingQuiet::class)->forSpans($this->processingLog, $extractionPlan['segments']) as $index => $startsAtVoice) {
+            // A service with no moving picture is cut as its MP3 alone (decided from the
+            // source's probed capabilities); a recording in parts is cut at its joins.
+            $withVideo = app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog);
+
+            // A cut that opens on many near-silent seconds starts just ahead of the voice; on video a seam stays whole.
+            foreach (app(TrimSermonLeadingQuiet::class)->forSpans($this->processingLog, $extractionPlan['segments'], keepTouchingStarts: $withVideo) as $index => $startsAtVoice) {
                 $extractionPlan['segments'][$index] = ['start_time' => $startsAtVoice, 'end_time' => $extractionPlan['segments'][$index]['end_time']];
             }
 
             // J4b: a video run's MP3 may take out a long no-voice gap between parts the video keeps whole.
-            $audioSegments = $this->audioSegmentsFor($extractionPlan);
+            $audioSegments = $this->audioSegmentsFor($extractionPlan, $plannedSegments);
 
             $firstSegment = $extractionPlan['segments'][0] ?? null;
             if (! is_array($firstSegment)) {
@@ -208,9 +215,6 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                  * AAC. It is the video's whole audio track by construction: the MP3 used
                  * to be cut again, and 12 historic sermons lost their closing words.
                  */
-                // A service with no moving picture is cut as its MP3 alone (decided from the
-                // source's probed capabilities); a recording in parts is cut at its joins.
-                $withVideo = app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog);
                 // Where the MP3's spans differ from the video's, the video is cut without its MP3 and the MP3 is
                 // made in a second, audio-only call: the path audio-only runs already use.
                 $splitMp3 = $withVideo && $audioSegments !== null;
@@ -573,26 +577,30 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
     }
 
     /**
-     * The MP3's spans when they differ from the video's (J4b), after the same outer-edge edits the video's list took.
-     * A pair that is not the video's list less gaps between parts that meet is refused.
+     * The MP3's spans when they differ from the video's (J4b), after the same late edits the video's list took.
+     *
+     * Every MP3 edge that was the video's edge as planned follows that edge wherever R1 or the quiet trim moved it; an
+     * edge J4 split stays where it was placed. Copying only the two outer edges left a moved inner start behind
+     * (review finding 5, 2026-11-23). A pair that is not the video's list less gaps between parts that meet is refused.
      *
      * @param  array{segments: list<array{start_time: float, end_time: float}>, audio_segments?: list<array{start_time: float, end_time: float}>|null}  $extractionPlan
+     * @param  list<array{start_time: float, end_time: float}>  $plannedSegments  the video's spans before the late edits
      * @return list<array{start_time: float, end_time: float}>|null
      *
      * @throws \InvalidArgumentException
      */
-    private function audioSegmentsFor(array $extractionPlan): ?array
+    private function audioSegmentsFor(array $extractionPlan, array $plannedSegments): ?array
     {
         $audio = $extractionPlan['audio_segments'] ?? null;
         if ($audio === null || $audio === []) {
             return null;
         }
         $video = $extractionPlan['segments'];
-        $first = 0;
-        $last = count($audio) - 1;
+        $follow = static fn (float $edge, string $key, int $index): float => isset($plannedSegments[$index], $video[$index])
+            && abs($edge - (float) $plannedSegments[$index][$key]) < 0.001 ? (float) $video[$index][$key] : $edge;
         $audio = array_map(static fn (array $span, int $index): array => [
-            'start_time' => $index === $first ? (float) $video[0]['start_time'] : (float) $span['start_time'],
-            'end_time' => $index === $last ? (float) $video[count($video) - 1]['end_time'] : (float) $span['end_time'],
+            'start_time' => $follow((float) $span['start_time'], 'start_time', $index),
+            'end_time' => $follow((float) $span['end_time'], 'end_time', $index),
         ], $audio, array_keys($audio));
 
         $audio = AudioSpanPair::guarded($video, $audio);

@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Models\MediaProcessingLog;
-use App\Services\Media\Audio\LeadingQuietAssessment;
 use App\Services\ChurchService\OutputEdgeWordTimings;
+use App\Services\Media\Audio\LeadingQuietAssessment;
 use App\Services\Media\Audio\RmsAnalysisService;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Support\Facades\Storage;
@@ -53,10 +53,15 @@ class TrimSermonLeadingQuiet
      * Every span is judged on its own opening, because a span after a join opens on the quiet between two
      * parts of the recording just as the first can (stage C canary, 2004-12-19: 25 s of room noise after the join).
      *
+     * On video a span that starts where the one before it ends keeps its start (`kept_touching_seam`): parts that meet
+     * stay whole in the picture (D1), and moving the start opened a gap there that the MP3's list could not match
+     * (review finding 5, 2026-11-23). The quiet is still measured and recorded.
+     *
      * @param  list<array{start_time: float, end_time: float}>  $segments  the plan's spans, in cut order
+     * @param  bool  $keepTouchingStarts  the output has a picture, so a seam between parts that meet stays whole
      * @return array<int, float> the new start of each span that moves, by span index
      */
-    public function forSpans(MediaProcessingLog $run, array $segments): array
+    public function forSpans(MediaProcessingLog $run, array $segments, bool $keepTouchingStarts = false): array
     {
         $rms = $this->rms($run);
 
@@ -65,7 +70,14 @@ class TrimSermonLeadingQuiet
         }
 
         $cues = $this->cues($run);
-        $assessments = array_map(fn (array $span): array => $this->assessment->assess($rms, (float) $span['start_time'], (float) $span['end_time'], $cues), $segments);
+        $assessments = array_map(function (array $span, int $index) use ($rms, $cues, $segments, $keepTouchingStarts): array {
+            $assessment = $this->assessment->assess($rms, (float) $span['start_time'], (float) $span['end_time'], $cues);
+            $meetsBefore = $index > 0 && abs((float) $segments[$index - 1]['end_time'] - (float) $span['start_time']) < 0.001;
+
+            return $keepTouchingStarts && $meetsBefore && $assessment['decision'] === 'trimmed'
+                ? [...$assessment, 'decision' => 'kept_touching_seam', 'new_start' => null]
+                : $assessment;
+        }, $segments, array_keys($segments));
 
         $run->writeProcessingMetadata(static function (array $metadata) use ($assessments): array {
             $metadata['leading_quiet'] = $assessments[0];

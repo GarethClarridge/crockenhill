@@ -48,6 +48,34 @@ class TrimSermonLeadingQuietTest extends TestCase
         $this->assertEqualsWithDelta(2682.67, $audit[1]['original_start'], 0.001);
     }
 
+    /**
+     * Review finding 5 (2026-11-23): on video, parts that meet stay whole (D1), so the quiet after a seam is kept. Moving
+     * the later part's start opened a gap in the picture and left the MP3's list unable to match it.
+     */
+    #[Test]
+    public function on_video_a_span_that_meets_the_one_before_keeps_its_start(): void
+    {
+        $log = $this->recording(quietUntil: 0.0, cues: [], quietRanges: [[1602.2, 1630.0]]);
+        $spans = [['start_time' => 1515.7, 'end_time' => 1602.2], ['start_time' => 1602.2, 'end_time' => 3472.6]];
+
+        $this->assertSame([], app(TrimSermonLeadingQuiet::class)->forSpans($log, $spans, keepTouchingStarts: true));
+        $audit = $log->fresh()->processing_metadata->toArray()['leading_quiet_spans'];
+        $this->assertSame('kept_touching_seam', $audit[1]['decision']);
+        $this->assertNull($audit[1]['new_start']);
+        $this->assertGreaterThan(20.0, $audit[1]['lead_seconds'], 'the quiet is still measured and recorded');
+    }
+
+    #[Test]
+    public function on_audio_a_span_that_meets_the_one_before_still_starts_at_its_voice(): void
+    {
+        $log = $this->recording(quietUntil: 0.0, cues: [], quietRanges: [[1602.2, 1630.0]]);
+        $spans = [['start_time' => 1515.7, 'end_time' => 1602.2], ['start_time' => 1602.2, 'end_time' => 3472.6]];
+
+        $starts = app(TrimSermonLeadingQuiet::class)->forSpans($log, $spans);
+
+        $this->assertEqualsWithDelta(1629.0, $starts[1], 0.15);
+    }
+
     #[Test]
     public function a_short_quiet_opening_is_left_as_planned(): void
     {

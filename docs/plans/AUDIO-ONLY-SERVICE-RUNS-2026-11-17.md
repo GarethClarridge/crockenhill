@@ -2087,6 +2087,26 @@ and still need checking against the code before any fix. Each fix starts with a 
      - Apply the same trims to the MP3 list, keeping its interior split edges.
      - Record the MP3's own measured duration (`trim.audio_duration`) as the duration the feed reports, while the video
        keeps its own.
+
+   **Seam and MP3 list fixed 11-25. The feed's duration is still open.**
+   - **Seams:** `TrimSermonLeadingQuiet::forSpans` takes `keepTouchingStarts`, which `ExtractSermon` sets whenever the
+     output has a picture.
+     - A span that meets the one before it keeps its start. It is recorded as `kept_touching_seam`, with the quiet
+       still measured.
+     - Audio-only runs still trim it.
+   - **MP3 list:** `ExtractSermon::audioSegmentsFor` now takes the video's spans as planned, before R1 and the trim.
+     - Every MP3 edge that was the video's edge follows that edge wherever it moved.
+     - An edge J4 split stays where it was placed, so the guard now sees a valid pair.
+   - Tests: `TrimSermonLeadingQuietTest` and `ExtractSermonTest::a_late_quiet_trim_keeps_a_video_seam_whole_and_the_mp3_follows_the_video`.
+     The extraction test was red on the old code ("MP3 span 0 ends at 990.000 where the video ends at 1000.000").
+   - **Still open: the feed's duration.** `sermons.duration` is the video's length and is the only duration a sermon
+     has. The feed and the JSON-LD audio object both read it.
+     - Giving the MP3 its own figure needs a stored value that every writer of a sermon's media sets. Those writers
+       are creation, the livestream refresh and the historic import's publication fields.
+     - That is a design choice, not a one-line fix.
+     - Until then, a split MP3's `itunes:duration` is overstated by the gap removed, at most a few tens of seconds per
+       join.
+   - Two real encodes are still to be rehearsed (the review's ask).
 6. **B22 can silently clear the existing low-speech-margin hold (K13).** The settings used after the treatment is chosen drop the
    pause rules, and those rules are what enable the pause measurement (`AudioTreatmentSettings.php:109`,
    `SectionAudioTreatment.php:73–88`). A null margin then drops out of the near-noise results, and

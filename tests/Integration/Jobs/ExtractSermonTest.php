@@ -171,6 +171,87 @@ class ExtractSermonTest extends TestCase
         @unlink($audioFile);
     }
 
+    /**
+     * Review finding 5 (2026-11-23): the late quiet trim moved the start of a video part that met the one before,
+     * opening a gap in the picture, and only the MP3's two outer edges followed it, so the pair was refused. The seam
+     * now stays whole on video, and every MP3 edge that was the video's follows the video's late edits; the split stays.
+     */
+    #[Test]
+    public function a_late_quiet_trim_keeps_a_video_seam_whole_and_the_mp3_follows_the_video(): void
+    {
+        config(['media-processing.storage.temp_disk' => 'local', 'filesystems.disks.local.driver' => 'local']);
+        $tempDir = storage_path('app/livestreams');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+        file_put_contents($tempDir.'/seam-video.mp4', str_repeat("\x00", 1024));
+        $extractedDir = storage_path('app/extracted');
+        if (! is_dir($extractedDir)) {
+            mkdir($extractedDir, 0755, true);
+        }
+        $audioFile = $extractedDir.'/seam-audio.mp3';
+        file_put_contents($audioFile, str_repeat("\xFF\xFB", 512));
+        $lines = [];
+        for ($frame = 0; $frame * 0.5 < 2200.0; $frame++) {
+            $time = $frame * 0.5;
+            $quiet = ($time >= 300.0 && $time < 310.0) || ($time >= 1000.0 && $time < 1020.0);
+            $lines[] = "frame:{$frame} pts:{$frame} pts_time:{$time}";
+            $lines[] = 'lavfi.astats.Overall.RMS_level='.($quiet ? '-50.0' : '-24.0');
+        }
+        Storage::disk('local')->put('temp/rms_seam.log', implode("\n", $lines));
+
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create([
+            'sermon_start_time' => 300.0, 'sermon_end_time' => 2100.0,
+            'source_file_path' => 'livestreams/seam-video.mp4', 'rms_log_path' => 'temp/rms_seam.log',
+        ]);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Sermon,
+            'start_time' => 300.0, 'end_time' => 2100.0, 'duration' => 1800.0, 'needs_manual_review' => false,
+        ]);
+        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver->method('resolve')->willReturn([
+            'mode' => 'concat_spans', 'source' => 'service_sections',
+            'segments' => [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]],
+            'audio_segments' => [['start_time' => 300.0, 'end_time' => 990.0], ['start_time' => 1020.0, 'end_time' => 2100.0]],
+            'metadata' => ['requires_review' => false, 'reason' => null, 'strategy' => 'identified_sections'],
+        ]);
+        $calls = [];
+        $extractor = $this->createMock(VideoExtractionService::class);
+        $extractor->expects($this->exactly(2))->method('extractMedia')->willReturnCallback(
+            function (string $path, array $segments) use (&$calls): ExtractedMedia {
+                $calls[] = $segments;
+
+                return $this->extracted('extracted/sermon-video.mp4');
+            },
+        );
+        $extractor->method('storePublicAudio')->willReturn([
+            'audio_path' => 'extracted/seam-audio.mp3', 'full_path' => $audioFile, 'original_size' => 1, 'final_size' => 1, 'size' => 1048576,
+            'compression_applied' => false, 'compression_ratio' => 1.0, 'valid_for_transcription' => true,
+        ]);
+        Log::shouldReceive('info')->zeroOrMoreTimes();
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        (new ExtractSermon($log))->handle(
+            $extractor,
+            $this->createStub(VideoStorageService::class),
+            app(StorageAdapterHelper::class),
+            $resolver,
+            new ExtractedMediaDurationProbe(app(StorageAdapterHelper::class), $this->probeWithDuration(1790.0)),
+        );
+
+        [$video, $mp3] = $calls;
+        $this->assertEqualsWithDelta(309.0, $video[0]['start_time'], 1.0, 'the opening quiet is still trimmed');
+        $this->assertEquals(1000.0, $video[0]['end_time']);
+        $this->assertEquals(1000.0, $video[1]['start_time'], 'the seam stays whole on video');
+        $this->assertEquals($video[0]['start_time'], $mp3[0]['start_time'], 'the MP3 follows the video\'s trimmed start');
+        $this->assertEquals([990.0, 1020.0, 2100.0], [$mp3[0]['end_time'], $mp3[1]['start_time'], $mp3[1]['end_time']]);
+        $this->assertSame('kept_touching_seam', $log->fresh()->processing_metadata->toArray()['leading_quiet_spans'][1]['decision']);
+
+        @unlink($tempDir.'/seam-video.mp4');
+        @unlink($audioFile);
+        Storage::disk('local')->delete('temp/rms_seam.log');
+    }
+
     #[Test]
     public function the_extraction_refuses_an_mp3_list_whose_outer_edge_differs_from_the_video(): void
     {
