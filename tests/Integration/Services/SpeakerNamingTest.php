@@ -22,7 +22,8 @@ use Tests\TestCase;
  * The naming rule (video plan §4.1f W12 step 5; register P9, P8).
  *
  * A written name and the voice agreeing names the speaker. Either alone is a ranked proposal.
- * Disagreeing is a question. Neither leaves the talk waiting for the operator.
+ * Disagreeing is a question, unless a common speaker's clear voice outranks the written name.
+ * Neither leaves the talk waiting for the operator.
  */
 class SpeakerNamingTest extends TestCase
 {
@@ -69,6 +70,64 @@ class SpeakerNamingTest extends TestCase
         $this->assertSame(SpeakerNamingVerdict::CONFLICT, $verdict->outcome);
         $this->assertNull($verdict->preacherId);
         $this->assertSame([7, 9], $verdict->proposals);
+    }
+
+    /**
+     * Ruled 2026-11-26: on 33 listened talk clips, all 12 where the written name disagreed with a
+     * common speaker's clear voice had the voice right and the written name wrong.
+     */
+    #[Test]
+    public function a_common_speakers_clear_voice_outranks_a_written_name_that_disagrees(): void
+    {
+        $verdict = $this->rule()->decide(
+            written: [['preacher_ids' => [7], 'exact_service' => true, 'spoken_name' => 'Laurie Everest']],
+            voice: [
+                ['preacher_id' => 9, 'similarity' => 0.95, 'recordings' => 284],
+                ['preacher_id' => 7, 'similarity' => 0.45, 'recordings' => 21],
+            ],
+        );
+
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $verdict->outcome);
+        $this->assertSame(9, $verdict->preacherId);
+        $this->assertSame('voice', $verdict->basis);
+        $this->assertSame([9], $verdict->proposals);
+    }
+
+    #[Test]
+    public function a_disagreeing_written_name_still_wins_over_a_voice_that_cannot_name_alone(): void
+    {
+        $written = [['preacher_ids' => [7], 'exact_service' => true, 'spoken_name' => 'Brian Hassler']];
+
+        $cases = [
+            'not a common speaker' => [['preacher_id' => 9, 'similarity' => 0.95, 'recordings' => 3]],
+            'next speaker too close' => [
+                ['preacher_id' => 9, 'similarity' => 0.90, 'recordings' => 284],
+                ['preacher_id' => 7, 'similarity' => 0.80, 'recordings' => 21],
+            ],
+            'below the voice-alone bar' => [['preacher_id' => 9, 'similarity' => 0.84, 'recordings' => 284]],
+        ];
+
+        config(['media-processing.speaker_identification.naming.voice_alone_min_similarity' => 0.90]);
+
+        foreach ($cases as $label => $voice) {
+            $verdict = $this->rule()->decide($written, $voice);
+
+            $this->assertSame(SpeakerNamingVerdict::CONFLICT, $verdict->outcome, $label);
+            $this->assertNull($verdict->preacherId, $label);
+        }
+    }
+
+    #[Test]
+    public function with_the_voice_alone_bar_switched_off_a_disagreement_stays_a_question(): void
+    {
+        config(['media-processing.speaker_identification.naming.voice_alone_min_similarity' => null]);
+
+        $verdict = $this->rule()->decide(
+            written: [['preacher_ids' => [7], 'exact_service' => true, 'spoken_name' => 'Brian Hassler']],
+            voice: [['preacher_id' => 9, 'similarity' => 0.97, 'recordings' => 284]],
+        );
+
+        $this->assertSame(SpeakerNamingVerdict::CONFLICT, $verdict->outcome);
     }
 
     #[Test]

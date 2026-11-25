@@ -20,7 +20,10 @@ use App\Data\SpeakerNamingVerdict;
  *   (many confirmed recordings) at or above a high similarity bar the operator has ruled.
  *   and clearly ahead of the next speaker. Everyone else is a recommendation: the voice is right
  *   about the common few about 99% of the time and about the rest far less;
- * - a written name the voice contradicts is a question;
+ * - a written name the voice contradicts is a question, unless the voice alone qualifies to name a common
+ *   speaker: then the voice outranks it. Ruled 2026-11-26 on 33 listened talk clips, 12 of them such conflicts,
+ *   every one with the voice right and the written name wrong; for sermons it changes one recording and no
+ *   confirmed sermon has a written name that contradicts its confirmed speaker;
  * - neither leaves the talk waiting (P8).
  *
  * A mention with no exact service is weaker still and never names, even when the voice
@@ -60,6 +63,18 @@ class SpeakerNamingRule
                 );
             }
 
+            if ($this->voiceAloneQualifies($voice)) {
+                return new SpeakerNamingVerdict(
+                    outcome: SpeakerNamingVerdict::NAMED,
+                    preacherId: $voiceTop['preacher_id'],
+                    basis: 'voice',
+                    reason: 'The closest confirmed voice meets the bar ruled for a voice alone, and the written name for this service, which disagrees, does not outrank it.',
+                    proposals: [$voiceTop['preacher_id']],
+                    unresolvedNames: $unresolved,
+                    voiceSimilarity: $voiceTop['similarity'],
+                );
+            }
+
             return new SpeakerNamingVerdict(
                 outcome: SpeakerNamingVerdict::CONFLICT,
                 preacherId: null,
@@ -80,12 +95,7 @@ class SpeakerNamingRule
         }
 
         if ($voiceUsable) {
-            $bar = config('media-processing.speaker_identification.naming.voice_alone_min_similarity');
-            $commonAt = (int) config('media-processing.speaker_identification.naming.voice_alone_min_recordings', 10);
-            $leadAt = (float) config('media-processing.speaker_identification.naming.voice_alone_min_lead', 0.15);
-            $lead = $voiceTop['similarity'] - (float) ($voice[1]['similarity'] ?? 0.0);
-
-            if (is_numeric($bar) && $voiceTop['similarity'] >= (float) $bar && ($voiceTop['recordings'] ?? 0) >= $commonAt && $lead >= $leadAt) {
+            if ($this->voiceAloneQualifies($voice)) {
                 return new SpeakerNamingVerdict(
                     outcome: SpeakerNamingVerdict::NAMED,
                     preacherId: $voiceTop['preacher_id'],
@@ -106,6 +116,28 @@ class SpeakerNamingRule
             reason: 'No written name and no confirmed voice close enough; the talk waits for the operator.',
             voiceSimilarity: $voiceTop['similarity'] ?? null,
         );
+    }
+
+    /**
+     * Whether the voice alone may name the speaker: a COMMON speaker (many confirmed recordings), at or
+     * above the ruled similarity, clearly ahead of the next speaker. Null bar: the voice alone never names.
+     *
+     * @param  list<array{preacher_id: int, similarity: float, recordings?: int}>  $voice  Best match first.
+     */
+    private function voiceAloneQualifies(array $voice): bool
+    {
+        $top = $voice[0] ?? null;
+        $bar = config('media-processing.speaker_identification.naming.voice_alone_min_similarity');
+
+        if ($top === null || ! is_numeric($bar)) {
+            return false;
+        }
+
+        $commonAt = (int) config('media-processing.speaker_identification.naming.voice_alone_min_recordings', 10);
+        $leadAt = (float) config('media-processing.speaker_identification.naming.voice_alone_min_lead', 0.15);
+        $lead = $top['similarity'] - (float) ($voice[1]['similarity'] ?? 0.0);
+
+        return $top['similarity'] >= (float) $bar && ($top['recordings'] ?? 0) >= $commonAt && $lead >= $leadAt;
     }
 
     /**

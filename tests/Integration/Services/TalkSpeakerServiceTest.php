@@ -628,6 +628,26 @@ class TalkSpeakerServiceTest extends TestCase
     }
 
     #[Test]
+    public function a_common_speakers_voice_names_the_talk_even_when_the_written_name_is_someone_else(): void
+    {
+        $this->enforceTalkNaming();
+        $mark = Preacher::factory()->create(['name' => 'Mark Drury']);
+        $laurie = Preacher::factory()->create(['name' => 'Laurie Everest']);
+        $this->commonSpeaker($mark);
+        $this->commonSpeaker($laurie, [0.0, 1.0], recordings: 2);
+        $this->sectionVoice([0.99, 0.141]);
+        [$section, $service] = $this->talkInService();
+        $this->talkMention($service, $laurie, 'childrens_talk');
+
+        app(TalkSpeakerService::class)->detectAndStore($section);
+
+        $data = $section->metadata->toArray()['talk_speaker'];
+        $this->assertSame('matched', $data['predicted']['outcome']);
+        $this->assertSame('voice', $data['predicted']['naming']['basis']);
+        $this->assertSame($mark->id, $data['reviewed']['preacher_id']);
+    }
+
+    #[Test]
     public function a_name_written_for_the_other_service_that_day_is_not_this_talks_evidence(): void
     {
         $this->enforceTalkNaming();
