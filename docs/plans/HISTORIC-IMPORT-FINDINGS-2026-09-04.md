@@ -558,6 +558,10 @@ in-app ceiling; the OpenAI dashboard is the only check, after the fact. **Settin
 real `max_cost_minor_units` on the next operation is the cheapest way to bound this
 without changing the pass size.**
 
+*Superseded 11-25:* the field was never enforced and is dropped (column removal owed). The stop is now
+each named pass, with spend totalled from the `OpenAI chat completion usage` log lines between passes.
+See the audio-only plan §15.3 item 3.
+
 ---
 
 ## 14. Run #909 cannot be finished — and it is not the only one

@@ -2323,6 +2323,9 @@ provisional; the window hashes and held-out listening are not done). Each fix st
       provisional floor, until the window hashes and held-out listening measure it.
     - **(b) Unreadable transcript.** The report carries `transcript_readable`, so a part whose transcript could not
       be read is recorded as such. It still takes today's treatment unchecked; refusing the cut is a separate decision.
+      *11-25:* kept as it is: recorded, not held. This was the recommendation put to the operator, who raised no
+      objection; it was not ruled explicitly. Today's treatment is what every sermon had before the chooser, and a run
+      without a readable transcript usually fails earlier, at structure detection.
     - **(c) Memory.** `DeepFilterDenoiser::sampleCount` streams the decoded PCM past a counter and holds none of it
       (test: a 300 s part, 28.8 MB, adds under 8 MB). Measuring the longest qualifying part under the production
       memory limit is still to do.
