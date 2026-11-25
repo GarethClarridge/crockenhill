@@ -8,10 +8,10 @@ use App\Data\SpeakerNamingVerdict;
 use App\Enums\PreacherSource;
 use App\Models\Sermon;
 use App\Models\SpeakerEmbedding;
+use App\Services\Preacher\EcapaSpeakerIdentificationService;
 use App\Services\Preacher\SpeakerNaming;
 use App\Services\Preacher\SpeakerNamingRule;
 use App\Services\Preacher\SpeakerVoiceLibrary;
-use App\Services\Preacher\EcapaSpeakerIdentificationService;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -40,6 +40,8 @@ class NameSpeakersCommand extends Command
 
     protected $signature = 'speakers:name
         {--measure : Score the rule against confirmed names instead of previewing unnamed recordings}
+        {--from= : With --measure, score only recordings dated on or after this day (YYYY-MM-DD); the library stays whole}
+        {--exclude= : With --measure, a JSON file listing sermon ids to leave out of the scoring}
         {--detail : Include every recording\'s verdict and evidence in the JSON report}
         {--json= : Write the report to this path as JSON}';
 
@@ -58,7 +60,7 @@ class NameSpeakersCommand extends Command
         $verdicts = [];
         $detail = (bool) $this->option('detail');
 
-        $this->recordings($measure)->lazyById(200)->each(function (Sermon $sermon) use ($naming, $rule, $library, $measure, $cohortOf, $counts, $minCommon, $detail, &$report, &$conflicts, &$verdicts, &$bars): void {
+        $this->recordings($measure, $this->fromDate(), $this->excludedIds())->lazyById(200)->each(function (Sermon $sermon) use ($naming, $rule, $library, $measure, $cohortOf, $counts, $minCommon, $detail, &$report, &$conflicts, &$verdicts, &$bars): void {
             $evidence = $naming->evidenceForSermon($sermon);
             $verdict = $rule->decide($evidence['written'], $evidence['voice']);
             $cohort = $measure ? ($cohortOf[$sermon->preacher_id] ?? 'visitor') : 'unnamed';
@@ -112,10 +114,34 @@ class NameSpeakersCommand extends Command
         return self::SUCCESS;
     }
 
+    private function fromDate(): ?string
+    {
+        $from = $this->option('from');
+
+        return is_string($from) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) === 1 ? $from : null;
+    }
+
     /**
+     * @return list<int>
+     */
+    private function excludedIds(): array
+    {
+        $path = $this->option('exclude');
+
+        if (! is_string($path) || $path === '' || ! is_file($path)) {
+            return [];
+        }
+
+        $decoded = json_decode((string) file_get_contents($path), true);
+
+        return is_array($decoded) ? array_values(array_map(intval(...), $decoded)) : [];
+    }
+
+    /**
+     * @param  list<int>  $excluded
      * @return Builder<Sermon>
      */
-    private function recordings(bool $measure): Builder
+    private function recordings(bool $measure, ?string $from = null, array $excluded = []): Builder
     {
         $confirmed = [PreacherSource::Id3->value, PreacherSource::Manual->value];
 
@@ -125,6 +151,8 @@ class NameSpeakersCommand extends Command
                 fn (Builder $query) => $query
                     ->whereNotNull('preacher_id')
                     ->whereIn('preacher_source', $confirmed)
+                    ->when($from !== null, fn (Builder $inner) => $inner->whereDate('date', '>=', $from))
+                    ->when($excluded !== [], fn (Builder $inner) => $inner->whereNotIn('id', $excluded))
                     ->whereIn('id', SpeakerEmbedding::query()->select('sermon_id')->where('status', SpeakerEmbedding::STATUS_EMBEDDED)),
                 fn (Builder $query) => $query->where(fn (Builder $inner) => $inner
                     ->whereNull('preacher_source')

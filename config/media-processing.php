@@ -341,17 +341,23 @@ return [
         |   recordings). Everyone else is a recommendation. Null: the voice alone never names.
         | voice_alone_min_recordings: how many confirmed recordings make a speaker common.
         |
-        | Ruled 2026-11-25: only the common speakers are named by voice alone, at 0.90. Measured on
-        | 821 confirmed recordings (`speakers:name --measure`): 99.8% right where the voice would
-        | name a common speaker (541 of 542), and 1 in 234 uncommon speakers named as a common one
-        | with their own record removed. The error is flat from 0.90 to 0.97. Listening to 30
-        | recordings at the edge (16 just above 0.93, 9 between 0.90 and 0.93) found all of them
-        | right, so the bar was lowered from 0.93 to 0.90. Further listening may lower it again.
+        | voice_alone_min_lead: the closest speaker must lead the next-closest by at least this much.
+        |
+        | Ruled 2026-11-25: only common speakers (10 or more confirmed recordings) are named by voice
+        | alone, at 0.80 or above and at least 0.15 clear of the next speaker. Evidence: scored on the
+        | 2020-and-later recordings the rule actually serves (76, excluding production labels accepted
+        | only because the voice agreed), 72 are named at 0.80 with none wrong, and no known visitor
+        | has scored above 0.58. The archive errors at 0.80-0.90 (3 of 36) come from 2003-13
+        | recordings, which already carry ID3 names. Listening to 61 recordings from the edges of the
+        | rule found every one right. Every voice-named recording leads the runner-up by 0.30 or
+        | more, so the lead guard costs nothing today. The sample of 2020-and-later uncommon
+        | speakers is small (4 to 8), so check the first weeks of weekly output by ear.
         */
         'naming' => [
             'agree_min_similarity' => (float) env('SPEAKER_NAMING_AGREE_MIN_SIMILARITY', 0.80),
-            'voice_alone_min_similarity' => ($bar = env('SPEAKER_NAMING_VOICE_ALONE_MIN_SIMILARITY', 0.90)) === null ? null : (float) $bar,
-            'voice_alone_min_recordings' => (int) env('SPEAKER_NAMING_VOICE_ALONE_MIN_RECORDINGS', 50),
+            'voice_alone_min_similarity' => ($bar = env('SPEAKER_NAMING_VOICE_ALONE_MIN_SIMILARITY', 0.80)) === null ? null : (float) $bar,
+            'voice_alone_min_recordings' => (int) env('SPEAKER_NAMING_VOICE_ALONE_MIN_RECORDINGS', 10),
+            'voice_alone_min_lead' => (float) env('SPEAKER_NAMING_VOICE_ALONE_MIN_LEAD', 0.15),
         ],
     ],
 

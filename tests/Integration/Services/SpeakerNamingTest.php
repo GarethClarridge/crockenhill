@@ -110,13 +110,14 @@ class SpeakerNamingTest extends TestCase
     }
 
     #[Test]
-    public function the_ruled_default_bar_names_a_common_speaker_at_0_90(): void
+    public function the_ruled_default_bar_names_a_common_speaker_at_0_80(): void
     {
-        $named = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.91, 'recordings' => 120]]);
-        $below = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.89, 'recordings' => 120]]);
+        $named = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.81, 'recordings' => 120]]);
+        $below = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.79, 'recordings' => 120]]);
 
         $this->assertSame(SpeakerNamingVerdict::NAMED, $named->outcome);
-        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $below->outcome);
+        // At 0.80 the bar meets the floor below which a voice is not evidence at all.
+        $this->assertSame(SpeakerNamingVerdict::WAITS, $below->outcome);
     }
 
     #[Test]
@@ -148,6 +149,41 @@ class SpeakerNamingTest extends TestCase
 
         $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
         $this->assertSame([7], $verdict->proposals);
+    }
+
+    /**
+     * Ruled 11-25: ten confirmed recordings make a speaker common. Measured on the 2020-and-later
+     * recordings, naming speakers with ten or more is as precise as naming only those with fifty.
+     */
+    #[Test]
+    public function a_speaker_with_ten_confirmed_recordings_is_common_by_default(): void
+    {
+        $ten = $this->rule()->decide(written: [], voice: [['preacher_id' => 50, 'similarity' => 0.95, 'recordings' => 10]]);
+        $nine = $this->rule()->decide(written: [], voice: [['preacher_id' => 50, 'similarity' => 0.95, 'recordings' => 9]]);
+
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $ten->outcome);
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $nine->outcome);
+    }
+
+    /**
+     * A recording between two library voices is the case a high score can hide: the closest
+     * speaker barely beats the next. Every voice-named recording so far leads by 0.30 or more.
+     */
+    #[Test]
+    public function the_voice_alone_does_not_name_when_two_speakers_are_close(): void
+    {
+        $close = $this->rule()->decide(written: [], voice: [
+            ['preacher_id' => 1, 'similarity' => 0.93, 'recordings' => 200],
+            ['preacher_id' => 7, 'similarity' => 0.84, 'recordings' => 200],
+        ]);
+        $clear = $this->rule()->decide(written: [], voice: [
+            ['preacher_id' => 1, 'similarity' => 0.93, 'recordings' => 200],
+            ['preacher_id' => 7, 'similarity' => 0.60, 'recordings' => 200],
+        ]);
+
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $close->outcome);
+        $this->assertSame([1, 7], $close->proposals);
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $clear->outcome);
     }
 
     #[Test]

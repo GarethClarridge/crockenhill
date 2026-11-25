@@ -177,6 +177,50 @@ class NameSpeakersCommandTest extends TestCase
         $this->assertSame(3, $this->report()['voice_alone']['min_recordings']);
     }
 
+    /**
+     * The bar matters for recordings with no ID3 name, so it can be scored on those alone while the
+     * whole library still serves as reference.
+     */
+    #[Test]
+    public function measure_can_score_only_recordings_from_a_date_on_while_the_library_stays_whole(): void
+    {
+        config(['media-processing.speaker_identification.naming.voice_alone_min_recordings' => 3]);
+        $ann = Preacher::factory()->create();
+        $carl = Preacher::factory()->create();
+        foreach (['2010-02-07', '2010-02-14', '2010-02-21', '2010-02-28'] as $date) {
+            $this->recording($ann, [1.0, 0.0], $date, PreacherSource::Id3);
+        }
+        $this->recording($carl, [1.0, 0.02], '2024-03-10', PreacherSource::Manual);
+
+        $this->artisan('speakers:name', ['--measure' => true, '--from' => '2020-01-01', '--json' => $this->report])->assertSuccessful();
+
+        $report = $this->report();
+        $this->assertSame(1, $report['recordings']);
+        $at = $report['voice_alone']['bars']['0.90'];
+        $this->assertSame(1, $at['named']);
+        $this->assertSame(1, $at['wrong']);
+        $this->assertSame(1, $at['open_set_n']);
+    }
+
+    #[Test]
+    public function measure_can_leave_named_recordings_out_of_the_scoring(): void
+    {
+        config(['media-processing.speaker_identification.naming.voice_alone_min_recordings' => 3]);
+        $ann = Preacher::factory()->create();
+        $carl = Preacher::factory()->create();
+        foreach (['2010-02-07', '2010-02-14', '2010-02-21', '2010-02-28'] as $date) {
+            $this->recording($ann, [1.0, 0.0], $date, PreacherSource::Id3);
+        }
+        $excluded = $this->recording($carl, [1.0, 0.02], '2024-03-10', PreacherSource::Manual);
+        $list = dirname($this->report).'/excluded-'.uniqid().'.json';
+        file_put_contents($list, json_encode([$excluded->id]));
+
+        $this->artisan('speakers:name', ['--measure' => true, '--from' => '2020-01-01', '--exclude' => $list, '--json' => $this->report])->assertSuccessful();
+        unlink($list);
+
+        $this->assertSame(0, $this->report()['recordings']);
+    }
+
     #[Test]
     public function measure_splits_results_by_how_often_the_speaker_is_heard(): void
     {

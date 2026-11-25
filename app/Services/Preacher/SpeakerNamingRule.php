@@ -18,8 +18,8 @@ use App\Data\SpeakerNamingVerdict;
  *   with names the speaker;
  * - either alone is a ranked proposal, except that the voice alone names a COMMON speaker
  *   (many confirmed recordings) at or above a high similarity bar the operator has ruled.
- *   Everyone else is a recommendation: the voice is right about the common few about 99% of
- *   the time and about the rest far less;
+ *   and clearly ahead of the next speaker. Everyone else is a recommendation: the voice is right
+ *   about the common few about 99% of the time and about the rest far less;
  * - a written name the voice contradicts is a question;
  * - neither leaves the talk waiting (P8).
  *
@@ -81,9 +81,11 @@ class SpeakerNamingRule
 
         if ($voiceUsable) {
             $bar = config('media-processing.speaker_identification.naming.voice_alone_min_similarity');
-            $commonAt = (int) config('media-processing.speaker_identification.naming.voice_alone_min_recordings', 50);
+            $commonAt = (int) config('media-processing.speaker_identification.naming.voice_alone_min_recordings', 10);
+            $leadAt = (float) config('media-processing.speaker_identification.naming.voice_alone_min_lead', 0.15);
+            $lead = $voiceTop['similarity'] - (float) ($voice[1]['similarity'] ?? 0.0);
 
-            if (is_numeric($bar) && $voiceTop['similarity'] >= (float) $bar && ($voiceTop['recordings'] ?? 0) >= $commonAt) {
+            if (is_numeric($bar) && $voiceTop['similarity'] >= (float) $bar && ($voiceTop['recordings'] ?? 0) >= $commonAt && $lead >= $leadAt) {
                 return new SpeakerNamingVerdict(
                     outcome: SpeakerNamingVerdict::NAMED,
                     preacherId: $voiceTop['preacher_id'],
