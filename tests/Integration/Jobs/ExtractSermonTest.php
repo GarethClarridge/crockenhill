@@ -35,6 +35,7 @@ use App\Services\Media\Video\VideoStorageService;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\ChurchServiceProcessingTimeline;
+use App\Support\MediaProcessingVersion;
 use FFMpeg\FFProbe;
 use FFMpeg\FFProbe\DataMapping\Format;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -166,6 +167,88 @@ class ExtractSermonTest extends TestCase
         $this->assertSame([true, false], [$calls[0]['video'], $calls[1]['video']]);
         $this->assertEquals($mp3, data_get($log->fresh()->processing_metadata?->toArray(), 'trim.audio_segments'));
         $this->assertEquals($mp3, data_get($log->fresh()->processing_metadata?->toArray(), 'sermon_extraction_plan.audio_segments'));
+
+        @unlink($tempDir.'/test-video.mp4');
+        @unlink($audioFile);
+    }
+
+    /**
+     * Review finding 5 (2026-11-23): the late quiet trim moved the start of a video part that met the one before,
+     * opening a gap in the picture, and only the MP3's two outer edges followed it, so the pair was refused. The seam
+     * now stays whole on video, and every MP3 edge that was the video's follows the video's late edits; the split stays.
+     */
+    /** Review finding 16: permission to replace the video is decided on the video's spans alone. */
+    #[Test]
+    public function an_mp3_only_change_does_not_authorise_replacing_the_stored_video(): void
+    {
+        config(['media-processing.storage.temp_disk' => 'local']);
+        $tempDir = storage_path('app/livestreams');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+        file_put_contents($tempDir.'/test-video.mp4', str_repeat("\x00", 1024));
+        $extractedDir = storage_path('app/extracted');
+        if (! is_dir($extractedDir)) {
+            mkdir($extractedDir, 0755, true);
+        }
+        $audioFile = $extractedDir.'/sermon-audio.mp3';
+        file_put_contents($audioFile, str_repeat("\xFF\xFB", 512));
+
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create([
+            'sermon_start_time' => 300.0,
+            'sermon_end_time' => 2100.0,
+            'source_file_path' => 'livestreams/test-video.mp4',
+            'processing_metadata' => ['stored_video' => [
+                'segments' => [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]],
+                'observed_duration' => 1790.0,
+                'media_processing' => MediaProcessingVersion::signature(),
+                'audio_overrides' => [],
+            ]],
+        ]);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::Sermon,
+            'start_time' => 300.0,
+            'end_time' => 2100.0,
+            'duration' => 1800.0,
+            'needs_manual_review' => false,
+        ]);
+        $video = [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]];
+        $mp3 = [['start_time' => 300.0, 'end_time' => 990.0], ['start_time' => 1020.0, 'end_time' => 2100.0]];
+        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver->method('resolve')->willReturn([
+            'mode' => 'concat_spans', 'source' => 'service_sections', 'segments' => $video, 'audio_segments' => $mp3,
+            'metadata' => ['requires_review' => false, 'reason' => null, 'strategy' => 'identified_sections'],
+        ]);
+
+        $calls = [];
+        $extractor = $this->createMock(VideoExtractionService::class);
+        $extractor->expects($this->exactly(2))->method('extractMedia')->willReturnCallback(
+            function (string $path, array $segments, $profile, $name, $fade = null, array $overrides = [], bool $withPublicAudio = false, $voice = null, bool $withVideo = true) use (&$calls): ExtractedMedia {
+                $calls[] = ['segments' => $segments, 'audio' => $withPublicAudio, 'video' => $withVideo];
+
+                return $this->extracted('extracted/sermon-video.mp4');
+            },
+        );
+        $extractor->method('storePublicAudio')->willReturn([
+            'audio_path' => 'extracted/sermon-audio.mp3', 'full_path' => $audioFile, 'original_size' => 1, 'final_size' => 1, 'size' => 1048576,
+            'compression_applied' => false, 'compression_ratio' => 1.0, 'valid_for_transcription' => true,
+        ]);
+        Log::shouldReceive('info')->zeroOrMoreTimes();
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        (new ExtractSermon($log))->handle(
+            $extractor,
+            $this->createStub(VideoStorageService::class),
+            app(StorageAdapterHelper::class),
+            $resolver,
+            new ExtractedMediaDurationProbe(app(StorageAdapterHelper::class), $this->probeWithDuration(1790.0)),
+        );
+
+        $this->assertSame([$video, $mp3], [$calls[0]['segments'], $calls[1]['segments']]);
+        // Review finding 16 (2026-11-23): the video's own spans, length and treatment are unchanged, so the MP3's
+        // new spans give no permission to replace the stored video.
+        $this->assertFalse($log->fresh()->isReExtraction());
 
         @unlink($tempDir.'/test-video.mp4');
         @unlink($audioFile);

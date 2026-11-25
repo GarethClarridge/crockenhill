@@ -234,22 +234,34 @@ final class HistoricRerunState
             return null;
         }
 
-        $segments = [];
-
-        foreach ((array) ($plan['segments'] ?? []) as $segment) {
-            if (is_array($segment)) {
-                $segments[] = $this->span($segment['start_time'] ?? null, $segment['end_time'] ?? null);
-            }
-        }
+        $segments = $this->spans($plan['segments'] ?? []);
+        $audio = $this->spans($plan['audio_segments'] ?? []);
 
         return [
             'mode' => $plan['mode'] ?? null,
             'strategy' => $plan['strategy'] ?? null,
             'reason' => $plan['reason'] ?? null,
             'segments' => $segments,
+            // Each medium's spans (review finding 16, 2026-11-23): a change to the MP3 alone is a plan change. An MP3
+            // with none of its own, as every one cut before J4b, shares its video's.
+            'audio_segments' => $audio === [] ? $segments : $audio,
             'boundary_decision' => data_get($plan, 'sermon_boundary.decision'),
             'boundary_requires_review' => data_get($plan, 'sermon_boundary.requires_review'),
         ];
+    }
+
+    /** @return list<array{start: float, end: float}|null> */
+    private function spans(mixed $segments): array
+    {
+        $spans = [];
+
+        foreach (is_array($segments) ? $segments : [] as $segment) {
+            if (is_array($segment)) {
+                $spans[] = $this->span($segment['start_time'] ?? null, $segment['end_time'] ?? null);
+            }
+        }
+
+        return $spans;
     }
 
     /**

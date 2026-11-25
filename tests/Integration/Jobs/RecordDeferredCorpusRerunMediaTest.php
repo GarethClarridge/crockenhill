@@ -79,6 +79,7 @@ class RecordDeferredCorpusRerunMediaTest extends TestCase
         $stamp = $run->corpusRerunStamps()[0];
 
         self::assertNotEmpty($stamp['deferred_extraction_plan']['segments'] ?? null);
+        self::assertArrayHasKey('audio_segments', $stamp['deferred_extraction_plan'], 'the MP3\'s own spans are part of the plan (review finding 16)');
         self::assertNotNull($stamp['media_recorded_at'] ?? null);
         self::assertSame(WorkerCode::bootCommit(), $stamp['worker_commit'] ?? 'missing', 'The round records the code its worker booted on.');
         // JSON storage returns whole-number floats as integers, so compare by value.

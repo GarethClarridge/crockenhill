@@ -2253,6 +2253,21 @@ and still need checking against the code before any fix. Each fix starts with a 
     segments (`RecordDeferredCorpusRerunMedia.php:146–153`, `HistoricRerunState.php:239–251`, `HistoricRerunDiff.php:58`), so a 26 s
     change to the MP3 alone shows no plan difference. The shortening check runs after extraction is already chosen. **Do:** compare
     the spans per medium, treat an older MP3 as sharing its video's spans, and keep permission to replace the video separate.
+
+    **Fixed 11-25. Each new diff and deferred-plan test was red on the old code.**
+    - **The deferred plan records the MP3.** A round's `deferred_extraction_plan` now records the MP3's own
+      `audio_segments`.
+    - **The snapshot compares both media.** The rerun snapshot's `extraction_plan` carries each medium's spans.
+      - An MP3 with none of its own (everything cut before J4b) shares its video's, so it reads as no change.
+      - A 26 s change to the MP3 alone now reports `run_extraction_plan_changed`, without `sermon_span_moved`.
+    - **Video permission was already separate.** `ExtractSermon::authoriseReplacementIfCutChanged` compares only the
+      video's spans, length and treatment.
+      - The new pin test `an_mp3_only_change_does_not_authorise_replacing_the_stored_video` proves it, and fails when
+        the video's spans differ.
+    - **Shortening.** The check still runs after the encode, which is where it measures the real file. The per-medium
+      diff is what shows an MP3-only change before extraction is chosen.
+    - **Snapshots must be retaken.** Snapshots taken before 11-25 have no `audio_segments`, so diff a new round against
+      a new snapshot. Rounds already refuse a snapshot taken on other code.
 17. **A weekly first cut can lose its banked speech checks and ignore an explicit denoise override.** The window checks register
     artifacts through a separate model instance (`SpeechCheckWindowTranscripts.php:58`, `ServiceArtifactStorage.php:363`). With no
     incumbent, the shortening check returns early (`FlagSermonRecutShortening.php:133`) and extraction writes its older in-memory
