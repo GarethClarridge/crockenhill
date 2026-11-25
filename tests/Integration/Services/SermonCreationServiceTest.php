@@ -19,8 +19,8 @@ use App\Exceptions\SermonRichnessDowngradeException;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
-use App\Models\User;
 use App\Models\ServiceSection;
+use App\Models\User;
 use App\Services\Sermon\SermonCreationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
@@ -691,6 +691,27 @@ class SermonCreationServiceTest extends TestCase
          * factory passes boundaries and no duration, so the span supplies it.
          */
         $this->assertEquals(3479.5, $sermon->duration);
+    }
+
+    #[Test]
+    public function a_created_sermon_records_the_mp3s_own_duration_beside_the_videos(): void
+    {
+        $sermon = app(SermonCreationService::class)->createSermon(
+            MediaProcessingLog::factory()->livestream()->create(),
+            new SermonCreationOptions(
+                audioFilePath: 'audio/test.mp3',
+                originalFilename: '2024-03-10-morning.mp4',
+                sourceType: SermonSourceType::Livestream,
+                titleStrategy: TitleGenerationStrategy::FilenameOnly,
+                service: SermonService::Morning,
+                date: '2024-03-10',
+                duration: 1800.0,
+                audioDuration: 1771.5,
+            ),
+        );
+
+        $this->assertSame(1800.0, (float) $sermon->fresh()->duration);
+        $this->assertSame(1771.5, (float) $sermon->fresh()->audio_duration);
     }
 
     #[Test]

@@ -62,6 +62,19 @@ class SermonDurationForRecordTest extends TestCase
         $this->assertNotEqualsWithDelta(3298.70, $options->resolvedDuration(), 1.0);
     }
 
+    /** Review finding 5: the MP3 is measured on its own, and J4b can make it shorter than the video. */
+    #[Test]
+    public function the_mp3s_duration_is_its_own_measurement_and_reaches_the_creation_options(): void
+    {
+        $log = $this->concatRun(observedDuration: 2411.82);
+        $log->processing_metadata = [...$log->processing_metadata->toArray(), 'trim' => ['observed_duration' => 2411.82, 'audio_duration' => 2390.4]];
+        $log->save();
+
+        $this->assertSame(2390.4, $log->fresh()->sermonAudioDurationForRecord());
+        $this->assertSame(2390.4, SermonCreationOptions::fromLivestream($log->fresh(), [])->audioDuration);
+        $this->assertNull($this->concatRun(observedDuration: 2411.82)->sermonAudioDurationForRecord(), 'no MP3 measurement, no figure');
+    }
+
     private function concatRun(?float $observedDuration): MediaProcessingLog
     {
         $metadata = [

@@ -1929,7 +1929,7 @@ Brief and reports: `storage/scratch/codex-review-20261123/` (`brief.md`, `report
 **Recommendation:** hold the 773-recording dispatch until the blockers are fixed and the three conditions in §15.3 are met.
 
 **Verification status.** Blockers 1–3 were checked against the code on 11-23. By 11-25 every major finding had been checked
-against the code and all hold. Fixed (5's feed duration is still open): 4, 5, 6, 7, 9, 10, 11, 13, 14, 15, 16 and 17.
+against the code and all hold. Fixed: 4, 5, 6, 7, 9, 10, 11, 13, 14, 15, 16 and 17.
 Fixed in part: 8 (its cue-reader part is held for a ruled-endings re-capture) and 12 (the threshold of two windows is
 provisional; the window hashes and held-out listening are not done). Each fix started with a failing test.
 
@@ -2090,7 +2090,7 @@ provisional; the window hashes and held-out listening are not done). Each fix st
      - Record the MP3's own measured duration (`trim.audio_duration`) as the duration the feed reports, while the video
        keeps its own.
 
-   **Seam and MP3 list fixed 11-25. The feed's duration is still open.**
+   **Seam and MP3 list fixed 11-25; the feed's duration fixed later the same day (below).**
    - **Seams:** `TrimSermonLeadingQuiet::forSpans` takes `keepTouchingStarts`, which `ExtractSermon` sets whenever the
      output has a picture.
      - A span that meets the one before it keeps its start. It is recorded as `kept_touching_seam`, with the quiet
@@ -2109,6 +2109,26 @@ provisional; the window hashes and held-out listening are not done). Each fix st
      - Until then, a split MP3's `itunes:duration` is overstated by the gap removed, at most a few tens of seconds per
        join.
    - Two real encodes are still to be rehearsed (the review's ask).
+
+   **Feed duration fixed 11-25 (operator: "we should really have an accurate duration field for audio").**
+   - **New column.** `sermons.audio_duration` is the MP3's own measured length, from `trim.audio_duration` through
+     `MediaProcessingLog::sermonAudioDurationForRecord()`. `duration` stays the video's.
+   - **Writers.** Sermon creation (`SermonCreationOptions::fromLivestream` and `SermonCreationService`) and the
+     livestream refresh (`SubmitToProcessing`) set it. Only a measured value is written; nothing is cleared. The
+     historic export carries it as a portable publication field (contract, persister, inventory). The promotion
+     bundle takes audio uploads only, which have no separate MP3 figure, so it does not need the field.
+   - **Readers.** `Sermon::audioDurationSeconds()` falls back to `duration` for every older row. It drives the feed's
+     `itunes:duration` and both `AudioObject` durations (the sermon page and list JSON-LD, through
+     `audio_duration_iso8601`). The `VideoObject` and the sitemap keep `duration`.
+   - **No backfill.** No real video run has had an MP3 split yet, so for every existing row the fallback is
+     already correct.
+   - **Tests:** `PodcastFeedServiceTest::the_itunes_duration_is_the_mp3s_own_length_where_one_was_measured`,
+     `SermonViewPresenterTest::audio_duration_iso8601_is_the_mp3s_length_and_falls_back_to_the_sermons`,
+     `SermonDurationForRecordTest::the_mp3s_duration_is_its_own_measurement_and_reaches_the_creation_options`,
+     `SermonCreationServiceTest::a_created_sermon_records_the_mp3s_own_duration_beside_the_videos`, and the refresh
+     case in `SubmitToProcessingTest`. Each was red before the change.
+   - **A bundle exported before this change has a different logical hash** from a rebuild, as with blocker 3, so it
+     is exported again.
 6. **B22 can silently clear the existing low-speech-margin hold (K13).** The settings used after the treatment is chosen drop the
    pause rules, and those rules are what enable the pause measurement (`AudioTreatmentSettings.php:109`,
    `SectionAudioTreatment.php:73–88`). A null margin then drops out of the near-noise results, and

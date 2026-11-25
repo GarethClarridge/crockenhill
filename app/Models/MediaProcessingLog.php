@@ -1170,6 +1170,23 @@ class MediaProcessingLog extends Model
     }
 
     /**
+     * The MP3's own measured length, in seconds, or null when the cut recorded none. It is measured
+     * apart from the video because J4b can take a gap out of the MP3 alone (review finding 5).
+     */
+    public function sermonAudioDurationForRecord(): ?float
+    {
+        $duration = data_get($this->processing_metadata?->toArray(), 'trim.audio_duration');
+
+        if (! is_numeric($duration)) {
+            return null;
+        }
+
+        $duration = (float) $duration;
+
+        return is_finite($duration) && $duration > 0.0 ? $duration : null;
+    }
+
+    /**
      * Planned duration of the sermon extraction, in seconds.
      *
      * A concat plan joins several source spans across a gap, so this sums the

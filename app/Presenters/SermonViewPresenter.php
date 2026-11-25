@@ -37,6 +37,11 @@ class SermonViewPresenter
         return $this->dateFormatter->durationIso8601($sermon);
     }
 
+    public function audioDurationIso8601(Sermon $sermon): ?string
+    {
+        return $this->dateFormatter->audioDurationIso8601($sermon);
+    }
+
     /** @return array{human: string, iso: string, short: string} */
     public function formattedDates(Sermon $sermon): array
     {
@@ -155,6 +160,7 @@ class SermonViewPresenter
 
     /**
      * @return array{
+     *     audio_duration_iso8601: ?string,
      *     audio_url: ?string,
      *     canonical_url: string,
      *     card_thumbnail_url: ?string,
@@ -182,6 +188,7 @@ class SermonViewPresenter
         $dates = $this->formattedDates($sermon);
 
         return [
+            'audio_duration_iso8601' => $this->audioDurationIso8601($sermon),
             'audio_url' => $this->audioUrl($sermon),
             'canonical_url' => $this->canonicalUrl($sermon),
             'card_thumbnail_url' => $this->cardThumbnailUrl($sermon),
@@ -207,6 +214,7 @@ class SermonViewPresenter
 
     /**
      * @return array{
+     *     audio_duration_iso8601: ?string,
      *     audio_url: ?string,
      *     canonical_url: string,
      *     card_thumbnail_url: ?string,

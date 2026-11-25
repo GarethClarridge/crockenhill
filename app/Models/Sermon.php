@@ -107,6 +107,7 @@ use Spatie\Sitemap\Tags\Url;
  * @property ?string $notes
  * @property ?int $download_count
  * @property ?float $duration
+ * @property ?float $audio_duration the MP3's own measured length, where it was measured (null reads as `duration`)
  * @property ?float $audio_length
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
@@ -190,6 +191,7 @@ class Sermon extends Model implements Sitemapable
         'segment_start_time', // Start time of sermon segment in livestream
         'segment_end_time', // End time of sermon segment in livestream
         'duration', // Duration of the sermon in seconds
+        'audio_duration', // The MP3's own measured length; a video run's MP3 can be shorter than its video
         'scripture_passage_id',
         'download_count',
     ];
@@ -231,6 +233,7 @@ class Sermon extends Model implements Sitemapable
             'preacher_id' => 'integer',
             'scripture_passage_id' => 'integer',
             'duration' => 'float',
+            'audio_duration' => 'float',
         ];
     }
 
@@ -312,6 +315,7 @@ class Sermon extends Model implements Sitemapable
             'scripture_passage_id' => ['nullable', 'integer', 'min:1', 'max:9223372036854775807', 'exists:scripture_passages,id'],
             'download_count' => ['nullable', 'integer', 'min:0', 'max:4294967295'],
             'duration' => ['nullable', 'numeric', 'min:0', 'max:9999999.999'],
+            'audio_duration' => ['nullable', 'numeric', 'min:0', 'max:9999999.999'],
             'summary' => ['nullable', 'string', 'max:1000'],
             'points' => ['nullable', 'array', 'max:100'],
             'points.*' => ['nullable', new SermonPointElement(255)],
@@ -586,6 +590,15 @@ class Sermon extends Model implements Sitemapable
      *
      * @return bool True if video file exists
      */
+    /**
+     * The MP3's length in seconds: its own measurement where one was recorded, otherwise the sermon's
+     * duration, which is right for every sermon whose MP3 was cut whole with its video.
+     */
+    public function audioDurationSeconds(): ?float
+    {
+        return $this->audio_duration !== null && $this->audio_duration > 0.0 ? $this->audio_duration : $this->duration;
+    }
+
     /** A confirmed sermon whose recording is lost or unusable: its record is kept, with no media. */
     public function hasNoRecording(): bool
     {

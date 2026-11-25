@@ -43,6 +43,7 @@ class SermonRepository
                 'reference',
                 'scripture_passage_id',
                 'duration',
+                'audio_duration',
                 'audio_file_path',
                 'partial_recording',
                 'recording_availability',

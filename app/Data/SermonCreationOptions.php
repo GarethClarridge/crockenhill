@@ -11,8 +11,8 @@ use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
 use App\Enums\TitleGenerationStrategy;
 use App\Models\MediaProcessingLog;
-use App\Services\Processing\RequiredMediaOutputs;
 use App\Models\ServiceSection;
+use App\Services\Processing\RequiredMediaOutputs;
 
 final readonly class SermonCreationOptions
 {
@@ -72,6 +72,9 @@ final readonly class SermonCreationOptions
 
         // The series an operator accepted in talk review; outranks ID3 and AI, never the curated series already on a talk
         public ?string $reviewedSeries = null,
+
+        // The MP3's own measured length, where it can differ from the video's (review finding 5)
+        public ?float $audioDuration = null,
     ) {}
 
     /**
@@ -228,6 +231,7 @@ final readonly class SermonCreationOptions
             date: $log->extracted_date?->toDateString(),
             duration: $log->sermonDurationForRecord(),
             editorialFacts: $facts,
+            audioDuration: $log->sermonAudioDurationForRecord(),
         );
     }
 

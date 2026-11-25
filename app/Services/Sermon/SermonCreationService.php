@@ -874,6 +874,11 @@ class SermonCreationService
             'duration' => $options->resolvedDuration(),
         ];
 
+        // Only a measured MP3 length is written: an upload that measured none leaves a row's figure alone.
+        if ($options->audioDuration !== null) {
+            $sermonData['audio_duration'] = $options->audioDuration;
+        }
+
         if ($options->videoFilePath) {
             $sermonData['video_file_path'] = $options->videoFilePath;
         }

@@ -258,8 +258,11 @@ class SermonItemListPresenter
             'publisher' => $publisher,
         ];
 
-        if ($sermonView['duration_iso8601']) {
-            $audio['duration'] = $sermonView['duration_iso8601'];
+        // The MP3's own length, which can be shorter than the video's (review finding 5).
+        $audioDuration = $sermonView['audio_duration_iso8601'] ?? $sermonView['duration_iso8601'];
+
+        if ($audioDuration) {
+            $audio['duration'] = $audioDuration;
         }
 
         return $audio;

@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace Tests\Integration\Jobs;
 
 use App\Data\SermonCreationOptions;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonPublicationState;
+use App\Enums\SermonSourceType;
 use App\Enums\TalkType;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\PromoteHistoricAssets;
-use App\Enums\ProcessingIntent;
-use App\Enums\SermonSourceType;
 use App\Jobs\StoreSermonVideo;
 use App\Jobs\SubmitToProcessing;
 use App\Models\ChurchService;
@@ -299,6 +299,7 @@ class SubmitToProcessingTest extends TestCase
                 'trim' => [
                     'final_duration' => 1500.0,
                     'observed_duration' => 1425.5,
+                    'audio_duration' => 1401.25,
                 ],
             ],
         ]);
@@ -315,6 +316,7 @@ class SubmitToProcessingTest extends TestCase
         $sermon->refresh();
 
         $this->assertEquals(1425.5, $sermon->duration);
+        $this->assertEquals(1401.25, $sermon->audio_duration, 'the MP3 keeps its own measured length (review finding 5)');
         $this->assertSame('Curated sermon title', $sermon->title);
         $this->assertSame('2 John 1:10-11', $sermon->reference);
         $this->assertSame('curated', $sermon->reference_provenance?->value);

@@ -6,7 +6,6 @@ namespace App\Jobs;
 
 use App\Data\SermonCreationOptions;
 use App\Enums\ProcessingStep;
-use App\Enums\SermonSourceType;
 use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -283,6 +282,12 @@ class SubmitToProcessing implements ShouldQueue
 
         if ($duration !== null) {
             $updates['duration'] = $duration;
+        }
+
+        $audioDuration = $this->processingLog->sermonAudioDurationForRecord();
+
+        if ($audioDuration !== null) {
+            $updates['audio_duration'] = $audioDuration;
         }
 
         $sermon->update($updates);

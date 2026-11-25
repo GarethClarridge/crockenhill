@@ -150,7 +150,8 @@ class PodcastFeedService
             enclosureLength: $this->storageService->getFileSize($sermon) ?? 0,
             enclosureUrl: (string) $this->storageService->getAudioDeliveryUrl($sermon),
             episodeImageUrl: $this->sermonViewPresenter->thumbnailUrl($sermon),
-            itunesDuration: $this->formatItunesDuration((int) ($sermon->duration ?? 0)),
+            // The enclosure is the MP3, so its own length (review finding 5).
+            itunesDuration: $this->formatItunesDuration((int) ($sermon->audioDurationSeconds() ?? 0)),
             podcastSummary: $this->buildPodcastSummary($sermon, $preacherName),
             preacherName: $preacherName,
             publishedAt: $sermon->date->toRfc2822String(),

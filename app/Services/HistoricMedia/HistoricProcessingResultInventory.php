@@ -327,6 +327,7 @@ class HistoricProcessingResultInventory
             'recording_metadata' => $sermon->recording_metadata,
             'recording_availability' => $sermon->recording_availability?->value,
             'duration' => $sermon->duration,
+            'audio_duration' => $sermon->audio_duration,
             'segment_start_time' => $sermon->segment_start_time,
             'segment_end_time' => $sermon->segment_end_time,
             'preacher_source' => $sermon->preacher_source?->value,
