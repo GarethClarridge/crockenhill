@@ -2591,12 +2591,15 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
 - [ ] **2b. Memory, 12(c).** Find the longest speech part that qualifies for the denoiser among the canary runs (235's sermon
       part is 1,626.9 s; check for longer). Run its speech treatment under the production PHP `memory_limit`, and record peak
       RSS (`/usr/bin/time -v`). Compare it with the 1,968 MiB droplet, less what else runs there.
-- [ ] **2c. Weekly audio-only upload with no email, 14.** Upload one recent audio-only service through the ordinary upload path,
-      with no order-of-service email for that date. Then check:
-      - the church-service row exists before the ensemble snapshot;
+- [ ] **2c. An audio-only upload with no email or church-service row, 14.** There is no recent audio-only weekly service
+      (operator, 11-25). One would only come from a week whose livestream failed. So use one archive audio service from
+      before 2010, outside the canary set and outside the stage D held-out set, uploaded through the **ordinary upload path**,
+      not the historic dispatcher, which creates the row itself. Its date has no church-service row and no email, which is the
+      case finding 14 fixed. Then check:
+      - the church-service row is created before the ensemble snapshot;
       - any hold is answerable (evidence current);
       - the cut, treatment and MP3 duration are as expected.
-      The operator picks the recording. It runs on local Whisper; production's provider (R13, R21) is qualified separately.
+      It runs on local Whisper; production's provider (R13, R21) is qualified separately.
 
 **3. Re-run the canary set on the frozen candidate**
 - [ ] Withdraw and re-dispatch the canary occasions in `bindings-canary.json` (`UnifiedMediaProcessor::cancel()` clears the
