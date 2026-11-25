@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Import;
 
+use App\Support\CanonicalJson;
 use App\Support\CodeRevision;
 use App\Support\SeedSignature;
 use Illuminate\Database\Connection;
@@ -386,9 +387,14 @@ class ProductionCensusExporter
         return $result;
     }
 
+    /**
+     * Zero fractions are kept, as {@see CanonicalJson::encodeReadable()} records why: a row's hash is
+     * taken again over the live row at binding and import, where a whole-second `duration` is the float
+     * `1500.0`. Written as `1500` it re-read as an integer, and every such target was refused as changed.
+     */
     private function json(mixed $value): string
     {
-        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
     }
 
     /**

@@ -210,6 +210,24 @@ class ProductionSermonBindingTest extends TestCase
         Bus::assertNothingDispatched();
     }
 
+    /**
+     * Found by the release rehearsal (11-25): the census wrote a whole-second duration (`1500.0`) as `1500`,
+     * which re-read as an integer, so its hash never matched the live row and the import refused a target
+     * that had not changed. 810 of the 1,259 local sermons with a duration are whole seconds.
+     */
+    #[Test]
+    public function a_target_whose_duration_is_a_whole_second_imports(): void
+    {
+        [$target, $bundle] = $this->fixture(null, ['duration' => 1500.0, 'segment_start_time' => 120.0]);
+        $bound = $this->bind($bundle, $target->id);
+        Bus::fake();
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+
+        $result = $importer->importService($bound, $importer->prepareService($bound)->planHash);
+
+        $this->assertSame($target->id, $result['processing_log']->sermon_id);
+    }
+
     #[Test]
     #[TestWith(['slug'])]
     #[TestWith(['audio_file_path'])]
