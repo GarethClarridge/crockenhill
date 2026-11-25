@@ -149,6 +149,34 @@ class NameSpeakersCommandTest extends TestCase
         $this->assertSame(0, $report['named']['correct']);
     }
 
+    /**
+     * The evidence for the voice-alone bar: how right is the voice when it would name a common
+     * speaker, and how often would a speaker the library has never heard be named as one.
+     */
+    #[Test]
+    public function measure_reports_precision_and_open_set_false_names_for_each_bar(): void
+    {
+        config(['media-processing.speaker_identification.naming.voice_alone_min_recordings' => 3]);
+        $ann = Preacher::factory()->create();
+        $bob = Preacher::factory()->create();
+        $carl = Preacher::factory()->create();
+        foreach (['2010-02-07', '2010-02-14', '2010-02-21', '2010-02-28'] as $date) {
+            $this->recording($ann, [1.0, 0.0], $date, PreacherSource::Id3);
+        }
+        $this->recording($bob, [0.0, 1.0], '2010-03-07', PreacherSource::Id3);
+        $this->recording($carl, [1.0, 0.02], '2010-03-14', PreacherSource::Id3);
+
+        $this->artisan('speakers:name', ['--measure' => true, '--json' => $this->report])->assertSuccessful();
+
+        $at = $this->report()['voice_alone']['bars']['0.90'];
+        $this->assertSame(5, $at['named']);
+        $this->assertSame(4, $at['correct']);
+        $this->assertSame(1, $at['wrong']);
+        $this->assertSame(2, $at['open_set_n']);
+        $this->assertSame(1, $at['open_set_false']);
+        $this->assertSame(3, $this->report()['voice_alone']['min_recordings']);
+    }
+
     #[Test]
     public function measure_splits_results_by_how_often_the_speaker_is_heard(): void
     {

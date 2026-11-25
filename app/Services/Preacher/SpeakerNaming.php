@@ -32,7 +32,7 @@ class SpeakerNaming
      * The two kinds of evidence the rule reads, for a caller that also wants to score them
      * separately (the voice's closest speaker on its own, say).
      *
-     * @return array{written: list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}>, voice: list<array{preacher_id: int, similarity: float}>}
+     * @return array{written: list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}>, voice: list<array{preacher_id: int, similarity: float, recordings: int}>}
      */
     public function evidenceForSermon(Sermon $sermon): array
     {
@@ -98,7 +98,7 @@ class SpeakerNaming
     }
 
     /**
-     * @return list<array{preacher_id: int, similarity: float}>
+     * @return list<array{preacher_id: int, similarity: float, recordings: int}>
      */
     private function voiceEvidence(Sermon $sermon): array
     {

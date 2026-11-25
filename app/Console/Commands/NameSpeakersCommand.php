@@ -10,6 +10,8 @@ use App\Models\Sermon;
 use App\Models\SpeakerEmbedding;
 use App\Services\Preacher\SpeakerNaming;
 use App\Services\Preacher\SpeakerNamingRule;
+use App\Services\Preacher\SpeakerVoiceLibrary;
+use App\Services\Preacher\EcapaSpeakerIdentificationService;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -27,6 +29,9 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class NameSpeakersCommand extends Command
 {
+    /** @var list<float> */
+    private const array BARS = [0.80, 0.85, 0.90, 0.93, 0.95, 0.97];
+
     /** A speaker with at least this many confirmed recordings is dominant (the pastor-like few). */
     private const int DOMINANT_RECORDINGS = 50;
 
@@ -40,23 +45,30 @@ class NameSpeakersCommand extends Command
 
     protected $description = 'Preview or measure the speaker-naming rule; never writes a name.';
 
-    public function handle(SpeakerNaming $naming, SpeakerNamingRule $rule): int
+    public function handle(SpeakerNaming $naming, SpeakerNamingRule $rule, SpeakerVoiceLibrary $library): int
     {
         $measure = (bool) $this->option('measure');
-        $cohortOf = $measure ? $this->cohortLookup() : [];
+        $counts = $measure ? $this->recordingCounts() : [];
+        $cohortOf = array_map(fn (int $count): string => $this->cohortFor($count), $counts);
+        $minCommon = (int) config('media-processing.speaker_identification.naming.voice_alone_min_recordings', 50);
+        $bars = array_fill_keys(array_map('strval', self::BARS), ['named' => 0, 'correct' => 0, 'wrong' => 0, 'open_set_n' => 0, 'open_set_false' => 0]);
 
         $report = $this->emptyReport();
         $conflicts = [];
         $verdicts = [];
         $detail = (bool) $this->option('detail');
 
-        $this->recordings($measure)->lazyById(200)->each(function (Sermon $sermon) use ($naming, $rule, $measure, $cohortOf, $detail, &$report, &$conflicts, &$verdicts): void {
+        $this->recordings($measure)->lazyById(200)->each(function (Sermon $sermon) use ($naming, $rule, $library, $measure, $cohortOf, $counts, $minCommon, $detail, &$report, &$conflicts, &$verdicts, &$bars): void {
             $evidence = $naming->evidenceForSermon($sermon);
             $verdict = $rule->decide($evidence['written'], $evidence['voice']);
             $cohort = $measure ? ($cohortOf[$sermon->preacher_id] ?? 'visitor') : 'unnamed';
 
             foreach (['all', $cohort] as $bucket) {
                 $report = $this->tally($report, $bucket, $verdict, $evidence['voice'], $measure ? $sermon->preacher_id : null);
+            }
+
+            if ($measure) {
+                $bars = $this->scoreBars($bars, $sermon, $library, $counts, $minCommon);
             }
 
             if ($detail) {
@@ -82,6 +94,9 @@ class NameSpeakersCommand extends Command
         });
 
         $output = $report['all'] + ['conflicts' => $conflicts, 'cohorts' => array_diff_key($report, ['all' => true])];
+        if ($measure) {
+            $output['voice_alone'] = ['min_recordings' => $minCommon, 'bars' => $this->formatBars($bars)];
+        }
         if ($detail) {
             $output['verdicts'] = $verdicts;
         }
@@ -119,22 +134,85 @@ class NameSpeakersCommand extends Command
     }
 
     /**
-     * @return array<int, string> preacher id => cohort
+     * @return array<int, int> preacher id => confirmed recordings
      */
-    private function cohortLookup(): array
+    private function recordingCounts(): array
     {
-        $counts = Sermon::query()
+        return Sermon::query()
             ->whereNotNull('preacher_id')
             ->whereIn('preacher_source', [PreacherSource::Id3->value, PreacherSource::Manual->value])
             ->selectRaw('preacher_id, count(*) as recordings')
             ->groupBy('preacher_id')
-            ->pluck('recordings', 'preacher_id');
+            ->pluck('recordings', 'preacher_id')
+            ->map(fn (mixed $count): int => (int) $count)
+            ->all();
+    }
 
-        return $counts->map(fn (int $count): string => match (true) {
+    private function cohortFor(int $count): string
+    {
+        return match (true) {
             $count >= self::DOMINANT_RECORDINGS => 'dominant',
             $count >= self::REGULAR_RECORDINGS => 'regular',
             default => 'visitor',
-        })->all();
+        };
+    }
+
+    /**
+     * Score every bar for one confirmed recording.
+     *
+     * Precision: where the voice alone would name a common speaker at the bar, was it right?
+     * Open set: for a recording whose speaker is not common, rank with their own record removed
+     * (the library has never heard them) and count how often a common speaker still clears the bar.
+     *
+     * @param  array<string, array<string, int>>  $bars
+     * @param  array<int, int>  $counts
+     * @return array<string, array<string, int>>
+     */
+    private function scoreBars(array $bars, Sermon $sermon, SpeakerVoiceLibrary $library, array $counts, int $minCommon): array
+    {
+        $embedding = SpeakerEmbedding::query()
+            ->where('sermon_id', $sermon->id)
+            ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
+            ->where('status', SpeakerEmbedding::STATUS_EMBEDDED)
+            ->first();
+
+        if (! $embedding instanceof SpeakerEmbedding || $sermon->preacher_id === null) {
+            return $bars;
+        }
+
+        $closed = $library->rank($embedding, 1)[0] ?? null;
+        $uncommon = ($counts[$sermon->preacher_id] ?? 0) < $minCommon;
+        $open = $uncommon ? ($library->rank($embedding, 1, $sermon->preacher_id)[0] ?? null) : null;
+
+        foreach (self::BARS as $bar) {
+            $key = (string) $bar;
+            if ($closed !== null && $closed['similarity'] >= $bar && $closed['recordings'] >= $minCommon) {
+                $bars[$key]['named']++;
+                $bars[$key][$closed['preacher_id'] === $sermon->preacher_id ? 'correct' : 'wrong']++;
+            }
+            if ($uncommon) {
+                $bars[$key]['open_set_n']++;
+                if ($open !== null && $open['similarity'] >= $bar && $open['recordings'] >= $minCommon) {
+                    $bars[$key]['open_set_false']++;
+                }
+            }
+        }
+
+        return $bars;
+    }
+
+    /**
+     * @param  array<string, array<string, int>>  $bars
+     * @return array<string, array<string, int>>
+     */
+    private function formatBars(array $bars): array
+    {
+        $formatted = [];
+        foreach ($bars as $bar => $row) {
+            $formatted[number_format((float) $bar, 2)] = $row;
+        }
+
+        return $formatted;
     }
 
     /**

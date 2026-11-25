@@ -337,11 +337,21 @@ return [
         | agree_min_similarity: the closest confirmed voice must reach this cosine similarity to
         |   confirm a written name. Below 0.80 the 11-17 measurement was right about half the time.
         | voice_alone_min_similarity: a voice with no written name may name the speaker at or above
-        |   this similarity. Null until ruled: the voice alone proposes and never names.
+        |   this similarity, but only a COMMON speaker (voice_alone_min_recordings or more confirmed
+        |   recordings). Everyone else is a recommendation. Null: the voice alone never names.
+        | voice_alone_min_recordings: how many confirmed recordings make a speaker common.
+        |
+        | Ruled 2026-11-25: only the common speakers are named by voice alone, at 0.90. Measured on
+        | 821 confirmed recordings (`speakers:name --measure`): 99.8% right where the voice would
+        | name a common speaker (541 of 542), and 1 in 234 uncommon speakers named as a common one
+        | with their own record removed. The error is flat from 0.90 to 0.97. Listening to 30
+        | recordings at the edge (16 just above 0.93, 9 between 0.90 and 0.93) found all of them
+        | right, so the bar was lowered from 0.93 to 0.90. Further listening may lower it again.
         */
         'naming' => [
             'agree_min_similarity' => (float) env('SPEAKER_NAMING_AGREE_MIN_SIMILARITY', 0.80),
-            'voice_alone_min_similarity' => env('SPEAKER_NAMING_VOICE_ALONE_MIN_SIMILARITY'),
+            'voice_alone_min_similarity' => ($bar = env('SPEAKER_NAMING_VOICE_ALONE_MIN_SIMILARITY', 0.90)) === null ? null : (float) $bar,
+            'voice_alone_min_recordings' => (int) env('SPEAKER_NAMING_VOICE_ALONE_MIN_RECORDINGS', 50),
         ],
     ],
 

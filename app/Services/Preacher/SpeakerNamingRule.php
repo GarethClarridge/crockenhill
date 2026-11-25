@@ -16,8 +16,10 @@ use App\Data\SpeakerNamingVerdict;
  *
  * - a written name for this exact service that the voice's closest confirmed speaker agrees
  *   with names the speaker;
- * - either alone is a ranked proposal, unless the voice alone meets a bar the operator has
- *   ruled (none until step 6 reports the numbers);
+ * - either alone is a ranked proposal, except that the voice alone names a COMMON speaker
+ *   (many confirmed recordings) at or above a high similarity bar the operator has ruled.
+ *   Everyone else is a recommendation: the voice is right about the common few about 99% of
+ *   the time and about the rest far less;
  * - a written name the voice contradicts is a question;
  * - neither leaves the talk waiting (P8).
  *
@@ -28,7 +30,7 @@ class SpeakerNamingRule
 {
     /**
      * @param  list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}>  $written
-     * @param  list<array{preacher_id: int, similarity: float}>  $voice  Best match first.
+     * @param  list<array{preacher_id: int, similarity: float, recordings?: int}>  $voice  Best match first.
      */
     public function decide(array $written, array $voice): SpeakerNamingVerdict
     {
@@ -79,8 +81,9 @@ class SpeakerNamingRule
 
         if ($voiceUsable) {
             $bar = config('media-processing.speaker_identification.naming.voice_alone_min_similarity');
+            $commonAt = (int) config('media-processing.speaker_identification.naming.voice_alone_min_recordings', 50);
 
-            if (is_numeric($bar) && $voiceTop['similarity'] >= (float) $bar) {
+            if (is_numeric($bar) && $voiceTop['similarity'] >= (float) $bar && ($voiceTop['recordings'] ?? 0) >= $commonAt) {
                 return new SpeakerNamingVerdict(
                     outcome: SpeakerNamingVerdict::NAMED,
                     preacherId: $voiceTop['preacher_id'],
@@ -106,7 +109,7 @@ class SpeakerNamingRule
     /**
      * @param  list<int>  $proposals
      * @param  list<string>  $unresolved
-     * @param  array{preacher_id: int, similarity: float}|null  $voiceTop
+     * @param  array{preacher_id: int, similarity: float, recordings?: int}|null  $voiceTop
      */
     private function proposal(array $proposals, array $unresolved, string $basis, ?array $voiceTop, string $reason): SpeakerNamingVerdict
     {

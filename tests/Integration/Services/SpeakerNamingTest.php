@@ -95,11 +95,13 @@ class SpeakerNamingTest extends TestCase
      * often as right, so by default it proposes and never names alone.
      */
     #[Test]
-    public function the_voice_alone_proposes_and_does_not_name_by_default(): void
+    public function the_voice_alone_proposes_when_no_bar_is_set(): void
     {
+        config(['media-processing.speaker_identification.naming.voice_alone_min_similarity' => null]);
+
         $verdict = $this->rule()->decide(
             written: [],
-            voice: [['preacher_id' => 7, 'similarity' => 0.97], ['preacher_id' => 9, 'similarity' => 0.70]],
+            voice: [['preacher_id' => 7, 'similarity' => 0.97, 'recordings' => 200], ['preacher_id' => 9, 'similarity' => 0.70, 'recordings' => 5]],
         );
 
         $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
@@ -108,16 +110,72 @@ class SpeakerNamingTest extends TestCase
     }
 
     #[Test]
+    public function the_ruled_default_bar_names_a_common_speaker_at_0_90(): void
+    {
+        $named = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.91, 'recordings' => 120]]);
+        $below = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.89, 'recordings' => 120]]);
+
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $named->outcome);
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $below->outcome);
+    }
+
+    #[Test]
     public function the_voice_alone_names_only_once_the_operator_has_ruled_a_bar(): void
     {
         config(['media-processing.speaker_identification.naming.voice_alone_min_similarity' => 0.95]);
 
-        $named = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.97]]);
-        $below = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.93]]);
+        $named = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.97, 'recordings' => 120]]);
+        $below = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.93, 'recordings' => 120]]);
 
         $this->assertSame(SpeakerNamingVerdict::NAMED, $named->outcome);
         $this->assertSame('voice', $named->basis);
         $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $below->outcome);
+    }
+
+    /**
+     * The voice is right about the common speakers 99% of the time and about everyone else far
+     * less, so a speaker with few confirmed recordings is only ever recommended.
+     */
+    #[Test]
+    public function the_voice_alone_never_names_an_uncommon_speaker(): void
+    {
+        config([
+            'media-processing.speaker_identification.naming.voice_alone_min_similarity' => 0.95,
+            'media-processing.speaker_identification.naming.voice_alone_min_recordings' => 50,
+        ]);
+
+        $verdict = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.99, 'recordings' => 12]]);
+
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
+        $this->assertSame([7], $verdict->proposals);
+    }
+
+    #[Test]
+    public function a_speaker_with_no_recording_count_is_treated_as_uncommon(): void
+    {
+        config(['media-processing.speaker_identification.naming.voice_alone_min_similarity' => 0.95]);
+
+        $verdict = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.99]]);
+
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
+    }
+
+    /**
+     * A written name that matches nobody says a visitor is speaking. A high voice score must
+     * not override it.
+     */
+    #[Test]
+    public function an_unknown_written_name_blocks_voice_alone_naming(): void
+    {
+        config(['media-processing.speaker_identification.naming.voice_alone_min_similarity' => 0.90]);
+
+        $verdict = $this->rule()->decide(
+            written: [['preacher_ids' => [], 'exact_service' => true, 'spoken_name' => 'Ralph']],
+            voice: [['preacher_id' => 7, 'similarity' => 0.97, 'recordings' => 200]],
+        );
+
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
+        $this->assertNull($verdict->preacherId);
     }
 
     #[Test]
@@ -181,6 +239,34 @@ class SpeakerNamingTest extends TestCase
 
         $this->assertSame([$ann->id, $bob->id], array_column($ranked, 'preacher_id'));
         $this->assertEqualsWithDelta(0.99, $ranked[0]['similarity'], 0.01);
+    }
+
+    #[Test]
+    public function the_library_reports_how_many_recordings_each_speaker_has(): void
+    {
+        [$ann, $bob] = [Preacher::factory()->create(), Preacher::factory()->create()];
+        $this->libraryEntry($ann, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+        $this->libraryEntry($ann, [0.9, 0.436], '2010-01-10', PreacherSource::Id3);
+        $this->libraryEntry($bob, [0.0, 1.0], '2010-01-17', PreacherSource::Manual);
+
+        $ranked = app(SpeakerVoiceLibrary::class)->rank($this->embeddingOf($this->subject('2024-05-12', 'morning', [1.0, 0.0])));
+
+        $this->assertSame([2, 1], array_column($ranked, 'recordings'));
+    }
+
+    /**
+     * Open-set: how would a speaker the library had never heard fare? Rank without them.
+     */
+    #[Test]
+    public function the_library_can_rank_as_if_one_speaker_were_absent(): void
+    {
+        [$ann, $bob] = [Preacher::factory()->create(), Preacher::factory()->create()];
+        $this->libraryEntry($ann, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+        $this->libraryEntry($bob, [0.6, 0.8], '2010-01-10', PreacherSource::Id3);
+
+        $ranked = app(SpeakerVoiceLibrary::class)->rank($this->embeddingOf($this->subject('2024-05-12', 'morning', [1.0, 0.0])), excludingPreacherId: $ann->id);
+
+        $this->assertSame([$bob->id], array_column($ranked, 'preacher_id'));
     }
 
     /**

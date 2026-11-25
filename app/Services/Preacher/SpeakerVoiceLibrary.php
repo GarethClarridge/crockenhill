@@ -28,9 +28,13 @@ class SpeakerVoiceLibrary
     /**
      * Confirmed speakers ranked by their closest recording to the subject's voice.
      *
-     * @return list<array{preacher_id: int, similarity: float}>
+     * `recordings` is how many confirmed recordings the speaker has, which is how common they
+     * are. `excludingPreacherId` ranks as if that speaker were absent from the library, the
+     * open-set question: how would someone the library had never heard be matched?
+     *
+     * @return list<array{preacher_id: int, similarity: float, recordings: int}>
      */
-    public function rank(SpeakerEmbedding $subject, int $limit = 5): array
+    public function rank(SpeakerEmbedding $subject, int $limit = 5, ?int $excludingPreacherId = null): array
     {
         $vector = $subject->embedding;
         $subjectSermon = $subject->sermon;
@@ -41,9 +45,12 @@ class SpeakerVoiceLibrary
 
         $subjectDate = $subjectSermon->date->toDateString();
         $best = [];
+        $counts = [];
 
         foreach ($this->entries() as $entry) {
-            if ($entry['date'] === $subjectDate) {
+            $counts[$entry['preacher_id']] = ($counts[$entry['preacher_id']] ?? 0) + 1;
+
+            if ($entry['date'] === $subjectDate || $entry['preacher_id'] === $excludingPreacherId) {
                 continue;
             }
 
@@ -58,7 +65,7 @@ class SpeakerVoiceLibrary
 
         $ranked = [];
         foreach (array_slice($best, 0, $limit, preserve_keys: true) as $preacherId => $similarity) {
-            $ranked[] = ['preacher_id' => $preacherId, 'similarity' => $similarity];
+            $ranked[] = ['preacher_id' => $preacherId, 'similarity' => $similarity, 'recordings' => $counts[$preacherId]];
         }
 
         return $ranked;
