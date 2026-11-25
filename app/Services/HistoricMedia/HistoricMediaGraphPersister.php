@@ -412,7 +412,14 @@ class HistoricMediaGraphPersister
         $unapplied = [];
         $filled = [];
         $applied = [];
-        $attributes['partial_recording'] = $target->partial_recording || ($attributes['partial_recording'] ?? false);
+        $bound = ProductionSermonBinding::boundRecording(
+            (bool) $target->partial_recording,
+            $target->recording_metadata,
+            (bool) ($attributes['partial_recording'] ?? false),
+            is_array($attributes['recording_metadata'] ?? null) ? $attributes['recording_metadata'] : null,
+        );
+        $attributes['partial_recording'] = $bound['partial_recording'];
+        $attributes['recording_metadata'] = $bound['recording_metadata'];
 
         foreach (ProductionSermonBinding::KEPT_FIELDS as $field) {
             if (! array_key_exists($field, $attributes)) {

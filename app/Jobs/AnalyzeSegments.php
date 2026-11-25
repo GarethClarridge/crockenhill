@@ -201,13 +201,25 @@ class AnalyzeSegments implements ShouldQueue
             return;
         }
 
-        $sermon = app(RecordSermonWithoutRecording::class)(
-            $date,
-            $service,
-            NoRecordingReason::ExactSilence,
-            $facts,
-            $this->processingLog->historic_import_operation_id,
-        );
+        // The run's own sermon, or the survivor its identity binding names; a paired tape's two rows are never guessed between.
+        $bound = data_get($this->processingLog->processing_metadata?->toArray(), 'sermon_binding.main_sermon_id');
+
+        try {
+            $sermon = app(RecordSermonWithoutRecording::class)(
+                $date,
+                $service,
+                NoRecordingReason::ExactSilence,
+                $facts,
+                $this->processingLog->historic_import_operation_id,
+                sermonId: $this->processingLog->sermon_id ?? (is_int($bound) ? $bound : null),
+            );
+        } catch (\RuntimeException $refusal) {
+            Log::warning('A silent recording\'s sermon record was not kept', ['processing_id' => $this->processingLog->processing_id, 'reason' => $refusal->getMessage()]);
+            $this->processingLog->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata,
+                'no_recording_record' => ['skipped' => $refusal->getMessage(), 'at' => now()->toIso8601String()]]);
+
+            return;
+        }
 
         if ($sermon instanceof Sermon && $this->processingLog->sermon_id === null) {
             $this->processingLog->forceFill(['sermon_id' => $sermon->id])->save();

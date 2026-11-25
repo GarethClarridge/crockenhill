@@ -2226,6 +2226,29 @@ and still need checking against the code before any fix. Each fix starts with a 
     intake, and the lookup takes the occasion's first sermon (`SermonCreationService.php:137–154`, `AnalyzeSegments.php:183–209`,
     `RecordSermonWithoutRecording.php:55–64`). **Do:** keep manual ownership on import, and provide one evidence-backed operator path
     that names the surviving sermon and checks for playable media.
+
+    **Fixed 11-25. Each new test was red on the old code.**
+    - **Manual ownership survives import.** `ProductionSermonBinding::boundRecording` decides the bound flag, for both
+      the persister and the replay's expected hash.
+      - Production's flag is still a union with the run's.
+      - Where production's `partial_recording_source` is `manual`, the operator's decision stands either way, and
+        their three ownership keys stay on the merged `recording_metadata` beside the run's own assessment.
+      - Replay stays `already_present`.
+    - **The surviving sermon is named.** `RecordSermonWithoutRecording` takes `sermonId` and refuses to guess between
+      two sermons on one occasion.
+      - The exact-silence caller (`AnalyzeSegments`) names the run's sermon or the binding's `main_sermon_id`.
+      - An unnamed paired tape keeps no record; the refusal is written to the run as `no_recording_record.skipped`
+        and logged.
+    - **One operator path.** `sermons:record-without-recording {sermon} {reason} --evidence= [--judged-sha256=]`
+      covers `missing_file`, `unintelligible_noise` and `never_recorded`; exact silence stays the pipeline's.
+      - The evidence is checked against the sermon's own file:
+        - a file called missing must be absent from its disk;
+        - one judged unusable must hash to `--judged-sha256`.
+      - The path moves to `no_recording.previous_audio_file_path` and the column is cleared.
+      - Tests: `RecordSermonWithoutRecordingCommandTest`, `RecordSermonWithoutRecordingTest`,
+        `AnalyzeSegmentsSilentSourceExclusionTest`, `ProductionSermonBindingTest`.
+    - **Run it on production disks only.** On staging, a production file that is not on the local disk would read as
+      missing. The import's blocker-1 guard still refuses such a binding.
 16. **An MP3-only correction drops out of the re-cut decision.** The deferred plan and the before/after snapshots keep only the main
     segments (`RecordDeferredCorpusRerunMedia.php:146–153`, `HistoricRerunState.php:239–251`, `HistoricRerunDiff.php:58`), so a 26 s
     change to the MP3 alone shows no plan difference. The shortening check runs after extraction is already chosen. **Do:** compare

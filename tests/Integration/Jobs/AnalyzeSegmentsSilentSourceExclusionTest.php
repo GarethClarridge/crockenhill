@@ -12,6 +12,7 @@ use App\Enums\SermonService;
 use App\Jobs\AnalyzeSegments;
 use App\Models\HistoricImportAlert;
 use App\Models\MediaProcessingLog;
+use App\Enums\TalkType;
 use App\Models\Sermon;
 use App\Models\SermonProcessingStep;
 use App\Services\HistoricMedia\HistoricProcessingResultReadinessService;
@@ -204,6 +205,47 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
         $reasons = app(HistoricProcessingResultReadinessService::class)->audit($processingLog->fresh())->reasons;
         $this->assertSame([], array_values(array_filter($reasons, static fn (string $reason): bool => str_contains($reason, 'excluded'))), implode("\n", $reasons));
         $this->assertSame([], array_values(array_filter($reasons, static fn (string $reason): bool => str_starts_with($reason, 'Main sermon'))), implode("\n", $reasons));
+    }
+
+    /**
+     * Review finding 15 (2026-11-23): on a paired tape the occasion holds two sermons, and the record went to whichever
+     * came first. It goes to the survivor the identity binding names.
+     */
+    #[Test]
+    public function a_silent_paired_tape_keeps_the_record_on_its_bound_survivor(): void
+    {
+        Storage::fake('local');
+        $absorbed = Sermon::factory()->create(['date' => '2009-06-14', 'service' => SermonService::Evening, 'content_type' => TalkType::Sermon, 'audio_file_path' => null]);
+        $survivor = Sermon::factory()->create(['date' => '2009-06-14', 'service' => SermonService::Evening, 'content_type' => TalkType::Sermon, 'audio_file_path' => null]);
+        $processingLog = MediaProcessingLog::factory()->audio()->processing()->create([
+            'processing_intent' => ProcessingIntent::WholeService, 'rms_log_path' => 'temp/rms.log',
+            'extracted_date' => '2009-06-14', 'extracted_service' => SermonService::Evening,
+            'processing_metadata' => ['sermon_binding' => ['main_sermon_id' => $survivor->id, 'absorbed_sermon_ids' => [$absorbed->id]]],
+        ]);
+
+        (new AnalyzeSegments($processingLog))->handle($this->silentAnalysis());
+
+        $this->assertTrue($survivor->fresh()->hasNoRecording());
+        $this->assertFalse($absorbed->fresh()->hasNoRecording());
+        $this->assertSame($survivor->id, $processingLog->fresh()->sermon_id);
+    }
+
+    #[Test]
+    public function a_silent_recording_of_an_occasion_with_two_unnamed_sermons_makes_no_record_and_says_why(): void
+    {
+        Storage::fake('local');
+        $first = Sermon::factory()->create(['date' => '2009-06-14', 'service' => SermonService::Evening, 'content_type' => TalkType::Sermon, 'audio_file_path' => null]);
+        $second = Sermon::factory()->create(['date' => '2009-06-14', 'service' => SermonService::Evening, 'content_type' => TalkType::Sermon, 'audio_file_path' => null]);
+        $processingLog = MediaProcessingLog::factory()->audio()->processing()->create([
+            'processing_intent' => ProcessingIntent::WholeService, 'rms_log_path' => 'temp/rms.log',
+            'extracted_date' => '2009-06-14', 'extracted_service' => SermonService::Evening,
+        ]);
+
+        (new AnalyzeSegments($processingLog))->handle($this->silentAnalysis());
+
+        $this->assertFalse($first->fresh()->hasNoRecording());
+        $this->assertFalse($second->fresh()->hasNoRecording());
+        $this->assertStringContainsString('name the surviving sermon', $processingLog->fresh()->processing_metadata->toArray()['no_recording_record']['skipped'] ?? '');
     }
 
     #[Test]

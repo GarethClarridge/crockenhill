@@ -38,6 +38,9 @@ class ProductionSermonBinding
     /** Editorial fields a mapping entry may correct by hand, in place of the production value. */
     public const CORRECTABLE_FIELDS = ['title', 'service', 'reference', 'series', 'summary', 'meta_description'];
 
+    /** The keys an operator's partial-recording decision writes ({@see \App\Actions\SaveSermonDetails}). */
+    public const MANUAL_PARTIAL_KEYS = ['partial_recording_source', 'partial_recording_set_by_user_id', 'partial_recording_set_at'];
+
     /** Main-publication payload keys that describe the kept editorial facts rather than the media. */
     private const MASKED_PUBLICATION_KEYS = [
         'title', 'reference', 'series', 'summary', 'meta_description', 'points', 'show_summary', 'show_points',
@@ -648,6 +651,32 @@ class ProductionSermonBinding
     }
 
     /**
+     * A bound sermon's partial-recording flag and its provenance.
+     *
+     * Production's flag is kept as a union with the run's, since false is the column default and no richer record. An
+     * operator's decision (`manual`, either way) is theirs, though: the flag stays as they set it and their ownership
+     * keys stay on the merged metadata, so neither a set flag nor a later complete assessment undoes it (review finding
+     * 15, 2026-11-23). The run's own assessment is still recorded beside it.
+     *
+     * @param  array<string, mixed>|string|null  $productionMetadata  production's `recording_metadata`, as a row or a census cell
+     * @param  array<string, mixed>|null  $localMetadata
+     * @return array{partial_recording: bool, recording_metadata: array<string, mixed>|null}
+     */
+    public static function boundRecording(bool $productionPartial, array|string|null $productionMetadata, bool $localPartial, ?array $localMetadata): array
+    {
+        $production = is_string($productionMetadata) ? json_decode($productionMetadata, true) : $productionMetadata;
+
+        if (is_array($production) && ($production['partial_recording_source'] ?? null) === 'manual') {
+            return [
+                'partial_recording' => $productionPartial,
+                'recording_metadata' => [...($localMetadata ?? []), ...array_intersect_key($production, array_flip(self::MANUAL_PARTIAL_KEYS))],
+            ];
+        }
+
+        return ['partial_recording' => $productionPartial || $localPartial, 'recording_metadata' => $localMetadata];
+    }
+
+    /**
      * Hash of a graph for comparison with a live one. A replaced production sermon keeps its
      * own editorial facts, so only the media graph around them is compared.
      *
@@ -667,10 +696,17 @@ class ProductionSermonBinding
         }
 
         foreach ($rows as $row) {
-            if ($expected && ($row['partial_recording'] ?? false)) {
+            if ($expected) {
                 foreach ($graph['publications'] as &$publication) {
                     if ($publication['slug'] === $row['slug']) {
-                        $publication['partial_recording'] = true;
+                        $bound = self::boundRecording(
+                            (bool) ($row['partial_recording'] ?? false),
+                            $row['recording_metadata'] ?? null,
+                            (bool) ($publication['partial_recording'] ?? false),
+                            is_array($publication['recording_metadata'] ?? null) ? $publication['recording_metadata'] : null,
+                        );
+                        $publication['partial_recording'] = $bound['partial_recording'];
+                        $publication['recording_metadata'] = $bound['recording_metadata'];
                     }
                 }
                 unset($publication);

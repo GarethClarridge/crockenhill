@@ -84,6 +84,73 @@ class RecordSermonWithoutRecordingTest extends TestCase
         $this->assertTrue($sermon->fresh()->hasNoRecording());
     }
 
+    /**
+     * Review finding 15 (2026-11-23): the lookup took the occasion's first sermon, so on a paired tape the record
+     * could land on either row. A second candidate is now never guessed between; the caller names the survivor.
+     */
+    #[Test]
+    public function two_sermons_for_the_occasion_are_not_guessed_between(): void
+    {
+        $this->sermonWithoutMedia('Side A');
+        $this->sermonWithoutMedia('Side B');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('name the surviving sermon');
+
+        $this->record(NoRecordingReason::NeverRecorded, []);
+    }
+
+    #[Test]
+    public function the_named_surviving_sermon_is_the_one_kept(): void
+    {
+        $first = $this->sermonWithoutMedia('Side A');
+        $survivor = $this->sermonWithoutMedia('Side B');
+
+        $sermon = app(RecordSermonWithoutRecording::class)(CarbonImmutable::parse('2007-05-06'), SermonService::Morning, NoRecordingReason::NeverRecorded, [], sermonId: $survivor->id);
+
+        $this->assertTrue($survivor->is($sermon));
+        $this->assertTrue($survivor->fresh()->hasNoRecording());
+        $this->assertFalse($first->fresh()->hasNoRecording());
+    }
+
+    #[Test]
+    public function a_named_sermon_from_another_occasion_is_refused(): void
+    {
+        $elsewhere = Sermon::factory()->create(['date' => '2007-05-13', 'service' => SermonService::Morning, 'content_type' => TalkType::Sermon, 'audio_file_path' => null]);
+
+        $this->expectException(\RuntimeException::class);
+
+        app(RecordSermonWithoutRecording::class)(CarbonImmutable::parse('2007-05-06'), SermonService::Morning, NoRecordingReason::NeverRecorded, [], sermonId: $elsewhere->id);
+    }
+
+    #[Test]
+    public function a_recording_the_operator_confirmed_unplayable_is_withdrawn_and_its_path_kept_as_provenance(): void
+    {
+        $sermon = Sermon::factory()->create([
+            'date' => '2007-05-06', 'service' => SermonService::Morning, 'content_type' => TalkType::Sermon,
+            'audio_file_path' => 'sermons/gone.mp3', 'publication_state' => SermonPublicationState::Published,
+        ]);
+
+        $kept = app(RecordSermonWithoutRecording::class)(CarbonImmutable::parse('2007-05-06'), SermonService::Morning, NoRecordingReason::MissingFile, [],
+            sermonId: $sermon->id, confirmedUnplayable: ['by_user_id' => 3, 'evidence' => 'absent from public']);
+
+        $this->assertTrue($sermon->is($kept));
+        $sermon->refresh();
+        $this->assertTrue($sermon->hasNoRecording());
+        $this->assertNull($sermon->audio_file_path);
+        $this->assertSame('sermons/gone.mp3', $sermon->recording_metadata['no_recording']['previous_audio_file_path']);
+        $this->assertEquals(['by_user_id' => 3, 'evidence' => 'absent from public'], $sermon->recording_metadata['no_recording']['confirmed']);
+        $this->assertSame(SermonPublicationState::Published, $sermon->publication_state, 'an existing sermon keeps its publication');
+    }
+
+    private function sermonWithoutMedia(string $title): Sermon
+    {
+        return Sermon::factory()->create([
+            'date' => '2007-05-06', 'service' => SermonService::Morning, 'content_type' => TalkType::Sermon,
+            'audio_file_path' => null, 'title' => $title,
+        ]);
+    }
+
     /** @param array<string, array{value: string, source: string}> $facts */
     private function record(NoRecordingReason $reason, array $facts): ?Sermon
     {

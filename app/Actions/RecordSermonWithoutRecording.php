@@ -22,8 +22,14 @@ use Illuminate\Support\Facades\DB;
  * still valuable, even if just in making the gap in the series visible." Weekly and historic alike.
  *
  * Create-or-link, and idempotent: the sermon already recorded for the date and service is linked
- * rather than duplicated. **A sermon with playable media is never withdrawn here**: the caller has
- * found one recording unusable, not every recording, and the playable one stays as it is. Each
+ * rather than duplicated. Where the occasion holds more than one sermon (a paired tape) the caller
+ * names the survivor; a second candidate is never guessed between (review finding 15, 2026-11-23).
+ *
+ * **A sermon with playable media is never withdrawn here**: the caller has found one recording
+ * unusable, not every recording, and the playable one stays as it is. The one exception is an
+ * operator's confirmation ({@see \App\Console\Commands\RecordSermonWithoutRecordingCommand}), which
+ * has checked its evidence against the sermon's own file first; the path is then kept as
+ * provenance and the column cleared, so nothing serves it. Each
  * fact the record is made from names where it came from, so a disputed fact can wait for review
  * (P8/P9) instead of being taken as settled.
  *
@@ -40,7 +46,11 @@ class RecordSermonWithoutRecording
 
     /**
      * @param  array<string, array{value: string, source: string}>  $facts  keyed by {@see self::FACTS}
+     * @param  int|null  $sermonId  the surviving sermon, which must be one of the occasion's
+     * @param  array<string, mixed>|null  $confirmedUnplayable  the operator's checked confirmation that the sermon's own file is gone or unusable
      * @return Sermon|null the sermon kept without a recording, or null when one with playable media stands
+     *
+     * @throws \RuntimeException when the occasion holds more than one sermon and none is named, or the named one is not the occasion's
      */
     public function __invoke(
         CarbonInterface $date,
@@ -48,18 +58,30 @@ class RecordSermonWithoutRecording
         NoRecordingReason $reason,
         array $facts,
         ?int $historicImportOperationId = null,
+        ?int $sermonId = null,
+        ?array $confirmedUnplayable = null,
     ): ?Sermon {
         $facts = array_intersect_key($facts, array_flip(self::FACTS));
 
-        return DB::transaction(function () use ($date, $service, $reason, $facts, $historicImportOperationId): ?Sermon {
-            $existing = Sermon::query()
+        return DB::transaction(function () use ($date, $service, $reason, $facts, $historicImportOperationId, $sermonId, $confirmedUnplayable): ?Sermon {
+            $candidates = Sermon::query()
                 ->whereDate('date', $date->toDateString())
                 ->where('service', $service)
                 ->where('content_type', TalkType::Sermon)
                 ->lockForUpdate()
-                ->first();
+                ->orderBy('id')
+                ->get();
 
-            if ($existing instanceof Sermon && filled($existing->audio_file_path) && ! $existing->hasNoRecording()) {
+            if ($sermonId !== null) {
+                $existing = $candidates->firstWhere('id', $sermonId)
+                    ?? throw new \RuntimeException("Sermon {$sermonId} is not a sermon of {$date->toDateString()} {$service->value}.");
+            } elseif ($candidates->count() > 1) {
+                throw new \RuntimeException("{$date->toDateString()} {$service->value} holds {$candidates->count()} sermons; name the surviving sermon.");
+            } else {
+                $existing = $candidates->first();
+            }
+
+            if ($existing instanceof Sermon && filled($existing->audio_file_path) && ! $existing->hasNoRecording() && $confirmedUnplayable === null) {
                 return null;
             }
 
@@ -83,15 +105,20 @@ class RecordSermonWithoutRecording
                 $sermon->historic_import_operation_id = $historicImportOperationId;
             }
 
+            $withdrawn = $confirmedUnplayable !== null && filled($sermon->audio_file_path) ? (string) $sermon->audio_file_path : null;
+
             $sermon->forceFill([
                 'recording_availability' => RecordingAvailability::NoRecording,
+                ...($withdrawn === null ? [] : ['audio_file_path' => null]),
                 'recording_metadata' => [
                     ...($sermon->recording_metadata ?? []),
-                    'no_recording' => [
+                    'no_recording' => array_filter([
                         'reason' => $reason->value,
                         'recorded_at' => now()->toIso8601String(),
                         'fact_sources' => array_map(static fn (array $fact): string => $fact['source'], $facts),
-                    ],
+                        'previous_audio_file_path' => $withdrawn,
+                        'confirmed' => $confirmedUnplayable,
+                    ], static fn (mixed $value): bool => $value !== null),
                 ],
             ])->save();
 

@@ -89,6 +89,37 @@ class ProductionSermonBindingTest extends TestCase
         $this->assertSame('already_present', $importer->prepareService($bound)->classification);
     }
 
+    /**
+     * Review finding 15 (2026-11-23): the import kept production's flag as a union but replaced its `manual`
+     * provenance with staging metadata, so an operator's decision either way could be undone: a cleared flag was set
+     * again, and a later complete assessment could clear a flag the operator set.
+     */
+    #[Test]
+    #[TestWith([false, true])]
+    #[TestWith([true, false])]
+    public function an_operators_partial_recording_decision_survives_a_bound_import(bool $production, bool $local): void
+    {
+        [$target, $bundle] = $this->fixture(null, ['partial_recording' => $production, 'recording_metadata' => [
+            'partial_recording_source' => 'manual', 'partial_recording_set_by_user_id' => 7, 'partial_recording_set_at' => '2026-11-01T10:00:00+00:00',
+        ]]);
+        $publication = &$bundle['services'][0]['media_graph']['publications'][0];
+        $publication['partial_recording'] = $local;
+        $publication['recording_metadata'] = ['tail' => 'speech', 'decision' => 'partial', 'partial_recording_source' => $local ? 'pipeline' : null];
+        unset($publication);
+        $bundle['services'][0]['media_graph']['logical_hash'] = app(HistoricProcessingResultInventory::class)->logicalHash($bundle['services'][0]['media_graph']);
+        $bound = $this->bind($this->rehash($bundle), $target->id);
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+
+        $target->refresh();
+        $this->assertSame($production, $target->partial_recording, 'the operator\'s decision stands, either way');
+        $this->assertSame('manual', $target->recording_metadata['partial_recording_source'] ?? null);
+        $this->assertSame(7, $target->recording_metadata['partial_recording_set_by_user_id'] ?? null);
+        $this->assertSame('speech', $target->recording_metadata['tail'] ?? null, 'the run\'s own assessment is still recorded');
+        $this->assertSame('already_present', $importer->prepareService($bound)->classification);
+    }
+
     #[Test]
     #[TestWith([null])]
     #[TestWith([''])]
