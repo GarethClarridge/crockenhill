@@ -303,8 +303,11 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 'video_file_path' => $sermonVideoPath,
                 'audio_file_path' => $sermonAudioPath,
                 'current_step' => 'extraction_complete',
+                // Merged into the stored row, not this job's copy: the speech checks banked while the cut was
+                // made register through a model of their own, and an older copy written back would drop them.
                 'processing_metadata' => array_merge(
-                    $this->processingLog->processing_metadata?->toArray() ?? [],
+                    MediaProcessingLog::query()->whereKey($this->processingLog->getKey())->first()?->processing_metadata?->toArray()
+                        ?? $this->processingLog->processing_metadata?->toArray() ?? [],
                     [
                         'extracted_segment_path' => $sermonVideoPath,
                         'extracted_audio_path' => $sermonAudioPath,

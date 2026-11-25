@@ -28,6 +28,7 @@ use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Media\Audio\PartLoudness;
+use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\ExtractedMediaDurationProbe;
 use App\Services\Media\Video\ExtractedMedia;
 use App\Services\Media\Video\VideoExtractionService;
@@ -333,6 +334,66 @@ class ExtractSermonTest extends TestCase
         @unlink($tempDir.'/seam-video.mp4');
         @unlink($audioFile);
         Storage::disk('local')->delete('temp/rms_seam.log');
+    }
+
+    #[Test]
+    public function extraction_keeps_the_speech_checks_banked_while_it_ran(): void
+    {
+        config(['media-processing.storage.temp_disk' => 'local', 'filesystems.disks.local.driver' => 'local']);
+        $tempDir = storage_path('app/livestreams');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+        file_put_contents($tempDir.'/banked-video.mp4', str_repeat("\x00", 1024));
+        $extractedDir = storage_path('app/extracted');
+        if (! is_dir($extractedDir)) {
+            mkdir($extractedDir, 0755, true);
+        }
+        $audioFile = $extractedDir.'/banked-audio.mp3';
+        file_put_contents($audioFile, str_repeat("\xFF\xFB", 512));
+
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create([
+            'sermon_start_time' => 300.0, 'sermon_end_time' => 2100.0, 'source_file_path' => 'livestreams/banked-video.mp4',
+        ]);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Sermon,
+            'start_time' => 300.0, 'end_time' => 2100.0, 'duration' => 1800.0, 'needs_manual_review' => false,
+        ]);
+        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver->method('resolve')->willReturn([
+            'mode' => 'concat_spans', 'source' => 'service_sections',
+            'segments' => [['start_time' => 300.0, 'end_time' => 2100.0]],
+            'audio_segments' => null,
+            'metadata' => ['requires_review' => false, 'reason' => null, 'strategy' => 'identified_sections'],
+        ]);
+        $extractor = $this->createMock(VideoExtractionService::class);
+        // The chooser banks a window's transcript while the cut is made, through a model of its own.
+        $extractor->method('extractMedia')->willReturnCallback(function () use ($log): ExtractedMedia {
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, 'speech-check-banked-during-the-cut', ['text' => 'grace and peace']);
+
+            return $this->extracted('extracted/sermon-video.mp4');
+        });
+        $extractor->method('storePublicAudio')->willReturn([
+            'audio_path' => 'extracted/banked-audio.mp3', 'full_path' => $audioFile, 'original_size' => 1, 'final_size' => 1, 'size' => 1048576,
+            'compression_applied' => false, 'compression_ratio' => 1.0, 'valid_for_transcription' => true,
+        ]);
+        Log::shouldReceive('info')->zeroOrMoreTimes();
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        (new ExtractSermon($log))->handle(
+            $extractor,
+            $this->createStub(VideoStorageService::class),
+            app(StorageAdapterHelper::class),
+            $resolver,
+            new ExtractedMediaDurationProbe(app(StorageAdapterHelper::class), $this->probeWithDuration(1800.0)),
+        );
+
+        $kinds = array_column(ServiceArtifactStorage::recordedFor($log->fresh()), 'kind');
+        $this->assertContains('speech-check-banked-during-the-cut', $kinds);
+        $this->assertSame('extraction_complete', $log->fresh()->current_step);
+
+        @unlink($tempDir.'/banked-video.mp4');
+        @unlink($audioFile);
     }
 
     #[Test]
