@@ -30,7 +30,8 @@ class AcceptSermonRecutShorteningTest extends TestCase
     {
         parent::setUp();
 
-        $this->run = MediaProcessingLog::factory()->audio()->create([
+        // A held run is one extraction parked; the factory's random status could be Cancelled, which is never held.
+        $this->run = MediaProcessingLog::factory()->audio()->processing()->create([
             'processing_intent' => ProcessingIntent::WholeService,
             'processing_metadata' => ['recut_shortening' => [
                 'incumbent_sermon_id' => 7,
