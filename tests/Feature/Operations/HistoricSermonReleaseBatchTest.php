@@ -260,13 +260,15 @@ class HistoricSermonReleaseBatchTest extends TestCase
         $this->assertFalse(app(SermonRepository::class)->publicSermonQuery()->whereKey($absorbed)->exists());
         $this->assertFalse(Sermon::query()->whereVisibleInSitemap()->whereKey($absorbed)->exists(), 'The sitemap drops the absorbed sermon.');
 
+        // Temporary while the rollback window is open (review finding 11): a client that saw a 301 would keep it after rollback.
         $this->get('/christ/talks/2026/01/side-b-continued')
-            ->assertStatus(301)->assertRedirect(route('sermons.show.dated', ['year' => '2026', 'month' => '01', 'sermon' => $survivor->slug]));
-        $this->get('/christ/talks/side-b-continued')->assertStatus(301)->assertRedirect(route('sermons.show', $survivor->slug));
-        $this->get('/christ/talks/side-b-continued/audio')->assertStatus(301)->assertRedirect(route('sermons.audio', $survivor->slug));
-        $this->get('/christ/talks/side-b-continued/transcript')->assertStatus(301)->assertRedirect(route('sermons.transcript', $survivor->slug));
-        $this->get('/christ/talks/side-b-continued/thumbnail/card')->assertStatus(301);
-        $this->get(route('api.sermons.show', $absorbed))->assertStatus(301)->assertRedirect(route('api.sermons.show', $survivor));
+            ->assertStatus(302)->assertHeader('Cache-Control', 'no-store, private')
+            ->assertRedirect(route('sermons.show.dated', ['year' => '2026', 'month' => '01', 'sermon' => $survivor->slug]));
+        $this->get('/christ/talks/side-b-continued')->assertStatus(302)->assertRedirect(route('sermons.show', $survivor->slug));
+        $this->get('/christ/talks/side-b-continued/audio')->assertStatus(302)->assertRedirect(route('sermons.audio', $survivor->slug));
+        $this->get('/christ/talks/side-b-continued/transcript')->assertStatus(302)->assertRedirect(route('sermons.transcript', $survivor->slug));
+        $this->get('/christ/talks/side-b-continued/thumbnail/card')->assertStatus(302);
+        $this->get(route('api.sermons.show', $absorbed))->assertStatus(302)->assertRedirect(route('api.sermons.show', $survivor));
         $this->get(route('podcast.feed', 'evening'))->assertOk()->assertDontSee('sermon-'.$absorbed->id);
 
         $this->artisan('historic-import:roll-back-sermon-redirects', [
@@ -275,8 +277,101 @@ class HistoricSermonReleaseBatchTest extends TestCase
         ])->assertSuccessful();
 
         $this->assertSame(SermonPublicationState::Published, $absorbed->fresh()->publication_state);
-        $this->assertSame(0, SermonRedirect::query()->count());
+        $this->assertNotNull(SermonRedirect::query()->sole()->rolled_back_at, 'the rollback is recorded, not erased');
         $this->get('/christ/talks/2026/01/side-b-continued')->assertOk();
+    }
+
+    /**
+     * Review finding 11 (2026-11-23): rollback deleted the redirect, so retrying the completed batch found nothing
+     * applied and absorbed the sermon again.
+     */
+    #[Test]
+    public function a_retry_after_rollback_leaves_the_absorbed_sermon_restored(): void
+    {
+        [$operation, $survivor, $absorbed, $path] = $this->absorbingBatch();
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path])->assertSuccessful();
+        $this->artisan('historic-import:roll-back-sermon-redirects', ['operation' => $operation->operation_id, 'batch' => 'batch-one'])->assertSuccessful();
+
+        // The command then refuses to overwrite its own release report, but only after the records were replayed.
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path]);
+
+        $this->assertSame(SermonPublicationState::Published, $absorbed->fresh()->publication_state);
+        $this->assertNotNull(SermonRedirect::query()->sole()->rolled_back_at);
+        $this->get('/christ/talks/2026/01/side-b-continued')->assertOk();
+        $this->assertSame(SermonPublicationState::Published, $survivor->fresh()->publication_state);
+    }
+
+    #[Test]
+    public function a_later_batch_may_absorb_a_sermon_an_earlier_rollback_restored(): void
+    {
+        [$operation, , $absorbed, $path] = $this->absorbingBatch();
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path])->assertSuccessful();
+        $this->artisan('historic-import:roll-back-sermon-redirects', ['operation' => $operation->operation_id, 'batch' => 'batch-one'])->assertSuccessful();
+        $recut = $this->quarantinedSermon($operation);
+        $this->provedAbsorbing($recut, [$absorbed->id]);
+        $second = $this->authorisation($operation, [$recut->id], [], overrides: $this->secondVersion([
+            'authorisation_id' => 'release-2026-08-11',
+            'batch_key' => 'batch-two',
+            'sermon_redirects' => [['from_sermon_id' => $absorbed->id, 'to_sermon_id' => $recut->id]],
+        ]));
+
+        $this->artisan('historic-import:release-batch', ['authorisation' => $second])->assertSuccessful();
+
+        $redirect = SermonRedirect::query()->sole();
+        $this->assertSame([$recut->id, 'batch-two', null], [$redirect->to_sermon_id, $redirect->release_batch_key, $redirect->rolled_back_at]);
+        $this->assertSame(SermonPublicationState::Quarantined, $absorbed->fresh()->publication_state);
+    }
+
+    #[Test]
+    public function a_second_rollback_restores_nothing_further(): void
+    {
+        [$operation, , $absorbed, $path] = $this->absorbingBatch();
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path])->assertSuccessful();
+        $this->artisan('historic-import:roll-back-sermon-redirects', ['operation' => $operation->operation_id, 'batch' => 'batch-one'])->assertSuccessful();
+        $absorbed->forceFill(['publication_state' => SermonPublicationState::Quarantined])->save();
+
+        $this->artisan('historic-import:roll-back-sermon-redirects', ['operation' => $operation->operation_id, 'batch' => 'batch-one'])
+            ->expectsOutput('Restored 0 absorbed sermon(s).')->assertSuccessful();
+
+        $this->assertSame(SermonPublicationState::Quarantined, $absorbed->fresh()->publication_state, 'a later decision is not overwritten');
+    }
+
+    /**
+     * Review finding 11: the served sitemap is a generated file, refreshed daily, so the query alone said nothing about
+     * what crawlers were given. Release and rollback each regenerate it.
+     */
+    #[Test]
+    public function the_served_sitemap_follows_the_release_and_its_rollback(): void
+    {
+        [$operation, $survivor, $absorbed, $path] = $this->absorbingBatch();
+        $this->get(route('sitemap'))->assertOk()->assertSee('side-b-continued');
+
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path])->assertSuccessful();
+
+        $this->get(route('sitemap'))->assertOk()->assertDontSee('side-b-continued')->assertSee($survivor->fresh()->slug);
+
+        $this->artisan('historic-import:roll-back-sermon-redirects', ['operation' => $operation->operation_id, 'batch' => 'batch-one'])->assertSuccessful();
+
+        $this->get(route('sitemap'))->assertOk()->assertSee('side-b-continued');
+    }
+
+    /** @return array{0: HistoricImportOperation, 1: Sermon, 2: Sermon, 3: string} */
+    private function absorbingBatch(): array
+    {
+        $operation = $this->completedOperation();
+        $survivor = $this->quarantinedSermon($operation);
+        $absorbed = Sermon::factory()->create([
+            'date' => '2026-01-04',
+            'service' => SermonService::Evening,
+            'slug' => 'side-b-continued',
+            'publication_state' => SermonPublicationState::Published,
+        ]);
+        $this->provedAbsorbing($survivor, [$absorbed->id]);
+        $path = $this->authorisation($operation, [$survivor->id], [], overrides: $this->secondVersion([
+            'sermon_redirects' => [['from_sermon_id' => $absorbed->id, 'to_sermon_id' => $survivor->id]],
+        ]));
+
+        return [$operation, $survivor, $absorbed, $path];
     }
 
     #[Test]

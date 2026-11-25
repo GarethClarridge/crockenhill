@@ -9,6 +9,7 @@ use App\Models\HistoricImportOperation;
 use App\Models\Sermon;
 use App\Models\SermonRedirect;
 use App\Services\HistoricMedia\ProductionSermonBinding;
+use App\Services\Public\SitemapService;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -19,8 +20,13 @@ use RuntimeException;
  * one. Release names each absorbed sermon and the sermon that absorbs it in its signed
  * authorisation. Applying one withdraws the absorbed sermon from every public list, feed, sitemap
  * and search (it is quarantined, not deleted) and makes every URL that named it lead to its
- * survivor. Rolling back puts the absorbed sermon back in the state it had and removes the
- * redirect; nothing else about either sermon changes.
+ * survivor. Rolling back puts the absorbed sermon back in the state it had and marks the redirect
+ * rolled back; nothing else about either sermon changes.
+ *
+ * A rolled-back redirect is kept, not deleted (review finding 11, 2026-11-23). Deleting it left a retry of the
+ * completed batch nothing to find, so the retry absorbed the restored sermon again. A batch never re-applies a
+ * redirect it rolled back; a later batch may take the sermon over. Rollback regenerates the served sitemap, which is
+ * otherwise a file refreshed daily; the release does the same when it finishes.
  *
  * Deletion trigger: delete with {@see HistoricSermonPublicationService} once the accepted public
  * release and rollback observation window have closed. The `sermon_redirects` rows and the
@@ -30,6 +36,7 @@ final class HistoricSermonRedirects
 {
     public function __construct(
         private readonly HistoricImportJournal $journal,
+        private readonly SitemapService $sitemap,
     ) {}
 
     /**
@@ -44,6 +51,11 @@ final class HistoricSermonRedirects
 
         foreach ($redirects as $redirect) {
             $existing = SermonRedirect::query()->where('from_sermon_id', $redirect['from_sermon_id'])->first();
+
+            if ($existing instanceof SermonRedirect && $existing->rolled_back_at !== null && ! $this->sameBatch($existing, $operation, $batchKey)) {
+                // Another batch's rollback restored it; this batch may absorb it afresh.
+                $existing = null;
+            }
 
             if ($existing instanceof SermonRedirect) {
                 if ($existing->to_sermon_id !== $redirect['to_sermon_id']
@@ -109,7 +121,10 @@ final class HistoricSermonRedirects
     {
         foreach ($redirects as $redirect) {
             DB::transaction(function () use ($operation, $batchKey, $redirect): void {
-                if (SermonRedirect::query()->where('from_sermon_id', $redirect['from_sermon_id'])->lockForUpdate()->exists()) {
+                $existing = SermonRedirect::query()->where('from_sermon_id', $redirect['from_sermon_id'])->lockForUpdate()->first();
+
+                // Applied already, or rolled back by this batch: a retry leaves both as they are.
+                if ($existing instanceof SermonRedirect && ($existing->rolled_back_at === null || $this->sameBatch($existing, $operation, $batchKey))) {
                     return;
                 }
 
@@ -120,14 +135,15 @@ final class HistoricSermonRedirects
                     throw new RuntimeException("Sermon {$to->id} was not released, so sermon {$from->id} was not absorbed into it.");
                 }
 
-                SermonRedirect::query()->create([
+                ($existing ?? new SermonRedirect)->forceFill([
                     'from_sermon_id' => $from->id,
                     'to_sermon_id' => $to->id,
                     'historic_import_operation_id' => $operation->id,
                     'release_batch_key' => $batchKey,
                     'prior_publication_state' => $from->publication_state,
                     'reason' => SermonRedirect::ReasonAbsorbedPart,
-                ]);
+                    'rolled_back_at' => null,
+                ])->save();
 
                 // Saved through the model so its observers drop the cached public lists and feed.
                 $from->forceFill(['publication_state' => SermonPublicationState::Quarantined])->save();
@@ -142,7 +158,8 @@ final class HistoricSermonRedirects
     }
 
     /**
-     * Undo every redirect a batch applied, restoring each absorbed sermon's prior state.
+     * Undo every redirect a batch applied, restoring each absorbed sermon's prior state. A second rollback finds
+     * nothing left to undo, so a decision taken about the sermon since is never overwritten.
      *
      * @return int the number of redirects removed
      */
@@ -151,6 +168,7 @@ final class HistoricSermonRedirects
         $redirects = SermonRedirect::query()
             ->where('historic_import_operation_id', $operation->id)
             ->where('release_batch_key', $batchKey)
+            ->active()
             ->orderBy('id')
             ->get();
 
@@ -158,7 +176,7 @@ final class HistoricSermonRedirects
             DB::transaction(function () use ($operation, $batchKey, $redirect): void {
                 $from = Sermon::query()->whereKey($redirect->from_sermon_id)->lockForUpdate()->firstOrFail();
                 $from->forceFill(['publication_state' => $redirect->prior_publication_state])->save();
-                $redirect->delete();
+                $redirect->forceFill(['rolled_back_at' => now()])->save();
 
                 $this->journal->append($operation, 'sermon_absorption_rolled_back', [
                     'batch_key' => $batchKey,
@@ -168,6 +186,15 @@ final class HistoricSermonRedirects
             });
         }
 
+        if ($redirects->isNotEmpty()) {
+            $this->sitemap->generate();
+        }
+
         return $redirects->count();
+    }
+
+    private function sameBatch(SermonRedirect $redirect, HistoricImportOperation $operation, string $batchKey): bool
+    {
+        return $redirect->historic_import_operation_id === $operation->id && $redirect->release_batch_key === $batchKey;
     }
 }

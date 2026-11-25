@@ -2144,6 +2144,36 @@ and still need checking against the code before any fix. Each fix starts with a 
     routes and the sitemap query only (`HistoricSermonReleaseBatchTest.php:260–278`). **Do:** record the rolled-back state durably,
     use a reversible redirect during the rollback window, and regenerate and fetch the real XML. Check the original enclosure bytes
     (P7), the survivor's GUID, and a client that saw the first redirect.
+
+    **Fixed in code 11-25. The checks against real responses wait for the rehearsal.**
+    - **The bug was confirmed first.** After a rollback, re-running the batch quarantined the restored sermon again.
+      - `releaseRecords` applies the redirects before the command refuses to overwrite its own release report, so the
+        refusal came too late.
+      - The new test was red on the old code.
+    - **The rollback is now kept.** Rollback marks the row `rolled_back_at` (new column) instead of deleting it.
+      - A retry of the same batch leaves a rolled-back pair alone.
+      - A second rollback restores nothing, so a later decision about the sermon is not overwritten.
+      - A later batch may absorb the sermon afresh; its row is reused.
+    - **The redirect is temporary.** It is now a 302 with `Cache-Control: no-store, private` while the release can be
+      rolled back. A rolled-back row redirects nothing.
+      - Switch it to 301 when the observation window closes and the release tooling is deleted (noted on
+        `RedirectAbsorbedSermon`).
+    - **The sitemap is regenerated.** It is a file refreshed daily at 04:00. Release (first run and retry) and
+      rollback now regenerate it. The test fetches the served `/sitemap.xml` before, after and after rollback.
+    - Tests: `HistoricSermonReleaseBatchTest`. These tests are new:
+      - `a_retry_after_rollback_leaves_the_absorbed_sermon_restored`
+      - `a_later_batch_may_absorb_a_sermon_an_earlier_rollback_restored`
+      - `a_second_rollback_restores_nothing_further`
+      - `the_served_sitemap_follows_the_release_and_its_rollback`
+
+      The absorbed-part test now expects 302 and a kept row.
+    - **For the rehearsal (§15.3 item 2):**
+      - **Feed GUID.** It is `sermon-{id}`. A replacement keeps the production sermon's id, so the survivor's GUID
+        should not change and the absorbed item simply leaves the feed. Confirm both in the served XML.
+      - **CDN.** Fetch the old enclosure URL. It points at the storage or CDN object, which no middleware sees, so it
+        keeps serving the original bytes (P7). Fetch the 302 through the CDN to confirm it is not cached.
+      - **Migration.** The migration `add_rolled_back_at_to_sermon_redirects_table` must run on the destination
+        before release.
 12. **The 0.76 treatment decision can rest on one usable window.** For fixed bounds and cues the windows are placed
     deterministically, but they can yield a single eligible reference, and the score averages whatever remains. A transcript read
     failure can become an unchecked fallback (`SpeechTreatmentChooser.php:76–106,147–171`, `ContentWordsKept.php:61`,

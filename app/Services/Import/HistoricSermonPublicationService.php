@@ -15,6 +15,7 @@ use App\Models\Sermon;
 use App\Models\SongUsageReport;
 use App\Models\SongVideo;
 use App\Services\Media\RecordedVideoOutput;
+use App\Services\Public\SitemapService;
 use App\Support\CanonicalJson;
 use App\Support\Path;
 use Illuminate\Database\QueryException;
@@ -86,6 +87,7 @@ class HistoricSermonPublicationService
         private readonly HistoricReleaseReviewHolds $reviewHolds,
         private readonly RetiredRunReplacement $replacements,
         private readonly HistoricSermonRedirects $redirects,
+        private readonly SitemapService $sitemap,
     ) {}
 
     public function release(HistoricImportOperation $operation, Sermon $sermon): Sermon
@@ -161,6 +163,7 @@ class HistoricSermonPublicationService
                 $this->alreadyReleased($attempt, $sermons, $songVideos, $songUsageReports),
             );
             $this->redirects->apply($operation, $batchKey, $redirects);
+            $this->sitemap->generate();
 
             return $released;
         }
@@ -234,6 +237,8 @@ class HistoricSermonPublicationService
         // After the commit, as the fold is: a failure leaves the survivor published beside the
         // absorbed sermon, and the batch's retry applies what is left.
         $this->redirects->apply($operation, $batchKey, $redirects);
+        // The served sitemap is a file refreshed daily; crawlers are given the release now (review finding 11).
+        $this->sitemap->generate();
 
         return $released;
     }

@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\SermonPublicationState;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * A sermon absorbed into another at release, and where its URLs now lead.
@@ -18,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $release_batch_key
  * @property SermonPublicationState $prior_publication_state
  * @property string $reason
+ * @property Carbon|null $rolled_back_at when the batch's rollback restored the absorbed sermon; the row is kept so a retry cannot apply it again
  * @property-read Sermon $fromSermon
  * @property-read Sermon $toSermon
  */
@@ -33,6 +36,7 @@ class SermonRedirect extends Model
         'release_batch_key',
         'prior_publication_state',
         'reason',
+        'rolled_back_at',
     ];
 
     /**
@@ -42,7 +46,19 @@ class SermonRedirect extends Model
     {
         return [
             'prior_publication_state' => SermonPublicationState::class,
+            'rolled_back_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The redirects in force: those no rollback has undone.
+     *
+     * @param  Builder<SermonRedirect>  $query
+     * @return Builder<SermonRedirect>
+     */
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->whereNull('rolled_back_at');
     }
 
     /** @return BelongsTo<Sermon, $this> */
