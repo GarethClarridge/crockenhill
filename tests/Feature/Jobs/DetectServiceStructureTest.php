@@ -12,6 +12,7 @@ use App\Data\ServiceStructure;
 use App\Data\ServiceStructureSection;
 use App\Enums\ContentHoldCheck;
 use App\Enums\ProcessingStatus;
+use App\Enums\SermonService;
 use App\Enums\ServiceSectionType;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\ClassifyServiceAudio;
@@ -339,6 +340,31 @@ class DetectServiceStructureTest extends TestCase
         $this->assertIsArray($shadow);
         $this->assertStringContainsString('transcript', $shadow['error']);
         $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'A shadow failure never fails the run.');
+    }
+
+    /** Review finding 14: a weekly upload with no church service beforehand must get its identity before the snapshot, as an archive run does. */
+    #[Test]
+    public function detection_gives_a_run_with_no_church_service_row_its_identity_before_it_snapshots_the_evidence(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        ChurchService::query()->delete();
+
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create([
+            'extracted_date' => '2026-05-03', 'extracted_service' => SermonService::Morning->value, 'church_service_id' => null,
+        ]);
+        $this->storeTranscript($log);
+        $this->coveringSegments($log);
+        MockServiceStructureService::useStructure(ServiceStructure::fromSections([
+            $this->section('welcome', 0.0, 120.0),
+            $this->section('sermon', 600.0, 2200.0),
+        ], ['Fixture structure.'], 'mock'));
+
+        $this->runJob($log);
+
+        $service = ChurchService::query()->where('date', '2026-05-03')->where('service', SermonService::Morning->value)->first();
+        $this->assertNotNull($service, 'detection left the occasion without a church service');
+        $this->assertSame($service->id, $log->refresh()->church_service_id);
+        $this->assertSame(1, ChurchService::query()->where('date', '2026-05-03')->where('service', SermonService::Morning->value)->count());
     }
 
     #[Test]

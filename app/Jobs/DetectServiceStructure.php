@@ -7,6 +7,7 @@ namespace App\Jobs;
 use App\Contracts\ServiceStructureInterface;
 use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceStructure;
+use App\Enums\ChurchServiceItemSource;
 use App\Enums\ProcessingStep;
 use App\Enums\ServiceSectionType;
 use App\Enums\ServiceStructureMode;
@@ -866,16 +867,18 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
             return null;
         }
 
-        $churchService = ChurchService::query()
-            ->where('date', $identity['date'])
-            ->where('service', $identity['service']->value)
-            ->first();
+        // Made here, before the ensemble snapshots its evidence, for every run: a row that projection
+        // introduced afterwards changed the snapshot's `church_service_id` under it, which made the
+        // banked evidence stale from birth and the operator's answer refused (review finding 14). It was
+        // once only the archive dispatcher that made it, so a weekly upload with no email beforehand met it.
+        $churchService = ChurchService::query()->firstOrCreate(
+            ['date' => $identity['date'], 'service' => $identity['service']->value],
+            ['source' => ChurchServiceItemSource::Livestream->value, 'needs_review' => false],
+        );
 
-        if ($churchService instanceof ChurchService) {
-            $this->processingLog->forceFill([
-                'church_service_id' => $churchService->id,
-            ])->saveQuietly();
-        }
+        $this->processingLog->forceFill([
+            'church_service_id' => $churchService->id,
+        ])->saveQuietly();
 
         return $churchService;
     }
