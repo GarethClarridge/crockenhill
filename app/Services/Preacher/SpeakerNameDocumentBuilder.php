@@ -14,6 +14,7 @@ use App\Models\ServiceSection;
 use App\Models\SpeakerNameExtraction;
 use App\Services\Preacher\OpenAiSpeakerNameExtractor as Extractor;
 use App\Support\ServiceArtifactDisk;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 
@@ -76,12 +77,18 @@ class SpeakerNameDocumentBuilder
         );
     }
 
+    /** A subject naming a service that is held on a weekday, whose own date is right. */
+    private const string WEEKDAY_SERVICE_SUBJECT = '/good friday|maundy|christmas|boxing day|easter|carol|new year/i';
+
     public function forEmail(InboundEmail $email): SpeakerNameDocument
     {
         $metadata = $email->processing_metadata ?? [];
         $parsing = is_array($metadata['parsing'] ?? null) ? $metadata['parsing'] : [];
         $archive = is_array($metadata['archive'] ?? null) ? $metadata['archive'] : [];
-        $date = $this->dateString($parsing['resolved_date'] ?? null) ?? $this->dateString($archive['ground_truth_date'] ?? null);
+        $date = $this->emailServiceDate(
+            $this->dateString($parsing['resolved_date'] ?? null) ?? $this->dateString($archive['ground_truth_date'] ?? null),
+            $email,
+        );
         $servicesPresent = array_values(array_filter((array) ($archive['services_present'] ?? []), 'is_string'));
         $resolvedService = is_string($parsing['resolved_service'] ?? null) ? $parsing['resolved_service'] : null;
         $service = count($servicesPresent) > 1 ? null : ($servicesPresent[0] ?? $resolvedService);
@@ -99,6 +106,34 @@ class SpeakerNameDocumentBuilder
             provenance: ['inbound_email_id' => $email->id, 'services_present' => $servicesPresent,
                 'supersedes' => $archive['curation']['supersedes'] ?? null, 'truncated' => mb_strlen($body) > self::MAX_EMAIL_CHARACTERS],
         );
+    }
+
+    /**
+     * The date the email's service is on, which "next Sunday" in its notices is counted from.
+     *
+     * When the parser finds no date in an email it falls back to the day the email was received.
+     * A Friday email for Sunday's service then gets a Friday date, and "Next Sunday: X preaching"
+     * is bound to the coming Sunday instead of the one after. A date that differs from the day of
+     * receipt was named by the email itself (Christmas Day, Good Friday) and is kept, as is any
+     * service the subject says is a special weekday one.
+     */
+    private function emailServiceDate(?string $date, InboundEmail $email): ?string
+    {
+        if ($date === null) {
+            return $date;
+        }
+
+        $day = Carbon::parse($date)->startOfDay();
+
+        if ($day->isSunday() || $day->toDateString() !== $email->received_at->toDateString()) {
+            return $date;
+        }
+
+        if (preg_match(self::WEEKDAY_SERVICE_SUBJECT, (string) $email->subject) === 1) {
+            return $date;
+        }
+
+        return $day->next(Carbon::SUNDAY)->toDateString();
     }
 
     /**

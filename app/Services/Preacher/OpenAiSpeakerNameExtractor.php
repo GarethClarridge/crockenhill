@@ -28,7 +28,7 @@ use TypeError;
  */
 class OpenAiSpeakerNameExtractor implements SpeakerNameExtractor
 {
-    public const string PROMPT_VERSION = 'speaker-names-prompt-2';
+    public const string PROMPT_VERSION = 'speaker-names-prompt-3';
 
     public const string SCHEMA_VERSION = 'speaker-names-schema-2';
 
@@ -132,7 +132,8 @@ For each mention give:
 - "organisation": a church or organisation named with the person ("from Cold Harbour Evangelical
   Church"), else null.
 - "quote": the shortest VERBATIM extract, copied exactly from the passage, that shows the name and the
-  role. It must appear word for word in that passage.
+  role. It must appear word for word in that passage, and it must be a whole phrase: never stop in the
+  middle of a bracket or a sentence, because the words after the name can change what it means.
 - "passage": the number of the passage the quote comes from.
 
 Do NOT list:
@@ -143,6 +144,9 @@ Do NOT list:
   church today"): that is not one of this church's services.
 - Leaders of children's groups, crèche or other activities held outside the service.
 - A role with no name ("our visiting preacher", "the pastor" with no name): leave it out.
+- A person who is only ADDRESSED in an instruction or request. In "Sermon: Motto Text (Gareth,
+  please see attached PP for possible use on screen)" Gareth is asked to put a slide up; it does not
+  say he preaches. List a name only where the words say that person preaches, gives a talk or leads.
 A speaker introducing themselves ("my name is Mark, I'm the pastor here") counts, with the role they are
 about to take. If nobody is named, return an empty list.
 TEXT;
