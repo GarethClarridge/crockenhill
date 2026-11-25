@@ -2510,7 +2510,9 @@ provisional; the window hashes and held-out listening are not done). Each fix st
        (11-15) inherited it.
      - Nearly every one of the 773 services replaces a published sermon, so a whole era would go dark between import
        and release. That breaks "held runs leave the old sermon playable" (§8).
-     - **Needs an operator decision on the fix.**
+     - **Operator, 11-25: accepted, not fixed.** "It doesn't really matter. No one is going to miss it. We've
+       already got a month's long backlog of sermons." The window between import and release is tolerated, and
+       §8's "the old sermon stays playable" does not apply to it.
 3. **Prove the operation is bounded.** Measure p95 runtime, queue waits, disk and memory high-water marks, retries, paid calls,
    holds and operator minutes. Enforce the spend ceiling (`max_cost_minor_units` is still unenforced, §14.5 item 6), or an
    equivalent measured stop, before dispatch. Admission checks the plan hash and notification mode but can dispatch against a
