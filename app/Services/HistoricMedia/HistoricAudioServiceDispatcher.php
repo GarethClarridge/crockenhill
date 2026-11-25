@@ -278,6 +278,8 @@ final class HistoricAudioServiceDispatcher
         if (is_array($incumbent)) {
             $metadata['incumbent_recording'] = [
                 'sermon_id' => $item['binding']['main_sermon_id'],
+                // The file the sermon played when these bytes were measured; a later cut changes it (review finding 13).
+                'audio_file_path' => Sermon::query()->whereKey($item['binding']['main_sermon_id'])->value('audio_file_path'),
                 'sha256' => $incumbent['sha256'],
                 'bytes' => $incumbent['bytes'],
                 'duration_seconds' => $incumbent['duration_seconds'],

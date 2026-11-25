@@ -289,7 +289,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             (new FlagSermonAudioPartUntreated)($this->processingLog, $audioMedia);
             (new FlagSermonAudioLoudnessMissed)($this->processingLog, $audioMedia);
             (new FlagSermonAudioSpeechNearNoise)($this->processingLog, $audioMedia);
-            $shortening = app(FlagSermonRecutShortening::class)($this->processingLog, $audioDuration ?? $observedDuration, $incumbentRecording);
+            $shortening = app(FlagSermonRecutShortening::class)($this->processingLog, $audioDuration ?? $observedDuration, $incumbentRecording, $audioSegments ?? $extractionPlan['segments']);
 
             /**
              * Read before the update: the trim block about to be overwritten is

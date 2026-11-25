@@ -95,6 +95,7 @@ class HistoricAudioServiceDispatcherTest extends TestCase
         $this->assertSame($call['options']['dedup_key'], $metadata['historic_import']['job_key']);
         $this->assertSame(833, $metadata['incumbent_recording']['sermon_id']);
         $this->assertSame(hash_file('sha256', $this->directory.'/833.mp3'), $metadata['incumbent_recording']['sha256']);
+        $this->assertSame(Sermon::query()->whereKey(833)->value('audio_file_path'), $metadata['incumbent_recording']['audio_file_path'], 'the file the sermon played when its bytes were measured');
         $this->assertSame(hash_file('sha256', $path), $metadata['historic_import']['staging_context']['manifest_hash']);
     }
 

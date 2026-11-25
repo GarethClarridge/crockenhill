@@ -12,14 +12,20 @@ use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\Media\ExtractedMediaDurationProbe;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\Filesystem;
+use League\Flysystem\Local\LocalFilesystemAdapter;
 use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 class FlagSermonRecutShorteningTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const array SPANS = [['start_time' => 600.0, 'end_time' => 1800.0], ['start_time' => 1900.0, 'end_time' => 3100.0]];
 
     private MediaProcessingLog $run;
 
@@ -160,9 +166,7 @@ class FlagSermonRecutShorteningTest extends TestCase
     public function a_cut_bound_to_an_archive_row_by_the_identity_bindings_is_recorded_but_not_held(): void
     {
         $this->oldFileMeasures(2900.0);
-        $this->run->update(['processing_metadata' => [
-            'sermon_binding' => ['main_sermon_id' => $this->incumbent->id, 'source' => 'audio_only_identity_bindings'],
-        ]]);
+        $this->bindToArchiveRow();
 
         $assessment = app(FlagSermonRecutShortening::class)($this->run->fresh(), 2000.0);
 
@@ -171,6 +175,86 @@ class FlagSermonRecutShorteningTest extends TestCase
         $this->assertSame(900.0, $assessment['lost_seconds']);
         $this->assertNotContains(FlagSermonRecutShortening::FLAG, $this->section->fresh()->metadata->toArray()['review_flags'] ?? []);
         $this->assertFalse($this->section->fresh()->needs_manual_review);
+    }
+
+    /**
+     * Review finding 13 (2026-11-23): the waiver read only the binding's source label, so it also passed an incumbent
+     * nobody could measure and a much shorter re-cut of a sermon an earlier round had already cut. It now holds only
+     * for the whole side the binding approved: the same sermon, its bytes and its stored path.
+     */
+    #[Test]
+    public function an_archive_binding_does_not_waive_an_incumbent_that_cannot_be_measured(): void
+    {
+        Storage::disk('public')->delete('sermons/audio/2005/06/old.mp3');
+        $this->run->update(['processing_metadata' => ['sermon_binding' => ['main_sermon_id' => $this->incumbent->id, 'source' => 'audio_only_identity_bindings']]]);
+
+        $assessment = app(FlagSermonRecutShortening::class)($this->run->fresh(), 2000.0);
+
+        $this->assertTrue($assessment['held']);
+        $this->assertNull($assessment['waived']);
+    }
+
+    #[Test]
+    public function an_archive_binding_does_not_waive_a_sermon_already_cut_from_its_side(): void
+    {
+        $this->oldFileMeasures(2100.0);
+        $this->bindToArchiveRow();
+        Storage::disk('public')->put('sermons/audio/2005/06/old.mp3', 'an earlier round\'s cut');
+
+        $this->assertTrue(app(FlagSermonRecutShortening::class)($this->run->fresh(), 1200.0)['held']);
+    }
+
+    #[Test]
+    public function an_archive_binding_does_not_waive_a_sermon_whose_recording_moved_since_dispatch(): void
+    {
+        Storage::disk('public')->delete('sermons/audio/2005/06/old.mp3');
+        $this->bindToArchiveRow(durationSeconds: 2900.0);
+        $this->incumbent->update(['audio_file_path' => 'sermons/audio/2005/06/earlier-cut.mp3']);
+
+        $assessment = app(FlagSermonRecutShortening::class)($this->run->fresh(), 2000.0);
+
+        $this->assertTrue($assessment['held'], 'The intake measured the whole side; the sermon no longer plays it.');
+    }
+
+    #[Test]
+    public function an_archive_binding_waives_from_the_intakes_measurement_while_the_sermon_still_plays_that_side(): void
+    {
+        Storage::disk('public')->delete('sermons/audio/2005/06/old.mp3');
+        $this->bindToArchiveRow(durationSeconds: 2900.0);
+
+        $this->assertSame('archive_binding', app(FlagSermonRecutShortening::class)($this->run->fresh(), 2000.0)['waived']);
+    }
+
+    /**
+     * Review finding 13: on Spaces the incumbent's disk-relative key was handed to FFprobe as a local filename, so a
+     * measurable weekly recording was held as unassessable. Its bytes are now staged locally and measured there.
+     */
+    #[Test]
+    public function an_incumbent_on_a_remote_disk_is_measured_from_a_local_copy_of_its_bytes(): void
+    {
+        // A disk whose path() is the bare object key, as an S3-compatible disk's is.
+        $root = sys_get_temp_dir().'/remote-disk-'.uniqid();
+        $adapter = new LocalFilesystemAdapter($root);
+        Storage::set('remote', new FilesystemAdapter(new Filesystem($adapter), $adapter, ['root' => '']));
+        Storage::disk('remote')->put('sermons/audio/2005/06/old.mp3', 'old recording');
+        config(['media-processing.storage.sermon_disk' => 'remote']);
+        $this->incumbent->update(['asset_disk' => 'remote']);
+        $this->assertSame('sermons/audio/2005/06/old.mp3', Storage::disk('remote')->path('sermons/audio/2005/06/old.mp3'));
+        $seen = null;
+        $probe = $this->createStub(ExtractedMediaDurationProbe::class);
+        $probe->method('durationOf')->willReturnCallback(function (string $path) use (&$seen): float {
+            $seen = is_file($path) ? file_get_contents($path) : null;
+
+            return 2800.0;
+        });
+        $this->app->instance(ExtractedMediaDurationProbe::class, $probe);
+
+        $measured = app(FlagSermonRecutShortening::class)->measureIncumbent($this->run);
+
+        $this->assertSame('old recording', $seen);
+        $this->assertSame('measured_file', $measured['basis'] ?? null);
+        $this->assertSame(2800.0, $measured['duration_seconds'] ?? null);
+        (new Process(['rm', '-rf', $root]))->run();
     }
 
     #[Test]
@@ -220,18 +304,52 @@ class FlagSermonRecutShorteningTest extends TestCase
             'incumbent_sermon_id' => $this->incumbent->id,
             'incumbent_sha256' => hash('sha256', 'old recording'),
             'new_duration_seconds' => 2400.0,
+            'new_spans_sha256' => FlagSermonRecutShortening::spansDigest(self::SPANS),
             'accepted_by_user_id' => 1,
         ]]]);
 
-        $accepted = app(FlagSermonRecutShortening::class)($this->run->fresh(), 2400.4);
+        $accepted = app(FlagSermonRecutShortening::class)($this->run->fresh(), 2400.4, spans: self::SPANS);
         $this->assertFalse($accepted['held']);
         $this->assertSame(1, $accepted['accepted']['accepted_by_user_id'] ?? null);
         $this->assertNotContains(FlagSermonRecutShortening::FLAG, $this->section->fresh()->metadata->toArray()['review_flags'] ?? []);
 
-        $this->assertTrue(app(FlagSermonRecutShortening::class)($this->run->fresh(), 2100.0)['held'], 'A different cut is held again.');
+        $this->assertTrue(app(FlagSermonRecutShortening::class)($this->run->fresh(), 2100.0, spans: self::SPANS)['held'], 'A different cut is held again.');
 
         Storage::disk('public')->put('sermons/audio/2005/06/old.mp3', 'a different published recording');
-        $this->assertTrue(app(FlagSermonRecutShortening::class)($this->run->fresh(), 2400.0)['held'], 'A different incumbent is held again.');
+        $this->assertTrue(app(FlagSermonRecutShortening::class)($this->run->fresh(), 2400.0, spans: self::SPANS)['held'], 'A different incumbent is held again.');
+    }
+
+    /**
+     * Review finding 13: an equal-length re-cut can hold different words, so the acceptance names the spans the
+     * operator reviewed. A resumed run is re-encoded, so its bytes need not repeat; the same spans of the same
+     * source hold the same words.
+     */
+    #[Test]
+    public function an_acceptance_covers_only_the_spans_it_was_given_for(): void
+    {
+        $this->oldFileMeasures(2800.0);
+        $this->run->update(['processing_metadata' => [FlagSermonRecutShortening::ACCEPTANCE_KEY => [
+            'incumbent_sermon_id' => $this->incumbent->id,
+            'incumbent_sha256' => hash('sha256', 'old recording'),
+            'new_duration_seconds' => 2400.0,
+            'new_spans_sha256' => FlagSermonRecutShortening::spansDigest(self::SPANS),
+            'accepted_by_user_id' => 1,
+        ]]]);
+        $moved = [['start_time' => 700.0, 'end_time' => 1900.0], ['start_time' => 2000.0, 'end_time' => 3200.0]];
+
+        $this->assertTrue(app(FlagSermonRecutShortening::class)($this->run->fresh(), 2400.0, spans: $moved)['held']);
+        $this->assertTrue(app(FlagSermonRecutShortening::class)($this->run->fresh(), 2400.0)['held'], 'a cut with no spans named is not covered');
+    }
+
+    private function bindToArchiveRow(?float $durationSeconds = null): void
+    {
+        $this->run->update(['processing_metadata' => [
+            'sermon_binding' => ['main_sermon_id' => $this->incumbent->id, 'source' => 'audio_only_identity_bindings'],
+            'incumbent_recording' => array_filter([
+                'sermon_id' => $this->incumbent->id, 'sha256' => hash('sha256', 'old recording'),
+                'audio_file_path' => 'sermons/audio/2005/06/old.mp3', 'duration_seconds' => $durationSeconds,
+            ], static fn (mixed $value): bool => $value !== null),
+        ]]);
     }
 
     private function oldFileMeasures(float $seconds): void

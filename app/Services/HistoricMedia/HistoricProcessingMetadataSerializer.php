@@ -208,7 +208,7 @@ class HistoricProcessingMetadataSerializer
             }
 
             if ($key === 'incumbent_recording' && is_array($value)) {
-                unset($value['sermon_id']);
+                unset($value['sermon_id'], $value['audio_file_path']);
             }
 
             if ($key === 'historic_import' && is_array($value)) {

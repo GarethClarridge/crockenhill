@@ -97,7 +97,7 @@ class HistoricProcessingMetadataSerializerTest extends TestCase
                 'joins' => [],
             ],
             'source_capabilities' => ['schema_version' => 1, 'audio' => ['present' => true], 'picture' => ['disposition' => 'absent']],
-            'incumbent_recording' => ['sermon_id' => 77, 'sha256' => $sha, 'duration_seconds' => 1800.5, 'bytes' => 1234],
+            'incumbent_recording' => ['sermon_id' => 77, 'audio_file_path' => 'sermons/audio/2005/06/old.mp3', 'sha256' => $sha, 'duration_seconds' => 1800.5, 'bytes' => 1234],
             'audio_treatment' => ['parts' => [['mode' => 'dynamic', 'denoise' => 'deep_filter', 'duration' => 56.3]]],
         ]);
 

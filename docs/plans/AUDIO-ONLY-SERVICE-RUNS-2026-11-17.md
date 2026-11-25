@@ -2190,6 +2190,31 @@ and still need checking against the code before any fix. Each fix starts with a 
     (`ExtractedMediaDurationProbe.php:40–52`). **Do:** bind the waiver to the current approved whole-side bytes and target, stage
     remote bytes for measuring, and bind acceptance to the reviewed candidate's bytes as well, since an equal-length re-cut can hold
     different words.
+
+    **Fixed 11-25 (`FlagSermonRecutShorteningTest`, with the dispatcher and serializer tests). Each new waiver and
+    remote-disk test was red on the old code.**
+    - **The waiver now binds to the whole side.** It applies only where all of these hold:
+      - the incumbent is the binding's main sermon;
+      - it was measured;
+      - its sha256 is the one the intake hashed;
+      - its stored `audio_file_path` is the one the dispatcher saw.
+
+      The dispatcher now records that path in `incumbent_recording`; the export strips it as a local path. So an
+      unmeasurable incumbent, a sermon an earlier round already cut, and a sermon whose file changed since dispatch
+      are all held.
+    - **The intake fallback is tied to the same file.** The intake's measurement stands in only while the sermon still
+      plays the file it measured.
+    - **Remote incumbents are staged.** The incumbent is read as a stream on every disk, hashed as it is copied to a
+      local temp file, and FFprobe measures the copy. The test uses a disk whose `path()` is the bare key, as S3's is.
+    - **Acceptance names the spans.** Both the assessment and the acceptance carry a digest of the re-cut's spans, as
+      `new_spans_sha256`. A resumed run is re-encoded, so it is not bound to bytes; the same spans of the same source
+      hold the same words.
+    - **For older runs:**
+      - canary runs dispatched before 11-25 carry no recorded path, so on a re-cut their archive rows are held, not
+        waived;
+      - acceptances given before 11-25 carry no spans digest, so a re-extraction of those runs is held again.
+
+      Both are re-dispatched in the round.
 14. **The canary's service-identity fix is historic-only** (`815d28cf9`). The archive dispatcher creates the occasion before the
     draw (`HistoricAudioServiceDispatcher.php:295,325–340`); normal detection only looks it up (`DetectServiceStructure.php:857–880`).
     With no weekly service row beforehand, projection can introduce its ID after the ensemble snapshot, and `EnsembleReviewGate.php:236`

@@ -14,7 +14,7 @@ use App\Services\Processing\ProcessingRunOrchestrator;
  *
  * Extraction parks such a run before submission ({@see FlagSermonRecutShortening}), so the
  * published file is still what visitors hear. Confirming the sermon section is the acceptance:
- * it is recorded on the run, bound to the incumbent's hash and the re-cut's length, and the run
+ * it is recorded on the run, bound to the incumbent's hash and the re-cut's spans and length, and the run
  * resumes. Its re-extraction then passes the check for that comparison only, and submission
  * switches the sermon to the staged cut. A different incumbent or a different cut is held again.
  */
@@ -55,6 +55,7 @@ class AcceptSermonRecutShortening
                 'incumbent_sha256' => $assessment['incumbent_sha256'] ?? null,
                 'old_duration_seconds' => $assessment['old_duration_seconds'] ?? null,
                 'new_duration_seconds' => $assessment['new_duration_seconds'] ?? null,
+                'new_spans_sha256' => $assessment['new_spans_sha256'] ?? null,
                 'accepted_by_user_id' => $userId,
                 'accepted_at' => now()->toIso8601String(),
             ];
