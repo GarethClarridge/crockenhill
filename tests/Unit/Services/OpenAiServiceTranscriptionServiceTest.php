@@ -11,6 +11,7 @@ use App\Exceptions\TranscriptionException;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\Media\Audio\AudioChunkingService;
 use App\Services\Media\Audio\OpenAiServiceTranscriptionService;
+use App\Services\Media\Audio\WordTimedCues;
 use App\Services\Processing\SermonProcessingLogger;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
@@ -267,6 +268,21 @@ class OpenAiServiceTranscriptionServiceTest extends TestCase
         ], $words);
         OpenAI::assertSent(Audio::class, fn (string $method, array $parameters): bool => $method === 'transcribe'
             && $parameters['timestamp_granularities'] === ['word']);
+    }
+
+    #[Test]
+    public function edge_words_from_whisper_1_join_into_cues_with_a_space_between_them(): void
+    {
+        OpenAI::fake([TranscriptionResponse::fake(['words' => [
+            ['start' => 0.2, 'end' => 0.8, 'word' => 'Amen'],
+            ['start' => 1.0, 'end' => 1.4, 'word' => 'Let'],
+            ['start' => 1.4, 'end' => 1.9, 'word' => 'us'],
+            ['start' => 1.9, 'end' => 2.4, 'word' => 'pray'],
+        ]])]);
+
+        $words = WordTimedCues::aligned($this->service->transcribeEdgeWindow($this->makeTempFile('bytes'), aligned: true));
+
+        $this->assertSame('Amen Let us pray', WordTimedCues::cues($words)[0]['text']);
     }
 
     #[Test]

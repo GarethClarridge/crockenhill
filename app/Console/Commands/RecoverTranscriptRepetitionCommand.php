@@ -6,13 +6,11 @@ namespace App\Console\Commands;
 
 use App\Actions\FlagSermonTextPredatesEvidence;
 use App\Actions\FlagSuspectTranscriptRepetition;
-use App\Contracts\ServiceTranscriptionInterface;
 use App\Data\ChurchServiceTranscript;
 use App\Data\SuspectTranscriptBlock;
 use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Media\Audio\ServiceArtifactStorage;
-use App\Services\Media\Audio\ServiceAudioWindowExtractor;
 use App\Services\Media\Audio\ServiceTranscriptReader;
 use App\Services\Media\Audio\ServiceTranscriptRepetitionRecovery;
 use App\Services\Media\Audio\ServiceTranscriptRepetitionScreen;
@@ -66,8 +64,7 @@ class RecoverTranscriptRepetitionCommand extends Command
         ServiceTranscriptReader $transcripts,
         ServiceTranscriptRepetitionScreen $screen,
         ServiceTranscriptRepetitionRecovery $recovery,
-        ServiceAudioWindowExtractor $extractor,
-        ServiceTranscriptionInterface $transcription,
+        TranscriptRepetitionRepair $repair,
         ServiceArtifactStorage $artifacts,
         FlagSuspectTranscriptRepetition $hold,
         HistoricStagingContextRegistry $stagingContexts,
@@ -113,7 +110,7 @@ class RecoverTranscriptRepetitionCommand extends Command
             $report['considered']++;
 
             $outcome = $this->withRunContext($stagingContexts, $run, function () use (
-                $run, $transcripts, $screen, $recovery, $extractor, $transcription, $artifacts, $hold, &$report
+                $run, $transcripts, $screen, $recovery, $repair, $artifacts, $hold, &$report
             ): string {
                 $transcript = $transcripts->tryRead($run);
 
@@ -138,7 +135,7 @@ class RecoverTranscriptRepetitionCommand extends Command
                 $report['attempted']++;
 
                 return $this->recoverRun(
-                    $run, $transcript, $source, $recovery, $extractor, $transcription, $artifacts, $hold, $report,
+                    $run, $transcript, $source, $recovery, $repair, $artifacts, $hold, $report,
                 );
             });
 
@@ -164,8 +161,7 @@ class RecoverTranscriptRepetitionCommand extends Command
         ChurchServiceTranscript $transcript,
         string $source,
         ServiceTranscriptRepetitionRecovery $recovery,
-        ServiceAudioWindowExtractor $extractor,
-        ServiceTranscriptionInterface $transcription,
+        TranscriptRepetitionRepair $repair,
         ServiceArtifactStorage $artifacts,
         FlagSuspectTranscriptRepetition $hold,
         array &$report,
@@ -175,13 +171,9 @@ class RecoverTranscriptRepetitionCommand extends Command
         try {
             $result = $recovery->recover(
                 $transcript,
-                function (float $start, float $end, SuspectTranscriptBlock $block) use ($run, $source, $extractor, $transcription, $execute): ?ChurchServiceTranscript {
-                    if (! $execute) {
-                        return null;
-                    }
-
-                    return $this->decode($run, $source, $start, $end, $extractor, $transcription);
-                },
+                fn (float $start, float $end, SuspectTranscriptBlock $block): ?ChurchServiceTranscript => $execute
+                    ? $repair->decode($run, $source, $start, $end)
+                    : null,
             );
         } catch (Throwable $exception) {
             $report['failed']++;
@@ -235,38 +227,6 @@ class RecoverTranscriptRepetitionCommand extends Command
             $result->stillLooping,
             $result->wordsRecovered,
         );
-    }
-
-    private function decode(
-        MediaProcessingLog $run,
-        string $source,
-        float $start,
-        float $end,
-        ServiceAudioWindowExtractor $extractor,
-        ServiceTranscriptionInterface $transcription,
-    ): ?ChurchServiceTranscript {
-        $clip = null;
-
-        try {
-            $clip = $extractor->extract($source, $start, $end, $run->processing_id);
-
-            // No priming, for the reason ServiceTranscriptRecovery records: the
-            // configured whole-service prompt makes the model invent
-            // service-shaped speech over music, reproducing the pathology.
-            return $transcription->transcribeService(
-                $clip,
-                $run->processing_id.'-repetition-'.((int) round($start)),
-                '',
-            );
-        } catch (Throwable $exception) {
-            $this->warn("run {$run->id} window {$start}-{$end}: {$exception->getMessage()}");
-
-            return null;
-        } finally {
-            if ($clip !== null) {
-                $extractor->delete($clip);
-            }
-        }
     }
 
     private function localSource(MediaProcessingLog $run): ?string

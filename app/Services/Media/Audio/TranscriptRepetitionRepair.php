@@ -71,6 +71,10 @@ class TranscriptRepetitionRepair
             return $metadata;
         });
 
+        if (! $result->changedAnything()) {
+            $this->recordSuspectsIfUnscreened($log, $result->transcript);
+        }
+
         if ($result->changedAnything()) {
             $path = $this->artifacts->putJson($log->processing_id, self::ARTIFACT_KIND, $result->transcript->toArray());
             $log->refresh();
@@ -119,8 +123,11 @@ class TranscriptRepetitionRepair
      * Decoded as words with aligned ends, unprimed (the edge decode sends no prompt), and cued by
      * {@see WordTimedCues}: the retry's segments start where the window does, so on 1197 the
      * introduction to the reading began 16 s early, inside the hymn (L4 listening, 2026-11-23).
+     *
+     * Public so `service:recover-transcript-repetition` decodes the same way: it installs under this
+     * class's artifact kind, so a segment-timed decode there would pass for an aligned one.
      */
-    private function decode(MediaProcessingLog $log, string $audio, float $start, float $end): ?ChurchServiceTranscript
+    public function decode(MediaProcessingLog $log, string $audio, float $start, float $end): ?ChurchServiceTranscript
     {
         try {
             $clip = $this->extractor->extract($audio, $start, $end, $log->processing_id);
@@ -139,5 +146,25 @@ class TranscriptRepetitionRepair
 
             return null;
         }
+    }
+
+    /**
+     * A transcript installed without a screening stamp reads as unknown, and its readers take unknown
+     * as "no loops". When no decode could change it, the loops found now are recorded, so they stay
+     * out of the words every later step reads.
+     */
+    private function recordSuspectsIfUnscreened(MediaProcessingLog $log, ChurchServiceTranscript $transcript): void
+    {
+        $path = $log->refresh()->serviceTranscriptPath();
+
+        if ($path === null || $log->recordedTranscriptSuspectBlocks() !== null) {
+            return;
+        }
+
+        $log->putServiceTranscriptPath(
+            $path,
+            $transcript->unobservableWindows,
+            array_map(static fn (SuspectTranscriptBlock $block): array => $block->toArray(), $this->screen->screen($transcript)),
+        );
     }
 }

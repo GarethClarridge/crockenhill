@@ -60,8 +60,9 @@ final class WordTimedCues
     }
 
     /**
-     * Words joined into cues, broken at a pause or when a cue grows too long. Words carry their own
-     * leading spaces (whisper tokens), so a word split into tokens ("B" + "ibles") joins whole.
+     * Words joined into cues, broken at a pause or when a cue grows too long. whisper.cpp tokens carry
+     * their own leading spaces, so a word split into tokens ("B" + "ibles") joins whole; whisper-1 returns
+     * whole words with none ({@see self::areWholeWords()}), which are given theirs.
      *
      * @param  list<array{start: float, end: float, word: string}>  $words
      * @return list<array{start: float, end: float, text: string}>
@@ -70,8 +71,14 @@ final class WordTimedCues
     {
         $cues = [];
         $current = null;
+        $wholeWords = self::areWholeWords($words);
 
         foreach ($words as $word) {
+            // whisper-1 returns whole words with no spaces; joined as they are they would read "AmenLet".
+            if ($wholeWords) {
+                $word['word'] = ' '.ltrim($word['word']);
+            }
+
             if ($current !== null && ($word['start'] - $current['end'] > self::CUE_BREAK_SECONDS || $word['end'] - $current['start'] > self::LONGEST_CUE_SECONDS)) {
                 $cues[] = ['start' => $current['start'], 'end' => $current['end'], 'text' => trim($current['text'])];
                 $current = null;
@@ -87,5 +94,23 @@ final class WordTimedCues
         }
 
         return array_values(array_filter($cues, static fn (array $cue): bool => preg_match('/[\p{L}\p{N}]/u', $cue['text']) === 1));
+    }
+
+    /**
+     * Whether these are whole words rather than decoder tokens: two or more lettered words and none of
+     * them opens with a space. whisper.cpp opens every word it starts with one, so a run without any can
+     * only be whisper-1's word list (its spaceless "Amen", "Let").
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     */
+    private static function areWholeWords(array $words): bool
+    {
+        $lettered = array_values(array_filter($words, static fn (array $word): bool => preg_match('/[\p{L}\p{N}]/u', $word['word']) === 1));
+
+        if (count($lettered) < 2) {
+            return false;
+        }
+
+        return ! array_any($lettered, static fn (array $word): bool => preg_match('/^\s/u', $word['word']) === 1);
     }
 }

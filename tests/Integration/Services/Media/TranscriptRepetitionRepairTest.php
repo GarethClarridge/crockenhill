@@ -123,6 +123,22 @@ class TranscriptRepetitionRepairTest extends TestCase
         $this->assertSame(1, $log->processing_metadata->raw[TranscriptRepetitionRepair::METADATA_KEY][0]['unavailable']);
     }
 
+    /** Review finding 8b: on a transcript with no screening stamp, a failed decode must not leave the loop reading as words. */
+    #[Test]
+    public function a_failed_decode_still_records_the_suspects_on_a_transcript_with_no_stamp(): void
+    {
+        $log = $this->serviceRun($this->loopingCues());
+        $this->assertNull($log->recordedTranscriptSuspectBlocks(), 'the fixture starts with no screening stamp');
+        $this->decodes(static fn (): array => throw new RuntimeException('whisper-server unreachable'));
+
+        app(TranscriptRepetitionRepair::class)->repair($log);
+
+        $suspects = $log->fresh()->recordedTranscriptSuspectBlocks();
+        $this->assertIsArray($suspects);
+        $this->assertCount(1, $suspects);
+        $this->assertEquals(self::LOOP_START, $suspects[0]['start']);
+    }
+
     #[Test]
     public function a_run_with_no_recorded_audio_is_left_alone(): void
     {

@@ -57,6 +57,10 @@ class ServiceTranscriptRepetitionRecovery
 
         $cues = $transcript->cues;
         $windows = $transcript->unobservableWindows;
+        /** @var list<array{start: float, end: float, text: string}> $retried what the retries heard, kept apart from the transcript's own cues */
+        $retried = [];
+        /** @var list<array{start: float, end: float}> $emptiedBlocks */
+        $emptiedBlocks = [];
         $blocks = $this->screen->screen($transcript);
 
         $recovered = 0;
@@ -83,6 +87,8 @@ class ServiceTranscriptRepetitionRecovery
 
             // We looked at the audio, so the looping cues are known bad either
             // way. Only the block's own span is cleared: the padding was context.
+            // Only the transcript's own cues: what an overlapping retry already kept is
+            // judged by this retry's own words below, never wiped by its silence.
             $cues = $this->withoutMidpointsIn($cues, $block->start, $block->end);
 
             $kept = [];
@@ -122,7 +128,7 @@ class ServiceTranscriptRepetitionRecovery
             }
 
             if ($kept === []) {
-                $windows[] = ['start' => $block->start, 'end' => $block->end, 'reason' => 'repetition_retry_empty'];
+                $emptiedBlocks[] = ['start' => $block->start, 'end' => $block->end];
                 $emptied++;
 
                 continue;
@@ -134,7 +140,25 @@ class ServiceTranscriptRepetitionRecovery
                 $kept,
             ));
 
-            $cues = [...$cues, ...$kept];
+            // The later of two overlapping blocks owns the shared span, as it always has, but only
+            // when it heard something there.
+            $retried = [...$this->withoutMidpointsIn($retried, $block->start, $block->end), ...$kept];
+        }
+
+        $cues = [...$cues, ...$retried];
+
+        // An empty retry marks unobservable only the part of its block that no other retry heard words in
+        // (a retry's looping words are not words heard: those stretches are already banked as looped).
+        $heardWords = array_values(array_filter(
+            array_merge(...array_column($heard, 'cues') ?: [[]]),
+            static fn (array $cue): bool => ! array_any($windows, static fn (array $window): bool => $window['reason'] === 'repetition_retry_looped'
+                && $window['start'] < $cue['end'] && $window['end'] > $cue['start']),
+        ));
+
+        foreach ($emptiedBlocks as $block) {
+            foreach ($this->uncoveredSpans($block['start'], $block['end'], $heardWords) as $span) {
+                $windows[] = ['start' => $span['start'], 'end' => $span['end'], 'reason' => 'repetition_retry_empty'];
+            }
         }
 
         foreach ($this->unclaimedWordsInOverlaps($heard, $cues, $windows) as $cue) {
@@ -230,5 +254,34 @@ class ServiceTranscriptRepetitionRecovery
                 return $midpoint < $start || $midpoint >= $end;
             },
         ));
+    }
+
+    /**
+     * The parts of [start, end) that none of the cues overlap.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @return list<array{start: float, end: float}>
+     */
+    private function uncoveredSpans(float $start, float $end, array $cues): array
+    {
+        $overlapping = array_values(array_filter($cues, static fn (array $cue): bool => $cue['start'] < $end && $cue['end'] > $start));
+        usort($overlapping, static fn (array $left, array $right): int => $left['start'] <=> $right['start']);
+
+        $spans = [];
+        $cursor = $start;
+
+        foreach ($overlapping as $cue) {
+            if ($cue['start'] > $cursor) {
+                $spans[] = ['start' => $cursor, 'end' => $cue['start']];
+            }
+
+            $cursor = max($cursor, $cue['end']);
+        }
+
+        if ($cursor < $end) {
+            $spans[] = ['start' => $cursor, 'end' => $end];
+        }
+
+        return $spans;
     }
 }
