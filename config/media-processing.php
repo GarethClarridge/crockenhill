@@ -243,6 +243,77 @@ return [
     | Speaker Identification
     |--------------------------------------------------------------------------
     */
+    /*
+    |--------------------------------------------------------------------------
+    | Preacher names
+    |--------------------------------------------------------------------------
+    |
+    | An ID3 artist tag is trusted as a confirmed preacher only when it names a person.
+    | Archive recordings carry track codes ("081A") and titles in that field, and each had
+    | become a confirmed speaker. A tag that matches here is treated as no name at all: the
+    | sermon gets the Visiting Speaker placeholder and a review flag, and no preacher record
+    | is created. The 2003-13 archive is closed, so this list is short and does not grow;
+    | a new case surfaces as a review question rather than a silent confirmed name.
+    |
+    | non_person_names: lower-case titles and placeholders, compared after trimming and
+    |   collapsing whitespace. An organisation that names where the speaker came from
+    |   ("Elam Ministries") is NOT listed: it is a true attribution, even though it is not
+    |   one voice, so the sermon keeps it.
+    | non_person_patterns: regular expressions for the same, matched case-insensitively.
+    */
+    'preacher' => [
+        'non_person_names' => [
+            'palm sunday',
+            'god is with us',
+            'the gospel of john',
+            'visiting speaker',
+        ],
+        'non_person_patterns' => [
+            '/^\d{3}[ab]$/',
+        ],
+
+        /*
+        | Written names meet the preacher list in other forms ("John Summers" for the preacher
+        | "Jon Summers"). Each group is one first name in several spellings or nicknames, all
+        | lower case. Groups must not overlap. The surname is what tells two people apart, and
+        | a full name is still matched on it, so "Ollie Land" is never Oliver Gay. The one
+        | place a variant can mislead is a bare first name, which already offers every preacher
+        | of that name as a candidate and leaves the choice to the voice.
+        */
+        'first_name_variants' => [
+            ['john', 'jon'],
+            ['dave', 'david'],
+            ['steve', 'steven', 'stephen'],
+            ['geoff', 'jeff', 'geoffrey', 'jeffrey'],
+            ['wes', 'wesley'],
+            ['chris', 'christopher'],
+            ['andy', 'andrew', 'drew'],
+            ['ollie', 'olly', 'oli', 'oliver'],
+            ['phil', 'philip', 'phillip'],
+            ['rick', 'richard', 'ricky'],
+            ['bob', 'rob', 'robert', 'bobby'],
+            ['dan', 'danny', 'daniel'],
+            ['ken', 'kenny', 'kenneth'],
+            ['mike', 'mick', 'michael'],
+            ['eddie', 'ed', 'edward'],
+            ['tim', 'timothy'],
+            ['josh', 'joshua'],
+            ['jez', 'jeremy'],
+            ['pete', 'peter'],
+            ['alan', 'allan', 'allen'],
+            ['terry', 'terence'],
+            ['ben', 'benjamin'],
+            ['matt', 'matthew'],
+            ['tom', 'thomas'],
+            ['nick', 'nicholas'],
+            ['jim', 'james'],
+            ['will', 'bill', 'william'],
+            ['tony', 'anthony'],
+            ['nigel', 'nige'],
+            ['jonathan', 'jonty', 'jonny'],
+        ],
+    ],
+
     'speaker_identification' => [
         'enabled' => env('SPEAKER_IDENTIFICATION_ENABLED', false),
         'mode' => env('SPEAKER_IDENTIFICATION_MODE', 'shadow'),
@@ -257,6 +328,21 @@ return [
         'script_path' => env('SPEAKER_SCRIPT_PATH', base_path('scripts/extract_embedding.py')),
         'ecapa_script_path' => base_path('scripts/extract_ecapa_embedding.py'),
         'ecapa_model_dir' => env('SPEAKER_ECAPA_MODEL_DIR', '/opt/speechbrain/spkrec-ecapa-voxceleb'),
+
+        /*
+        | The naming rule (video plan §4.1f W12 step 5; register P9). Both bars are provisional
+        | until step 6 reports held-out numbers for the pastor, regular preachers and visitors,
+        | and the operator rules them.
+        |
+        | agree_min_similarity: the closest confirmed voice must reach this cosine similarity to
+        |   confirm a written name. Below 0.80 the 11-17 measurement was right about half the time.
+        | voice_alone_min_similarity: a voice with no written name may name the speaker at or above
+        |   this similarity. Null until ruled: the voice alone proposes and never names.
+        */
+        'naming' => [
+            'agree_min_similarity' => (float) env('SPEAKER_NAMING_AGREE_MIN_SIMILARITY', 0.80),
+            'voice_alone_min_similarity' => env('SPEAKER_NAMING_VOICE_ALONE_MIN_SIMILARITY'),
+        ],
     ],
 
     'ffmpeg' => [

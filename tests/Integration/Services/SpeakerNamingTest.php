@@ -1,0 +1,404 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Integration\Services;
+
+use App\Data\SpeakerNamingVerdict;
+use App\Enums\PreacherSource;
+use App\Models\Preacher;
+use App\Models\Sermon;
+use App\Models\SpeakerEmbedding;
+use App\Models\SpeakerNameExtraction;
+use App\Models\SpeakerNameMention;
+use App\Services\Preacher\SpeakerNaming;
+use App\Services\Preacher\SpeakerNamingRule;
+use App\Services\Preacher\SpeakerVoiceLibrary;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/**
+ * The naming rule (video plan §4.1f W12 step 5; register P9, P8).
+ *
+ * A written name and the voice agreeing names the speaker. Either alone is a ranked proposal.
+ * Disagreeing is a question. Neither leaves the talk waiting for the operator.
+ */
+class SpeakerNamingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    // ── The rule, over evidence alone ────────────────────────────────────────
+
+    #[Test]
+    public function a_written_name_and_the_voice_agreeing_names_the_speaker(): void
+    {
+        $verdict = $this->rule()->decide(
+            written: [['preacher_ids' => [7], 'exact_service' => true, 'spoken_name' => 'Brian Hassler']],
+            voice: [['preacher_id' => 7, 'similarity' => 0.93], ['preacher_id' => 9, 'similarity' => 0.60]],
+        );
+
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $verdict->outcome);
+        $this->assertSame(7, $verdict->preacherId);
+        $this->assertSame('text_and_voice', $verdict->basis);
+    }
+
+    /**
+     * "Andrew or Adam" resolves to two candidates; the voice is what chooses between them.
+     */
+    #[Test]
+    public function the_voice_chooses_between_the_candidates_of_an_ambiguous_written_name(): void
+    {
+        $verdict = $this->rule()->decide(
+            written: [['preacher_ids' => [4, 7], 'exact_service' => true, 'spoken_name' => 'Andrew']],
+            voice: [['preacher_id' => 7, 'similarity' => 0.88]],
+        );
+
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $verdict->outcome);
+        $this->assertSame(7, $verdict->preacherId);
+    }
+
+    #[Test]
+    public function a_written_name_the_voice_contradicts_is_a_question(): void
+    {
+        $verdict = $this->rule()->decide(
+            written: [['preacher_ids' => [7], 'exact_service' => true, 'spoken_name' => 'Brian Hassler']],
+            voice: [['preacher_id' => 9, 'similarity' => 0.95]],
+        );
+
+        $this->assertSame(SpeakerNamingVerdict::CONFLICT, $verdict->outcome);
+        $this->assertNull($verdict->preacherId);
+        $this->assertSame([7, 9], $verdict->proposals);
+    }
+
+    #[Test]
+    public function a_written_name_with_no_usable_voice_is_a_proposal_not_a_name(): void
+    {
+        $noVoice = $this->rule()->decide(
+            written: [['preacher_ids' => [7], 'exact_service' => true, 'spoken_name' => 'Brian Hassler']],
+            voice: [],
+        );
+        $weakVoice = $this->rule()->decide(
+            written: [['preacher_ids' => [7], 'exact_service' => true, 'spoken_name' => 'Brian Hassler']],
+            voice: [['preacher_id' => 7, 'similarity' => 0.55]],
+        );
+
+        foreach ([$noVoice, $weakVoice] as $verdict) {
+            $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
+            $this->assertNull($verdict->preacherId);
+            $this->assertSame([7], $verdict->proposals);
+        }
+    }
+
+    /**
+     * Voice cannot name someone it has never heard, and below the bar it is wrong about as
+     * often as right, so by default it proposes and never names alone.
+     */
+    #[Test]
+    public function the_voice_alone_proposes_and_does_not_name_by_default(): void
+    {
+        $verdict = $this->rule()->decide(
+            written: [],
+            voice: [['preacher_id' => 7, 'similarity' => 0.97], ['preacher_id' => 9, 'similarity' => 0.70]],
+        );
+
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
+        $this->assertNull($verdict->preacherId);
+        $this->assertSame([7, 9], $verdict->proposals);
+    }
+
+    #[Test]
+    public function the_voice_alone_names_only_once_the_operator_has_ruled_a_bar(): void
+    {
+        config(['media-processing.speaker_identification.naming.voice_alone_min_similarity' => 0.95]);
+
+        $named = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.97]]);
+        $below = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.93]]);
+
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $named->outcome);
+        $this->assertSame('voice', $named->basis);
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $below->outcome);
+    }
+
+    #[Test]
+    public function no_written_name_and_no_usable_voice_leaves_the_talk_waiting(): void
+    {
+        $none = $this->rule()->decide(written: [], voice: []);
+        $weak = $this->rule()->decide(written: [], voice: [['preacher_id' => 7, 'similarity' => 0.40]]);
+
+        $this->assertSame(SpeakerNamingVerdict::WAITS, $none->outcome);
+        $this->assertSame(SpeakerNamingVerdict::WAITS, $weak->outcome);
+        $this->assertNull($none->preacherId);
+    }
+
+    /**
+     * A mention with no exact service may name the wrong day's preacher (the 11-17 wrong-date
+     * bindings), so even the voice agreeing leaves it a proposal.
+     */
+    #[Test]
+    public function a_date_only_mention_never_names_even_when_the_voice_agrees(): void
+    {
+        $verdict = $this->rule()->decide(
+            written: [['preacher_ids' => [7], 'exact_service' => false, 'spoken_name' => 'Brian Hassler']],
+            voice: [['preacher_id' => 7, 'similarity' => 0.95]],
+        );
+
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
+        $this->assertSame([7], $verdict->proposals);
+    }
+
+    /**
+     * Two of the 232 mentions named someone outside `preachers`. That name is kept as said,
+     * never guessed at, and never turned into a preacher by this rule.
+     */
+    #[Test]
+    public function a_written_name_that_matches_no_preacher_is_kept_as_said(): void
+    {
+        $verdict = $this->rule()->decide(
+            written: [['preacher_ids' => [], 'exact_service' => true, 'spoken_name' => 'Terry Bear']],
+            voice: [['preacher_id' => 7, 'similarity' => 0.91]],
+        );
+
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
+        $this->assertNull($verdict->preacherId);
+        $this->assertSame(['Terry Bear'], $verdict->unresolvedNames);
+        $this->assertSame([7], $verdict->proposals);
+    }
+
+    // ── The voice library ────────────────────────────────────────────────────
+
+    #[Test]
+    public function the_library_ranks_confirmed_speakers_by_their_closest_recording(): void
+    {
+        [$ann, $bob] = [Preacher::factory()->create(), Preacher::factory()->create()];
+        $this->libraryEntry($ann, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+        $this->libraryEntry($ann, [0.6, 0.8], '2010-01-10', PreacherSource::Id3);
+        $this->libraryEntry($bob, [0.0, 1.0], '2010-01-17', PreacherSource::Manual);
+
+        $subject = $this->subject('2024-05-12', 'morning', [0.99, 0.141]);
+
+        $ranked = app(SpeakerVoiceLibrary::class)->rank($this->embeddingOf($subject));
+
+        $this->assertSame([$ann->id, $bob->id], array_column($ranked, 'preacher_id'));
+        $this->assertEqualsWithDelta(0.99, $ranked[0]['similarity'], 0.01);
+    }
+
+    /**
+     * A model's own guess, a placeholder or a historic-video name is not evidence of who the
+     * voice belongs to (operator 10-23: those names are all treated as wrong).
+     */
+    #[Test]
+    public function the_library_holds_confirmed_names_only(): void
+    {
+        $ann = Preacher::factory()->create();
+        $this->libraryEntry($ann, [1.0, 0.0], '2010-01-03', PreacherSource::SpeakerModel);
+        $this->libraryEntry($ann, [1.0, 0.0], '2010-01-10', PreacherSource::Default);
+
+        $ranked = app(SpeakerVoiceLibrary::class)->rank($this->embeddingOf($this->subject('2024-05-12', 'morning', [1.0, 0.0])));
+
+        $this->assertSame([], $ranked);
+    }
+
+    /**
+     * A morning and evening pair share a preacher, so a recording must not vouch for itself
+     * through its own service day.
+     */
+    #[Test]
+    public function the_library_excludes_recordings_from_the_same_day(): void
+    {
+        $ann = Preacher::factory()->create();
+        $this->libraryEntry($ann, [1.0, 0.0], '2024-05-12', PreacherSource::Manual);
+
+        $ranked = app(SpeakerVoiceLibrary::class)->rank($this->embeddingOf($this->subject('2024-05-12', 'evening', [1.0, 0.0])));
+
+        $this->assertSame([], $ranked);
+    }
+
+    // ── A sermon's verdict ───────────────────────────────────────────────────
+
+    #[Test]
+    public function a_sermon_is_named_when_its_service_mention_and_its_voice_agree(): void
+    {
+        $brian = Preacher::factory()->create(['name' => 'Brian Hassler']);
+        $this->libraryEntry($brian, [1.0, 0.0], '2012-03-04', PreacherSource::Id3);
+        $sermon = $this->subject('2024-05-12', 'morning', [0.99, 0.141]);
+        $this->mention('2024-05-12', 'morning', [$brian->id]);
+
+        $verdict = app(SpeakerNaming::class)->verdictForSermon($sermon);
+
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $verdict->outcome);
+        $this->assertSame($brian->id, $verdict->preacherId);
+    }
+
+    #[Test]
+    public function a_mention_for_the_other_service_that_day_does_not_count_as_exact(): void
+    {
+        $brian = Preacher::factory()->create();
+        $this->libraryEntry($brian, [1.0, 0.0], '2012-03-04', PreacherSource::Id3);
+        $sermon = $this->subject('2024-05-12', 'morning', [0.99, 0.141]);
+        $this->mention('2024-05-12', 'evening', [$brian->id]);
+
+        $verdict = app(SpeakerNaming::class)->verdictForSermon($sermon);
+
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
+        $this->assertSame([$brian->id], $verdict->proposals);
+    }
+
+    /**
+     * A mention's stored resolution is as old as the extraction. The preacher list has
+     * changed since (variants, merges, aliases), so the spoken name is resolved again.
+     */
+    #[Test]
+    public function a_mention_stored_as_unresolved_is_resolved_again_at_read_time(): void
+    {
+        $jon = Preacher::factory()->create(['name' => 'Jon Summers']);
+        $this->libraryEntry($jon, [1.0, 0.0], '2012-03-04', PreacherSource::Id3);
+        $sermon = $this->subject('2024-11-10', 'morning', [0.99, 0.141]);
+        $this->staleMention('2024-11-10', 'morning', 'John Summers');
+
+        $verdict = app(SpeakerNaming::class)->verdictForSermon($sermon);
+
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $verdict->outcome);
+        $this->assertSame($jon->id, $verdict->preacherId);
+    }
+
+    /**
+     * Stored candidates that no longer resolve (a merged or renamed preacher) are not trusted.
+     */
+    #[Test]
+    public function a_stored_preacher_id_is_not_trusted_over_the_spoken_name(): void
+    {
+        $brian = Preacher::factory()->create(['name' => 'Brian Hassler']);
+        $other = Preacher::factory()->create(['name' => 'Someone Else']);
+        $this->libraryEntry($brian, [1.0, 0.0], '2012-03-04', PreacherSource::Id3);
+        $sermon = $this->subject('2024-05-12', 'morning', [0.99, 0.141]);
+        $this->staleMention('2024-05-12', 'morning', 'Brian Hassler', storedPreacherId: $other->id);
+
+        $verdict = app(SpeakerNaming::class)->verdictForSermon($sermon);
+
+        $this->assertSame($brian->id, $verdict->preacherId);
+    }
+
+    #[Test]
+    public function a_superseded_extraction_is_not_evidence(): void
+    {
+        $brian = Preacher::factory()->create();
+        $this->libraryEntry($brian, [1.0, 0.0], '2012-03-04', PreacherSource::Id3);
+        $sermon = $this->subject('2024-05-12', 'morning', [0.99, 0.141]);
+        $this->mention('2024-05-12', 'morning', [$brian->id], superseded: true);
+
+        $verdict = app(SpeakerNaming::class)->verdictForSermon($sermon);
+
+        $this->assertSame('voice', $verdict->basis);
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
+    }
+
+    /**
+     * Only a person who preaches names the preacher. The same document mentions the leader
+     * and the reader by name.
+     */
+    #[Test]
+    public function only_preaching_mentions_count(): void
+    {
+        $leader = Preacher::factory()->create();
+        $this->libraryEntry($leader, [1.0, 0.0], '2012-03-04', PreacherSource::Id3);
+        $sermon = $this->subject('2024-05-12', 'morning', [0.99, 0.141]);
+        $this->mention('2024-05-12', 'morning', [$leader->id], role: 'leading');
+
+        $verdict = app(SpeakerNaming::class)->verdictForSermon($sermon);
+
+        $this->assertNotSame(SpeakerNamingVerdict::NAMED, $verdict->outcome);
+    }
+
+    #[Test]
+    public function a_sermon_with_neither_evidence_waits(): void
+    {
+        $sermon = $this->subject('2024-05-12', 'morning', [1.0, 0.0]);
+
+        $verdict = app(SpeakerNaming::class)->verdictForSermon($sermon);
+
+        $this->assertSame(SpeakerNamingVerdict::WAITS, $verdict->outcome);
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private function rule(): SpeakerNamingRule
+    {
+        return app(SpeakerNamingRule::class);
+    }
+
+    /**
+     * @param  list<float>  $vector
+     */
+    private function libraryEntry(Preacher $preacher, array $vector, string $date, PreacherSource $source): Sermon
+    {
+        $sermon = Sermon::factory()->create([
+            'date' => $date,
+            'service' => 'morning',
+            'preacher_id' => $preacher->id,
+            'preacher' => $preacher->name,
+            'preacher_source' => $source->value,
+        ]);
+        SpeakerEmbedding::factory()->create(['sermon_id' => $sermon->id, 'embedding' => $vector]);
+
+        return $sermon;
+    }
+
+    private function embeddingOf(Sermon $sermon): SpeakerEmbedding
+    {
+        return SpeakerEmbedding::query()->where('sermon_id', $sermon->id)->firstOrFail();
+    }
+
+    /**
+     * An unnamed recording with a voice embedding.
+     *
+     * @param  list<float>  $vector
+     */
+    private function subject(string $date, string $service, array $vector): Sermon
+    {
+        $sermon = Sermon::factory()->create([
+            'date' => $date,
+            'service' => $service,
+            'preacher_id' => null,
+            'preacher_source' => PreacherSource::Default->value,
+        ]);
+        SpeakerEmbedding::factory()->create(['sermon_id' => $sermon->id, 'embedding' => $vector]);
+
+        return $sermon->fresh();
+    }
+
+    private function staleMention(string $date, string $service, string $spoken, ?int $storedPreacherId = null): void
+    {
+        SpeakerNameMention::factory()->create([
+            'speaker_name_extraction_id' => SpeakerNameExtraction::factory()->create(['superseded_at' => null])->id,
+            'target_date' => $date,
+            'target_service' => $service,
+            'role' => 'preaching',
+            'spoken_name' => $spoken,
+            'resolution' => $storedPreacherId === null ? 'unresolved' : 'full_name',
+            'preacher_id' => $storedPreacherId,
+            'candidate_preacher_ids' => $storedPreacherId === null ? null : [$storedPreacherId],
+        ]);
+    }
+
+    /**
+     * @param  list<int>  $preacherIds
+     */
+    private function mention(string $date, ?string $service, array $preacherIds, string $role = 'preaching', bool $superseded = false, ?string $spoken = null): void
+    {
+        $extraction = SpeakerNameExtraction::factory()->create([
+            'superseded_at' => $superseded ? now() : null,
+        ]);
+
+        SpeakerNameMention::factory()->create([
+            'speaker_name_extraction_id' => $extraction->id,
+            'target_date' => $date,
+            'target_service' => $service,
+            'role' => $role,
+            'spoken_name' => $spoken ?? (count($preacherIds) === 1 ? (string) Preacher::query()->whereKey($preacherIds[0])->value('name') : 'Andrew'),
+            'resolution' => count($preacherIds) === 1 ? 'full_name' : 'ambiguous',
+            'preacher_id' => count($preacherIds) === 1 ? $preacherIds[0] : null,
+            'candidate_preacher_ids' => $preacherIds,
+        ]);
+    }
+}

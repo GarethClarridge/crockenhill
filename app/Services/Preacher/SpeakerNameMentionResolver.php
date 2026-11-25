@@ -72,14 +72,14 @@ class SpeakerNameMentionResolver
             return $this->result('alias', $alias->preacher_id, [$alias->preacher_id]);
         }
 
-        $first = $tokens[0];
+        $first = $this->canonicalFirstName($tokens[0]);
         $last = $tokens[count($tokens) - 1];
         $initialOnly = count($tokens) === 2 && mb_strlen($last) === 1;
 
         /** @var list<int> $candidates */
         $candidates = $this->preacherIndex()->filter(function (array $preacher) use ($tokens, $first, $last, $initialOnly): bool {
             $theirs = $preacher['tokens'];
-            if ($theirs === [] || $theirs[0] !== $first) {
+            if ($theirs === [] || $this->canonicalFirstName($theirs[0]) !== $first) {
                 return false;
             }
             if (count($tokens) === 1) {
@@ -91,13 +91,76 @@ class SpeakerNameMentionResolver
         })->map(static fn (array $preacher): int => $preacher['id'])->values()->all();
 
         $isPartialName = count($tokens) === 1 || $initialOnly;
+        $variant = $candidates !== [] && $this->usedVariant($candidates, $tokens);
+
+        if ($candidates === [] && ! $isPartialName) {
+            $candidates = $this->surnameSlipCandidates($tokens, $first);
+            $variant = true;
+        }
 
         return match (true) {
             $candidates === [] => $this->result('unresolved'),
             count($candidates) === 1 && $isPartialName => $this->result('first_name', $candidates[0], $candidates),
-            count($candidates) === 1 => $this->result('full_name', $candidates[0], $candidates),
+            count($candidates) === 1 => $this->result($variant ? 'variant_name' : 'full_name', $candidates[0], $candidates),
             default => $this->result('ambiguous', null, $candidates),
         };
+    }
+
+    /**
+     * The one preacher whose surname is a single character from the spoken one, with a matching
+     * first name. A second such preacher, or a surname under six letters, leaves it unresolved.
+     *
+     * @param  list<string>  $tokens
+     * @return list<int>
+     */
+    private function surnameSlipCandidates(array $tokens, string $first): array
+    {
+        $last = $tokens[count($tokens) - 1];
+
+        if (mb_strlen($last) < 6) {
+            return [];
+        }
+
+        /** @var list<int> $candidates */
+        $candidates = $this->preacherIndex()->filter(function (array $preacher) use ($first, $last): bool {
+            $theirs = $preacher['tokens'];
+
+            return count($theirs) >= 2
+                && $this->canonicalFirstName($theirs[0]) === $first
+                && levenshtein($theirs[count($theirs) - 1], $last) === 1;
+        })->map(static fn (array $preacher): int => $preacher['id'])->values()->all();
+
+        return count($candidates) === 1 ? $candidates : [];
+    }
+
+    /**
+     * Whether any candidate was reached only through a first-name variant or a different spelling.
+     *
+     * @param  list<int>  $candidates
+     * @param  list<string>  $tokens
+     */
+    private function usedVariant(array $candidates, array $tokens): bool
+    {
+        return $this->preacherIndex()
+            ->filter(fn (array $preacher): bool => in_array($preacher['id'], $candidates, true))
+            ->contains(fn (array $preacher): bool => ($preacher['tokens'][0] ?? null) !== $tokens[0]);
+    }
+
+    /**
+     * The first name's group key, so "john" and "jon" compare equal. A name in no group is its own.
+     */
+    private function canonicalFirstName(string $name): string
+    {
+        /** @var list<list<string>> $groups */
+        $groups = config('media-processing.preacher.first_name_variants', []);
+
+        foreach ($groups as $group) {
+            if (in_array($name, $group, true)) {
+                return $group[0];
+            }
+        }
+
+        return $name;
     }
 
     /**

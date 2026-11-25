@@ -1,0 +1,228 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Console;
+
+use App\Enums\PreacherSource;
+use App\Models\Preacher;
+use App\Models\Sermon;
+use App\Models\SpeakerEmbedding;
+use App\Models\SpeakerNameExtraction;
+use App\Models\SpeakerNameMention;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/**
+ * `speakers:name`: the read-only preview and measurement of the naming rule
+ * (video plan §4.1f W12 steps 5–6).
+ */
+class NameSpeakersCommandTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private string $report;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $directory = storage_path('framework/testing');
+        if (! is_dir($directory)) {
+            mkdir($directory, 0775, true);
+        }
+        $this->report = $directory.'/name-speakers-'.uniqid().'.json';
+    }
+
+    protected function tearDown(): void
+    {
+        if (is_file($this->report)) {
+            unlink($this->report);
+        }
+
+        parent::tearDown();
+    }
+
+    #[Test]
+    public function the_preview_tallies_verdicts_over_unnamed_sermons_and_writes_nothing(): void
+    {
+        $brian = Preacher::factory()->create();
+        $this->recording($brian, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+
+        $named = $this->unnamed('2024-05-12', 'morning', [0.99, 0.141]);
+        $this->mention('2024-05-12', 'morning', $brian->id);
+        $proposed = $this->unnamed('2024-05-19', 'morning', [0.99, 0.141]);
+        $waiting = $this->unnamed('2024-05-26', 'morning', [0.0, 1.0]);
+
+        $this->artisan('speakers:name', ['--json' => $this->report])->assertSuccessful();
+
+        $report = $this->report();
+        $this->assertSame(1, $report['outcomes']['named']);
+        $this->assertSame(1, $report['outcomes']['proposal']);
+        $this->assertSame(1, $report['outcomes']['waits']);
+        $this->assertSame(3, $report['recordings']);
+
+        foreach ([$named, $proposed, $waiting] as $sermon) {
+            $fresh = $sermon->fresh();
+            $this->assertNull($fresh->preacher_id);
+            $this->assertSame(PreacherSource::Default, $fresh->preacher_source);
+        }
+    }
+
+    #[Test]
+    public function detail_lists_each_recordings_verdict_with_its_evidence(): void
+    {
+        $brian = Preacher::factory()->create();
+        $this->recording($brian, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+        $named = $this->unnamed('2024-05-12', 'morning', [0.99, 0.141]);
+        $this->mention('2024-05-12', 'morning', $brian->id);
+
+        $this->artisan('speakers:name', ['--detail' => true, '--json' => $this->report])->assertSuccessful();
+
+        $row = $this->report()['verdicts'][0];
+        $this->assertSame($named->id, $row['sermon_id']);
+        $this->assertSame('named', $row['outcome']);
+        $this->assertSame($brian->id, $row['preacher_id']);
+        $this->assertEqualsWithDelta(0.99, $row['voice_similarity'], 0.01);
+        $this->assertSame([$brian->id], $row['written_preacher_ids']);
+    }
+
+    #[Test]
+    public function the_report_omits_verdict_rows_unless_asked(): void
+    {
+        $this->unnamed('2024-05-12', 'morning', [1.0, 0.0]);
+
+        $this->artisan('speakers:name', ['--json' => $this->report])->assertSuccessful();
+
+        $this->assertArrayNotHasKey('verdicts', $this->report());
+    }
+
+    #[Test]
+    public function the_preview_ignores_confirmed_sermons(): void
+    {
+        $brian = Preacher::factory()->create();
+        $this->recording($brian, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+
+        $this->artisan('speakers:name', ['--json' => $this->report])->assertSuccessful();
+
+        $this->assertSame(0, $this->report()['recordings']);
+    }
+
+    #[Test]
+    public function measure_scores_each_confirmed_recording_against_its_own_name(): void
+    {
+        $brian = Preacher::factory()->create();
+        $ann = Preacher::factory()->create();
+        // Two Brian recordings on different days: each is found by the other.
+        $this->recording($brian, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+        $this->recording($brian, [0.99, 0.141], '2010-01-10', PreacherSource::Id3);
+        // A tagged-Ann recording that sounds like Brian, with a written name saying Ann: a conflict.
+        $mistagged = $this->recording($ann, [0.9, 0.436], '2010-01-17', PreacherSource::Id3);
+        $this->mention('2010-01-17', 'morning', $ann->id);
+
+        $this->artisan('speakers:name', ['--measure' => true, '--json' => $this->report])->assertSuccessful();
+
+        $report = $this->report();
+        $this->assertSame(3, $report['recordings']);
+        $this->assertSame(1, $report['outcomes']['conflict']);
+        $this->assertSame(2, $report['voice_top1']['correct']);
+        $this->assertSame(3, $report['voice_top1']['n']);
+        $this->assertSame($mistagged->id, $report['conflicts'][0]['sermon_id']);
+    }
+
+    #[Test]
+    public function measure_counts_a_wrong_name_separately_from_a_proposal(): void
+    {
+        $brian = Preacher::factory()->create();
+        $ann = Preacher::factory()->create();
+        $this->recording($brian, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+        $this->recording($brian, [1.0, 0.0], '2010-01-10', PreacherSource::Id3);
+        // Tagged Ann, a written name says Brian, and the voice says Brian: named Brian, wrongly.
+        $this->recording($ann, [1.0, 0.0], '2010-01-17', PreacherSource::Id3);
+        $this->mention('2010-01-17', 'morning', $brian->id);
+
+        $this->artisan('speakers:name', ['--measure' => true, '--json' => $this->report])->assertSuccessful();
+
+        $report = $this->report();
+        $this->assertSame(1, $report['named']['wrong']);
+        $this->assertSame(0, $report['named']['correct']);
+    }
+
+    #[Test]
+    public function measure_splits_results_by_how_often_the_speaker_is_heard(): void
+    {
+        $regular = Preacher::factory()->create();
+        $visitor = Preacher::factory()->create();
+        foreach (range(1, 6) as $week) {
+            $this->recording($regular, [1.0, 0.0], sprintf('2010-02-%02d', $week), PreacherSource::Id3);
+        }
+        $this->recording($visitor, [0.0, 1.0], '2010-03-01', PreacherSource::Id3);
+
+        $this->artisan('speakers:name', ['--measure' => true, '--json' => $this->report])->assertSuccessful();
+
+        $cohorts = $this->report()['cohorts'];
+        $this->assertSame(6, $cohorts['regular']['recordings']);
+        $this->assertSame(1, $cohorts['visitor']['recordings']);
+        $this->assertSame(0, $cohorts['visitor']['voice_top1']['correct']);
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function report(): array
+    {
+        $this->assertFileExists($this->report);
+
+        return json_decode((string) file_get_contents($this->report), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param  list<float>  $vector
+     */
+    private function recording(Preacher $preacher, array $vector, string $date, PreacherSource $source): Sermon
+    {
+        $sermon = Sermon::factory()->create([
+            'date' => $date,
+            'service' => 'morning',
+            'preacher_id' => $preacher->id,
+            'preacher' => $preacher->name,
+            'preacher_source' => $source->value,
+        ]);
+        SpeakerEmbedding::factory()->create(['sermon_id' => $sermon->id, 'embedding' => $vector]);
+
+        return $sermon;
+    }
+
+    /**
+     * @param  list<float>  $vector
+     */
+    private function unnamed(string $date, string $service, array $vector): Sermon
+    {
+        $sermon = Sermon::factory()->create([
+            'date' => $date,
+            'service' => $service,
+            'preacher_id' => null,
+            'preacher_source' => PreacherSource::Default->value,
+        ]);
+        SpeakerEmbedding::factory()->create(['sermon_id' => $sermon->id, 'embedding' => $vector]);
+
+        return $sermon;
+    }
+
+    private function mention(string $date, string $service, int $preacherId): void
+    {
+        SpeakerNameMention::factory()->create([
+            'speaker_name_extraction_id' => SpeakerNameExtraction::factory()->create(['superseded_at' => null])->id,
+            'target_date' => $date,
+            'target_service' => $service,
+            'role' => 'preaching',
+            'spoken_name' => (string) Preacher::query()->whereKey($preacherId)->value('name'),
+            'resolution' => 'full_name',
+            'preacher_id' => $preacherId,
+            'candidate_preacher_ids' => [$preacherId],
+        ]);
+    }
+}

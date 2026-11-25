@@ -21,6 +21,7 @@ use App\Exceptions\SeedResidueException;
 use App\Exceptions\SermonRichnessDowngradeException;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
+use App\Support\NonPersonPreacherName;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\Preacher\PreacherResolutionService;
@@ -947,6 +948,11 @@ class SermonCreationService
         }
 
         $id3Preacher = $this->normalizePreacherInput($options->id3Preacher);
+
+        if ($id3Preacher !== null && NonPersonPreacherName::matches($id3Preacher)) {
+            $id3Preacher = null;
+        }
+
         $preacherName = $id3Preacher ?? 'Visiting Speaker';
         $preacherSource = filled($id3Preacher) ? PreacherSource::Id3 : PreacherSource::Default;
 

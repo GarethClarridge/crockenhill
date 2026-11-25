@@ -1,0 +1,119 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Preacher;
+
+use App\Enums\PreacherSource;
+use App\Models\Sermon;
+use App\Models\SpeakerEmbedding;
+
+/**
+ * The reference library of confirmed voices (video plan §4.1f W12 step 4; register P9).
+ *
+ * A recording belongs to the library only when its preacher's name was confirmed: read from
+ * an ID3 tag or set by hand (production's hand-entered names arrive as the latter). A model's
+ * guess, a placeholder and a historic-video name are not evidence of whose voice this is, and
+ * the operator treats the last as wrong (10-23).
+ *
+ * Matching is cosine similarity to each speaker's closest recording. A recording from the
+ * subject's own day is skipped: a morning and evening pair share a preacher, so one cannot
+ * vouch for the other.
+ */
+class SpeakerVoiceLibrary
+{
+    /** @var list<array{preacher_id: int, date: string, vector: list<float>}>|null */
+    private ?array $entries = null;
+
+    /**
+     * Confirmed speakers ranked by their closest recording to the subject's voice.
+     *
+     * @return list<array{preacher_id: int, similarity: float}>
+     */
+    public function rank(SpeakerEmbedding $subject, int $limit = 5): array
+    {
+        $vector = $subject->embedding;
+        $subjectSermon = $subject->sermon;
+
+        if ($vector === null || $subjectSermon === null) {
+            return [];
+        }
+
+        $subjectDate = $subjectSermon->date->toDateString();
+        $best = [];
+
+        foreach ($this->entries() as $entry) {
+            if ($entry['date'] === $subjectDate) {
+                continue;
+            }
+
+            $similarity = $this->cosine($vector, $entry['vector']);
+
+            if ($similarity > ($best[$entry['preacher_id']] ?? -2.0)) {
+                $best[$entry['preacher_id']] = $similarity;
+            }
+        }
+
+        arsort($best);
+
+        $ranked = [];
+        foreach (array_slice($best, 0, $limit, preserve_keys: true) as $preacherId => $similarity) {
+            $ranked[] = ['preacher_id' => $preacherId, 'similarity' => $similarity];
+        }
+
+        return $ranked;
+    }
+
+    /**
+     * @return list<array{preacher_id: int, date: string, vector: list<float>}>
+     */
+    private function entries(): array
+    {
+        if ($this->entries !== null) {
+            return $this->entries;
+        }
+
+        $entries = [];
+
+        SpeakerEmbedding::query()
+            ->where('status', SpeakerEmbedding::STATUS_EMBEDDED)
+            ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
+            ->whereHas('sermon', fn ($query) => $query
+                ->whereNotNull('preacher_id')
+                ->whereIn('preacher_source', [PreacherSource::Id3->value, PreacherSource::Manual->value]))
+            ->with('sermon:id,date,preacher_id')
+            ->lazyById(200)
+            ->each(function (SpeakerEmbedding $row) use (&$entries): void {
+                $sermon = $row->sermon;
+                $vector = $row->embedding;
+
+                if ($sermon instanceof Sermon && $sermon->preacher_id !== null && $vector !== null) {
+                    $entries[] = [
+                        'preacher_id' => $sermon->preacher_id,
+                        'date' => $sermon->date->toDateString(),
+                        'vector' => $vector,
+                    ];
+                }
+            });
+
+        return $this->entries = $entries;
+    }
+
+    /**
+     * @param  list<float>  $a
+     * @param  list<float>  $b
+     */
+    private function cosine(array $a, array $b): float
+    {
+        $dot = $normA = $normB = 0.0;
+
+        foreach ($a as $i => $value) {
+            $other = $b[$i] ?? 0.0;
+            $dot += $value * $other;
+            $normA += $value * $value;
+            $normB += $other * $other;
+        }
+
+        return $normA > 0.0 && $normB > 0.0 ? $dot / (sqrt($normA) * sqrt($normB)) : 0.0;
+    }
+}
