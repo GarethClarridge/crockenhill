@@ -6,6 +6,7 @@ namespace App\Services\HistoricMedia;
 
 use App\Data\HistoricStagingContext;
 use App\Enums\ChurchServiceItemSource;
+use App\Enums\HistoricImportOperationState;
 use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Models\ChurchService;
@@ -80,6 +81,8 @@ final class HistoricAudioServiceDispatcher
             throw new RuntimeException('Historic audio services are dispatched only under an operation that suppresses external notifications.');
         }
 
+        $this->assertOperationAdmitsWork($operation);
+
         $bindings = json_decode((string) file_get_contents($bindingsPath), true, flags: JSON_THROW_ON_ERROR);
         $services = [];
 
@@ -108,6 +111,23 @@ final class HistoricAudioServiceDispatcher
             $context,
             fn (): array => array_map(fn (array $item): array => $this->dispatchItem($item, $context, $operation), $items),
         );
+    }
+
+    /**
+     * Only a planned or running operation inside its accepted deadline takes new work (§15.3 item 3). One
+     * that is closing, closed or awaiting reconciliation has had its outcome counted, and one past its
+     * deadline was approved for a window that has ended; a dry run is refused too, so it never reports
+     * work the real dispatch would refuse.
+     */
+    private function assertOperationAdmitsWork(HistoricImportOperation $operation): void
+    {
+        if (! in_array($operation->state, [HistoricImportOperationState::Planned, HistoricImportOperationState::Running], true)) {
+            throw new RuntimeException("Operation [{$operation->operation_id}] is {$operation->state->value} and not admitting work.");
+        }
+
+        if ($operation->accepted_deadline === null || $operation->accepted_deadline->isPast()) {
+            throw new RuntimeException("Operation [{$operation->operation_id}] has no live accepted deadline.");
+        }
     }
 
     /**

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Tests\TestCase;
@@ -250,6 +251,55 @@ class HistoricAudioServiceDispatcherTest extends TestCase
         $this->assertSame([], $this->calls);
     }
 
+    /**
+     * §15.3 item 3: admission checked the plan hash and notification mode, but dispatched under an operation
+     * that was closing, closed, awaiting reconciliation or past its accepted deadline.
+     *
+     * @return array<string, array{HistoricImportOperationState, string|null, string}>
+     */
+    public static function operationsNotAdmittingWork(): array
+    {
+        return [
+            'closeout required' => [HistoricImportOperationState::CloseoutRequired, '+1 day', 'not admitting work'],
+            'round closeout required' => [HistoricImportOperationState::RoundCloseoutRequired, '+1 day', 'not admitting work'],
+            'complete' => [HistoricImportOperationState::Complete, '+1 day', 'not admitting work'],
+            'reconciliation required' => [HistoricImportOperationState::ReconciliationRequired, '+1 day', 'not admitting work'],
+            'deadline passed' => [HistoricImportOperationState::Planned, '-1 minute', 'accepted deadline'],
+            'no deadline' => [HistoricImportOperationState::Planned, null, 'accepted deadline'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('operationsNotAdmittingWork')]
+    public function an_operation_not_admitting_work_dispatches_nothing_even_in_a_dry_run(HistoricImportOperationState $state, ?string $deadline, string $message): void
+    {
+        $this->sermon(833, '2003-08-30', 'evening');
+        [$path, $operation] = $this->bindings([$this->service('2003-08-30-evening', '2003-08-30', 'evening', [833])]);
+        HistoricImportOperation::query()->whereKey($operation->id)->update([
+            'accepted_deadline' => $deadline === null ? null : now()->modify($deadline),
+            'state' => $state->value,
+        ]);
+        $operation->refresh();
+        $dispatcher = app(HistoricAudioServiceDispatcher::class);
+
+        $this->expectRefusal(fn () => $dispatcher->dispatch($path, $operation, ['2003-08-30-evening']), $message);
+        $this->expectRefusal(fn () => $dispatcher->dispatch($path, $operation, ['2003-08-30-evening'], dryRun: true), $message);
+        $this->assertSame([], $this->calls);
+        $this->assertSame(0, ChurchService::query()->count());
+    }
+
+    #[Test]
+    public function a_running_operation_within_its_deadline_still_dispatches(): void
+    {
+        $this->sermon(833, '2003-08-30', 'evening');
+        [$path, $operation] = $this->bindings([$this->service('2003-08-30-evening', '2003-08-30', 'evening', [833])]);
+        $operation->transitionTo(HistoricImportOperationState::Running);
+
+        $results = app(HistoricAudioServiceDispatcher::class)->dispatch($path, $operation, ['2003-08-30-evening']);
+
+        $this->assertSame('dispatched', $results[0]['outcome']);
+    }
+
     #[Test]
     public function the_command_reports_a_dry_run_and_fails_on_a_missing_operation_or_a_refusal(): void
     {
@@ -340,7 +390,6 @@ class HistoricAudioServiceDispatcherTest extends TestCase
             'target_fingerprint' => str_repeat('d', 64),
             'runtime_fingerprint' => str_repeat('e', 64),
             'notification_mode' => 'external_disabled',
-            'max_cost_minor_units' => 100,
             'state' => HistoricImportOperationState::Planned,
             'accepted_deadline' => now()->addDay(),
         ]);
