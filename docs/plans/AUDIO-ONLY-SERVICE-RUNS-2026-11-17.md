@@ -1928,8 +1928,9 @@ Brief and reports: `storage/scratch/codex-review-20261123/` (`brief.md`, `report
 
 **Recommendation:** hold the 773-recording dispatch until the blockers are fixed and the three conditions in §15.3 are met.
 
-**Verification status.** Blockers 1–3 were checked against the code on 11-23. The 14 major findings are the reviewer's claims
-and still need checking against the code before any fix. Each fix starts with a failing test.
+**Verification status.** Blockers 1–3 were checked against the code on 11-23. By 11-25 every major finding had been checked
+against the code and all hold: 4, 5, 11, 13, 15 and 16 are fixed; 6, 7, 8, 9, 10, 12, 14 and 17 were confirmed on 11-25 and are
+not yet fixed. Each fix starts with a failing test.
 
 ### 15.1 Blockers
 
@@ -2112,12 +2113,25 @@ and still need checking against the code before any fix. Each fix starts with a 
    `SectionAudioTreatment.php:73–88`). A null margin then drops out of the near-noise results, and
    `FlagSermonAudioSpeechNearNoise.php:37–49` withdraws the flag (`ExtractedMedia.php:96`). **Do:** measure the original part
    whatever filter is chosen, keep the hold through a re-cut, and test it on a part that is already held.
+
+   **Checked 11-25: confirmed, not yet fixed.** Every chosen part (model, today's or untreated) is measured through
+   `forChosenPart()`, which passes no pause rules, so `SectionAudioTreatment::measure()` never reads a pause level and
+   `pause_relative` is null. `ExtractedMedia::speechNearNoise()` skips a null, so the flag is never raised on a chosen part and
+   is withdrawn from a section that had it. The chooser reads a pause level only on its fallback branch and does not return it.
+   A model-chosen part is also measured on the denoised WAV, so a margin taken there would be the wrong one: measure the
+   original part.
 7. **The transcript repair depends on which entry point and provider ran it.** `RecoverTranscriptRepetitionCommand.php:208,253`
    still installs segment-timed text under the same artifact kind as the aligned-word path, and once the loop is gone the next draw
    skips the stretch. That can fix 1197's 16 s timing error in place. On the weekly path, the OpenAI adapter supplies standalone
    words, and `WordTimedCues.php:80–82` concatenates tokens verbatim; the local fixture supplies leading spaces
    (`OpenAiServiceTranscriptionServiceTest.php:257`). **Do:** route the command through the shared aligned repair, and test both
    token formats before running it on the 167.
+
+   **Checked 11-25: both parts confirmed, not yet fixed.** The command's own `decode()` still calls `transcribeService()` (segment
+   timing) and installs under `TranscriptRepetitionRepair::ARTIFACT_KIND`, the kind the aligned repair writes. On OpenAI,
+   `transcribeEdgeWindow()` returns bare words (`'Amen'`, `'Let'`). `WordTimedCues::cues()` joins them with no separator, so the
+   shared repair that runs before every draw would write "AmenLet" on the weekly backend. The command is the narrower risk; the
+   pipeline repair on OpenAI is the live one.
 8. **A retry can lose words at an overlapping loop, and a failed retry can leave the loop as text.** A later empty retry clears the
    cues earlier retries kept (by midpoint), marks its whole block unobservable, and then stops earlier words filling the overlap
    (`ServiceTranscriptRepetitionRecovery.php:86,102,125,202`, `TranscriptRepetitionRepair.php:74–81`). On an older transcript with no
@@ -2126,17 +2140,37 @@ and still need checking against the code before any fix. Each fix starts with a 
    evidence before marking intervals uncovered, persist the remaining suspects even when the decode fails, and give the cue readers
    that place cuts the same repaired view. The 0.3 s tail and midpoint rule need listening on differing segmentations; the 1323
    fixture alone cannot prove words are kept.
+
+   **Checked 11-25: all three parts confirmed, not yet fixed.**
+   - **Lost words.** Take overlapping blocks A then B, where A's retry succeeds and B's hears nothing. B's pass clears every cue
+     whose midpoint is in its span, A's kept cues included (line 86), then banks B as `repetition_retry_empty`. In
+     `unclaimedWordsInOverlaps()` A's words then overlap that window and are skipped (line 203).
+   - **Unrecorded suspects.** When every decode fails, `changedAnything()` is false (it counts recovered, still-looping and
+     emptied, not unavailable). `TranscriptRepetitionRepair::repair()` then installs nothing and stamps no suspects.
+     `ServiceStructureEnsembleInput` reads the missing stamp as `?? []`, so the loop reads as words. Reach is limited to
+     transcripts installed without a screening stamp.
+   - **Cue readers.** `OutputEdgeWordTimings::cues()` reads the installed cues with no `withSuspectBlocksUnobservable()`.
 9. **D25's answer guard can approve losing continuous speech.** Two adjacent 0.7 s cues covering 1.4 s of speech each pass A1's
    floor, and are then subtracted from the gap, leaving nothing to inspect (`InteriorSpeechCoverage.php:107–126`). A2 appends every
    cue that overlaps by 0.5 s before intersecting with the classifier, so a mixed gap's text can include sung words
    (`InteriorSpeechAudit.php:64–92`). **Do:** apply the floor to the union of speech intervals, give A3 only text those intervals
    support, and test adjacent short cues, mixed gaps and banked-answer replay.
+
+   **Checked 11-25: confirmed, not yet fixed.** `speechIn()` applies the 1.0 s floor to each cue's own intersection. It then
+   subtracts every cue's span before looking for wordless speech, so two adjacent 0.7 s cues report nothing. In
+   `InteriorSpeechAudit::gap()`, text is gathered from every cue overlapping by 0.5 s with no classifier check. A3 is not built,
+   so the second half governs A3's input rather than a live answer.
 10. **A moved published song can lose its identity before its service item is resolved.** Incoming draws can have a null
     order-of-service item (`ServiceStructure.php:197`), and A0 requires the same non-null item before projection settles the match
     (`ServiceSectionSyncService.php:199–205,338–344,447–451`). A moved row can therefore fall through to detachment and quarantine.
     The regression fixture supplies the resolved ID (`ServiceSectionSyncServiceTest.php:1569`). **Do:** resolve the candidate before
     detaching. Prove the song ID, address, feature state and custody hold through a move, a failed replacement, a retry and a
     genuine substitution.
+
+    **Checked 11-25: confirmed, not yet fixed.** `ServiceStructure` classifies with `church_service_item_id => $section->oosItemId`,
+    which is null when no draw cited an item. `pairMovedSongs()` drops a null incoming item and requires the same item on both
+    sides, so a moved published song with a null item falls to the `signatureChanged` branch: assets cleaned, handler notified,
+    song videos detached. Projection binds the item only after sync.
 11. **A replay can undo a redirect rollback, and the origin checks miss public caches.** Retrying a completed batch reapplies the
     signed redirects that rollback deleted (`HistoricSermonPublicationService.php:158–165`, `HistoricSermonRedirects.php:118–122`).
     Clients can keep the permanent 301 (`RedirectAbsorbedSermon.php:51`). RSS enclosures can go straight to storage or the CDN, and
@@ -2183,6 +2217,16 @@ and still need checking against the code before any fix. Each fix starts with a 
     494 MiB for 90 min at 48 kHz mono. **Do:** record the eligible windows and their input hashes, tell unreadable evidence apart
     from a genuinely short part, compare repeated cuts with held-out listening, stream the sample count, and measure the longest
     qualifying part under the production memory limit.
+
+    **Checked 11-25: confirmed, not yet fixed.**
+    - **One window is enough.** The model runs whenever one window clears `min_window_content_words`, and
+      `ContentWordsKept::mean()` averages whatever is left. `short_of_windows` is counted from windows, not references, and
+      nothing reads it.
+    - **An unreadable transcript passes unchecked.** `chooseSpeechTreatments()` uses `tryRead()->cues ?? []`. No cues means no
+      windows, no references and no model; a part with a pause reading then gets today's treatment with `scores.today` null,
+      chosen as `TODAY` unchecked, and nothing tells that apart from a genuinely short part.
+    - **Memory.** `DeepFilterDenoiser::sampleCount()` takes the whole s16le stream through `getOutput()`: about 494 MiB as one
+      PHP string for 90 minutes, on a 1,968 MiB production droplet.
 13. **Two first-archive-cut protections cover more cases than their evidence supports.** The shortening waiver tests only the
     archive source label, so it also waives an unmeasurable incumbent and a later much shorter re-cut of an already-cut sermon
     (`FlagSermonRecutShortening.php:85–104,141–143,183,247–249`). The weekly case fails the other way: a Spaces incumbent's
@@ -2220,6 +2264,12 @@ and still need checking against the code before any fix. Each fix starts with a 
     With no weekly service row beforehand, projection can introduce its ID after the ensemble snapshot, and `EnsembleReviewGate.php:236`
     then refuses the operator's answer as stale. That breaks the no-historic-only rule. **Do:** move identity resolution to the
     common whole-service path, and test a weekly audio upload that has no prior service or order of service.
+
+    **Checked 11-25: confirmed, not yet fixed.** `HistoricAudioServiceDispatcher::ensureChurchService()` uses `firstOrCreate`
+    before the run. `DetectServiceStructure::resolveChurchService()` only queries and leaves `church_service_id` null when no row
+    exists. `EnsembleReviewGate::snapshotIsCurrent()` compares the snapshot's `church_service_id` with the run's, so a row that
+    projection creates afterwards makes the snapshot stale. A weekly upload with no row beforehand (no order-of-service email)
+    meets this.
 15. **B15/B16 still lose operator decisions at boundaries.** A bound import keeps a production partial flag (an OR) but replaces
     its `manual` provenance with staging metadata, so a later complete assessment can clear it (`HistoricMediaGraphPersister.php:253,413`).
     Exact silence is the only production caller of the no-recording action. A confirmed missing or unusable recording has no such
@@ -2275,6 +2325,15 @@ and still need checking against the code before any fix. Each fix starts with a 
     chooser starts from default settings, so an operator's `denoise=off` can still run deep-filter
     (`SpeechTreatmentChooser.php:55,78`, `VideoExtractionService.php:184–188`). **Do:** merge extraction results into the current
     row, honour the override, and check that a second job reuses the first job's banked calls.
+
+    **Checked 11-25: both parts confirmed, not yet fixed.**
+    - **Lost checks.** `ServiceArtifactStorage::record()` saves the speech-check entries on a freshly queried model.
+      `ExtractSermon` last refreshes its own copy before extraction (line 101). Its update at line 302 merges that stale
+      in-memory metadata, which drops the entries. `SpeechCheckWindowTranscripts::banked()` finds banked text only through
+      those entries, so a repeat pays again.
+    - **Ignored override.** `VideoExtractionService` runs the chooser for every speech cut with a run, whatever the settings.
+      The chooser starts from `AudioTreatmentSettings::for(Speech)` with no run overrides, so with `denoise=off` it can still
+      choose the model (deep-filter).
 
 ### 15.3 Before the 773-recording dispatch
 
