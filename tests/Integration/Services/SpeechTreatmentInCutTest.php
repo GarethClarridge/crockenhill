@@ -117,6 +117,36 @@ class SpeechTreatmentInCutTest extends TestCase
         $this->assertTrue($media->audioCheck['passed']);
     }
 
+    /** Review finding 6: whatever treatment is chosen, the original part's pause margin is measured, so K13's hold survives. */
+    #[Test]
+    public function a_chosen_part_reports_the_pause_margin_of_its_original_sound(): void
+    {
+        $this->standIn('cp "$4" "$3/$(basename "$4")"');
+        $model = $this->extractor()->extractMedia($this->recording(), [self::SERMON], AudioProfile::Speech, withPublicAudio: true, withVideo: false, speechRun: $this->speechRun());
+        $this->standIn('/usr/bin/ffmpeg -v error -y -i "$4" -af volume=0 -c:a pcm_f32le "$3/$(basename "$4")"');
+        $today = $this->extractor()->extractMedia($this->recording(), [self::SERMON], AudioProfile::Speech, withPublicAudio: true, withVideo: false, speechRun: $this->speechRun());
+
+        $this->assertSame(SpeechTreatmentChooser::MODEL, $model->audio['parts'][0]['speech_choice']['choice']);
+        $this->assertNotNull($model->audio['parts'][0]['pause_relative'], 'the model-chosen part has no pause margin');
+        $this->assertSame(SpeechTreatmentChooser::TODAY, $today->audio['parts'][0]['speech_choice']['choice']);
+        $this->assertNotNull($today->audio['parts'][0]['pause_relative']);
+    }
+
+    #[Test]
+    public function a_transcript_that_cannot_be_read_is_recorded_apart_from_a_part_with_little_to_say(): void
+    {
+        $this->mock(ServiceTranscriptReader::class, function (MockInterface $reader): void {
+            $reader->shouldReceive('tryRead')->andReturn(null);
+        });
+
+        $media = $this->extractor()->extractMedia($this->recording(), [self::SERMON], AudioProfile::Speech, withPublicAudio: true, withVideo: false, speechRun: $this->speechRun());
+
+        $choice = $media->audio['parts'][0]['speech_choice'];
+        $this->assertFalse($choice['transcript_readable']);
+        $this->assertFalse($choice['checked']);
+        $this->assertNotSame(SpeechTreatmentChooser::MODEL, $choice['choice']);
+    }
+
     #[Test]
     public function a_missing_denoiser_fails_the_cut_rather_than_publishing_a_fallback(): void
     {
@@ -125,6 +155,37 @@ class SpeechTreatmentInCutTest extends TestCase
         $this->expectException(DenoiserUnavailableException::class);
 
         $this->extractor()->extractMedia($this->recording(), [self::SERMON], AudioProfile::Speech, withPublicAudio: true, withVideo: false, speechRun: $this->speechRun());
+    }
+
+    #[Test]
+    public function an_operators_denoise_off_stops_the_chooser_running_the_model(): void
+    {
+        // The model would run (and here fail loudly) if the chooser were consulted at all.
+        Config::set('media-processing.speech_treatment.deep_filter.binary', $this->directory.'/absent');
+
+        $media = $this->extractor()->extractMedia(
+            $this->recording(), [self::SERMON], AudioProfile::Speech,
+            treatmentOverrides: ['denoise' => 'off'], withPublicAudio: true, withVideo: false, speechRun: $this->speechRun(),
+        );
+
+        $part = $media->audio['parts'][0];
+        $this->assertArrayNotHasKey('speech_choice', $part);
+        $this->assertNull($part['denoise']);
+    }
+
+    #[Test]
+    public function an_operators_fixed_denoise_replaces_the_choice_too(): void
+    {
+        Config::set('media-processing.speech_treatment.deep_filter.binary', $this->directory.'/absent');
+
+        $media = $this->extractor()->extractMedia(
+            $this->recording(), [self::SERMON], AudioProfile::Speech,
+            treatmentOverrides: ['denoise' => 'nr=12:nf=-50'], withPublicAudio: true, withVideo: false, speechRun: $this->speechRun(),
+        );
+
+        $part = $media->audio['parts'][0];
+        $this->assertArrayNotHasKey('speech_choice', $part);
+        $this->assertSame('nr=12:nf=-50', $part['denoise']);
     }
 
     #[Test]

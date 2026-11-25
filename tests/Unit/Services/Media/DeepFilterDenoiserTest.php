@@ -46,6 +46,22 @@ class DeepFilterDenoiserTest extends TestCase
         $this->assertSame(48000 * 2, app(DeepFilterDenoiser::class)->sampleCount($output));
     }
 
+    /** Review finding 12c: a 90-minute part is ~494 MiB of PCM; counting it must not hold it in PHP. */
+    #[Test]
+    public function counting_samples_does_not_hold_the_decoded_part_in_memory(): void
+    {
+        $path = $this->directory.'/long.wav';
+        (new Process(['/usr/bin/ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '300', '-c:a', 'pcm_s16le', $path]))->mustRun();
+        gc_collect_cycles();
+        $before = memory_get_usage();
+        $peakBefore = memory_get_peak_usage();
+
+        $count = app(DeepFilterDenoiser::class)->sampleCount($path);
+
+        $this->assertSame(48000 * 300, $count);
+        $this->assertLessThan(8 * 1024 * 1024, max(memory_get_peak_usage() - $peakBefore, memory_get_usage() - $before), 'the whole decoded part (28.8 MB) was held');
+    }
+
     #[Test]
     public function the_hops_the_model_drops_at_the_end_come_from_its_padding_and_the_part_keeps_its_length(): void
     {

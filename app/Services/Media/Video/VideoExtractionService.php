@@ -109,7 +109,8 @@ class VideoExtractionService
      * @param  float|null  $audioFadeOut  Seconds over which the last span's sound fades out (a song ending at speech)
      * @param  array<string, mixed>  $treatmentOverrides  this run's overrides of the profile's settings
      * @param  MediaProcessingLog|null  $speechRun  the run a speech cut belongs to: each speech part's treatment is then
-     *                                              chosen by its hum, the model and a transcriber's check (plan §12.3)
+     *                                              chosen by its hum, the model and a transcriber's check (plan §12.3),
+     *                                              unless the run's overrides set the denoise ("off" or a filter)
      * @param  array{from: float, instruments_path: string, instruments_start: float}|null  $voiceRemoval  A song whose outro runs under talking (E29):
      *                                                                                                     from `from` (source seconds) the last span's sound is the separated instrument track, a local
      *                                                                                                     file starting at source second `instruments_start`, crossfaded in before treatment and fade
@@ -161,7 +162,7 @@ class VideoExtractionService
         try {
             $choices = [];
 
-            if ($settings !== null && $settings->profile === AudioProfile::Speech && $speechRun !== null) {
+            if ($settings !== null && $settings->profile === AudioProfile::Speech && $speechRun !== null && ! AudioTreatmentSettings::overridesDenoise($treatmentOverrides)) {
                 if ($voiceRemoval !== null) {
                     throw new VideoProcessingException('Voice removal is for songs; a speech cut has no instrument track.');
                 }
@@ -187,9 +188,13 @@ class VideoExtractionService
                     SpeechTreatmentChooser::UNTREATED => $settings->forChosenPart($choice['notches'], null),
                     default => $settings,
                 };
-                $parts[] = ($choice['model_wav'] ?? null) !== null
+                $part = ($choice['model_wav'] ?? null) !== null
                     ? $this->audioTreatment->measure((string) $choice['model_wav'], 0.0, $duration, $chosenSettings)
                     : $this->audioTreatment->measure($inputPath, $span['start_time'], $duration, $chosenSettings);
+                // A chosen part's settings carry no pause rules, so the chooser's reading of the original sound stands in.
+                $parts[] = $part->pauseRelative === null && is_numeric($choice['pause_relative'] ?? null)
+                    ? $part->withPauseRelative((float) $choice['pause_relative'])
+                    : $part;
             }
 
             return $this->encodeMedia($inputPath, $segments, $settings, $partSettings, $parts, $choices, $audioFadeOut, $voiceRemoval, $withVideo, $relativePath, $audioRelativePath, $videoRelativePath, $outputPath);
@@ -210,7 +215,8 @@ class VideoExtractionService
      */
     private function chooseSpeechTreatments(MediaProcessingLog $run, string $inputPath, array $segments, string $workDirectory): array
     {
-        $cues = app(ServiceTranscriptReader::class)->tryRead($run)->cues ?? [];
+        $transcript = app(ServiceTranscriptReader::class)->tryRead($run);
+        $cues = $transcript->cues ?? [];
         $minimum = (float) config('media-processing.audio_treatment.minimum_measurable_seconds', 3.0);
         $choices = [];
 
@@ -227,7 +233,7 @@ class VideoExtractionService
                 throw new VideoProcessingException("Could not create the speech treatment directory [{$partDirectory}].");
             }
 
-            $choices[$index] = app(SpeechTreatmentChooser::class)->choose($run, $inputPath, $span['start_time'], $duration, $cues, $partDirectory);
+            $choices[$index] = app(SpeechTreatmentChooser::class)->choose($run, $inputPath, $span['start_time'], $duration, $cues, $partDirectory, $transcript !== null);
         }
 
         return $choices;

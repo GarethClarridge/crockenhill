@@ -382,6 +382,9 @@ return [
             'window_seconds' => 11.0,
             'min_windows' => 4,
             'max_windows' => 6,
+            // The model runs only where this many windows have enough words to judge it by: one usable
+            // window admitted three inaudible versions in §12.3. Fewer, and the part keeps today's treatment.
+            'min_references' => 2,
         ],
         // The DeepFilterNet CLI (`deep-filter`), pinned per architecture in the images (B21).
         'deep_filter' => [

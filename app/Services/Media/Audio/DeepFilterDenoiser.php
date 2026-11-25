@@ -126,7 +126,7 @@ class DeepFilterDenoiser
     }
 
     /**
-     * Samples per channel, counted by decoding.
+     * Samples per channel, counted by decoding (streamed: the decoded part is never held in memory).
      */
     public function sampleCount(string $wav): ?int
     {
@@ -135,8 +135,15 @@ class DeepFilterDenoiser
             '-v', 'error', '-nostdin', '-i', $wav, '-map', '0:a:0', '-ac', '1', '-f', 's16le', '-c:a', 'pcm_s16le', '-',
         ]);
         $process->setTimeout(1800);
-        $process->run();
+        // Counted as it streams past and never accumulated: a 90-minute part is ~494 MiB of PCM.
+        $process->disableOutput();
+        $bytes = 0;
+        $process->run(static function (string $type, string $buffer) use (&$bytes): void {
+            if ($type === Process::OUT) {
+                $bytes += strlen($buffer);
+            }
+        });
 
-        return $process->isSuccessful() ? intdiv(strlen($process->getOutput()), 2) : null;
+        return $process->isSuccessful() ? intdiv($bytes, 2) : null;
     }
 }

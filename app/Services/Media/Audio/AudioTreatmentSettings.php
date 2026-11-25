@@ -63,6 +63,17 @@ final readonly class AudioTreatmentSettings
         );
     }
 
+    /**
+     * Whether an operator set this run's denoise, to "off" or to a filter. The profile's own pause rules
+     * give way to it, so the per-part chooser (which can run the model) must not be consulted either.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    public static function overridesDenoise(array $overrides): bool
+    {
+        return is_string($overrides['denoise'] ?? null) && $overrides['denoise'] !== '';
+    }
+
     /** @return list<array{above: float, denoise: string}> */
     private static function pauseRules(mixed $rules): array
     {

@@ -45,11 +45,12 @@ class SpeechTreatmentChooser
 
     /**
      * @param  list<array{start: float, end: float, text?: string}>  $cues  the service transcript's cues, on the input's axis
-     * @return array{choice: string, model_wav: string|null, notches: list<string>, afftdn: string|null, working_gain_db: float, hum: array<string, mixed>, hum_after_notch: array<string, mixed>|null, windows: list<array{start: float, end: float}>, short_of_windows: bool, checked: bool, denoiser_sha256: string|null, scores: array<string, float|null>, thresholds: array<string, float|int>}
+     * @param  bool  $transcriptReadable  false when the transcript could not be read at all: no cues then means no evidence, not a part with nothing to say
+     * @return array{choice: string, model_wav: string|null, notches: list<string>, afftdn: string|null, working_gain_db: float, pause_relative: float|null, hum: array<string, mixed>, hum_after_notch: array<string, mixed>|null, windows: list<array{start: float, end: float}>, short_of_windows: bool, references: int, short_of_references: bool, transcript_readable: bool, checked: bool, denoiser_sha256: string|null, scores: array<string, float|null>, thresholds: array<string, float|int>}
      *
      * @throws DenoiserUnavailableException when the model cannot treat the part
      */
-    public function choose(MediaProcessingLog $log, string $input, float $start, float $duration, array $cues, string $workDirectory): array
+    public function choose(MediaProcessingLog $log, string $input, float $start, float $duration, array $cues, string $workDirectory, bool $transcriptReadable = true): array
     {
         $thresholds = $this->thresholds();
         $settings = AudioTreatmentSettings::for(AudioProfile::Speech);
@@ -75,16 +76,22 @@ class SpeechTreatmentChooser
         // The untreated windows first: the model runs only when there are words to check it against.
         $windows = $this->windows($cues, $start, $duration, $thresholds);
         $references = $this->references($log, $untreated, $windows, $thresholds, $workDirectory);
-        $model = $references === [] ? null : $this->denoiser->denoise($prepared, $workDirectory);
+        // One usable window is a sample of one: the model runs only where enough windows can judge it.
+        $judged = count($references) >= $thresholds['min_references'];
+        $model = $judged ? $this->denoiser->denoise($prepared, $workDirectory) : null;
         $scores = ['model' => $model === null ? null : $this->kept($log, $references, $model, $windows, $thresholds, $workDirectory)];
         $choice = self::MODEL;
         $afftdn = null;
 
+        // The original part's pause margin, whatever is chosen: the low-speech-margin hold (K13) reads it
+        // from the report, and a model-chosen part is measured on the denoised sound, where it would be wrong.
+        $pause = $this->treatment->pauseLevel($notched, 0.0, $duration, $settings);
+        $pauseRelative = $pause === null || $loudness === null ? null : $pause - $loudness;
+
         // Unchecked (no transcript, or no speech to place a window on) is not a pass: the model is kept
         // only when a transcriber found it kept the words; otherwise the part keeps today's treatment.
         if ($scores['model'] === null || $scores['model'] < $thresholds['min_content_words_kept']) {
-            $pause = $this->treatment->pauseLevel($notched, 0.0, $duration, $settings);
-            $afftdn = $pause === null || $loudness === null ? null : $settings->denoiseForPause($pause - $loudness);
+            $afftdn = $pauseRelative === null ? null : $settings->denoiseForPause($pauseRelative);
             $choice = self::UNTREATED;
 
             if ($afftdn !== null) {
@@ -100,10 +107,14 @@ class SpeechTreatmentChooser
             'notches' => $notches,
             'afftdn' => $choice === self::TODAY ? $afftdn : null,
             'working_gain_db' => round($gain, 2),
+            'pause_relative' => $pauseRelative === null ? null : round($pauseRelative, 1),
             'hum' => $humScan,
             'hum_after_notch' => $humAfter,
             'windows' => array_map(static fn (array $window): array => ['start' => $window['start'] + $start, 'end' => $window['end'] + $start], $windows),
             'short_of_windows' => count($windows) < $thresholds['min_windows'],
+            'references' => count($references),
+            'short_of_references' => ! $judged,
+            'transcript_readable' => $transcriptReadable,
             'checked' => $scores['model'] !== null,
             'denoiser_sha256' => $model === null ? null : $this->denoiser->binarySha256(),
             'scores' => array_map(static fn (?float $score): ?float => $score === null ? null : round($score, 3), $scores),
@@ -112,7 +123,7 @@ class SpeechTreatmentChooser
     }
 
     /**
-     * @return array{hum_notch_db: float, min_content_words_kept: float, min_window_content_words: int, window_seconds: float, min_windows: int, max_windows: int}
+     * @return array{hum_notch_db: float, min_content_words_kept: float, min_window_content_words: int, window_seconds: float, min_windows: int, max_windows: int, min_references: int}
      */
     public function thresholds(): array
     {
@@ -125,6 +136,7 @@ class SpeechTreatmentChooser
             'window_seconds' => (float) ($config['window_seconds'] ?? 11.0),
             'min_windows' => (int) ($config['min_windows'] ?? 4),
             'max_windows' => (int) ($config['max_windows'] ?? 6),
+            'min_references' => (int) ($config['min_references'] ?? 2),
         ];
     }
 

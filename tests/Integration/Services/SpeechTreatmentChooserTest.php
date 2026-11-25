@@ -144,6 +144,46 @@ class SpeechTreatmentChooserTest extends TestCase
         $this->assertSame(0, $this->decodes);
     }
 
+    /** Review finding 12a: §12.3 found one-window subsets admitting three inaudible versions. */
+    #[Test]
+    public function one_usable_window_is_not_enough_to_run_the_model(): void
+    {
+        Config::set('media-processing.speech_treatment.deep_filter.binary', $this->directory.'/absent');
+        $work = $this->directory.'/one-window';
+        mkdir($work);
+
+        $choice = app(SpeechTreatmentChooser::class)->choose(
+            MediaProcessingLog::factory()->livestream()->create(), $this->speech(), 0.0, 60.0,
+            [['start' => 0.0, 'end' => 2.0, 'text' => 'words']], $work,
+        );
+
+        $this->assertNotSame(SpeechTreatmentChooser::MODEL, $choice['choice']);
+        $this->assertFalse($choice['checked']);
+        $this->assertSame(1, $choice['references']);
+        $this->assertTrue($choice['short_of_references']);
+        $this->assertSame(2, $choice['thresholds']['min_references']);
+    }
+
+    #[Test]
+    public function the_report_says_whether_the_transcript_could_be_read_and_how_many_windows_were_judged(): void
+    {
+        $this->standIn('cp "$4" "$3/$(basename "$4")"');
+        $work = $this->directory.'/unreadable';
+        mkdir($work);
+        $cues = array_map(static fn (int $second): array => ['start' => (float) $second, 'end' => $second + 2.0, 'text' => 'words'], range(0, 58, 2));
+        $log = MediaProcessingLog::factory()->livestream()->create();
+
+        $read = app(SpeechTreatmentChooser::class)->choose($log, $this->speech(), 0.0, 60.0, $cues, $work);
+        $this->assertTrue($read['transcript_readable']);
+        $this->assertSame(5, $read['references']);
+        $this->assertFalse($read['short_of_references']);
+
+        mkdir($work.'/2');
+        $unread = app(SpeechTreatmentChooser::class)->choose($log, $this->speech(), 0.0, 60.0, [], $work.'/2', transcriptReadable: false);
+        $this->assertFalse($unread['transcript_readable']);
+        $this->assertFalse($unread['checked']);
+    }
+
     #[Test]
     public function hum_left_after_its_notch_is_reported_and_does_not_hold_the_part(): void
     {
