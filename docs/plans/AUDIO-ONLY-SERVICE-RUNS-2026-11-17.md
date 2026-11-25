@@ -2479,6 +2479,38 @@ provisional; the window hashes and held-out listening are not done). Each fix st
 
    Compare hashes, real HTTP/CDN responses, GUIDs, the served sitemap and private song access before release, after release, after
    rollback and after retry. Verify Q3a before changing a production row.
+
+   **Rehearsal built 11-25 (`tests/Feature/Operations/HistoricAudioReleaseRehearsalTest`).**
+   - **What it drives.** Each case runs the real chain on a destination whose primary keys staging never used:
+     staging run → inventory graph → bundle → production census → binding → operation-owned import (the media half
+     of convergence) → signed version 2 release → redirect rollback → retried release.
+   - **What it reads at each stage.** The dated page, the audio route, the API, the morning feed (GUID and
+     `itunes:duration`) and the served sitemap. Each case writes its stage table to `storage/scratch/release-rehearsal/`.
+   - **The cases:**
+     - **233/235.** Both rows keep their addresses; 235 is the sermon and 233 the partner talk linked to its section.
+       The new bytes are served and the replaced bytes are kept. The feed keeps GUID `sermon-9235`, with the MP3's own
+       `00:29:31`.
+     - **Absorbed pair.** The absorbed part 302s to its survivor and leaves the feed and sitemap. Rollback restores
+       all three, and a retried release leaves it restored.
+     - **Silent source opposite a playable incumbent.** Binding refuses it, and every surface is unchanged.
+   - **Not covered:** the shortening holds (finding 13's recut tests cover them at extraction); song clips and
+     private song access; Bundle B (church-service items); real CDN responses; Q3a.
+   - **Found and fixed: whole-second durations broke every bound import.** The census wrote `1500.0` as `1500`,
+     which re-read as an integer, so the target's hash never matched the live row and import refused it as
+     changed. 810 of the 1,259 local sermons with a duration are whole seconds. The census writer now keeps zero
+     fractions, as `CanonicalJson::encodeReadable` already records for evidence artifacts. Test:
+     `ProductionSermonBindingTest::a_target_whose_duration_is_a_whole_second_imports`, red before the fix. Earlier
+     binding tests missed it because the factory's durations are fractional. **A census taken before this fix is
+     taken again.**
+   - **Found, not fixed: a bound replacement takes the incumbent offline until release.**
+     - Import sets the replaced production sermon to `quarantined`, so its page, audio and API return 404 and it
+       leaves the feed. The served sitemap still lists it until regenerated.
+     - Release brings it back with the new recording, but release waits for the operation's closeout.
+     - "Quarantine until release" (incremental convergence plan §3.1) was designed for new sermons; binding
+       (11-15) inherited it.
+     - Nearly every one of the 773 services replaces a published sermon, so a whole era would go dark between import
+       and release. That breaks "held runs leave the old sermon playable" (§8).
+     - **Needs an operator decision on the fix.**
 3. **Prove the operation is bounded.** Measure p95 runtime, queue waits, disk and memory high-water marks, retries, paid calls,
    holds and operator minutes. Enforce the spend ceiling (`max_cost_minor_units` is still unenforced, §14.5 item 6), or an
    equivalent measured stop, before dispatch. Admission checks the plan hash and notification mode but can dispatch against a
