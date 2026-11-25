@@ -316,7 +316,8 @@ class ServiceSectionSyncService
     /**
      * Pairs a song whose bounds moved with the row that holds its published clip (D25 A0).
      *
-     * Identity is the order-of-service item plus overlapping spans, and only where the pairing is
+     * Identity is the order-of-service item (or, where the draw cited none, the song's own title)
+     * plus overlapping spans, and only where the pairing is
      * unique both ways: one incoming song overlaps exactly one unclaimed stored song of the same
      * item, and that stored song overlaps no other unpaired incoming song of the item. Anything
      * else (a different item, two candidates, a split) is a different performance and takes the
@@ -337,9 +338,15 @@ class ServiceSectionSyncService
             && $row->songVideos->isNotEmpty()));
         $incomingSongs = array_filter($classifiedSections, static fn (array $data, int $index): bool => ! isset($pairs[$index])
             && $data['section_type'] === ServiceSectionType::Song->value
-            && $data['church_service_item_id'] !== null, ARRAY_FILTER_USE_BOTH);
+            && ($data['church_service_item_id'] !== null || self::titleKey($data['title'] ?? null) !== ''), ARRAY_FILTER_USE_BOTH);
 
-        $overlaps = static fn (ServiceSection $row, array $data): bool => $row->church_service_item_id === $data['church_service_item_id']
+        // A draw that cited no item (projection binds it only after sync) is the same song as a stored row
+        // only where it names that row's own title; a different or missing title is a substitution.
+        $sameSong = static fn (ServiceSection $row, array $data): bool => $data['church_service_item_id'] !== null
+            ? $row->church_service_item_id === $data['church_service_item_id']
+            : self::titleKey($row->title) !== '' && self::titleKey($row->title) === self::titleKey($data['title'] ?? null);
+
+        $overlaps = static fn (ServiceSection $row, array $data): bool => $sameSong($row, $data)
             && (float) $row->start_time < $data['end_time']
             && $data['start_time'] < (float) $row->end_time;
 
@@ -367,6 +374,12 @@ class ServiceSectionSyncService
         return $paired;
     }
 
+    /** A title reduced to its letters and digits, so respellings of case and punctuation compare equal. */
+    private static function titleKey(?string $title): string
+    {
+        return preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower((string) $title)) ?? '';
+    }
+
     /**
      * What a moved song's row carries into its new bounds: the published clip stays bound and
      * public until the corrected cut replaces it under the same video, so nothing is quarantined
@@ -382,6 +395,8 @@ class ServiceSectionSyncService
         $previous = $this->buildSignatureFromExisting($existing);
 
         return [
+            // A draw that cited no item says nothing about the row's own: it keeps the item it was bound to.
+            ...($incomingPayload['church_service_item_id'] === null ? ['church_service_item_id' => $existing->church_service_item_id] : []),
             'metadata' => array_merge($incomingPayload['metadata'], [
                 'moved_from' => [
                     'at' => CarbonImmutable::now()->toIso8601String(),

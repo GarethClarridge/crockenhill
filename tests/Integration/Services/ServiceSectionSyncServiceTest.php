@@ -1626,6 +1626,61 @@ class ServiceSectionSyncServiceTest extends TestCase
         $this->assertSame(SermonPublicationState::Quarantined, $video->fresh()->publication_state);
     }
 
+    /** Review finding 10: a draw that names no order-of-service item must not strip a published song of its clip. */
+    #[Test]
+    public function a_moved_song_whose_draw_names_no_item_keeps_its_clip_item_and_publication(): void
+    {
+        Storage::fake('public');
+        [$run, $item, $section, $video] = $this->publishedSongSection();
+
+        $this->service->sync($run, [
+            $this->sectionData(null, 1, ServiceSectionType::Song->value, 'Song', 90.0, 200.0, 110.0),
+        ]);
+
+        $section->refresh();
+        $video->refresh();
+        $this->assertSame($section->id, ServiceSection::query()->where('media_processing_log_id', $run->id)->sole()->id);
+        $this->assertSame($item->id, $section->church_service_item_id, 'the stored item is not overwritten by the draw\'s silence');
+        $this->assertSame($section->id, $video->service_section_id);
+        $this->assertSame(SermonPublicationState::Published, $video->publication_state);
+        $this->assertSame(ServiceSectionPublicationStatus::Published, $section->publication_status);
+        $this->assertSame('sermons/songs/1/clip.mp4', $section->extracted_video_path);
+        $this->assertTrue($video->is_featured);
+        $this->assertTrue(Storage::disk('public')->exists('sermons/songs/1/clip.mp4'));
+    }
+
+    #[Test]
+    public function an_itemless_draw_that_names_a_different_song_is_a_substitution_and_releases_the_clip(): void
+    {
+        Storage::fake('public');
+        [$run, , , $video] = $this->publishedSongSection();
+
+        $this->service->sync($run, [
+            $this->sectionData(null, 1, ServiceSectionType::Song->value, 'A different hymn', 90.0, 200.0, 110.0),
+        ]);
+
+        $this->assertNull($video->fresh()->service_section_id);
+        $this->assertSame(SermonPublicationState::Quarantined, $video->fresh()->publication_state);
+    }
+
+    #[Test]
+    public function an_itemless_draw_over_two_stored_songs_is_not_paired(): void
+    {
+        Storage::fake('public');
+        [$run, $item, , $video] = $this->publishedSongSection();
+        $second = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id, 'church_service_item_id' => $item->id, 'section_order' => 2,
+            'section_type' => ServiceSectionType::Song, 'title' => 'Song', 'start_time' => 150.0, 'end_time' => 260.0, 'duration' => 110.0,
+        ]);
+        SongVideo::factory()->create(['service_section_id' => $second->id, 'video_file_path' => 'sermons/songs/2/clip.mp4']);
+
+        $this->service->sync($run, [
+            $this->sectionData(null, 1, ServiceSectionType::Song->value, 'Song', 90.0, 260.0, 170.0),
+        ]);
+
+        $this->assertNull($video->fresh()->service_section_id);
+    }
+
     #[Test]
     public function an_ambiguous_moved_song_is_not_paired_by_overlap(): void
     {
