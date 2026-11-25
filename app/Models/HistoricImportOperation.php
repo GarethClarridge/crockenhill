@@ -20,7 +20,6 @@ use LogicException;
  * @property string $target_fingerprint
  * @property string $runtime_fingerprint
  * @property string $notification_mode
- * @property int $max_cost_minor_units
  * @property CarbonInterface|null $accepted_deadline
  */
 class HistoricImportOperation extends Model
@@ -35,7 +34,6 @@ class HistoricImportOperation extends Model
         'target_fingerprint',
         'runtime_fingerprint',
         'notification_mode',
-        'max_cost_minor_units',
     ];
 
     protected $fillable = [
@@ -47,7 +45,6 @@ class HistoricImportOperation extends Model
         'target_fingerprint',
         'runtime_fingerprint',
         'notification_mode',
-        'max_cost_minor_units',
         'state',
         'accepted_deadline',
     ];
@@ -131,7 +128,6 @@ class HistoricImportOperation extends Model
             'manifest_hashes' => 'array',
             'state' => HistoricImportOperationState::class,
             'accepted_deadline' => 'immutable_datetime',
-            'max_cost_minor_units' => 'integer',
         ];
     }
 }

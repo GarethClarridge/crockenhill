@@ -475,7 +475,6 @@ class ProductionSermonBindingTest extends TestCase
             'manifest_hashes' => ['video' => $bound['bundle_hash']],
             'plan_hash' => str_repeat('c', 64), 'target_fingerprint' => str_repeat('d', 64),
             'runtime_fingerprint' => str_repeat('e', 64), 'notification_mode' => 'external_disabled',
-            'max_cost_minor_units' => 0,
         ]);
         $importer = app(HistoricProcessingResultBundleImporter::class);
         $plan = $importer->prepareService($bound, 0, $operation);

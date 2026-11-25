@@ -1918,7 +1918,7 @@ after.
    "leave it out".** Then put them on a third listening page with song clips (241's carol, the carols in 142/143 and 322/323) and the other accepted cuts (38, 63, 154, 163, 216, 246, 321, 535).
 4. Release rehearsal: export, import into a production-shaped destination, signed release and rollback, with the 233/235 mapping (`processing_key`/`section_key` from the run's bundle; template `storage/scratch/audio-only-20261118/a3/mapping-233-235.template.json`).
 5. *(The join requirements listed here on 11-21 are now causes C1–C5 and steps J1–J5 in §14.5b.)*
-6. Still open from earlier: the `s235-edge` listening question; making the speech-check window choice repeatable; the weekly audio-only upload fixture case; §13.3 acceptance items and the capacity measurement; `max_cost_minor_units` (200) is not enforced anywhere.
+6. Still open from earlier: the `s235-edge` listening question; making the speech-check window choice repeatable; the weekly audio-only upload fixture case; §13.3 acceptance items and the capacity measurement; `max_cost_minor_units` (200) is not enforced anywhere (*dropped 11-25*, §15.3 item 3).
 
 ## 15. Second implementation review, 2026-11-23
 
@@ -2464,6 +2464,23 @@ provisional; the window hashes and held-out listening are not done). Each fix st
    equivalent measured stop, before dispatch. Admission checks the plan hash and notification mode but can dispatch against a
    closed or expired operation; reject those cases, and test pause and resume. Under G17, pass stage C before the freeze, then
    dispatch audio separately on that revision. R21 puts production-provider qualification before weekly takeover.
+
+   **11-25, admission and spend.**
+   - **Admission is fixed.** `HistoricAudioServiceDispatcher` now refuses an operation that is not `planned` or
+     `running`, or that has no live accepted deadline. A dry run is refused the same way.
+     Test: `HistoricAudioServiceDispatcherTest::an_operation_not_admitting_work_dispatches_nothing_even_in_a_dry_run`,
+     across all six cases.
+   - **The spend ceiling is dropped, not built** (operator, 11-25). Nothing records spend per operation: the cost
+     ledger was deleted on 09-02, and the talk-type and speaker-name calls log no run id. A field that reads as a
+     limit but stops nothing is worse than no field.
+     - **The stop is now the pass.** Every dispatch names its services, and the operator checks paid spend (the
+       `OpenAI chat completion usage` log lines, or the provider dashboard) between passes. These runs transcribe on
+       the local Whisper, so the spend is chat calls only.
+     - **Owed:** a later release drops the `max_cost_minor_units` column (expand/contract). Nothing reads or writes
+       it now.
+     - The checkpoint's `accepted_cost_minor_units` (the video checkpoint planner) is likewise a sum nothing
+       enforces. It is left for the video tooling's closeout.
+   - **Pause and resume are still untested.**
 
 ### 15.4 Confirmed correct by the reviewer
 
