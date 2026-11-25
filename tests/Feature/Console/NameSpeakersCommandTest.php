@@ -24,6 +24,9 @@ class NameSpeakersCommandTest extends TestCase
 
     private string $report;
 
+    /** @var list<string> */
+    private array $undo = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -39,6 +42,11 @@ class NameSpeakersCommandTest extends TestCase
     {
         if (is_file($this->report)) {
             unlink($this->report);
+        }
+        foreach ($this->undo as $path) {
+            if (is_file($path)) {
+                unlink($path);
+            }
         }
 
         parent::tearDown();
@@ -96,6 +104,113 @@ class NameSpeakersCommandTest extends TestCase
         $this->artisan('speakers:name', ['--json' => $this->report])->assertSuccessful();
 
         $this->assertArrayNotHasKey('verdicts', $this->report());
+    }
+
+    // ── Applying named verdicts ──────────────────────────────────────────────
+
+    #[Test]
+    public function apply_writes_a_named_verdict_as_an_automatic_name(): void
+    {
+        $brian = Preacher::factory()->create(['name' => 'Brian Hassler']);
+        $this->recording($brian, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+        $named = $this->unnamed('2024-05-12', 'morning', [0.99, 0.141]);
+        $this->mention('2024-05-12', 'morning', $brian->id);
+        $undo = $this->undoPath();
+
+        $this->artisan('speakers:name', ['--apply' => true, '--undo' => $undo, '--json' => $this->report])->assertSuccessful();
+
+        $fresh = $named->fresh();
+        $this->assertSame($brian->id, $fresh->preacher_id);
+        $this->assertSame('Brian Hassler', $fresh->preacher);
+        $this->assertSame(PreacherSource::SpeakerModel, $fresh->preacher_source);
+        $this->assertFalse($fresh->needs_preacher_review);
+        $this->assertEqualsWithDelta(0.99, (float) $fresh->preacher_confidence, 0.01);
+        $this->assertSame(1, $this->report()['applied']);
+    }
+
+    /**
+     * Automatic names are never reference: the library trusts only names a tag or a person gave.
+     */
+    #[Test]
+    public function an_automatic_name_never_joins_the_voice_library(): void
+    {
+        $brian = Preacher::factory()->create(['name' => 'Brian Hassler']);
+        $this->recording($brian, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+        $this->unnamed('2024-05-12', 'morning', [0.99, 0.141]);
+        $this->mention('2024-05-12', 'morning', $brian->id);
+
+        $this->artisan('speakers:name', ['--apply' => true, '--undo' => $this->undoPath()])->assertSuccessful();
+        $this->artisan('speakers:name', ['--measure' => true, '--json' => $this->report])->assertSuccessful();
+
+        $this->assertSame(1, $this->report()['recordings']);
+    }
+
+    #[Test]
+    public function apply_never_touches_a_name_a_person_or_a_tag_gave(): void
+    {
+        $brian = Preacher::factory()->create(['name' => 'Brian Hassler']);
+        $other = Preacher::factory()->create(['name' => 'Someone Else']);
+        $this->recording($brian, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+        $confirmed = $this->recording($other, [0.99, 0.141], '2024-05-12', PreacherSource::Manual);
+        $this->mention('2024-05-12', 'morning', $brian->id);
+
+        $this->artisan('speakers:name', ['--apply' => true, '--undo' => $this->undoPath()])->assertSuccessful();
+
+        $this->assertSame($other->id, $confirmed->fresh()->preacher_id);
+        $this->assertSame(PreacherSource::Manual, $confirmed->fresh()->preacher_source);
+    }
+
+    #[Test]
+    public function apply_leaves_recommendations_and_waiting_recordings_unnamed(): void
+    {
+        $brian = Preacher::factory()->create(['name' => 'Brian Hassler']);
+        $this->recording($brian, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+        $weak = $this->unnamed('2024-05-12', 'morning', [0.0, 1.0]);
+
+        $this->artisan('speakers:name', ['--apply' => true, '--undo' => $this->undoPath()])->assertSuccessful();
+
+        $this->assertNull($weak->fresh()->preacher_id);
+        $this->assertSame(PreacherSource::Default, $weak->fresh()->preacher_source);
+    }
+
+    #[Test]
+    public function apply_saves_what_it_replaced_so_it_can_be_undone(): void
+    {
+        $brian = Preacher::factory()->create(['name' => 'Brian Hassler']);
+        $this->recording($brian, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+        $named = $this->unnamed('2024-05-12', 'morning', [0.99, 0.141]);
+        $this->mention('2024-05-12', 'morning', $brian->id);
+        $undo = $this->undoPath();
+
+        $this->artisan('speakers:name', ['--apply' => true, '--undo' => $undo])->assertSuccessful();
+
+        $saved = json_decode((string) file_get_contents($undo), true);
+        $this->assertSame($named->id, $saved[0]['id']);
+        $this->assertSame('default', $saved[0]['preacher_source']);
+        $this->assertNull($saved[0]['preacher_id']);
+    }
+
+    #[Test]
+    public function apply_refuses_to_run_without_an_undo_file_or_alongside_measure(): void
+    {
+        $this->artisan('speakers:name', ['--apply' => true])->assertFailed();
+        $this->artisan('speakers:name', ['--apply' => true, '--measure' => true, '--undo' => $this->undoPath()])->assertFailed();
+    }
+
+    #[Test]
+    public function apply_can_be_limited_to_chosen_sermons(): void
+    {
+        $brian = Preacher::factory()->create(['name' => 'Brian Hassler']);
+        $this->recording($brian, [1.0, 0.0], '2010-01-03', PreacherSource::Id3);
+        $first = $this->unnamed('2024-05-12', 'morning', [0.99, 0.141]);
+        $second = $this->unnamed('2024-05-19', 'morning', [0.99, 0.141]);
+        $this->mention('2024-05-12', 'morning', $brian->id);
+        $this->mention('2024-05-19', 'morning', $brian->id);
+
+        $this->artisan('speakers:name', ['--apply' => true, '--undo' => $this->undoPath(), '--sermon' => [$first->id]])->assertSuccessful();
+
+        $this->assertSame($brian->id, $first->fresh()->preacher_id);
+        $this->assertNull($second->fresh()->preacher_id);
     }
 
     #[Test]
@@ -282,6 +397,13 @@ class NameSpeakersCommandTest extends TestCase
         SpeakerEmbedding::factory()->create(['sermon_id' => $sermon->id, 'embedding' => $vector]);
 
         return $sermon;
+    }
+
+    private function undoPath(): string
+    {
+        $this->undo[] = $path = dirname($this->report).'/undo-'.uniqid().'.json';
+
+        return $path;
     }
 
     private function mention(string $date, string $service, int $preacherId): void

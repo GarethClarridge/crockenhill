@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Data\SpeakerNamingVerdict;
 use App\Enums\PreacherSource;
+use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\SpeakerEmbedding;
 use App\Services\Preacher\EcapaSpeakerIdentificationService;
@@ -14,6 +15,8 @@ use App\Services\Preacher\SpeakerNamingRule;
 use App\Services\Preacher\SpeakerVoiceLibrary;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Preview and measure the speaker-naming rule (video plan §4.1f W12 steps 5–6).
@@ -42,6 +45,9 @@ class NameSpeakersCommand extends Command
         {--measure : Score the rule against confirmed names instead of previewing unnamed recordings}
         {--from= : With --measure, score only recordings dated on or after this day (YYYY-MM-DD); the library stays whole}
         {--exclude= : With --measure, a JSON file listing sermon ids to leave out of the scoring}
+        {--apply : Write each named verdict onto its sermon as an automatic name (needs --undo, not with --measure)}
+        {--undo= : With --apply, the JSON file that records what each written sermon held before}
+        {--sermon=* : Only these sermon ids}
         {--detail : Include every recording\'s verdict and evidence in the JSON report}
         {--json= : Write the report to this path as JSON}';
 
@@ -50,6 +56,18 @@ class NameSpeakersCommand extends Command
     public function handle(SpeakerNaming $naming, SpeakerNamingRule $rule, SpeakerVoiceLibrary $library): int
     {
         $measure = (bool) $this->option('measure');
+        $apply = (bool) $this->option('apply');
+        $undoPath = is_string($this->option('undo')) ? (string) $this->option('undo') : '';
+
+        if ($apply && ($measure || $undoPath === '' || ! is_dir(dirname($undoPath)))) {
+            $this->error('--apply needs --undo=<file in an existing folder> and cannot be combined with --measure.');
+
+            return self::FAILURE;
+        }
+
+        $applied = 0;
+        $undo = [];
+        $sermonIds = array_values(array_map(intval(...), (array) $this->option('sermon')));
         $counts = $measure ? $this->recordingCounts() : [];
         $cohortOf = array_map(fn (int $count): string => $this->cohortFor($count), $counts);
         $minCommon = (int) config('media-processing.speaker_identification.naming.voice_alone_min_recordings', 50);
@@ -60,13 +78,18 @@ class NameSpeakersCommand extends Command
         $verdicts = [];
         $detail = (bool) $this->option('detail');
 
-        $this->recordings($measure, $this->fromDate(), $this->excludedIds())->lazyById(200)->each(function (Sermon $sermon) use ($naming, $rule, $library, $measure, $cohortOf, $counts, $minCommon, $detail, &$report, &$conflicts, &$verdicts, &$bars): void {
+        $this->recordings($measure, $this->fromDate(), $this->excludedIds(), $sermonIds)->lazyById(200)->each(function (Sermon $sermon) use ($naming, $rule, $library, $measure, $apply, $undoPath, $cohortOf, $counts, $minCommon, $detail, &$report, &$conflicts, &$verdicts, &$bars, &$applied, &$undo): void {
             $evidence = $naming->evidenceForSermon($sermon);
             $verdict = $rule->decide($evidence['written'], $evidence['voice']);
             $cohort = $measure ? ($cohortOf[$sermon->preacher_id] ?? 'visitor') : 'unnamed';
 
             foreach (['all', $cohort] as $bucket) {
                 $report = $this->tally($report, $bucket, $verdict, $evidence['voice'], $measure ? $sermon->preacher_id : null);
+            }
+
+            if ($apply && $verdict->outcome === SpeakerNamingVerdict::NAMED && $verdict->preacherId !== null && $this->writeName($sermon, $verdict, $undo)) {
+                $applied++;
+                file_put_contents($undoPath, json_encode($undo, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
             }
 
             if ($measure) {
@@ -96,6 +119,11 @@ class NameSpeakersCommand extends Command
         });
 
         $output = $report['all'] + ['conflicts' => $conflicts, 'cohorts' => array_diff_key($report, ['all' => true])];
+        if ($apply) {
+            $output['applied'] = $applied;
+            Cache::forget('admin_preacher_list');
+            Cache::forget('public_preacher_list');
+        }
         if ($measure) {
             $output['voice_alone'] = ['min_recordings' => $minCommon, 'bars' => $this->formatBars($bars)];
         }
@@ -139,13 +167,15 @@ class NameSpeakersCommand extends Command
 
     /**
      * @param  list<int>  $excluded
+     * @param  list<int>  $only
      * @return Builder<Sermon>
      */
-    private function recordings(bool $measure, ?string $from = null, array $excluded = []): Builder
+    private function recordings(bool $measure, ?string $from = null, array $excluded = [], array $only = []): Builder
     {
         $confirmed = [PreacherSource::Id3->value, PreacherSource::Manual->value];
 
         return Sermon::query()
+            ->when($only !== [], fn (Builder $query) => $query->whereIn('id', $only))
             ->when(
                 $measure,
                 fn (Builder $query) => $query
@@ -174,6 +204,59 @@ class NameSpeakersCommand extends Command
             ->pluck('recordings', 'preacher_id')
             ->map(fn (mixed $count): int => (int) $count)
             ->all();
+    }
+
+    /**
+     * Write a named verdict as an automatic name, unless the name was confirmed in the meantime.
+     *
+     * The source is re-read under a row lock: identification takes minutes, and a name a tag or a
+     * person has since confirmed must never be overwritten by a result computed before it existed.
+     * The source `speaker_model` marks the name as automatic, so the voice library (which trusts only
+     * `id3` and `manual`) never takes it as reference. What the row held before goes into `$undo`.
+     *
+     * @param  list<array<string, mixed>>  $undo
+     */
+    private function writeName(Sermon $sermon, SpeakerNamingVerdict $verdict, array &$undo): bool
+    {
+        $preacher = Preacher::query()->find($verdict->preacherId);
+
+        if (! $preacher instanceof Preacher) {
+            return false;
+        }
+
+        $confirmed = [PreacherSource::Id3->value, PreacherSource::Manual->value];
+
+        return DB::transaction(function () use ($sermon, $verdict, $preacher, $confirmed, &$undo): bool {
+            $current = Sermon::query()
+                ->whereKey($sermon->id)
+                ->where(fn (Builder $query) => $query->whereNull('preacher_source')->orWhereNotIn('preacher_source', $confirmed))
+                ->lockForUpdate()
+                ->first();
+
+            if (! $current instanceof Sermon) {
+                return false;
+            }
+
+            $undo[] = [
+                'id' => $current->id,
+                'preacher' => $current->getRawOriginal('preacher'),
+                'preacher_id' => $current->preacher_id,
+                'preacher_source' => $current->getRawOriginal('preacher_source'),
+                'preacher_confidence' => $current->preacher_confidence,
+                'needs_preacher_review' => (bool) $current->needs_preacher_review,
+                'naming' => $verdict->toArray(),
+            ];
+
+            $current->forceFill([
+                'preacher_id' => $preacher->id,
+                'preacher' => $preacher->name,
+                'preacher_source' => PreacherSource::SpeakerModel,
+                'preacher_confidence' => $verdict->voiceSimilarity,
+                'needs_preacher_review' => false,
+            ])->save();
+
+            return true;
+        });
     }
 
     private function cohortFor(int $count): string
@@ -310,7 +393,11 @@ class NameSpeakersCommand extends Command
             ['group', 'recordings', 'named', 'proposal', 'conflict', 'waits', ...($measure ? ['named wrong', 'voice top-1'] : [])],
             $rows,
         );
-        $this->info($measure ? 'Measurement over confirmed names. Nothing written.' : 'Preview over unnamed recordings. Nothing written.');
+        $this->info(match (true) {
+            $measure => 'Measurement over confirmed names. Nothing written.',
+            isset($output['applied']) => "Applied: {$output['applied']} sermons named.",
+            default => 'Preview over unnamed recordings. Nothing written.',
+        });
     }
 
     /**
