@@ -86,6 +86,26 @@ class InteriorSpeechCoverageTest extends TestCase
         $this->assertSame('', $lost[0]['text']);
     }
 
+    /** Review finding 9: two touching 0.7 s cues are 1.4 s of speech, whatever the floor says of each alone. */
+    #[Test]
+    public function adjacent_short_cues_count_as_the_continuous_speech_they_are(): void
+    {
+        $before = $this->composition();
+        $after = ServiceStructure::fromSections(array_values(array_filter($before->sections, static fn (ServiceStructureSection $section): bool => $section->startTime !== 3252.35)), model: 'mock');
+        $cues = [
+            ['start' => 3300.0, 'end' => 3300.7, 'text' => 'Please'],
+            ['start' => 3300.7, 'end' => 3301.4, 'text' => 'sit down.'],
+        ];
+        $timeline = AudioTimeline::fromJson(AudioTimelineFixture::json([[3295, 3305, 0.05, 0.9]], 3500.0));
+
+        $lost = (new InteriorSpeechCoverage)->newlyUncovered($before, $after, $cues, $timeline);
+
+        $this->assertCount(1, $lost);
+        $this->assertSame('Please sit down.', $lost[0]['text']);
+        $this->assertLessThanOrEqual(3300.0, $lost[0]['start']);
+        $this->assertGreaterThanOrEqual(3301.4, $lost[0]['end']);
+    }
+
     #[Test]
     public function lost_coverage_without_a_timeline_is_reported_as_unverifiable_never_as_silence(): void
     {

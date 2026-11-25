@@ -27,6 +27,9 @@ final class InteriorSpeechCoverage
 {
     public const float MINIMUM_SECONDS = 1.0;
 
+    /** Speech pieces this close are one stretch of speech (a transcript line break is not a silence). */
+    public const float JOIN_SECONDS = 0.5;
+
     public const string EVIDENCE_MISSING = 'Coverage evidence is missing.';
 
     /** The run's sound classification, or null when missing or unreadable (which never reads as silence). */
@@ -101,7 +104,7 @@ final class InteriorSpeechCoverage
             return array_map(static fn (array $region): array => ['start' => $region[0], 'end' => $region[1], 'text' => self::EVIDENCE_MISSING], $regions);
         }
 
-        $found = [];
+        $pieces = [];
         $spoken = [];
 
         foreach ($cues as $cue) {
@@ -113,23 +116,51 @@ final class InteriorSpeechCoverage
                 $start = max($from, $cueStart);
                 $end = min($to, $cueEnd);
 
-                if ($end - $start >= self::MINIMUM_SECONDS && $timeline->speechShare($start, $end) > 0.0) {
-                    $found[] = ['start' => $start, 'end' => $end, 'text' => (string) ($cue['text'] ?? '')];
+                if ($end > $start && $timeline->speechShare($start, $end) > 0.0) {
+                    $pieces[] = ['start' => $start, 'end' => $end, 'text' => (string) ($cue['text'] ?? '')];
                 }
             }
         }
 
         usort($spoken, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
 
+        // Untranscribed speech is the classifier's own speech windows inside the untranscribed time, not the
+        // whole stretch because some window of it speaks.
         foreach (self::subtract($regions, $spoken) as [$start, $end]) {
-            if ($end - $start >= self::MINIMUM_SECONDS && $timeline->speechShare($start, $end) > 0.0) {
-                $found[] = ['start' => $start, 'end' => $end, 'text' => ''];
+            foreach ($timeline->speechSpans($start, $end) as [$speechStart, $speechEnd]) {
+                $pieces[] = ['start' => $speechStart, 'end' => $speechEnd, 'text' => ''];
             }
         }
 
-        usort($found, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+        return $this->continuousSpeech($pieces);
+    }
 
-        return $found;
+    /**
+     * Pieces of speech joined where they touch (or lie within {@see self::JOIN_SECONDS}), and the floor
+     * applied to each joined stretch: two adjacent 0.7 s cues are 1.4 s of speech, not two slivers.
+     *
+     * @param  list<Stretch>  $pieces
+     * @return list<Stretch>
+     */
+    private function continuousSpeech(array $pieces): array
+    {
+        usort($pieces, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+        $joined = [];
+
+        foreach ($pieces as $piece) {
+            $last = array_key_last($joined);
+
+            if ($last !== null && $piece['start'] <= $joined[$last]['end'] + self::JOIN_SECONDS) {
+                $joined[$last]['end'] = max($joined[$last]['end'], $piece['end']);
+                $joined[$last]['text'] = trim($joined[$last]['text'].' '.$piece['text']);
+
+                continue;
+            }
+
+            $joined[] = $piece;
+        }
+
+        return array_values(array_filter($joined, static fn (array $stretch): bool => $stretch['end'] - $stretch['start'] >= self::MINIMUM_SECONDS));
     }
 
     /** @return array{0: float, 1: float}|null */

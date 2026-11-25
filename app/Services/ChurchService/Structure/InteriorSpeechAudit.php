@@ -68,7 +68,8 @@ final class InteriorSpeechAudit
             if ($to > $from) {
                 $spoken[] = [$from, $to];
 
-                if ($to - $from >= 0.5) {
+                // With a timeline, only text the classifier hears speech under: a sung line is not what was said.
+                if ($to - $from >= 0.5 && (! $timeline instanceof AudioTimeline || $timeline->speechShare($from, $to) > 0.0)) {
                     $text[] = trim((string) ($cue['text'] ?? ''));
                 }
             }

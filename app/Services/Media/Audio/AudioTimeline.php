@@ -276,6 +276,38 @@ final readonly class AudioTimeline
     }
 
     /**
+     * The parts of a span lying in windows whose speech score reaches the cut-off, as disjoint
+     * [start, end] pairs in order (touching windows join).
+     *
+     * @return list<array{0: float, 1: float}>
+     */
+    public function speechSpans(float $from, float $to): array
+    {
+        $spans = [];
+
+        foreach ($this->windows as $window) {
+            $start = max($from, $window['start']);
+            $end = min($to, $window['end']);
+
+            if ($end <= $start || $window['speech'] < self::SPEECH_CUTOFF) {
+                continue;
+            }
+
+            $last = count($spans) - 1;
+
+            if ($last >= 0 && $start <= $spans[$last][1]) {
+                $spans[$last][1] = max($spans[$last][1], $end);
+
+                continue;
+            }
+
+            $spans[] = [$start, $end];
+        }
+
+        return $spans;
+    }
+
+    /**
      * @param  callable(array{start: float, end: float, music: float, speech: float, singing: float, choir?: float}): bool  $counts
      */
     private function share(float $from, float $to, callable $counts): float

@@ -63,6 +63,19 @@ class InteriorSpeechAuditTest extends TestCase
         $this->assertEqualsWithDelta(30.0, collect($audit['gaps'])->firstWhere('start', 3351.07)['words_speech_seconds'], 0.5);
     }
 
+    /** Review finding 9: a mixed gap's text is what was spoken there, not the words sung beside it. */
+    #[Test]
+    public function a_gaps_text_leaves_out_cues_whose_overlap_holds_no_speech(): void
+    {
+        $cues = [
+            ['start' => 3355.0, 'end' => 3365.0, 'text' => 'Our next hymn is forty-two.'],
+            ['start' => 3370.0, 'end' => 3390.0, 'text' => 'Sung words of the hymn'],
+        ];
+        $audit = (new InteriorSpeechAudit)->audit(self::SPANS, $cues, $this->timeline([[3355, 3365, 0.05, 0.9], [3370, 3390, 0.9, 0.05]]));
+
+        $this->assertSame('Our next hymn is forty-two.', collect($audit['gaps'])->firstWhere('start', 3351.07)['text']);
+    }
+
     #[Test]
     public function gaps_under_a_second_and_the_outside_of_the_recording_are_not_gaps(): void
     {
