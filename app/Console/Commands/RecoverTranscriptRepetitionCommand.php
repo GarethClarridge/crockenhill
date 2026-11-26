@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Actions\FlagSermonTextPredatesEvidence;
-use App\Actions\FlagSuspectTranscriptRepetition;
 use App\Data\ChurchServiceTranscript;
 use App\Data\SuspectTranscriptBlock;
 use App\Models\MediaProcessingLog;
@@ -66,7 +64,6 @@ class RecoverTranscriptRepetitionCommand extends Command
         ServiceTranscriptRepetitionRecovery $recovery,
         TranscriptRepetitionRepair $repair,
         ServiceArtifactStorage $artifacts,
-        FlagSuspectTranscriptRepetition $hold,
         HistoricStagingContextRegistry $stagingContexts,
     ): int {
         try {
@@ -110,7 +107,7 @@ class RecoverTranscriptRepetitionCommand extends Command
             $report['considered']++;
 
             $outcome = $this->withRunContext($stagingContexts, $run, function () use (
-                $run, $transcripts, $screen, $recovery, $repair, $artifacts, $hold, &$report
+                $run, $transcripts, $screen, $recovery, $repair, $artifacts, &$report
             ): string {
                 $transcript = $transcripts->tryRead($run);
 
@@ -135,7 +132,7 @@ class RecoverTranscriptRepetitionCommand extends Command
                 $report['attempted']++;
 
                 return $this->recoverRun(
-                    $run, $transcript, $source, $recovery, $repair, $artifacts, $hold, $report,
+                    $run, $transcript, $source, $recovery, $repair, $artifacts, $report,
                 );
             });
 
@@ -163,7 +160,6 @@ class RecoverTranscriptRepetitionCommand extends Command
         ServiceTranscriptRepetitionRecovery $recovery,
         TranscriptRepetitionRepair $repair,
         ServiceArtifactStorage $artifacts,
-        FlagSuspectTranscriptRepetition $hold,
         array &$report,
     ): string {
         $execute = (bool) $this->option('execute');
@@ -201,24 +197,17 @@ class RecoverTranscriptRepetitionCommand extends Command
 
         $blocks = app(ServiceTranscriptRepetitionScreen::class)->screen($result->transcript);
 
-        // Stamped (in the same write) before the hold is revisited: the hold
-        // can be withdrawn here, and a withdrawal with no record of why would
-        // leave a repaired sermon indistinguishable from one that never looped.
-        $run->installServiceTranscript(
+        // Installing revisits both holds: the repetition hold follows the new cues, and
+        // sermon text sliced from the replaced transcript still contains every repetition,
+        // so it is held instead rather than the queue emptying with nothing changed.
+        $holds = $run->installServiceTranscript(
             $path,
             $result->transcript,
             array_map(static fn (SuspectTranscriptBlock $block): array => $block->toArray(), $blocks),
         );
 
-        $outcome = $hold($run, $blocks);
-        $report['holds_withdrawn'] += $outcome['withdrawn'];
-
-        // The loop is gone from the transcript, so the repetition hold above is
-        // rightly withdrawn — but the saved sermon text was sliced from the
-        // transcript this run has just replaced and still contains every
-        // repetition. Withdrawing one hold without raising the other empties
-        // the queue while changing nothing a reader sees.
-        $report['derivation_holds_raised'] += app(FlagSermonTextPredatesEvidence::class)($run)['raised'];
+        $report['holds_withdrawn'] += $holds['repetition']['withdrawn'];
+        $report['derivation_holds_raised'] += $holds['derivation']['raised'];
 
         return sprintf(
             'recovered %d of %d block(s), %d still looping, +%d words',

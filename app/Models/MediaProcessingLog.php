@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Actions\RedetectForCorpusRerun;
 use App\Actions\RedetectStructureOnRecoveredEvidence;
+use App\Actions\RescreenTranscriptHolds;
 use App\Actions\RetranscribeForCorpusRerun;
 use App\Actions\WithdrawCorpusRerunRound;
 use App\Data\ChurchServiceTranscript;
@@ -1602,9 +1603,12 @@ class MediaProcessingLog extends Model
      * correctly re-sliced sermon then read as stale, and a re-transcription
      * without a re-slice would have read as current.
      *
+     * The run's transcript holds are then screened against the new cues.
+     *
      * @param  list<SuspectTranscriptBlockShape>|null  $suspectBlocks
+     * @return array{repetition: array{raised: int, withdrawn: int}, derivation: array{raised: int, withdrawn: int}}
      */
-    public function installServiceTranscript(string $path, ChurchServiceTranscript $transcript, ?array $suspectBlocks = null): void
+    public function installServiceTranscript(string $path, ChurchServiceTranscript $transcript, ?array $suspectBlocks = null): array
     {
         $contentHash = self::hashServiceTranscriptContent($transcript);
 
@@ -1620,6 +1624,8 @@ class MediaProcessingLog extends Model
 
             return $metadata;
         });
+
+        return app(RescreenTranscriptHolds::class)($this, $transcript);
     }
 
     /**
