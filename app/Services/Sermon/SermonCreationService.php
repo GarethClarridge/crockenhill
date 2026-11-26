@@ -15,17 +15,19 @@ use App\Enums\SermonService;
 use App\Enums\SermonSourceType;
 use App\Enums\SermonTitleProvenance;
 use App\Enums\SermonUpsertAction;
+use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
 use App\Enums\TitleGenerationStrategy;
 use App\Exceptions\SeedResidueException;
 use App\Exceptions\SermonRichnessDowngradeException;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
-use App\Support\NonPersonPreacherName;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Preacher\PreacherResolutionService;
 use App\Support\MediaAssetPath;
+use App\Support\NonPersonPreacherName;
 use App\Support\PlaceholderSermonTitle;
 use App\Support\SeedSignature;
 use App\Traits\SanitizesLogData;
@@ -95,7 +97,7 @@ class SermonCreationService
             ?? $this->findByDateServiceAndType($sermonDate, $service, $options);
 
         if (blank($existing)) {
-            return $this->withRecordingEnd($this->withReviewedSeries($this->createFresh($processingLog, $options, $sermonDate, $service), $options), $processingLog, $options);
+            return $this->withRecordingCompleteness($this->withReviewedSeries($this->createFresh($processingLog, $options, $sermonDate, $service), $options), $processingLog, $options);
         }
 
         $this->assertNotSeeded($existing);
@@ -105,7 +107,7 @@ class SermonCreationService
         $incomingLevel = $this->detectIncomingRichness($processingLog, $options);
         $action = $this->decideUpsertAction($existingLevel, $incomingLevel);
 
-        return $this->withRecordingEnd($this->withReviewedSeries(match ($action) {
+        return $this->withRecordingCompleteness($this->withReviewedSeries(match ($action) {
             SermonUpsertAction::Enrich => $this->enrichExisting($existing, $processingLog, $options),
             SermonUpsertAction::Replace => $this->replaceExisting($existing, $processingLog, $options),
             SermonUpsertAction::Reject => $this->rejectOrForce(
@@ -120,31 +122,40 @@ class SermonCreationService
     }
 
     /**
-     * R1: the main sermon takes the run's judgement of how its recording ends.
+     * Mark what the recording is missing: its ending (R1) or sound lost to a dead feed inside it.
      *
-     * A lost ending sets `partial_recording`, a complete one clears a flag the pipeline set before;
-     * an ambiguous ending changes nothing and waits for the operator. A flag the pipeline did not
-     * set (by hand, or imported) is never touched, nor one the operator cleared, so a retry keeps a
-     * manual decision.
+     * The main sermon takes the run's judgement of how its recording ends, and any sermon or talk
+     * whose own section carries the dead-feed flag is partial, since those words cannot be restored.
+     * A complete recording clears a flag the pipeline set before; an ambiguous ending alone changes
+     * nothing and waits for the operator. A flag the pipeline did not set (by hand, or imported) is
+     * never touched, nor one the operator cleared, so a retry keeps a manual decision.
      */
-    private function withRecordingEnd(Sermon $sermon, MediaProcessingLog $processingLog, SermonCreationOptions $options): Sermon
+    private function withRecordingCompleteness(Sermon $sermon, MediaProcessingLog $processingLog, SermonCreationOptions $options): Sermon
     {
-        $assessment = data_get($processingLog->processing_metadata?->toArray(), 'recording_tail');
+        $assessment = $options->publishingSection instanceof ServiceSection
+            ? null
+            : data_get($processingLog->processing_metadata?->toArray(), 'recording_tail');
+        $assessment = is_array($assessment) ? $assessment : null;
+        $recorded = $sermon->recording_metadata ?? [];
+        $deadFeed = $this->hasDeadFeedInside($processingLog, $options->publishingSection);
+        $deadFeedCleared = ! $deadFeed && ($recorded['dead_feed_inside'] ?? false) === true;
 
-        if ($options->publishingSection instanceof ServiceSection || ! is_array($assessment)) {
+        if ($assessment === null && ! $deadFeed && ! $deadFeedCleared) {
             return $sermon;
         }
 
-        $recorded = $sermon->recording_metadata ?? [];
         $source = $recorded['partial_recording_source'] ?? null;
         // An operator's decision either way is theirs (`manual`); otherwise the pipeline owns an unset flag or one it set.
         $pipelineOwnsFlag = $source !== 'manual' && (! $sermon->partial_recording || $source === 'pipeline');
-        $proposed = $assessment['partial_recording'] ?? null;
+        $proposed = $deadFeed ? true : ($assessment['partial_recording'] ?? ($deadFeedCleared ? false : null));
         $updates = ['recording_metadata' => [
             ...$recorded,
-            'tail' => $assessment['tail'] ?? null,
-            'decision' => $assessment['decision'] ?? null,
-            'last_words' => $assessment['last_words'] ?? null,
+            ...($assessment === null ? [] : [
+                'tail' => $assessment['tail'] ?? null,
+                'decision' => $assessment['decision'] ?? null,
+                'last_words' => $assessment['last_words'] ?? null,
+            ]),
+            'dead_feed_inside' => $deadFeed,
             'processing_id' => $processingLog->processing_id,
             'assessed_at' => now()->toIso8601String(),
         ]];
@@ -157,6 +168,22 @@ class SermonCreationService
         $sermon->forceFill($updates)->save();
 
         return $sermon;
+    }
+
+    /**
+     * Whether the recording's own section (a talk's, or the run's sermon sections) lost sound inside it.
+     */
+    private function hasDeadFeedInside(MediaProcessingLog $processingLog, ?ServiceSection $publishingSection): bool
+    {
+        $sections = $publishingSection instanceof ServiceSection
+            ? collect([$publishingSection])
+            : $processingLog->serviceSections()->where('section_type', ServiceSectionType::Sermon->value)->get();
+
+        return $sections->contains(fn (ServiceSection $section): bool => in_array(
+            ServiceStructureValidator::FLAG_TALK_AUDIO_DROPOUT,
+            (array) ($section->metadata?->toArray()['review_flags'] ?? []),
+            true,
+        ));
     }
 
     /**

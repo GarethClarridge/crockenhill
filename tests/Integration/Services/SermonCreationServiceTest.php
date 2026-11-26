@@ -13,6 +13,7 @@ use App\Enums\SermonService;
 use App\Enums\SermonSourceType;
 use App\Enums\SermonTitleProvenance;
 use App\Enums\ServiceSectionPublicationStatus;
+use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
 use App\Enums\TitleGenerationStrategy;
 use App\Exceptions\SermonRichnessDowngradeException;
@@ -1078,6 +1079,84 @@ class SermonCreationServiceTest extends TestCase
 
         $this->assertFalse($sermon->fresh()->partial_recording);
         $this->assertSame('ambiguous_ending', $sermon->fresh()->recording_metadata['decision']);
+    }
+
+    #[Test]
+    #[TestWith([null])]
+    #[TestWith(['complete_padded'])]
+    #[TestWith(['ambiguous_ending'])]
+    public function a_sermon_with_a_dead_feed_inside_it_is_marked_partial_whatever_its_ending(?string $decision): void
+    {
+        $run = $decision === null
+            ? MediaProcessingLog::factory()->audio()->create(['processing_intent' => ProcessingIntent::WholeService, 'processing_metadata' => []])
+            : $this->runWithTail($decision, $decision === 'complete_padded' ? false : null, '2009-04-05');
+        $this->sectionWithDropout($run, ServiceSectionType::Sermon);
+
+        $sermon = $this->service->createSermon($run, $this->tailOptions('2009-04-05'));
+
+        $this->assertTrue($sermon->fresh()->partial_recording);
+        $this->assertSame('pipeline', $sermon->fresh()->recording_metadata['partial_recording_source']);
+        $this->assertTrue($sermon->fresh()->recording_metadata['dead_feed_inside']);
+    }
+
+    #[Test]
+    public function a_talk_with_a_dead_feed_inside_it_is_marked_partial(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create();
+        $section = $this->sectionWithDropout($log, ServiceSectionType::ShortTalk);
+
+        $talk = $this->service->createSermon($log, $this->optionsForTestimony($log, $section, 'sermons/audio/talk.mp3'));
+
+        $this->assertTrue($talk->fresh()->partial_recording);
+        $this->assertSame('pipeline', $talk->fresh()->recording_metadata['partial_recording_source']);
+    }
+
+    #[Test]
+    public function a_dead_feed_inside_a_talk_does_not_mark_the_runs_sermon(): void
+    {
+        $run = $this->runWithTail('complete_padded', false, '2009-04-12');
+        $this->sectionWithDropout($run, ServiceSectionType::ShortTalk);
+
+        $sermon = $this->service->createSermon($run, $this->tailOptions('2009-04-12'));
+
+        $this->assertFalse($sermon->fresh()->partial_recording);
+    }
+
+    #[Test]
+    public function an_operators_clear_of_a_dead_feed_partial_flag_survives_a_retry(): void
+    {
+        $run = $this->runWithTail('complete_padded', false, '2009-04-19');
+        $this->sectionWithDropout($run, ServiceSectionType::Sermon);
+        $sermon = $this->service->createSermon($run, $this->tailOptions('2009-04-19'));
+
+        $this->actingAs(User::factory()->create());
+        app(SaveSermonDetails::class)->correctReference($sermon->fresh(), $sermon->reference, false);
+        $retried = $this->service->createSermon($run->fresh(), $this->tailOptions('2009-04-19'));
+
+        $this->assertFalse($retried->fresh()->partial_recording);
+        $this->assertSame('manual', $retried->fresh()->recording_metadata['partial_recording_source']);
+    }
+
+    #[Test]
+    public function a_pipeline_flag_is_cleared_once_the_dead_feed_is_no_longer_found(): void
+    {
+        $run = MediaProcessingLog::factory()->audio()->create(['processing_intent' => ProcessingIntent::WholeService, 'processing_metadata' => []]);
+        $section = $this->sectionWithDropout($run, ServiceSectionType::Sermon);
+        $this->service->createSermon($run, $this->tailOptions('2009-04-26'));
+        $section->delete();
+
+        $retried = $this->service->createSermon($run->fresh(), $this->tailOptions('2009-04-26'));
+
+        $this->assertFalse($retried->fresh()->partial_recording);
+    }
+
+    private function sectionWithDropout(MediaProcessingLog $run, ServiceSectionType $type): ServiceSection
+    {
+        return ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => $type,
+            'metadata' => ['review_flags' => ['structure_talk_audio_dropout']],
+        ]);
     }
 
     private function runWithTail(string $decision, ?bool $partial, string $date): MediaProcessingLog
