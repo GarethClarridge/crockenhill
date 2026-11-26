@@ -220,10 +220,11 @@ recordings is proposed or waits.
 
 After the release that adds the `wrong_recording` reason, and before item 9 step 3 so no copy enters the
 voice library. First: production's sermon of 2006-05-28 evening, "God's Soverign Favour To David", holds
-a copy of the 2006-05-14 "Ambition" recording (local row 284; operator listened 2026-11-26). Confirm
-production's file is the same copy, then run `php artisan sermons:record-without-recording <production id>
-wrong_recording --evidence="Copy of the 2006-05-14 Ambition recording"
---judged-sha256=<hash of that file>`. Other duplicates are being established (video plan §4.1f W12).
+a copy of the 2006-05-14 "Ambition" recording (local row 284; operator listened 2026-11-26). The same applies to
+four more (local rows 205, 271, 283 and 526, copies of 78, 116, 279 and 525). Confirm each production file
+is the same copy, then run `php artisan sermons:record-without-recording <production id> wrong_recording
+--evidence="Copy of <date> <title>" --judged-sha256=<hash of that file>`. 194 and 291 are to be
+flagged, not unlinked (their audio is not the filed sermon; video plan §4.1f W12).
 
 ---
 

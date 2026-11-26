@@ -1831,6 +1831,7 @@ the state column here in place; no diaries.
 | 16 Production configuration and capacity (new) | Unknown: droplet size, `.env.production` values, image contents, time per service | W10 |
 | 17 Speaker naming (new; G15) | 11-26: built and applied to local sermons (299 named, 48 waiting) and talks (260 named); production not deployed (W12 "Built and applied") | W12 |
 | 18 Archive canary (new; G17) | 11-20: canary runs on `../crockenhill-audio-canary`; 4 defects fixed; holds open on 511, 516, 518, 154, 128, 241, 540, 545 and 498; A3 ground truth and the export/import/release/rollback rehearsal not done | W18 |
+| 19 Wrong-recording checks (new 11-26) | Planned, not built: nothing today catches a sermon whose file is another recording | W19 |
 
 **W1 — Master green.** Three tests fail in CI only, all checking media inside a run's recorded
 staging context: `ExtractedSectionMediaCheckerTest::all_reuse_checks_…`,
@@ -2288,7 +2289,26 @@ Steps, in order:
      doesn't have an available recording"), locally through
      `sermons:record-without-recording 284 wrong_recording` (new reason). Its voice embedding is deleted,
      so it has left the library (undo `codex-review-20261126/fixes/sermon284-undo.json`). The operator
-     then asked for the other duplicates to be fixed too; a whole-file check is finding the wrong rows.
+     then asked for the other duplicates to be fixed too ("We should fix those as well").
+   - **Four more wrong files withdrawn 11-26** (a whole-file check over 7,917 pairs at 0.95 or higher):
+     205 (copy of 78), 271 (of 116), 526 (of 525) and 283 (of 279), each filed under a passage the audio
+     does not preach. 205 and 283 are back to their original preacher, Bryan Martin: the 11-17 relabel
+     heard the copy, not their sermon (undo `codex-review-20261126/fixes/pairs-undo.json`). Re-measured at
+     0.80: voice alone names 570, wrong 1 (439).
+   - **Open for the operator:** 194 (filed Ephesians 4, preaches Matthew 14) and 291 (filed 2 Corinthians
+     12, preaches 1 Samuel 22) have no copy elsewhere, but their audio is not their sermon either; both
+     were also relabelled on 11-17. 1167 and 1168 are one recording entered twice (12-10 and 12-11-2022).
+     **Ruled and worked out 11-26:** operator, "194 and 291 should be flagged". Both are marked for review
+     locally with `recording_metadata.suspect_recording`; audio and preacher unchanged (undo
+     `codex-review-20261126/fixes/flag-undo.json`). The only visible marker is the preacher-review one,
+     which does not show the reason (a W19 hold needs its own). The right date for 1167/1168 is Sunday
+     11 December (1167): both source files say "Sunday 10th December 2022", a Saturday. 1168 is left over
+     from backup run 1249, superseded by 1248 on 09-10; both are quarantined.
+     **1168 removed 11-26** (operator: "Yes") by `historic-import:retire-run` on run 1249: its three files
+     moved under `superseded/` on `historic_quarantine` (rows in
+     `codex-review-20261126/fixes/sermon1168-undo.json`). Retirement makes the `2022-12-10-morning`
+     identity dispatchable again, so **W13's membership must leave the backup source out**.
+     A wrong file with no near-identical voice pair would not be found this way.
    - **Silence guard, built and applied 11-26** (register P12). Silence embeds to a fixed vector:
      4775's silent stretches matched Steve Marchant at 0.80 (its 25 s of speech matched Laurie
      Everest at 0.85) because five of his 2009 references are wholly silent where the encoder
@@ -2324,6 +2344,37 @@ archive runs on the same frozen revision as the round, so its canary must pass b
 bar, A3's written ground truth, the open holds settled, and the capacity figures (§8) that size the
 archive dispatch. A defect it finds is a commit before W13, like any other. *Done when* stage C's
 pass is recorded and the held-out recordings for stage D are named.
+
+**W19 — Catch a wrong recording (row 19; planned 11-26, not built).** Operator, asked whether the
+pipeline checks for this: "There should be". It does not. The upload hash stops only byte-identical
+files, and `FlagPublishedReferenceContradictsSermon` needs a sermon section from structure detection,
+which audio and direct video uploads never run; where analysis wrote the published reference, both its
+sides come from the same audio. Six wrong 2003–13 files were found on 11-26 by hand (284, 205, 271,
+283, 526 withdrawn; 194 and 291 open; W12's record). Two checks, each for weekly and historic uploads
+alike, each **raising a hold for the operator and withdrawing nothing**:
+
+1. **The same audio as another sermon (build first).** Keep a compact loudness fingerprint per sermon,
+   compare every new recording with the others at any offset, and hold both when they share audio.
+   Measured basis (`codex-review-20261126/fixes/dups2.py`): 100 ms loudness envelopes, duplicate when
+   two of three 20 s probes correlate at 0.75 or higher at one offset; over 7,917 pairs it flagged five,
+   all the same audio (four wrong files and 1167/1168, one recording entered twice). Unrelated 20 s
+   probes reached 0.62 in one control, so the margin is not wide. That run compared only pairs whose
+   voices were already 0.95 alike; the build must compare without that filter and report its false
+   holds over the whole catalogue before the rule is fixed. It cannot catch a wrong file with no twin
+   (194, 291).
+2. **Audio that does not match what is filed.** Where a person or a tag filed the passage, compare it
+   with the passage read or preached in the transcript, on every pipeline. The heard side must be
+   derived without sight of the filed one (check first what the analysis prompt is given; riding on that
+   call is the intention, not verified). A different opening reading is legitimate (899's carols), so a
+   hold needs no heard passage to overlap the filed one, and the false-hold rate is measured before
+   it is switched on. It cannot judge a recording with no filed passage.
+
+**Order.** Both change processing code, and stage D (G17) runs on the round's frozen revision, so they
+are committed before W13. Neither moves a cut. They also belong before the production voice library is
+built (PROD-ACTIONS item 9 step 3), so no copy becomes a reference. *Done when* both are built test
+first, each has its measured false-hold rate on the local catalogue, and 284's and 194's cases are
+regression tests. The one-off sweep of the existing catalogue is separate and not scheduled (operator,
+11-26: "We don't need to do it now").
 
 **W13 — Candidate revision (rows 1, 11, 12, 18).** After the last cut-changing commit: full gates and
 CI green; evidence top-up for moved windows; the guarded replay (harness in
