@@ -6,6 +6,7 @@ namespace Tests\Integration\Services\SectionPublication;
 
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
+use App\Jobs\MatchSongsFromTranscript;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
@@ -13,6 +14,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\SectionPublication\SongPublicationHandler;
 use App\Services\ChurchService\SectionPublication\UnrecordedSong;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
@@ -93,6 +95,69 @@ class UnrecordedSongTest extends TestCase
 
         $this->assertNull(app(UnrecordedSong::class)->observe($section));
         $this->assertTrue(app(SongPublicationHandler::class)->isEligible($section));
+    }
+
+    /**
+     * 1029 §1404: the sermon, "Introduction to a hymn", and the recording ends. The detector
+     * typed the announcement as filler over the hymn's own item and asked whether it was a song.
+     */
+    #[Test]
+    public function the_announcement_of_a_song_never_recorded_is_not_asked_about(): void
+    {
+        $section = $this->announcement(recordingEnd: 1741.8, music: 0.02);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame([], $section->metadata->toArray()['review_flags'] ?? []);
+        $this->assertFalse($section->needs_manual_review);
+        $this->assertSame(ServiceSectionType::Other, $section->section_type);
+    }
+
+    /** A fresh run settles it in the song step, after structure detection. */
+    #[Test]
+    public function song_matching_settles_the_announcement_on_a_fresh_run(): void
+    {
+        $section = $this->announcement(recordingEnd: 1741.8, music: 0.02);
+
+        app()->call([new MatchSongsFromTranscript($section->processingLog), 'handle']);
+
+        $this->assertFalse($section->refresh()->needs_manual_review);
+        $this->assertSame([], $section->metadata->toArray()['review_flags'] ?? []);
+    }
+
+    #[Test]
+    public function an_announcement_the_service_continues_after_is_still_asked_about(): void
+    {
+        $section = $this->announcement(recordingEnd: 4000.0, music: 0.02);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $this->assertTrue($section->refresh()->needs_manual_review);
+    }
+
+    #[Test]
+    public function an_announcement_with_music_in_it_is_still_asked_about(): void
+    {
+        $section = $this->announcement(recordingEnd: 1741.8, music: 0.8);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $this->assertTrue($section->refresh()->needs_manual_review);
+    }
+
+    private function announcement(float $recordingEnd, float $music): ServiceSection
+    {
+        $section = $this->song(start: 1711.0, end: 1739.7, recordingEnd: $recordingEnd, music: $music);
+        $section->churchServiceItem->forceFill(['type' => 'songs'])->save();
+        $section->forceFill([
+            'section_type' => ServiceSectionType::Other,
+            'song_match_type' => null,
+            'needs_manual_review' => true,
+            'metadata' => ['review_flags' => [ServiceStructureValidator::FLAG_OOS_TYPE_UNRESOLVED]],
+        ])->save();
+
+        return $section->fresh();
     }
 
     /**

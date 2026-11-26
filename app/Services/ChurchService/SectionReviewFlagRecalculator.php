@@ -9,6 +9,7 @@ use App\Data\ServiceSectionMetadata;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\SectionPublication\UnrecordedSongAnnouncement;
 use App\Support\BirthdaySong;
 use App\Support\SectionReviewFlagPolicy;
 use App\Support\SongCatalogueTitlePolicy;
@@ -62,6 +63,12 @@ class SectionReviewFlagRecalculator
 
         if ($birthdayUpdates !== []) {
             return $birthdayUpdates;
+        }
+
+        $announcementUpdates = app(UnrecordedSongAnnouncement::class)->updatesFor($section);
+
+        if ($announcementUpdates !== []) {
+            return $announcementUpdates;
         }
 
         // A `song` section the segmenter detected as speech that never matched a

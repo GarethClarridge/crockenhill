@@ -1935,10 +1935,25 @@ RA5 sections also wait on talk type or speaker; do W11 and W12 first, then recou
    against 1%), so the score carries something. Proposed rule: no low-confidence question where
    three of four draws agree on type and edges within 15 s: 62 of the 101 measurable meet it,
    24 sections would leave processing review (14 on RT4 runs), the rest keep other reasons.
-   Not yet checked: song identity and reading reference agreement among the supporting draws,
-   and which cuts the 62 feed. Scripts and rows: `review-classes-20261126-wp05/agree.*`.
+   **Checked 11-26:** among the 62, no agreeing draw contradicts the section's song or reading
+   (readings differ by a verse or are more precise; talk *type* often differs and keeps its own
+   T12 step). Effect if applied: 14 song holds lift (still judged by the song publication
+   policy), 7 reading holds lift (no output change, K11), and 17 talks scored under 0.85 would
+   become eligible to publish once typed and named. **The score also gates outputs on its own**
+   (`TalkPublicationHandler::isEligible`, `DetectServiceStructure` sermon auto-extraction), so a
+   build needs one "confidence settled" test read by the question and both gates; removing only
+   the question would leave those talks neither asked about nor published. Draw agreement is not
+   truth, and none of the 62 has been heard. Build (if approved) in the ensemble composer so the
+   round applies it. Scripts and rows: `review-classes-20261126-wp05/{agree,identity,outputs}.*`.
 5. **Order-of-service mismatches:** 42 same-type inversions, 23 unresolved item types, 3 shared
-   items.
+   items. **11-26, part done:** all 23 unresolved types were a closing hymn announced as the
+   recording ends; 21 meet E26 (`UnrecordedSongAnnouncement`, in the song step and the stored-row
+   pass; applied, undo `review-classes-20261126-wp05/ann-undo.json`), §1872 and §174663 have the
+   hymn starting and stay held. **Proposed, D9 decision owed:** 21 song inversions are all
+   confirmed matches the order of service and a heard source name; 19 also have sung or projected
+   evidence, which rules out the swap the flag guards against, so stop asking for those 19.
+   Undiagnosed: 8 non-song inversions (sermon, notices, talk), measured against items since
+   replaced, so today's items can't judge them. Edge: 3 shared items (run 1299).
 6. **Talk shape:** 19 audio dropouts, 11 interrupted talks, 8 fragments, 14 micro-sections, 18
    untranscribed speech before a section, 14 unowned speech beside a sermon.
 7. **Cut items:** the lyric-ended tail exemption (`wp60/brief.md`); speech inside a fade

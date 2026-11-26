@@ -15,6 +15,7 @@ use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\ContentHoldRechecker;
+use App\Services\ChurchService\SectionPublication\UnrecordedSongAnnouncement;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Media\Audio\ServiceTranscriptReader;
 use App\Services\Processing\StorageAdapterHelper;
@@ -125,6 +126,8 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             ->orderBy('id')
             ->get();
 
+        $this->settleUnrecordedSongAnnouncements();
+
         // Settled first: a birthday song is never matched, flagged or counted as unmatched.
         foreach ($sections as $section) {
             $updates = BirthdaySong::updatesFor($section);
@@ -215,6 +218,22 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             'matched' => $matchedCount,
             'unmatched_total' => $unmatchedSongs->count(),
         ]);
+    }
+
+    /**
+     * Run here, after structure detection and with the run's audio evidence in hand.
+     */
+    private function settleUnrecordedSongAnnouncements(): void
+    {
+        $announcements = app(UnrecordedSongAnnouncement::class);
+
+        foreach ($this->processingLog->serviceSections()->where('section_type', ServiceSectionType::Other->value)->get() as $section) {
+            $updates = $announcements->updatesFor($section);
+
+            if ($updates !== []) {
+                $section->forceFill($updates)->save();
+            }
+        }
     }
 
     protected function onJobFailure(\Throwable $exception): void
