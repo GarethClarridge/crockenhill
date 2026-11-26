@@ -256,11 +256,13 @@ class SpeakerNamingTest extends TestCase
     }
 
     /**
-     * A written name that matches nobody says a visitor is speaking. A high voice score must
-     * not override it.
+     * This once asserted that a written name matching nobody says a visitor is speaking, so a high voice
+     * must not override it. Ruled otherwise 2026-11-26: the 5 sermons with such a name and a qualifying voice
+     * were all confirmed by ear as that voice ("Ralph", "Jacob", "PP", "NIP" were not their speakers).
+     * A voice that cannot name alone still leaves a proposal: see an_unmatched_written_name_still_leaves_a_proposal_when_the_voice_cannot_name_alone.
      */
     #[Test]
-    public function an_unknown_written_name_blocks_voice_alone_naming(): void
+    public function an_unknown_written_name_does_not_block_a_qualifying_voice(): void
     {
         config(['media-processing.speaker_identification.naming.voice_alone_min_similarity' => 0.90]);
 
@@ -269,8 +271,9 @@ class SpeakerNamingTest extends TestCase
             voice: [['preacher_id' => 7, 'similarity' => 0.97, 'recordings' => 200]],
         );
 
-        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
-        $this->assertNull($verdict->preacherId);
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $verdict->outcome);
+        $this->assertSame(7, $verdict->preacherId);
+        $this->assertSame(['Ralph'], $verdict->unresolvedNames);
     }
 
     #[Test]
@@ -298,6 +301,46 @@ class SpeakerNamingTest extends TestCase
 
         $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
         $this->assertSame([7], $verdict->proposals);
+    }
+
+    /**
+     * Ruled 2026-11-26: 9 of 9 listened talks whose written name matched no preacher were the voice's
+     * common speaker. The name stays on the verdict as said, but it does not block the voice.
+     */
+    #[Test]
+    public function a_common_speakers_clear_voice_names_the_recording_when_the_written_name_matches_no_preacher(): void
+    {
+        $verdict = $this->rule()->decide(
+            written: [['preacher_ids' => [], 'exact_service' => true, 'spoken_name' => 'Charles Wesley']],
+            voice: [
+                ['preacher_id' => 7, 'similarity' => 0.95, 'recordings' => 284],
+                ['preacher_id' => 9, 'similarity' => 0.45, 'recordings' => 21],
+            ],
+        );
+
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $verdict->outcome);
+        $this->assertSame(7, $verdict->preacherId);
+        $this->assertSame('voice', $verdict->basis);
+        $this->assertSame(['Charles Wesley'], $verdict->unresolvedNames);
+
+    }
+
+    #[Test]
+    public function an_unmatched_written_name_still_leaves_a_proposal_when_the_voice_cannot_name_alone(): void
+    {
+        $written = [['preacher_ids' => [], 'exact_service' => true, 'spoken_name' => 'Terry Bear']];
+
+        $notCommon = $this->rule()->decide($written, [['preacher_id' => 7, 'similarity' => 0.95, 'recordings' => 3]]);
+        $narrowLead = $this->rule()->decide($written, [
+            ['preacher_id' => 7, 'similarity' => 0.90, 'recordings' => 284],
+            ['preacher_id' => 9, 'similarity' => 0.82, 'recordings' => 21],
+        ]);
+
+        foreach ([$notCommon, $narrowLead] as $verdict) {
+            $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $verdict->outcome);
+            $this->assertNull($verdict->preacherId);
+            $this->assertSame(['Terry Bear'], $verdict->unresolvedNames);
+        }
     }
 
     /**

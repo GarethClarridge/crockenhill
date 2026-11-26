@@ -648,6 +648,33 @@ class TalkSpeakerServiceTest extends TestCase
     }
 
     #[Test]
+    public function a_common_speakers_voice_names_the_talk_when_the_written_name_is_a_story_subject(): void
+    {
+        $this->enforceTalkNaming();
+        $mark = Preacher::factory()->create(['name' => 'Mark Drury']);
+        $this->commonSpeaker($mark);
+        $this->sectionVoice([0.99, 0.141]);
+        [$section, $service] = $this->talkInService();
+        SpeakerNameMention::factory()->create([
+            'speaker_name_extraction_id' => SpeakerNameExtraction::factory()->create(['superseded_at' => null])->id,
+            'target_date' => $service->date->toDateString(),
+            'target_service' => $service->service->value,
+            'role' => 'childrens_talk',
+            'spoken_name' => 'Charles Wesley',
+            'resolution' => 'unresolved',
+            'preacher_id' => null,
+            'candidate_preacher_ids' => [],
+        ]);
+
+        app(TalkSpeakerService::class)->detectAndStore($section);
+
+        $data = $section->metadata->toArray()['talk_speaker'];
+        $this->assertSame('matched', $data['predicted']['outcome']);
+        $this->assertSame($mark->id, $data['reviewed']['preacher_id']);
+        $this->assertSame(['Charles Wesley'], $data['predicted']['naming']['unresolved_names']);
+    }
+
+    #[Test]
     public function a_name_written_for_the_other_service_that_day_is_not_this_talks_evidence(): void
     {
         $this->enforceTalkNaming();

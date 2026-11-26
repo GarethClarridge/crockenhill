@@ -23,7 +23,10 @@ use App\Data\SpeakerNamingVerdict;
  * - a written name the voice contradicts is a question, unless the voice alone qualifies to name a common
  *   speaker: then the voice outranks it. Ruled 2026-11-26 on 33 listened talk clips, 12 of them such conflicts,
  *   every one with the voice right and the written name wrong; for sermons it changes one recording and no
- *   confirmed sermon has a written name that contradicts its confirmed speaker;
+ *   confirmed sermon has a written name that contradicts its confirmed speaker. The same holds for a written
+ *   name that matches no preacher record: 9 of 9 listened talks had the voice right (two of them possible
+ *   visitors that were Laurie Everest), and the 5 sermons with such a name and a qualifying voice are all
+ *   confirmed by ear as that voice. The earlier assumption that an unknown name means a visitor speaks was wrong;
  * - neither leaves the talk waiting (P8).
  *
  * A mention with no exact service is weaker still and never names, even when the voice
@@ -87,6 +90,18 @@ class SpeakerNamingRule
         }
 
         if ($unresolved !== [] && $this->hasExact($written)) {
+            if ($voiceUsable && $this->voiceAloneQualifies($voice)) {
+                return new SpeakerNamingVerdict(
+                    outcome: SpeakerNamingVerdict::NAMED,
+                    preacherId: $voiceTop['preacher_id'],
+                    basis: 'voice',
+                    reason: 'The closest confirmed voice meets the bar ruled for a voice alone, and the written name for this service matches no preacher record.',
+                    proposals: [$voiceTop['preacher_id']],
+                    unresolvedNames: $unresolved,
+                    voiceSimilarity: $voiceTop['similarity'],
+                );
+            }
+
             return $this->proposal($voiceIds, $unresolved, 'text', $voiceTop, 'A written name for this service that matches no preacher record.');
         }
 
