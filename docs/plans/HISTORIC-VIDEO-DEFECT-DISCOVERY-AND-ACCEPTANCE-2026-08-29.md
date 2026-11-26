@@ -1897,7 +1897,16 @@ RA5 sections also wait on talk type or speaker; do W11 and W12 first, then recou
 
 **Order, cheapest and largest first:**
 1. **48 song labels** where the catalogue song exists and only the label differs (Q6: "a title
-   variant is not a question").
+   variant is not a question"). **Corrected and part done 11-26:** the 46 sections were not label
+   differences; each was held by an evidence gate. Two gates contradicted S3 (any two sources) and
+   are fixed in `SongCatalogueTitlePolicy`: the 0.75 floor no longer applies when the slides and a
+   second source agree (13 sections; the stored slide text names the matched hymn in all 13), and
+   the suspect-transcript veto no longer applies when the order of service names the song (6).
+   Applied locally to those 19 (undo `review-classes-20261126-wp05/apply-undo.json`). Left: 20
+   with a single source (S3; two are title variants the resolver misses, 1243 Thee/You and 163668
+   word order; 4345 binds to 1169 at W13's replay), 4 suspect with transcript sources only, 3
+   chapter-marker mismatches. Section titles and item songs are not rewritten by the stored-row
+   pass; song matching in W13 and the round writes them.
 2. **Other song identities:** 19 single-source, 10 from a suspect transcript, 4 title-marker
    mismatches, 20 unidentifiable. 12 of the 20 are "Happy Birthday", which makes no clip and asks
    no question (register S13). **Not built (checked 11-20):** an unaccompanied "Happy Birthday"
@@ -1905,10 +1914,29 @@ RA5 sections also wait on talk type or speaker; do W11 and W12 first, then recou
    §361 still carries `unmatched_song_section`. Build S13 in the shared song step, failing test
    first: a birthday song keeps its order-of-service place, makes no clip and raises no question,
    weekly and historic alike. Apply it to the 12 sections and recount.
+   **S13 BUILT AND APPLIED 11-26** (`App\Support\BirthdaySong`, used by song matching and the
+   stored-row pass; the section stays a song, marked `birthday_song`): all 12 cleared (undo
+   `review-classes-20261126-wp05/s13-undo.json`). The other identities in this item are open.
 3. **35 transcript-repetition suspects** (§4.1d RA4: tell legitimate repetition from decoder
-   loops before re-decoding).
+   loops before re-decoding). **Measured 11-26 (28 left):** 17 have no loop or gap in their run's
+   current transcript, and every such flag corpus-wide (23) is on a run RT4 re-transcribed
+   (R22). Their stored sermon text still comes from the old transcript (186 runs owe a re-slice,
+   68 more with unsettled spans), so nothing is cleared before the round re-detects and re-slices.
+   Cause fixed: `installServiceTranscript()` now screens the spoken sections again
+   (`RescreenTranscriptHolds`), so a replaced transcript moves both holds. Left, to recheck on the
+   round: sparse "Thank you" stretches (569, 1133, 1302's start, 3450, 4611, 335938) and repeated
+   phrases (1302, 1530, 1593, 1985, 2157, 2175), some rhetorical, some decoder loops. Counts of
+   text-derived review reasons before the round understate what is stale.
 4. **173 low-confidence structures** (103 flagged, 70 by score). Find why first: low confidence is
-   not cured by raising the score (§4.1d RA5).
+   not cured by raising the score (§4.1d RA5). **Measured 11-26, nothing built (D9 decision
+   owed):** 106 sections left; the score is each draw's own, the lowest kept, under 0.85. Over
+   2,733 ensemble sections, all four draws agree on type and both edges within 15 s less often
+   when the score is low (songs 33% against 52%; fewer than three draws support the section 25%
+   against 1%), so the score carries something. Proposed rule: no low-confidence question where
+   three of four draws agree on type and edges within 15 s: 62 of the 101 measurable meet it,
+   24 sections would leave processing review (14 on RT4 runs), the rest keep other reasons.
+   Not yet checked: song identity and reading reference agreement among the supporting draws,
+   and which cuts the 62 feed. Scripts and rows: `review-classes-20261126-wp05/agree.*`.
 5. **Order-of-service mismatches:** 42 same-type inversions, 23 unresolved item types, 3 shared
    items.
 6. **Talk shape:** 19 audio dropouts, 11 interrupted talks, 8 fragments, 14 micro-sections, 18

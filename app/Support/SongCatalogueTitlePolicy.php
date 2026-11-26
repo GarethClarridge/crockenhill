@@ -15,13 +15,15 @@ use App\Services\Song\SongLyricIdentityCheck;
  * present the catalogued title, and therefore whether the section's match is
  * Confirmed or merely Inferred.
  *
- * Confidence must clear the write-back threshold, and the evidence must not
+ * Confidence must clear the write-back threshold, unless the projected slides and a second
+ * source name the same song: any two sources is enough (register S3), and the score then
+ * only measures how well OCR text fits the lyrics. The evidence must also not
  * already contradict itself. A chapter-marker mismatch scored 0.98–1.000 in
  * measured cases, while a title inferred from text inside a suspect transcript
  * block merely lets the damaged evidence corroborate itself. A title whose
  * section's own sung words clearly belong to another song is the §4.1a
  * mis-binding ({@see SongLyricIdentityCheck}). Confidence cannot arbitrate any
- * of these disputes; OCR or audited review provides independent evidence.
+ * of these disputes; OCR, the order of service or audited review provides independent evidence.
  *
  * Shared by the matching path ({@see MatchSongsFromTranscript}) and
  * the re-derivation path
@@ -49,8 +51,9 @@ class SongCatalogueTitlePolicy
      * what separates a Confirmed match from an Inferred one.
      *
      * @param  array<int, string>  $reviewFlags
+     * @param  array<int, mixed>  $sources  the independent sources agreeing on the song
      */
-    public static function writesCatalogueTitle(?float $confidence, array $reviewFlags): bool
+    public static function writesCatalogueTitle(?float $confidence, array $reviewFlags, array $sources = []): bool
     {
         if ($confidence === null) {
             return false;
@@ -72,15 +75,31 @@ class SongCatalogueTitlePolicy
             return false;
         }
 
+        if (count($sources) >= 2 && in_array('projected', $sources, true)) {
+            return true;
+        }
+
         return $confidence >= self::writebackThreshold();
     }
 
     /**
-     * @param  array<int, string>  $reviewFlags
+     * Whether a title taken from a suspect transcript block still waits for evidence from
+     * outside the transcript. An order of service naming the same song is that evidence.
+     *
+     * @param  array<int, mixed>  $sources
      */
-    public static function matchTypeFor(?float $confidence, array $reviewFlags): ServiceSectionSongMatchType
+    public static function suspectTranscriptVetoStands(array $sources): bool
     {
-        return self::writesCatalogueTitle($confidence, $reviewFlags)
+        return ! in_array('planned', $sources, true);
+    }
+
+    /**
+     * @param  array<int, string>  $reviewFlags
+     * @param  array<int, mixed>  $sources
+     */
+    public static function matchTypeFor(?float $confidence, array $reviewFlags, array $sources = []): ServiceSectionSongMatchType
+    {
+        return self::writesCatalogueTitle($confidence, $reviewFlags, $sources)
             ? ServiceSectionSongMatchType::Confirmed
             : ServiceSectionSongMatchType::Inferred;
     }

@@ -16,6 +16,7 @@ use App\Models\ServiceSection;
 use App\Models\SpeakerProfile;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Processing\MediaProcessingIdentityResolver;
+use App\Support\BirthdaySong;
 use App\Support\ChurchServiceRunMatcher;
 use App\Support\ServiceSectionConfidence;
 use Illuminate\Database\Eloquent\Builder;
@@ -412,6 +413,7 @@ class ServiceReviewDashboardQuery
             // confidence bar, so the low structural-placement score is not, on
             // its own, a review trigger (mirrors the base query below).
             && ! $section->hasConfirmedSongMatch()
+            && ! $section->isBirthdaySong()
         ) {
             $reasons[] = [
                 'key' => 'low_confidence',
@@ -678,6 +680,7 @@ class ServiceReviewDashboardQuery
                                 $query->whereNull('song_match_type')
                                     ->orWhere('song_match_type', '!=', ServiceSectionSongMatchType::Confirmed->value);
                             })
+                            ->whereNull('metadata->'.BirthdaySong::METADATA_KEY)
                             ->where(function (Builder $query): void {
                                 $query->whereNull('metadata->manual_review->confirmed_at')
                                     ->orWhere('metadata->manual_review->confirmed_at', '');
@@ -722,6 +725,7 @@ class ServiceReviewDashboardQuery
                     ->orWhere(function (Builder $query): void {
                         // Legacy/fallback song match checks
                         $query->where('section_type', ServiceSectionType::Song->value)
+                            ->whereNull('metadata->'.BirthdaySong::METADATA_KEY)
                             // A confirmed match is a settled identity, not an
                             // unmatched/unreviewed song, so it is exempt here too.
                             ->where(function (Builder $query): void {

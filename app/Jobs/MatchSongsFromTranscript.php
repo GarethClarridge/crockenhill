@@ -22,6 +22,7 @@ use App\Services\Song\SongLyricIdentityCheck;
 use App\Services\Song\SongLyricOcrService;
 use App\Services\Song\SongLyricsMatchingService;
 use App\Services\Song\UnmatchedSongReviewApplicator;
+use App\Support\BirthdaySong;
 use App\Support\ChurchServiceProcessingTimeline;
 use App\Support\SectionReviewFlagPolicy;
 use App\Support\SongCatalogueTitlePolicy;
@@ -123,6 +124,18 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             ->orderBy('section_order')
             ->orderBy('id')
             ->get();
+
+        // Settled first: a birthday song is never matched, flagged or counted as unmatched.
+        foreach ($sections as $section) {
+            $updates = BirthdaySong::updatesFor($section);
+
+            if ($updates !== []) {
+                $section->forceFill($updates)->save();
+                $this->withdrawUnconfirmedItemSong($section);
+            }
+        }
+
+        $sections = $sections->reject(fn (ServiceSection $section): bool => $section->isBirthdaySong())->values();
 
         $unmatchedSongs = $sections->filter(
             fn (ServiceSection $s): bool => $this->needsSongMatching($s)
@@ -488,10 +501,6 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
                     && $flag !== SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE,
             ));
 
-            if ($matchSource !== 'ocr' && $this->overlapsSuspectTranscriptBlock($section)) {
-                $reviewFlags[] = SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT;
-            }
-
             // OCR reads the projected slides, which is the independent evidence
             // this check defers to, so only a match taken from what was heard is
             // put against what was sung.
@@ -508,6 +517,12 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
 
             $sources = $this->independentSources($section, $songId, $matchSource, $check);
             $metadataArray['identity_sources'] = $sources;
+
+            if ($matchSource !== 'ocr'
+                && SongCatalogueTitlePolicy::suspectTranscriptVetoStands($sources)
+                && $this->overlapsSuspectTranscriptBlock($section)) {
+                $reviewFlags[] = SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT;
+            }
 
             if (count($sources) < 2) {
                 $reviewFlags[] = SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE;
@@ -528,6 +543,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             $writeCatalogueTitle = SongCatalogueTitlePolicy::writesCatalogueTitle(
                 $confidence,
                 $reviewFlags,
+                $sources,
             );
 
             if ($writeCatalogueTitle) {

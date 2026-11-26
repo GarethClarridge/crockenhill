@@ -15,6 +15,7 @@ use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\TalkReadingPairing;
+use App\Support\BirthdaySong;
 use App\Support\MediaAssetPath;
 use App\Support\MediaProcessingVersion;
 use Database\Factories\ServiceSectionFactory;
@@ -347,6 +348,13 @@ class ServiceSection extends Model
     public function hasUnmatchedSongMatch(): bool
     {
         return $this->song_match_type === ServiceSectionSongMatchType::Unmatched;
+    }
+
+    /** A birthday song: a place in the order of service, no output and no question (S13). */
+    public function isBirthdaySong(): bool
+    {
+        return $this->section_type === ServiceSectionType::Song
+            && ($this->metadata?->toArray()[BirthdaySong::METADATA_KEY] ?? false) === true;
     }
 
     /**

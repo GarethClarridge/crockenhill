@@ -18,6 +18,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Queries\ReviewInboxQuery;
+use App\Queries\ServiceReviewDashboardQuery;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Song\SongLyricOcrService;
@@ -396,6 +397,53 @@ class MatchSongsFromTranscriptTest extends TestCase
 
         $this->assertSame(ServiceSectionSongMatchType::Confirmed, $section->song_match_type);
         $this->assertSame(['heard', 'planned'], $section->metadata['identity_sources']);
+    }
+
+    /**
+     * The suspect-transcript veto exists because damaged transcript text cannot corroborate
+     * itself. The order of service was not written from it.
+     */
+    #[Test]
+    public function a_planned_song_heard_in_a_suspect_transcript_block_is_confirmed(): void
+    {
+        $song = Song::factory()->create(['title' => 'Be Thou My Vision', 'canonical_key' => 'be thou my vision', 'lyrics_plain' => self::BE_THOU_MY_VISION]);
+
+        $log = $this->runWithSungTranscript('Thank you. Thank you.');
+        $log->putServiceTranscriptPath((string) $log->serviceTranscriptPath(), [], [
+            (new SuspectTranscriptBlock(0.0, 5000.0, SuspectTranscriptBlock::REASON_REPEATED_PHRASE, 96, 48.0))->toArray(),
+        ]);
+        $this->planSong($log, $song->id);
+        $section = $this->hintedSongSection($log, 'Be Thou My Vision');
+
+        $this->runSongMatching($log);
+        $section->refresh();
+
+        $this->assertSame(['heard', 'planned'], $section->metadata['identity_sources']);
+        $this->assertNotContains(SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT, $section->metadata['review_flags']);
+        $this->assertSame(ServiceSectionSongMatchType::Confirmed, $section->song_match_type);
+    }
+
+    /**
+     * Register S13: a birthday song keeps its place in the order of service, but is never a
+     * song output or a question.
+     */
+    #[Test]
+    public function a_birthday_song_makes_no_match_and_asks_no_question(): void
+    {
+        $log = $this->runWithSungTranscript('Happy birthday to you, happy birthday to you.');
+        $section = $this->hintedSongSection($log, 'Happy birthday to you');
+        $section->forceFill(['title' => 'Happy Birthday', 'confidence' => 0.6])->save();
+
+        $this->runSongMatching($log);
+        $section->refresh();
+
+        $this->assertSame(ServiceSectionType::Song, $section->section_type);
+        $this->assertNull($section->song_match_type);
+        $this->assertFalse($section->needs_manual_review);
+        $this->assertSame([], $section->metadata->toArray()['review_flags'] ?? []);
+        $this->assertTrue($section->isBirthdaySong());
+        $this->assertSame([], app(ServiceReviewDashboardQuery::class)->reviewReasons($section));
+        $this->assertSame(0, app(ServiceReviewDashboardQuery::class)->reviewCandidateSectionCount());
     }
 
     /**
