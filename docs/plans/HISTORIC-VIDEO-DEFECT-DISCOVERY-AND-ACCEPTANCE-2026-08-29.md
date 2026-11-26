@@ -1829,7 +1829,7 @@ the state column here in place; no diaries.
 | 14 Round measures | 11-17: redraw comparison built in `structure:ensemble-batch-report` (`ebd7b718f`); CPU (wall × width) and cost from logged tokens still to be wired into the canary | W6 |
 | 15 Pending production actions | Not reconciled since 10-16 | W10 |
 | 16 Production configuration and capacity (new) | Unknown: droplet size, `.env.production` values, image contents, time per service | W10 |
-| 17 Speaker naming (new; G15) | §4.1e not started; 455 local sermons await a name | W12 |
+| 17 Speaker naming (new; G15) | 11-26: built and applied to local sermons (299 named, 48 waiting) and talks (260 named); production not deployed (W12 "Built and applied") | W12 |
 | 18 Archive canary (new; G17) | 11-20: canary runs on `../crockenhill-audio-canary`; 4 defects fixed; holds open on 511, 516, 518, 154, 128, 241, 540, 545 and 498; A3 ground truth and the export/import/release/rollback rehearsal not done | W18 |
 
 **W1 — Master green.** Three tests fail in CI only, all checking media inside a run's recorded
@@ -2154,6 +2154,35 @@ Steps, in order:
    speech; the songs and silence only spoiled the handful heard (and the silence-padded 498, 516, 518,
    535, now < 36 speech windows). **Keep the fixed-window policy**; speech selection does not earn a
    change. Chatter and other voices are untouched by either (a reading is speech).
+   **Built and applied 11-25/26** (the rule is `SpeakerNamingRule`; bars in register P10, P11). It
+   supersedes the design in steps 5 and 6 below where they differ.
+   - **Library and data (local only):** 21 track-code "preachers" moved to the placeholder, duplicate
+     preacher records merged, 5 listened tags corrected, production's hand-entered names applied as
+     `manual` except unsupported 2025+ "Mark Drury" labels; first-name variants resolved at read time.
+   - **Sermons:** `speakers:name --apply` named 299 of 347 unnamed sermons as `speaker_model`
+     (automatic, never joins the library). 48 stayed unnamed (35 written names the voice does not
+     back, 12 no evidence, 1 conflict). Undo files in `storage/scratch/speaker-naming-20261125/`.
+   - **Weekly:** `IdentifySpeaker` embeds the sermon and applies the rule; `enforce` writes a named
+     verdict, `shadow` only records it. Talks go through `TalkSpeakerService` to the same rule, with
+     embeddings on `speaker_embeddings.service_section_id`.
+   - **Written names are not collected weekly:** `speakers:extract-names` is still a command only.
+   - **Talks:** a section with no cut of its own is heard in its time window of the run's service
+     audio (`e7faae50d`; 14 of 14 sections with both picked the same closest speaker). Local: 331 of
+     334 talk sections embedded. Listening on the run-audio group, 11-26
+     (https://claude.ai/artifact/UzoYtMWszsEYcpZZ15rkbf, answers in
+     `storage/scratch/talk-voice-check3-20261126/`): 16 of 16 audible clips matched the rule,
+     including sermon 1182 (Laurie Everest, now `manual`). Section 4775's clip held no sound.
+   - **Applied to local talks 11-26:** 245 named by rule, 15 from the listening answers
+     (`manual`), 38 no match, 31 shortlists, 3 short or without audio. 4775 and 4611 were left
+     unasked. Undo snapshot: `apply-undo.json` in the same folder.
+   - **Open defect:** silence counts as audio. 4775 is 25 s of sound in 182 s (an introduction,
+     then a video that was not recorded) and the rule would still name it at 0.80; the encoder
+     reported 300 s used. 4611 is 105 s of 247. These two are the only talks under 60% audible of
+     331 measured; sermons are not measured. `structure_talk_audio_dropout` alone is not the test:
+     five of its seven talks are mostly sound.
+   - **Owed:** that guard; the unnamed sermons and talks; production (PROD-ACTIONS item 9).
+     P3 and the runbook's speaker-off stop are unchanged for rounds.
+
 5. **Naming rule.** A written name and the voice agreeing (the voice's nearest confirmed speaker or
    group) names automatically. Either alone is a ranked proposal, unless the voice alone meets the
    operator's measured bar. They disagreeing is a question. Neither: P8, the talk waits. A group

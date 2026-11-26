@@ -429,7 +429,12 @@ change frozen membership mid-pass. State the round's purpose and stopping condit
 4. Also check live:
    - the Staging drive's port and link speed: USB 3, about 158 MB/s; on USB 2 a cut's timing check
      read at 36 MB/s;
-   - `SPEAKER_IDENTIFICATION_ENABLED=false`;
+   - `SPEAKER_IDENTIFICATION_ENABLED=false` (still required with the ECAPA naming rule: a round names
+     nobody; naming is its own pass over finished recordings, `speakers:embed`, then `speakers:name`
+     with `--apply --undo=` for sermons and `services:redetect-talk-speakers` for talks, never while a
+     round's queues are working. The talk command needs the flag on and `enforce` for that process to
+     name anyone, and without `--section` it re-asks only sections never asked or holding
+     `no_profiles`, `skipped`, `short_audio` or `missing_audio`);
    - `git status` clean on the round commit;
    - free space on Staging, the internal disk (≥ 10 GB) and Sonnics;
    - the two causes of the 10-16 round's overnight stops (added 11-02; tool and first results in the video

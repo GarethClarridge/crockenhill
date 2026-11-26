@@ -182,9 +182,36 @@ manifest matches the listing exactly, with the manifest kept beside the copy. Se
 
 ---
 
+## 9. Turn on the new speaker naming in shadow (video plan §4.1f W12)
+
+**Status:** not started · **Urgency:** with or after the deploy that ships `b0c5d67aa` and later
+
+This replaces the profile matching that item 1 switches off. The weekly job now embeds the recording with
+ECAPA and applies the naming rule (register P9–P11). Until step 4 passes, `enforce` is not allowed.
+
+1. **Before the deploy:** make sure `.env.production` does not have both
+   `SPEAKER_IDENTIFICATION_ENABLED=true` and `SPEAKER_IDENTIFICATION_MODE=enforce`. The deployed setting was
+   enabled on 11-17 (item 1) and its mode was not recorded; with both, the new code names sermons at once.
+2. **Deploy.** The pipeline migrates before the container swap, which covers
+   `2026_11_26_090000_add_service_section_id_to_speaker_embeddings_table`. The image bakes in the ECAPA
+   weights, so check its size fits the droplet.
+3. **Build the voice library on production.** `speaker_embeddings` starts empty there, and an empty library
+   names nobody. The library counts only sermons whose `preacher_source` is `id3` or `manual`, so first
+   count production's rows by `preacher_source`, and review any 2025-or-later "Mark Drury" labels in that
+   set (the operator doubts those: the old pipeline sometimes defaulted to Mark). Then preview
+   `php artisan speakers:embed`, and run it with `--apply` (about 9 s a recording on the development
+   machine; production capacity is unmeasured). Check with `php artisan speakers:name --measure`.
+4. **Enable in shadow:** `SPEAKER_IDENTIFICATION_ENABLED=true`, `SPEAKER_IDENTIFICATION_MODE=shadow`;
+   restart the app and queue containers. Shadow records each verdict on the run
+   (`processing_metadata.speaker_identification`) and in the talk's `predicted` entry, and names nothing.
+   Check the first weeks by ear, then decide on `enforce`.
+
+**Known limit:** the weekly pipeline does not collect written names. `speakers:extract-names` is a command
+only, so on a new recording only the voice-alone bar can name; a speaker with fewer than ten confirmed
+recordings is proposed or waits.
+
+---
+
 ## Not on this list
 
-Re-enabling speaker identification is **not** a pending action — it is a decision that
-depends on re-enrolling profiles from production's ~700 hand-assigned sermons, and
-possibly on adopting a different encoder. See §10.5, §11 and §12.7 of the root-cause
-record.
+The old Resemblyzer profiles are not re-enrolled: the ECAPA library (item 9) replaced them.
