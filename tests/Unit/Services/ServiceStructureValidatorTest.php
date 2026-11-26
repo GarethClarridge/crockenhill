@@ -14,6 +14,7 @@ use App\Services\ChurchService\Structure\ValidationResult;
 use App\Services\Song\SongCatalogueNaming;
 use App\Services\Song\SongTitleResolver;
 use Illuminate\Support\Facades\Config;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
@@ -552,26 +553,56 @@ class ServiceStructureValidatorTest extends TestCase
         );
     }
 
+    /**
+     * Register S17: a service's slide decks and images are separate things (a notices loop,
+     * a talk, the sermon), not one authored block, so their printed order says nothing about
+     * the performed one. All 28 such inversions on 481 banked runs named the right item.
+     */
     #[Test]
-    public function same_raw_type_items_claimed_out_of_printed_order_are_flagged_not_failed(): void
+    #[DataProvider('separatelyAuthoredRawTypes')]
+    public function separately_authored_items_claimed_out_of_printed_order_receive_only_a_soft_flag(string $rawType): void
     {
-        // Two `presentations` items form a genuine same-type chain. Claiming the
-        // later-printed one first is still worth an operator's eye, but it no
-        // longer blocks the whole service.
         $structure = ServiceStructure::fromSections([
             $this->section('welcome', 0.0, 120.0, oosItemId: 1),
             $this->section('other', 120.0, 300.0, oosItemId: 9),
             $this->section('childrens_talk', 300.0, 800.0, oosItemId: 8),
             $this->section('sermon', 800.0, 2200.0, oosItemId: 4),
         ]);
+        $context = new ValidationContext(
+            recordingDuration: 2430.0,
+            speechDuration: 2300.0,
+            oosItemTypes: [
+                1 => ServiceSectionType::Welcome,
+                4 => ServiceSectionType::Sermon,
+                8 => ServiceSectionType::Other,
+                9 => ServiceSectionType::Other,
+            ],
+            oosItemPositions: [1 => 1, 8 => 3, 4 => 5, 9 => 7],
+            oosItemRawTypes: [8 => $rawType, 9 => $rawType],
+        );
 
-        $result = $this->validator->validate($structure, $this->contextWithSemanticOtherCollision());
+        $result = $this->validator->validate($structure, $context);
 
-        $this->assertNotContains('out_of_order_oos_items', $result->failureCodes());
-        $this->assertContains(
+        $this->assertNotContains(
             ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION,
             $result->structure->sections[2]->reviewFlags,
         );
+        $this->assertContains(
+            ServiceStructureValidator::FLAG_OOS_CROSS_TYPE_INVERSION,
+            $result->structure->sections[2]->reviewFlags,
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function separatelyAuthoredRawTypes(): array
+    {
+        return [
+            'slide decks' => ['presentations'],
+            'images' => ['images'],
+            'custom slides' => ['custom'],
+        ];
     }
 
     #[Test]

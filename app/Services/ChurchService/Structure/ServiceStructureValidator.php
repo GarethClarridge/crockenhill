@@ -331,6 +331,9 @@ class ServiceStructureValidator
         'unknown_section_type',
     ];
 
+    /** @var list<string> OpenLP item types whose items are not authored in performance order. */
+    private const SEPARATELY_ORDERED_RAW_TYPES = ['custom', 'presentations', 'images'];
+
     /**
      * The only flags a re-derivation over a banked structure may add or remove
      * {@see self::reannotate()}.
@@ -969,12 +972,15 @@ class ServiceStructureValidator
             // service item — so only that fails hard; a cross-type inversion
             // is a legitimate authoring style and merely earns a review flag.
             //
-            // "Same type" means the raw OpenLP type, except `custom`: custom
-            // items are heterogeneous prayers, notices, readings and sermons,
-            // not one authored block. Chaining them creates false hard failures
-            // when those independent items are performed out of printed order.
+            // "Same type" means the raw OpenLP type, except custom slides, slide
+            // decks and images: a service's items of those types are separate
+            // things (prayers, a notices loop, a talk, the sermon), not one
+            // authored block, so each is its own chain (register S17). Chaining
+            // them reads a deck printed last and shown first as a detector swap.
             $rawType = $context->oosItemRawTypes[$itemId] ?? $itemType->value;
-            $orderingType = $rawType === 'custom' ? "custom:{$itemId}" : $rawType;
+            $orderingType = in_array($rawType, self::SEPARATELY_ORDERED_RAW_TYPES, true)
+                ? "{$rawType}:{$itemId}"
+                : $rawType;
             $position = $context->oosItemPositions[$itemId] ?? null;
 
             if ($position !== null) {

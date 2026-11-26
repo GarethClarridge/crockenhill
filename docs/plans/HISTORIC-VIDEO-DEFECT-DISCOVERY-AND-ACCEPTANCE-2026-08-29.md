@@ -1815,7 +1815,7 @@ the state column here in place; no diaries.
 |---|---|---|
 | 1 Edge evidence and complete replay | Passed on `9ec03a526` (11-14); owed on the candidate | W13 |
 | 2 Acceptance checks that mean reprocessing | Not started; the main risk of a second round | W9 |
-| 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16) | W5 |
+| 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16); 11-26 closing list written; low-confidence edges unheard, three faults open | W5 |
 | 4 Stopped runs | 11-17: 954 corrected to 2 John 1:10-11 (curated); 844's Luke 1:26–56 confirmed from its analysis, X13 clean-up has run. Owed: operator review of 569 then re-extract; 945's review (`named-runs-20261117-wp08/report.md`) | W8 |
 | 5 Bytes and tags | Done; 49 sermons and 6 songs re-encode in the round (`peak-1055-20261112/pns-manifest.json`) | W13 |
 | 6 Production census and rehearsal | Tooling built; server visit owed | W10 |
@@ -2009,6 +2009,20 @@ RA5 sections also wait on talk type or speaker; do W11 and W12 first, then recou
    holds including 3 endings ruled cut short (1814, 3282, 3886) that nothing else would hold:
    operator decision owed; class B (speech inside a fade end) residue also awaits confirmation.
    The rest waits on W13's replay or W9.
+
+**Items 2 and 5 diagnosed and the closing list written 11-26** (read-only;
+`review-classes-20261126-wp05/rest/report.md`). 656 processing-review sections, 231 in RA4/RA5,
+each listed with its cause (a section can have two). 35 should clear at W13's replay or the round
+(stale identity or order evidence, W7's songs, split songs); 8 were one class, slide decks and
+images chained as one block in the same-type order check (28 of 39 inversions on 481 runs), now
+ruled and built (register S17; stored flags clear on re-detection); 54 are edge cases or source
+limitations; 9 are questions by ruling; 56 wait for a recount after the round.
+**Low confidence, 102, read from words 11-26** (`low-confidence-review-20261126/report.md`;
+nothing heard, no planned cut checked): 3 wrong (§3509 and §1044 readings start late; §128071 is
+a played promotional video typed as a talk), 7 doubtful or not judgeable, 26 listed under another
+cause, 66 where the words support type and identity but the edges are unheard. §1044 had all four
+draws agreeing, so the dropped agreement rule would have released it. **W5 is not done:** those
+edges are unheard, and the three faults have no fix.
 
 For each class report sections before and after, questions per service (Q15), what moved, and
 any paid calls (within R17). A fix that moves cuts owes W13; batch them so W13 runs once. *Done
