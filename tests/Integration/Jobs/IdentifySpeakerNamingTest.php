@@ -192,7 +192,7 @@ class IdentifySpeakerNamingTest extends TestCase
         $encoder->method('extractEmbedding')->willReturnCallback(function () use ($sermon, $mark): SpeakerEmbeddingResult {
             Sermon::query()->whereKey($sermon->id)->update(['preacher_id' => $mark->id, 'preacher' => 'Mark Drury', 'preacher_source' => PreacherSource::Manual->value]);
 
-            return SpeakerEmbeddingResult::success([0.99, 0.141], 300.0, 5);
+            return SpeakerEmbeddingResult::success([0.99, 0.141], 300.0, 5, 1.0);
         });
         $this->instance(EcapaSpeakerIdentificationService::class, $encoder);
 
@@ -312,7 +312,7 @@ class IdentifySpeakerNamingTest extends TestCase
     private function newRecording(array $vector): array
     {
         $encoder = $this->createStub(EcapaSpeakerIdentificationService::class);
-        $encoder->method('extractEmbedding')->willReturn(SpeakerEmbeddingResult::success($vector, 300.0, 5));
+        $encoder->method('extractEmbedding')->willReturn(SpeakerEmbeddingResult::success($vector, 300.0, 5, 1.0));
         $this->instance(EcapaSpeakerIdentificationService::class, $encoder);
 
         Storage::disk('staging')->put('sermons/audio/new.mp3', 'audio');

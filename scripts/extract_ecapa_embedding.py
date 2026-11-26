@@ -38,6 +38,10 @@ WINDOW_SECONDS = 60.0
 MIN_WINDOW_SECONDS = 15.0
 CENTRES = (0.15, 0.32, 0.50, 0.68, 0.85)
 EXIT_INSUFFICIENT_AUDIO = 3
+# A stretch counts as silence when every sample stays under -50 dB for a second or more, so the
+# pauses inside speech are not counted. The same test as ffmpeg's silencedetect=noise=-50dB:d=1.
+SILENCE_AMPLITUDE = 10 ** (-50 / 20)
+SILENCE_MIN_SECONDS = 1.0
 
 
 def probe_duration(path: str) -> float:
@@ -66,6 +70,17 @@ def window_starts(duration: float) -> list:
             starts.append(start)
 
     return starts
+
+
+def quiet_samples(samples) -> int:
+    """How many samples sit in silences of at least SILENCE_MIN_SECONDS."""
+    import numpy as np
+
+    quiet = np.concatenate(([False], np.abs(samples) < SILENCE_AMPLITUDE, [False]))
+    edges = np.flatnonzero(quiet[1:] != quiet[:-1])
+    runs = edges[1::2] - edges[::2]
+
+    return int(runs[runs >= SAMPLE_RATE * SILENCE_MIN_SECONDS].sum())
 
 
 def decode_window(path: str, start: float):
@@ -128,6 +143,8 @@ def extract(audio_path: str, model_dir: str) -> None:
 
     embeddings = []
     seconds_used = 0.0
+    samples_used = 0
+    samples_quiet = 0
     for start in window_starts(duration):
         samples = decode_window(audio_path, start)
         if samples is None or len(samples) < SAMPLE_RATE * MIN_WINDOW_SECONDS:
@@ -143,6 +160,8 @@ def extract(audio_path: str, model_dir: str) -> None:
             continue
         embeddings.append(vector / norm)
         seconds_used += len(samples) / SAMPLE_RATE
+        samples_used += len(samples)
+        samples_quiet += quiet_samples(samples)
 
     if not embeddings:
         print(
@@ -158,6 +177,7 @@ def extract(audio_path: str, model_dir: str) -> None:
         "embedding": [float(value) for value in mean],
         "duration_used": round(seconds_used, 2),
         "window_count": len(embeddings),
+        "audible_share": round(1 - samples_quiet / samples_used, 4),
         "audio_duration": round(duration, 2),
         "policy": POLICY,
     }))

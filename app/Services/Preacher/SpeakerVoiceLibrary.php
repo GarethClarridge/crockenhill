@@ -14,7 +14,7 @@ use App\Models\SpeakerEmbedding;
  * A recording belongs to the library only when its preacher's name was confirmed: read from
  * an ID3 tag or set by hand (production's hand-entered names arrive as the latter). A model's
  * guess, a placeholder and a historic-video name are not evidence of whose voice this is, and
- * the operator treats the last as wrong (10-23).
+ * the operator treats the last as wrong (10-23). Nor is a recording that is mostly silence.
  *
  * Matching is cosine similarity to each speaker's closest recording. A recording from the
  * subject's own day is skipped: a morning and evening pair share a preacher, so one cannot
@@ -86,6 +86,8 @@ class SpeakerVoiceLibrary
         SpeakerEmbedding::query()
             ->where('status', SpeakerEmbedding::STATUS_EMBEDDED)
             ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
+            // A mostly silent reference would attract every mostly silent recording; unmeasured is excluded too.
+            ->where('audible_share', '>=', (float) config('media-processing.speaker_identification.naming.reference_min_audible_share', 0.70))
             ->whereHas('sermon', fn ($query) => $query
                 ->whereNotNull('preacher_id')
                 ->whereIn('preacher_source', [PreacherSource::Id3->value, PreacherSource::Manual->value]))

@@ -18,7 +18,7 @@ class EmbedSpeakerVoicesCommandTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const string EMBEDDED = '{"embedding":[0.6,0.8],"duration_used":300.0,"window_count":5}';
+    private const string EMBEDDED = '{"embedding":[0.6,0.8],"duration_used":300.0,"window_count":5,"audible_share":0.98}';
 
     private string $archive;
 
@@ -86,12 +86,26 @@ class EmbedSpeakerVoicesCommandTest extends TestCase
         $this->assertSame(SpeakerEmbedding::STATUS_EMBEDDED, SpeakerEmbedding::query()->sole()->status);
 
         Storage::disk('historic_quarantine')->put('sermons/audio/a.mp3', 'replacement audio');
-        Process::fake(['*' => Process::result('{"embedding":[1.0,0.0],"duration_used":300.0,"window_count":5}')]);
+        Process::fake(['*' => Process::result('{"embedding":[1.0,0.0],"duration_used":300.0,"window_count":5,"audible_share":0.98}')]);
         $this->artisan('speakers:embed', ['--apply' => true])->assertSuccessful();
 
         $row = SpeakerEmbedding::query()->sole();
         $this->assertSame(hash('sha256', 'replacement audio'), $row->audio_sha256);
         $this->assertSame([1.0, 0.0], $row->embedding);
+    }
+
+    #[Test]
+    public function an_embedding_with_no_measured_audible_share_is_made_again(): void
+    {
+        $this->sermonOnDisk('historic_quarantine', 'sermons/audio/a.mp3', 'audio a');
+        Process::fake(['*' => Process::result('{"embedding":[0.6,0.8],"duration_used":300.0,"window_count":5}')]);
+        $this->artisan('speakers:embed', ['--apply' => true])->assertSuccessful();
+        $this->assertNull(SpeakerEmbedding::query()->sole()->audible_share);
+
+        Process::fake(['*' => Process::result('{"embedding":[0.6,0.8],"duration_used":300.0,"window_count":5,"audible_share":0.83}')]);
+        $this->artisan('speakers:embed', ['--apply' => true])->assertSuccessful();
+
+        $this->assertSame(0.83, SpeakerEmbedding::query()->sole()->audible_share);
     }
 
     #[Test]

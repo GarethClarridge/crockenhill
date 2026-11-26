@@ -24,6 +24,7 @@ use Illuminate\Support\Carbon;
  * @property list<float>|null $embedding
  * @property int|null $window_count
  * @property float|null $duration_used
+ * @property float|null $audible_share Share of the measured sound that is not silence; null is unmeasured
  * @property string|null $error
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -52,6 +53,7 @@ class SpeakerEmbedding extends Model
         'embedding',
         'window_count',
         'duration_used',
+        'audible_share',
         'error',
     ];
 
@@ -62,6 +64,7 @@ class SpeakerEmbedding extends Model
             'service_section_id' => 'integer',
             'window_count' => 'integer',
             'duration_used' => 'float',
+            'audible_share' => 'float',
         ];
     }
 

@@ -134,6 +134,8 @@ class SpeakerNaming
             ->where($key)
             ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
             ->where('status', SpeakerEmbedding::STATUS_EMBEDDED)
+            // Too little sound to judge: no voice evidence, so only a written name can propose.
+            ->where('audible_share', '>=', (float) config('media-processing.speaker_identification.naming.subject_min_audible_share', 0.70))
             ->first();
 
         return $embedding instanceof SpeakerEmbedding ? $this->library->rank($embedding) : [];

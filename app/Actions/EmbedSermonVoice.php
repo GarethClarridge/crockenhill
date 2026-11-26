@@ -180,7 +180,9 @@ class EmbedSermonVoice
             ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
             ->first();
 
-        return $existing !== null && $existing->audio_sha256 === $hash && $existing->status !== SpeakerEmbedding::STATUS_FAILED;
+        // A voice stored before its audible share was measured is made again: naming refuses it.
+        return $existing !== null && $existing->audio_sha256 === $hash && $existing->status !== SpeakerEmbedding::STATUS_FAILED
+            && ($existing->status !== SpeakerEmbedding::STATUS_EMBEDDED || $existing->audible_share !== null);
     }
 
     /**
@@ -227,6 +229,7 @@ class EmbedSermonVoice
                 'embedding' => $result->success ? $result->embedding : null,
                 'window_count' => $result->windowCount,
                 'duration_used' => $result->success ? $result->durationUsed : null,
+                'audible_share' => $result->success ? $result->audibleShare : null,
                 'error' => $result->success ? null : mb_substr((string) $result->errorMessage, 0, 255),
             ],
         );

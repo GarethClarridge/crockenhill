@@ -45,7 +45,7 @@ trait SeedsSpeakerVoices
     private function sectionVoice(array $vector): void
     {
         $encoder = $this->createStub(EcapaSpeakerIdentificationService::class);
-        $encoder->method('extractEmbedding')->willReturn(SpeakerEmbeddingResult::success($vector, 120.0, 5));
+        $encoder->method('extractEmbedding')->willReturn(SpeakerEmbeddingResult::success($vector, 120.0, 5, 1.0));
         $this->instance(EcapaSpeakerIdentificationService::class, $encoder);
     }
 }

@@ -110,6 +110,7 @@ abstract class ScriptSpeakerIdentificationService implements SpeakerIdentificati
                 embedding: $embedding,
                 durationUsed: (float) ($output['duration_used'] ?? 0.0),
                 windowCount: isset($output['window_count']) ? (int) $output['window_count'] : null,
+                audibleShare: isset($output['audible_share']) ? (float) $output['audible_share'] : null,
             );
         } catch (\Exception $e) {
             Log::error('Speaker embedding extraction exception', [

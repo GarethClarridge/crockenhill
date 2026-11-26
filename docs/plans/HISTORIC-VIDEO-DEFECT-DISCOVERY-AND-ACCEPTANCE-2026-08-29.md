@@ -2175,13 +2175,21 @@ Steps, in order:
    - **Applied to local talks 11-26:** 245 named by rule, 15 from the listening answers
      (`manual`), 38 no match, 31 shortlists, 3 short or without audio. 4775 and 4611 were left
      unasked. Undo snapshot: `apply-undo.json` in the same folder.
-   - **Open defect:** silence counts as audio. 4775 is 25 s of sound in 182 s (an introduction,
-     then a video that was not recorded) and the rule would still name it at 0.80; the encoder
-     reported 300 s used. 4611 is 105 s of 247. These two are the only talks under 60% audible of
-     331 measured; sermons are not measured. `structure_talk_audio_dropout` alone is not the test:
-     five of its seven talks are mostly sound.
-   - **Owed:** that guard; the unnamed sermons and talks; production (PROD-ACTIONS item 9).
-     P3 and the runbook's speaker-off stop are unchanged for rounds.
+   - **Silence guard, built and applied 11-26** (register P12). Silence embeds to a fixed vector:
+     4775's silent stretches matched Steve Marchant at 0.80 (its 25 s of speech matched Laurie
+     Everest at 0.85) because five of his 2009 references are wholly silent where the encoder
+     listens. The encoder now stores `audible_share`; all 1,227 sermon and 331 talk vectors were
+     re-made. Below 0.70: 12 references (11 Steve Marchant, 1 Jez Heath) and talks 4775 and 4611.
+     Measured on confirmed names: named wrong 2 before and after; named 589 → 582 (the silent
+     recordings); the one real loss is Jez Heath, whose two recordings can no longer match each
+     other. No applied talk name changed. Some fully audible 2003–05 recordings also sit near the
+     silence vector (0.30–0.63); not investigated.
+   - **Partial recordings (register P13):** a sermon or talk whose own section carries
+     `structure_talk_audio_dropout` is marked `partial_recording` by sermon creation. Applied to
+     sermons 894, 924, 979, 1015, 1027, 1218, 1247 and 1263; the flagged talks have no record yet.
+   - **Owed:** sermon 914 still holds an old model guess (Laurie Everest) that the rule does not
+     back (written "Jeff Laws", closest voice Geoff Laws 0.77); the unnamed sermons and talks;
+     production (PROD-ACTIONS item 9). P3 and the runbook's speaker-off stop are unchanged for rounds.
 
 5. **Naming rule.** A written name and the voice agreeing (the voice's nearest confirmed speaker or
    group) names automatically. Either alone is a ranked proposal, unless the voice alone meets the

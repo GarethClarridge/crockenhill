@@ -725,7 +725,7 @@ class TalkSpeakerServiceTest extends TestCase
         $encoder->method('extractEmbedding')->willReturnCallback(function (string $path, ?string $disk) use (&$heard): SpeakerEmbeddingResult {
             $heard = ['disk' => $disk, 'bytes' => Storage::disk('local')->size($path)];
 
-            return SpeakerEmbeddingResult::success([0.99, 0.141], 40.0, 5);
+            return SpeakerEmbeddingResult::success([0.99, 0.141], 40.0, 5, 1.0);
         });
         $this->instance(EcapaSpeakerIdentificationService::class, $encoder);
         $this->app->forgetInstance(TalkSpeakerService::class);
@@ -795,7 +795,7 @@ class TalkSpeakerServiceTest extends TestCase
         $this->commonSpeaker(Preacher::factory()->create());
 
         $encoder = $this->createMock(EcapaSpeakerIdentificationService::class);
-        $encoder->expects($this->exactly(2))->method('extractEmbedding')->willReturn(SpeakerEmbeddingResult::success([0.0, 1.0], 10.0, 5));
+        $encoder->expects($this->exactly(2))->method('extractEmbedding')->willReturn(SpeakerEmbeddingResult::success([0.0, 1.0], 10.0, 5, 1.0));
         $this->instance(EcapaSpeakerIdentificationService::class, $encoder);
         $this->app->forgetInstance(TalkSpeakerService::class);
         [$section] = $this->talkInRunAudioOnly(null);
@@ -852,7 +852,7 @@ class TalkSpeakerServiceTest extends TestCase
         $this->commonSpeaker(Preacher::factory()->create());
 
         $encoder = $this->createMock(EcapaSpeakerIdentificationService::class);
-        $encoder->expects($this->once())->method('extractEmbedding')->willReturn(SpeakerEmbeddingResult::success([0.0, 1.0], 120.0, 5));
+        $encoder->expects($this->once())->method('extractEmbedding')->willReturn(SpeakerEmbeddingResult::success([0.0, 1.0], 120.0, 5, 1.0));
         $this->instance(EcapaSpeakerIdentificationService::class, $encoder);
         $this->app->forgetInstance(TalkSpeakerService::class);
         [$section] = $this->talkInService();

@@ -16,6 +16,7 @@ use App\Services\Preacher\SpeakerNamingRule;
 use App\Services\Preacher\SpeakerVoiceLibrary;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 /**
@@ -545,6 +546,59 @@ class SpeakerNamingTest extends TestCase
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
+
+    /**
+     * Silence embeds to a fixed vector, so a recording that is mostly silent matches whoever has a
+     * mostly silent reference: section 4775 was heard as Steve Marchant from 25 s of sound in 182.
+     */
+    #[Test]
+    #[TestWith([0.69, false])]
+    #[TestWith([0.70, true])]
+    #[TestWith([null, false])]
+    public function a_recording_too_silent_to_judge_has_no_voice_evidence(?float $share, bool $heard): void
+    {
+        $this->libraryEntry(Preacher::factory()->create(), [1.0, 0.0], '2015-03-01', PreacherSource::Id3);
+        $subject = $this->subject('2026-04-05', 'morning', [1.0, 0.0]);
+        SpeakerEmbedding::query()->where('sermon_id', $subject->id)->update(['audible_share' => $share]);
+
+        $voice = app(SpeakerNaming::class)->evidenceForSermon($subject)['voice'];
+
+        $this->assertSame($heard, $voice !== []);
+    }
+
+    #[Test]
+    #[TestWith([0.69, false])]
+    #[TestWith([0.70, true])]
+    #[TestWith([null, false])]
+    public function a_mostly_silent_recording_is_not_a_reference_voice(?float $share, bool $used): void
+    {
+        $reference = $this->libraryEntry(Preacher::factory()->create(), [1.0, 0.0], '2015-03-01', PreacherSource::Id3);
+        SpeakerEmbedding::query()->where('sermon_id', $reference->id)->update(['audible_share' => $share]);
+        $subject = $this->subject('2026-04-05', 'morning', [1.0, 0.0]);
+
+        $ranked = app(SpeakerVoiceLibrary::class)->rank($this->embeddingOf($subject));
+
+        $this->assertSame($used, $ranked !== []);
+    }
+
+    #[Test]
+    public function the_subject_and_reference_bars_are_set_apart(): void
+    {
+        config([
+            'media-processing.speaker_identification.naming.subject_min_audible_share' => 0.5,
+            'media-processing.speaker_identification.naming.reference_min_audible_share' => 0.9,
+        ]);
+        $reference = $this->libraryEntry(Preacher::factory()->create(), [1.0, 0.0], '2015-03-01', PreacherSource::Id3);
+        $subject = $this->subject('2026-04-05', 'morning', [1.0, 0.0]);
+        SpeakerEmbedding::query()->where('sermon_id', $subject->id)->update(['audible_share' => 0.6]);
+
+        $this->assertNotSame([], app(SpeakerNaming::class)->evidenceForSermon($subject)['voice']);
+
+        SpeakerEmbedding::query()->where('sermon_id', $reference->id)->update(['audible_share' => 0.6]);
+        $this->app->forgetInstance(SpeakerVoiceLibrary::class);
+
+        $this->assertSame([], app(SpeakerNaming::class)->evidenceForSermon($subject)['voice']);
+    }
 
     private function rule(): SpeakerNamingRule
     {

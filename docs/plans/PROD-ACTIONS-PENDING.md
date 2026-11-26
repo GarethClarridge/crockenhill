@@ -193,7 +193,8 @@ ECAPA and applies the naming rule (register P9–P11). Until step 4 passes, `enf
    `SPEAKER_IDENTIFICATION_ENABLED=true` and `SPEAKER_IDENTIFICATION_MODE=enforce`. The deployed setting was
    enabled on 11-17 (item 1) and its mode was not recorded; with both, the new code names sermons at once.
 2. **Deploy.** The pipeline migrates before the container swap, which covers
-   `2026_11_26_090000_add_service_section_id_to_speaker_embeddings_table`. The image bakes in the ECAPA
+   `2026_11_26_090000_add_service_section_id_to_speaker_embeddings_table` and
+   `2026_11_26_150000_add_audible_share_to_speaker_embeddings_table`. The image bakes in the ECAPA
    weights, so check its size fits the droplet.
 3. **Build the voice library on production.** `speaker_embeddings` starts empty there, and an empty library
    names nobody. The library counts only sermons whose `preacher_source` is `id3` or `manual`, so first

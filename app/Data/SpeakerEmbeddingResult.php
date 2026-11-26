@@ -18,18 +18,20 @@ class SpeakerEmbeddingResult extends Data
         public readonly ?string $errorMessage = null,
         public readonly ?int $windowCount = null,
         public readonly bool $insufficientAudio = false,
+        public readonly ?float $audibleShare = null,
     ) {}
 
     /**
      * @param  list<float>  $embedding
      */
-    public static function success(array $embedding, float $durationUsed, ?int $windowCount = null): self
+    public static function success(array $embedding, float $durationUsed, ?int $windowCount = null, ?float $audibleShare = null): self
     {
         return new self(
             success: true,
             embedding: $embedding,
             durationUsed: $durationUsed,
             windowCount: $windowCount,
+            audibleShare: $audibleShare,
         );
     }
 

@@ -28,6 +28,7 @@ class SpeakerEmbeddingFactory extends Factory
             'embedding' => [0.6, 0.8],
             'window_count' => 5,
             'duration_used' => 300.0,
+            'audible_share' => 1.0,
             'error' => null,
         ];
     }

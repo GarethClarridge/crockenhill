@@ -42,7 +42,7 @@ class EcapaSpeakerIdentificationServiceTest extends TestCase
     public function it_runs_the_ecapa_script_against_the_baked_model_and_reads_the_window_count(): void
     {
         Process::fake([
-            '*' => Process::result('{"embedding":[0.6,0.8],"duration_used":300.0,"window_count":5,"audio_duration":1800.0,"policy":"ecapa-5x60-centred-v1"}'),
+            '*' => Process::result('{"embedding":[0.6,0.8],"duration_used":300.0,"window_count":5,"audible_share":0.912,"audio_duration":1800.0,"policy":"ecapa-5x60-centred-v1"}'),
         ]);
 
         $result = $this->service->extractEmbedding('sermons/audio/talk.mp3');
@@ -51,6 +51,7 @@ class EcapaSpeakerIdentificationServiceTest extends TestCase
         $this->assertSame([0.6, 0.8], $result->embedding);
         $this->assertSame(300.0, $result->durationUsed);
         $this->assertSame(5, $result->windowCount);
+        $this->assertSame(0.912, $result->audibleShare);
         $this->assertFalse($result->insufficientAudio);
 
         Process::assertRan(function (PendingProcess $process): bool {
@@ -120,6 +121,28 @@ class EcapaSpeakerIdentificationServiceTest extends TestCase
             '/^EXIT_INSUFFICIENT_AUDIO = '.ScriptSpeakerIdentificationService::EXIT_INSUFFICIENT_AUDIO.'$/m',
             $script,
         );
+    }
+
+    /**
+     * The script's own measure, run on real samples: only silence lasting a second or more counts.
+     */
+    #[Test]
+    public function the_script_measures_the_share_of_sound_that_is_not_a_second_or_more_of_silence(): void
+    {
+        if (! Process::run(['python3', '-c', 'import numpy'])->successful()) {
+            $this->markTestSkipped('numpy is not installed here.');
+        }
+
+        $result = Process::path(base_path('scripts'))->run(['python3', '-c', <<<'PY'
+            import numpy as np
+            from extract_ecapa_embedding import quiet_samples
+            tone = np.full(16000, 0.1, dtype="float32")
+            gap = np.zeros(15999, dtype="float32")
+            long = np.zeros(32000, dtype="float32")
+            print(quiet_samples(np.concatenate([tone, gap, tone, long])))
+            PY]);
+
+        $this->assertSame('32000', trim($result->output()), $result->errorOutput());
     }
 
     #[Test]

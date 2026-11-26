@@ -352,12 +352,21 @@ return [
         | rule found every one right. Every voice-named recording leads the runner-up by 0.30 or
         | more, so the lead guard costs nothing today. The sample of 2020-and-later uncommon
         | speakers is small (4 to 8), so check the first weeks of weekly output by ear.
+        |
+        | subject_min_audible_share: the share of a recording's measured sound that must not be
+        |   silence before its voice counts as evidence.
+        | reference_min_audible_share: the same, before a confirmed recording joins the library.
+        |   Kept apart because a reference affects every later match. Ruled 2026-11-26 at 0.70
+        |   for both: references that attracted silence were all 0.52 or less, and the quietest
+        |   healthy recent sermon measured 0.75.
         */
         'naming' => [
             'agree_min_similarity' => (float) env('SPEAKER_NAMING_AGREE_MIN_SIMILARITY', 0.80),
             'voice_alone_min_similarity' => ($bar = env('SPEAKER_NAMING_VOICE_ALONE_MIN_SIMILARITY', 0.80)) === null ? null : (float) $bar,
             'voice_alone_min_recordings' => (int) env('SPEAKER_NAMING_VOICE_ALONE_MIN_RECORDINGS', 10),
             'voice_alone_min_lead' => (float) env('SPEAKER_NAMING_VOICE_ALONE_MIN_LEAD', 0.15),
+            'subject_min_audible_share' => (float) env('SPEAKER_NAMING_SUBJECT_MIN_AUDIBLE_SHARE', 0.70),
+            'reference_min_audible_share' => (float) env('SPEAKER_NAMING_REFERENCE_MIN_AUDIBLE_SHARE', 0.70),
         ],
     ],
 
