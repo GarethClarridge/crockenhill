@@ -2024,6 +2024,15 @@ cause, 66 where the words support type and identity but the edges are unheard. �
 draws agreeing, so the dropped agreement rule would have released it. **W5 is not done:** those
 edges are unheard, and the three faults have no fix.
 
+**Planned cuts of the plausible talks, 11-26** (edge step on 51 services; page
+QtQiE6PDNpd3kUbpbw4NK7, five answers): 18 of 24 clean on word timings (not heard); §3559 right;
+§4704, §4569 and §335949 opened on the prayer's Amen, the decoder having timed the talk's words in
+the quiet after it. **Built:** a start placed beside an Amen waits for the sound to resume (F4 by
+sound); the replay of 885 plannable spoken sections moves four starts, those three and §2697
+(same shape, unheard). Open: §1255 starts mid-sentence (a false full stop); §1987 loses its first
+15 s into the carol before it. Rulings not yet gathered into `edge-rulings.json`. Songs (30),
+readings (7) and sermons (5) are prepared and not yet triaged.
+
 For each class report sections before and after, questions per service (Q15), what moved, and
 any paid calls (within R17). A fix that moves cuts owes W13; batch them so W13 runs once. *Done
 when* every class is resolved and the remainder is one list of edge cases, each with its cause

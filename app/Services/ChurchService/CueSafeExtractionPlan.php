@@ -274,6 +274,12 @@ class CueSafeExtractionPlan
     /** A start in a pause this long, with the sentence's first word after it, is at a sentence start: speakers do not pause so within one. */
     private const SENTENCE_START_LONG_PAUSE = 3.0;
 
+    /** The quiet after an Amen that a start waits out: shorter ones sit inside speech. */
+    private const AMEN_QUIET_SECONDS = 1.0;
+
+    /** How long after an Amen's decoded end that quiet may begin, since its sound can outlast the decode. */
+    private const AMEN_QUIET_REACH = 0.3;
+
     /** How far before its first heard word a start is cut, where nothing smeared the word's timing. */
     private const FIRST_WORD_LEAD = 0.5;
 
@@ -2947,6 +2953,9 @@ class CueSafeExtractionPlan
                     $result = ['kind' => 'unresolved', 'time' => $time, 'word_before' => $result['word_before'], 'word_after' => $result['word_after'], 'into_music' => true];
                 }
             }
+            if ($result['kind'] === 'moved') {
+                $result = $this->afterTheAmenQuiet($log, $result, $original);
+            }
             $moved = in_array($result['kind'], ['moved', 'first_word'], true);
             $placed = $moved ? $result['time'] : $time;
             if ($placed >= $spans[$index]['end_time']) {
@@ -2969,6 +2978,43 @@ class CueSafeExtractionPlan
         }
 
         return $spans;
+    }
+
+    /**
+     * F4 by sound: a start moved back beside an Amen waits for the sound to resume where a long quiet
+     * follows it. The decoder can time the next item's first words in that quiet, hard against the Amen,
+     * so a start placed by words opened on the prayer's end (1362, 1366 and 18424, heard 11-26). Only an
+     * Amen earns this: after any other sentence the quiet may be a pause within the speaker's opening.
+     *
+     * @param  array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}  $result
+     * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}
+     */
+    private function afterTheAmenQuiet(MediaProcessingLog $log, array $result, float $detectedStart): array
+    {
+        $amen = array_find([$result['word_before'], $result['word_after']],
+            static fn (?array $word): bool => $word !== null && TranscriptCueEvidence::tokens($word['word']) === ['amen']);
+        $levels = $amen === null ? null : $this->levels($log);
+        if ($levels === null) {
+            return $result;
+        }
+
+        $quietFrom = null;
+        foreach ($this->samplesBetween($levels, $result['time'], $detectedStart + self::SENTENCE_START_LONG_PAUSE) as $sample) {
+            if (! is_finite($sample['rms']) || $sample['rms'] < $levels['threshold']) {
+                $quietFrom ??= $sample['time'];
+
+                continue;
+            }
+            $follows = $quietFrom !== null && $quietFrom <= $amen['end'] + self::AMEN_QUIET_REACH && $quietFrom < $detectedStart;
+            if ($follows && $sample['time'] > $amen['end'] && $sample['time'] - $quietFrom >= self::AMEN_QUIET_SECONDS) {
+                $placed = $sample['time'] - self::FIRST_WORD_LEAD;
+
+                return $placed > $result['time'] ? [...$result, 'time' => $placed, 'rule' => 'after_amen_quiet'] : $result;
+            }
+            $quietFrom = null;
+        }
+
+        return $result;
     }
 
     /**

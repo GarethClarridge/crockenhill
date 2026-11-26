@@ -956,6 +956,63 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001);
     }
 
+    /**
+     * F4 where the words are badly timed: the decoder places the next item's first words in the quiet after the Amen,
+     * so the start by words still opens on it. The sound shows the quiet, and the part begins as it ends (operator
+     * listening, "Talk Edges Check", 11-26: all three ruled as opening with the prayer's end).
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  list<array{0: float, 1: float, 2: float|null}>  $quiet
+     */
+    #[Test]
+    #[DataProvider('startsAfterAnAmenAndQuiet')]
+    public function a_spoken_start_waits_for_the_sound_to_resume_after_a_closing_amen(array $cues, array $words, array $quiet, float $original, float $expected): void
+    {
+        $log = $this->logWithCues($cues);
+        $this->withLevels($log, $quiet);
+        $this->bankStart($log, $original, $words);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => $original, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.11);
+    }
+
+    public static function startsAfterAnAmenAndQuiet(): array
+    {
+        return [
+            '1362 §4704: the talk\'s words decoded into 3.5 s of quiet after the Amen' => [
+                [['start' => 2467.0, 'end' => 2469.48, 'text' => 'And we pray these things in Jesus\' name and for his sake'], ['start' => 2469.48, 'end' => 2471.44, 'text' => 'and glory. Amen.'], ['start' => 2471.44, 'end' => 2471.66, 'text' => 'Amen.'], ['start' => 2476.24, 'end' => 2481.5, 'text' => 'Well, as a family, we\'ve been on holiday recently,']],
+                [['start' => 2469.93, 'end' => 2470.1, 'word' => ' and'], ['start' => 2470.1, 'end' => 2470.89, 'word' => ' glory.'], ['start' => 2470.89, 'end' => 2471.6, 'word' => ' Amen.'], ['start' => 2471.6, 'end' => 2472.32, 'word' => ' Well'], ['start' => 2472.88, 'end' => 2472.98, 'word' => ' as'], ['start' => 2472.98, 'end' => 2473.21, 'word' => ' a'], ['start' => 2473.21, 'end' => 2474.51, 'word' => ' family'], ['start' => 2474.55, 'end' => 2475.75, 'word' => ' we\'ve'], ['start' => 2475.75, 'end' => 2476.67, 'word' => ' been']],
+                [[2470.4, 2471.1, null], [2471.8, 2475.3, null]], 2476.239, 2474.8,
+            ],
+            '1366 §4569: a start already before "Well" carried back into the Amen' => [
+                [['start' => 2539.86, 'end' => 2543.0, 'text' => 'And we ask these things in Jesus\' name and for his sake.'], ['start' => 2543.7, 'end' => 2544.12, 'text' => 'Amen.'], ['start' => 2546.98, 'end' => 2551.66, 'text' => 'Well, what is the church likened to in the Bible?']],
+                [['start' => 2542.97, 'end' => 2543.05, 'word' => ' his'], ['start' => 2543.05, 'end' => 2543.6, 'word' => ' sake.'], ['start' => 2543.6, 'end' => 2544.26, 'word' => ' Amen.'], ['start' => 2544.26, 'end' => 2544.98, 'word' => ' Well'], ['start' => 2545.24, 'end' => 2545.7, 'word' => ' what'], ['start' => 2545.7, 'end' => 2546.06, 'word' => ' is'], ['start' => 2546.06, 'end' => 2546.6, 'word' => ' the'], ['start' => 2546.6, 'end' => 2547.62, 'word' => ' church']],
+                [[2544.4, 2546.2, null]], 2546.98, 2545.7,
+            ],
+            '18424 §335949: the prayer\'s "amen" read as the talk\'s first word' => [
+                [['start' => 2883.66, 'end' => 2885.64, 'text' => 'We ask these things in his name.'], ['start' => 2886.54, 'end' => 2886.96, 'text' => 'Amen.'], ['start' => 2887.98, 'end' => 2888.46, 'text' => 'Amen.'], ['start' => 2889.14, 'end' => 2892.4, 'text' => 'Can we have the first slide, please, up on the screen?']],
+                [['start' => 2884.89, 'end' => 2885.19, 'word' => ' his'], ['start' => 2885.19, 'end' => 2885.27, 'word' => ' name'], ['start' => 2885.78, 'end' => 2887.01, 'word' => ' amen'], ['start' => 2887.01, 'end' => 2888.52, 'word' => ' amen'], ['start' => 2888.52, 'end' => 2888.78, 'word' => ' can'], ['start' => 2888.78, 'end' => 2888.95, 'word' => ' we'], ['start' => 2888.95, 'end' => 2889.3, 'word' => ' have'], ['start' => 2889.3, 'end' => 2889.56, 'word' => ' the']],
+                [[2886.9, 2889.2, null]], 2889.14, 2888.7,
+            ],
+        ];
+    }
+
+    /** The quiet is waited out only after an Amen: after any other sentence a speaker's pause may be inside their opening. */
+    #[Test]
+    public function a_spoken_start_keeps_its_sentence_across_a_pause_that_follows_no_amen(): void
+    {
+        $log = $this->logWithCues([['start' => 2540.0, 'end' => 2543.6, 'text' => 'Right, okay.'], ['start' => 2546.98, 'end' => 2551.66, 'text' => 'Matthew 9, verse 35.']]);
+        $this->withLevels($log, [[2544.4, 2546.2, null]]);
+        $this->bankStart($log, 2546.98, [['start' => 2543.05, 'end' => 2543.6, 'word' => ' Right,'], ['start' => 2543.6, 'end' => 2544.26, 'word' => ' okay.'],
+            ['start' => 2544.26, 'end' => 2544.98, 'word' => ' Matthew'], ['start' => 2546.6, 'end' => 2547.62, 'word' => ' nine']]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2546.98, 'end_time' => 4200.0]]);
+
+        $this->assertLessThan(2544.4, $plan['segments'][0]['start_time']);
+    }
+
     /** A song's introduction can play in under the congregation's Amen: 1282 §3533's start was heard right before it. */
     #[Test]
     public function a_song_start_may_open_on_the_amen_its_introduction_plays_under(): void
@@ -1715,6 +1772,20 @@ class WordTimedOutputEdgesTest extends TestCase
         Storage::disk('local')->put('temp/edge-test.json', json_encode(ChurchServiceTranscript::fromCues($cues, 5000, ChurchServiceTranscript::SOURCE_MOCK)->toArray(), JSON_THROW_ON_ERROR));
 
         return $log;
+    }
+
+    /**
+     * The two decodes a spoken start reads: the words around its cue edge and the lead-in before it.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     */
+    private function bankStart(MediaProcessingLog $log, float $start, array $words): void
+    {
+        $evidence = app(OutputEdgeWordTimings::class);
+        foreach ([$evidence->timingWindow($evidence->cues($log), $start, 5000.0), $evidence->leadInWindow($evidence->cues($log), $start, 5000.0)] as $window) {
+            $identity = $evidence->identity($log, $window);
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => $words, 'compute_seconds' => 1.0]);
+        }
     }
 
     /** @param list<array{start: float, end: float, word: string}> $words */
