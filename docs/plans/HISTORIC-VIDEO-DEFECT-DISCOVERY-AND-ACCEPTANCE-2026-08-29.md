@@ -1952,6 +1952,32 @@ RA5 sections also wait on talk type or speaker; do W11 and W12 first, then recou
    keep spoken words (the open "speech inside the section" class, unheard on the planned cut).
    Talk 2857's end cuts its last 0.15 s of sound; a level scan finds the shape on 15 of 183
    plannable talk ends (149 not plannable), unheard.
+   **Planned ends heard 11-26** (page WNEoAKkzUDCvzoPcYvBYjK, 8): faults confirmed on 806 §806
+   (cut 463.02, speech from about 456) and 1219 §2694 (cut 345.56, speech from about 341); both are
+   a leader quoting the **next** hymn's words as they introduce it, over or just after the music.
+   2972 §2972 ends right (the word decodes had suggested otherwise). Talks: 4 right; 1232 §2857
+   clips the last 0.1 s (stored end, no edge window: the next line is over 1 s away; the operator
+   suspects the source): a soft miss, left. The level scan is not a detector (4 flagged ends heard
+   right). Open, not measured: whether words from the next song's title or lyrics, absent from
+   this song's, separate such tails (E30 reopens only on new separating evidence).
+   **Measured 11-26, read-only, nothing built** (`next-song-words-20261126/`): 957 songs with a
+   next song (539 plannable, 418 judged at the stored end) give 31 hits. Words alone are not
+   safe: sung shared phrases (a doxology) would cut 2638 and 3753, ruled keep. Requiring the
+   classifier to hear speech (≥ 0.5) leaves 11 (5 planned), none against a ruling except 2694's
+   10-24 "ok" at 345.33, which today's answer reverses; 806 enters only if music < 0.2 also
+   counts, a condition fitted to it. Unheard: 939, 2500, 2718, 3192 (planned).
+   **Heard 11-26 (page 9qNrMADUXZrQ1uoGfCtuMT) and DROPPED:** the rule's cut was better on 939,
+   made no difference on 2718 and 3192, and on 2500 stopped before the singing finished (today's
+   cut there keeps speech, so 2500's true end lies between 962.2 and 968.19). 806, 2694, 939 and
+   2500 stay known "speech inside the section" misses, to recheck on the round's cuts. The
+   low-confidence rule above is dropped too (operator agreed 11-26). Not yet banked into the
+   ruled-endings regression set: the 11-26 answers on pages D5wL6sdaNpaka8V7gWzowG,
+   WNEoAKkzUDCvzoPcYvBYjK and 9qNrMADUXZrQ1uoGfCtuMT.
+   **Banked 11-26:** the two planned-cut pages are in `edge-rulings.json` (14 records); the raw-time
+   page D5wL… is deliberately left out. Of the 8 met by today's cuts, 4 are captured as tests (929,
+   1217, 1325, 1330). 1199, 1221, 1239 and 1256 capture but do not reproduce their live cut, so
+   they are not in the test set (cause not found). **Decided:** S15 (tail exemption not built), S16
+   (fade speech residue; re-hear §3666's new cut after the round).
 5. **Order-of-service mismatches:** 42 same-type inversions, 23 unresolved item types, 3 shared
    items. **11-26, part done:** all 23 unresolved types were a closing hymn announced as the
    recording ends; 21 meet E26 (`UnrecordedSongAnnouncement`, in the song step and the stored-row

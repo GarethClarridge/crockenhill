@@ -1106,6 +1106,35 @@ for question_id, ruling in answers.items():
     else:
         raise ValueError((question_id, choice))
 
+# 11-26: two listening pages from the review-automation work, both playing planned cuts. Section ids are current, so
+# they post-date rebinding. A third page that day ("Agreed Section Edges") is deliberately left out: it played raw
+# section times, not cuts, so banking it would supersede rulings made on real cuts with times no cut was meant to hit.
+# "Planned Endings Check": the planned cut with its fade.
+source = 'planned-ends-listening-20261126'
+sections = {row['id']: row for row in load('planned-ends-listen-20261126/sample.json')}
+for question_id, ruling in saved('planned-ends-listen-20261126/answers/rulings').items():
+    row = sections[int(question_id.split('-')[1])]
+    add(source, ruling, run=row['run'], edge='end', heard=row['end'], output='section', section_id=row['id'],
+        section_type=row['type'], expect={'right': 'keep', 'extra': 'inward', 'short': 'outward'}[ruling['choice']])
+
+# "Next Song Endings": a = the planned cut, b = before the line using the next song's words.
+source = 'next-song-endings-listening-20261126'
+sections = {row['id']: row for row in load('next-song-endings-listen-20261126/sample.json')}
+for question_id, ruling in saved('next-song-endings-listen-20261126/answers/rulings').items():
+    row = sections[int(question_id.split('-')[1])]
+    target = dict(run=row['run'], edge='end', output='section', section_id=row['id'], section_type='song')
+    heard = {'a': row['end'], 'b': row['new_end']}
+    choice = ruling['choice']
+    if choice == 'either':
+        add(source, ruling, heard=heard['a'], heard_range=list(heard.values()), **target)
+    elif choice in ('b', 'neither'):
+        # b chosen: a takes in too much. neither (2500): a keeps speech and b stops before the singing ends.
+        for letter, expect in (('a', 'inward'), ('b', 'keep' if choice == 'b' else 'outward')):
+            add(source, {**ruling, 'question_id': f'{question_id}-{letter}'}, heard=heard[letter], expect=expect, **target)
+    else:
+        raise ValueError((question_id, choice))
+
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'
