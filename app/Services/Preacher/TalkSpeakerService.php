@@ -279,18 +279,11 @@ class TalkSpeakerService
     private function predictionPayload(ServiceSection $section): array
     {
         $audioPath = trim((string) ($section->extracted_audio_path ?? ''));
-        if ($audioPath === '') {
-            return $this->basePrediction(
-                outcome: 'missing_audio',
-                reason: 'Extracted section audio is not available yet.'
-            );
-        }
 
         if (! (bool) config('media-processing.speaker_identification.enabled', false)) {
-            return $this->basePrediction(
-                outcome: 'skipped',
-                reason: 'Speaker identification is disabled.'
-            );
+            return $audioPath === ''
+                ? $this->basePrediction(outcome: 'missing_audio', reason: 'Extracted section audio is not available yet.')
+                : $this->basePrediction(outcome: 'skipped', reason: 'Speaker identification is disabled.');
         }
 
         // The extractor resolves exactly this disk and no other, so an absent file here is
@@ -307,7 +300,7 @@ class TalkSpeakerService
         // dropped media volume would quietly retire open questions in bulk. That is exactly
         // what a detached CBC drive did on 2026-09-03. `error` keeps the question open and
         // a rerun once the mount is back gives the real answer.
-        if (! $this->mediaDiskIsReachable($mediaDisk)) {
+        if ($audioPath !== '' && ! $this->mediaDiskIsReachable($mediaDisk)) {
             return $this->basePrediction(
                 outcome: 'error',
                 reason: "Media disk '{$mediaDisk}' is not reachable; speaker identification was not attempted."
@@ -322,16 +315,19 @@ class TalkSpeakerService
             );
         }
 
-        $located = $this->embedder->locateSection($section);
+        // The section's own cut is made for publication and reaped after it; the run's whole-service
+        // audio is the durable copy, so a talk with no cut of its own is heard in its time window there.
+        $located = ($audioPath !== '' ? $this->embedder->locateSection($section) : null)
+            ?? $this->embedder->locateInRunAudio($section);
 
         if ($located === null) {
             return $this->basePrediction(
                 outcome: 'missing_audio',
-                reason: 'Extracted section audio is no longer present on the media disk.'
+                reason: 'Neither the extracted section audio nor its run\'s service audio is present.'
             );
         }
 
-        $hash = $this->embedder->hash($located['disk'], $located['path']);
+        $hash = $this->embedder->hashLocated($located);
         $status = $this->embedder->isCurrent($section, $hash)
             ? SpeakerEmbedding::STATUS_EMBEDDED
             : $this->embedder->embed($section, $located, $hash);

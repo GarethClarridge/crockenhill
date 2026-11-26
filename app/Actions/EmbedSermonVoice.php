@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Data\SpeakerEmbeddingResult;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SpeakerEmbedding;
+use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Preacher\EcapaSpeakerIdentificationService;
 use App\Support\MediaAssetPath;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * Embeds one sermon's own audio with ECAPA and stores the row (video plan §4.1f W12 step 4).
@@ -43,6 +47,23 @@ class EmbedSermonVoice
         }
 
         return null;
+    }
+
+    /**
+     * What an embedding is bound to. A whole file is hashed; a window of a run's audio is bound to that
+     * audio's size and modification time and to the window itself, since the cut is made fresh each time.
+     *
+     * @param  array{disk: string, path: string, from?: float, to?: float}  $located
+     */
+    public function hashLocated(array $located): string
+    {
+        if (isset($located['from'], $located['to'])) {
+            $storage = Storage::disk($located['disk']);
+
+            return hash('sha256', implode('|', ['window', $located['disk'], $located['path'], $storage->size($located['path']), $storage->lastModified($located['path']), $located['from'], $located['to']]));
+        }
+
+        return $this->hash($located['disk'], $located['path']);
     }
 
     public function hash(string $disk, string $path): string
@@ -81,6 +102,75 @@ class EmbedSermonVoice
     }
 
     /**
+     * A talk's time window inside its run's whole-service audio, for a section whose own cut file is
+     * gone or was never made. The whole-service audio is a durable artifact; the cut is not.
+     *
+     * @return array{disk: string, path: string, from: float, to: float}|null
+     */
+    public function locateInRunAudio(ServiceSection $section): ?array
+    {
+        if ((float) $section->end_time <= (float) $section->start_time) {
+            return null;
+        }
+
+        $audio = collect(ServiceArtifactStorage::recordedFor($section->processingLog))->firstWhere('kind', 'audio');
+
+        if (! is_array($audio) || ! Storage::disk($audio['disk'])->exists($audio['path'])) {
+            return null;
+        }
+
+        return ['disk' => $audio['disk'], 'path' => $audio['path'], 'from' => (float) $section->start_time, 'to' => (float) $section->end_time];
+    }
+
+    /**
+     * Cut a located window to a temporary 16 kHz mono file on the local disk and return its path there.
+     * The caller deletes it.
+     *
+     * @param  array{disk: string, path: string, from: float, to: float}  $located
+     */
+    public function cutWindow(array $located): string
+    {
+        $local = Storage::disk('local');
+        $source = null;
+
+        if (config("filesystems.disks.{$located['disk']}.driver") === 'local') {
+            $absolute = Storage::disk($located['disk'])->path($located['path']);
+        } else {
+            $source = 'temp/speaker-identification/'.Str::uuid().'.src';
+            $local->makeDirectory(dirname($source));
+            $stream = Storage::disk($located['disk'])->readStream($located['path']);
+
+            if (! is_resource($stream) || $local->writeStream($source, $stream) === false) {
+                throw new \RuntimeException('Unable to read the run audio.');
+            }
+
+            fclose($stream);
+            $absolute = $local->path($source);
+        }
+
+        $window = 'temp/speaker-identification/'.Str::uuid().'.wav';
+        $local->makeDirectory(dirname($window));
+
+        try {
+            $result = Process::timeout(300)->run([
+                'ffmpeg', '-y', '-loglevel', 'error',
+                '-ss', (string) $located['from'], '-t', (string) ($located['to'] - $located['from']),
+                '-i', $absolute, '-vn', '-ac', '1', '-ar', '16000', $local->path($window),
+            ]);
+
+            if ($result->failed() || ! $local->exists($window)) {
+                throw new \RuntimeException('ffmpeg could not cut the window: '.mb_substr(trim($result->errorOutput()), 0, 200));
+            }
+        } finally {
+            if ($source !== null) {
+                $local->delete($source);
+            }
+        }
+
+        return $window;
+    }
+
+    /**
      * Whether a usable embedding already exists for this audio hash.
      */
     public function isCurrent(Sermon|ServiceSection $subject, string $hash): bool
@@ -96,11 +186,32 @@ class EmbedSermonVoice
     /**
      * Run the encoder and store the row; returns its status.
      *
-     * @param  array{disk: string, path: string}  $located
+     * @param  array{disk: string, path: string, from?: float, to?: float}  $located
      */
     public function embed(Sermon|ServiceSection $subject, array $located, string $hash): string
     {
-        $result = $this->encoder->extractEmbedding($located['path'], $located['disk']);
+        $window = null;
+
+        try {
+            if (isset($located['from'], $located['to'])) {
+                try {
+                    $window = $this->cutWindow($located);
+                } catch (\RuntimeException $exception) {
+                    // A cut that cannot be made is a fact about this audio and is recorded as a failed embedding.
+                    // An encoder exception is not caught: the weekly job tells transient failures from permanent ones.
+                    $result = SpeakerEmbeddingResult::failed($exception->getMessage());
+                }
+            }
+
+            $result ??= $window !== null
+                ? $this->encoder->extractEmbedding($window, 'local')
+                : $this->encoder->extractEmbedding($located['path'], $located['disk']);
+        } finally {
+            if ($window !== null) {
+                Storage::disk('local')->delete($window);
+            }
+        }
+
         $status = match (true) {
             $result->success => SpeakerEmbedding::STATUS_EMBEDDED,
             $result->insufficientAudio => SpeakerEmbedding::STATUS_INSUFFICIENT_AUDIO,

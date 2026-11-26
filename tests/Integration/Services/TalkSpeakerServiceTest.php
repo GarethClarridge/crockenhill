@@ -674,6 +674,141 @@ class TalkSpeakerServiceTest extends TestCase
         $this->assertSame(['Charles Wesley'], $data['predicted']['naming']['unresolved_names']);
     }
 
+    /**
+     * A silent 16 kHz mono WAV of the given length, so the real ffmpeg cut has something to cut.
+     */
+    private function silentWav(int $seconds): string
+    {
+        $data = str_repeat("\0", 32000 * $seconds);
+
+        return 'RIFF'.pack('V', 36 + strlen($data)).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 16000, 32000, 2, 16).'data'.pack('V', strlen($data)).$data;
+    }
+
+    /**
+     * A talk whose own cut is gone, in a run whose whole-service audio is kept.
+     *
+     * @return array{0: ServiceSection, 1: ChurchService}
+     */
+    private function talkInRunAudioOnly(?string $ownPath): array
+    {
+        Storage::fake('service_artifacts');
+        Storage::disk('service_artifacts')->put('service-audio/2026-11-22/morning-run.mp3', $this->silentWav(60));
+
+        $churchService = ChurchService::factory()->create(['date' => '2026-11-22', 'service' => 'morning']);
+        $item = ChurchServiceItem::factory()->create(['church_service_id' => $churchService->id]);
+        $log = MediaProcessingLog::factory()->livestream()->create(['processing_metadata' => [
+            'service_artifacts' => [['kind' => 'audio', 'disk' => 'service_artifacts', 'path' => 'service-audio/2026-11-22/morning-run.mp3']],
+        ]]);
+
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'church_service_item_id' => $item->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'extracted_audio_path' => $ownPath,
+            'start_time' => 10,
+            'end_time' => 50,
+            'metadata' => ['classification_mode' => 'llm_structure'],
+        ]);
+
+        return [$section, $churchService];
+    }
+
+    #[Test]
+    public function a_talk_whose_own_cut_is_gone_is_heard_in_its_window_of_the_run_audio(): void
+    {
+        $this->enforceTalkNaming();
+        $mark = Preacher::factory()->create(['name' => 'Mark Drury']);
+        $this->commonSpeaker($mark);
+
+        $heard = [];
+        $encoder = $this->createStub(EcapaSpeakerIdentificationService::class);
+        $encoder->method('extractEmbedding')->willReturnCallback(function (string $path, ?string $disk) use (&$heard): SpeakerEmbeddingResult {
+            $heard = ['disk' => $disk, 'bytes' => Storage::disk('local')->size($path)];
+
+            return SpeakerEmbeddingResult::success([0.99, 0.141], 40.0, 5);
+        });
+        $this->instance(EcapaSpeakerIdentificationService::class, $encoder);
+        $this->app->forgetInstance(TalkSpeakerService::class);
+
+        [$section] = $this->talkInRunAudioOnly('section-publications/reaped.mp3');
+
+        app(TalkSpeakerService::class)->detectAndStore($section);
+
+        // The encoder was given the forty-second window (10 s to 50 s) of the minute-long run audio, not the whole file.
+        $this->assertSame('local', $heard['disk']);
+        $this->assertEqualsWithDelta(40 * 32000, $heard['bytes'], 8000);
+        $this->assertSame($mark->id, $section->metadata->toArray()['talk_speaker']['reviewed']['preacher_id'] ?? null);
+        $this->assertSame(1, SpeakerEmbedding::query()->where('service_section_id', $section->id)->where('status', 'embedded')->count());
+        $this->assertSame([], Storage::disk('local')->files('temp/speaker-identification'));
+    }
+
+    #[Test]
+    public function a_talk_that_never_had_a_cut_is_heard_in_the_run_audio_too(): void
+    {
+        $this->enforceTalkNaming();
+        $this->commonSpeaker(Preacher::factory()->create(['name' => 'Mark Drury']));
+        $this->sectionVoice([0.99, 0.141]);
+        [$section] = $this->talkInRunAudioOnly(null);
+
+        app(TalkSpeakerService::class)->detectAndStore($section);
+
+        $this->assertSame('matched', $section->metadata->toArray()['talk_speaker']['predicted']['outcome']);
+    }
+
+    #[Test]
+    public function a_talk_with_neither_its_own_cut_nor_run_audio_is_still_missing_audio(): void
+    {
+        $this->enforceTalkNaming();
+        $this->encoderMustNotRun();
+        $this->app->forgetInstance(TalkSpeakerService::class);
+        [$section] = $this->talkInRunAudioOnly(null);
+        Storage::disk('service_artifacts')->delete('service-audio/2026-11-22/morning-run.mp3');
+
+        app(TalkSpeakerService::class)->detectAndStore($section);
+
+        $this->assertSame('missing_audio', $section->metadata->toArray()['talk_speaker']['predicted']['outcome']);
+        $this->assertFalse($section->needs_manual_review);
+    }
+
+    #[Test]
+    public function a_window_that_cannot_be_cut_opens_a_review_instead_of_vanishing(): void
+    {
+        $this->enforceTalkNaming();
+        $this->commonSpeaker(Preacher::factory()->create());
+        $this->encoderMustNotRun();
+        $this->app->forgetInstance(TalkSpeakerService::class);
+        [$section] = $this->talkInRunAudioOnly(null);
+        Storage::disk('service_artifacts')->put('service-audio/2026-11-22/morning-run.mp3', 'this is not audio');
+
+        app(TalkSpeakerService::class)->detectAndStore($section);
+
+        $this->assertSame('error', $section->metadata->toArray()['talk_speaker']['predicted']['outcome']);
+        $this->assertTrue($section->needs_manual_review);
+        $this->assertSame('failed', SpeakerEmbedding::query()->where('service_section_id', $section->id)->value('status'));
+        $this->assertSame([], Storage::disk('local')->files('temp/speaker-identification'));
+    }
+
+    #[Test]
+    public function the_run_audio_window_is_measured_once_until_it_changes(): void
+    {
+        $this->enforceTalkNaming();
+        $this->commonSpeaker(Preacher::factory()->create());
+
+        $encoder = $this->createMock(EcapaSpeakerIdentificationService::class);
+        $encoder->expects($this->exactly(2))->method('extractEmbedding')->willReturn(SpeakerEmbeddingResult::success([0.0, 1.0], 10.0, 5));
+        $this->instance(EcapaSpeakerIdentificationService::class, $encoder);
+        $this->app->forgetInstance(TalkSpeakerService::class);
+        [$section] = $this->talkInRunAudioOnly(null);
+
+        app(TalkSpeakerService::class)->detectAndStore($section);
+        app(TalkSpeakerService::class)->detectAndStore($section);
+        $this->assertSame(1, SpeakerEmbedding::query()->where('service_section_id', $section->id)->count());
+
+        // The run's audio is replaced: the stored voice no longer describes it, so it is measured again.
+        Storage::disk('service_artifacts')->put('service-audio/2026-11-22/morning-run.mp3', $this->silentWav(61));
+        app(TalkSpeakerService::class)->detectAndStore($section);
+    }
+
     #[Test]
     public function a_name_written_for_the_other_service_that_day_is_not_this_talks_evidence(): void
     {
