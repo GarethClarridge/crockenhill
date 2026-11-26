@@ -22,14 +22,14 @@ use App\Models\SpeakerEmbedding;
  */
 class SpeakerVoiceLibrary
 {
-    /** @var list<array{preacher_id: int, date: string, vector: list<float>}>|null */
+    /** @var list<array{sermon_id: int, preacher_id: int, date: string, vector: list<float>}>|null */
     private ?array $entries = null;
 
     /**
      * Confirmed speakers ranked by their closest recording to the subject's voice.
      *
      * `recordings` is how many confirmed recordings the speaker has, which is how common they
-     * are. `excludingPreacherId` ranks as if that speaker were absent from the library, the
+     * are; the subject never counts toward its own speaker. `excludingPreacherId` ranks as if that speaker were absent from the library, the
      * open-set question: how would someone the library had never heard be matched?
      *
      * @return list<array{preacher_id: int, similarity: float, recordings: int}>
@@ -49,7 +49,9 @@ class SpeakerVoiceLibrary
         $counts = [];
 
         foreach ($this->entries() as $entry) {
-            $counts[$entry['preacher_id']] = ($counts[$entry['preacher_id']] ?? 0) + 1;
+            if ($entry['sermon_id'] !== $subjectSermon?->id) {
+                $counts[$entry['preacher_id']] = ($counts[$entry['preacher_id']] ?? 0) + 1;
+            }
 
             if ($entry['date'] === $subjectDate || $entry['preacher_id'] === $excludingPreacherId) {
                 continue;
@@ -72,8 +74,14 @@ class SpeakerVoiceLibrary
         return $ranked;
     }
 
+    /** With no confirmed voice at all, nobody can be named or proposed from a voice. */
+    public function isEmpty(): bool
+    {
+        return $this->entries() === [];
+    }
+
     /**
-     * @return list<array{preacher_id: int, date: string, vector: list<float>}>
+     * @return list<array{sermon_id: int, preacher_id: int, date: string, vector: list<float>}>
      */
     private function entries(): array
     {
@@ -99,6 +107,7 @@ class SpeakerVoiceLibrary
 
                 if ($sermon instanceof Sermon && $sermon->preacher_id !== null && $vector !== null) {
                     $entries[] = [
+                        'sermon_id' => $sermon->id,
                         'preacher_id' => $sermon->preacher_id,
                         'date' => $sermon->date->toDateString(),
                         'vector' => $vector,

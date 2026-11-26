@@ -1902,7 +1902,11 @@ RA5 sections also wait on talk type or speaker; do W11 and W12 first, then recou
    are fixed in `SongCatalogueTitlePolicy`: the 0.75 floor no longer applies when the slides and a
    second source agree (13 sections; the stored slide text names the matched hymn in all 13), and
    the suspect-transcript veto no longer applies when the order of service names the song (6).
-   Applied locally to those 19 (undo `review-classes-20261126-wp05/apply-undo.json`). Left: 20
+   Applied locally to those 19 (undo `review-classes-20261126-wp05/apply-undo.json`).
+   **Veto change withdrawn on review, 11-26:** the structure model writes the title "as heard" with the
+   planned titles in its prompt, so inside a damaged block `heard` can echo `planned`. The veto now lifts
+   only for `planned` with `projected`; the 6 are held again (undo
+   `codex-review-20261126/fixes/rehold-undo.json`). Left: 20
    with a single source (S3; two are title variants the resolver misses, 1243 Thee/You and 163668
    word order; 4345 binds to 1169 at W13's replay), 4 suspect with transcript sources only, 3
    chapter-marker mismatches. Section titles and item songs are not rewritten by the stored-row
@@ -2262,6 +2266,29 @@ Steps, in order:
    - **Applied to local talks 11-26:** 245 named by rule, 15 from the listening answers
      (`manual`), 38 no match, 31 shortlists, 3 short or without audio. 4775 and 4611 were left
      unasked. Undo snapshot: `apply-undo.json` in the same folder.
+   - **Measurement corrected on review, 11-26.** `--measure` now scores the bars through the naming rule
+     itself (0.15 lead, silence filter, 10-recording bar, subject not counted). At the ruled 0.80: voice
+     alone names 573, wrong 2 (the earlier table said 697 and 11); open set 3 of 168 (was 6). The whole
+     rule over 883 confirmed sermons: 574 named, 2 wrong. **By cohort:** dominant 509 named, 0 wrong;
+     regular 60, 0 wrong; **visitor 5 named, 3 right, 2 wrong** (sermons 280 and 439, listened below). Talks confirmed by hand: 15 named right,
+     0 wrong, and 0 of 15 named as someone else with their speaker taken out of the library. All 15 come
+     from listening answers, so this bounds the talk false-name rate only loosely (about 20% at 95%).
+   - **The two visitor "errors" listened 11-26** (https://claude.ai/artifact/HDZQdBKeCyr1Ce2Jhcjm74,
+     answers in `codex-review-20261126/listen/answers/`). Neither is shown to be a naming fault.
+     439 is a whole fellowship service tagged "Steve Marchant And Others", so no single name scores it.
+     280: operator, "definitely not Bryan … an English accent". Its 0.99 match is sermon 284 (tagged
+     Bryan Martin, "God's Soverign Favour To David"), which **holds a copy of 280's audio** (envelopes
+     line up at about 4 s; both transcribe as "Ambition", Luke 18). The encoder was right and 284's file
+     is wrong. 284 matches nothing else at 0.75, so it has misnamed nothing.
+   - **Duplicated audio (11-26).** Of 184 voice pairs at 0.975 or higher, four hold the same audio:
+     78/205 (both John Carrick), 116/271 (both Bryan Martin; the audio is 116's), 280/284 (the audio is
+     280's) and 525/526 (both Steve Marchant). The check searched ±60 s at the same position, at 0.975
+     and above only, so it is a lower bound.
+   - **Sermon 284 withdrawn 11-26** (operator: "We should also unlink the audio. This sermon apparently
+     doesn't have an available recording"), locally through
+     `sermons:record-without-recording 284 wrong_recording` (new reason). Its voice embedding is deleted,
+     so it has left the library (undo `codex-review-20261126/fixes/sermon284-undo.json`). The operator
+     then asked for the other duplicates to be fixed too; a whole-file check is finding the wrong rows.
    - **Silence guard, built and applied 11-26** (register P12). Silence embeds to a fixed vector:
      4775's silent stretches matched Steve Marchant at 0.80 (its 25 s of speech matched Laurie
      Everest at 0.85) because five of his 2009 references are wholly silent where the encoder

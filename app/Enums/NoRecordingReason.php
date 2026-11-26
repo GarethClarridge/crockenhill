@@ -26,6 +26,9 @@ enum NoRecordingReason: string
     /** The recording holds sound but no speech a listener can follow. */
     case UnintelligibleNoise = 'unintelligible_noise';
 
+    /** The file attached to the sermon plays, but is a different sermon's recording. */
+    case WrongRecording = 'wrong_recording';
+
     /** No recording was ever made or uploaded; the facts come from other records. */
     case NeverRecorded = 'never_recorded';
 }

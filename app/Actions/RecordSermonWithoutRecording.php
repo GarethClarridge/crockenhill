@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Console\Commands\RecordSermonWithoutRecordingCommand;
 use App\Enums\NoRecordingReason;
 use App\Enums\PreacherSource;
 use App\Enums\RecordingAvailability;
@@ -11,6 +12,7 @@ use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\TalkType;
 use App\Models\Sermon;
+use App\Models\SpeakerEmbedding;
 use App\Services\Sermon\SermonSlugGenerator;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -27,9 +29,9 @@ use Illuminate\Support\Facades\DB;
  *
  * **A sermon with playable media is never withdrawn here**: the caller has found one recording
  * unusable, not every recording, and the playable one stays as it is. The one exception is an
- * operator's confirmation ({@see \App\Console\Commands\RecordSermonWithoutRecordingCommand}), which
+ * operator's confirmation ({@see RecordSermonWithoutRecordingCommand}), which
  * has checked its evidence against the sermon's own file first; the path is then kept as
- * provenance and the column cleared, so nothing serves it. Each
+ * provenance and the column cleared, so nothing serves it, and any voice embedding is deleted. Each
  * fact the record is made from names where it came from, so a disputed fact can wait for review
  * (P8/P9) instead of being taken as settled.
  *
@@ -81,7 +83,8 @@ class RecordSermonWithoutRecording
                 $existing = $candidates->first();
             }
 
-            if ($existing instanceof Sermon && filled($existing->audio_file_path) && ! $existing->hasNoRecording() && $confirmedUnplayable === null) {
+            if ($existing instanceof Sermon && (filled($existing->audio_file_path) || filled($existing->video_file_path))
+                && ! $existing->hasNoRecording() && $confirmedUnplayable === null) {
                 return null;
             }
 
@@ -107,9 +110,12 @@ class RecordSermonWithoutRecording
 
             $withdrawn = $confirmedUnplayable !== null && filled($sermon->audio_file_path) ? (string) $sermon->audio_file_path : null;
 
+            $withdrawnVideo = $confirmedUnplayable !== null && filled($sermon->video_file_path) ? (string) $sermon->video_file_path : null;
+
             $sermon->forceFill([
                 'recording_availability' => RecordingAvailability::NoRecording,
                 ...($withdrawn === null ? [] : ['audio_file_path' => null]),
+                ...($withdrawnVideo === null ? [] : ['video_file_path' => null]),
                 'recording_metadata' => [
                     ...($sermon->recording_metadata ?? []),
                     'no_recording' => array_filter([
@@ -117,10 +123,16 @@ class RecordSermonWithoutRecording
                         'recorded_at' => now()->toIso8601String(),
                         'fact_sources' => array_map(static fn (array $fact): string => $fact['source'], $facts),
                         'previous_audio_file_path' => $withdrawn,
+                        'previous_video_file_path' => $withdrawnVideo,
                         'confirmed' => $confirmedUnplayable,
                     ], static fn (mixed $value): bool => $value !== null),
                 ],
             ])->save();
+
+            // A voice measured from a withdrawn file is not evidence of who speaks on this sermon.
+            if ($withdrawn !== null || $withdrawnVideo !== null) {
+                SpeakerEmbedding::query()->where('sermon_id', $sermon->id)->delete();
+            }
 
             return $sermon;
         });

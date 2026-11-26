@@ -11,6 +11,7 @@ use App\Enums\PreacherSource;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Services\Preacher\SpeakerNaming;
+use App\Services\Preacher\SpeakerVoiceLibrary;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
@@ -41,7 +42,7 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
         $this->onQueue(config('media-processing.speaker_identification.queue', 'speaker-identification'));
     }
 
-    public function handle(EmbedSermonVoice $embedder, SpeakerNaming $naming, ApplySpeakerNaming $applier): void
+    public function handle(EmbedSermonVoice $embedder, SpeakerNaming $naming, ApplySpeakerNaming $applier, SpeakerVoiceLibrary $library): void
     {
         $refreshed = $this->processingLog->fresh();
         if (! $refreshed) {
@@ -123,6 +124,15 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
             if ($located === null) {
                 $this->storeDecision('skipped_no_audio', 'The sermon has no audio to embed');
                 $this->logStepComplete('identifying_speaker', 'Skipped: no audio');
+
+                return;
+            }
+
+            // Gate 5: with no confirmed voice at all (a library not yet built) nothing can be
+            // named, and judging that as "not named" would flag every new sermon.
+            if ($library->isEmpty()) {
+                $this->storeDecision('skipped_no_library', 'The voice library holds no confirmed recording');
+                $this->logStepComplete('identifying_speaker', 'Skipped: empty voice library');
 
                 return;
             }

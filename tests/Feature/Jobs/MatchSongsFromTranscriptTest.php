@@ -400,11 +400,11 @@ class MatchSongsFromTranscriptTest extends TestCase
     }
 
     /**
-     * The suspect-transcript veto exists because damaged transcript text cannot corroborate
-     * itself. The order of service was not written from it.
+     * The model writes the title "as heard" with the order of service in its prompt, so inside a
+     * damaged block "heard" can echo "planned". The two are one source there.
      */
     #[Test]
-    public function a_planned_song_heard_in_a_suspect_transcript_block_is_confirmed(): void
+    public function a_planned_song_heard_in_a_suspect_transcript_block_stays_inferred(): void
     {
         $song = Song::factory()->create(['title' => 'Be Thou My Vision', 'canonical_key' => 'be thou my vision', 'lyrics_plain' => self::BE_THOU_MY_VISION]);
 
@@ -419,8 +419,8 @@ class MatchSongsFromTranscriptTest extends TestCase
         $section->refresh();
 
         $this->assertSame(['heard', 'planned'], $section->metadata['identity_sources']);
-        $this->assertNotContains(SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT, $section->metadata['review_flags']);
-        $this->assertSame(ServiceSectionSongMatchType::Confirmed, $section->song_match_type);
+        $this->assertContains(SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT, $section->metadata['review_flags']);
+        $this->assertSame(ServiceSectionSongMatchType::Inferred, $section->song_match_type);
     }
 
     /**

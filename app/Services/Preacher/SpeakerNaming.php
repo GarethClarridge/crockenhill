@@ -34,13 +34,14 @@ class SpeakerNaming
      * The two kinds of evidence the rule reads, for a caller that also wants to score them
      * separately (the voice's closest speaker on its own, say).
      *
+     * @param  int|null  $excludingPreacherId  Rank as if this speaker were not in the library (measurement only).
      * @return array{written: list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}>, voice: list<array{preacher_id: int, similarity: float, recordings: int}>}
      */
-    public function evidenceForSermon(Sermon $sermon): array
+    public function evidenceForSermon(Sermon $sermon, ?int $excludingPreacherId = null): array
     {
         return [
             'written' => $this->writtenEvidence($sermon->date->toDateString(), $sermon->service?->value, ['preaching']),
-            'voice' => $this->voiceEvidence(['sermon_id' => $sermon->id]),
+            'voice' => $this->voiceEvidence(['sermon_id' => $sermon->id], $excludingPreacherId),
         ];
     }
 
@@ -57,16 +58,17 @@ class SpeakerNaming
      * A talk whose type is confirmed as a children's talk reads only children's-talk mentions;
      * any other talk reads the other-talk mentions as well, since the type is often not yet known.
      *
+     * @param  int|null  $excludingPreacherId  Rank as if this speaker were not in the library (measurement only).
      * @return array{written: list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}>, voice: list<array{preacher_id: int, similarity: float, recordings: int}>}
      */
-    public function evidenceForSection(ServiceSection $section): array
+    public function evidenceForSection(ServiceSection $section, ?int $excludingPreacherId = null): array
     {
         $service = $section->churchServiceItem?->churchService;
         $roles = $section->publicationTalkType() === TalkType::ChildrensTalk ? ['childrens_talk'] : ['childrens_talk', 'other_talk'];
 
         return [
             'written' => $service === null ? [] : $this->writtenEvidence($service->date->toDateString(), $service->service->value, $roles),
-            'voice' => $this->voiceEvidence(['service_section_id' => $section->id]),
+            'voice' => $this->voiceEvidence(['service_section_id' => $section->id], $excludingPreacherId),
         ];
     }
 
@@ -128,7 +130,7 @@ class SpeakerNaming
      * @param  array<string, int>  $key  The sermon or talk section the embedding belongs to.
      * @return list<array{preacher_id: int, similarity: float, recordings: int}>
      */
-    private function voiceEvidence(array $key): array
+    private function voiceEvidence(array $key, ?int $excludingPreacherId = null): array
     {
         $embedding = SpeakerEmbedding::query()
             ->where($key)
@@ -138,6 +140,6 @@ class SpeakerNaming
             ->where('audible_share', '>=', (float) config('media-processing.speaker_identification.naming.subject_min_audible_share', 0.70))
             ->first();
 
-        return $embedding instanceof SpeakerEmbedding ? $this->library->rank($embedding) : [];
+        return $embedding instanceof SpeakerEmbedding ? $this->library->rank($embedding, excludingPreacherId: $excludingPreacherId) : [];
     }
 }

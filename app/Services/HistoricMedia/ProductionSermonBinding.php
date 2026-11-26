@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\HistoricMedia;
 
+use App\Actions\SaveSermonDetails;
 use App\Enums\SermonService;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -38,7 +39,7 @@ class ProductionSermonBinding
     /** Editorial fields a mapping entry may correct by hand, in place of the production value. */
     public const CORRECTABLE_FIELDS = ['title', 'service', 'reference', 'series', 'summary', 'meta_description'];
 
-    /** The keys an operator's partial-recording decision writes ({@see \App\Actions\SaveSermonDetails}). */
+    /** The keys an operator's partial-recording decision writes ({@see SaveSermonDetails}). */
     public const MANUAL_PARTIAL_KEYS = ['partial_recording_source', 'partial_recording_set_by_user_id', 'partial_recording_set_at'];
 
     /** Main-publication payload keys that describe the kept editorial facts rather than the media. */
@@ -261,10 +262,10 @@ class ProductionSermonBinding
     /**
      * R2 at the destination (review blocker 1, 2026-11-23): a run that heard no usable recording
      * brings no audio, and replacing a bound row writes that absence over production's. Where the
-     * census shows production holding audio with bytes, nothing judged those bytes unless they are
-     * one of the very sources this run heard as silent. Otherwise the binding is refused: a failed or
-     * silent decode never withdraws an existing playable sermon. Production audio already missing is
-     * no recording to protect.
+     * census shows production holding audio or video with bytes the publication does not replace,
+     * nothing judged those bytes unless they are one of the very sources this run heard as silent.
+     * Otherwise the binding is refused: a failed or silent decode never withdraws an existing
+     * playable sermon. Production media already missing is no recording to protect.
      *
      * @param  array<string, mixed>  $row
      * @param  array<string, mixed>  $publication
@@ -276,19 +277,22 @@ class ProductionSermonBinding
             return;
         }
 
-        $audio = $row['_assets']['audio_file_path'] ?? null;
-
-        if (! is_array($audio) || ($audio['status'] ?? null) !== 'hashed' || ! is_int($audio['bytes'] ?? null) || $audio['bytes'] < 1) {
-            return;
-        }
-
         $judged = array_column((array) data_get($service, 'media_graph.metadata.historic_import.sources', []), 'sha256');
 
-        if (! in_array($audio['sha256'] ?? null, $judged, true)) {
-            throw new RuntimeException(
-                "Production sermon {$row['id']} holds playable production audio this run never judged, and its publication has no recording; "
-                .'match the recording or leave the run out (R2).',
-            );
+        foreach (['audio' => 'audio_file_path', 'video' => 'video_file_path'] as $medium => $field) {
+            $asset = $row['_assets'][$field] ?? null;
+
+            if (! blank($publication[$field] ?? null)
+                || ! is_array($asset) || ($asset['status'] ?? null) !== 'hashed' || ! is_int($asset['bytes'] ?? null) || $asset['bytes'] < 1) {
+                continue;
+            }
+
+            if (! in_array($asset['sha256'] ?? null, $judged, true)) {
+                throw new RuntimeException(
+                    "Production sermon {$row['id']} holds playable production {$medium} this run never judged, and its publication has no recording; "
+                    .'match the recording or leave the run out (R2).',
+                );
+            }
         }
     }
 

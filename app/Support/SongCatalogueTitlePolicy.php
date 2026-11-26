@@ -23,7 +23,7 @@ use App\Services\Song\SongLyricIdentityCheck;
  * block merely lets the damaged evidence corroborate itself. A title whose
  * section's own sung words clearly belong to another song is the §4.1a
  * mis-binding ({@see SongLyricIdentityCheck}). Confidence cannot arbitrate any
- * of these disputes; OCR, the order of service or audited review provides independent evidence.
+ * of these disputes; OCR or audited review provides independent evidence.
  *
  * Shared by the matching path ({@see MatchSongsFromTranscript}) and
  * the re-derivation path
@@ -84,13 +84,16 @@ class SongCatalogueTitlePolicy
 
     /**
      * Whether a title taken from a suspect transcript block still waits for evidence from
-     * outside the transcript. An order of service naming the same song is that evidence.
+     * outside the transcript. The order of service is that evidence only beside the projected
+     * slides: the structure model writes the title "as heard" with the planned titles in its
+     * prompt, so inside a damaged block "heard" can echo "planned", and "sung" reads the same
+     * damaged words.
      *
      * @param  array<int, mixed>  $sources
      */
     public static function suspectTranscriptVetoStands(array $sources): bool
     {
-        return ! in_array('planned', $sources, true);
+        return array_diff(['planned', 'projected'], $sources) !== [];
     }
 
     /**

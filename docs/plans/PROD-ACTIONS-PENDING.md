@@ -206,10 +206,24 @@ ECAPA and applies the naming rule (register P9–P11). Until step 4 passes, `enf
    restart the app and queue containers. Shadow records each verdict on the run
    (`processing_metadata.speaker_identification`) and in the talk's `predicted` entry, and names nothing.
    Check the first weeks by ear, then decide on `enforce`.
+   **Decide it on the visitor false-name rate**, not the overall figure: unnamed weekly sermons are mostly
+   visitors, and the measurement has only 5 voice-named visitor recordings: 3 right, and the other 2 are
+   faults in the data, not in the voice (video plan §4.1f W12, 11-26). With an empty library the weekly job records `skipped_no_library` and flags nothing.
 
 **Known limit:** the weekly pipeline does not collect written names. `speakers:extract-names` is a command
 only, so on a new recording only the voice-alone bar can name; a speaker with fewer than ten confirmed
 recordings is proposed or waits.
+
+---
+
+## 10. Withdraw sermon audio that holds another sermon's recording
+
+After the release that adds the `wrong_recording` reason, and before item 9 step 3 so no copy enters the
+voice library. First: production's sermon of 2006-05-28 evening, "God's Soverign Favour To David", holds
+a copy of the 2006-05-14 "Ambition" recording (local row 284; operator listened 2026-11-26). Confirm
+production's file is the same copy, then run `php artisan sermons:record-without-recording <production id>
+wrong_recording --evidence="Copy of the 2006-05-14 Ambition recording"
+--judged-sha256=<hash of that file>`. Other duplicates are being established (video plan §4.1f W12).
 
 ---
 

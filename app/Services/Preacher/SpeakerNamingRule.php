@@ -137,22 +137,31 @@ class SpeakerNamingRule
      * Whether the voice alone may name the speaker: a COMMON speaker (many confirmed recordings), at or
      * above the ruled similarity, clearly ahead of the next speaker. Null bar: the voice alone never names.
      *
+     * Public so that `speakers:name --measure` scores candidate bars through this very test.
+     *
      * @param  list<array{preacher_id: int, similarity: float, recordings?: int}>  $voice  Best match first.
+     * @param  float|null  $bar  A candidate similarity bar to score in place of the ruled one.
      */
-    private function voiceAloneQualifies(array $voice): bool
+    public function voiceAloneQualifies(array $voice, ?float $bar = null): bool
     {
         $top = $voice[0] ?? null;
-        $bar = config('media-processing.speaker_identification.naming.voice_alone_min_similarity');
+        $bar ??= config('media-processing.speaker_identification.naming.voice_alone_min_similarity');
 
         if ($top === null || ! is_numeric($bar)) {
             return false;
         }
 
-        $commonAt = (int) config('media-processing.speaker_identification.naming.voice_alone_min_recordings', 10);
+        $commonAt = $this->commonSpeakerRecordings();
         $leadAt = (float) config('media-processing.speaker_identification.naming.voice_alone_min_lead', 0.15);
         $lead = $top['similarity'] - (float) ($voice[1]['similarity'] ?? 0.0);
 
         return $top['similarity'] >= (float) $bar && ($top['recordings'] ?? 0) >= $commonAt && $lead >= $leadAt;
+    }
+
+    /** How many confirmed recordings make a speaker common enough for the voice alone to name. */
+    public function commonSpeakerRecordings(): int
+    {
+        return (int) config('media-processing.speaker_identification.naming.voice_alone_min_recordings', 10);
     }
 
     /**

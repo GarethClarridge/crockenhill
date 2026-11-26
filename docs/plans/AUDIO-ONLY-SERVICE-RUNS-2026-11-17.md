@@ -2403,11 +2403,13 @@ provisional; the window hashes and held-out listening are not done). Each fix st
       - An unnamed paired tape keeps no record; the refusal is written to the run as `no_recording_record.skipped`
         and logged.
     - **One operator path.** `sermons:record-without-recording {sermon} {reason} --evidence= [--judged-sha256=]`
-      covers `missing_file`, `unintelligible_noise` and `never_recorded`; exact silence stays the pipeline's.
-      - The evidence is checked against the sermon's own file:
-        - a file called missing must be absent from its disk;
-        - one judged unusable must hash to `--judged-sha256`.
-      - The path moves to `no_recording.previous_audio_file_path` and the column is cleared.
+      covers `missing_file`, `unintelligible_noise`, `wrong_recording` (another sermon's audio, added 11-26,
+      judged by hash like noise) and `never_recorded`; exact silence stays the pipeline's.
+      - The evidence is checked against the sermon's own audio and video (video added on review, 11-26):
+        - files called missing must be absent from a disk whose root is present and not empty;
+        - each file judged unusable must hash to a `--judged-sha256` (repeat the option for each).
+      - Each path moves to `no_recording.previous_audio_file_path` / `previous_video_file_path` and the column
+        is cleared. The import's blocker-1 guard covers production video as well as audio.
       - Tests: `RecordSermonWithoutRecordingCommandTest`, `RecordSermonWithoutRecordingTest`,
         `AnalyzeSegmentsSilentSourceExclusionTest`, `ProductionSermonBindingTest`.
     - **Run it on production disks only.** On staging, a production file that is not on the local disk would read as

@@ -8,11 +8,11 @@ use App\Actions\ApplySpeakerNaming;
 use App\Data\SpeakerNamingVerdict;
 use App\Enums\PreacherSource;
 use App\Models\Sermon;
+use App\Models\ServiceSection;
 use App\Models\SpeakerEmbedding;
 use App\Services\Preacher\EcapaSpeakerIdentificationService;
 use App\Services\Preacher\SpeakerNaming;
 use App\Services\Preacher\SpeakerNamingRule;
-use App\Services\Preacher\SpeakerVoiceLibrary;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -24,6 +24,11 @@ use Illuminate\Database\Eloquent\Builder;
  * rule over recordings whose name IS confirmed and scores it against that name, split by how
  * often the speaker is heard: the pastor-like few, regular preachers, and visitors (step 6).
  * A recording never vouches for itself: the voice library skips its own day.
+ *
+ * The per-bar table and the talk figures are asked of {@see SpeakerNamingRule} itself, over the
+ * evidence {@see SpeakerNaming} gathers for it, so they describe the rule that names. `talks`
+ * scores talks whose speaker a person confirmed, and again with that speaker taken out of the
+ * library: how often is someone it has never heard named as somebody else?
  *
  * Applying a verdict is a separate, later step. Not a one-shot: step 6 and the weekly pipeline
  * reuse this report.
@@ -51,7 +56,7 @@ class NameSpeakersCommand extends Command
 
     protected $description = 'Preview or measure the speaker-naming rule; never writes a name.';
 
-    public function handle(SpeakerNaming $naming, SpeakerNamingRule $rule, SpeakerVoiceLibrary $library, ApplySpeakerNaming $applier): int
+    public function handle(SpeakerNaming $naming, SpeakerNamingRule $rule, ApplySpeakerNaming $applier): int
     {
         $measure = (bool) $this->option('measure');
         $apply = (bool) $this->option('apply');
@@ -68,7 +73,7 @@ class NameSpeakersCommand extends Command
         $sermonIds = array_values(array_map(intval(...), (array) $this->option('sermon')));
         $counts = $measure ? $this->recordingCounts() : [];
         $cohortOf = array_map(fn (int $count): string => $this->cohortFor($count), $counts);
-        $minCommon = (int) config('media-processing.speaker_identification.naming.voice_alone_min_recordings', 50);
+        $minCommon = $rule->commonSpeakerRecordings();
         $bars = array_fill_keys(array_map('strval', self::BARS), ['named' => 0, 'correct' => 0, 'wrong' => 0, 'open_set_n' => 0, 'open_set_false' => 0]);
 
         $report = $this->emptyReport();
@@ -76,7 +81,7 @@ class NameSpeakersCommand extends Command
         $verdicts = [];
         $detail = (bool) $this->option('detail');
 
-        $this->recordings($measure, $this->fromDate(), $this->excludedIds(), $sermonIds)->lazyById(200)->each(function (Sermon $sermon) use ($naming, $rule, $library, $applier, $measure, $apply, $undoPath, $cohortOf, $counts, $minCommon, $detail, &$report, &$conflicts, &$verdicts, &$bars, &$applied, &$undo): void {
+        $this->recordings($measure, $this->fromDate(), $this->excludedIds(), $sermonIds)->lazyById(200)->each(function (Sermon $sermon) use ($naming, $rule, $applier, $measure, $apply, $undoPath, $cohortOf, $counts, $minCommon, $detail, &$report, &$conflicts, &$verdicts, &$bars, &$applied, &$undo): void {
             $evidence = $naming->evidenceForSermon($sermon);
             $verdict = $rule->decide($evidence['written'], $evidence['voice']);
             $cohort = $measure ? ($cohortOf[$sermon->preacher_id] ?? 'visitor') : 'unnamed';
@@ -92,7 +97,7 @@ class NameSpeakersCommand extends Command
             }
 
             if ($measure) {
-                $bars = $this->scoreBars($bars, $sermon, $library, $counts, $minCommon);
+                $bars = $this->scoreBars($bars, $sermon, $evidence['voice'], $naming, $rule, $counts, $minCommon);
             }
 
             if ($detail) {
@@ -123,6 +128,8 @@ class NameSpeakersCommand extends Command
         }
         if ($measure) {
             $output['voice_alone'] = ['min_recordings' => $minCommon, 'bars' => $this->formatBars($bars)];
+            // --from, --exclude and --sermon choose sermons, so they say nothing about talks.
+            $output['talks'] = $this->scoreTalks($naming, $rule);
         }
         if ($detail) {
             $output['verdicts'] = $verdicts;
@@ -215,45 +222,82 @@ class NameSpeakersCommand extends Command
     /**
      * Score every bar for one confirmed recording.
      *
-     * Precision: where the voice alone would name a common speaker at the bar, was it right?
+     * Precision: where the rule's voice-alone test would pass at the bar, was it right?
      * Open set: for a recording whose speaker is not common, rank with their own record removed
-     * (the library has never heard them) and count how often a common speaker still clears the bar.
+     * (the library has never heard them) and count how often someone else still passes.
      *
      * @param  array<string, array<string, int>>  $bars
+     * @param  list<array{preacher_id: int, similarity: float, recordings: int}>  $voice
      * @param  array<int, int>  $counts
      * @return array<string, array<string, int>>
      */
-    private function scoreBars(array $bars, Sermon $sermon, SpeakerVoiceLibrary $library, array $counts, int $minCommon): array
+    private function scoreBars(array $bars, Sermon $sermon, array $voice, SpeakerNaming $naming, SpeakerNamingRule $rule, array $counts, int $minCommon): array
     {
-        $embedding = SpeakerEmbedding::query()
-            ->where('sermon_id', $sermon->id)
-            ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
-            ->where('status', SpeakerEmbedding::STATUS_EMBEDDED)
-            ->first();
-
-        if (! $embedding instanceof SpeakerEmbedding || $sermon->preacher_id === null) {
+        if ($sermon->preacher_id === null) {
             return $bars;
         }
 
-        $closed = $library->rank($embedding, 1)[0] ?? null;
         $uncommon = ($counts[$sermon->preacher_id] ?? 0) < $minCommon;
-        $open = $uncommon ? ($library->rank($embedding, 1, $sermon->preacher_id)[0] ?? null) : null;
+        $open = $uncommon ? $naming->evidenceForSermon($sermon, $sermon->preacher_id)['voice'] : [];
 
         foreach (self::BARS as $bar) {
             $key = (string) $bar;
-            if ($closed !== null && $closed['similarity'] >= $bar && $closed['recordings'] >= $minCommon) {
+            if ($rule->voiceAloneQualifies($voice, $bar)) {
                 $bars[$key]['named']++;
-                $bars[$key][$closed['preacher_id'] === $sermon->preacher_id ? 'correct' : 'wrong']++;
+                $bars[$key][$voice[0]['preacher_id'] === $sermon->preacher_id ? 'correct' : 'wrong']++;
             }
             if ($uncommon) {
                 $bars[$key]['open_set_n']++;
-                if ($open !== null && $open['similarity'] >= $bar && $open['recordings'] >= $minCommon) {
-                    $bars[$key]['open_set_false']++;
-                }
+                $bars[$key]['open_set_false'] += $rule->voiceAloneQualifies($open, $bar) ? 1 : 0;
             }
         }
 
         return $bars;
+    }
+
+    /**
+     * The whole rule, at its ruled bars, over talks whose speaker a person confirmed.
+     *
+     * @return array{confirmed: int, named: array{correct: int, wrong: int}, open_set_n: int, open_set_false: int, open_set_false_sections: list<int>}
+     */
+    private function scoreTalks(SpeakerNaming $naming, SpeakerNamingRule $rule): array
+    {
+        $talks = ['confirmed' => 0, 'named' => ['correct' => 0, 'wrong' => 0], 'open_set_n' => 0, 'open_set_false' => 0, 'open_set_false_sections' => []];
+
+        $embedded = SpeakerEmbedding::query()
+            ->whereNotNull('service_section_id')
+            ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
+            ->where('status', SpeakerEmbedding::STATUS_EMBEDDED)
+            ->select('service_section_id');
+
+        ServiceSection::query()->whereIn('id', $embedded)->lazyById(200)->each(function (ServiceSection $section) use ($naming, $rule, &$talks): void {
+            $reviewed = $section->reviewedTalkSpeaker();
+            $truth = $reviewed['preacher_id'] ?? null;
+
+            // An automatic acceptance is the rule's own answer, so it cannot score the rule.
+            if (! is_int($truth) || ($reviewed['source'] ?? null) !== PreacherSource::Manual->value) {
+                return;
+            }
+
+            $talks['confirmed']++;
+            $closed = $naming->evidenceForSection($section);
+            $verdict = $rule->decide($closed['written'], $closed['voice']);
+
+            if ($verdict->outcome === SpeakerNamingVerdict::NAMED) {
+                $talks['named'][$verdict->preacherId === $truth ? 'correct' : 'wrong']++;
+            }
+
+            $open = $naming->evidenceForSection($section, $truth);
+            $unheard = $rule->decide($open['written'], $open['voice']);
+            $talks['open_set_n']++;
+
+            if ($unheard->outcome === SpeakerNamingVerdict::NAMED && $unheard->preacherId !== $truth) {
+                $talks['open_set_false']++;
+                $talks['open_set_false_sections'][] = $section->id;
+            }
+        });
+
+        return $talks;
     }
 
     /**
@@ -337,6 +381,11 @@ class NameSpeakersCommand extends Command
             ['group', 'recordings', 'named', 'proposal', 'conflict', 'waits', ...($measure ? ['named wrong', 'voice top-1'] : [])],
             $rows,
         );
+        if (isset($output['talks'])) {
+            $talks = $output['talks'];
+            $this->info("Talks confirmed by hand: {$talks['confirmed']}; named right {$talks['named']['correct']}, wrong {$talks['named']['wrong']}; with the speaker unheard, {$talks['open_set_false']}/{$talks['open_set_n']} named as someone else.");
+        }
+
         $this->info(match (true) {
             $measure => 'Measurement over confirmed names. Nothing written.',
             isset($output['applied']) => "Applied: {$output['applied']} sermons named.",

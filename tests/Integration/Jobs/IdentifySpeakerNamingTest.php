@@ -133,6 +133,20 @@ class IdentifySpeakerNamingTest extends TestCase
         $this->assertSame('skipped_no_audio', $this->decision($log)['outcome']);
     }
 
+    /** An empty library can name nobody, so nothing is embedded and no sermon is flagged. */
+    #[Test]
+    public function an_empty_voice_library_skips_without_flagging_the_sermon(): void
+    {
+        [$sermon, $log] = $this->newRecording([0.99, 0.141]);
+        $sermon->update(['needs_preacher_review' => false]);
+
+        $this->identify($log);
+
+        $this->assertFalse($sermon->fresh()->needs_preacher_review);
+        $this->assertSame('skipped_no_library', $this->decision($log)['outcome']);
+        $this->assertDatabaseMissing('speaker_embeddings', ['sermon_id' => $sermon->id]);
+    }
+
     #[Test]
     public function the_feature_flag_turns_the_whole_job_off(): void
     {
@@ -220,6 +234,7 @@ class IdentifySpeakerNamingTest extends TestCase
     #[Test]
     public function a_deterministic_failure_is_recorded_and_never_blocks_the_chain(): void
     {
+        $this->commonSpeaker('Brian Hassler');
         [$sermon, $log] = $this->newRecording([0.99, 0.141]);
         $this->encoderThrows(new \RuntimeException('Encoder unavailable'));
 
@@ -232,6 +247,7 @@ class IdentifySpeakerNamingTest extends TestCase
     #[Test]
     public function a_transient_network_failure_is_rethrown_so_the_queue_retries(): void
     {
+        $this->commonSpeaker('Brian Hassler');
         $this->newRecording([0.99, 0.141]);
         $log = MediaProcessingLog::query()->latest('id')->firstOrFail();
         $this->encoderThrows(new ConnectionException('Connection timed out'));

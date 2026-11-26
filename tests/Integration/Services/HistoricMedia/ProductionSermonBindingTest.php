@@ -782,6 +782,21 @@ class ProductionSermonBindingTest extends TestCase
         $this->assertSame('old.mp3', $target->media_replacement_history[0]['previous_row']['audio_file_path']);
     }
 
+    /** A row with a video and no audio is just as playable, and just as unjudged. */
+    #[Test]
+    public function a_silent_publication_cannot_withdraw_production_video_it_never_judged(): void
+    {
+        Storage::disk('binding_old')->put('old.mp4', 'old video');
+        [$target, $bundle] = $this->silentFixture([hash('sha256', 'a different archive copy')], null, [
+            'audio_file_path' => null, 'video_file_path' => 'old.mp4',
+        ]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('playable production video');
+
+        $this->bind($bundle, $target->id);
+    }
+
     /** Production audio that is already missing is not a playable recording to protect. */
     #[Test]
     public function a_silent_publication_may_replace_production_audio_that_is_missing(): void

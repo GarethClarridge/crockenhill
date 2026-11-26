@@ -531,7 +531,25 @@ class RecomputeSectionReviewFlagsCommandTest extends TestCase
     }
 
     #[Test]
-    public function it_confirms_a_stored_suspect_transcript_match_the_order_of_service_plans(): void
+    public function it_confirms_a_stored_suspect_transcript_match_the_plan_and_the_slides_name(): void
+    {
+        $section = $this->inferredSong([
+            'review_flags' => [SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT],
+            'transcript_song_match' => ['confidence' => 1.0],
+            'identity_sources' => ['heard', 'planned', 'projected'],
+        ]);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])
+            ->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame(ServiceSectionSongMatchType::Confirmed, $section->song_match_type);
+        $this->assertSame([], $section->metadata['review_flags']);
+        $this->assertFalse($section->needs_manual_review);
+    }
+
+    #[Test]
+    public function it_keeps_a_stored_suspect_transcript_match_only_the_plan_and_the_damaged_words_name(): void
     {
         $section = $this->inferredSong([
             'review_flags' => [SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT],
@@ -543,9 +561,9 @@ class RecomputeSectionReviewFlagsCommandTest extends TestCase
             ->assertSuccessful();
 
         $section->refresh();
-        $this->assertSame(ServiceSectionSongMatchType::Confirmed, $section->song_match_type);
-        $this->assertSame([], $section->metadata['review_flags']);
-        $this->assertFalse($section->needs_manual_review);
+        $this->assertSame(ServiceSectionSongMatchType::Inferred, $section->song_match_type);
+        $this->assertSame([SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT], $section->metadata['review_flags']);
+        $this->assertTrue($section->needs_manual_review);
     }
 
     #[Test]

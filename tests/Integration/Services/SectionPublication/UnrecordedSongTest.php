@@ -196,6 +196,27 @@ class UnrecordedSongTest extends TestCase
         $this->assertTrue($section->needs_manual_review);
     }
 
+    /** Which song it was still counts, so the inferred-match question outlives the clip. */
+    #[Test]
+    public function an_inferred_match_question_stays_on_a_song_never_recorded(): void
+    {
+        $section = $this->song(start: 1711.0, end: 1739.7, recordingEnd: 1741.8, music: 0.02);
+        $section->forceFill(['needs_manual_review' => true, 'song_match_type' => ServiceSectionSongMatchType::Inferred, 'metadata' => [
+            'review_flags' => [ServiceStructureValidator::FLAG_MICRO_SECTION],
+            'song_publication_review' => ['reasons' => [
+                ['kind' => 'inferred_song_match', 'detail' => 'Inferred.'],
+                ['kind' => 'short_song_clip', 'detail' => 'Short.'],
+            ], 'decided_at' => '2026-11-01T00:00:00Z'],
+        ]])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame(['inferred_song_match'], array_column($section->metadata->toArray()['song_publication_review']['reasons'], 'kind'));
+        $this->assertSame([], $section->metadata->toArray()['review_flags']);
+        $this->assertTrue($section->needs_manual_review);
+    }
+
     #[Test]
     public function a_recorded_short_song_keeps_its_questions(): void
     {

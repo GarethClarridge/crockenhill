@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Tests\Feature\Console;
 
 use App\Enums\PreacherSource;
+use App\Enums\ServiceSectionType;
 use App\Models\Preacher;
 use App\Models\Sermon;
+use App\Models\ServiceSection;
 use App\Models\SpeakerEmbedding;
 use App\Models\SpeakerNameExtraction;
 use App\Models\SpeakerNameMention;
@@ -279,17 +281,91 @@ class NameSpeakersCommandTest extends TestCase
             $this->recording($ann, [1.0, 0.0], $date, PreacherSource::Id3);
         }
         $this->recording($bob, [0.0, 1.0], '2010-03-07', PreacherSource::Id3);
-        $this->recording($carl, [1.0, 0.02], '2010-03-14', PreacherSource::Id3);
+        // Close enough to Ann at 0.80, and Ann's own recordings still stand 0.15 clear of Carl.
+        $this->recording($carl, [0.82, 0.572], '2010-03-14', PreacherSource::Id3);
 
         $this->artisan('speakers:name', ['--measure' => true, '--json' => $this->report])->assertSuccessful();
 
-        $at = $this->report()['voice_alone']['bars']['0.90'];
+        $at = $this->report()['voice_alone']['bars']['0.80'];
         $this->assertSame(5, $at['named']);
         $this->assertSame(4, $at['correct']);
         $this->assertSame(1, $at['wrong']);
         $this->assertSame(2, $at['open_set_n']);
         $this->assertSame(1, $at['open_set_false']);
         $this->assertSame(3, $this->report()['voice_alone']['min_recordings']);
+    }
+
+    #[Test]
+    public function measure_scores_the_bars_with_the_lead_the_naming_rule_requires(): void
+    {
+        config(['media-processing.speaker_identification.naming.voice_alone_min_recordings' => 1]);
+        $ann = Preacher::factory()->create();
+        $carl = Preacher::factory()->create();
+        $this->recording($ann, [1.0, 0.0], '2010-02-07', PreacherSource::Id3);
+        $this->recording($ann, [1.0, 0.0], '2010-02-14', PreacherSource::Id3);
+        // Carl sounds almost exactly like Ann, so no voice is clearly ahead for either Ann recording.
+        $this->recording($carl, [1.0, 0.02], '2010-02-21', PreacherSource::Id3);
+
+        $this->artisan('speakers:name', ['--measure' => true, '--from' => '2010-02-07', '--json' => $this->report])->assertSuccessful();
+
+        $this->assertSame(1, $this->report()['voice_alone']['bars']['0.90']['named']);
+    }
+
+    #[Test]
+    public function measure_does_not_count_a_recording_toward_its_own_speakers_total(): void
+    {
+        config(['media-processing.speaker_identification.naming.voice_alone_min_recordings' => 2]);
+        $ann = Preacher::factory()->create();
+        $this->recording($ann, [1.0, 0.0], '2010-02-07', PreacherSource::Id3);
+        $this->recording($ann, [1.0, 0.0], '2010-02-14', PreacherSource::Id3);
+
+        $this->artisan('speakers:name', ['--measure' => true, '--json' => $this->report])->assertSuccessful();
+
+        $this->assertSame(0, $this->report()['voice_alone']['bars']['0.90']['named']);
+    }
+
+    #[Test]
+    public function measure_leaves_a_mostly_silent_recording_without_voice_evidence_in_the_bars(): void
+    {
+        config(['media-processing.speaker_identification.naming.voice_alone_min_recordings' => 1]);
+        $ann = Preacher::factory()->create();
+        $this->recording($ann, [1.0, 0.0], '2010-02-07', PreacherSource::Id3);
+        $silent = $this->recording($ann, [1.0, 0.0], '2010-02-14', PreacherSource::Id3);
+        SpeakerEmbedding::query()->where('sermon_id', $silent->id)->update(['audible_share' => 0.2]);
+
+        $this->artisan('speakers:name', ['--measure' => true, '--json' => $this->report])->assertSuccessful();
+
+        // Only the audible recording can be scored, and its silent partner is no reference.
+        $this->assertSame(0, $this->report()['voice_alone']['bars']['0.90']['named']);
+    }
+
+    /**
+     * A talk is often given by someone the library has never heard, so the rule is asked what it
+     * would say with the confirmed speaker taken out of the library.
+     */
+    #[Test]
+    public function measure_reports_how_often_a_talk_speaker_missing_from_the_library_is_named(): void
+    {
+        config(['media-processing.speaker_identification.naming.voice_alone_min_recordings' => 2]);
+        $ann = Preacher::factory()->create();
+        $dora = Preacher::factory()->create();
+        foreach (['2010-02-07', '2010-02-14', '2010-02-21'] as $date) {
+            $this->recording($ann, [1.0, 0.0], $date, PreacherSource::Id3);
+        }
+        // Confirmed by hand as Dora, who preaches no sermon but sounds like Ann.
+        $section = ServiceSection::factory()->create([
+            'section_type' => ServiceSectionType::ShortTalk,
+            'metadata' => ['talk_speaker' => ['reviewed' => ['preacher_id' => $dora->id, 'source' => 'manual']]],
+        ]);
+        SpeakerEmbedding::factory()->create(['sermon_id' => null, 'service_section_id' => $section->id, 'embedding' => [1.0, 0.02]]);
+
+        $this->artisan('speakers:name', ['--measure' => true, '--json' => $this->report])->assertSuccessful();
+
+        $talks = $this->report()['talks'];
+        $this->assertSame(1, $talks['confirmed']);
+        $this->assertSame(['correct' => 0, 'wrong' => 1], $talks['named']);
+        $this->assertSame(1, $talks['open_set_n']);
+        $this->assertSame(1, $talks['open_set_false']);
     }
 
     /**
