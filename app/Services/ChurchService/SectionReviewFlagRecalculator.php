@@ -9,7 +9,8 @@ use App\Data\ServiceSectionMetadata;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Models\ServiceSection;
-use App\Services\ChurchService\SectionPublication\UnrecordedSongAnnouncement;
+use App\Services\ChurchService\SectionPublication\UnrecordedSongReview;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Support\BirthdaySong;
 use App\Support\SectionReviewFlagPolicy;
 use App\Support\SongCatalogueTitlePolicy;
@@ -65,10 +66,10 @@ class SectionReviewFlagRecalculator
             return $birthdayUpdates;
         }
 
-        $announcementUpdates = app(UnrecordedSongAnnouncement::class)->updatesFor($section);
+        $unrecordedUpdates = app(UnrecordedSongReview::class)->updatesFor($section);
 
-        if ($announcementUpdates !== []) {
-            return $announcementUpdates;
+        if ($unrecordedUpdates !== []) {
+            return $unrecordedUpdates;
         }
 
         // A `song` section the segmenter detected as speech that never matched a
@@ -98,6 +99,20 @@ class SectionReviewFlagRecalculator
             $metadata['review_flags'] = $reviewFlags;
 
             if (($metadata['review_reason'] ?? null) === SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT) {
+                unset($metadata['review_reason']);
+            }
+
+            $updates['metadata'] = ServiceSectionMetadata::fromArray($metadata);
+        }
+
+        if ($section->section_type === ServiceSectionType::Song
+            && $section->song_match_type === ServiceSectionSongMatchType::Confirmed
+            && in_array(ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION, $reviewFlags, true)
+            && SongCatalogueTitlePolicy::performanceExplainsOrder($sources)) {
+            $reviewFlags = array_values(array_diff($reviewFlags, [ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION]));
+            $metadata['review_flags'] = $reviewFlags;
+
+            if (($metadata['review_reason'] ?? null) === ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION) {
                 unset($metadata['review_reason']);
             }
 

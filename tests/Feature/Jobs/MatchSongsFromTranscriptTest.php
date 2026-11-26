@@ -447,6 +447,44 @@ class MatchSongsFromTranscriptTest extends TestCase
     }
 
     /**
+     * Operator 11-26 (register S14): songs are sung out of printed order. The flag guards against
+     * the detector swapping two songs, which the section's own sung words rule out.
+     */
+    #[Test]
+    public function a_song_out_of_printed_order_the_singing_identifies_is_not_asked_about(): void
+    {
+        $song = Song::factory()->create(['title' => 'Be Thou My Vision', 'canonical_key' => 'be thou my vision', 'lyrics_plain' => self::BE_THOU_MY_VISION]);
+
+        $log = $this->runWithSungTranscript(self::BE_THOU_MY_VISION);
+        $this->planSong($log, $song->id);
+        $section = $this->hintedSongSection($log, 'Be Thou My Vision', ['unmatched_song_section', ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION]);
+
+        $this->runSongMatching($log);
+        $section->refresh();
+
+        $this->assertContains('sung', $section->metadata['identity_sources']);
+        $this->assertNotContains(ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION, $section->metadata['review_flags']);
+        $this->assertFalse($section->needs_manual_review);
+    }
+
+    /** A plan and an announcement name the song, but nothing heard or seen was performed there. */
+    #[Test]
+    public function a_song_out_of_printed_order_known_only_by_name_is_still_asked_about(): void
+    {
+        $song = Song::factory()->create(['title' => 'Be Thou My Vision', 'canonical_key' => 'be thou my vision', 'lyrics_plain' => self::BE_THOU_MY_VISION]);
+
+        $log = $this->runWithSungTranscript('Thank you. Thank you.');
+        $this->planSong($log, $song->id);
+        $section = $this->hintedSongSection($log, 'Be Thou My Vision', ['unmatched_song_section', ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION]);
+
+        $this->runSongMatching($log);
+        $section->refresh();
+
+        $this->assertContains(ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION, $section->metadata['review_flags']);
+        $this->assertTrue($section->needs_manual_review);
+    }
+
+    /**
      * The plan corroborates the section only at the section's own place in it: a song
      * planned elsewhere in the service (sung later, or listed twice) says nothing
      * about what this section sang.

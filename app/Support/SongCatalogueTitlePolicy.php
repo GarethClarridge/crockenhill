@@ -94,6 +94,18 @@ class SongCatalogueTitlePolicy
     }
 
     /**
+     * Whether a confirmed song's place out of printed order needs no question (register S14).
+     * The flag guards against the detector swapping two songs; the section's own singing or its
+     * projected slides naming this song rules that out. A plan and an announcement do not.
+     *
+     * @param  array<int, mixed>  $sources
+     */
+    public static function performanceExplainsOrder(array $sources): bool
+    {
+        return array_intersect(['sung', 'projected'], $sources) !== [];
+    }
+
+    /**
      * @param  array<int, string>  $reviewFlags
      * @param  array<int, mixed>  $sources
      */

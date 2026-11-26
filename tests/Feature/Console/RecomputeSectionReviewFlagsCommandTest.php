@@ -564,6 +564,36 @@ class RecomputeSectionReviewFlagsCommandTest extends TestCase
     }
 
     #[Test]
+    public function it_stops_asking_about_a_stored_out_of_order_song_the_slides_identify(): void
+    {
+        $section = $this->inferredSong([
+            'review_flags' => [ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION],
+            'identity_sources' => ['heard', 'projected', 'planned'],
+        ]);
+        $section->forceFill(['song_match_type' => ServiceSectionSongMatchType::Confirmed])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame([], $section->metadata['review_flags']);
+        $this->assertFalse($section->needs_manual_review);
+    }
+
+    #[Test]
+    public function it_keeps_asking_about_an_unconfirmed_out_of_order_song(): void
+    {
+        $section = $this->inferredSong([
+            'review_flags' => [ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION],
+            'identity_sources' => ['sung'],
+        ]);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $this->assertContains(ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION, $section->fresh()->metadata['review_flags']);
+        $this->assertTrue($section->fresh()->needs_manual_review);
+    }
+
+    #[Test]
     public function it_stops_asking_about_a_stored_birthday_song(): void
     {
         $service = ChurchService::factory()->create(['needs_review' => true]);

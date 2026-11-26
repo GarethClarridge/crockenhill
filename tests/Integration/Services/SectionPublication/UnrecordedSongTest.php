@@ -15,6 +15,7 @@ use App\Models\Song;
 use App\Services\ChurchService\SectionPublication\SongPublicationHandler;
 use App\Services\ChurchService\SectionPublication\UnrecordedSong;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Support\SongCatalogueTitlePolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
@@ -144,6 +145,67 @@ class UnrecordedSongTest extends TestCase
         $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
 
         $this->assertTrue($section->refresh()->needs_manual_review);
+    }
+
+    /**
+     * E26: no clip, so nothing about a clip is a question. Which song it was still counts in
+     * the service record, so an identity doubt stays.
+     */
+    #[Test]
+    public function a_song_never_recorded_asks_nothing_about_a_clip(): void
+    {
+        $section = $this->song(start: 1711.0, end: 1739.7, recordingEnd: 1741.8, music: 0.02);
+        $section->forceFill(['needs_manual_review' => true, 'metadata' => [
+            'review_flags' => [ServiceStructureValidator::FLAG_MICRO_SECTION, ServiceStructureValidator::FLAG_LOW_CONFIDENCE],
+            'song_publication_review' => ['reasons' => [['kind' => 'short_song_clip', 'detail' => 'Short.']], 'decided_at' => '2026-11-01T00:00:00Z'],
+        ]])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame([], $section->metadata->toArray()['review_flags'] ?? []);
+        $this->assertArrayNotHasKey('song_publication_review', $section->metadata->toArray());
+        $this->assertFalse($section->needs_manual_review);
+    }
+
+    /** A publication-review reason is asked on the dashboard whether or not the section is held. */
+    #[Test]
+    public function the_stored_pass_reaches_a_publication_review_on_an_unheld_section(): void
+    {
+        $section = $this->song(start: 1711.0, end: 1739.7, recordingEnd: 1741.8, music: 0.02);
+        $section->forceFill(['needs_manual_review' => false, 'metadata' => [
+            'song_publication_review' => ['reasons' => [['kind' => 'short_song_clip', 'detail' => 'Short.']], 'decided_at' => '2026-11-01T00:00:00Z'],
+        ]])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $this->assertArrayNotHasKey('song_publication_review', $section->refresh()->metadata->toArray());
+    }
+
+    #[Test]
+    public function an_identity_doubt_stays_on_a_song_never_recorded(): void
+    {
+        $section = $this->song(start: 1711.0, end: 1739.7, recordingEnd: 1741.8, music: 0.02);
+        $flags = [ServiceStructureValidator::FLAG_MICRO_SECTION, SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE];
+        $section->forceFill(['needs_manual_review' => true, 'song_match_type' => ServiceSectionSongMatchType::Inferred, 'metadata' => ['review_flags' => $flags]])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame([SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE], $section->metadata->toArray()['review_flags']);
+        $this->assertTrue($section->needs_manual_review);
+    }
+
+    #[Test]
+    public function a_recorded_short_song_keeps_its_questions(): void
+    {
+        $section = $this->song(start: 285.7, end: 316.0, recordingEnd: 4000.0, music: 0.02);
+        $section->forceFill(['needs_manual_review' => true, 'metadata' => ['review_flags' => [ServiceStructureValidator::FLAG_MICRO_SECTION]]])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $this->assertSame([ServiceStructureValidator::FLAG_MICRO_SECTION], $section->refresh()->metadata->toArray()['review_flags']);
+        $this->assertTrue($section->needs_manual_review);
     }
 
     private function announcement(float $recordingEnd, float $music): ServiceSection

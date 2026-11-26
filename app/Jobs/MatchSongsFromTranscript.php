@@ -15,7 +15,7 @@ use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\ContentHoldRechecker;
-use App\Services\ChurchService\SectionPublication\UnrecordedSongAnnouncement;
+use App\Services\ChurchService\SectionPublication\UnrecordedSongReview;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Media\Audio\ServiceTranscriptReader;
 use App\Services\Processing\StorageAdapterHelper;
@@ -126,7 +126,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             ->orderBy('id')
             ->get();
 
-        $this->settleUnrecordedSongAnnouncements();
+        $this->settleUnrecordedSongReviews();
 
         // Settled first: a birthday song is never matched, flagged or counted as unmatched.
         foreach ($sections as $section) {
@@ -223,12 +223,12 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
     /**
      * Run here, after structure detection and with the run's audio evidence in hand.
      */
-    private function settleUnrecordedSongAnnouncements(): void
+    private function settleUnrecordedSongReviews(): void
     {
-        $announcements = app(UnrecordedSongAnnouncement::class);
+        $unrecorded = app(UnrecordedSongReview::class);
 
-        foreach ($this->processingLog->serviceSections()->where('section_type', ServiceSectionType::Other->value)->get() as $section) {
-            $updates = $announcements->updatesFor($section);
+        foreach ($this->processingLog->serviceSections()->whereIn('section_type', [ServiceSectionType::Song->value, ServiceSectionType::Other->value])->get() as $section) {
+            $updates = $unrecorded->updatesFor($section);
 
             if ($updates !== []) {
                 $section->forceFill($updates)->save();
@@ -564,6 +564,10 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
                 $reviewFlags,
                 $sources,
             );
+
+            if ($writeCatalogueTitle && SongCatalogueTitlePolicy::performanceExplainsOrder($sources)) {
+                $reviewFlags = array_values(array_diff($reviewFlags, [ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION]));
+            }
 
             if ($writeCatalogueTitle) {
                 $displayTitle = $this->catalogueDisplayTitle($matchedTitle);

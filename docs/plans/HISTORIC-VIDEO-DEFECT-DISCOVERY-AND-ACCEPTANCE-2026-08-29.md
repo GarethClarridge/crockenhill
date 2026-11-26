@@ -1945,21 +1945,39 @@ RA5 sections also wait on talk type or speaker; do W11 and W12 first, then recou
    the question would leave those talks neither asked about nor published. Draw agreement is not
    truth, and none of the 62 has been heard. Build (if approved) in the ensemble composer so the
    round applies it. Scripts and rows: `review-classes-20261126-wp05/{agree,identity,outputs}.*`.
+   **Heard 11-26, rule not approved:** the page cut at raw section times, not the planned cut, so it
+   did not test publication (talks 4 of 5 right, songs 1 of 7). Edge step then run on 983, 1219,
+   1239, 1244, 1296, 956, 1232 (`low-confidence-listen-20261126/{plan,words}.*`). By decoded words
+   and classifier the planned cuts' starts are clean; ends of 806, 2972 and 2694 still appear to
+   keep spoken words (the open "speech inside the section" class, unheard on the planned cut).
+   Talk 2857's end cuts its last 0.15 s of sound; a level scan finds the shape on 15 of 183
+   plannable talk ends (149 not plannable), unheard.
 5. **Order-of-service mismatches:** 42 same-type inversions, 23 unresolved item types, 3 shared
    items. **11-26, part done:** all 23 unresolved types were a closing hymn announced as the
    recording ends; 21 meet E26 (`UnrecordedSongAnnouncement`, in the song step and the stored-row
    pass; applied, undo `review-classes-20261126-wp05/ann-undo.json`), §1872 and §174663 have the
-   hymn starting and stay held. **Proposed, D9 decision owed:** 21 song inversions are all
-   confirmed matches the order of service and a heard source name; 19 also have sung or projected
-   evidence, which rules out the swap the flag guards against, so stop asking for those 19.
+   hymn starting and stay held. **Song inversions (S14, operator 11-26):** all 21 were confirmed
+   matches; the 19 with sung or projected evidence are cleared (undo `inv-undo.json`), 2 named
+   only by plan and announcement are still asked.
    Undiagnosed: 8 non-song inversions (sermon, notices, talk), measured against items since
    replaced, so today's items can't judge them. Edge: 3 shared items (run 1299).
 6. **Talk shape:** 19 audio dropouts, 11 interrupted talks, 8 fragments, 14 micro-sections, 18
-   untranscribed speech before a section, 14 unowned speech beside a sermon.
+   untranscribed speech before a section, 14 unowned speech beside a sermon. **Reviewed 11-26:**
+   dropouts (16 left) are source limitations (edge cases; sermons and talks marked partial, P13);
+   interrupted talks (6, D15) and fragments (3) are questions by ruling. Micro-sections were mostly
+   songs: 14 song sections in review were never recorded, and now ask nothing about a clip
+   (`UnrecordedSongReview`, E26, applied, undo `review-classes-20261126-wp05/e26-undo.json`;
+   identity doubts stay). Untranscribed speech (16, 15 on RT4 runs) and unowned speech beside a
+   sermon (14, 11 on RT4 runs; a question by F07) were raised on transcripts since replaced:
+   recount after the round.
 7. **Cut items:** the lyric-ended tail exemption (`wp60/brief.md`); speech inside a fade
    (1293/3666, 1290/3628); 1233's start; the no-passage stretches on 1044, 1258, 960 and 1163;
    music under a prayer and speech missed inside a section (read from W13's replay); the
-   lyric-protection check on rendered clips (with W9).
+   lyric-protection check on rendered clips (with W9). **11-26:** the published-cut hold (R1) was
+   built 11-16. Not built: the lyric-ended tail exemption, which on the 11-09 measure releases 21
+   holds including 3 endings ruled cut short (1814, 3282, 3886) that nothing else would hold:
+   operator decision owed; class B (speech inside a fade end) residue also awaits confirmation.
+   The rest waits on W13's replay or W9.
 
 For each class report sections before and after, questions per service (Q15), what moved, and
 any paid calls (within R17). A fix that moves cuts owes W13; batch them so W13 runs once. *Done
