@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services\SectionPublication;
 
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Jobs\MatchSongsFromTranscript;
@@ -215,6 +216,27 @@ class UnrecordedSongTest extends TestCase
         $this->assertSame(['inferred_song_match'], array_column($section->metadata->toArray()['song_publication_review']['reasons'], 'kind'));
         $this->assertSame([], $section->metadata->toArray()['review_flags']);
         $this->assertTrue($section->needs_manual_review);
+    }
+
+    /**
+     * Register S18: a played recording makes no clip either, so its clip questions go the same way,
+     * while which song it was still counts.
+     */
+    #[Test]
+    public function a_played_recording_asks_nothing_about_a_clip_but_keeps_its_identity_doubt(): void
+    {
+        $section = $this->song(start: 285.7, end: 316.0, recordingEnd: 4000.0, music: 0.9);
+        $section->forceFill(['needs_manual_review' => true, 'metadata' => [
+            MarkPlayedRecordingSongs::METADATA_KEY => ['partners' => [3345]],
+            'review_flags' => [ServiceStructureValidator::FLAG_MICRO_SECTION, SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE],
+            'song_publication_review' => ['reasons' => [['kind' => 'short_song_clip', 'detail' => 'Short.']], 'decided_at' => '2026-11-01T00:00:00Z'],
+        ]])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame([SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE], $section->metadata->toArray()['review_flags']);
+        $this->assertArrayNotHasKey('song_publication_review', $section->metadata->toArray());
     }
 
     #[Test]

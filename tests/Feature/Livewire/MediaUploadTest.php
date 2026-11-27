@@ -18,6 +18,7 @@ use App\Jobs\ExtendSongsOverOwnLyrics;
 use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateThumbnail;
 use App\Jobs\IdentifySpeaker;
+use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\MergeSongContinuations;
 use App\Jobs\PrepareSectionPublicationCandidates;
@@ -589,6 +590,7 @@ class MediaUploadTest extends TestCase
             MergeSongContinuations::class,
             ExtendSongsOverOwnLyrics::class,
             ProjectLivestreamServiceStructure::class,
+            MarkPlayedRecordings::class,
             ProposeSectionTalkTypes::class,
             TranscribeOutputEdges::class,
             ExtractSermon::class,

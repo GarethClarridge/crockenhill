@@ -19,6 +19,7 @@ use App\Jobs\ExtendSongsOverOwnLyrics;
 use App\Jobs\ExtractAudioFromVideo;
 use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateThumbnail;
+use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\MergeSongContinuations;
 use App\Jobs\PrepareSectionPublicationCandidates;
@@ -119,7 +120,7 @@ class ProcessingPhaseRegistryTest extends TestCase
         $this->assertSame([
             'action' => 'dispatch_livestream_chain',
             'pipeline' => 'livestream',
-            'job_offset' => 14,
+            'job_offset' => 15,
             'rerun_strategy' => 'safe_to_rerun',
             'reset_scope' => 'none',
         ], $registry->retryPlanFor($processingLog));
@@ -142,7 +143,7 @@ class ProcessingPhaseRegistryTest extends TestCase
         $this->assertSame([
             'action' => 'dispatch_livestream_chain',
             'pipeline' => 'livestream',
-            'job_offset' => 18,
+            'job_offset' => 19,
             'rerun_strategy' => 'safe_to_rerun',
             'reset_scope' => 'none',
         ], $registry->retryPlanFor($processingLog));
@@ -252,7 +253,7 @@ class ProcessingPhaseRegistryTest extends TestCase
                 'pipeline' => 'livestream',
                 'jobs' => $builder->buildLivestreamChainJobs($livestreamLog),
                 'expectations' => [
-                    10 => TranscribeOutputEdges::class,
+                    11 => TranscribeOutputEdges::class,
                     0 => AnalyzeSegments::class,
                     1 => TranscribeFullService::class,
                     2 => ClassifyServiceAudio::class,
@@ -261,16 +262,17 @@ class ProcessingPhaseRegistryTest extends TestCase
                     6 => MergeSongContinuations::class,
                     7 => ExtendSongsOverOwnLyrics::class,
                     8 => ProjectLivestreamServiceStructure::class,
-                    11 => ExtractSermon::class,
-                    12 => SubmitToProcessing::class,
-                    14 => CreateSermonTranscriptFromService::class,
-                    15 => ProcessTranscriptWithAI::class,
-                    16 => AssessSermonVideoQuality::class,
-                    17 => GenerateThumbnail::class,
-                    18 => PrepareSectionPublicationCandidates::class,
-                    19 => SendCompletionNotification::class,
-                    20 => PromoteHistoricAssets::class,
-                    21 => CleanupTemporaryFiles::class,
+                    9 => MarkPlayedRecordings::class,
+                    12 => ExtractSermon::class,
+                    13 => SubmitToProcessing::class,
+                    15 => CreateSermonTranscriptFromService::class,
+                    16 => ProcessTranscriptWithAI::class,
+                    17 => AssessSermonVideoQuality::class,
+                    18 => GenerateThumbnail::class,
+                    19 => PrepareSectionPublicationCandidates::class,
+                    20 => SendCompletionNotification::class,
+                    21 => PromoteHistoricAssets::class,
+                    22 => CleanupTemporaryFiles::class,
                 ],
             ],
         ];
@@ -300,11 +302,11 @@ class ProcessingPhaseRegistryTest extends TestCase
         $plan = app(ProcessingPhaseRegistry::class)->retryPlanFor($log);
 
         $this->assertSame('dispatch_livestream_chain', $plan['action']);
-        $this->assertSame(17, $plan['job_offset']);
+        $this->assertSame(18, $plan['job_offset']);
         $this->assertSame(
             AwaitHistoricSermonVideoStorage::class,
             app(ProcessingPipelineBuilder::class)
-                ->buildLivestreamChainJobs($log)[16]::class,
+                ->buildLivestreamChainJobs($log)[17]::class,
         );
     }
 

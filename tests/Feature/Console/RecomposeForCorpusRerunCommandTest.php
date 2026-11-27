@@ -10,6 +10,7 @@ use App\Enums\ProcessingStatus;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\DetectServiceStructure;
 use App\Jobs\ExtendSongsOverOwnLyrics;
+use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\MergeSongContinuations;
 use App\Jobs\ProjectLivestreamServiceStructure;
@@ -126,6 +127,7 @@ class RecomposeForCorpusRerunCommandTest extends TestCase
             MergeSongContinuations::class,
             ExtendSongsOverOwnLyrics::class,
             ProjectLivestreamServiceStructure::class,
+            MarkPlayedRecordings::class,
             ProposeSectionTalkTypes::class,
             RecordDeferredCorpusRerunMedia::class,
             CleanupTemporaryFiles::class,

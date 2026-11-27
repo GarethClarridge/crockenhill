@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Enums\ProcessingIntent;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
-use App\Enums\ProcessingIntent;
 use App\Jobs\AwaitHistoricSermonVideoStorage;
 use App\Jobs\ClassifyServiceAudio;
 use App\Jobs\CleanupTemporaryFiles;
@@ -20,6 +20,7 @@ use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateRmsLog;
 use App\Jobs\GenerateThumbnail;
 use App\Jobs\IdentifySpeaker;
+use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\MergeSongContinuations;
 use App\Jobs\PrepareSectionPublicationCandidates;
@@ -190,7 +191,7 @@ class ProcessingPipelineBuilderTest extends TestCase
 
         $jobs = $this->builder->buildLivestreamChainJobs($log);
 
-        $this->assertCount(22, $jobs);
+        $this->assertCount(23, $jobs);
         $this->assertInstanceOf(AnalyzeSegments::class, $jobs[0]);
         $this->assertInstanceOf(TranscribeFullService::class, $jobs[1]);
         $this->assertInstanceOf(ClassifyServiceAudio::class, $jobs[2]);
@@ -202,19 +203,20 @@ class ProcessingPipelineBuilderTest extends TestCase
         // Second pass: song matching has resolved catalogue songs by now, so the
         // merge can anchor on song identity instead of automated title text.
         $this->assertInstanceOf(ProjectLivestreamServiceStructure::class, $jobs[8]);
-        $this->assertInstanceOf(ProposeSectionTalkTypes::class, $jobs[9]);
-        $this->assertInstanceOf(TranscribeOutputEdges::class, $jobs[10]);
-        $this->assertInstanceOf(ExtractSermon::class, $jobs[11]);
-        $this->assertInstanceOf(SubmitToProcessing::class, $jobs[12]);
-        $this->assertInstanceOf(IdentifySpeaker::class, $jobs[13]);
-        $this->assertInstanceOf(CreateSermonTranscriptFromService::class, $jobs[14]);
-        $this->assertInstanceOf(ProcessTranscriptWithAI::class, $jobs[15]);
-        $this->assertInstanceOf(AssessSermonVideoQuality::class, $jobs[16]);
-        $this->assertInstanceOf(GenerateThumbnail::class, $jobs[17]);
-        $this->assertInstanceOf(PrepareSectionPublicationCandidates::class, $jobs[18]);
-        $this->assertInstanceOf(SendCompletionNotification::class, $jobs[19]);
-        $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[20]);
-        $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[21]);
+        $this->assertInstanceOf(MarkPlayedRecordings::class, $jobs[9]);
+        $this->assertInstanceOf(ProposeSectionTalkTypes::class, $jobs[10]);
+        $this->assertInstanceOf(TranscribeOutputEdges::class, $jobs[11]);
+        $this->assertInstanceOf(ExtractSermon::class, $jobs[12]);
+        $this->assertInstanceOf(SubmitToProcessing::class, $jobs[13]);
+        $this->assertInstanceOf(IdentifySpeaker::class, $jobs[14]);
+        $this->assertInstanceOf(CreateSermonTranscriptFromService::class, $jobs[15]);
+        $this->assertInstanceOf(ProcessTranscriptWithAI::class, $jobs[16]);
+        $this->assertInstanceOf(AssessSermonVideoQuality::class, $jobs[17]);
+        $this->assertInstanceOf(GenerateThumbnail::class, $jobs[18]);
+        $this->assertInstanceOf(PrepareSectionPublicationCandidates::class, $jobs[19]);
+        $this->assertInstanceOf(SendCompletionNotification::class, $jobs[20]);
+        $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[21]);
+        $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[22]);
     }
 
     #[Test]
@@ -414,6 +416,7 @@ class ProcessingPipelineBuilderTest extends TestCase
             MergeSongContinuations::class,
             ExtendSongsOverOwnLyrics::class,
             ProjectLivestreamServiceStructure::class,
+            MarkPlayedRecordings::class,
             ProposeSectionTalkTypes::class,
             RecordDeferredCorpusRerunMedia::class,
             CleanupTemporaryFiles::class,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Data\ServiceSectionMetadata;
 use App\Data\ServiceSectionMetadataCast;
 use App\Data\TalkSpeakerMetadata;
@@ -355,6 +356,28 @@ class ServiceSection extends Model
     {
         return $this->section_type === ServiceSectionType::Song
             && ($this->metadata?->toArray()[BirthdaySong::METADATA_KEY] ?? false) === true;
+    }
+
+    /**
+     * A song section that plays a recording another song section also plays (register S18): it keeps
+     * its place and title in the order of service but makes no clip. Written by
+     * {@see MarkPlayedRecordingSongs}.
+     */
+    public function isPlayedRecording(): bool
+    {
+        return $this->section_type === ServiceSectionType::Song && $this->playedRecordingPartners() !== [];
+    }
+
+    /**
+     * The song sections found playing the same recording as this one.
+     *
+     * @return list<int>
+     */
+    public function playedRecordingPartners(): array
+    {
+        $partners = $this->metadata?->toArray()[MarkPlayedRecordingSongs::METADATA_KEY]['partners'] ?? [];
+
+        return is_array($partners) ? array_values(array_map('intval', $partners)) : [];
     }
 
     /**

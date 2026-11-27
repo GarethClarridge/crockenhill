@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Queries;
 
 use App\Actions\FlagSermonRecutShortening;
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -414,6 +415,8 @@ class ServiceReviewDashboardQuery
             // its own, a review trigger (mirrors the base query below).
             && ! $section->hasConfirmedSongMatch()
             && ! $section->isBirthdaySong()
+            // A played recording makes no clip (S18), so where it was placed asks nothing.
+            && ! $section->isPlayedRecording()
         ) {
             $reasons[] = [
                 'key' => 'low_confidence',
@@ -681,6 +684,7 @@ class ServiceReviewDashboardQuery
                                     ->orWhere('song_match_type', '!=', ServiceSectionSongMatchType::Confirmed->value);
                             })
                             ->whereNull('metadata->'.BirthdaySong::METADATA_KEY)
+                            ->whereNull('metadata->'.MarkPlayedRecordingSongs::METADATA_KEY)
                             ->where(function (Builder $query): void {
                                 $query->whereNull('metadata->manual_review->confirmed_at')
                                     ->orWhere('metadata->manual_review->confirmed_at', '');

@@ -21,6 +21,7 @@ use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateRmsLog;
 use App\Jobs\GenerateThumbnail;
 use App\Jobs\IdentifySpeaker;
+use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\MergeSongContinuations;
 use App\Jobs\PrepareSectionPublicationCandidates;
@@ -156,6 +157,8 @@ class ProcessingPipelineBuilder
             // settled, so this pass can anchor on song identity — and it is the
             // one that reports on the quality of the merge.
             new ProjectLivestreamServiceStructure($log, refining: true),
+            // Song edges have settled; a played recording is marked before any clip is cut (S18).
+            new MarkPlayedRecordings($log),
             new ProposeSectionTalkTypes($log),
             new TranscribeOutputEdges($log),
             new ExtractSermon($log),

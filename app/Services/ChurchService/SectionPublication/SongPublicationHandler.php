@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\SectionPublication;
 
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Contracts\SectionPublicationHandler;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\AudioProfile;
@@ -82,7 +83,8 @@ class SongPublicationHandler implements SectionPublicationHandler
      * Confirmed and inferred matches with a linked canonical Song record can be
      * prepared. The review policy keeps inferred matches from being published
      * automatically. A song the recording never captured keeps its place in the
-     * order of service but makes no clip (operator 11-04, {@see UnrecordedSong}).
+     * order of service but makes no clip (operator 11-04, {@see UnrecordedSong}), and
+     * so does a played recording (register S18, {@see MarkPlayedRecordingSongs}).
      *
      * @param  ServiceSection  $section  The section to evaluate
      * @return bool True if the section is linked to a valid song
@@ -90,6 +92,10 @@ class SongPublicationHandler implements SectionPublicationHandler
     public function isEligible(ServiceSection $section): bool
     {
         if (! $section->hasConfirmedSongMatch() && ! $section->hasInferredSongMatch()) {
+            return false;
+        }
+
+        if ($section->isPlayedRecording()) {
             return false;
         }
 

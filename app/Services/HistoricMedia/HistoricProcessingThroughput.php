@@ -16,6 +16,7 @@ use App\Jobs\ExtractAudioFromVideo;
 use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateRmsLog;
 use App\Jobs\GenerateThumbnail;
+use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\MergeSongContinuations;
 use App\Jobs\PrepareSectionPublicationCandidates;
@@ -64,6 +65,8 @@ final class HistoricProcessingThroughput
             MatchSongsFromTranscript::class,
             MergeSongContinuations::class,
             ExtendSongsOverOwnLyrics::class,
+            // Envelope comparison on the same orchestration queue as the song steps above.
+            MarkPlayedRecordings::class,
             ProcessTranscriptWithAI::class,
             ProjectLivestreamServiceStructure::class,
             ProposeSectionTalkTypes::class,

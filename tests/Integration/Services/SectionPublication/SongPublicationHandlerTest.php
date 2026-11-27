@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services\SectionPublication;
 
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Enums\AudioProfile;
 use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
@@ -310,6 +311,24 @@ class SongPublicationHandlerTest extends TestCase
         ]);
 
         $this->assertTrue($this->handler->isEligible($section));
+    }
+
+    /** Register S18: a played recording keeps its title in the order of service but makes no clip. */
+    #[Test]
+    public function it_is_not_eligible_when_the_song_plays_a_recording_another_section_plays(): void
+    {
+        $song = Song::factory()->create();
+        $item = ChurchServiceItem::factory()->create(['song_id' => $song->id]);
+
+        $section = ServiceSection::factory()->create([
+            'church_service_item_id' => $item->id,
+            'section_type' => ServiceSectionType::Song->value,
+            'song_match_type' => ServiceSectionSongMatchType::Confirmed->value,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => [MarkPlayedRecordingSongs::METADATA_KEY => ['partners' => [3345]]],
+        ]);
+
+        $this->assertFalse($this->handler->isEligible($section));
     }
 
     #[Test]

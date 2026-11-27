@@ -46,6 +46,41 @@ class LoudnessEnvelopeTest extends TestCase
         }
     }
 
+    #[Test]
+    public function it_reads_a_span_of_a_run_rms_log_as_one_power_averaged_byte_per_hundred_milliseconds(): void
+    {
+        // Frames every 25 ms: 0.0-0.1 s at -20 dB, 0.1-0.2 s two at -20 and two at -inf, 0.2-0.3 s at -40 dB.
+        $levels = ['-20', '-20', '-20', '-20', '-20', '-20', '-inf', '-inf', '-40', '-40', '-40', '-40'];
+        $log = '';
+        foreach ($levels as $i => $level) {
+            $log .= sprintf("frame:%d    pts:%d       pts_time:%s\nlavfi.astats.Overall.RMS_level=%s\n", $i, $i * 200, $i * 0.025, $level);
+        }
+
+        $envelope = (new LoudnessEnvelope)->fromRmsLog($log, 0.0, 0.3);
+
+        $this->assertSame(3, strlen($envelope));
+        $this->assertSame((int) round(70 * 2.8), ord($envelope[0]));
+        // Half the power of -20 dB is -23.01 dB.
+        $this->assertSame((int) round((-23.0103 + 90) * 2.8), ord($envelope[1]));
+        $this->assertSame((int) round(50 * 2.8), ord($envelope[2]));
+    }
+
+    #[Test]
+    public function it_reads_only_the_span_asked_for_and_floors_a_window_with_no_frames(): void
+    {
+        $log = "frame:0 pts:0 pts_time:10.0\nlavfi.astats.Overall.RMS_level=-30\n"
+            ."frame:1 pts:1 pts_time:10.05\nlavfi.astats.Overall.RMS_level=-30\n"
+            ."frame:2 pts:2 pts_time:10.25\nlavfi.astats.Overall.RMS_level=-10\n"
+            ."frame:3 pts:3 pts_time:10.45\nlavfi.astats.Overall.RMS_level=-10\n";
+
+        $envelope = (new LoudnessEnvelope)->fromRmsLog($log, 10.0, 10.3);
+
+        $this->assertSame(3, strlen($envelope));
+        $this->assertSame((int) round(60 * 2.8), ord($envelope[0]));
+        $this->assertSame(0, ord($envelope[1]), 'A window with no frame is the floor.');
+        $this->assertSame((int) round(80 * 2.8), ord($envelope[2]));
+    }
+
     /**
      * A 4 kHz mono WAV of sine stretches: [seconds, amplitude].
      *

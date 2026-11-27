@@ -2501,6 +2501,8 @@ first, each has its measured false-hold rate on the local catalogue, and 284's a
 regression tests. The one-off sweep of the existing catalogue is separate and not scheduled (operator,
 11-26: "We don't need to do it now").
 
+**Owed after W19 (11-27, register G18; not built):** weekly sermons are published at creation, before W19's checks run, so a hold there only flags. G18 makes weekly start unpublished and publish at the end of the chain when nothing holds it. The archive and historic release already refuses an unreviewed W19 hold (`1b6d1f174`). Build G18 before W13.
+
 **W19 built 11-27** (evidence: `storage/scratch/wrong-recording-20261127-wp19/report.md`). Both checks run
 from `ProcessTranscriptWithAI` on every pipeline, wrapped so a failed check is logged and never fails the run.
 Each writes the hold already used for 194 and 291, `recording_metadata.suspect_recording`, as an entry under
@@ -2543,6 +2545,29 @@ after the operator saves the sermon.
 Regression tests: 284's case (`HoldSermonsSharingAudioTest`, a copy of 280's audio starting a few seconds
 differently, both held, nothing withdrawn) and 194's and 291's (`HoldSermonFiledUnderAPassageNotHeardTest`, plus
 the job test). The existing catalogue was not swept.
+
+**S18 detection built 11-27** (register S18; evidence `storage/scratch/s18-recorded-songs-20261127/report.md`).
+A new step, `MarkPlayedRecordings`, runs after the refining projection, so it is inside the detection round and
+before any clip is cut; a failed check is logged and never fails the run. Each song section keeps a loudness
+fingerprint read from its run's RMS log (`LoudnessEnvelope::fromRmsLog`, table
+`service_section_audio_fingerprints`; no new ffmpeg pass). It is compared with every other song section
+(`PlayedRecordingMatcher`: three 20 s probes at 25/50/75%, coarse then fine, two at 0.90 or more within 1 s, both
+sides probed, sections under 40 s not probed). Both sections of a match are marked `played_recording`. A marked
+section keeps its title and identity questions but makes no clip (`SongPublicationHandler::isEligible`), and its
+clip questions are settled as for an unrecorded song (`UnrecordedSongReview`, dashboard low confidence). Two runs of one church
+service, and a superseded run, are never partners; two sections of one run are, when they do not overlap. The
+mark is derived and lifted when the match goes.
+- Measured over 826,255 pairs of 1,355 song sections (RMS logs missing for 52 sections, which the round
+  regenerates): 111 pairs at 0.90, 110 sections (67 published locally). 26 of the 29 known leads; missed 2641
+  and 3353 (19 s) and 3350 (played once). 680 and 3351, which have no clip, are found. All 111 pairs are one song except
+  for differently titled copies ("Opening hymn" 4458; the doxology 680 split from All People; 10,000 Reasons spelled
+  two ways) and **one open pair, 1107/1187 (2026, Glory Be / How Sure the Scriptures, both 138 s, probes 0.93 to
+  0.95): owed one listen** (same recording, or the same tune sung live). The full 100 ms search finds 118 pairs; the shipped coarse step
+  misses 8 (one-off pairs inside clusters already marked) and adds only 1107/1187.
+- Not found, by design (operator 11-27: "I don't mind those songs producing clips, I just don't need them to"):
+  a recording played once. 72 of 139 probed singing-ban songs match nothing; loudness statistics do not separate
+  recordings from live singing.
+- Applies at the round. Nothing is marked locally yet (the table needs `artisan migrate`).
 
 **W13 — Candidate revision (rows 1, 11, 12, 18).** After the last cut-changing commit: full gates and
 CI green; evidence top-up for moved windows; the guarded replay (harness in

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Queries;
 
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Enums\MediaOutputKind;
 use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
@@ -502,6 +503,49 @@ class ServiceReviewDashboardQueryTest extends TestCase
         // RefreshDatabase only these two sections exist.
         $this->assertFalse($this->query->isReviewCandidate($benediction));
         $this->assertFalse($this->query->isReviewCandidate($plainReading));
+        $this->assertSame(0, $this->query->reviewCandidateSectionCount());
+    }
+
+    /**
+     * Register S18: a played recording makes no clip, so its placement score is no question; which
+     * song it was still is.
+     */
+    #[Test]
+    public function a_played_recording_is_exempt_from_low_confidence_review_but_keeps_its_identity_question(): void
+    {
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
+            'section_type' => ServiceSectionType::Song,
+            'needs_manual_review' => false,
+            'confidence' => ServiceSectionConfidence::HIGH_THRESHOLD - 0.05,
+            'song_match_type' => ServiceSectionSongMatchType::Inferred->value,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => [MarkPlayedRecordingSongs::METADATA_KEY => ['partners' => [3345]]],
+        ]);
+
+        $keys = array_column($this->query->reviewReasons($section), 'key');
+
+        $this->assertNotContains('low_confidence', $keys);
+        $this->assertContains('inferred_song_label', $keys);
+    }
+
+    /** The base query's low-confidence branch exempts a played recording as the PHP reasons do. */
+    #[Test]
+    public function a_reviewed_played_recording_is_not_a_low_confidence_review_candidate(): void
+    {
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
+            'section_type' => ServiceSectionType::Song,
+            'needs_manual_review' => false,
+            'confidence' => ServiceSectionConfidence::HIGH_THRESHOLD - 0.05,
+            'song_match_type' => ServiceSectionSongMatchType::Unmatched->value,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => [
+                MarkPlayedRecordingSongs::METADATA_KEY => ['partners' => [3345]],
+                'manual_review' => ['song_match_reviewed_at' => '2026-11-27T00:00:00Z'],
+            ],
+        ]);
+
         $this->assertSame(0, $this->query->reviewCandidateSectionCount());
     }
 

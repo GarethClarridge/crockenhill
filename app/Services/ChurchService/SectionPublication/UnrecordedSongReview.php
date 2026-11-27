@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\SectionPublication;
 
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\ServiceSectionType;
 use App\Models\ServiceSection;
@@ -12,7 +13,8 @@ use App\Support\SectionReviewFlagPolicy;
 use App\Support\SongPublicationReviewHold;
 
 /**
- * What a song the recording never captured ({@see UnrecordedSong}) does not ask (E26).
+ * What a song the recording never captured ({@see UnrecordedSong}) does not ask (E26), nor a song
+ * section that plays a recording (S18, {@see MarkPlayedRecordingSongs}): neither makes a clip.
  *
  * - **Its section typed as a song** makes no clip, so nothing about a clip is a question:
  *   its length, its boundaries, the silence over it, those reasons in its publication review.
@@ -66,7 +68,7 @@ class UnrecordedSongReview
             && ($identityReasons === [] || count($identityReasons) < count($reasons));
 
         // Cheapest first: reading the audio evidence only for a section that asks something.
-        if (($remaining === $flags && ! $clipReview) || $this->unrecordedSong->observe($section) === null) {
+        if (($remaining === $flags && ! $clipReview) || ! $this->makesNoClip($section)) {
             return [];
         }
 
@@ -87,5 +89,18 @@ class UnrecordedSongReview
                 || SongPublicationReviewHold::keepsHold($section, $metadata),
             'metadata' => ServiceSectionMetadata::fromArray($metadata),
         ];
+    }
+
+    /**
+     * A song section that plays a recording (S18) makes no clip; so does a song the recording never
+     * captured, or the announcement standing in for one.
+     */
+    private function makesNoClip(ServiceSection $section): bool
+    {
+        if ($section->isPlayedRecording()) {
+            return true;
+        }
+
+        return $this->unrecordedSong->observe($section) !== null;
     }
 }

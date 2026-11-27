@@ -76,8 +76,8 @@ class SharedAudioMatcher
     {
         $firstFine = array_values(unpack('C*', $first) ?: []);
         $secondFine = array_values(unpack('C*', $second) ?: []);
-        $firstCoarse = $this->coarse($firstFine);
-        $secondCoarse = $this->coarse($secondFine);
+        $firstCoarse = EnvelopeCorrelation::coarse($firstFine);
+        $secondCoarse = EnvelopeCorrelation::coarse($secondFine);
 
         foreach (self::STARTS as $start) {
             $at = (int) (count($firstCoarse) * $start);
@@ -87,7 +87,7 @@ class SharedAudioMatcher
                 continue;
             }
 
-            [, $position] = $this->best(array_slice($firstCoarse, $at, $length), $secondCoarse, 0, count($secondCoarse) - $length);
+            [, $position] = EnvelopeCorrelation::best(array_slice($firstCoarse, $at, $length), $secondCoarse, 0, count($secondCoarse) - $length);
             $lag = ($position - $at) * 10;
             $probes = [];
 
@@ -98,7 +98,7 @@ class SharedAudioMatcher
                     continue;
                 }
 
-                [$r, $found] = $this->best(
+                [$r, $found] = EnvelopeCorrelation::best(
                     array_slice($firstFine, $from, self::PROBE_LENGTH),
                     $secondFine,
                     max(0, $from + $lag - self::SEARCH_RADIUS),
@@ -119,78 +119,5 @@ class SharedAudioMatcher
         }
 
         return null;
-    }
-
-    /**
-     * @param  list<int>  $fine
-     * @return list<float>
-     */
-    private function coarse(array $fine): array
-    {
-        $coarse = [];
-
-        foreach (array_chunk($fine, 10) as $chunk) {
-            if (count($chunk) === 10) {
-                $coarse[] = array_sum($chunk) / 10;
-            }
-        }
-
-        return $coarse;
-    }
-
-    /**
-     * The position in $haystack, from $low to $high, where $probe correlates best (Pearson), and that
-     * correlation. A flat stretch has no correlation and is skipped.
-     *
-     * @param  list<int|float>  $probe
-     * @param  list<int|float>  $haystack
-     * @return array{0: float, 1: int}
-     */
-    private function best(array $probe, array $haystack, int $low, int $high): array
-    {
-        $n = count($probe);
-        $best = [-1.0, $low];
-
-        if ($high < $low || $n === 0) {
-            return $best;
-        }
-
-        $mean = array_sum($probe) / $n;
-        $centred = array_map(static fn (int|float $value): float => $value - $mean, $probe);
-        $norm = sqrt(array_sum(array_map(static fn (float $value): float => $value * $value, $centred))) ?: 1.0;
-
-        $total = 0.0;
-        $squares = 0.0;
-        for ($k = 0; $k < $n; $k++) {
-            $value = $haystack[$low + $k];
-            $total += $value;
-            $squares += $value * $value;
-        }
-
-        for ($i = $low; $i <= $high; $i++) {
-            $variance = $squares - $total * $total / $n;
-
-            if ($variance > 1e-9) {
-                $dot = 0.0;
-                for ($k = 0; $k < $n; $k++) {
-                    $dot += $centred[$k] * $haystack[$i + $k];
-                }
-
-                $r = $dot / ($norm * sqrt($variance));
-
-                if ($r > $best[0]) {
-                    $best = [$r, $i];
-                }
-            }
-
-            if ($i + $n < count($haystack)) {
-                $leaving = $haystack[$i];
-                $entering = $haystack[$i + $n];
-                $total += $entering - $leaving;
-                $squares += $entering * $entering - $leaving * $leaving;
-            }
-        }
-
-        return $best;
     }
 }

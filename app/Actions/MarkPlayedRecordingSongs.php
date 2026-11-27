@@ -1,0 +1,236 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions;
+
+use App\Data\ServiceSectionMetadata;
+use App\Enums\ServiceSectionType;
+use App\Models\MediaProcessingLog;
+use App\Models\ServiceSection;
+use App\Models\ServiceSectionAudioFingerprint;
+use App\Services\ChurchService\SectionPublication\SongPublicationHandler;
+use App\Services\ChurchService\SectionPublication\UnrecordedSongReview;
+use App\Services\Media\Audio\LoudnessEnvelope;
+use App\Services\Media\Audio\PlayedRecordingMatcher;
+
+/**
+ * Mark the song sections of a run that play a recording another song section also plays (register
+ * S18: a played recording makes no clip).
+ *
+ * In 2022-24 a recorded hymn playlist was played while the livestream was paused, and during the
+ * 2020-21 singing ban recordings were the service's songs; the pipeline cut and published both as
+ * congregational singing. Titles and order cannot find them: the songs vary and the list is not
+ * known. A recording replayed has the same loudness at one offset, so each song section keeps a
+ * fingerprint read from its run's RMS log, and is compared with every other song section
+ * ({@see PlayedRecordingMatcher}). Both sections of a match are marked under {@see self::METADATA_KEY};
+ * the mark keeps the section's title in the order of service and stops its clip
+ * ({@see SongPublicationHandler::isEligible()}).
+ *
+ * A recording played only once is not found, and need not be (operator 11-27). Runs filed under
+ * one church service, and superseded runs, are the same recording processed twice, not a replay,
+ * so they are never partners; two sections of one run are, when they do not overlap.
+ *
+ * Derived, not a verdict: each run raises the mark while a match stands and lifts it once the audio
+ * no longer matches, and partners that no longer exist are dropped.
+ */
+class MarkPlayedRecordingSongs
+{
+    public const string METADATA_KEY = 'played_recording';
+
+    public function __construct(
+        private readonly LoudnessEnvelope $loudness,
+        private readonly PlayedRecordingMatcher $matcher,
+        private readonly UnrecordedSongReview $review,
+    ) {}
+
+    /**
+     * @return array{marked: array<int, list<int>>} each of this run's marked sections, with its partners
+     */
+    public function __invoke(MediaProcessingLog $run): array
+    {
+        $this->dropVanishedPartners();
+
+        if ($run->superseded_by_processing_log_id !== null) {
+            return ['marked' => []];
+        }
+
+        $rmsLog = $run->storedRmsLogContents();
+
+        if ($rmsLog === null || ! is_string($run->rms_log_path)) {
+            return ['marked' => []];
+        }
+
+        $sections = ServiceSection::query()
+            ->where('media_processing_log_id', $run->id)
+            ->where('section_type', ServiceSectionType::Song)
+            ->orderBy('start_time')
+            ->get();
+
+        $fingerprints = [];
+        foreach ($sections as $section) {
+            $fingerprints[$section->id] = $this->fingerprint($section, $run->rms_log_path, $rmsLog);
+        }
+
+        $marked = [];
+        foreach ($sections as $section) {
+            $partners = $this->partners($section, $run, $fingerprints[$section->id]);
+            $this->apply($section, $partners);
+
+            if ($partners !== []) {
+                $marked[$section->id] = $partners;
+            }
+        }
+
+        return ['marked' => $marked];
+    }
+
+    private function fingerprint(ServiceSection $section, string $rmsLogPath, string $rmsLog): ServiceSectionAudioFingerprint
+    {
+        $existing = ServiceSectionAudioFingerprint::query()->where('service_section_id', $section->id)->first();
+        $start = (float) $section->start_time;
+        $end = (float) $section->end_time;
+
+        if ($existing !== null
+            && $existing->version === LoudnessEnvelope::VERSION
+            && $existing->rms_log_path === $rmsLogPath
+            && abs($existing->start_time - $start) < 0.001
+            && abs($existing->end_time - $end) < 0.001) {
+            return $existing;
+        }
+
+        return ServiceSectionAudioFingerprint::query()->updateOrCreate(
+            ['service_section_id' => $section->id],
+            [
+                'version' => LoudnessEnvelope::VERSION,
+                'rms_log_path' => $rmsLogPath,
+                'start_time' => $start,
+                'end_time' => $end,
+                'envelope' => $this->loudness->fromRmsLog($rmsLog, $start, $end),
+            ],
+        );
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function partners(ServiceSection $section, MediaProcessingLog $run, ServiceSectionAudioFingerprint $fingerprint): array
+    {
+        $candidates = ServiceSectionAudioFingerprint::query()
+            ->join('service_sections', 'service_sections.id', '=', 'service_section_audio_fingerprints.service_section_id')
+            ->join('media_processing_logs', 'media_processing_logs.id', '=', 'service_sections.media_processing_log_id')
+            ->where('service_sections.section_type', ServiceSectionType::Song->value)
+            ->where('service_sections.id', '!=', $section->id)
+            ->whereNull('media_processing_logs.superseded_by_processing_log_id')
+            ->where('service_section_audio_fingerprints.version', LoudnessEnvelope::VERSION)
+            ->where(function ($query) use ($run, $section): void {
+                $query->where('service_sections.media_processing_log_id', $run->id)
+                    ->where(function ($apart) use ($section): void {
+                        $apart->where('service_sections.end_time', '<=', $section->start_time)
+                            ->orWhere('service_sections.start_time', '>=', $section->end_time);
+                    });
+
+                $query->orWhere(function ($other) use ($run): void {
+                    $other->where('service_sections.media_processing_log_id', '!=', $run->id);
+
+                    if ($run->church_service_id !== null) {
+                        $other->where(function ($service) use ($run): void {
+                            $service->whereNull('media_processing_logs.church_service_id')
+                                ->orWhere('media_processing_logs.church_service_id', '!=', $run->church_service_id);
+                        });
+                    }
+                });
+            })
+            ->select(['service_section_audio_fingerprints.service_section_id', 'service_section_audio_fingerprints.envelope']);
+
+        $partners = [];
+        foreach ($candidates->cursor() as $candidate) {
+            if ($this->matcher->match($fingerprint->envelope, (string) $candidate->envelope) !== null) {
+                $partners[] = (int) $candidate->service_section_id;
+            }
+        }
+
+        sort($partners);
+
+        return $partners;
+    }
+
+    /**
+     * @param  list<int>  $partners
+     */
+    private function apply(ServiceSection $section, array $partners): void
+    {
+        $previous = $section->playedRecordingPartners();
+        $this->write($section, $partners);
+
+        foreach ($partners as $partnerId) {
+            $partner = ServiceSection::query()->find($partnerId);
+
+            if ($partner instanceof ServiceSection) {
+                $this->write($partner, [...$partner->playedRecordingPartners(), $section->id]);
+            }
+        }
+
+        foreach (array_diff($previous, $partners) as $formerId) {
+            $former = ServiceSection::query()->find($formerId);
+
+            if ($former instanceof ServiceSection) {
+                $this->write($former, array_diff($former->playedRecordingPartners(), [$section->id]));
+            }
+        }
+    }
+
+    /**
+     * Partners deleted by another run's re-detection leave a section marked against nothing.
+     */
+    private function dropVanishedPartners(): void
+    {
+        $marked = ServiceSection::query()->whereNotNull('metadata->'.self::METADATA_KEY)->get();
+
+        if ($marked->isEmpty()) {
+            return;
+        }
+
+        $all = $marked->flatMap(static fn (ServiceSection $section): array => $section->playedRecordingPartners())->unique()->values()->all();
+        $existing = ServiceSection::query()->whereIn('id', $all)->where('section_type', ServiceSectionType::Song)->pluck('id')->all();
+
+        foreach ($marked as $section) {
+            $kept = array_intersect($section->playedRecordingPartners(), $existing);
+
+            if (count($kept) !== count($section->playedRecordingPartners())) {
+                $this->write($section, $kept);
+            }
+        }
+    }
+
+    /**
+     * @param  array<int>  $partners
+     */
+    private function write(ServiceSection $section, array $partners): void
+    {
+        $partners = array_values(array_unique(array_map('intval', $partners)));
+        sort($partners);
+
+        if ($partners === $section->playedRecordingPartners()) {
+            return;
+        }
+
+        $metadata = $section->metadata?->toArray() ?? [];
+
+        if ($partners === []) {
+            unset($metadata[self::METADATA_KEY]);
+        } else {
+            $metadata[self::METADATA_KEY] = ['partners' => $partners];
+        }
+
+        $section->forceFill(['metadata' => ServiceSectionMetadata::fromArray($metadata)])->save();
+
+        if ($partners !== []) {
+            $settled = $this->review->updatesFor($section);
+
+            if ($settled !== []) {
+                $section->forceFill($settled)->save();
+            }
+        }
+    }
+}

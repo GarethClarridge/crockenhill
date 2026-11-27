@@ -42,10 +42,56 @@ class LoudnessEnvelope
 
         $bytes = '';
         foreach ($levels[1] as $level) {
-            $decibels = is_numeric($level) ? max((float) self::FLOOR_DB, min(0.0, (float) $level)) : (float) self::FLOOR_DB;
-            $bytes .= chr((int) round(($decibels - self::FLOOR_DB) * self::SCALE));
+            $bytes .= $this->byte(is_numeric($level) ? (float) $level : null);
         }
 
         return $bytes;
+    }
+
+    /**
+     * The same scale read from a span of a run's RMS log ({@see VideoSegmentationService::generateRmsLog()}:
+     * one `astats` level per decoded frame, about 23 ms at 8 kHz), so a section is measured with no
+     * further ffmpeg pass. Each 100 ms window is the power average of the frames that start in it,
+     * which for equal frames is the window's own RMS; a window with no frame, or only digital
+     * silence, is the floor.
+     *
+     * @return string one byte per 100 ms from $from to $to
+     */
+    public function fromRmsLog(string $rmsLog, float $from, float $to): string
+    {
+        $windows = max(0, (int) floor(($to - $from) * 10 + 1e-9));
+        $power = array_fill(0, $windows, 0.0);
+        $frames = array_fill(0, $windows, 0);
+
+        preg_match_all('/pts_time:(\d+(?:\.\d+)?)\s*\n\s*lavfi\.astats\.Overall\.RMS_level=(\S+)/', $rmsLog, $rows, PREG_SET_ORDER);
+
+        foreach ($rows as [, $time, $level]) {
+            $window = (int) floor(((float) $time - $from) * 10 + 1e-9);
+
+            if ($window < 0 || $window >= $windows) {
+                continue;
+            }
+
+            $frames[$window]++;
+
+            if (is_numeric($level)) {
+                $power[$window] += 10 ** ((float) $level / 10);
+            }
+        }
+
+        $bytes = '';
+        for ($i = 0; $i < $windows; $i++) {
+            $mean = $frames[$i] > 0 ? $power[$i] / $frames[$i] : 0.0;
+            $bytes .= $this->byte($mean > 0.0 ? 10 * log10($mean) : null);
+        }
+
+        return $bytes;
+    }
+
+    private function byte(?float $decibels): string
+    {
+        $clamped = $decibels === null ? (float) self::FLOOR_DB : max((float) self::FLOOR_DB, min(0.0, $decibels));
+
+        return chr((int) round(($clamped - self::FLOOR_DB) * self::SCALE));
     }
 }
