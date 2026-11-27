@@ -1814,7 +1814,7 @@ the state column here in place; no diaries.
 | Row | State 11-17 | Package |
 |---|---|---|
 | 1 Edge evidence and complete replay | Passed on `9ec03a526` (11-14); owed on the candidate | W13 |
-| 2 Acceptance checks that mean reprocessing | Not started; the main risk of a second round | W9 |
+| 2 Acceptance checks that mean reprocessing | 11-27: measured on a 45-run sample, not closed. No new shared cut-changing cause shown; listening questions L1–L6 unasked; evaluator fixed for deleted subjects (`w9-acceptance-20261127/report.md`, W9 note) | W9 |
 | 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16); **Closed 11-27:** remainder listed (W5 note); low-confidence question kept; hand setting left to the round | W5 |
 | 4 Stopped runs | 11-17: 954 corrected to 2 John 1:10-11 (curated); 844's Luke 1:26–56 confirmed from its analysis, X13 clean-up has run. Owed: operator review of 569 then re-extract; 945's review (`named-runs-20261117-wp08/report.md`) | W8 |
 | 5 Bytes and tags | Done; 49 sermons and 6 songs re-encode in the round (`peak-1055-20261112/pns-manifest.json`) | W13 |
@@ -1831,7 +1831,7 @@ the state column here in place; no diaries.
 | 16 Production configuration and capacity (new) | Unknown: droplet size, `.env.production` values, image contents, time per service | W10 |
 | 17 Speaker naming (new; G15) | 11-26: built and applied to local sermons (299 named, 48 waiting) and talks (260 named); production not deployed (W12 "Built and applied") | W12 |
 | 18 Archive canary (new; G17) | 11-20: canary runs on `../crockenhill-audio-canary`; 4 defects fixed; holds open on 511, 516, 518, 154, 128, 241, 540, 545 and 498; A3 ground truth and the export/import/release/rollback rehearsal not done | W18 |
-| 19 Wrong-recording checks (new 11-26) | 11-27: both checks built test first and running in `ProcessTranscriptWithAI`, uncommitted; each raises a hold and withdraws nothing. Duplicate audio: 3 pairs held in 788,140 local pairs at the shipped 0.90 (62 at the brief's 0.75). Filed passage: 1 hold in 455 sermons with a banked analysis; 802 historic sermons unmeasured (no transcript). Evidence `storage/scratch/wrong-recording-20261127-wp19/report.md` | W19 |
+| 19 Wrong-recording checks (new 11-26) | 11-27: both checks built test first and running in `ProcessTranscriptWithAI`, committed (`6afa83802`, `1b6d1f174`); each raises a hold and withdraws nothing. Duplicate audio: 3 pairs held in 788,140 local pairs at the shipped 0.90 (62 at the brief's 0.75). Filed passage: 1 hold in 455 sermons with a banked analysis; 802 historic sermons unmeasured (no transcript). Evidence `storage/scratch/wrong-recording-20261127-wp19/report.md` | W19 |
 
 **W1 — Master green.** Three tests fail in CI only, all checking media inside a run's recorded
 staging context: `ExtractedSectionMediaCheckerTest::all_reuse_checks_…`,
@@ -2172,6 +2172,20 @@ checked and unassessable counts and every finding is fixed and measured, held, o
 fresh-services trial is **not** here: it moved after the round as the take-over validation
 (register R16, W17).
 
+**W9 measured 11-27** (`storage/scratch/w9-acceptance-20261127/report.md`; 45 of the 452 replay
+runs, seed 20261127). Joins, transcription gaps and source-first structure were checked by
+instrument; whether each join keeps the whole argument needs reading or listening and was not
+assessed. Song stage 2 measured 55 of 143 services: 77 wait on open ensemble questions. Review
+minutes cannot be taken before there are answers. Open: listening questions L1–L6.
+*Detector evaluation, corrected the same day:* the case book was not unscoreable as a whole (8 of
+205 cases named a run, section or sermon that had gone), but the evaluator would have scored a
+deleted section as `correctly_silent` or `missed`; it now scores `unassessable`, test first.
+Against the 09-24 evaluation, 29 of the 31 transcript cases that stopped being `contained` are on
+runs since re-transcribed that no longer record the block. **Limit:** section ids are reused by
+re-detection (§3368, recorded as the song "Your Word", is now a sermon), and the book records no
+type or window to catch it, so section cases give no regression verdict on current state and will
+give none after the round. Not built.
+
 **W10 — Server visit (rows 6, 15, 16).** Refresh `deploy-readiness-20261116-wp58/server-visit.md`
 for the deployed revision. Read-only on the server: revision, `migrate:status`, idle queues,
 `config:show media-processing` saved for a diff with local, the transcription provider (default
@@ -2470,7 +2484,7 @@ bar, A3's written ground truth, the open holds settled, and the capacity figures
 archive dispatch. A defect it finds is a commit before W13, like any other. *Done when* stage C's
 pass is recorded and the held-out recordings for stage D are named.
 
-**W19 — Catch a wrong recording (row 19; planned 11-26, built 11-27, uncommitted).** Operator, asked whether the
+**W19 — Catch a wrong recording (row 19; planned 11-26, built 11-27).** Operator, asked whether the
 pipeline checks for this: "There should be". It does not. The upload hash stops only byte-identical
 files, and `FlagPublishedReferenceContradictsSermon` needs a sermon section from structure detection,
 which audio and direct video uploads never run; where analysis wrote the published reference, both its

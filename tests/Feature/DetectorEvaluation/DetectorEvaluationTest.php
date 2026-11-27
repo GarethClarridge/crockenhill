@@ -270,6 +270,82 @@ class DetectorEvaluationTest extends TestCase
     }
 
     /**
+     * Re-detection replaces sections. The case's section being gone says
+     * nothing about the detector, so a clean case must not score as correctly
+     * silent, nor a defective one as missed.
+     */
+    public function test_a_case_whose_section_has_gone_is_unassessable(): void
+    {
+        [$run, $section] = $this->flaggedSection(held: false);
+        $this->section($run, [ServiceStructureValidator::FLAG_MACRO_SECTION], held: true);
+        $caseBook = $this->freeze([
+            $this->case($run, $section, truth: 'clean', caseId: 'clean'),
+            $this->case($run, $section, caseId: 'defective'),
+        ]);
+        $section->delete();
+
+        $report = $this->score($caseBook);
+
+        foreach ($report['cases'] as $case) {
+            $this->assertSame('unassessable', $case['outcome'], $case['case_id']);
+            $this->assertSame('subject_no_longer_exists', $case['reason']);
+        }
+        $this->assertSame(0, $report['detectors']['structure-macro-section']['false_positive']['clean_groups']);
+        $this->assertSame('unassessable', $report['detectors']['structure-macro-section']['regression']['verdict']);
+    }
+
+    public function test_a_case_whose_sermon_has_gone_is_unassessable(): void
+    {
+        $run = $this->historicRun();
+        $sermon = Sermon::factory()->create();
+        $run->update(['sermon_id' => $sermon->id]);
+        $caseBook = $this->freeze([[
+            ...$this->case($run, null, truth: 'clean', detector: 'video-dead-picture'),
+            'subject' => ['run' => $run->id, 'section' => null, 'sermon' => $sermon->id],
+        ]]);
+        $run->update(['sermon_id' => null]);
+        $sermon->delete();
+
+        $report = $this->score($caseBook);
+
+        $this->assertSame('unassessable', $report['cases'][0]['outcome']);
+        $this->assertSame('subject_no_longer_exists', $report['cases'][0]['reason']);
+    }
+
+    public function test_one_missing_run_does_not_stop_the_other_cases_being_scored(): void
+    {
+        [$kept, $keptSection] = $this->flaggedSection(held: true);
+        [$gone, $goneSection] = $this->flaggedSection(held: true);
+        $caseBook = $this->freeze([
+            $this->case($kept, $keptSection, caseId: 'kept'),
+            $this->case($gone, $goneSection, caseId: 'gone'),
+        ]);
+        $goneSection->delete();
+        $gone->delete();
+
+        $outcomes = array_column($this->score($caseBook)['cases'], 'outcome', 'case_id');
+
+        $this->assertSame(['kept' => 'contained', 'gone' => 'unassessable'], $outcomes);
+    }
+
+    /**
+     * No named run existing means the database is not the one the book was
+     * frozen against, which is a refusal rather than a report of nothing.
+     */
+    public function test_it_refuses_a_database_holding_none_of_the_named_runs(): void
+    {
+        [$run, $section] = $this->flaggedSection(held: true);
+        $caseBook = $this->freeze([$this->case($run, $section)]);
+        $section->delete();
+        $run->delete();
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('None of the runs');
+
+        $this->score($caseBook);
+    }
+
+    /**
      * @param  list<string>  $flags
      * @return array{MediaProcessingLog, ServiceSection}
      */
@@ -345,6 +421,15 @@ class DetectorEvaluationTest extends TestCase
      */
     private function evaluate(array $cases): array
     {
-        return app(DetectorEvaluation::class)->evaluate($this->freeze($cases), DetectorAcceptanceThresholds::load());
+        return $this->score($this->freeze($cases));
+    }
+
+    /**
+     * @param  array<string, mixed>  $caseBook
+     * @return array<string, mixed>
+     */
+    private function score(array $caseBook): array
+    {
+        return app(DetectorEvaluation::class)->evaluate($caseBook, DetectorAcceptanceThresholds::load());
     }
 }
