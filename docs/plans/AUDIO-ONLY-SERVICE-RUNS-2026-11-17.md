@@ -2660,4 +2660,6 @@ canary database). Evidence in the clone's `storage/scratch/canary/` (`watch-2c-b
 - **Defect found (21231, 2008-03-16 evening):** all four draws read a 53-minute sermon and all were rejected for
   exceeding 2,700 s, leaving no question to answer. 137 of 805 recordings from 2003–13 run past 45 minutes (an upper
   bound on affected sermons); 1 of 491 video sermon sections does. **Fixed:** over-long is now the review flag
-  `structure_macro_section`, which holds the sermon; only the five-minute floor rejects a draw. 21231 is not yet re-run.
+  `structure_macro_section`, which holds the sermon; only the five-minute floor rejects a draw (`98105f237`). Re-uploaded as
+  run 21238 on that commit (21231 withdrawn): four valid draws, composition passed, sermon 94.5–3,299.7 s held with one
+  reference question whose evidence is current. Left held, not cut: nothing past confirmation reads the limit.

@@ -10,6 +10,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\SermonProcessingStep;
 use App\Services\HistoricMedia\HistoricVideoPassPerformance;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
@@ -261,9 +262,48 @@ class HistoricVideoPassPerformanceTest extends TestCase
         // Both runs are timed and terminal, so only the degraded exclusion can separate the counts.
         $this->assertSame(2, $report['all_runs']['run_count']);
         $this->assertSame(1, $report['clean_first_attempt']['run_count']);
-        $this->assertSame(3, $report['version']);
+        $this->assertSame(4, $report['version']);
 
         $this->assertSame('run-clean', $clean->processing_id);
+    }
+
+    #[Test]
+    public function it_reports_each_stages_reserved_worker_seconds_from_wall_time_and_width(): void
+    {
+        $operation = $this->createHistoricImportOperation();
+        $profile = ['historic_import' => ['execution_profile' => [
+            'ffmpeg' => ['routing_fingerprint' => str_repeat('a', 64), 'worker_width' => 2],
+        ]]];
+        $this->createRun($operation, 'item-one', 'run-one', ProcessingStatus::Completed, 1, '2026-08-31 12:00:00', '2026-08-31 12:00:00', '2026-08-31 12:01:00', $profile, self::GIB);
+        $this->createRun($operation, 'item-two', 'run-two', ProcessingStatus::Completed, 1, '2026-08-31 12:00:00', '2026-08-31 12:00:00', '2026-08-31 12:01:00', $profile, self::GIB);
+        // Two overlapping FFmpeg steps (0-10 s and 5-15 s) and a later one (30-40 s): 25 s of wall time.
+        $this->createStep('run-one', 'rms_generation', ProcessingStatus::Completed, '2026-08-31 12:00:00', '2026-08-31 12:00:10');
+        $this->createStep('run-two', 'rms_generation', ProcessingStatus::Completed, '2026-08-31 12:00:05', '2026-08-31 12:00:15');
+        $this->createStep('run-one', 'extraction', ProcessingStatus::Completed, '2026-08-31 12:00:30', '2026-08-31 12:00:40');
+        // No run recorded a whisper width, so its capacity is unknown rather than assumed.
+        $this->createStep('run-one', 'transcribe_full_service', ProcessingStatus::Completed, '2026-08-31 12:00:10', '2026-08-31 12:00:20');
+
+        $capacity = app(HistoricVideoPassPerformance::class)->report($operation, ['item-one', 'item-two'])['stage_capacity'];
+
+        $this->assertSame(25.0, $capacity['ffmpeg']['wall_seconds']);
+        $this->assertSame(30.0, $capacity['ffmpeg']['busy_seconds']);
+        $this->assertSame(2, $capacity['ffmpeg']['worker_width']);
+        $this->assertSame('recorded_on_runs', $capacity['ffmpeg']['width_basis']);
+        $this->assertSame(50.0, $capacity['ffmpeg']['reserved_worker_seconds']);
+        $this->assertSame(10.0, $capacity['whisper']['wall_seconds']);
+        $this->assertNull($capacity['whisper']['worker_width']);
+        $this->assertNull($capacity['whisper']['reserved_worker_seconds']);
+
+        // A re-run overwrites only the steps it repeats and records no widths of its own: from a
+        // start time, earlier steps are left out and the width is the one configured now.
+        config(['media-processing.historic_import.stages.ffmpeg.workers' => 3]);
+        $since = app(HistoricVideoPassPerformance::class)
+            ->report($operation, ['item-one', 'item-two'], Carbon::parse('2026-08-31 12:00:30'))['stage_capacity'];
+
+        $this->assertSame(10.0, $since['ffmpeg']['wall_seconds']);
+        $this->assertSame('configured_now', $since['ffmpeg']['width_basis']);
+        $this->assertSame(30.0, $since['ffmpeg']['reserved_worker_seconds']);
+        $this->assertArrayNotHasKey('whisper', $since);
     }
 
     private function createRun(

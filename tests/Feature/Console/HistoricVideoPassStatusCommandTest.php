@@ -304,6 +304,58 @@ class HistoricVideoPassStatusCommandTest extends TestCase
     }
 
     #[Test]
+    public function it_adds_logged_spend_to_the_performance_report(): void
+    {
+        File::ensureDirectoryExists(storage_path('scratch'));
+        $operation = $this->createHistoricImportOperation();
+        $this->createRun($operation->id, 'finished', ProcessingStatus::Completed, 'completed');
+        $id = MediaProcessingLog::query()->where('historic_import_operation_id', $operation->id)->value('processing_id');
+        $stem = storage_path('scratch/w6-'.uniqid());
+        file_put_contents($stem.'.log', '['.now()->toDateTimeString().'] local.INFO: OpenAI chat completion usage '.json_encode([
+            'operation' => 'service_structure', 'processing_id' => $id, 'requested_model' => 'test-model',
+            'service_tier' => 'default', 'input_tokens' => 1_000_000, 'cached_input_tokens' => 0, 'output_tokens' => 0,
+        ])." \n");
+        file_put_contents($stem.'.prices.json', json_encode([
+            'format' => 'crockenhill-openai-price-snapshot', 'taken_at' => '2026-11-27', 'unit' => 'per_million_tokens',
+            'models' => ['test-model' => ['input' => 2.0, 'cached_input' => 0.2, 'output' => 10.0]],
+        ]));
+
+        try {
+            $this->artisan('historic-import:video-pass-status', [
+                '--operation' => $operation->operation_id,
+                '--only' => 'finished',
+                '--performance' => true,
+                '--performance-report' => $stem.'.json',
+                '--usage-log' => [$stem.'.log'],
+                '--price-snapshot' => $stem.'.prices.json',
+                '--since' => now()->subHour()->toIso8601String(),
+            ])
+                ->expectsOutputToContain('Logged OpenAI spend: $2.0000')
+                ->assertExitCode(0);
+
+            $payload = json_decode((string) file_get_contents($stem.'.json'), true, flags: JSON_THROW_ON_ERROR);
+            $this->assertEquals(2.0, $payload['cost']['total_usd']);
+            $this->assertArrayHasKey('stage_capacity', $payload);
+        } finally {
+            File::delete([$stem.'.log', $stem.'.prices.json', $stem.'.json']);
+        }
+    }
+
+    #[Test]
+    public function it_will_not_total_spend_without_a_start_time(): void
+    {
+        $this->artisan('historic-import:video-pass-status', [
+            '--operation' => 'operation-not-used',
+            '--only' => 'item',
+            '--performance' => true,
+            '--usage-log' => ['/tmp/laravel.log'],
+            '--price-snapshot' => '/tmp/prices.json',
+        ])
+            ->expectsOutputToContain('--usage-log needs --performance, --price-snapshot and --since.')
+            ->assertExitCode(1);
+    }
+
+    #[Test]
     public function it_requires_performance_for_a_performance_report_path(): void
     {
         $this->artisan('historic-import:video-pass-status', [

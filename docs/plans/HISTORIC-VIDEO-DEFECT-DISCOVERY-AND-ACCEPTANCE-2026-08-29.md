@@ -1814,7 +1814,7 @@ the state column here in place; no diaries.
 | Row | State 11-17 | Package |
 |---|---|---|
 | 1 Edge evidence and complete replay | Passed on `9ec03a526` (11-14); owed on the candidate | W13 |
-| 2 Acceptance checks that mean reprocessing | 11-27: measured on a 45-run sample, not closed. No new shared cut-changing cause shown; listening questions L1–L6 unasked; evaluator fixed for deleted subjects (`w9-acceptance-20261127/report.md`, W9 note) | W9 |
+| 2 Acceptance checks that mean reprocessing | 11-27: measured on a 45-run sample. No new shared cut-changing cause shown; L1–L6 triaged with no listening needed; join argument integrity and song stage 2 remain unassessed until the round; evaluator fixed for deleted subjects (`w9-acceptance-20261127/report.md`, W9 note) | W9 |
 | 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16); **Closed 11-27:** remainder listed (W5 note); low-confidence question kept; hand setting left to the round | W5 |
 | 4 Stopped runs | 11-17: 954 corrected to 2 John 1:10-11 (curated); 844's Luke 1:26–56 confirmed from its analysis, X13 clean-up has run. Owed: operator review of 569 then re-extract; 945's review (`named-runs-20261117-wp08/report.md`) | W8 |
 | 5 Bytes and tags | Done; 49 sermons and 6 songs re-encode in the round (`peak-1055-20261112/pns-manifest.json`) | W13 |
@@ -1826,7 +1826,7 @@ the state column here in place; no diaries.
 | 11 CI-validated revision | 11-17: green again from `213a433cc` (W1 done: parallel-token disk roots in two tests, the song handler's audio rule); owed again on the candidate | W13 |
 | 12 Windows derived twice | Built (`c0e81c4d6`); evidence top-up not counted | W13 |
 | 13 Missing songs | 11-17: seven added locally (1163–1169; 1165's title and 4345 = "Welcome Home" confirmed by ear) and listed for OpenLP; they bind at W13's replay. **W7 done.** | W7 |
-| 14 Round measures | 11-17: redraw comparison built in `structure:ensemble-batch-report` (`ebd7b718f`); CPU (wall × width) and cost from logged tokens still to be wired into the canary | W6 |
+| 14 Round measures | 11-17: redraw comparison built (`ebd7b718f`). 11-27: stage capacity (wall × width) and logged spend added to `video-pass-status --performance-report` (runbook §5.4). Built; **done when the round's canary shows them** | W6 |
 | 15 Pending production actions | Not reconciled since 10-16 | W10 |
 | 16 Production configuration and capacity (new) | Unknown: droplet size, `.env.production` values, image contents, time per service | W10 |
 | 17 Speaker naming (new; G15) | 11-26: built and applied to local sermons (299 named, 48 waiting) and talks (260 named); production not deployed (W12 "Built and applied") | W12 |
@@ -2176,7 +2176,7 @@ fresh-services trial is **not** here: it moved after the round as the take-over 
 runs, seed 20261127). Joins, transcription gaps and source-first structure were checked by
 instrument; whether each join keeps the whole argument needs reading or listening and was not
 assessed. Song stage 2 measured 55 of 143 services: 77 wait on open ensemble questions. Review
-minutes cannot be taken before there are answers. Open: listening questions L1–L6.
+minutes cannot be taken before there are answers. Listening questions L1–L6: triaged below.
 *Detector evaluation, corrected the same day:* the case book was not unscoreable as a whole (8 of
 205 cases named a run, section or sermon that had gone), but the evaluator would have scored a
 deleted section as `correctly_silent` or `missed`; it now scores `unassessable`, test first.
@@ -2185,6 +2185,17 @@ runs since re-transcribed that no longer record the block. **Limit:** section id
 re-detection (§3368, recorded as the song "Your Word", is now a sermon), and the book records no
 type or window to catch it, so section cases give no regression verdict on current state and will
 give none after the round. Not built.
+
+**L1–L6 triaged 11-27 from words, classifier and levels: no listening page needed** (L5 was asked
+and answered, S18). L1: no sustained singing outside a song section during any of the six services,
+and no song section over six minutes. L2: unsectioned or `other` stretches are spoken material that
+no output takes (D25's to own); 18434's 218 s sermon introduction is in the replay's planned cut (K18).
+L3: the 1239 stretch is a prayer and its handover; the four skipped short talks are separate talks.
+L4: four of the five windows do have transcript lines; 1324 2035–2055 does not, one of 7 such
+stretches (15–25 s) inside sermons in 449 assessed runs (1154, 1205, 1242, 1288, 1324, 1368, 1370).
+`UntranscribedSpeechRecovery` decodes these when a run is re-detected; check the seven on the round's
+output. L6: 962 §842 takes in the rest of the music; 1040 §1507 and 1243 §3027 now stop before
+speech; 1326 §4134 stops where the feed drops to digital silence (595–605 s).
 
 **W10 — Server visit (rows 6, 15, 16).** Refresh `deploy-readiness-20261116-wp58/server-visit.md`
 for the deployed revision. Read-only on the server: revision, `migrate:status`, idle queues,

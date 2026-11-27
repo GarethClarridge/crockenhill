@@ -387,6 +387,26 @@ Start autotick with `ROUND_SNAPSHOT=<snapshot>` and an explicit run list (for ex
 - Every edge a round moves by ≥ 1 s goes on the page, with the cut plus 12 s of the recording around
   it.
 
+### 5.4 Measures (video plan §4.1f W6)
+
+At each stage's end, in `round-tools`:
+
+```
+historic-import:video-pass-status --operation=<id> --only=<keys> --performance \
+  --since=<stage start, ISO 8601> --usage-log=storage/logs/laravel.log \
+  --price-snapshot=<snapshot.json> --performance-report=<new absolute path>
+structure:ensemble-batch-report --since=<stage start>
+```
+
+- `--since` is required for a re-run: steps are overwritten in place and a run keeps its id, so without it
+  earlier work is counted. Worker widths are then the ones configured now.
+- `stage_capacity` is wall time with a step running times the width. It is capacity held, not CPU measured.
+- Cost is the logged chat calls only; the report names what the log never sees. Take a price snapshot from
+  OpenAI's pricing page before the round and give it `service_tier_multipliers` (e.g. `{"flex": 0.5}`,
+  checked on that page): without it every flex call is listed as unpriced and left out of the total. Name
+  every log file the round's containers write to.
+- Redraw changes come from the batch report; questions per service from the audit's lanes.
+
 ## 6. Preflight for every dispatch
 
 For the next round, first complete the [video plan §4.1a](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#41a-before-the-next-round-regression-coverage-and-combined-verification-2026-10-29).

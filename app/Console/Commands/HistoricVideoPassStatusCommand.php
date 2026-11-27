@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\HistoricImportOperation;
+use App\Services\HistoricMedia\HistoricPassCost;
 use App\Services\HistoricMedia\HistoricVideoPassMeasures;
 use App\Services\HistoricMedia\HistoricVideoPassPerformance;
 use App\Services\HistoricMedia\HistoricVideoPassStatus;
 use App\Support\CanonicalJson;
 use Illuminate\Console\Command;
+use Illuminate\Support\Carbon;
 use Throwable;
 
 /**
@@ -22,7 +24,10 @@ class HistoricVideoPassStatusCommand extends Command
                             {--only= : Comma-separated manifest item keys in this pass}
                             {--measures : Also report the operation\'s custody byte measures}
                             {--performance : Also report durable run, step and stage timings}
-                            {--performance-report= : Create a new JSON performance report at an absolute path}';
+                            {--performance-report= : Create a new JSON performance report at an absolute path}
+                            {--since= : Count only steps and calls from this time, for a re-run of existing runs}
+                            {--usage-log=* : Add logged OpenAI spend from these application log files}
+                            {--price-snapshot= : The dated OpenAI price snapshot to price that spend with}';
 
     protected $description = 'Report database-owned status for one historic-video pass without reading workers or storage';
 
@@ -30,6 +35,7 @@ class HistoricVideoPassStatusCommand extends Command
         HistoricVideoPassStatus $status,
         HistoricVideoPassMeasures $measures,
         HistoricVideoPassPerformance $performance,
+        HistoricPassCost $cost,
     ): int {
         $operationId = $this->stringOption('operation');
         $itemKeys = $this->itemKeys($this->option('only'));
@@ -43,6 +49,17 @@ class HistoricVideoPassStatusCommand extends Command
 
         if ($performancePath !== null && ! str_starts_with($performancePath, '/')) {
             $this->error('--performance-report must be an absolute path.');
+
+            return self::FAILURE;
+        }
+
+        /** @var list<string> $usageLogs */
+        $usageLogs = array_values(array_filter((array) $this->option('usage-log')));
+        $priceSnapshot = $this->stringOption('price-snapshot');
+        $since = $this->stringOption('since');
+
+        if ($usageLogs !== [] && (! $this->option('performance') || $priceSnapshot === null || $since === null)) {
+            $this->error('--usage-log needs --performance, --price-snapshot and --since.');
 
             return self::FAILURE;
         }
@@ -94,8 +111,28 @@ class HistoricVideoPassStatusCommand extends Command
         }
 
         if ($this->option('performance')) {
-            $performanceReport = $performance->report($operation, $itemKeys);
+            try {
+                $from = $since === null ? null : Carbon::parse($since);
+                $performanceReport = $performance->report($operation, $itemKeys, $from);
+
+                if ($usageLogs !== [] && $from !== null) {
+                    $prices = json_decode((string) @file_get_contents((string) $priceSnapshot), true, flags: JSON_THROW_ON_ERROR);
+                    $performanceReport['cost'] = $cost->report(
+                        $usageLogs,
+                        is_array($prices) ? $prices : [],
+                        array_column($performanceReport['runs'], 'processing_id'),
+                        $from,
+                        Carbon::now(),
+                    );
+                }
+            } catch (Throwable $exception) {
+                $this->error('Unable to build the performance report: '.$exception->getMessage());
+
+                return self::FAILURE;
+            }
+
             $this->reportPerformance($performanceReport);
+            $this->reportCapacity($performanceReport);
 
             if ($performancePath !== null && ! $this->writePerformanceReport($performanceReport, $performancePath)) {
                 return self::FAILURE;
@@ -206,6 +243,54 @@ class HistoricVideoPassStatusCommand extends Command
             $depths ?: '—',
             $progress['open_runs'],
         ));
+    }
+
+    /** @param array<string, mixed> $report */
+    private function reportCapacity(array $report): void
+    {
+        /** @var array<string, array<string, mixed>> $capacity */
+        $capacity = $report['stage_capacity'];
+
+        if ($capacity !== []) {
+            $this->table(
+                ['Stage', 'Steps', 'Wall time', 'Busy time', 'Width', 'Reserved worker time'],
+                array_map(fn (string $stage): array => [
+                    $stage,
+                    (string) $capacity[$stage]['steps'],
+                    $this->seconds($capacity[$stage]['wall_seconds']),
+                    $this->seconds($capacity[$stage]['busy_seconds']),
+                    $capacity[$stage]['worker_width'] === null ? 'unknown' : "{$capacity[$stage]['worker_width']} ({$capacity[$stage]['width_basis']})",
+                    $this->seconds($capacity[$stage]['reserved_worker_seconds']),
+                ], array_keys($capacity)),
+            );
+            $this->line('Reserved worker time is wall time with a step running times the stage width: capacity held, not CPU measured.');
+        }
+
+        $cost = $report['cost'] ?? null;
+
+        if (! is_array($cost)) {
+            return;
+        }
+
+        $this->line(sprintf(
+            'Logged OpenAI spend: $%.4f (%d call(s) naming this pass\'s runs, %d naming no run) at prices of %s.',
+            $cost['total_usd'],
+            $cost['attributed']['calls'],
+            $cost['unattributed']['calls'],
+            $cost['prices_taken_at'] ?? 'unknown date',
+        ));
+
+        foreach ($cost['unpriced'] as $row) {
+            $this->warn("Not priced, so not in that total: {$row['calls']} {$row['operation']} call(s) on {$row['model']} at tier {$row['tier']}.");
+        }
+
+        if ($cost['unreadable_lines'] > 0) {
+            $this->warn("{$cost['unreadable_lines']} usage line(s) could not be read.");
+        }
+
+        foreach ($cost['not_logged'] as $gap) {
+            $this->line("Not in the log: {$gap}");
+        }
     }
 
     /** @param array<string, mixed> $report */
