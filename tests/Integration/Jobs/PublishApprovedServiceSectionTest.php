@@ -6,8 +6,8 @@ namespace Tests\Integration\Jobs;
 
 use App\Enums\AudioProfile;
 use App\Enums\MediaOutputKind;
-use App\Enums\ProcessingIntent;
 use App\Enums\PreacherSource;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;

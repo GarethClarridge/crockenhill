@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\HistoricMedia;
 
-use App\Jobs\AnalyzeSegments;
 use App\Data\HistoricProcessingResultReadiness;
 use App\Enums\MediaOutputKind;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
+use App\Jobs\AnalyzeSegments;
 use App\Jobs\StoreSermonVideo;
 use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;

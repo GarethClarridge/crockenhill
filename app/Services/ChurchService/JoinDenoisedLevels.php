@@ -6,12 +6,13 @@ namespace App\Services\ChurchService;
 
 use App\Exceptions\DenoiserUnavailableException;
 use App\Services\Media\Audio\DeepFilterDenoiser;
+use App\Services\Media\Audio\SpeechTreatmentChooser;
 use Symfony\Component\Process\Process;
 
 /**
  * The sound levels of a stretch around a join once the noise is taken out (audio-only plan §14.5a, J5).
  *
- * The stretch is gained to −23 LUFS as {@see \App\Services\Media\Audio\SpeechTreatmentChooser} does (±40 dB), since
+ * The stretch is gained to −23 LUFS as {@see SpeechTreatmentChooser} does (±40 dB), since
  * `deep-filter` returns digital silence on a quiet one; denoised; then high-passed at 80 Hz twice, because most of
  * a noisy gap's energy is rumble under 50 Hz that the denoiser leaves. It is measured in the pipeline's frames
  * (1,024 samples at 48 kHz, 8 kHz `astats`). The denoiser lowers speech by 5 to 13 dB and eats quiet onsets, so

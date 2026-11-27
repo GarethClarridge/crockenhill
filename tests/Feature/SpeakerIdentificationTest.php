@@ -4,24 +4,16 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Contracts\SpeakerIdentificationInterface;
 use App\Data\SpeakerEmbeddingResult;
 use App\Data\SpeakerMatchResult;
-use App\Enums\PreacherSource;
 use App\Enums\SampleSource;
-use App\Jobs\IdentifySpeaker;
-use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
-use App\Models\Sermon;
 use App\Models\SpeakerProfile;
 use App\Models\SpeakerSample;
 use App\Services\Preacher\NullSpeakerIdentificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
-use OpenAI\Exceptions\TransporterException;
 use PHPUnit\Framework\Attributes\Test;
-use Psr\Http\Client\ClientExceptionInterface;
 use Tests\TestCase;
 
 class SpeakerIdentificationTest extends TestCase

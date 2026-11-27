@@ -10,9 +10,10 @@ use Illuminate\Support\Facades\Config;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
+use Tests\Unit\Services\Media\DeepFilterDenoiserTest;
 
 /**
- * The real `deep-filter` is stood in for by a copy, as {@see \Tests\Unit\Services\Media\DeepFilterDenoiserTest} does:
+ * The real `deep-filter` is stood in for by a copy, as {@see DeepFilterDenoiserTest} does:
  * what is under test is the gain, the high-pass and the frames, and what a failure is read as.
  */
 class JoinDenoisedLevelsTest extends TestCase

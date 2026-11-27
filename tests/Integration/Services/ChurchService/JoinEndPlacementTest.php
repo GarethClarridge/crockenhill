@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services\ChurchService;
 
-use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\RuledEndingsTestCase;
 
 /**

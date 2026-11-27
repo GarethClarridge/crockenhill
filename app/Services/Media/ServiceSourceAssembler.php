@@ -233,7 +233,7 @@ class ServiceSourceAssembler
 
             $next = $silences[$index + 1];
 
-            if ($silence['tail'] + $next['head'] <= $threshold
+            if ($threshold >= $silence['tail'] + $next['head']
                 || $silence['tail'] >= $silence['samples'] || $next['head'] >= $next['samples']) {
                 continue;
             }

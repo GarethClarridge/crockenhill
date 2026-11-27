@@ -8,8 +8,8 @@ use App\Enums\AudioProfile;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Models\ServiceSection;
 use App\Services\Media\Audio\AudioTreatmentSettings;
-use App\Support\PublicationCandidate;
 use App\Support\MediaProcessingVersion;
+use App\Support\PublicationCandidate;
 use Illuminate\Support\Str;
 
 /**

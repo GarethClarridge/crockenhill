@@ -1121,6 +1121,23 @@ CREATE TABLE `scripture_references` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `sermon_audio_fingerprints`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `sermon_audio_fingerprints` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `sermon_id` int unsigned NOT NULL,
+  `version` smallint unsigned NOT NULL,
+  `audio_sha256` char(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `seconds` int unsigned NOT NULL,
+  `envelope` blob NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `sermon_audio_fingerprints_sermon_id_unique` (`sermon_id`),
+  CONSTRAINT `sermon_audio_fingerprints_sermon_id_foreign` FOREIGN KEY (`sermon_id`) REFERENCES `sermons` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `sermon_processing_steps`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -1151,6 +1168,7 @@ CREATE TABLE `sermon_redirects` (
   `release_batch_key` varchar(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `prior_publication_state` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `reason` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `rolled_back_at` timestamp NULL DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
@@ -1203,6 +1221,7 @@ CREATE TABLE `sermons` (
   `segment_start_time` decimal(10,3) DEFAULT NULL,
   `segment_end_time` decimal(10,3) DEFAULT NULL,
   `duration` double DEFAULT NULL,
+  `audio_duration` double DEFAULT NULL,
   `filetype` varchar(8) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'mp3',
   `title` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
   `title_provenance` varchar(20) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
@@ -1223,7 +1242,7 @@ CREATE TABLE `sermons` (
   `show_points` tinyint(1) NOT NULL DEFAULT '0',
   `partial_recording` tinyint(1) NOT NULL DEFAULT '0',
   `recording_metadata` json DEFAULT NULL,
-  `recording_availability` varchar(16) COLLATE utf8mb3_unicode_ci DEFAULT NULL,
+  `recording_availability` varchar(16) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `transcript_file_path` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `thumbnail_file_path` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `thumbnail_generated_at` timestamp NULL DEFAULT NULL,
@@ -1328,6 +1347,24 @@ CREATE TABLE `sermons_prod_import` (
   CONSTRAINT `sermons_prod_import_chk_7` CHECK (((`segment_start_time` >= 0) and ((`segment_end_time` >= `segment_start_time`) or (`segment_end_time` is null) or (`segment_start_time` is null)))),
   CONSTRAINT `sermons_prod_import_chk_8` CHECK (((cast(`title` as char charset binary) = trim(`title`)) and (`title` <> _utf8mb3'')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `service_section_audio_fingerprints`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `service_section_audio_fingerprints` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `service_section_id` bigint unsigned NOT NULL,
+  `version` smallint unsigned NOT NULL,
+  `rms_log_path` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `start_time` double NOT NULL,
+  `end_time` double NOT NULL,
+  `envelope` blob NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `service_section_audio_fingerprints_service_section_id_unique` (`service_section_id`),
+  CONSTRAINT `service_section_audio_fingerprints_service_section_id_foreign` FOREIGN KEY (`service_section_id`) REFERENCES `service_sections` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `service_sections`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1576,7 +1613,8 @@ DROP TABLE IF EXISTS `speaker_embeddings`;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `speaker_embeddings` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `sermon_id` int unsigned NOT NULL,
+  `sermon_id` int unsigned DEFAULT NULL,
+  `service_section_id` bigint unsigned DEFAULT NULL,
   `provider` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `model_version` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `audio_sha256` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1584,12 +1622,15 @@ CREATE TABLE `speaker_embeddings` (
   `embedding` json DEFAULT NULL,
   `window_count` tinyint unsigned DEFAULT NULL,
   `duration_used` double DEFAULT NULL,
+  `audible_share` double DEFAULT NULL,
   `error` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `speaker_embeddings_sermon_id_model_version_unique` (`sermon_id`,`model_version`),
-  CONSTRAINT `speaker_embeddings_sermon_id_foreign` FOREIGN KEY (`sermon_id`) REFERENCES `sermons` (`id`) ON DELETE CASCADE
+  UNIQUE KEY `speaker_embeddings_service_section_id_model_version_unique` (`service_section_id`,`model_version`),
+  CONSTRAINT `speaker_embeddings_sermon_id_foreign` FOREIGN KEY (`sermon_id`) REFERENCES `sermons` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `speaker_embeddings_service_section_id_foreign` FOREIGN KEY (`service_section_id`) REFERENCES `service_sections` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `speaker_name_extractions`;
@@ -1972,3 +2013,9 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_191116_add_o
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_19_110103_create_sermon_redirects_table',118);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_19_112100_add_recording_metadata_to_sermons_table',119);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_19_115136_add_recording_availability_to_sermons_table',120);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_25_083414_add_rolled_back_at_to_sermon_redirects_table',121);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_25_151806_add_audio_duration_to_sermons_table',121);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_26_090000_add_service_section_id_to_speaker_embeddings_table',121);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_26_150000_add_audible_share_to_speaker_embeddings_table',121);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_27_090000_create_sermon_audio_fingerprints_table',121);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_27_173758_create_service_section_audio_fingerprints_table',121);

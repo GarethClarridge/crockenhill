@@ -8,6 +8,7 @@ use App\Data\SermonCreationOptions;
 use App\Enums\PreacherSource;
 use App\Enums\SermonSourceType;
 use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
 use App\Services\Sermon\SermonCreationService;
 use App\Support\NonPersonPreacherName;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -114,7 +115,7 @@ class NonPersonPreacherNameTest extends TestCase
         $this->assertTrue(NonPersonPreacherName::matches('Easter Morning'));
     }
 
-    private function createWithId3Preacher(string $tag): \App\Models\Sermon
+    private function createWithId3Preacher(string $tag): Sermon
     {
         $log = MediaProcessingLog::factory()->create([
             'processing_metadata' => [],

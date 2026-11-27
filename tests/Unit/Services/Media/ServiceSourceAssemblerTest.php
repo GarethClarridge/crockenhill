@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\Media;
 
+use App\Data\ServiceSourceMap;
 use App\Data\ServiceSourcePart;
 use App\Services\Media\ServiceSourceAssembler;
 use Illuminate\Support\Facades\Config;
@@ -155,7 +156,7 @@ class ServiceSourceAssemblerTest extends TestCase
         $this->assertSame(22000, $map->parts[1]['trimmed_head_samples']);
         $this->assertSame([2.25], $map->joinSeconds());
         $this->assertEqualsWithDelta(4.0, $map->durationSeconds(), 0.001);
-        $this->assertSame($map->sha256(), \App\Data\ServiceSourceMap::fromArray($map->toArray())?->sha256());
+        $this->assertSame($map->sha256(), ServiceSourceMap::fromArray($map->toArray())?->sha256());
     }
 
     #[Test]

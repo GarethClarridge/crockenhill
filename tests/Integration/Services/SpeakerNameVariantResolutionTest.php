@@ -7,6 +7,7 @@ namespace Tests\Integration\Services;
 use App\Models\Preacher;
 use App\Services\Preacher\SpeakerNameMentionResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -63,7 +64,7 @@ class SpeakerNameVariantResolutionTest extends TestCase
     }
 
     #[Test]
-    #[\PHPUnit\Framework\Attributes\DataProvider('variants')]
+    #[DataProvider('variants')]
     public function the_curated_first_name_variants_resolve(string $spoken, string $preacherName): void
     {
         $preacher = Preacher::factory()->create(['name' => $preacherName]);
