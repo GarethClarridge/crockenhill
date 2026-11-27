@@ -1697,22 +1697,59 @@ class SermonExtractionPlanResolverTest extends TestCase
     }
 
     /**
-     * Operator ruling 2026-10-13, pattern D: 1235's and 1346's readings were held on low confidence
-     * though their edges were ordinary, and both were the readings. A reading cut with its sermon
-     * is not held on it; the review that flag alone asked for goes with it.
+     * Operator 2026-11-27, amending K11 (pattern D): a sermon is not cut until every part of it is
+     * confirmed. A low-confidence reading the composition cuts with the sermon holds it, asked once
+     * as the sermon's composition question rather than as a question on the reading (1346's reading
+     * dropped its last verse from sermon 1269 under the old exemption).
      */
     #[Test]
-    public function a_low_confidence_reading_cut_with_its_sermon_does_not_hold_it(): void
+    public function a_low_confidence_reading_cut_with_its_sermon_holds_it_as_a_composition_question(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->create(['duration' => 3000]);
         $reading = $this->reading($log, 1, 100.0, 200.0, reference: 'John 3:1-16');
-        $reading->update(['needs_manual_review' => true, 'metadata' => [...$reading->metadata->toArray(), 'review_flags' => [ServiceStructureValidator::FLAG_LOW_CONFIDENCE]]]);
+        $reading->update(['needs_manual_review' => false, 'metadata' => [...$reading->metadata->toArray(), 'review_flags' => [ServiceStructureValidator::FLAG_LOW_CONFIDENCE]]]);
         $this->sermon($log, 2, 210.0, 2000.0, 'John 3:1-16');
 
+        $composition = $this->resolver->compose($log->fresh());
         $plan = $this->resolver->resolve($log->fresh());
 
+        $this->assertSame([$reading->id], array_column(array_filter($composition['risks'], static fn (array $risk): bool => $risk['kind'] === 'sermon_reading_bounds_unconfirmed'), 'section_id'));
+        $this->assertTrue($plan['metadata']['requires_review']);
+        $this->assertSame('sermon_composition_review', $plan['metadata']['reason']);
+    }
+
+    /** The operator's composition review confirms the reading's bounds, and the sermon is cut with it. */
+    #[Test]
+    public function an_operator_composition_review_confirms_a_low_confidence_reading(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create(['duration' => 3000]);
+        $reading = $this->reading($log, 1, 100.0, 200.0, reference: 'John 3:1-16');
+        $reading->update(['needs_manual_review' => false, 'metadata' => [...$reading->metadata->toArray(), 'review_flags' => [ServiceStructureValidator::FLAG_LOW_CONFIDENCE]]]);
+        $sermon = $this->sermon($log, 2, 210.0, 2000.0, 'John 3:1-16');
+
+        $this->resolver->reviewComposition($log, [$reading->id, $sermon->id], $this->resolver->compose($log->fresh())['input_identity'], 1);
+        $this->bankNoWordOutputEdges($log);
+        $plan = $this->resolver->resolve($log->fresh());
+
+        $this->assertSame([], $plan['metadata']['risks']);
         $this->assertFalse($plan['metadata']['requires_review']);
         $this->assertSame([100.0, 210.0], array_column($plan['segments'], 'start_time'));
+    }
+
+    /** A low-confidence reading the sermon does not take raises nothing on the sermon. */
+    #[Test]
+    public function a_low_confidence_reading_outside_the_composition_does_not_hold_the_sermon(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create(['duration' => 3000]);
+        $reading = $this->reading($log, 1, 100.0, 200.0, reference: 'Psalm 95:1-7');
+        $reading->update(['needs_manual_review' => false, 'metadata' => [...$reading->metadata->toArray(), 'review_flags' => [ServiceStructureValidator::FLAG_LOW_CONFIDENCE]]]);
+        $this->section($log, ServiceSectionType::Song, 2, 210.0, 400.0);
+        $sermon = $this->sermon($log, 3, 410.0, 2000.0, 'John 3:1-16');
+
+        $composition = $this->resolver->compose($log->fresh());
+
+        $this->assertNotContains($reading->id, $composition['selected_section_ids']);
+        $this->assertSame([], $composition['risks']);
     }
 
     #[Test]

@@ -449,6 +449,29 @@ class ServiceReviewDashboardQueryTest extends TestCase
         $this->assertContains('low_confidence', $keys);
     }
 
+    /**
+     * Operator 2026-11-27: a reading makes no clip, so its low confidence alone asks nothing (a
+     * reading the sermon cuts is asked through the sermon's composition review). The benediction
+     * exemption below predates this and is kept as its own guard.
+     */
+    #[Test]
+    public function a_low_confidence_reading_is_not_a_review_candidate(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->create();
+        $reading = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::BibleReading,
+            'needs_manual_review' => false,
+            'confidence' => ServiceSectionConfidence::HIGH_THRESHOLD - 0.05,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => ['review_flags' => [ServiceStructureValidator::FLAG_LOW_CONFIDENCE]],
+        ]);
+
+        $this->assertNotContains('low_confidence', array_column($this->query->reviewReasons($reading), 'key'));
+        $this->assertFalse($this->query->isReviewCandidate($reading));
+        $this->assertSame(0, $this->query->reviewCandidateSectionCount());
+    }
+
     #[Test]
     public function a_suspected_closing_benediction_is_exempt_from_low_confidence_review(): void
     {
@@ -472,12 +495,14 @@ class ServiceReviewDashboardQueryTest extends TestCase
         ]);
 
         // The suspected benediction drops out of both the live PHP reasons and
-        // the SQL candidate set; an identical reading without the flag stays
-        // flagged. reviewCandidateSectionCount() exercises the base query, and
-        // with RefreshDatabase only these two sections exist.
+        // the SQL candidate set. Since 2026-11-27 an identical reading without
+        // the flag drops out too: a reading's low confidence alone asks nothing
+        // (it is asked through the sermon composition that cuts it).
+        // reviewCandidateSectionCount() exercises the base query, and with
+        // RefreshDatabase only these two sections exist.
         $this->assertFalse($this->query->isReviewCandidate($benediction));
-        $this->assertTrue($this->query->isReviewCandidate($plainReading));
-        $this->assertSame(1, $this->query->reviewCandidateSectionCount());
+        $this->assertFalse($this->query->isReviewCandidate($plainReading));
+        $this->assertSame(0, $this->query->reviewCandidateSectionCount());
     }
 
     #[Test]

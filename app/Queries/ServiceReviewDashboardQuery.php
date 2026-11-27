@@ -18,6 +18,7 @@ use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Processing\MediaProcessingIdentityResolver;
 use App\Support\BirthdaySong;
 use App\Support\ChurchServiceRunMatcher;
+use App\Support\SectionReviewFlagPolicy;
 use App\Support\ServiceSectionConfidence;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -404,7 +405,7 @@ class ServiceReviewDashboardQuery
         }
 
         if (
-            $section->section_type->requiresStructuralUncertaintyReview()
+            SectionReviewFlagPolicy::lowConfidenceAsks($section->section_type)
             && $section->confidence !== null
             && $section->confidence < ServiceSectionConfidence::HIGH_THRESHOLD
             && ! $this->hasManualConfirmation($section)
@@ -670,7 +671,7 @@ class ServiceReviewDashboardQuery
                             static fn (ServiceSectionType $type): string => $type->value,
                             array_filter(
                                 ServiceSectionType::cases(),
-                                static fn (ServiceSectionType $type): bool => $type->requiresStructuralUncertaintyReview(),
+                                static fn (ServiceSectionType $type): bool => SectionReviewFlagPolicy::lowConfidenceAsks($type),
                             ),
                         ))->where('confidence', '<', ServiceSectionConfidence::HIGH_THRESHOLD)
                             // A confirmed song match is exempt: identity is settled,

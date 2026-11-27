@@ -82,6 +82,10 @@ class SectionReviewFlagPolicy
                 continue;
             }
 
+            if ($reviewFlag === ServiceStructureValidator::FLAG_LOW_CONFIDENCE && ! self::lowConfidenceAsks($type)) {
+                continue;
+            }
+
             if (
                 $reviewFlag === ServiceStructureValidator::FLAG_MISSING_PREACHED_READING
                 && self::preachedPassageIsAlreadyKnown($sermonReference)
@@ -93,6 +97,19 @@ class SectionReviewFlagPolicy
         }
 
         return false;
+    }
+
+    /**
+     * Whether a section's low structural confidence is a question about the section itself.
+     *
+     * Not for a reading (operator 2026-11-27): it makes no clip of its own, so a doubt about its
+     * bounds matters only where a sermon cuts it, and the sermon's composition asks it there
+     * (`sermon_reading_bounds_unconfirmed`), holding the sermon until it is answered. Read by the
+     * review dashboard too, so the flag and the dashboard reason agree.
+     */
+    public static function lowConfidenceAsks(ServiceSectionType $type): bool
+    {
+        return $type->requiresStructuralUncertaintyReview() && $type !== ServiceSectionType::BibleReading;
     }
 
     /**

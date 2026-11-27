@@ -2033,6 +2033,58 @@ sound); the replay of 885 plannable spoken sections moves four starts, those thr
 15 s into the carol before it. Rulings not yet gathered into `edge-rulings.json`. Songs (30),
 readings (7) and sermons (5) are prepared and not yet triaged.
 
+**Song faults traced and worked, 11-27** (`storage/scratch/song-fault-trace-20261127/report.md`).
+Talk and song rulings of 11-26 were banked (`7a20e826a`); reading ends fixed or held
+(`02afe9c8c`, `2f5991cae`; held: §1626, §2796, §3269, §3772, §161848, §246169, §335858).
+**Built (`f9f82d83c`):** the split-line rule repeats while it moves, a further move needing a
+decode that timed the word (§3038 → 414.78); a transcript line whose timing cannot be right no
+longer blocks a song opening's full stop (§1240 → 1678.64, unheard). Replay of 835 plannable songs
+moved only those two; 547 of 1,391 lack edge word timings and were not tested. The first version of
+the split-line change broke §214775's ruled ending, caught by the suite and not the replay.
+**Rejected:** no sentence trim where the classifier hears no speech (three ruled edges worse); three
+versions of a sung-short-line guard for §1879 (spoken lines read as sung; four ruled endings move
+about 1 s; six saved ruled cases fail). A song-end rule also moves the next spoken item's start
+(`afterSongSound`), so a replay must cover spoken sections too.
+§3769 needs nothing (register S10).
+
+**For hand setting** (operator agreed 11-27; nothing set yet; Set edge on the service review
+screen; all are held for review, as low confidence and not for the edge fault, so clearing that
+review must set the edge first). Times other than §752's are read from evidence, unheard:
+
+| Section | Service | Edge | Set near |
+|---|---|---|---|
+| §1879 | 2025-03-16 morning (635) | end | 8:48 (527.96) |
+| §1288 | 2026-03-22 morning (735) | end | 1:21–1:23 |
+| §3680 | 2021-12-19 morning (453) | start | 3:50 |
+| §3680 | 2021-12-19 morning (453) | end | 5:27–5:29 |
+| §752 | 2025-02-09 morning (628) | start | 21:07 (ruled 10-24) |
+
+§4370 (2020-12-13 morning, a reading whose cut drops its last verse) **cannot be set this way**:
+Set edge covers sermons, short talks and songs only. Whether its cut reaches a published output
+has not been established.
+
+**What still stops W5 meeting "done when":**
+1. Faults with no fix (as read 11-26, not rechecked): §3509 and §1044 readings start late; §1255
+   talk starts mid-sentence; §1987 talk loses its first 15 s; §128071 is a played video typed as a
+   talk.
+2. **§752 is an edge case (recounted 11-27**, `storage/scratch/song-silence-recount-20261127/`): of 90
+   song-after-song pairs (30 unplannable, judged at the stored start), 17 have 5 s or more of silence in
+   their first 40 s. By transcript words and classifier, unheard, 15 lead with an announcement or a
+   reading, which a song may open on, and §73103's lead is 2.3 s and unclear; only §752 opens on the
+   previous song's play-out. No rule. No rule was found for §1879, §1288 or §3680.
+3. Low confidence has neither a rule nor a ruling that its remainder is residue. **Readings settled
+   11-27 (K11 amended):** a reading makes no clip, so its own low confidence asks nothing; a
+   low-confidence reading cut with a sermon holds the sermon as a composition question
+   (`sermon_reading_bounds_unconfirmed`). A replay of 461 compositions newly holds only 999, 1235,
+   1346 and 1352 (readings §1210, §2921, §4370, §4446); six readings outside any sermon stop asking
+   (§1234, §2805, §3778, §4257, §4467, §4622). Stored rows change on the round's re-detection. Songs
+   (5 of 18 held only by low confidence are faulty) and talks keep the question.
+4. Seven held reading ends await the operator. §4370 is now the sermon 1346 composition question
+   (its dropped last verse reaches sermon 1269).
+5. Recounts owed on the round's output (56 sections on replaced transcripts) and the known
+   speech-inside-section misses (806, 2694, 939, 2500).
+6. The remainder is not yet one list with each case's cause and hold.
+
 For each class report sections before and after, questions per service (Q15), what moved, and
 any paid calls (within R17). A fix that moves cuts owes W13; batch them so W13 runs once. *Done
 when* every class is resolved and the remainder is one list of edge cases, each with its cause

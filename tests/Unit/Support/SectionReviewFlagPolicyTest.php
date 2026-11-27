@@ -49,6 +49,27 @@ class SectionReviewFlagPolicyTest extends TestCase
         ));
     }
 
+    /**
+     * Operator 2026-11-27: a reading makes no clip of its own, so its low confidence asks nothing on
+     * the reading; a sermon that cuts it asks instead (`sermon_reading_bounds_unconfirmed`).
+     */
+    #[Test]
+    public function low_confidence_alone_does_not_review_a_reading(): void
+    {
+        $this->assertFalse(SectionReviewFlagPolicy::requiresManualReview(
+            ServiceSectionType::BibleReading,
+            [ServiceStructureValidator::FLAG_LOW_CONFIDENCE],
+        ));
+        $this->assertFalse(SectionReviewFlagPolicy::lowConfidenceAsks(ServiceSectionType::BibleReading));
+        $this->assertTrue(SectionReviewFlagPolicy::lowConfidenceAsks(ServiceSectionType::Song));
+
+        // Other structural doubts about a reading still ask.
+        $this->assertTrue(SectionReviewFlagPolicy::requiresManualReview(
+            ServiceSectionType::BibleReading,
+            [ServiceStructureValidator::FLAG_LOW_CONFIDENCE, ServiceStructureValidator::FLAG_MICRO_SECTION],
+        ));
+    }
+
     #[Test]
     public function oos_structure_mismatch_is_demoted_on_non_publishable_filler_only(): void
     {

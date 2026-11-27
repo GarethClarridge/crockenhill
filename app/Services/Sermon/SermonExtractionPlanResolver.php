@@ -195,6 +195,21 @@ class SermonExtractionPlanResolver
             } elseif ($prayers !== []) {
                 $risks[] = ['kind' => 'sermon_prayer_membership_unresolved', 'detail' => 'Choose the concluding prayer: intervening sections or multiple prayers make membership uncertain.'];
             }
+            foreach ($selected as $part) {
+                if ($part->section_type === ServiceSectionType::BibleReading
+                    && in_array(ServiceStructureValidator::FLAG_LOW_CONFIDENCE, $part->metadata->reviewFlags ?? [], true)) {
+                    // Operator 2026-11-27, amending K11: no sermon is cut before every part of it is
+                    // confirmed. A reading's own low confidence asks nothing (it makes no clip of its
+                    // own); cut with the sermon, it is asked here, once (1346 lost its last verse).
+                    $risks[] = [
+                        'kind' => 'sermon_reading_bounds_unconfirmed',
+                        'section_id' => $part->id,
+                        'detail' => sprintf('Reading %s (%.3f–%.3fs) was placed with low confidence: confirm where it starts and ends before the sermon is cut with it.',
+                            $part->metadata->readingReference ?? '#'.$part->id, (float) $part->start_time, (float) $part->end_time),
+                        'semantic_identity' => $this->reviewSectionIdentity($part, $sections),
+                    ];
+                }
+            }
             try {
                 foreach ($this->uncoveredSpeech($log, $sections, $selected, $sermon->id, $transcript) as $cue) {
                     $risks[] = ['kind' => 'sermon_uncovered_speech', 'detail' => sprintf('Speech outside identified sections at %.3f–%.3fs: %s', $cue['start'], $cue['end'], $cue['text'])];
@@ -708,9 +723,10 @@ class SermonExtractionPlanResolver
     }
 
     /**
-     * Whether a section's review state lets its cut go ahead, low confidence aside where it cannot
-     * question the cut (operator rulings 2026-10-13): a reading the composition cuts with its
-     * sermon (pattern D: 1235 and 1346 were held on it, and both were the readings), and a sermon
+     * Whether a section's review state lets its cut go ahead, low confidence aside where something
+     * else answers it: a reading the composition cuts with its sermon, whose doubt is the
+     * composition's own `sermon_reading_bounds_unconfirmed` question (operator 2026-11-27, amending
+     * pattern D of 2026-10-13: the sermon waits for that answer instead of being cut), and a sermon
      * the recording opens with (pattern B: seven evening recordings that are only the sermon,
      * 23–28 minutes from the preacher's first word, held for want of a reading to pair with).
      * A review that flag alone asked for goes with it.
