@@ -1134,6 +1134,23 @@ for question_id, ruling in saved('next-song-endings-listen-20261126/answers/ruli
     else:
         raise ValueError((question_id, choice))
 
+# 11-26, the W5 low-confidence review: three pages playing the planned cut at one edge each.
+for source, page, section_type in (
+    ('low-confidence-talk-edges-20261126', 'page', 'short_talk'),
+    ('low-confidence-song-edges-20261126', 'page2', 'song'),
+    ('low-confidence-song-ending-20261126', 'page3', 'song'),
+):
+    directory = f'low-confidence-review-20261126/{page}'
+    rows = {f"{row['edge']}-{row['id']}": row for row in load(f'{directory}/sample.json')}
+    answers = saved(f'{directory}/answers/rulings')
+    if set(answers) != set(rows):
+        sys.exit(f'{source}: answers do not match the listening page')
+    for question_id, ruling in answers.items():
+        row = rows[question_id]
+        add(source, ruling, run=row['run'], edge=row['edge'], heard=row['cut'], output='section',
+            section_id=row['id'], section_type=section_type,
+            expect={'right': 'keep', 'extra': 'inward', 'short': 'outward'}[ruling['choice']])
+
 
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
