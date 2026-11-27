@@ -2042,7 +2042,52 @@ class CueSafeExtractionPlan
             return $songEnds ? $this->keptMusicalOpening($log, $original, $decision) : $decision;
         }
 
-        return $songEnds ? $decision : $this->keptOutOfMusic($log, $original, $decision);
+        return $songEnds ? $decision : $this->atWideSentenceStop($log, $cues, $original, $this->keptOutOfMusic($log, $original, $decision));
+    }
+
+    /**
+     * A spoken end moved inward to before a lower-case word is inside a sentence: it goes on to the
+     * first stop the edge's wide decode heard, no later than detection put the end. The longest pause
+     * cut 2458's reading before "the angel left her", where the timing decode had no stops for
+     * {@see self::atSentenceEnd()} to go back to (11-27). Preparation banks the wide decode for every
+     * span edge; where it is not banked, or heard no stop, the cut stands.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}  $decision
+     * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
+     */
+    private function atWideSentenceStop(MediaProcessingLog $log, array $cues, float $original, array $decision): array
+    {
+        $after = $decision['word_after'];
+
+        if (isset($decision['candidate_anchors']) || $decision['time'] >= $original - self::CUE_BOUNDARY_TOLERANCE
+            || $after === null || preg_match('/^\p{Ll}/u', trim($after['word'])) !== 1) {
+            return $decision;
+        }
+
+        $evidence = app(OutputEdgeWordTimings::class);
+        $window = $evidence->window($cues, $original, $log->duration, $log);
+
+        if ($window === null || ! isset($window['window_rule'])) {
+            return $decision;
+        }
+
+        try {
+            $words = $evidence->read($log, $window)['words'];
+        } catch (OutputEdgeTimingsMissing) {
+            return $decision;
+        }
+
+        foreach ($words as $index => $word) {
+            if ($word['end'] > $decision['time'] && $word['end'] <= $original + self::CUE_BOUNDARY_TOLERANCE && $this->endsSentence($word['word'])) {
+                $next = $words[$index + 1] ?? null;
+
+                return ['time' => $word['end'], 'chosen_pause' => ['start' => $word['end'], 'end' => max($word['end'], $next['start'] ?? $word['end'])],
+                    'word_before' => $word, 'word_after' => $next];
+            }
+        }
+
+        return $decision;
     }
 
     /**
