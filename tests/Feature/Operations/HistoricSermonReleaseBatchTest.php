@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Operations;
 
+use App\Actions\HoldSermonsSharingAudio;
 use App\Enums\ChurchServiceSource;
 use App\Enums\HistoricImportOperationState;
 use App\Enums\MediaOutputKind;
@@ -26,6 +27,7 @@ use App\Services\Import\HistoricImportTargetFingerprint;
 use App\Services\Import\HistoricSermonPublicationService;
 use App\Services\Public\PublicSongUsageService;
 use App\Services\Public\SermonRepository;
+use App\Services\Sermon\SuspectRecordingHold;
 use App\Support\CanonicalJson;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -701,6 +703,42 @@ class HistoricSermonReleaseBatchTest extends TestCase
             ->assertFailed();
 
         $this->assertQuarantineIntact($sermon);
+    }
+
+    /**
+     * W19 (11-27): a wrong-recording check holds a sermon for the operator. Until 11-27 the hold only
+     * set the review flag, and no release step read it, so a sermon found sharing another sermon's
+     * audio (347, recorded over 201's tape) would still have been released.
+     */
+    #[Test]
+    public function an_unreviewed_wrong_recording_hold_refuses_the_batch(): void
+    {
+        $operation = $this->completedOperation();
+        $sermon = $this->quarantinedSermon($operation);
+        $path = $this->authorisation($operation, [$sermon->id], []);
+
+        app(SuspectRecordingHold::class)->raise($sermon, HoldSermonsSharingAudio::CHECK, ['key' => '201', 'partners' => [201]]);
+
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path])
+            ->expectsOutputToContain("Sermon {$sermon->id} may hold the wrong recording")
+            ->assertFailed();
+
+        $this->assertQuarantineIntact($sermon);
+    }
+
+    #[Test]
+    public function a_wrong_recording_hold_the_operator_has_reviewed_does_not_refuse_the_batch(): void
+    {
+        $operation = $this->completedOperation();
+        $sermon = $this->quarantinedSermon($operation);
+        $path = $this->authorisation($operation, [$sermon->id], []);
+
+        app(SuspectRecordingHold::class)->raise($sermon, HoldSermonsSharingAudio::CHECK, ['key' => '201', 'partners' => [201]]);
+        $sermon->refresh()->forceFill(['needs_preacher_review' => false])->save();
+
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path, '--dry-run' => true])
+            ->doesntExpectOutputToContain('may hold the wrong recording')
+            ->assertSuccessful();
     }
 
     /**

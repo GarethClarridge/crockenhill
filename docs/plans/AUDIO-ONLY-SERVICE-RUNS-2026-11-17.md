@@ -2550,6 +2550,13 @@ provisional; the window hashes and held-out listening are not done). Each fix st
        `MEDIA_PROCESSING_QUEUE_DEFAULT` only while neither is overridden, as in every checkout today.
      - **Still owed at stage C:** the live exercise, runbook §4.1 (b): `round.sh pause` mid-cut, check the
        workers go idle and the flags are set, then resume.
+   - **Sermon 347 is cut by the archive run (operator, 11-27).** Its file is a Good Friday 2007 address recorded over
+     sermon 201's tape. The address ends "Let's stand and sing" at 16:11, and from 16:20 to the end (34:31) the audio is
+     201's John 8:12 sermon (`storage/scratch/duplicate-pairs-20261127/report.md`). No hand cut was made. Check the
+     archive run's cut against this: the sermon should end near 16:12, and it should not take 201's stretch. W19's
+     shared-audio hold on 347 (raised 11-27 against 201) only flags it for review; no release step reads it (checked
+     11-27), so this check is the guard. 214 and 369 were withdrawn as
+     `wrong_recording` on 11-27, so the import's blocker-1 guard refuses their bindings.
 
 ### 15.4 Confirmed correct by the reviewer
 

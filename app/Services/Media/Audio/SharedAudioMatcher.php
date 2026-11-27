@@ -50,6 +50,30 @@ class SharedAudioMatcher
      */
     public function match(string $first, string $second): ?array
     {
+        $match = $this->probedFrom($first, $second);
+
+        if ($match !== null) {
+            return $match;
+        }
+
+        $reverse = $this->probedFrom($second, $first);
+
+        if ($reverse === null) {
+            return null;
+        }
+
+        return ['probes' => array_map(static fn (array $probe): array => ['r' => $probe['r'], 'offset_seconds' => -$probe['offset_seconds']], $reverse['probes'])];
+    }
+
+    /**
+     * Probes are taken from the first recording only, so when only part of the first is the second's audio
+     * they can all land in the rest; {@see match()} therefore probes from each side in turn. Sermon 347, a
+     * Good Friday address recorded over sermon 201's tape, matches only from 201's side.
+     *
+     * @return array{probes: list<array{r: float, offset_seconds: float}>}|null
+     */
+    private function probedFrom(string $first, string $second): ?array
+    {
         $firstFine = array_values(unpack('C*', $first) ?: []);
         $secondFine = array_values(unpack('C*', $second) ?: []);
         $firstCoarse = $this->coarse($firstFine);

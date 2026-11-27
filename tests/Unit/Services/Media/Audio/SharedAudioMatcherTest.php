@@ -33,6 +33,27 @@ class SharedAudioMatcherTest extends TestCase
         $this->assertNotNull((new SharedAudioMatcher)->match($copy, $original));
     }
 
+    /**
+     * Sermon 347 (11-27): a Good Friday address recorded over the tape of sermon 201, so its first
+     * 16 minutes are its own and the rest is 201's audio at the same position. The probes taken from
+     * 347 all land in its own part; only probes taken from 201 find the shared stretch.
+     */
+    #[Test]
+    public function it_finds_a_recording_whose_later_part_is_another_recordings_audio_whichever_is_asked_first(): void
+    {
+        $original = SyntheticLoudness::recording(8, 2670);
+        $own = SyntheticLoudness::recording(9, 2070);
+        $recordedOver = substr($own, 0, 9900).substr($original, 9900, 20700 - 9900);
+        $matcher = new SharedAudioMatcher;
+
+        $asked = $matcher->match($recordedOver, $original);
+        $reverse = $matcher->match($original, $recordedOver);
+
+        $this->assertNotNull($reverse);
+        $this->assertNotNull($asked);
+        $this->assertEqualsWithDelta(0.0, $asked['probes'][0]['offset_seconds'], 1.0);
+    }
+
     #[Test]
     public function it_does_not_match_different_recordings(): void
     {

@@ -2510,7 +2510,13 @@ after the operator saves the sermon.
 1. *Same audio* (`HoldSermonsSharingAudio`, `SharedAudioMatcher`, `LoudnessEnvelope`, table
    `sermon_audio_fingerprints`): one byte per 100 ms of RMS level, kept per sermon and re-measured only when the
    file's sha256 changes. **The threshold shipped is 0.90, not the brief's 0.75 (operator agreed 11-27; the
-   three matching pairs go to a listening page; measuring check 2 on 2003–13 is "not yet").** Measured with no voice filter
+   three matching pairs go to a listening page; measuring check 2 on 2003–13 is "not yet").** **11-27 later:** the
+   transcripts settled the three pairs without listening (`duplicate-pairs-20261127/report.md`). 214 and 369 were
+   withdrawn as `wrong_recording`. 347 is a Good Friday address recorded over 201's tape; its usable first 16:12
+   is owed. The matcher probed from one side only, so it missed 347 against 201. It now probes from each side in
+   turn (regression test), and the 0.90 count is unchanged because 201→347 was the only one-way match. The table
+   was filled for 1,253 existing sermons from W19's envelopes at no cost, and the check on 347 holds 347 and 201.
+   Measured with no voice filter
    over all 788,140 unordered pairs of the 1,256 local sermons whose file was found (1,576,280 ordered; sermon 843's
    file was not found): 0.75 matches 62 pairs, nearly all spurious (a few recordings, 38/214 among them,
    correlate at 0.75 to 0.87 with many others); 0.80 matches 22, 0.85 matches 5, 0.90 and 0.95 match 3. The 3

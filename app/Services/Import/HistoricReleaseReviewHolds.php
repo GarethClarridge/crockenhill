@@ -10,6 +10,7 @@ use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SongVideo;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Services\Sermon\SuspectRecordingHold;
 
 /**
  * Whether the records a release batch names are still under content review.
@@ -95,10 +96,41 @@ class HistoricReleaseReviewHolds
     {
         return [
             ...$this->sermonExclusions($sermons),
+            ...$this->wrongRecordingHolds($sermons),
             ...$this->songVideoExclusions($songVideos),
             ...$this->sermonHolds($sermons),
             ...$this->songVideoHolds($songVideos),
         ];
+    }
+
+    /**
+     * A wrong-recording check (video plan W19) holds a sermon whose audio another sermon shares, or whose
+     * filed passage its transcript never preaches. The hold stands until the operator reviews the sermon:
+     * saving it in the admin clears `needs_preacher_review`, and the check's entry stays as the record.
+     * Without this the hold refused nothing (11-27): 347, recorded over 201's tape, would have been released.
+     *
+     * @param  list<Sermon>  $sermons
+     * @return list<string>
+     */
+    private function wrongRecordingHolds(array $sermons): array
+    {
+        $holds = [];
+
+        foreach ($sermons as $sermon) {
+            $checks = $sermon->recording_metadata[SuspectRecordingHold::KEY]['checks'] ?? [];
+
+            if (! $sermon->needs_preacher_review || ! is_array($checks) || $checks === []) {
+                continue;
+            }
+
+            $holds[] = sprintf(
+                'Sermon %d may hold the wrong recording (%s) and has not been reviewed.',
+                $sermon->id,
+                implode(', ', array_keys($checks)),
+            );
+        }
+
+        return $holds;
     }
 
     /**
