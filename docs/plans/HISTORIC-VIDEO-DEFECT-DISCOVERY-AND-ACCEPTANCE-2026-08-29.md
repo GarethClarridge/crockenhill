@@ -1815,7 +1815,7 @@ the state column here in place; no diaries.
 |---|---|---|
 | 1 Edge evidence and complete replay | Passed on `9ec03a526` (11-14); owed on the candidate | W13 |
 | 2 Acceptance checks that mean reprocessing | Not started; the main risk of a second round | W9 |
-| 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16); remainder listed 11-27 (W5 note); seven hand-set edges owed; low-confidence ruling on songs and talks owed | W5 |
+| 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16); **Closed 11-27:** remainder listed (W5 note); low-confidence question kept; hand setting left to the round | W5 |
 | 4 Stopped runs | 11-17: 954 corrected to 2 John 1:10-11 (curated); 844's Luke 1:26–56 confirmed from its analysis, X13 clean-up has run. Owed: operator review of 569 then re-extract; 945's review (`named-runs-20261117-wp08/report.md`) | W8 |
 | 5 Bytes and tags | Done; 49 sermons and 6 songs re-encode in the round (`peak-1055-20261112/pns-manifest.json`) | W13 |
 | 6 Production census and rehearsal | Tooling built; server visit owed | W10 |
@@ -2115,9 +2115,14 @@ and a reading's low confidence no longer asks.
   K11 amended).
 - The 9 questions by ruling on the closing list.
 
-*Low confidence on songs and talks*: **operator ruling owed.** The agreement rule was dropped
+*Low confidence on songs and talks*: **kept (operator 11-27).** The agreement rule was dropped
 11-26, and 5 of the 18 songs held only by low confidence were faulty, so the score still catches
-faults. The question stays (E23, hold kept) unless the operator rules otherwise.
+faults. The question stays as residue under E23, with its hold kept.
+
+**Hand setting withdrawn (operator 11-27).** The round re-detects and re-plans these sections, so
+an edge set now would be redone anyway. Each one stays held, so nothing wrong is published. If a
+fault recurs, the round asks about it again on the round's cut. The table above records where
+each edge was read to belong, for checking the round's cuts against.
 
 *Owed on the round's output* (cannot be judged on transcripts since replaced):
 - The 56 sections on replaced transcripts, including 16 cases of untranscribed speech before a
@@ -2128,8 +2133,7 @@ faults. The question stays (E23, hold kept) unless the operator rules otherwise.
 - The lyric-ended tail exemption (S15).
 - 35 that should clear at W13's replay.
 
-**W5 closes on this list** once the operator rules on low confidence for songs and talks. The
-round's recounts are carried into W13, not done here.
+**W5 closed 11-27 on this list.** The round's recounts are carried into W13, not done here.
 
 For each class report sections before and after, questions per service (Q15), what moved, and
 any paid calls (within R17). A fix that moves cuts owes W13; batch them so W13 runs once. *Done
