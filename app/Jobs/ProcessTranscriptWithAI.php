@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Actions\FlagPublishedReferenceContradictsSermon;
+use App\Actions\HoldSermonFiledUnderAPassageNotHeard;
+use App\Actions\HoldSermonsSharingAudio;
 use App\Actions\QueueScriptureEnrichment;
 use App\Contracts\SermonAnalysisInterface;
 use App\Data\SermonAnalysis;
@@ -191,6 +193,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
             // Dispatch scripture enrichment asynchronously after reference is persisted
             app(QueueScriptureEnrichment::class)->dispatch($sermon->fresh() ?? $sermon);
             app(FlagPublishedReferenceContradictsSermon::class)($this->processingLog->fresh() ?? $this->processingLog);
+            $this->holdSuspectRecording($sermon->fresh() ?? $sermon, $analysis->reference, $transcript);
 
             // Update processing log and mark step as complete
             $this->updateProcessingRunStep($this->processingLog, 'ai_analysis_completed');
@@ -272,6 +275,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                     // Dispatch scripture enrichment for the fallback reference too
                     app(QueueScriptureEnrichment::class)->dispatch($sermon->fresh() ?? $sermon);
                     app(FlagPublishedReferenceContradictsSermon::class)($this->processingLog->fresh() ?? $this->processingLog);
+                    $this->holdSuspectRecording($sermon->fresh() ?? $sermon, null, '');
                 }
 
                 $this->updateProcessingRunStep($this->processingLog, 'ai_analysis_fallback');
@@ -281,6 +285,41 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
                 $this->logStepFailed('analyzing', $e->getMessage());
                 throw $e;
             }
+        }
+    }
+
+    /**
+     * Video plan W19: the two checks that the audio is the sermon it is filed as. Both raise a hold
+     * for the operator and withdraw nothing, and neither may fail the run: a check that cannot
+     * be made is logged and leaves the sermon as it was.
+     *
+     * The audio check needs no analysis, so it runs on the degraded path too. The passage check
+     * needs the analysis's own reference, which was derived from the transcript alone.
+     */
+    private function holdSuspectRecording(Sermon $sermon, ?string $heardReference, string $transcript): void
+    {
+        try {
+            app(HoldSermonsSharingAudio::class)($sermon);
+        } catch (\Throwable $e) {
+            Log::warning('Shared-audio check failed; the sermon is unchanged', [
+                'processing_id' => $this->processingLog->processing_id,
+                'sermon_id' => $sermon->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        if ($heardReference === null) {
+            return;
+        }
+
+        try {
+            app(HoldSermonFiledUnderAPassageNotHeard::class)($sermon->fresh() ?? $sermon, $heardReference, $transcript);
+        } catch (\Throwable $e) {
+            Log::warning('Filed-passage check failed; the sermon is unchanged', [
+                'processing_id' => $this->processingLog->processing_id,
+                'sermon_id' => $sermon->id,
+                'error' => $e->getMessage(),
+            ]);
         }
     }
 

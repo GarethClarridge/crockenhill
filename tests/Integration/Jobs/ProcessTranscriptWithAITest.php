@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Jobs;
 
 use App\Actions\FlagPublishedReferenceContradictsSermon;
+use App\Actions\HoldSermonsSharingAudio;
 use App\Contracts\SermonAnalysisInterface;
 use App\Data\SermonAnalysis;
 use App\Enums\ProcessingIntent;
@@ -195,6 +196,58 @@ class ProcessTranscriptWithAITest extends TestCase
         $section->refresh();
         $this->assertContains(FlagPublishedReferenceContradictsSermon::FLAG, $section->metadata?->toArray()['review_flags'] ?? []);
         $this->assertTrue($section->needs_manual_review);
+    }
+
+    /**
+     * 194's shape (W19, check 2): filed as another passage than the one the analysis heard, with the
+     * filed passage never named. The analysis is never shown the filed reference.
+     */
+    #[Test]
+    public function it_holds_a_sermon_filed_under_a_passage_the_audio_does_not_preach(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/1/transcript.txt', $this->sampleTranscript);
+
+        $sermon = Sermon::factory()->create(['reference' => 'Ephesians 4:7-16', 'reference_provenance' => null, 'needs_preacher_review' => false, 'recording_metadata' => null]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'sermon_id' => $sermon->id,
+            'transcript_file_path' => 'transcripts/1/transcript.txt',
+        ]);
+
+        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService->method('analyzeSermon')->willReturn($this->createAnalysis());
+
+        (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
+
+        $sermon->refresh();
+        $this->assertSame('Ephesians 4:7-16', $sermon->reference, 'The filed passage is not replaced.');
+        $this->assertTrue($sermon->needs_preacher_review);
+        $this->assertSame('John 10:1-18', $sermon->recording_metadata['suspect_recording']['checks']['filed_passage_not_heard']['heard']);
+    }
+
+    /**
+     * A check that cannot be made never fails the run.
+     */
+    #[Test]
+    public function a_failing_recording_check_does_not_fail_the_analysis(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/1/transcript.txt', $this->sampleTranscript);
+        $this->app->bind(HoldSermonsSharingAudio::class, fn () => throw new \RuntimeException('catalogue unreadable'));
+
+        $sermon = Sermon::factory()->create(['title' => 'Untitled Sermon', 'reference' => null]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'sermon_id' => $sermon->id,
+            'transcript_file_path' => 'transcripts/1/transcript.txt',
+        ]);
+
+        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService->method('analyzeSermon')->willReturn($this->createAnalysis());
+
+        (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
+
+        $this->assertFalse($log->fresh()->is_degraded_completion);
+        $this->assertSame('The Good Shepherd', $sermon->fresh()->title);
     }
 
     /**

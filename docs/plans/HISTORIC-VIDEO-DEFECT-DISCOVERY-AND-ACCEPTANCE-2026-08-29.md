@@ -1831,7 +1831,7 @@ the state column here in place; no diaries.
 | 16 Production configuration and capacity (new) | Unknown: droplet size, `.env.production` values, image contents, time per service | W10 |
 | 17 Speaker naming (new; G15) | 11-26: built and applied to local sermons (299 named, 48 waiting) and talks (260 named); production not deployed (W12 "Built and applied") | W12 |
 | 18 Archive canary (new; G17) | 11-20: canary runs on `../crockenhill-audio-canary`; 4 defects fixed; holds open on 511, 516, 518, 154, 128, 241, 540, 545 and 498; A3 ground truth and the export/import/release/rollback rehearsal not done | W18 |
-| 19 Wrong-recording checks (new 11-26) | Planned, not built: nothing today catches a sermon whose file is another recording | W19 |
+| 19 Wrong-recording checks (new 11-26) | 11-27: both checks built test first and running in `ProcessTranscriptWithAI`, uncommitted; each raises a hold and withdraws nothing. Duplicate audio: 3 pairs held in 788,140 local pairs at the shipped 0.90 (62 at the brief's 0.75). Filed passage: 1 hold in 455 sermons with a banked analysis; 802 historic sermons unmeasured (no transcript). Evidence `storage/scratch/wrong-recording-20261127-wp19/report.md` | W19 |
 
 **W1 — Master green.** Three tests fail in CI only, all checking media inside a run's recorded
 staging context: `ExtractedSectionMediaCheckerTest::all_reuse_checks_…`,
@@ -2470,7 +2470,7 @@ bar, A3's written ground truth, the open holds settled, and the capacity figures
 archive dispatch. A defect it finds is a commit before W13, like any other. *Done when* stage C's
 pass is recorded and the held-out recordings for stage D are named.
 
-**W19 — Catch a wrong recording (row 19; planned 11-26, not built).** Operator, asked whether the
+**W19 — Catch a wrong recording (row 19; planned 11-26, built 11-27, uncommitted).** Operator, asked whether the
 pipeline checks for this: "There should be". It does not. The upload hash stops only byte-identical
 files, and `FlagPublishedReferenceContradictsSermon` needs a sermon section from structure detection,
 which audio and direct video uploads never run; where analysis wrote the published reference, both its
@@ -2500,6 +2500,43 @@ built (PROD-ACTIONS item 9 step 3), so no copy becomes a reference. *Done when* 
 first, each has its measured false-hold rate on the local catalogue, and 284's and 194's cases are
 regression tests. The one-off sweep of the existing catalogue is separate and not scheduled (operator,
 11-26: "We don't need to do it now").
+
+**W19 built 11-27** (evidence: `storage/scratch/wrong-recording-20261127-wp19/report.md`). Both checks run
+from `ProcessTranscriptWithAI` on every pipeline, wrapped so a failed check is logged and never fails the run.
+Each writes the hold already used for 194 and 291, `recording_metadata.suspect_recording`, as an entry under
+`checks` with `needs_preacher_review` set (`SuspectRecordingHold`); neither touches audio, preacher, publication
+or a cut. A hold is derived: it is withdrawn when the evidence goes, and the same evidence is not raised again
+after the operator saves the sermon.
+1. *Same audio* (`HoldSermonsSharingAudio`, `SharedAudioMatcher`, `LoudnessEnvelope`, table
+   `sermon_audio_fingerprints`): one byte per 100 ms of RMS level, kept per sermon and re-measured only when the
+   file's sha256 changes. **The threshold shipped is 0.90, not the brief's 0.75 (operator agreed 11-27; the
+   three matching pairs go to a listening page; measuring check 2 on 2003–13 is "not yet").** Measured with no voice filter
+   over all 788,140 unordered pairs of the 1,256 local sermons whose file was found (1,576,280 ordered; sermon 843's
+   file was not found): 0.75 matches 62 pairs, nearly all spurious (a few recordings, 38/214 among them,
+   correlate at 0.75 to 0.87 with many others); 0.80 matches 22, 0.85 matches 5, 0.90 and 0.95 match 3. The 3
+   (38/214, 201/347, 292/369) each have at least two probes at 0.91 or more at one offset, are not listened to, and
+   are not yet held locally. The highest second-best probe among all other pairs is 0.863, so the margin at 0.90 is
+   narrow. The five withdrawn copies and 1168 have no audio left, so the catalogue no longer holds the earlier
+   six; the earlier measurements had two of three probes at 0.93 or more for each. The numpy measurement and the PHP matcher
+   agreed on 465 pairs (65 matches). Cost: about 13 s of ffmpeg per recording to fingerprint, and about 50 ms per
+   pair compared, so about a minute against the whole catalogue.
+2. *Filed passage not heard* (`HoldSermonFiledUnderAPassageNotHeard`): the filed passage is the sermon's
+   reference unless its provenance is `ai_analysis` or `generated`; the heard passage is the analysis's reference.
+   The analysis prompt is given the transcript and the list of existing series names only, never the sermon's
+   reference, title, preacher or date, so the heard side is derived without sight of the filed one. (The
+   structure model is given the planned order of service, so a section's `sermon_reference` is not used.) A
+   sermon is held only when no heard passage overlaps the filed one **and** the transcript never names the filed
+   book and chapter, which is what clears 899's carol case. Measured over the 455 local sermons that have a banked
+   analysis and a transcript (454 from 2020 to 2026, one from 2003): 1 hold, sermon 899 (filed Matthew 2:1-12, heard 2 Corinthians
+   9:15; its recording is right and its reference is the known wrong one), 3 make no claim (analysis found no
+   passage), 451 clear. Without the transcript leg there would have been 5 holds (876, 917, 945, 998 as well). The
+   other 802 sermons (all 2003-13) have no transcript and no analysis locally, so the check is unmeasured on the
+   archive; measuring it needs a local Whisper pass over 491 hours and about 800 analysis calls, estimated at
+   US$20 at the list price in `openai-price-snapshot-20260928.json` (gpt-5.6-terra, 2.00 input and 12.00 output
+   per million tokens), and was not spent.
+Regression tests: 284's case (`HoldSermonsSharingAudioTest`, a copy of 280's audio starting a few seconds
+differently, both held, nothing withdrawn) and 194's and 291's (`HoldSermonFiledUnderAPassageNotHeardTest`, plus
+the job test). The existing catalogue was not swept.
 
 **W13 — Candidate revision (rows 1, 11, 12, 18).** After the last cut-changing commit: full gates and
 CI green; evidence top-up for moved windows; the guarded replay (harness in
