@@ -23,6 +23,7 @@ use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\User;
 use App\Services\Sermon\SermonCreationService;
+use App\Services\Sermon\WeeklyPublicationGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\Test;
@@ -163,6 +164,77 @@ class SermonCreationServiceTest extends TestCase
         $this->assertSame(SermonPublicationState::Quarantined, $sermon->publication_state);
         $this->assertSame('historic_staging', $sermon->asset_disk);
         $this->assertNull($sermon->historic_import_operation_id);
+    }
+
+    /** G18: a weekly sermon starts unpublished and waits for the gate at the end of its chain. */
+    #[Test]
+    public function a_weekly_run_creates_its_sermon_unpublished_for_the_publish_gate(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create([
+            'extracted_date' => '2026-11-22',
+            'extracted_service' => SermonService::Morning,
+            'audio_file_path' => 'sermons/audio/weekly.mp3',
+        ]);
+
+        $sermon = $this->service->createSermon($log, SermonCreationOptions::fromLivestream($log, []))->refresh();
+
+        $this->assertSame(SermonPublicationState::Quarantined, $sermon->publication_state);
+        $this->assertNull($sermon->asset_disk);
+        $this->assertSame(WeeklyPublicationGate::AWAITING, $sermon->recording_metadata[WeeklyPublicationGate::KEY]['state']);
+        $this->assertSame($log->processing_id, $sermon->recording_metadata[WeeklyPublicationGate::KEY]['processing_id']);
+        $this->assertTrue(app(WeeklyPublicationGate::class)->awaits($sermon));
+    }
+
+    /** G18: a talk is created when its section is approved for publication, which is its own gate. */
+    #[Test]
+    public function a_talk_published_from_an_approved_section_is_not_held_by_the_weekly_gate(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create();
+        $preacher = Preacher::factory()->create(['name' => 'Mary Helper']);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'title' => "Children's Talk",
+            'extracted_audio_path' => 'sermons/audio/section-55.mp3',
+            'start_time' => 120.0, 'end_time' => 480.0, 'duration' => 360.0,
+            'metadata' => [
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
+                'talk_speaker' => ['reviewed' => [
+                    'preacher_id' => $preacher->id, 'preacher_name' => $preacher->name,
+                    'source' => PreacherSource::Manual->value, 'confidence' => null,
+                ]],
+            ],
+        ]);
+
+        $talk = $this->service->createSermon(
+            $log,
+            SermonCreationOptions::fromServiceSection($section, $log, date: '2026-11-22', service: SermonService::Morning),
+        )->refresh();
+
+        $this->assertSame(TalkType::ChildrensTalk, $talk->content_type);
+        $this->assertSame(SermonPublicationState::Published, $talk->publication_state);
+        $this->assertFalse(app(WeeklyPublicationGate::class)->awaits($talk));
+    }
+
+    /** G18: a sermon the run updates keeps the publication it already had. */
+    #[Test]
+    public function a_weekly_run_leaves_an_existing_published_sermon_published(): void
+    {
+        $existing = Sermon::factory()->create([
+            'date' => '2026-11-22', 'service' => SermonService::Morning, 'content_type' => TalkType::Sermon,
+            'audio_file_path' => null, 'video_file_path' => null, 'livestream_processing_id' => null,
+        ]);
+        $log = MediaProcessingLog::factory()->livestream()->create([
+            'extracted_date' => '2026-11-22',
+            'extracted_service' => SermonService::Morning,
+            'audio_file_path' => 'sermons/audio/weekly.mp3',
+        ]);
+
+        $sermon = $this->service->createSermon($log, SermonCreationOptions::fromLivestream($log, []))->refresh();
+
+        $this->assertSame($existing->id, $sermon->id);
+        $this->assertSame(SermonPublicationState::Published, $sermon->publication_state);
+        $this->assertFalse(app(WeeklyPublicationGate::class)->awaits($sermon));
     }
 
     #[Test]
@@ -682,7 +754,9 @@ class SermonCreationServiceTest extends TestCase
         $this->assertEquals(SermonService::Evening, $sermon->service);
         $this->assertSame(SermonTitleProvenance::Generated, $sermon->title_provenance);
         $sermon->refresh();
-        $this->assertSame(SermonPublicationState::Published, $sermon->publication_state);
+        // G18: unpublished until the chain's publish gate; not on a historic disk.
+        $this->assertSame(SermonPublicationState::Quarantined, $sermon->publication_state);
+        $this->assertTrue(app(WeeklyPublicationGate::class)->awaits($sermon));
         $this->assertNull($sermon->asset_disk);
         $this->assertNull($sermon->historic_import_operation_id);
 

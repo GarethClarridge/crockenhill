@@ -2501,7 +2501,7 @@ first, each has its measured false-hold rate on the local catalogue, and 284's a
 regression tests. The one-off sweep of the existing catalogue is separate and not scheduled (operator,
 11-26: "We don't need to do it now").
 
-**Owed after W19 (11-27, register G18; not built):** weekly sermons are published at creation, before W19's checks run, so a hold there only flags. G18 makes weekly start unpublished and publish at the end of the chain when nothing holds it. The archive and historic release already refuses an unreviewed W19 hold (`1b6d1f174`). Build G18 before W13.
+**Owed after W19 (11-27, register G18; built 11-27, see the register):** weekly sermons are published at creation, before W19's checks run, so a hold there only flags. G18 makes weekly start unpublished and publish at the end of the chain when nothing holds it. The archive and historic release already refuses an unreviewed W19 hold (`1b6d1f174`). Build G18 before W13.
 
 **W19 built 11-27** (evidence: `storage/scratch/wrong-recording-20261127-wp19/report.md`). Both checks run
 from `ProcessTranscriptWithAI` on every pipeline, wrapped so a failed check is logged and never fails the run.

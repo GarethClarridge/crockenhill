@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace Tests\Feature\Livewire\Admin\Sermons;
 
 use App\Actions\QueueScriptureEnrichment;
+use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Livewire\Admin\Sermons\EditSermon;
+use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\User;
+use App\Services\Sermon\SuspectRecordingHold;
+use App\Services\Sermon\WeeklyPublicationGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Livewire\Livewire;
@@ -26,6 +30,44 @@ class EditSermonTest extends TestCase
     {
         parent::setUp();
         $this->admin = User::factory()->crockenhillAdmin()->create(['is_admin' => true]);
+    }
+
+    /** G18: a weekly sermon a check held waits for the operator, who publishes it once reviewed. */
+    #[Test]
+    public function the_operator_publishes_a_held_weekly_sermon_after_review(): void
+    {
+        $gate = app(WeeklyPublicationGate::class);
+        $run = MediaProcessingLog::factory()->audio()->processing()->create();
+        $sermon = Sermon::factory()->create($gate->withholdingAttributes($run));
+        $run->update(['sermon_id' => $sermon->id]);
+        app(SuspectRecordingHold::class)->raise($sermon, 'shared_audio', ['key' => 'pair-1-2']);
+        $gate->settle($sermon->refresh());
+
+        $this->actingAs($this->admin);
+
+        $component = Livewire::test(EditSermon::class, ['sermon' => $sermon->refresh()])
+            ->assertSee('Not published')
+            ->call('publish');
+
+        $this->assertSame(SermonPublicationState::Quarantined, $sermon->refresh()->publication_state);
+
+        $component->call('save')->call('publish')->assertDontSee('Not published');
+
+        $this->assertSame(SermonPublicationState::Published, $sermon->refresh()->publication_state);
+    }
+
+    #[Test]
+    public function a_sermon_the_gate_did_not_hold_offers_no_publish_action(): void
+    {
+        $sermon = Sermon::factory()->create(['publication_state' => SermonPublicationState::Quarantined]);
+
+        $this->actingAs($this->admin);
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->assertDontSee('Not published')
+            ->call('publish');
+
+        $this->assertSame(SermonPublicationState::Quarantined, $sermon->refresh()->publication_state);
     }
 
     #[Test]

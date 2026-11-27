@@ -22,6 +22,26 @@
     </x-slot:actions>
 
     {{-- Main content (default slot = lg:col-span-2) --}}
+    @if($awaitingPublication)
+        <x-alert type="warning" title="Not published">
+            @if($publicationHolds === [])
+                <p>Processing has not finished, or a check held this {{ strtolower($contentTypeLabel) }} and has since been reviewed. It can be published now.</p>
+            @else
+                <p>A check held this {{ strtolower($contentTypeLabel) }} back from publication. Review it, save the form to clear the review flag, then publish.</p>
+                <ul class="mt-2 list-disc pl-5">
+                    @foreach($publicationHolds as $hold)
+                        <li>{{ $hold }}</li>
+                    @endforeach
+                </ul>
+            @endif
+            <div class="mt-4">
+                <x-form-button type="button" variant="secondary" size="sm" icon="cloud-arrow-up" wire:click="publish" :disabled="$publicationHolds !== []" loading-label="Publishing...">
+                    Publish {{ strtolower($contentTypeLabel) }}
+                </x-form-button>
+            </div>
+        </x-alert>
+    @endif
+
     <x-card heading="{{ $contentTypeLabel }} details">
         <div class="space-y-4">
             <x-input label="Title" wire:model.live.debounce="form.title" required maxlength="255" autofocus />

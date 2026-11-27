@@ -25,6 +25,7 @@ use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\ProjectLivestreamServiceStructure;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\ProposeSectionTalkTypes;
+use App\Jobs\PublishWeeklySermon;
 use App\Jobs\SendCompletionNotification;
 use App\Jobs\SubmitToProcessing;
 use App\Jobs\TranscribeFullService;
@@ -202,6 +203,7 @@ class LivestreamProcessingIntegrationTest extends TestCase
             AssessSermonVideoQuality::class,
             GenerateThumbnail::class,
             PrepareSectionPublicationCandidates::class,
+            PublishWeeklySermon::class,
             SendCompletionNotification::class,
             PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,

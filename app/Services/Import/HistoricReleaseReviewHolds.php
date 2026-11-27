@@ -115,18 +115,19 @@ class HistoricReleaseReviewHolds
     private function wrongRecordingHolds(array $sermons): array
     {
         $holds = [];
+        $hold = app(SuspectRecordingHold::class);
 
         foreach ($sermons as $sermon) {
-            $checks = $sermon->recording_metadata[SuspectRecordingHold::KEY]['checks'] ?? [];
+            $checks = $hold->unreviewedChecks($sermon);
 
-            if (! $sermon->needs_preacher_review || ! is_array($checks) || $checks === []) {
+            if ($checks === []) {
                 continue;
             }
 
             $holds[] = sprintf(
                 'Sermon %d may hold the wrong recording (%s) and has not been reviewed.',
                 $sermon->id,
-                implode(', ', array_keys($checks)),
+                implode(', ', $checks),
             );
         }
 

@@ -23,6 +23,7 @@ use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\ProjectLivestreamServiceStructure;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\ProposeSectionTalkTypes;
+use App\Jobs\PublishWeeklySermon;
 use App\Jobs\SendCompletionNotification;
 use App\Jobs\SubmitToProcessing;
 use App\Jobs\TranscribeAudio;
@@ -416,6 +417,7 @@ class ProcessingPhaseRegistry
             $this->phase('create_sermon_record', CreateSermonRecord::class, 'sermon_creation', progress: 60),
             $this->phase('transcribe_audio', TranscribeAudio::class, 'transcribing_audio', progress: 70),
             $this->phase('analyze_transcript', ProcessTranscriptWithAI::class, 'analyzing_transcript', progress: 85),
+            $this->phase('publish_weekly_sermon', PublishWeeklySermon::class, PublishWeeklySermon::STEP, progress: 91),
             $this->phase('send_notification', SendCompletionNotification::class, 'sending_notification', progress: 92),
             $this->phase('notification_complete', SendCompletionNotification::class, 'notification_sent', progress: 92),
             $this->phase('promote_historic_assets', PromoteHistoricAssets::class, 'promoting_historic_assets', progress: 94),
@@ -435,6 +437,7 @@ class ProcessingPhaseRegistry
             $this->phase('analyze_transcript', ProcessTranscriptWithAI::class, 'analyzing_transcript', progress: 85),
             $this->phase('assess_video_quality', AssessSermonVideoQuality::class, 'assessing_video_quality', progress: 87),
             $this->phase('generate_thumbnail', GenerateThumbnail::class, 'generating_thumbnail', progress: 89),
+            $this->phase('publish_weekly_sermon', PublishWeeklySermon::class, PublishWeeklySermon::STEP, progress: 91),
             $this->phase('send_notification', SendCompletionNotification::class, 'sending_notification', progress: 92),
             $this->phase('notification_complete', SendCompletionNotification::class, 'notification_sent', progress: 92),
             $this->phase('promote_historic_assets', PromoteHistoricAssets::class, 'promoting_historic_assets', progress: 94),
@@ -465,6 +468,7 @@ class ProcessingPhaseRegistry
             $this->phase('analyze_transcript', ProcessTranscriptWithAI::class, 'analyzing_transcript', progress: 85),
             $this->phase('assess_video_quality', AssessSermonVideoQuality::class, 'assessing_video_quality', progress: 87),
             $this->phase('generate_thumbnail', GenerateThumbnail::class, 'generating_thumbnail', progress: 89),
+            $this->phase('publish_weekly_sermon', PublishWeeklySermon::class, PublishWeeklySermon::STEP, progress: 91),
             $this->phase('send_notification', SendCompletionNotification::class, 'sending_notification', progress: 92),
             $this->phase('notification_complete', SendCompletionNotification::class, 'notification_sent', progress: 92),
             $this->phase('promote_historic_assets', PromoteHistoricAssets::class, 'promoting_historic_assets', progress: 94),
@@ -495,6 +499,7 @@ class ProcessingPhaseRegistry
             $this->phase('assess_video_quality', AssessSermonVideoQuality::class, 'assessing_video_quality', progress: 87, retryAction: 'dispatch_livestream_chain'),
             $this->phase('thumbnail', GenerateThumbnail::class, 'generating_thumbnail', progress: 89, retryAction: 'dispatch_livestream_chain'),
             $this->phase('prepare_section_publication_candidates', PrepareSectionPublicationCandidates::class, 'preparing_section_publication_candidates', progress: 84, retryAction: 'dispatch_livestream_chain'),
+            $this->phase('publish_weekly_sermon', PublishWeeklySermon::class, PublishWeeklySermon::STEP, progress: 91, retryAction: 'dispatch_livestream_chain'),
             $this->phase('send_notification', SendCompletionNotification::class, 'sending_notification', progress: 92, retryAction: 'dispatch_livestream_chain'),
             $this->phase('notification_complete', SendCompletionNotification::class, 'notification_sent', progress: 92, retryAction: 'dispatch_livestream_chain'),
             $this->phase('promote_historic_assets', PromoteHistoricAssets::class, 'promoting_historic_assets', progress: 94, retryAction: 'dispatch_livestream_chain'),

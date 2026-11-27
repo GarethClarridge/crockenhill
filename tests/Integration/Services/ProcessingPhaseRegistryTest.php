@@ -27,6 +27,7 @@ use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\ProjectLivestreamServiceStructure;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\ProposeSectionTalkTypes;
+use App\Jobs\PublishWeeklySermon;
 use App\Jobs\SendCompletionNotification;
 use App\Jobs\SubmitToProcessing;
 use App\Jobs\TranscribeAudio;
@@ -61,6 +62,7 @@ class ProcessingPhaseRegistryTest extends TestCase
             'create_sermon_record',
             'transcribe_audio',
             'analyze_transcript',
+            'publish_weekly_sermon',
             'send_notification',
             'notification_complete',
             'promote_historic_assets',
@@ -209,9 +211,10 @@ class ProcessingPhaseRegistryTest extends TestCase
                     2 => CreateSermonRecord::class,
                     4 => TranscribeAudio::class,
                     5 => ProcessTranscriptWithAI::class,
-                    6 => SendCompletionNotification::class,
-                    7 => PromoteHistoricAssets::class,
-                    8 => CleanupTemporaryFiles::class,
+                    6 => PublishWeeklySermon::class,
+                    7 => SendCompletionNotification::class,
+                    8 => PromoteHistoricAssets::class,
+                    9 => CleanupTemporaryFiles::class,
                 ],
             ],
             [
@@ -224,9 +227,10 @@ class ProcessingPhaseRegistryTest extends TestCase
                     6 => ProcessTranscriptWithAI::class,
                     7 => AssessSermonVideoQuality::class,
                     8 => GenerateThumbnail::class,
-                    9 => SendCompletionNotification::class,
-                    10 => PromoteHistoricAssets::class,
-                    11 => CleanupTemporaryFiles::class,
+                    9 => PublishWeeklySermon::class,
+                    10 => SendCompletionNotification::class,
+                    11 => PromoteHistoricAssets::class,
+                    12 => CleanupTemporaryFiles::class,
                 ],
             ],
             [
@@ -244,9 +248,10 @@ class ProcessingPhaseRegistryTest extends TestCase
                     12 => ProcessTranscriptWithAI::class,
                     13 => AssessSermonVideoQuality::class,
                     14 => GenerateThumbnail::class,
-                    15 => SendCompletionNotification::class,
-                    16 => PromoteHistoricAssets::class,
-                    17 => CleanupTemporaryFiles::class,
+                    15 => PublishWeeklySermon::class,
+                    16 => SendCompletionNotification::class,
+                    17 => PromoteHistoricAssets::class,
+                    18 => CleanupTemporaryFiles::class,
                 ],
             ],
             [
@@ -270,9 +275,10 @@ class ProcessingPhaseRegistryTest extends TestCase
                     17 => AssessSermonVideoQuality::class,
                     18 => GenerateThumbnail::class,
                     19 => PrepareSectionPublicationCandidates::class,
-                    20 => SendCompletionNotification::class,
-                    21 => PromoteHistoricAssets::class,
-                    22 => CleanupTemporaryFiles::class,
+                    20 => PublishWeeklySermon::class,
+                    21 => SendCompletionNotification::class,
+                    22 => PromoteHistoricAssets::class,
+                    23 => CleanupTemporaryFiles::class,
                 ],
             ],
         ];

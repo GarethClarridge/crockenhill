@@ -100,4 +100,22 @@ class SuspectRecordingHold
     {
         return isset($sermon->recording_metadata[self::KEY]['checks'][$check]);
     }
+
+    /**
+     * The checks still holding the sermon from publication: those with an entry while the review flag
+     * stands. Saving the sermon in the admin clears the flag, which is the review; the entries stay as
+     * the record. Historic release and the weekly publish gate (G18) both refuse on this.
+     *
+     * @return list<string>
+     */
+    public function unreviewedChecks(Sermon $sermon): array
+    {
+        $checks = $sermon->recording_metadata[self::KEY]['checks'] ?? [];
+
+        if (! $sermon->needs_preacher_review || ! is_array($checks)) {
+            return [];
+        }
+
+        return array_map(strval(...), array_keys($checks));
+    }
 }

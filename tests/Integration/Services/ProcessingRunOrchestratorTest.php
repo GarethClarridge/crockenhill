@@ -15,6 +15,7 @@ use App\Jobs\GenerateThumbnail;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\PublishWeeklySermon;
 use App\Jobs\SendCompletionNotification;
 use App\Jobs\TranscribeAudio;
 use App\Mail\LivestreamProcessingFailed;
@@ -138,6 +139,7 @@ class ProcessingRunOrchestratorTest extends TestCase
         Bus::assertChained([
             TranscribeAudio::class,
             ProcessTranscriptWithAI::class,
+            PublishWeeklySermon::class,
             SendCompletionNotification::class,
             PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,
@@ -234,6 +236,7 @@ class ProcessingRunOrchestratorTest extends TestCase
             AssessSermonVideoQuality::class,
             GenerateThumbnail::class,
             PrepareSectionPublicationCandidates::class,
+            PublishWeeklySermon::class,
             SendCompletionNotification::class,
             PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,
@@ -425,6 +428,7 @@ class ProcessingRunOrchestratorTest extends TestCase
             ProcessTranscriptWithAI::class,
             AssessSermonVideoQuality::class,
             GenerateThumbnail::class,
+            PublishWeeklySermon::class,
             SendCompletionNotification::class,
             PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,
@@ -570,6 +574,7 @@ class ProcessingRunOrchestratorTest extends TestCase
             CreateSermonTranscriptFromService::class,
             ProcessTranscriptWithAI::class,
             PrepareSectionPublicationCandidates::class,
+            PublishWeeklySermon::class,
             SendCompletionNotification::class,
             PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,

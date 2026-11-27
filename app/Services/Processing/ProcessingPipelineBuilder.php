@@ -29,6 +29,7 @@ use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\ProjectLivestreamServiceStructure;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\ProposeSectionTalkTypes;
+use App\Jobs\PublishWeeklySermon;
 use App\Jobs\RecordCorpusRerunTranscription;
 use App\Jobs\RecordDeferredCorpusRerunMedia;
 use App\Jobs\SendCompletionNotification;
@@ -63,6 +64,7 @@ class ProcessingPipelineBuilder
             new IdentifySpeaker($log),
             new TranscribeAudio($log),
             new ProcessTranscriptWithAI($log),
+            ...$this->weeklyPublicationGate($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
             new CleanupTemporaryFiles($log),
@@ -86,6 +88,7 @@ class ProcessingPipelineBuilder
             new ProcessTranscriptWithAI($log),
             new AssessSermonVideoQuality($log),
             new GenerateThumbnail($log),
+            ...$this->weeklyPublicationGate($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
             new CleanupTemporaryFiles($log),
@@ -116,6 +119,7 @@ class ProcessingPipelineBuilder
             new ProcessTranscriptWithAI($log),
             new AssessSermonVideoQuality($log),
             new GenerateThumbnail($log),
+            ...$this->weeklyPublicationGate($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
             new CleanupTemporaryFiles($log),
@@ -171,6 +175,7 @@ class ProcessingPipelineBuilder
             ...$this->historicSermonVideoStorageGate($log),
             ...$this->sermonVideoJobs($log),
             new PrepareSectionPublicationCandidates($log),
+            ...$this->weeklyPublicationGate($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
             new CleanupTemporaryFiles($log),
@@ -301,6 +306,7 @@ class ProcessingPipelineBuilder
             ...$this->historicSermonVideoStorageGate($log),
             ...$this->sermonVideoJobs($log),
             new PrepareSectionPublicationCandidates($log),
+            ...$this->weeklyPublicationGate($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
             new CleanupTemporaryFiles($log),
@@ -324,6 +330,7 @@ class ProcessingPipelineBuilder
             new ProcessTranscriptWithAI($log),
             new AssessSermonVideoQuality($log),
             new GenerateThumbnail($log),
+            ...$this->weeklyPublicationGate($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
             new CleanupTemporaryFiles($log),
@@ -385,6 +392,18 @@ class ProcessingPipelineBuilder
             new AssessSermonVideoQuality($log),
             new GenerateThumbnail($log),
         ];
+    }
+
+    /**
+     * G18: a weekly chain ends by publishing its sermon unless a check holds it
+     * ({@see PublishWeeklySermon}). A historic chain omits the step, so its jobs and the offsets
+     * counted over them are unchanged; historic sermons are released by the release path.
+     *
+     * @return list<object>
+     */
+    private function weeklyPublicationGate(MediaProcessingLog $log): array
+    {
+        return $log->historic_import_operation_id === null ? [new PublishWeeklySermon($log)] : [];
     }
 
     /**

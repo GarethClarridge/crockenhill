@@ -56,6 +56,7 @@ class SermonCreationService
         private readonly PreacherResolutionService $preacherResolutionService,
         private readonly SermonFilenameParser $filenameParser,
         private readonly SermonSlugGenerator $slugGenerator,
+        private readonly WeeklyPublicationGate $weeklyPublicationGate,
     ) {}
 
     /**
@@ -783,6 +784,8 @@ class SermonCreationService
             $sermonData['publication_state'] = SermonPublicationState::Quarantined;
             $sermonData['asset_disk'] = $this->sermonDisk();
             $sermonData['historic_import_operation_id'] = $processingLog->historic_import_operation_id;
+        } elseif ($this->weeklyPublicationGate->appliesToCreation($processingLog, $options)) {
+            $sermonData = [...$sermonData, ...$this->weeklyPublicationGate->withholdingAttributes($processingLog)];
         }
 
         return Sermon::query()->create($sermonData);

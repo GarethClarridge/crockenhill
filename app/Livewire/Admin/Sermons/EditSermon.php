@@ -14,6 +14,7 @@ use App\Livewire\Traits\WithNotifications;
 use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Presenters\SermonViewPresenter;
+use App\Services\Sermon\WeeklyPublicationGate;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
 use Livewire\Component;
@@ -64,6 +65,25 @@ class EditSermon extends Component
         $this->success($this->contentTypeLabel.' updated');
     }
 
+    /**
+     * Publish a weekly sermon the publish gate held (G18), once its holds are reviewed.
+     */
+    public function publish(): void
+    {
+        $this->authorizeAdmin();
+
+        $refused = app(WeeklyPublicationGate::class)->publishAfterReview($this->sermon, (int) auth()->id());
+        $this->sermon->refresh();
+
+        if ($refused !== []) {
+            $this->error(implode(' ', $refused));
+
+            return;
+        }
+
+        $this->success($this->contentTypeLabel.' published');
+    }
+
     public function setVideoVisibilityOverride(string $override): void
     {
         $this->authorizeAdmin();
@@ -109,7 +129,11 @@ class EditSermon extends Component
 
     public function render(): View
     {
+        $gate = app(WeeklyPublicationGate::class);
+
         return view('livewire.admin.sermons.edit-sermon', [
+            'awaitingPublication' => $gate->awaits($this->sermon),
+            'publicationHolds' => $gate->holds($this->sermon),
             'services' => SermonService::cases(),
             'preachers' => $this->preacherOptions,
             'points' => $this->form->points,
