@@ -369,22 +369,25 @@ class WideOutputEdgeWindowsTest extends TestCase
         $this->assertSame('today.', $mapped[3]['word']);
     }
 
-    /** @return array<string, array{string, string, float, float}> */
+    /** @return array<string, array{string, string, string, float, float, bool}> */
     public static function spokenEndsInsideASentence(): array
     {
         return [
             // 2458 (11-27): the longest pause was between "Then" and "the angel left her."
-            'the wide decode heard the stop' => ['the', 'her.', 102.3, 102.3],
-            'the wide decode heard no stop' => ['the', 'her', 102.3, 99.66],
-            'a stop heard only after the detected end' => ['the', 'her.', 103.2, 99.66],
+            'the wide decode heard the stop' => ['Then', 'the', 'her.', 102.3, 102.3, false],
+            // 246169 and 1626: nothing says where the sentence ends, so the operator does.
+            'the wide decode heard no stop' => ['Then', 'the', 'her', 102.3, 99.66, true],
+            'a stop heard only after the detected end' => ['Then', 'the', 'her.', 103.2, 99.66, true],
             // A new sentence after the cut is dropped on purpose: "We thank God for the reading."
-            'the cut is before a new sentence' => ['We', 'her.', 102.3, 99.66],
+            'the cut is before a new sentence' => ['Then', 'We', 'her.', 102.3, 99.66, false],
+            // 1960, ruled right: "let's pray, shall we?" dropped whole after a closed sentence.
+            'a closed sentence before a lower-case line' => ['Then.', 'the', 'her', 102.3, 99.66, false],
         ];
     }
 
     #[Test]
     #[DataProvider('spokenEndsInsideASentence')]
-    public function a_spoken_end_inside_a_sentence_goes_on_to_the_stop_the_wide_decode_heard(string $after, string $last, float $lastEnd, float $expected): void
+    public function a_spoken_end_inside_a_sentence_goes_on_to_the_stop_the_wide_decode_heard(string $before, string $after, string $last, float $lastEnd, float $expected, bool $held): void
     {
         $log = $this->runWithLevels();
         $cues = [['start' => 96.0, 'end' => 98.9, 'text' => 'May your word be fulfilled.'], ['start' => 100.0, 'end' => 102.34, 'text' => 'Then the angel left her.']];
@@ -393,9 +396,9 @@ class WideOutputEdgeWindowsTest extends TestCase
         $word = static fn (string $text, float $start, float $end): array => ['start' => $start, 'end' => $end, 'word' => ' '.$text];
         $evidence = app(OutputEdgeWordTimings::class);
         foreach ([
-            [$evidence->timingWindow($cues, 102.34, 500.0), [$word('Then', 99.12, 99.66), $word($after, 100.0, 100.16),
+            [$evidence->timingWindow($cues, 102.34, 500.0), [$word($before, 99.12, 99.66), $word($after, 100.0, 100.16),
                 $word('angel', 100.16, 101.0), $word('left', 101.0, 102.02), $word('the', 102.02, 103.26)]],
-            [$evidence->window($cues, 102.34, 500.0, $log->fresh()), [$word('Then', 99.12, 99.66), $word($after, 100.0, 100.16),
+            [$evidence->window($cues, 102.34, 500.0, $log->fresh()), [$word($before, 99.12, 99.66), $word($after, 100.0, 100.16),
                 $word('angel', 100.16, 101.0), $word('left', 101.0, 101.6), $word($last, 101.6, $lastEnd)]],
         ] as [$window, $words]) {
             $identity = $evidence->identity($log, $window);
@@ -405,6 +408,7 @@ class WideOutputEdgeWindowsTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 10.0, 'end_time' => 102.34]]);
 
         $this->assertEqualsWithDelta($expected, $plan['segments'][0]['end_time'], 0.35);
+        $this->assertSame($held, in_array('end', array_column(CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']), 'edge'), true));
     }
 
     private function runWithLevels(): MediaProcessingLog

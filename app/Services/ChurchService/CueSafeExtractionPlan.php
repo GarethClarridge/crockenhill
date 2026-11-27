@@ -581,6 +581,9 @@ class CueSafeExtractionPlan
                             }
                             $decision = $this->beforeNextWordSound($decision, $endLevels);
                             $reason = ($decision['end_by_sound']['continuous_sound'] ?? false) ? self::SPOKEN_END_UNRESOLVED : $reason;
+                            if (! $songEnds && ! $besideSong && $reason === 'word_pause' && $this->stopsInsideASentence($decision, $original)) {
+                                $reason = self::SPOKEN_END_UNRESOLVED;
+                            }
                         }
                         $span[$key] = $decision['time'];
                         $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $movedFrom ?? $original,
@@ -2043,6 +2046,25 @@ class CueSafeExtractionPlan
         }
 
         return $songEnds ? $decision : $this->atWideSentenceStop($log, $cues, $original, $this->keptOutOfMusic($log, $original, $decision));
+    }
+
+    /**
+     * A spoken end still moved inward between two words of one sentence, after
+     * {@see self::atWideSentenceStop()} found no stop to go on to, is left to the operator: 1626's
+     * reading lost "the Lord" and 2796's kept "Well, it's good that" (7 of 885 spoken ends,
+     * 11-27). A cut before every word of the window drops a whole line on purpose (1960's
+     * "let's pray, shall we?", ruled right), so it needs a word before it.
+     *
+     * @param  array<string, mixed>  $decision  The end as placed, after its sound guards
+     */
+    private function stopsInsideASentence(array $decision, float $original): bool
+    {
+        $before = $decision['word_before']['word'] ?? null;
+        $after = $decision['word_after']['word'] ?? null;
+
+        return is_string($before) && is_string($after)
+            && $decision['time'] < $original - self::CUE_BOUNDARY_TOLERANCE
+            && ! $this->endsSentence($before) && preg_match('/^\p{Ll}/u', trim($after)) === 1;
     }
 
     /**
