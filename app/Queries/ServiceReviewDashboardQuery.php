@@ -409,7 +409,6 @@ class ServiceReviewDashboardQuery
             && $section->confidence !== null
             && $section->confidence < ServiceSectionConfidence::HIGH_THRESHOLD
             && ! $this->hasManualConfirmation($section)
-            && ! $this->isSuspectedBenediction($section)
             // A confirmed song match has already cleared the transcript-match
             // confidence bar, so the low structural-placement score is not, on
             // its own, a review trigger (mirrors the base query below).
@@ -685,17 +684,6 @@ class ServiceReviewDashboardQuery
                             ->where(function (Builder $query): void {
                                 $query->whereNull('metadata->manual_review->confirmed_at')
                                     ->orWhere('metadata->manual_review->confirmed_at', '');
-                            })
-                            // A suspected closing benediction is exempt from the
-                            // low-confidence path (mirrors reviewReasons()). The
-                            // whereNull guard keeps readings with no review_flags
-                            // in review rather than excluding them on a null match.
-                            ->where(function (Builder $query): void {
-                                $query->whereNull('metadata->review_flags')
-                                    ->orWhereJsonDoesntContain(
-                                        'metadata->review_flags',
-                                        ServiceStructureValidator::FLAG_BENEDICTION_SUSPECT,
-                                    );
                             });
                     })
                     ->orWhereJsonLength('metadata->song_publication_review->reasons', '>', 0)
@@ -760,14 +748,6 @@ class ServiceReviewDashboardQuery
     private function hasManualConfirmation(ServiceSection $section): bool
     {
         return filled(data_get($section->metadata?->toArray() ?? [], 'manual_review.confirmed_at'));
-    }
-
-    private function isSuspectedBenediction(ServiceSection $section): bool
-    {
-        $flags = $section->metadata['review_flags'] ?? [];
-
-        return is_array($flags)
-            && in_array(ServiceStructureValidator::FLAG_BENEDICTION_SUSPECT, $flags, true);
     }
 
     private function hasSongMatchReview(ServiceSection $section): bool

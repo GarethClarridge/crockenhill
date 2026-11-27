@@ -1815,7 +1815,7 @@ the state column here in place; no diaries.
 |---|---|---|
 | 1 Edge evidence and complete replay | Passed on `9ec03a526` (11-14); owed on the candidate | W13 |
 | 2 Acceptance checks that mean reprocessing | Not started; the main risk of a second round | W9 |
-| 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16); 11-26 closing list written; low-confidence edges unheard, three faults open | W5 |
+| 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16); remainder listed 11-27 (W5 note); seven hand-set edges owed; low-confidence ruling on songs and talks owed | W5 |
 | 4 Stopped runs | 11-17: 954 corrected to 2 John 1:10-11 (curated); 844's Luke 1:26–56 confirmed from its analysis, X13 clean-up has run. Owed: operator review of 569 then re-extract; 945's review (`named-runs-20261117-wp08/report.md`) | W8 |
 | 5 Bytes and tags | Done; 49 sermons and 6 songs re-encode in the round (`peak-1055-20261112/pns-manifest.json`) | W13 |
 | 6 Production census and rehearsal | Tooling built; server visit owed | W10 |
@@ -2058,32 +2058,78 @@ review must set the edge first). Times other than §752's are read from evidence
 | §3680 | 2021-12-19 morning (453) | start | 3:50 |
 | §3680 | 2021-12-19 morning (453) | end | 5:27–5:29 |
 | §752 | 2025-02-09 morning (628) | start | 21:07 (ruled 10-24) |
+| §1255 | 2026-04-12 morning (1010) | start | 20:26 (1226.16, "Do please sit down. And I've asked Andrew…"; ruled `short`; speech after a song belongs to the next item) |
+| §3269 | 2022-09-18 morning (451) | end | 17:54 (about 1074.5: after "…and praise.", before "Let's continue singing") |
+| §3772 | 2021-12-12 morning (428) | end | 16:02 (about 962.4: after "…saviour Jesus is.", before "And we want to continue to sing") |
 
-§4370 (2020-12-13 morning, a reading whose cut drops its last verse) **cannot be set this way**:
-Set edge covers sermons, short talks and songs only. Whether its cut reaches a published output
-has not been established.
+§4370 (2020-12-13 morning) cannot be set this way, because Set edge covers sermons, short talks
+and songs only. It does not need to be: its dropped verse is now asked as sermon 1346's
+composition question (`e1eef7e25`).
 
-**What still stops W5 meeting "done when":**
-1. Faults with no fix (as read 11-26, not rechecked): §3509 and §1044 readings start late; §1255
-   talk starts mid-sentence; §1987 talk loses its first 15 s; §128071 is a played video typed as a
-   talk.
-2. **§752 is an edge case (recounted 11-27**, `storage/scratch/song-silence-recount-20261127/`): of 90
-   song-after-song pairs (30 unplannable, judged at the stored start), 17 have 5 s or more of silence in
-   their first 40 s. By transcript words and classifier, unheard, 15 lead with an announcement or a
-   reading, which a song may open on, and §73103's lead is 2.3 s and unclear; only §752 opens on the
-   previous song's play-out. No rule. No rule was found for §1879, §1288 or §3680.
-3. Low confidence has neither a rule nor a ruling that its remainder is residue. **Readings settled
-   11-27 (K11 amended):** a reading makes no clip, so its own low confidence asks nothing; a
-   low-confidence reading cut with a sermon holds the sermon as a composition question
-   (`sermon_reading_bounds_unconfirmed`). A replay of 461 compositions newly holds only 999, 1235,
-   1346 and 1352 (readings §1210, §2921, §4370, §4446); six readings outside any sermon stop asking
-   (§1234, §2805, §3778, §4257, §4467, §4622). Stored rows change on the round's re-detection. Songs
-   (5 of 18 held only by low confidence are faulty) and talks keep the question.
-4. Seven held reading ends await the operator. §4370 is now the sermon 1346 composition question
-   (its dropped last verse reaches sermon 1269).
-5. Recounts owed on the round's output (56 sections on replaced transcripts) and the known
-   speech-inside-section misses (806, 2694, 939, 2500).
-6. The remainder is not yet one list with each case's cause and hold.
+**Remaining held spoken ends and faults rechecked 11-27** (read-only,
+`storage/scratch/w5-readings-20261127/`). The seven ends held by `2f5991cae` were three readings,
+two talks and two sermons, not seven readings. An unresolved edge is enforced only where an output
+is planned (`PublicationPlanValidator`), so each was planned as the output that cuts it:
+- **Readings outside any sermon** (§1626, §2796): no output, so nothing asks, and nothing needs
+  to.
+- **§246169** (Luke 15, run 894): cut with its sermon, but its end meets the next part, so no cut
+  is made there. Nothing is lost.
+- **Sermons** (§161848, §335858): the sermon plans are not refused. They end on "So it's time
+  we added ours." and on the preacher's Amen, read from words.
+- **Talks** (§3269, §3772): held correctly. Both stop after the first word of the next song's
+  introduction ("Let's | continue singing", "we | want to continue to sing"). Two cases are too
+  few for a rule, so both are added to the hand-set table above.
+
+§1044 and §3509 (readings starting late) are not cut with their runs' sermons (981 cuts
+1051+1053, 1280 cuts 4785+4787), so neither reaches an output. Their remaining hold is
+`structure_untranscribed_speech_before_section`, owed a recount after the round.
+
+§1987's lost 15 s sit under a transcript "Thank" (994–1007.9 s) / "you" (1007.9–1016.2 s) laid
+over real speech. That is item 3's sparse "Thank you" class, which is rechecked on the round's
+transcript, not a fault in how talk starts are placed. §128071 is the only played video among the
+corpus's short talks: the talk-type step already answered "none of these", and it is held and
+unpublished.
+
+The dashboard's benediction exemption was deleted 11-27. The flag is only ever set on readings,
+and a reading's low confidence no longer asks.
+
+**W5 remainder, 11-27: every case left, with its cause and hold.** This is the list for W13.
+*Hand-set edge cases*, each with a cause no other section shares; held until set (table above):
+§1879, §1288, §3680 (start and end), §752, §1255, §3269, §3772.
+
+*Edge cases and source limitations, held:*
+- §128071: a played video typed as a talk; held by talk type.
+- 16 audio dropouts: P13 partial.
+- §1872 and §174663: a closing hymn that starts as the recording ends.
+- 3 shared items (run 1299).
+- §2857: last 0.1 s clipped; a soft miss, left.
+- §3666: fade speech; S16 residue.
+- The 54 edge cases or source limitations on the 11-26 closing list
+  (`review-classes-20261126-wp05/rest/report.md`).
+
+*Questions by ruling*, which stay:
+- 6 interrupted talks (D15) and 3 fragments.
+- 2 song inversions named only by plan and announcement (S14).
+- Unowned speech beside a sermon (F07).
+- The four sermon composition questions on low-confidence readings (999, 1235, 1346, 1352;
+  K11 amended).
+- The 9 questions by ruling on the closing list.
+
+*Low confidence on songs and talks*: **operator ruling owed.** The agreement rule was dropped
+11-26, and 5 of the 18 songs held only by low confidence were faulty, so the score still catches
+faults. The question stays (E23, hold kept) unless the operator rules otherwise.
+
+*Owed on the round's output* (cannot be judged on transcripts since replaced):
+- The 56 sections on replaced transcripts, including 16 cases of untranscribed speech before a
+  section, among them §1044 and §3509.
+- The sparse "Thank you" and repeated-phrase stretches, among them §1987.
+- 8 non-song order inversions.
+- The known speech-inside-section misses 806, 2694, 939 and 2500.
+- The lyric-ended tail exemption (S15).
+- 35 that should clear at W13's replay.
+
+**W5 closes on this list** once the operator rules on low confidence for songs and talks. The
+round's recounts are carried into W13, not done here.
 
 For each class report sections before and after, questions per service (Q15), what moved, and
 any paid calls (within R17). A fix that moves cuts owes W13; batch them so W13 runs once. *Done

@@ -451,8 +451,8 @@ class ServiceReviewDashboardQueryTest extends TestCase
 
     /**
      * Operator 2026-11-27: a reading makes no clip, so its low confidence alone asks nothing (a
-     * reading the sermon cuts is asked through the sermon's composition review). The benediction
-     * exemption below predates this and is kept as its own guard.
+     * reading the sermon cuts is asked through the sermon's composition review). This replaced the
+     * dashboard's own benediction exemption: the benediction flag is only ever set on readings.
      */
     #[Test]
     public function a_low_confidence_reading_is_not_a_review_candidate(): void
@@ -494,10 +494,10 @@ class ServiceReviewDashboardQueryTest extends TestCase
             'metadata' => ['review_flags' => []],
         ]);
 
-        // The suspected benediction drops out of both the live PHP reasons and
-        // the SQL candidate set. Since 2026-11-27 an identical reading without
-        // the flag drops out too: a reading's low confidence alone asks nothing
-        // (it is asked through the sermon composition that cuts it).
+        // A suspected benediction is a reading, so it stays out of both the live
+        // PHP reasons and the SQL candidate set with or without the flag: a
+        // reading's low confidence alone asks nothing (it is asked through the
+        // sermon composition that cuts it), so the dashboard needs no exemption.
         // reviewCandidateSectionCount() exercises the base query, and with
         // RefreshDatabase only these two sections exist.
         $this->assertFalse($this->query->isReviewCandidate($benediction));
