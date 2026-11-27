@@ -7,6 +7,7 @@ namespace Tests\Unit\Services\ChurchService;
 use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\Media\Audio\AudioTimeline;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\AudioTimelineFixture;
 
@@ -32,6 +33,56 @@ class SongTailSpeechOnsetTest extends TestCase
         // Whisper splits audio over 30 s in two and drops or snaps words at the join.
         $this->assertTrue(array_all($windows, static fn (array $window): bool => $window['end'] - $window['start'] <= 28.0
             && $window['window_rule'] === SongTailSpeechOnset::RULE));
+    }
+
+    /**
+     * 1244 §3038 (heard 11-26): moving the cut off "And he is especially worthy of our praise" put it
+     * inside the spoken line before, which also is no lyric. The rule holds for where it moves to.
+     */
+    #[Test]
+    #[TestWith(['Jesus is worthy of our praise', 414.94, 'Jesus is worthy of our praise'])]
+    #[TestWith(['Jesus reigns for evermore', 417.92, 'And he is especially worthy of our praise'])]
+    public function a_cut_moved_off_a_spoken_line_does_not_split_the_line_before_it(string $earlier, float $expected, string $line): void
+    {
+        $words = [
+            'a' => [['start' => 415.24, 'end' => 415.6, 'word' => ' Jesus']],
+            'b' => [['start' => 415.43, 'end' => 415.92, 'word' => ' Jesus'], ['start' => 418.37, 'end' => 418.95, 'word' => ' and']],
+            'c' => [['start' => 418.22, 'end' => 419.0, 'word' => ' and']],
+        ];
+        $windows = ['a' => ['start' => 407.0, 'end' => 419.0], 'b' => ['start' => 410.0, 'end' => 422.0], 'c' => ['start' => 413.0, 'end' => 425.0]];
+        $cues = [
+            ['start' => 412.22, 'end' => 418.22, 'text' => $earlier],
+            ['start' => 418.22, 'end' => 422.22, 'text' => 'And he is especially worthy of our praise'],
+        ];
+
+        $split = (new SongTailSpeechOnset)->beforeSplitLineFrom($words, $windows, 418.84, $cues, "All hail King Jesus\nJesus reigns for evermore", 373.0);
+
+        $this->assertNotNull($split);
+        $this->assertEqualsWithDelta($expected, $split['time'], 0.001);
+        $this->assertSame($line, $split['line']);
+        $this->assertSame(418.84, $split['from']);
+    }
+
+    /** 1299 §214775: "Praise God" is heard before the cut only as two words with no length. */
+    #[Test]
+    #[TestWith([0.0, 417.92])]
+    #[TestWith([0.4, 414.94])]
+    public function a_further_move_needs_a_decode_that_timed_the_word(float $length, float $expected): void
+    {
+        $words = [
+            'a' => [['start' => 415.24, 'end' => 415.24 + $length, 'word' => ' Jesus']],
+            'b' => [['start' => 415.43, 'end' => 415.43, 'word' => ' Jesus'], ['start' => 418.37, 'end' => 418.95, 'word' => ' and']],
+            'c' => [['start' => 418.22, 'end' => 419.0, 'word' => ' and']],
+        ];
+        $windows = ['a' => ['start' => 407.0, 'end' => 419.0], 'b' => ['start' => 410.0, 'end' => 422.0], 'c' => ['start' => 413.0, 'end' => 425.0]];
+        $cues = [
+            ['start' => 412.22, 'end' => 418.22, 'text' => 'Jesus is worthy of our praise'],
+            ['start' => 418.22, 'end' => 422.22, 'text' => 'And he is especially worthy of our praise'],
+        ];
+
+        $split = (new SongTailSpeechOnset)->beforeSplitLineFrom($words, $windows, 418.84, $cues, 'All hail King Jesus', 373.0);
+
+        $this->assertEqualsWithDelta($expected, $split['time'] ?? null, 0.001);
     }
 
     #[Test]

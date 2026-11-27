@@ -31,6 +31,7 @@ use OpenAI\Laravel\Facades\OpenAI;
 use OpenAI\Responses\Audio\TranscriptionResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\AudioTimelineFixture;
 use Tests\TestCase;
 
@@ -1108,6 +1109,35 @@ class WordTimedOutputEdgesTest extends TestCase
             'the word is quiet at its decoded end' => [[[3101.5, 3103.0, -60.0]], 3101.5],
             'sound runs on past a second: the band has started' => [[[3102.7, 3103.0, -60.0]], 3101.5],
         ];
+    }
+
+    /**
+     * 1005 §1240 (11-26): "I'm going to listen.", 30 s invented over the introduction, ran past the
+     * decode and made the stop after "…the message to us." look like a cut-off sentence, so the song
+     * opened mid-sentence. A line that could not have been said where it is timed casts no doubt; an
+     * ordinary line running past the decode still does.
+     */
+    #[Test]
+    #[TestWith([30.0, true])]
+    #[TestWith([3.0, false])]
+    public function only_a_believable_line_past_the_decode_makes_a_song_openings_stop_uncertain(float $lineSeconds, bool $trimmed): void
+    {
+        $words = [['start' => 3099.0, 'end' => 3100.0, 'word' => ' Right']];
+        foreach (['So', 'we', 'sing', 'this', 'hymn', 'and', 'then', 'Peter', 'will', 'bring', 'the', 'message', 'to', 'us.'] as $index => $text) {
+            $words[] = ['start' => 3100.1 + $index * 0.7, 'end' => 3100.7 + $index * 0.7, 'word' => " {$text}"];
+        }
+        $cue = ['start' => 3100.0, 'end' => 3109.2, 'text' => 'So we sing this hymn and then Peter will bring'];
+        $log = $this->logWithCues([$cue, ['start' => 3109.2, 'end' => 3109.2 + $lineSeconds, 'text' => "I'm going to listen."]]);
+        $log->update(['audio_timeline_path' => 'service-transcripts/edge-test.classes.json']);
+        Storage::disk('local')->put('service-transcripts/edge-test.classes.json', AudioTimelineFixture::json([[3090, 3150, 0.8, 0.1]], 5000.0));
+        $this->withLevels($log, [[3109.8, 3112.0, -60.0]]);
+        $this->bank($log, $cue, $words);
+        $this->bankWindow($log, 3101.0, $words);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3101.0, 'end_time' => 4200.0]], songEnds: true);
+
+        $start = $plan['segments'][0]['start_time'];
+        $trimmed ? $this->assertGreaterThan(3109.7, $start) : $this->assertLessThan(3102.0, $start);
     }
 
     #[Test]

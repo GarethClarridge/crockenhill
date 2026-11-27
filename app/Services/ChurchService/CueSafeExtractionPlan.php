@@ -545,8 +545,11 @@ class CueSafeExtractionPlan
                             }
                             $sentenceWindow = $evidence->window($cues, $original, $log->duration, $log);
                             if ($sentenceWindow !== null && isset($sentenceWindow['window_rule'])) {
-                                $sentenceWords = $this->sentenceEvidenceAtTiming($words, $evidence->read($log, $sentenceWindow)['words'], $sentenceWindow, $cues);
-                                $wideSentence = $this->afterSongOpeningSentence($sentenceWords, $sentenceWindow, $cues, $afterSentence, textEvidence: true);
+                                // A line that cannot have been said where it is timed is no sign that a
+                                // sentence runs on past the decode (1005 §1240, an intro's invented 30 s line).
+                                $said = array_values(array_filter($cues, static fn (array $cue): bool => ! TranscriptCueEvidence::isTimingSuspect($cue, $timeline)));
+                                $sentenceWords = $this->sentenceEvidenceAtTiming($words, $evidence->read($log, $sentenceWindow)['words'], $sentenceWindow, $said);
+                                $wideSentence = $this->afterSongOpeningSentence($sentenceWords, $sentenceWindow, $said, $afterSentence, textEvidence: true);
                                 // Unknown wide text never retimes an existing cut. A confirmed stop can.
                                 if ($wideSentence['time'] > $afterSentence['time']) {
                                     $afterSentence = $wideSentence;
