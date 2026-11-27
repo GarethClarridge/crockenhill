@@ -781,9 +781,9 @@ return [
         'enhanced_sermon' => [
             // Detection/review context window; extraction never infers membership from a gap.
             'max_pairing_gap_seconds' => 900,
-            // A sermon span longer than this is implausible and indicates under-segmentation
-            // (e.g. RMS collapsing a whole service into one block). The run is routed to manual
-            // review rather than silently extracting the wrong content (F10).
+            // A sermon span longer than this may indicate under-segmentation (e.g. a whole
+            // service collapsed into one block), so it is held for review rather than silently
+            // extracted (F10). The structure check flags the section; it does not reject it.
             'max_sermon_duration_seconds' => 2700,
             // A recording that is essentially one unbroken block of speech is a
             // sermon-only capture, not a whole service. The 20-minute floor in

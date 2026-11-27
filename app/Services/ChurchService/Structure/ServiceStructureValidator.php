@@ -47,7 +47,8 @@ class ServiceStructureValidator
     /**
      * The longest a section of each type can plausibly run, in seconds.
      *
-     * Only types with a real ceiling appear. Six minutes for a song is the
+     * Only types with a fixed ceiling appear; a sermon's is configured, and read by
+     * {@see self::plausibleMaximumSeconds()}. Six minutes for a song is the
      * operator's own figure, and the corpus agrees emphatically: of 1,078 song
      * sections across the 406 completed operation-4 runs, **1,049 (97.3%) are
      * inside it**, and the whole tail beyond is 20 between six and ten minutes,
@@ -411,7 +412,7 @@ class ServiceStructureValidator
      * — a sermon timestamped to 41410s inside a 4408s recording — overlaps by
      * 37,179%. The gap between those is four orders of magnitude, so the exact
      * cut is not load-bearing. That structure is independently rejected by
-     * `timestamps_outside_recording` and `sermon_duration_out_of_bounds`.
+     * `timestamps_outside_recording`.
      */
     private const GROSS_CONTAINMENT_FRACTION = 0.5;
 
@@ -889,22 +890,33 @@ class ServiceStructureValidator
 
         $sermon = $sermons[0];
         $minDuration = (float) config('media-processing.segmentation.min_sermon_duration', 300.0);
-        $maxDuration = (float) config(
+
+        // Only the floor rejects a proposal. A long sermon is real often enough (53 minutes,
+        // 2008-03-16) that it is flagged for review instead: {@see self::plausibleMaximumSeconds()}.
+        if ($sermon->duration() < $minDuration) {
+            $hardFailures[] = [
+                'code' => 'sermon_duration_out_of_bounds',
+                'message' => sprintf(
+                    'The sermon lasts %.0fs; a sermon runs at least %.0fs.',
+                    $sermon->duration(),
+                    $minDuration
+                ),
+            ];
+        }
+    }
+
+    private function plausibleMaximumSeconds(ServiceSectionType $type): ?float
+    {
+        if ($type !== ServiceSectionType::Sermon) {
+            return self::PLAUSIBLE_MAXIMUM_SECONDS[$type->value] ?? null;
+        }
+
+        $configured = (float) config(
             'media-processing.section_extraction.enhanced_sermon.max_sermon_duration_seconds',
             2700
         );
 
-        if ($sermon->duration() < $minDuration || ($maxDuration > 0.0 && $sermon->duration() > $maxDuration)) {
-            $hardFailures[] = [
-                'code' => 'sermon_duration_out_of_bounds',
-                'message' => sprintf(
-                    'The sermon lasts %.0fs; plausible sermons run %.0f–%.0fs.',
-                    $sermon->duration(),
-                    $minDuration,
-                    $maxDuration
-                ),
-            ];
-        }
+        return $configured > 0.0 ? $configured : null;
     }
 
     /**
@@ -1091,7 +1103,7 @@ class ServiceStructureValidator
                 $flags[] = self::FLAG_MICRO_SECTION;
             }
 
-            $maximumSeconds = self::PLAUSIBLE_MAXIMUM_SECONDS[$section->type->value] ?? null;
+            $maximumSeconds = $this->plausibleMaximumSeconds($section->type);
 
             if ($maximumSeconds !== null && $section->duration() > $maximumSeconds) {
                 $flags[] = self::FLAG_MACRO_SECTION;

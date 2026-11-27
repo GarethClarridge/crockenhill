@@ -2643,3 +2643,21 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
 
 **Pass:** §8's content, publication and effort criteria. A repeatable defect is fixed, and its cases are re-run before the
 773-recording dispatch (stage D, held-out set first, after the video round under G17).
+
+**Parts 0 (preflight), 2a, 2b and 2c run 11-27** on clone commit `10e74c0ae` (operator go; six migrations applied to the
+canary database). Evidence in the clone's `storage/scratch/canary/` (`watch-2c-b.out`, `memory-2b.out`). Parts 3–5 not run.
+- **2a pause and resume: passed**, except the comparison with an unpaused cut, which was not made. All ten queues paused
+  mid-cut, the cut in flight finished (about 16 minutes), the two following jobs waited, a dry-run dispatch was refused
+  as paused and accepted after `resume`, and the waiting jobs then ran.
+- **2b memory:** the longest part was 2,579.9 s (run 21027). Under `memory_limit=512M`: PHP peak 131 MiB, `deep-filter`
+  peak RSS 1,016 MiB, container anonymous peak 1,234 MiB, 977 s wall. PHP's limit does not cover the denoiser. On the
+  1,968 MiB, one-CPU production server this is a risk for weekly processing, not for the local archive run.
+- **2c ordinary upload:** the church-service row is created before the ensemble snapshot (runs 21231 and 21232). 21232
+  (2003-09-14 morning) cut 2,121.7 s from two parts, both model-treated, −16.4 LUFS, peaks −1.6 and −1.3. It then held
+  `sermon_recut_much_shorter` as unassessable: the clone's sermon disk is `historic_staging`, which lacks the published
+  file a weekly run would measure. A clone configuration artefact. No ensemble question arose, so "a hold is answerable"
+  was not exercised. 2003-09-14 morning and 2008-03-16 evening are now used: leave them out of the held-out set.
+- **Defect found (21231, 2008-03-16 evening):** all four draws read a 53-minute sermon and all were rejected for
+  exceeding 2,700 s, leaving no question to answer. 137 of 805 recordings from 2003–13 run past 45 minutes (an upper
+  bound on affected sermons); 1 of 491 video sermon sections does. **Fixed:** over-long is now the review flag
+  `structure_macro_section`, which holds the sermon; only the five-minute floor rejects a draw. 21231 is not yet re-run.

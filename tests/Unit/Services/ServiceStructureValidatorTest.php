@@ -13,6 +13,8 @@ use App\Services\ChurchService\Structure\ValidationContext;
 use App\Services\ChurchService\Structure\ValidationResult;
 use App\Services\Song\SongCatalogueNaming;
 use App\Services\Song\SongTitleResolver;
+use App\Support\SectionReviewFlagPolicy;
+use App\Support\SermonAutoExtractionPolicy;
 use Illuminate\Support\Facades\Config;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -304,7 +306,7 @@ class ServiceStructureValidatorTest extends TestCase
     }
 
     #[Test]
-    public function an_implausibly_long_sermon_fails_hard(): void
+    public function an_over_long_sermon_is_held_for_review_rather_than_rejected(): void
     {
         $context = new ValidationContext(recordingDuration: 6000.0, speechDuration: 4000.0);
 
@@ -315,7 +317,25 @@ class ServiceStructureValidatorTest extends TestCase
 
         $result = $this->validator->validate($structure, $context);
 
-        $this->assertContains('sermon_duration_out_of_bounds', $result->failureCodes());
+        $sermon = $result->structure->sections[0];
+
+        $this->assertNotContains('sermon_duration_out_of_bounds', $result->failureCodes());
+        $this->assertContains(ServiceStructureValidator::FLAG_MACRO_SECTION, $sermon->reviewFlags);
+        $this->assertTrue(SectionReviewFlagPolicy::requiresManualReview($sermon->type, $sermon->reviewFlags));
+        $this->assertFalse(SermonAutoExtractionPolicy::reviewStatePermitsAutoExtraction(true, $sermon->reviewFlags));
+    }
+
+    #[Test]
+    public function a_sermon_within_the_ceiling_is_not_flagged_as_over_long(): void
+    {
+        $structure = ServiceStructure::fromSections([
+            $this->section('sermon', 0.0, 2700.0),
+            $this->section('song', 2800.0, 3100.0),
+        ]);
+
+        $result = $this->validator->validate($structure, new ValidationContext(recordingDuration: 3200.0, speechDuration: 2700.0));
+
+        $this->assertNotContains(ServiceStructureValidator::FLAG_MACRO_SECTION, $result->structure->sections[0]->reviewFlags);
     }
 
     #[Test]
