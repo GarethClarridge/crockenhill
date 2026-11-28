@@ -2491,7 +2491,7 @@ provisional; the window hashes and held-out listening are not done). Each fix st
 
 1. **Prove content on the frozen candidate.** Set aside independent ground truth for the first and last substantive words, joins,
    songs, partials and exclusions. The original §8 A3 ground truth is not the same as D25's A3 gap classification. Finish L3/L4 (L1b
-   is not needed after re-transcription, §14.5c RT6) and D25 A3–A6 against heard examples, including speech owned in both directions and mixed cases. Settle 128's two current disputes
+   is not needed after re-transcription, §14.5c RT6; L3/L4 found not owed for the audio dispatch, 11-28, below) and D25 A3–A6 against heard examples, including speech owned in both directions and mixed cases. Settle 128's two current disputes
    and 241's opening question, then hear their delivered cuts, the outstanding 235 edge and the moved songs. Include weekly audio,
    plain sermon audio and a real video/MP3 pair. None of the 596 ruled-endings fixtures carries the new lead-in or join-check
    sidecars, so replay with fresh evidence and listen to moved edges at normal speed.
@@ -2499,9 +2499,27 @@ provisional; the window hashes and held-out listening are not done). Each fix st
    **Where item 1 stands, 11-28.**
    - **Done:** 241's opening and delivered cut; both of 128's Amens and its disputes (they affect no output); the 235
      edge (end right, opening wrong and left as a known case). D25 A3–A6 are not built (11-27, §14.5c).
-   - **Still owed:** the independent ground truth on the frozen candidate; L3/L4 (§14.5c; whether re-transcription
-     leaves anything in them has not been checked); the moved songs; weekly audio, plain sermon audio and a real
-     video/MP3 pair; the fresh-evidence replay and listening to moved edges.
+   - **Still owed:** the independent ground truth on the frozen candidate; the moved songs; weekly audio, plain
+     sermon audio and a real video/MP3 pair; the fresh-evidence replay and listening to moved edges.
+   - **L3/L4 are not owed for the audio dispatch (checked 11-28).** Of the canary's 30 runs on the clone, 13 carry
+     recorded loop blocks (20 blocks). None was repaired: the runs were decoded 11-19/20, before L1 was built on 11-23,
+     so L1 repairs them on the re-run. Against every sermon and talk bound and tape join (±30 s):
+     - **Clear (4):** 323's block spans its tape join, 58 s before the sermon (ruled fine 11-21); 321's starts 5 s
+       after the closing Amen; 163's is a 10 s loop inside a talk (its text only); 130's is hymn 916, ending where
+       "Well, welcome back" resumes the sermon (the joined cut was ruled fine 11-21).
+     - **One real edge, 540:** the source is digital silence at 90–180 s (−90 dB) and speech resumes at 196.2 s
+       (silencedetect, −50 dB), but Whisper's 180–210 s "Thank you" cue covers it, so the sermon starts at 210.0
+       mid-sentence ("…some way. As we go into these plagues") and loses about 14 s. Nothing was published (the run
+       failed; the row is `partial_recording`). It is §14.5b's C2 shape: a 30 s silence cue running into resumed
+       speech.
+     - **Why neither step is needed here:** every canary block was detected, so L3's detection misses (fast "Thank
+       you" chains, the short-phrase floor) have no canary case; undetected loops cannot be seen this way, and
+       nothing pointed to one. L4's 167-run batch is video runs whose transcripts RT4 replaced. The repair's effect
+       on audio cuts is checked by the re-run itself: 540's start is in the ground truth below, and any edge the
+       repair moves is heard with the other moved edges. L3/L4 stay with the video lane.
+     - Evidence: `processing_metadata.service_transcript_suspect_blocks` and `service_source.joins`, and
+       `service_sections`, in `crockenhill_rehearsal_audio_canary`; the transcripts under the clone's
+       `historic-work/service-artifacts/service-transcripts/`; 540's levels from its incumbent source file.
 2. **Prove publication and reversal.** Close blockers 1–3 and findings 11, 13, 15 and 16. Complete §13.3 on a production-shaped
    destination, including:
    - 233/235 with shifted IDs
@@ -2652,6 +2670,9 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
         - **235:** should start 2166.4 (known to open at 2134.92) and ends right at 3918.56.
         - **511:** the Jonah talk (about 793–2035) is the sermon: type its section as the sermon.
         - **516, 518:** answer "Confirm no sermon".
+      - measured, not heard (11-28, levels and transcript):
+        - **540:** after the 90–180 s dropout, speech resumes at 196.2 s; the sermon should start there, not at the
+          210.0 end of the "Thank you" cue. Shows whether the L1 repair recovers speech under a silence cue.
 - [ ] One listening page for what needs the operator's ear only (triage from words and levels first).
 
 **4. Real-bundle release rehearsal** (the parts the rehearsal test cannot cover)
