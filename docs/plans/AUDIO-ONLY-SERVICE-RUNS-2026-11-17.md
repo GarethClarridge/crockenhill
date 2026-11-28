@@ -2552,6 +2552,21 @@ provisional; the window hashes and held-out listening are not done). Each fix st
          replay again and listen to what moves. It writes edge evidence to about 326 main runs and makes the paid
          sentence-check calls: an operator decision. Listening before it would judge moves that fresh evidence may
          undo.
+       - **Decided 11-28: not now; done once, as the video plan's pre-freeze pass** (§4.1a step 6: "the edge
+         evidence, the complete replay, the moved acceptance checks… all come before the freeze"), after the last
+         change to edge code. Doing it now would be redone after any later edge change, and G17 puts this freeze
+         after stage C anyway. Nothing ships in between, so waiting loses only early warning. Scope when it runs: the
+         edge step only on the 172 runs that lack evidence, rebind the captures whose cuts moved (106 cases on 46
+         runs), and listen only to the edges that still move. Order: last edge change → that pass → stage C part 3 on
+         the same candidate → freeze. This item no longer owes its own replay.
+     - **K22 arranging sentences at the cut's opening, measured 11-28** (`storage/scratch/k22-arranging-20261128/`,
+       read-only, by Whisper's sentences): of 470 sermon cuts (main's 453 plus the canary's), **33 (7%)** open on a
+       separate sentence that only arranges who reads, before the passage announcement ("We're going to have our
+       Bible reading now." then "It's from 1 Samuel."); 9 more say both in one sentence (kept). **7 of the 33
+       openings were heard and ruled right**, 10-12 to 10-22, before K22 (1203, 1237, 1255, 1268, 1310, 1311,
+       1325); 26 are unheard. What is at stake is a few seconds of introduction on each. Whisper's full stops decide
+       the sentence, and they can split one spoken sentence (21240's "…reading now, it's from Philippians 2" has no
+       pause), so a built rule would inherit that error.
    - **L3/L4 are not owed for the audio dispatch (checked 11-28).** Of the canary's 30 runs on the clone, 13 carry
      recorded loop blocks (20 blocks). None was repaired: the runs were decoded 11-19/20, before L1 was built on 11-23,
      so L1 repairs them on the re-run. Against every sermon and talk bound and tape join (±30 s):
