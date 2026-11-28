@@ -2499,7 +2499,7 @@ provisional; the window hashes and held-out listening are not done). Each fix st
    **Where item 1 stands, 11-28.**
    - **Done:** 241's opening and delivered cut; both of 128's Amens and its disputes (they affect no output); the 235
      edge (end right, opening wrong and left as a known case). D25 A3–A6 are not built (11-27, §14.5c).
-   - **Still owed:** the moved songs (after the re-run, below); the video/MP3 pair's MP3 (one answer away); the
+   - **Still owed:** the moved songs (after the re-run, below); the
      fresh-evidence pass on the ruled-endings runs and listening to the edges it moves (an operator decision, below).
    - **Worked 11-28 (later), clone moved to `4a3aa4b1c`, no migrations pending:**
      - **Ground truth topped up** (`a3/GROUND-TRUTH.md`, "Top-up, 2026-11-28"): first and last words, joins and songs
@@ -2537,6 +2537,20 @@ provisional; the window hashes and held-out listening are not done). Each fix st
        on the clone. **Not recorded:** it records under an admin user's identity, so it is the operator's to apply
        (`historic-import:unresolved-edge-answers … --operator=<id> --execute`). Then the run extracts and the MP3 can
        be checked against the video cut.
+       **Done 11-28 (later): the video and its MP3 are made.** The answer was recorded (operator: "I'm happy. Record
+       it."); the retry then adopted 867, since run 18435's 1080p copy of the same service holds it, which is the
+       designed outcome. To test what follows, on the clone only, 867 was detached from 18435 and hidden from the
+       date lookup (service set to `other`; originals in `storage/scratch/canary/item1-20261128/detach-867.json`),
+       and the run re-cut with `sermons:re-extract`. Result: sermon 1316, 2023-05-07 morning, Philippians 2:5-11,
+       the same preacher as 867; MP3 1726.0 s mono 48 kHz at −19.4 LUFS, which is the reading and sermon with the
+       hymn between removed (72.1 + 1653.8 s); video `sermons/1316/video.mp4`, quality approved. Two refusals on the
+       way were both clone artefacts, each failing closed: the shortening check could not measure 867's MP3, which
+       the clone did not hold (it held the cut, staged under its own key); and, once the file was copied from main,
+       custody refused to replace a `historic_quarantine` sermon from `historic_staging`. In production both
+       sides are the public disk. The failed submission's cleanup removed the run's source, restored with
+       `historic-import:restage-source` from the uploaded file. **Left over:** the run completed with
+       `manual_review.status` still `required` from the first hold; re-extracting rather than confirming the section
+       does not clear it. The clone keeps 867 hidden and 1316 in its place.
      - **Weekly audio** is 2c (11-27): an ordinary-upload whole-service run with no email or church-service row.
      - **Fresh-evidence replay, read-only on main** (`storage/scratch/fresh-replay-20261128/`, guards from
        final-replay-20261114; superseded rulings skipped; a ruled section re-detection replaced is matched by type
