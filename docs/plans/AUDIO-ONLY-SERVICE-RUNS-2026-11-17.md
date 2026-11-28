@@ -2499,8 +2499,59 @@ provisional; the window hashes and held-out listening are not done). Each fix st
    **Where item 1 stands, 11-28.**
    - **Done:** 241's opening and delivered cut; both of 128's Amens and its disputes (they affect no output); the 235
      edge (end right, opening wrong and left as a known case). D25 A3–A6 are not built (11-27, §14.5c).
-   - **Still owed:** the independent ground truth on the frozen candidate; the moved songs; weekly audio, plain
-     sermon audio and a real video/MP3 pair; the fresh-evidence replay and listening to moved edges.
+   - **Still owed:** the moved songs (after the re-run, below); the video/MP3 pair's MP3 (one answer away); the
+     fresh-evidence pass on the ruled-endings runs and listening to the edges it moves (an operator decision, below).
+   - **Worked 11-28 (later), clone moved to `4a3aa4b1c`, no migrations pending:**
+     - **Ground truth topped up** (`a3/GROUND-TRUTH.md`, "Top-up, 2026-11-28"): first and last words, joins and songs
+       for every occasion, from transcripts, levels, re-decodes, the run's own classifier timeline and the heard
+       rulings; the pipeline's sections only located where to look. It lists six cuts of 11-20/21 that differ from
+       the rulings, none held or asked: 38's start (1623.3 opens mid-sentence after Whisper dropped "…It's Luke 12";
+       ≈ 1615.5 under K22) and end (takes "…as we sing our final hymn"); 154's reading start (two arranging
+       sentences, K22) and sermon end (3858.7, sound continuous, before the "Amen" at ≈ 3859.8; owed a listen); 216's
+       end (takes "Let's turn… to our last hymn"); 246's reading start (takes the reader's invitation, K22).
+       Open in it: whether 216's and 246's earlier hymns were recorded at all (announced, no ≥ 60 s run).
+     - **Defect fixed, `4a3aa4b1c`: every two-side service lost its songs.** `ValidationContext::recordingOmitsSongs`
+       treated any `historic_import.concatenation` other than `none` as songs cut out for copyright (the 14 `lossless`
+       video concatenations); the audio dispatcher writes `sample_join` for two tape sides joined whole. All 13
+       two-side canary services had 0 song sections (138 `other`, many titled with the hymn), so no song clips, and
+       the K16 spoken-end-beside-a-song rules never saw a song; 38's and 216's ends above are likely to change. The 17
+       two-file services of the 808 are affected. Test first (`ValidationContextTest`), video behaviour unchanged.
+     - **So "the moved songs" are mostly new songs.** No section in either database carries `moved_from`; the re-run
+       will create song sections on the 13 services. The song listening belongs after part 3.
+     - **Plain sermon audio, run 21239: path works.** Archive sermon 828 (2013-06-09, 33 min) through the ordinary
+       uploader with the sermon intent: no service detection, sermon 1315 created from the ID3 tags, quarantined, MP3
+       = the upload byte for byte (by design: `EnhanceAudio` makes a transcription copy only; published plain audio is
+       untreated, −27.3 LUFS, peak +4.3 dBFS). **Defect seen, pre-existing, not fixed:** an audio upload from the
+       ordinary uploader with no church service dates the sermon by the upload day (2026-11-28), because the audio
+       branch of `ProcessingInitiator` passes pre-extracted ID3 metadata and never reads the browser's file date;
+       video and livestream uploads use it. Uploads from a service page pass the service date and are unaffected.
+     - **Video with its MP3, run 21240: held on one answerable question.** Main run 921's video (2023-05-07 morning,
+       same SHA-256), uploaded for 2026-12-06; the livestream path took the video's embedded date, as designed, so it
+       joined the clone's existing service 483 (49 order-of-service items, published sermon 867): the re-upload and
+       replacement path, not a fresh week without email. Structure matches 921 (the same four songs, readings,
+       sermon). The plan: reading 1105.59–1177.72, sermon 1381.56–3035.40. The sermon start is better than 921's
+       1372.04 (−59 dB at 1378, speech from ≈ 1381.5); the end matches 921's 3034.99. Held `sermon_edge_unresolved`
+       on the reading start (`spoken_start_sentence_unresolved`). From the words and levels the cut is right under K22
+       ("We're going to have another Bible reading now, it's from Philippians chapter 2" is one sentence; speech starts
+       1107.10 after quiet from 1104.11), and the answer is in `storage/scratch/canary/item1-20261128/answers-21240.json`
+       on the clone. **Not recorded:** it records under an admin user's identity, so it is the operator's to apply
+       (`historic-import:unresolved-edge-answers … --operator=<id> --execute`). Then the run extracts and the MP3 can
+       be checked against the video cut.
+     - **Weekly audio** is 2c (11-27): an ordinary-upload whole-service run with no email or church-service row.
+     - **Fresh-evidence replay, read-only on main** (`storage/scratch/fresh-replay-20261128/`, guards from
+       final-replay-20261114; superseded rulings skipped; a ruled section re-detection replaced is matched by type
+       and overlap). 1,266 current rulings on 326 runs:
+       - **557 (172 runs) cannot be planned:** `edge_word_timings_missing`. Today's code asks for edge decodes (the
+         lead-in windows) these live runs never banked. This is the fresh-evidence gap, measured.
+       - **594 unchanged; 115 moved > 0.05 s,** 106 of them (46 runs) on runs whose sections are unchanged since
+         capture. Most moves are under 1 s and meet the ruling; about 45 move 1–37 s, concentrated in a few runs (1267's
+         songs +11 to +35 s, 1044's sermon end −37 s, 1167 and 1012 starts about ±10 s, 1274, 1096, 1366, 1250).
+       - **The ruled-endings suite passes on today's code** (664 tests): on the evidence the fixtures carry, every
+         ruling holds. So the live moves come from the live runs' evidence, not the code.
+       - **What the replay owes:** the edge step (`historic-import:prepare-output-edges`) on the ruled runs, then
+         replay again and listen to what moves. It writes edge evidence to about 326 main runs and makes the paid
+         sentence-check calls: an operator decision. Listening before it would judge moves that fresh evidence may
+         undo.
    - **L3/L4 are not owed for the audio dispatch (checked 11-28).** Of the canary's 30 runs on the clone, 13 carry
      recorded loop blocks (20 blocks). None was repaired: the runs were decoded 11-19/20, before L1 was built on 11-23,
      so L1 repairs them on the re-run. Against every sermon and talk bound and tape join (±30 s):
