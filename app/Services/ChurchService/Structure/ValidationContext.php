@@ -8,6 +8,7 @@ use App\Data\ChurchServiceTranscript;
 use App\Data\ProcessingMetadata;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchServiceItem;
+use App\Services\HistoricMedia\HistoricAudioServiceDispatcher;
 
 /**
  * The facts a detected structure is validated against: the recording it must
@@ -41,12 +42,17 @@ final readonly class ValidationContext
      * 2024-12-22 evening service is 10 fragments against 9 songs on record, and
      * 10 fragments have 9 gaps between them. Both concatenated identities are the
      * two the reviewer marked "none in recording, all clipped out".
+     *
+     * A `sample_join` is not that: it is two tape sides of one audio service joined whole
+     * ({@see HistoricAudioServiceDispatcher}), nothing cut out, so
+     * its songs are on the tape (audio canary, 11-28: every two-side service had its songs typed
+     * `other` and no song clip).
      */
     public static function recordingOmitsSongs(?ProcessingMetadata $processingMetadata): bool
     {
         $concatenation = $processingMetadata?->raw['historic_import']['concatenation'] ?? null;
 
-        return is_string($concatenation) && $concatenation !== '' && $concatenation !== 'none';
+        return is_string($concatenation) && ! in_array($concatenation, ['', 'none', 'sample_join'], true);
     }
 
     /**
