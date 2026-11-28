@@ -1658,6 +1658,12 @@ its interval arithmetic with A1 (`InteriorSpeechCoverage::mergeSpans`/`subtract`
 first measure (804 / 1,389 / 239 / 10): that counted any overlap in 496 runs, this needs a second of each sound in eligible runs.
 **Nothing recorded yet.** Delete the command at A6 (docblock).
 
+**11-27: A3–A6 are not built** (operator agreed; register D25, E9, K22). Uncovered speech was sorted by the output it
+touches (202 local runs whose sections match their text; words only): 31 stretches just before the sermon cut, 79 just
+after it (those read were song announcements, which K16 already judges), 6 inside it, 65 beside a talk (18 of the 19 long
+ones announce a song), 104 before another song, 47 elsewhere. Only the sermon cut's opening is worked (K22). §15.3
+item 1's "D25 A3–A6" is withdrawn with this. The sections below are the record.
+
 **A3 sample, ruled 11-23** (`storage/scratch/a3-sample-20261123/`: `gaps.json` = the 716, `pick.json`, `build.py`, `answers/rulings/`;
 page "Gap Words Listening"). 12 words+speech gaps heard against their text. **9 next item** (1180, 1197, 1239, 1254, 1285, 1299, 1332,
 1343, 18429), **2 content** (1270 a call-to-worship reading before a song; 1323 the opening of the prayer after it), **1 defer** (1328: the
@@ -2212,6 +2218,17 @@ provisional; the window hashes and held-out listening are not done). Each fix st
      re-captured and the changed cuts listened to first. The other cue readers already use the repaired view.
      *Operator, 11-25:* hold it until §15.3 item 1. That replay already re-captures with fresh evidence and listens to
      moved edges at normal speed, so 8(c) is rebuilt and heard there rather than in a re-capture of its own.
+   - **(c) CLOSED unbuilt, operator, 11-28.** Each output with an edge within 30 s of a suspect block was planned twice,
+     read-only: as now, and with the suspect stretches unheard (454 local video runs, 82 with blocks; no archive runs).
+     - Songs: 23 same, 3 moved, 20 not comparable. Sermons: 5, 1, 4. Talks: 2, 1, 1.
+     - Not comparable: 13 are refused both ways for missing local edge evidence; 12 are refused one way only, pending a
+       new edge decode (11 only with the repaired view, 1 only without). Nothing was listened to.
+     - Moves: run 1275's song 3444 ends at 439 s instead of 469 s, losing about 25 s the classifier hears as singing
+       (speech starts about 465 s). Run 18423's second sermon part starts 9 s earlier (not heard). The other three are
+       under 1 s, one of them a birthday song that makes no clip (S13).
+     - Cause: a suspect block says the words are untrustworthy, but its cue timings still mark where speech is. Edge
+       placement uses cues as positions, so it keeps reading the installed cues.
+     - Replays: `storage/scratch/8c-check-20261127/`.
 9. **D25's answer guard can approve losing continuous speech.** Two adjacent 0.7 s cues covering 1.4 s of speech each pass A1's
    floor, and are then subtracted from the gap, leaving nothing to inspect (`InteriorSpeechCoverage.php:107–126`). A2 appends every
    cue that overlaps by 0.5 s before intersecting with the classifier, so a mixed gap's text can include sung words
@@ -2465,7 +2482,7 @@ provisional; the window hashes and held-out listening are not done). Each fix st
     **Not bumped:** `MediaProcessingVersion`. Findings 6, 12(a) and 17(b) change what a cut's treatment can be, and the
     file's own note says to bump it for treatment changes. Left for the operator, since a bump marks every earlier run
     stale; each part's choice and thresholds are recorded on the run either way. *Operator, 11-25:* bump once,
-    after 8(c) and 12(a) settle, so earlier runs go stale in one wave rather than two.
+    after 8(c) and 12(a) settle, so earlier runs go stale in one wave rather than two. (8(c) closed unbuilt 11-28.)
 
 ### 15.3 Before the 773-recording dispatch
 
@@ -2590,8 +2607,8 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
 - [ ] Apply pending migrations to the canary database only, after `migrate:status` lists them. At least
       `2026_11_25_083414` (`rolled_back_at`) and `2026_11_25_151806` (`audio_duration`).
 - [ ] Restart the canary workers. Check `ps` ELAPSED and that `CodeRevision` equals main's.
-- [ ] **Freeze point.** Parts 3–5 need the frozen candidate: 8(c) rebuilt and heard in the replay (§15.3 item 1), then the one
-      `MediaProcessingVersion` bump (§15.2). Parts 2a–2c do not, and can run first.
+- [ ] **Freeze point.** Parts 3–5 need the frozen candidate: the one `MediaProcessingVersion` bump (§15.2; 8(c) closed
+      unbuilt 11-28, so it no longer gates this). Parts 2a–2c do not, and can run first.
 
 **2. Measurements that do not need the freeze**
 - [ ] **2a. Pause and resume, live** (§15.3 item 3). Use `ROUND_TOOLS=crockenhill-audio-canary-canary-tools-1
@@ -2618,8 +2635,7 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
       dedup key). Re-apply the recorded rulings where the evidence still fits; anything newly raised is a finding.
 - [ ] Check content against the ground truth (`storage/scratch/audio-only-20261118/a3/GROUND-TRUTH.md`, §8's pass criteria):
       - first and last substantive words, every join, songs, partials and exclusions;
-      - 128's two disputes, 241's opening, the 235 edge (`s235-edge`) and the moved songs;
-      - 8(c)'s moved edges heard at normal speed.
+      - 128's two disputes, 241's opening, the 235 edge (`s235-edge`) and the moved songs.
 - [ ] One listening page for what needs the operator's ear only (triage from words and levels first).
 
 **4. Real-bundle release rehearsal** (the parts the rehearsal test cannot cover)
