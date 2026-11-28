@@ -8,6 +8,7 @@ use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\Sermon\SermonExtractionPlanResolver;
 use Illuminate\Console\Command;
 use RuntimeException;
 
@@ -104,8 +105,7 @@ class ApplyUnresolvedEdgeAnswersCommand extends Command
             $section = $sectionId !== null ? $log->serviceSections()->find($sectionId) : null;
             $audit = $section !== null
                 ? $plans->forSection($section)['cue_edge_widening']
-                : $plans->forSpans($log, array_values($log->serviceSections()->whereIn('id', $log->processing_metadata?->raw['sermon_composition']['selected_section_ids'] ?? [])
-                    ->orderBy('start_time')->get()->map(static fn ($s): array => ['start_time' => (float) $s->start_time, 'end_time' => (float) $s->end_time])->all()), sermonEnd: true)['cue_edge_widening'];
+                : app(SermonExtractionPlanResolver::class)->previewEdgeAudit($log);
         } catch (OutputEdgeTimingsMissing) {
             return false;
         }

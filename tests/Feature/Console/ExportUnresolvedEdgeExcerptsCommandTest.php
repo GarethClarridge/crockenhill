@@ -13,6 +13,7 @@ use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\Media\Audio\ServiceArtifactStorage;
+use App\Services\Sermon\SermonExtractionPlanResolver;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -156,6 +157,59 @@ class ExportUnresolvedEdgeExcerptsCommandTest extends TestCase
             ->assertSuccessful();
 
         $this->assertSame([], $log->fresh()->processing_metadata?->raw[CueSafeExtractionPlan::EDGE_ANSWERS_KEY] ?? []);
+    }
+
+    /**
+     * Canary 241, 11-28: extraction runs a reading on over the silent gap to its sermon, and the
+     * commands planned the stored section bounds, so the answer's key matched only their own plan
+     * and extraction asked again.
+     */
+    #[Test]
+    public function a_sermon_edge_answer_is_asked_and_applied_on_the_plan_extraction_makes(): void
+    {
+        $log = $this->run1311();
+        $log->serviceSections()->delete();
+        $reading = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 4140.0, 'end_time' => 4170.0]);
+        $sermon = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Sermon, 'start_time' => 4175.0, 'end_time' => 4300.0]);
+        $this->decodedWords($log, 4175.0, [['start' => 4175.1, 'end' => 4175.5, 'word' => ' Now.']]);
+        $this->decodedWords($log, 4300.0, [['start' => 4298.0, 'end' => 4299.5, 'word' => ' Amen.']]);
+        $log->writeProcessingMetadata(static function (array $metadata) use ($reading, $sermon): array {
+            $metadata['sermon_composition'] = ['selected_section_ids' => [$reading->id, $sermon->id]];
+
+            return $metadata;
+        });
+        $operator = User::factory()->admin()->create();
+        $before = $log->fresh()->processing_metadata?->raw;
+
+        $this->artisan('historic-import:unresolved-edge-excerpts', ['runs' => [$log->id], '--out' => $this->out])->assertSuccessful();
+
+        $this->assertSame($before, $log->fresh()->processing_metadata?->raw, 'listing the edges writes nothing');
+        $decision = collect(json_decode((string) file_get_contents("{$this->out}/excerpts.json"), true))
+            ->first(static fn (array $entry): bool => $entry['kind'] === 'needs_operator' && $entry['output'] === 'sermon');
+        $this->assertNotNull($decision, (string) file_get_contents("{$this->out}/excerpts.json"));
+        $answers = "{$this->out}/answers.json";
+        file_put_contents($answers, json_encode([['id' => $decision['id'], 'choice' => 'cut_at', 'time' => 4139.4]]));
+        $this->artisan('historic-import:unresolved-edge-answers', ['export' => $this->out, 'answers' => $answers, '--operator' => (string) $operator->id, '--execute' => true])
+            ->expectsOutputToContain('1 applied')
+            ->assertSuccessful();
+
+        $planned = app(SermonExtractionPlanResolver::class)->resolve($log->fresh());
+
+        $this->assertSame(4175.0, $planned['segments'][0]['end_time'], 'the reading runs on to the sermon');
+        $this->assertSame(4139.4, $planned['segments'][0]['start_time']);
+        $this->assertNotNull(collect($planned['metadata']['cue_edge_widening'])->firstWhere('reason', CueSafeExtractionPlan::OPERATOR_ANSWERED_EDGE));
+    }
+
+    /** @param list<array{start: float, end: float, word: string}> $words */
+    private function decodedWords(MediaProcessingLog $log, float $edge, array $words): void
+    {
+        $evidence = app(OutputEdgeWordTimings::class);
+
+        foreach (array_filter([$evidence->timingWindow($evidence->cues($log), $edge, 5000.0), $evidence->window($evidence->cues($log), $edge, 5000.0, $log)]) as $window) {
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($evidence->identity($log, $window)), [
+                'identity' => $evidence->identity($log, $window), 'words' => $words, 'compute_seconds' => 1.0,
+            ]);
+        }
     }
 
     /** @return list<array{start: float, end: float, text: string}> */

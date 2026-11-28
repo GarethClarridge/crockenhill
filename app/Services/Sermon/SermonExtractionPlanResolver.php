@@ -83,9 +83,11 @@ class SermonExtractionPlanResolver
      * Recompute composition after detection or review. Keep a review decision only while
      * its section and evidence identity remains unchanged.
      *
+     * A candidate transcript is a preview, and so is `persist: false`: neither writes.
+     *
      * @return array<string, mixed>
      */
-    public function compose(MediaProcessingLog $log, ?ChurchServiceTranscript $transcript = null, bool $bankReviewOnly = false): array
+    public function compose(MediaProcessingLog $log, ?ChurchServiceTranscript $transcript = null, bool $bankReviewOnly = false, bool $persist = true): array
     {
         $sections = array_values($log->serviceSections()->orderBy('start_time')->orderBy('id')->get()->all());
         $identity = $this->inputIdentity($log, $sections, $transcript);
@@ -259,7 +261,7 @@ class SermonExtractionPlanResolver
             'method' => 'identified_sections',
             'decision' => $risks === [] ? 'section_exact' : 'review',
         ];
-        if ($transcript !== null) {
+        if ($transcript !== null || ! $persist) {
             return $composition;
         }
         $upgrade = null;
@@ -763,14 +765,14 @@ class SermonExtractionPlanResolver
      * @param  array{section_id: int, start_time: float, end_time: float}|null  $heldSpanAuthority
      * @return array{mode: 'single_span'|'concat_spans', source: 'service_sections', segments: list<array{start_time: float, end_time: float}>, audio_segments?: list<array{start_time: float, end_time: float}>|null, metadata: array<string, mixed>}
      */
-    public function resolve(MediaProcessingLog $processingLog, ?array $heldSpanAuthority = null, ?ChurchServiceTranscript $transcript = null): array
+    public function resolve(MediaProcessingLog $processingLog, ?array $heldSpanAuthority = null, ?ChurchServiceTranscript $transcript = null, bool $persist = true): array
     {
         // Composed afresh, never read back: a stored composition keeps its identity when the
         // membership rules change (964 kept a cut without its reading). Only the operator's
         // review is reused, and compose() keeps that by identity.
-        $composition = $this->compose($processingLog, $transcript);
+        $composition = $this->compose($processingLog, $transcript, persist: $persist);
         $sections = $processingLog->serviceSections()->orderBy('start_time')->orderBy('id')->get()->values()->all();
-        if ($transcript !== null) {
+        if ($transcript !== null || ! $persist) {
             foreach ($sections as $section) {
                 if ($section->id === ($composition['sermon_section_id'] ?? null)) {
                     $this->applyCompositionState($section, $composition);
@@ -892,6 +894,26 @@ class SermonExtractionPlanResolver
                 'structure_segments' => $structureSpans,
             ],
         ];
+    }
+
+    /**
+     * The edge audit of the sermon cut extraction would make, without writing anything. Edge
+     * questions are asked and answered on this plan and no other: an answer's key names the spans
+     * it was planned from, which composing changes (canary 241's reading runs on to its sermon).
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @throws OutputEdgeTimingsMissing
+     */
+    public function previewEdgeAudit(MediaProcessingLog $processingLog): array
+    {
+        $metadata = $this->resolve($processingLog, persist: false)['metadata'];
+
+        if (($metadata['reason'] ?? null) === 'edge_word_timings_missing') {
+            throw new OutputEdgeTimingsMissing((string) $metadata['edge_word_timings_error'], $metadata['edge_word_timings_window'] ?? null);
+        }
+
+        return $metadata['cue_edge_widening'] ?? [];
     }
 
     public function hasAutoExtractableSermonSection(MediaProcessingLog $processingLog): bool
