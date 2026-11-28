@@ -11,6 +11,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\SermonExtractionPlanResolver;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The evidence an output's edges are cut from, banked on the run: the dead-feed excision, where a
@@ -152,6 +153,34 @@ class PrepareOutputEdgeEvidence
         $summary['join_check'] = $this->recordJoinCheck($run);
 
         return $summary;
+    }
+
+    /**
+     * Measures the sermon plan's touching joins again where no recorded check still counts, for extraction to call
+     * before it plans. A retry restarts at extraction, after the edge step, and a check measured on older code or
+     * evidence splits nothing, so the join would stay whole with nothing asked (canary 241, 11-28: 26 s of dead air).
+     * As in the edge step (D2), a failure is recorded and never holds the run.
+     */
+    public function renewJoinCheck(MediaProcessingLog $run): void
+    {
+        $joins = app(JoinSpeechEvidence::class);
+
+        try {
+            $plan = $this->resolver->resolve($run, persist: false);
+            $segments = JoinSpeechEvidence::withSplitsRestored($plan['segments'], $plan['metadata']['cue_edge_widening'] ?? []);
+            $unmeasured = array_any(JoinSpeechEvidence::joins($segments), static fn (array $join): bool => $join['touching']
+                && $joins->recordedJoinAt($run, $join['end']) === null);
+
+            if ($unmeasured) {
+                $joins->record($run, $segments);
+            }
+        } catch (\Throwable $exception) {
+            Log::warning('The join check could not be renewed before extraction', [
+                'processing_id' => $run->processing_id,
+                'error' => $exception->getMessage(),
+            ]);
+            $joins->expire($run->fresh() ?? $run, $exception->getMessage(), evenIfNeverRecorded: true);
+        }
     }
 
     /**

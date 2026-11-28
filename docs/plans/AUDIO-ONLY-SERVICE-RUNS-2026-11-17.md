@@ -2679,3 +2679,20 @@ canary database). Evidence in the clone's `storage/scratch/canary/` (`watch-2c-b
   `structure_macro_section`, which holds the sermon; only the five-minute floor rejects a draw (`98105f237`). Re-uploaded as
   run 21238 on that commit (21231 withdrawn): four valid draws, composition passed, sermon 94.5–3,299.7 s held with one
   reference question whose evidence is current. Left held, not cut: nothing past confirmation reads the limit.
+
+**241 settled 11-28** (canary run 21036, clone at `e8c1da04d`).
+- **Opening heard:** the reading starts at 2899.5 s; nothing is spoken before it. The held start (2894.54) opened with
+  room noise.
+- **Delivered cut heard, four rulings:** start, join and end clean; the reading stays, though flagged
+  `sermon_audio_speech_near_noise` (the flag is not yet confirmed on the run). Parts 2899.5–2999.30 and 3025.26–3675.43,
+  750 s, both model-treated, quarantined, unpublished
+  (https://claude.ai/artifact/9vnpU9UT4ueWfTcdnbjLSM).
+- **Defect fixed (`e8c1da04d`):** the edge export and answer commands planned the stored section bounds while extraction
+  runs the reading on to the sermon, so the answer's key differed: reported applied, then asked again.
+- **Defect fixed 11-28: a retry could drop a join split silently.** The 11-22 join check lacked the evidence identity
+  required since 11-25, so the planner ignored it; a retry restarts at extraction and did not re-measure. The plan kept
+  26 s of dead air and asked nothing. `historic-import:prepare-output-edges 21036` restored the split before 241's resume.
+  Extraction now measures any touching join with no current check before it plans
+  (`PrepareOutputEdgeEvidence::renewJoinCheck`); a failure is recorded and holds nothing (D2).
+  `RecordDeferredCorpusRerunMedia` records its comparison plan without this, and cuts nothing.
+- **Seen, not checked:** the completed run's `manual_review` metadata still reads `required` from the failed retry.

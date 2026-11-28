@@ -143,12 +143,13 @@ class JoinSpeechEvidence
 
     /**
      * Withdraw a check the run can no longer stand behind: its plan no longer joins, or its refresh failed. A run that
-     * never had one is left without one. Review finding 4 (2026-11-23): an old check left in place was matched by cut
-     * time alone, so J4 could split on a summary the current plan was never measured for.
+     * never had one is left without one, unless a check was owed and could not be taken. Review finding 4
+     * (2026-11-23): an old check left in place was matched by cut time alone, so J4 could split on a summary the current
+     * plan was never measured for.
      */
-    public function expire(MediaProcessingLog $run, ?string $reason = null): void
+    public function expire(MediaProcessingLog $run, ?string $reason = null, bool $evenIfNeverRecorded = false): void
     {
-        if (! is_array($run->processing_metadata?->raw[self::METADATA_KEY] ?? null)) {
+        if (! $evenIfNeverRecorded && ! is_array($run->processing_metadata?->raw[self::METADATA_KEY] ?? null)) {
             return;
         }
         $run->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, self::METADATA_KEY => array_filter([

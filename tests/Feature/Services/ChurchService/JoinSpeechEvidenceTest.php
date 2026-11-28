@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Services\ChurchService;
 
 use App\Contracts\ServiceTranscriptionInterface;
+use App\Jobs\ExtractSermon;
 use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\JoinSpeechEvidence;
 use App\Services\ChurchService\PrepareOutputEdgeEvidence;
@@ -12,6 +13,8 @@ use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
@@ -237,6 +240,77 @@ class JoinSpeechEvidenceTest extends TestCase
             'join_check' => [...$metadata['join_check'], 'rule' => 'join-check-v0']]);
 
         self::assertNull(app(JoinSpeechEvidence::class)->recordedJoinAt($run->fresh(), 50.0));
+    }
+
+    /**
+     * Canary 241, 11-28: a retry restarts at extraction, after the step that measures joins, so a check that no longer
+     * counted (older code or evidence) left the join whole, with 26 s of dead air and nothing asked.
+     */
+    #[Test]
+    public function extraction_measures_a_join_whose_check_is_out_of_date_before_it_plans_the_cut(): void
+    {
+        $run = $this->recordedRun();
+        app(JoinSpeechEvidence::class)->record($run, self::TOUCHING);
+        Config::set('media-processing.media_processing_version', (int) config('media-processing.media_processing_version') + 1);
+        $planned = $this->extract($run);
+
+        self::assertSame('complete', $planned['join']['evidence'] ?? null, 'the cut was planned without a current join check');
+        self::assertSame(2, $this->decodes);
+    }
+
+    #[Test]
+    public function extraction_leaves_a_current_join_check_as_it_is(): void
+    {
+        $run = $this->recordedRun();
+        app(JoinSpeechEvidence::class)->record($run, self::TOUCHING);
+        $recordedAt = $run->fresh()->processing_metadata['join_check']['recorded_at'];
+        $this->travel(1)->minutes();
+        $planned = $this->extract($run);
+
+        self::assertSame('complete', $planned['join']['evidence'] ?? null);
+        self::assertSame($recordedAt, $run->fresh()->processing_metadata['join_check']['recorded_at']);
+        self::assertSame(1, $this->decodes);
+    }
+
+    /** The check never holds a run (D2): where it cannot be taken, the join stays whole and the run says why. */
+    #[Test]
+    public function a_join_check_extraction_cannot_take_is_recorded_and_never_stops_the_cut(): void
+    {
+        $run = $this->recordedRun();
+        $this->mock(JoinSpeechEvidence::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('recordedJoinAt')->andReturnNull();
+            $mock->shouldReceive('record')->andThrow(new \RuntimeException('no recording'));
+            $mock->shouldReceive('expire')->once()->withArgs(static fn (MediaProcessingLog $log, string $reason, bool $evenIfNeverRecorded): bool => $reason === 'no recording' && $evenIfNeverRecorded);
+        });
+
+        $planned = $this->extract($run);
+
+        self::assertTrue($planned['planned'], 'extraction still planned its cut');
+    }
+
+    /**
+     * Runs extraction against a plan with one touching join, which then parks the run so nothing is cut.
+     *
+     * @return array{planned: bool, join: array<string, mixed>|null}
+     */
+    private function extract(MediaProcessingLog $run): array
+    {
+        Mail::fake();
+        Queue::fake();
+        $seen = ['planned' => false, 'join' => null];
+        $this->mock(SermonExtractionPlanResolver::class, function (MockInterface $mock) use (&$seen, $run): void {
+            $mock->shouldReceive('resolve')->andReturnUsing(function (MediaProcessingLog $log, ?array $authority = null, mixed $transcript = null, bool $persist = true) use (&$seen, $run): array {
+                if ($persist) {
+                    $seen = ['planned' => true, 'join' => app(JoinSpeechEvidence::class)->recordedJoinAt($run->fresh(), 50.0)];
+                }
+
+                return ['mode' => 'concat_spans', 'source' => 'service_sections', 'segments' => self::TOUCHING, 'metadata' => ['requires_review' => true]];
+            });
+        });
+
+        app()->call([new ExtractSermon($run->fresh()), 'handle']);
+
+        return $seen;
     }
 
     private function recordedRun(): MediaProcessingLog

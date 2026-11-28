@@ -20,6 +20,7 @@ use App\Mail\ManualReviewRequired;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\AudioSpanPair;
+use App\Services\ChurchService\PrepareOutputEdgeEvidence;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Media\Audio\AudioTreatmentSettings;
@@ -93,6 +94,9 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
 
             // Update status to show sermon extraction is starting
             $this->markProcessingRunAsProcessing($this->processingLog, 'extraction');
+
+            app(PrepareOutputEdgeEvidence::class)->renewJoinCheck($this->processingLog);
+            $this->processingLog->refresh();
 
             $extractionPlan = $planResolver->resolve($this->processingLog);
             if (app(EnsembleReviewGate::class)->requiresReview($this->processingLog, $extractionPlan['segments'])) {
