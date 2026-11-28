@@ -91,6 +91,11 @@ class ProcessingInitiator
 
             if ($serviceDateOverride !== null) {
                 $baseMetadata['date_extraction_method'] = 'service_context';
+            } else {
+                $extractedIdentity['extracted_date'] = $this->metadataService
+                    ->extractDateFromVideo($file, $clientFileDate)
+                    ->toDateString();
+                $baseMetadata['date_extraction_method'] = 'video_metadata_or_filename';
             }
 
             if ($serviceOverride instanceof SermonService) {
