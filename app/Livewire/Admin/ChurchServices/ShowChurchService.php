@@ -7,6 +7,7 @@ namespace App\Livewire\Admin\ChurchServices;
 use App\Actions\ConfirmLivestreamSermonSegment;
 use App\Actions\DeleteLivestreamUpload;
 use App\Actions\ServiceReview\AnswerServiceStructureEnsembleQuestion;
+use App\Actions\ServiceReview\ConfirmNoSermon;
 use App\Actions\ServiceReview\ResolvePendingStructureMerge;
 use App\Actions\ServiceReview\ReviewChurchServiceEvidence;
 use App\Data\ServiceStructure;
@@ -84,6 +85,9 @@ class ShowChurchService extends Component
     /** @var array<string, string> */
     public array $ensembleAbsenceExplanation = [];
 
+    /** @var array<int, string> What happened instead of a sermon, by held processing run */
+    public array $noSermonExplanation = [];
+
     #[Url(except: false)]
     public bool $edit = false;
 
@@ -126,6 +130,10 @@ class ShowChurchService extends Component
             'evidenceProposals' => $evidenceProposals,
             'evidenceChangedSinceLoad' => $latestProposalId > $this->loadedProposalMaxId,
             'ensembleReviewPanels' => $this->ensembleReviewPanels(),
+            'noSermonRunIds' => app(ChurchServiceProcessingRunQuery::class)->forService($this->churchService)
+                ->filter(fn (MediaProcessingLog $run): bool => app(ConfirmNoSermon::class)->offeredFor($run))
+                ->pluck('id')
+                ->all(),
             'ensembleSectionTypes' => array_map(
                 static fn (ServiceSectionType $type): array => ['id' => $type->value, 'name' => $type->label()],
                 ServiceSectionType::cases(),
@@ -709,6 +717,28 @@ class ShowChurchService extends Component
 
         $label = $resolution === 'accept_incoming' ? 'Incoming items applied' : 'Current structure preserved';
         $this->success($label.'. Merge resolved.');
+    }
+
+    public function confirmNoSermon(int $processingLogId): void
+    {
+        $this->authorizeAdmin();
+
+        $log = MediaProcessingLog::query()->findOrFail($processingLogId);
+
+        if (! $this->processingLogMatchesService($log)) {
+            abort(404);
+        }
+
+        try {
+            app(ConfirmNoSermon::class)->execute($log, $this->noSermonExplanation[$processingLogId] ?? '', (int) Auth::id());
+        } catch (\InvalidArgumentException $exception) {
+            $this->error($exception->getMessage());
+
+            return;
+        }
+
+        unset($this->noSermonExplanation[$processingLogId]);
+        $this->success('Recorded as a service with no sermon. The run is finishing.');
     }
 
     private function processingLogMatchesService(MediaProcessingLog $processingLog): bool

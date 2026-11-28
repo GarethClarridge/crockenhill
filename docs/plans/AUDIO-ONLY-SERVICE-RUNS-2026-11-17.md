@@ -5,6 +5,9 @@
 holding the archive canary and weekly rollout pending the fixes and acceptance checks in §13.
 Q1–Q4, Q6, Q7 settled; Q5 replaced by an automatic per-part choice, settled 11-19 (§12.3). Nothing
 processed, exported or released.
+**Status (11-28):** canary runs 128, 235, 241 and 511 settled by listening and ruling, and three code faults fixed
+(edge answers, join checks lost on retry, no way to answer "no sermon"); see the dated notes at the end and §15.5.
+Next: the checks still owed under §15.3 item 1, the one `MediaProcessingVersion` bump, then stage C parts 3–5.
 **Origin:** Operator, 2026-11-17, after the speaker-library listening (video plan W12 step 4): "the much
 older 'sermons' might benefit from being put through the whole pipeline, as some of these appear to be
 whole services. Also audio quality is sometimes poor and could be improved."
@@ -2492,6 +2495,13 @@ provisional; the window hashes and held-out listening are not done). Each fix st
    and 241's opening question, then hear their delivered cuts, the outstanding 235 edge and the moved songs. Include weekly audio,
    plain sermon audio and a real video/MP3 pair. None of the 596 ruled-endings fixtures carries the new lead-in or join-check
    sidecars, so replay with fresh evidence and listen to moved edges at normal speed.
+
+   **Where item 1 stands, 11-28.**
+   - **Done:** 241's opening and delivered cut; both of 128's Amens and its disputes (they affect no output); the 235
+     edge (end right, opening wrong and left as a known case). D25 A3–A6 are not built (11-27, §14.5c).
+   - **Still owed:** the independent ground truth on the frozen candidate; L3/L4 (§14.5c; whether re-transcription
+     leaves anything in them has not been checked); the moved songs; weekly audio, plain sermon audio and a real
+     video/MP3 pair; the fresh-evidence replay and listening to moved edges.
 2. **Prove publication and reversal.** Close blockers 1–3 and findings 11, 13, 15 and 16. Complete §13.3 on a production-shaped
    destination, including:
    - 233/235 with shifted IDs
@@ -2635,7 +2645,13 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
       dedup key). Re-apply the recorded rulings where the evidence still fits; anything newly raised is a finding.
 - [ ] Check content against the ground truth (`storage/scratch/audio-only-20261118/a3/GROUND-TRUTH.md`, §8's pass criteria):
       - first and last substantive words, every join, songs, partials and exclusions;
-      - 128's two disputes, 241's opening, the 235 edge (`s235-edge`) and the moved songs.
+      - the moved songs, and these heard results of 11-28 (notes at the end of this plan):
+        - **241:** starts 2899.5; parts end 2999.30 and restart 3025.26; ends 3675.43; the reading stays.
+        - **128:** the reading's Amen is whole at 1510.70 (today's code holds that end); the sermon's at 3250.40
+          (known to be cut clipped at 3249.74). Its notices disputes need no answer.
+        - **235:** should start 2166.4 (known to open at 2134.92) and ends right at 3918.56.
+        - **511:** the Jonah talk (about 793–2035) is the sermon: type its section as the sermon.
+        - **516, 518:** answer "Confirm no sermon".
 - [ ] One listening page for what needs the operator's ear only (triage from words and levels first).
 
 **4. Real-bundle release rehearsal** (the parts the rehearsal test cannot cover)
@@ -2725,3 +2741,12 @@ canary database). Evidence in the clone's `storage/scratch/canary/` (`watch-2c-b
   - Measured, 453 local and 21 canary sermons: 49 have a quiet of 10 s or more starting in the first 90 s, mostly after
     the passage announcement. Of 24 cuts with an unsectioned introduction, two have one near the start (235 and run
     1352, whose announcement precedes it). Replay: `storage/scratch/introgap-20261128/`.
+
+**511 ruled 11-28** (canary run 21040): the children's talk on Jonah, about 793–2035 s, is this recording's sermon (the
+archive entry's title, series *Family Service*). The "unintelligible remainder" is digital silence from 2231.6 s to the
+end, not speech. Not yet applied on the run.
+- **"No sermon" answer built 11-28** (`ConfirmNoSermon`): a composition held with no sermon section (516, 518) had
+  nothing to answer, since only the structure model could assert absence. The service's admin page now offers it with an
+  explanation; it records the absence, confirms the service where no occasion is proposed, and resumes the run, which
+  ends on the existing no-sermon path. Not covered: 498, which failed validation with no sections. Not applied to any
+  canary run; Dusk not run.

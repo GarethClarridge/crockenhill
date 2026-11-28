@@ -1830,7 +1830,7 @@ the state column here in place; no diaries.
 | 15 Pending production actions | Not reconciled since 10-16 | W10 |
 | 16 Production configuration and capacity (new) | Unknown: droplet size, `.env.production` values, image contents, time per service | W10 |
 | 17 Speaker naming (new; G15) | 11-26: built and applied to local sermons (299 named, 48 waiting) and talks (260 named); production not deployed (W12 "Built and applied") | W12 |
-| 18 Archive canary (new; G17) | 11-20: canary runs on `../crockenhill-audio-canary`; 4 defects fixed; holds open on 511, 516, 518, 154, 128, 241, 540, 545 and 498; A3 ground truth and the export/import/release/rollback rehearsal not done | W18 |
+| 18 Archive canary (new; G17) | 11-20: canary runs on `../crockenhill-audio-canary`; 4 defects fixed; holds open on 511, 516, 518, 154, 128, 241, 540, 545 and 498; A3 ground truth and the export/import/release/rollback rehearsal not done. 11-28: held cases settled; checks, version bump and stage C parts 3–5 owed | W18 |
 | 19 Wrong-recording checks (new 11-26) | 11-27: both checks built test first and running in `ProcessTranscriptWithAI`, committed (`6afa83802`, `1b6d1f174`); each raises a hold and withdraws nothing. Duplicate audio: 3 pairs held in 788,140 local pairs at the shipped 0.90 (62 at the brief's 0.75). Filed passage: 1 hold in 455 sermons with a banked analysis; 802 historic sermons unmeasured (no transcript). Evidence `storage/scratch/wrong-recording-20261127-wp19/report.md` | W19 |
 
 **W1 — Master green.** Three tests fail in CI only, all checking media inside a run's recorded
@@ -2492,7 +2492,9 @@ production) stands until this is deployed. A rota found later is one more writte
 archive runs on the same frozen revision as the round, so its canary must pass before the freeze:
 [audio-only plan](AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md) §8 stage C's content, publication and effort
 bar, A3's written ground truth, the open holds settled, and the capacity figures (§8) that size the
-archive dispatch. A defect it finds is a commit before W13, like any other. *Done when* stage C's
+archive dispatch. A defect it finds is a commit before W13, like any other.
+*11-28:* the held cases are settled (audio plan, notes at the end); still owed are §15.3 item 1's remaining checks,
+the processing-version bump, and stage C parts 3–5. *Done when* stage C's
 pass is recorded and the held-out recordings for stage D are named.
 
 **W19 — Catch a wrong recording (row 19; planned 11-26, built 11-27).** Operator, asked whether the
