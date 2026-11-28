@@ -2696,3 +2696,32 @@ canary database). Evidence in the clone's `storage/scratch/canary/` (`watch-2c-b
   (`PrepareOutputEdgeEvidence::renewJoinCheck`); a failure is recorded and holds nothing (D2).
   `RecordDeferredCorpusRerunMedia` records its comparison plan without this, and cuts nothing.
 - **Seen, not checked:** the completed run's `manual_review` metadata still reads `required` from the failed retry.
+
+**128 looked at 11-28** (canary run 21029, read-only, today's code).
+- **Disputes left unanswered:** the booklet invitation (3252.35–3326.51) and the closing hymn instructions
+  (3351.07–3392.83) affect no output. They only refuse a retry of this run. Not recomposed under today's rules.
+- **Both Amens heard** (https://claude.ai/artifact/1UKxxdrfyq8kWQrzEdXegq): the reading's is whole ending at 1510.70, the
+  sermon's at 3250.40. Nothing was recorded on the run.
+- **Reading end:** today's code holds it (`spoken_end_thought_unresolved`, 1510.31), so nothing would be cut clipped.
+- **Sermon end cut clipped at 3249.74, asking nothing: left as a single case, 11-28.** The section ends 0.04 s after its
+  last cue ("Amen", to 3249.7) and the next cue is 2.7 s on, so the end gets no word placement, and no rule reads the
+  sound there, which is still up. **No rule change.**
+  - Ends the planner never placed: 27 of 657 on local video (4%, 5 of them final), 10 of 29 on the canary (7 final).
+    About half the video figures are stored plans.
+  - Heard: the five unheard final ends with sound at the cut are all whole
+    (https://claude.ai/artifact/VWBXmNfGhVPTzbtFYAUTQR). With 241 (whole) and 128 (clipped), 1 of 7 heard is clipped.
+  - Loudness alone cannot detect a clipped word: placed ends carry sound past the cut more often than unplaced ones.
+  - Replays: `storage/scratch/endsound-20261128/`.
+
+**235 edges heard 11-28** (canary run 20957, https://claude.ai/artifact/F8gNWwHqfDB2EQxHQNzoMJ), closing `s235-edge`.
+- **End:** right, at 3918.56.
+- **Start: wrong.** The sermon should start at 2166.4, not 2134.92. Today's cut opens on "Now we're going to sing a
+  hymn at the stage", then about 28 s of near silence (the hymn is not on the tape), then the passage announcement.
+  The unsectioned stretch before the reading is taken whole because it names the passage
+  (`readingIntroduction`), against K22: a sentence that only arranges what happens next is left out.
+  - **Left as a single known case, operator, 11-28; no rule.** The gap is partly a very faint recording of a hymn and
+    partly silence, so it may be hard to detect, and a rule fitted to one example could cut a faint reader. Watch for it
+    in the held-out set (older tapes). Nothing was recorded on the canary run.
+  - Measured, 453 local and 21 canary sermons: 49 have a quiet of 10 s or more starting in the first 90 s, mostly after
+    the passage announcement. Of 24 cuts with an unsectioned introduction, two have one near the start (235 and run
+    1352, whose announcement precedes it). Replay: `storage/scratch/introgap-20261128/`.
