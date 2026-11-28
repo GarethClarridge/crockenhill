@@ -2566,7 +2566,9 @@ provisional; the window hashes and held-out listening are not done). Each fix st
        openings were heard and ruled right**, 10-12 to 10-22, before K22 (1203, 1237, 1255, 1268, 1310, 1311,
        1325); 26 are unheard. What is at stake is a few seconds of introduction on each. Whisper's full stops decide
        the sentence, and they can split one spoken sentence (21240's "…reading now, it's from Philippians 2" has no
-       pause), so a built rule would inherit that error.
+       pause), so a built rule would inherit that error. **Decided 11-28: accepted either way, not built.** An
+       opening on such a sentence, or just after it, is right; neither is asked in review (operator: "It's
+       acceptable either way").
    - **L3/L4 are not owed for the audio dispatch (checked 11-28).** Of the canary's 30 runs on the clone, 13 carry
      recorded loop blocks (20 blocks). None was repaired: the runs were decoded 11-19/20, before L1 was built on 11-23,
      so L1 repairs them on the re-run. Against every sermon and talk bound and tape join (±30 s):
