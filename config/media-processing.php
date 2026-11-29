@@ -407,7 +407,10 @@ return [
     // 15: 14 less the smeared-prayer song-end bound, which cut 12 of the 20 song ends it moved (10-20).
     // 16: a song running into another ends at the quietest second when a broken transcript hid it, and
     //     K16 sees a song that overlaps the sermon's end (10-20).
-    'media_processing_version' => 16,
+    // 17: the speech treatment chooses each part's denoiser (B22), keeps the checks it banked while cutting,
+    //     honours a run's denoise override, and the content-word line is 0.76; tape joins lose their silence
+    //     and a sermon cut loses leading quiet (11-20 to 11-28, the audio-only plan's one bump).
+    'media_processing_version' => 17,
 
     'video_extraction' => [
         'reencode_crf' => (int) env('VIDEO_EXTRACTION_REENCODE_CRF', 23),

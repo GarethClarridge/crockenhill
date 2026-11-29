@@ -1816,7 +1816,7 @@ the state column here in place; no diaries.
 | 1 Edge evidence and complete replay | Passed on `9ec03a526` (11-14); owed on the candidate | W13 |
 | 2 Acceptance checks that mean reprocessing | 11-27: measured on a 45-run sample. No new shared cut-changing cause shown; L1–L6 triaged with no listening needed; join argument integrity and song stage 2 remain unassessed until the round; evaluator fixed for deleted subjects (`w9-acceptance-20261127/report.md`, W9 note) | W9 |
 | 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16); **Closed 11-27:** remainder listed (W5 note); low-confidence question kept; hand setting left to the round | W5 |
-| 4 Stopped runs | 11-17: 954 corrected to 2 John 1:10-11 (curated); 844's Luke 1:26–56 confirmed from its analysis, X13 clean-up has run. Owed: operator review of 569 then re-extract; 945's review (`named-runs-20261117-wp08/report.md`) | W8 |
+| 4 Stopped runs | 11-17: 954 corrected to 2 John 1:10-11 (curated); 844's Luke 1:26–56 confirmed from its analysis, X13 clean-up has run. Owed: operator review of 569 then re-extract; 945's review (`named-runs-20261117-wp08/report.md`). **11-29: no re-extract owed** (20934 typed the address `sermon`, sermon 1314 exists); 945's merge is moot under S18 (W8 note) | W8 |
 | 5 Bytes and tags | Done; 49 sermons and 6 songs re-encode in the round (`peak-1055-20261112/pns-manifest.json`) | W13 |
 | 6 Production census and rehearsal | Tooling built; server visit owed | W10 |
 | 7 Talk-type detection and confirmation | 11-17: proposals stored on 283 of 334 (255 by model, $0.31); 201 of 225 typed match the labels, no exposing error. Bar ruled (T12); automatic confirmation, T11 withholding and the approval change built (`31b5d9278`) and applied: 165 confirmed, 6 withheld, 163 of 334 still questions. **W11 done.** Talks still wait on a named speaker (P8, W12) (`talk-types-20261117-wp11/report.md`) | W11 |
@@ -2163,6 +2163,16 @@ residue (operator, 11-17).
 1380: sermon 844 now reads Luke 1:26–56 with no provenance; confirm and record it, and check
 that X13's seeded-residue clean-up has run on it (844 is one of the three seeder rows). 945: open
 review. 1107 and 1143 stay held. *Done when* each is finished or listed held in the freeze record.
+
+**W8, 11-29 (read-only).** *20934:* the Psalm 77 address came back typed `sermon` (section 363194,
+181.0–941.3 s), and sermon 1314 (2024-05-12 evening, Psalms 77:1-20, 919.37 s, quarantined) was cut
+from it, so the handoff's retype and `sermons:re-extract` (needed only for a `short_talk` result) are
+not owed. What is left is the operator's listen, and the round re-cuts it on version 17 anyway.
+*945:* the open answer is the All People/doxology merge (§679/§680, `run-945-doxology-20261115-wp48/`).
+Both sections fall within §678–683, which S18 counts as played recordings, so after the round's
+`MarkPlayedRecordings` step they make no clip whatever their structure. The merge answer is not
+banked: the round's marking settles the output, and the three accepted edges (§671, §683, §687) are
+checked against the round's cuts instead. W8 closes with 1107 and 1143 held, 1019 named residue (X15).
 
 **W9 — Pre-freeze acceptance on the historic outputs (row 2).** The audit's "Before the freeze"
 lanes, agent-first, on a declared sample of historic services and the replay's planned cuts:

@@ -98,6 +98,40 @@ class MediaProcessingRunTransitionServiceTest extends TestCase
         $this->assertSame('ratio_below_threshold', $log->manualReviewMetadata()['reason_code']);
     }
 
+    /**
+     * A run held for review and then re-cut by re-extraction, not confirmation (canary runs
+     * 21036 and 21240, 11-28), completed still reading `required`, so its metadata named an open
+     * review on a finished run.
+     */
+    #[Test]
+    public function completing_a_run_closes_a_review_still_marked_required(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create();
+        $this->service->markForManualReview($log, 'sermon_edge_unresolved', 'An edge needs an answer.');
+
+        $this->assertTrue($this->service->markAsCompleted($log->fresh(), 'completed'));
+
+        $review = $log->fresh()->manualReviewMetadata();
+        $this->assertSame('resolved', $review['status']);
+        $this->assertSame('sermon_edge_unresolved', $review['reason_code']);
+        $this->assertSame('completion', $review['resolved_by']);
+        $this->assertNotNull($review['resolved_at']);
+    }
+
+    #[Test]
+    public function completing_a_run_leaves_a_confirmed_review_as_it_was(): void
+    {
+        $user = User::factory()->create();
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create();
+        $this->service->markForManualReview($log, 'sermon_recut_much_shorter', 'Shorter than the incumbent.');
+        $this->service->confirmManualReview($log->fresh(), $user->id);
+        $confirmed = $log->fresh()->manualReviewMetadata();
+
+        $this->service->markAsCompleted($log->fresh(), 'completed');
+
+        $this->assertSame($confirmed, $log->fresh()->manualReviewMetadata());
+    }
+
     #[Test]
     public function it_confirms_a_manual_reviewed_sermon_segment(): void
     {

@@ -99,13 +99,41 @@ class MediaProcessingRunTransitionService
         ?string $step = null,
         ?string $errorMessage = null
     ): bool {
-        return $this->updateRunFields($processingLog, [
+        $attributes = [
             'status' => ProcessingStatus::Completed,
             'current_step' => ProcessingStep::canonicalize($step ?? 'completed'),
             'completed_at' => now(),
             'error_message' => $errorMessage,
             'dedup_key' => $processingLog->historicImportJobKey(),
-        ]);
+        ];
+
+        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
+
+        if (data_get($metadata, 'manual_review.status') === 'required') {
+            $attributes['processing_metadata'] = $this->closeOpenReview($metadata);
+        }
+
+        return $this->updateRunFields($processingLog, $attributes);
+    }
+
+    /**
+     * A run reaches completion past its hold only by a route that settled it, such as a
+     * re-extraction rather than a confirmation, so a review still marked required is closed,
+     * keeping its reason as history.
+     *
+     * @param  array<string, mixed>  $metadata
+     * @return array<string, mixed>
+     */
+    private function closeOpenReview(array $metadata): array
+    {
+        $metadata['manual_review'] = [
+            ...$metadata['manual_review'],
+            'status' => 'resolved',
+            'resolved_by' => 'completion',
+            'resolved_at' => now()->toIso8601String(),
+        ];
+
+        return $metadata;
     }
 
     /**
