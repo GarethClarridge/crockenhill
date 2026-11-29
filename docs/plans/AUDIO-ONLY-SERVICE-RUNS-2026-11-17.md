@@ -8,6 +8,9 @@ processed, exported or released.
 **Status (11-28):** canary runs 128, 235, 241 and 511 settled by listening and ruling, and three code faults fixed
 (edge answers, join checks lost on retry, no way to answer "no sermon"); see the dated notes at the end and §15.5.
 Next: the checks still owed under §15.3 item 1, the one `MediaProcessingVersion` bump, then stage C parts 3–5.
+**Status (11-29):** the bump is made (version 17, `7c11c5e35`); the clone is on `56f392908` and stage C part 3 is
+prepared but not started, blocked only on the Staging drive (unplugged 11-29). **Order changed 11-29: stage C part 3
+runs before the video plan's pre-freeze edge pass**, not after it (§15.3 item 1, notes at the end).
 **Origin:** Operator, 2026-11-17, after the speaker-library listening (video plan W12 step 4): "the much
 older 'sermons' might benefit from being put through the whole pipeline, as some of these appear to be
 whole services. Also audio quality is sometimes poor and could be improved."
@@ -2486,6 +2489,10 @@ provisional; the window hashes and held-out listening are not done). Each fix st
     file's own note says to bump it for treatment changes. Left for the operator, since a bump marks every earlier run
     stale; each part's choice and thresholds are recorded on the run either way. *Operator, 11-25:* bump once,
     after 8(c) and 12(a) settle, so earlier runs go stale in one wave rather than two. (8(c) closed unbuilt 11-28.)
+    **Bumped 11-29 to 17 (`7c11c5e35`).** The wave is wider than "earlier runs": `OutputEdgeWordTimings`,
+    `SongEndStems` and `JoinSpeechEvidence` accept banked evidence only under the current signature, so every banked
+    edge decode, song-end stem and join check on main as well as the clone is now stale (the ruled-endings fixtures
+    are not: each pins its own config).
 
 ### 15.3 Before the 773-recording dispatch
 
@@ -2573,6 +2580,14 @@ provisional; the window hashes and held-out listening are not done). Each fix st
          edge step only on the 172 runs that lack evidence, rebind the captures whose cuts moved (106 cases on 46
          runs), and listen only to the edges that still move. Order: last edge change → that pass → stage C part 3 on
          the same candidate → freeze. This item no longer owes its own replay.
+       - **Superseded 11-29: scope and order.** *Scope:* the version 17 bump made every member's banked evidence
+         stale, so the pass covers all 450 round members (membership re-run 11-29), not the 172 runs above.
+         *Order:* **stage C part 3 first, then the edge pass, then the freeze.** The two share the host Whisper and
+         classifier, so they run one after the other; the canary takes hours and the pass about 9–10 (the runbook's
+         8 hours per 400 runs). A canary defect becomes a commit; run first, a fix that moves edges lands before the
+         long pass instead of re-deciding part of it. If a commit after the pass moves windows or the signature, the
+         affected windows are decoded again before the freeze (runbook §4.2). Handoff:
+         `storage/scratch/edge-pass-20261129/README.md`.
      - **K22 arranging sentences at the cut's opening, measured 11-28** (`storage/scratch/k22-arranging-20261128/`,
        read-only, by Whisper's sentences): of 470 sermon cuts (main's 453 plus the canary's), **33 (7%)** open on a
        separate sentence that only arranges who reads, before the passage announcement ("We're going to have our
@@ -2713,11 +2728,13 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
 - [ ] The clone's `.env` still blanks `HOST_FFMPEG_URL`, because the host ffmpeg maps main's real paths.
 
 **1. Bring the clone to the candidate**
-- [ ] Pin the commit: `git fetch origin master && git checkout -B audio-canary-20261119 <master HEAD>`. Record it here.
-- [ ] Apply pending migrations to the canary database only, after `migrate:status` lists them. At least
+- [x] Pin the commit: `git fetch origin master && git checkout -B audio-canary-20261119 <master HEAD>`. Record it here.
+      **11-29: `56f392908`.**
+- [x] Apply pending migrations to the canary database only, after `migrate:status` lists them. **11-29: none pending.** At least
       `2026_11_25_083414` (`rolled_back_at`) and `2026_11_25_151806` (`audio_duration`).
-- [ ] Restart the canary workers. Check `ps` ELAPSED and that `CodeRevision` equals main's.
-- [ ] **Freeze point.** Parts 3–5 need the frozen candidate: the one `MediaProcessingVersion` bump (§15.2; 8(c) closed
+- [ ] Restart the canary workers. Check `ps` ELAPSED and that `CodeRevision` equals main's. **11-29:** revisions equal
+      (`d1e39714…`) after `56f392908`; workers not restarted (they need the drive's binds back first).
+- [x] **Freeze point** (bumped 11-29, `7c11c5e35`). Parts 3–5 need the frozen candidate: the one `MediaProcessingVersion` bump (§15.2; 8(c) closed
       unbuilt 11-28, so it no longer gates this). Parts 2a–2c do not, and can run first.
 
 **2. Measurements that do not need the freeze**
@@ -2853,3 +2870,29 @@ end, not speech. Not yet applied on the run.
   explanation; it records the absence, confirms the service where no occasion is proposed, and resumes the run, which
   ends on the existing no-sermon path. Not covered: 498, which failed validation with no sections. Not applied to any
   canary run; Dusk not run.
+
+**11-29: bump made, stage C part 3 prepared, order changed** (main `56f392908`; nothing processed).
+- **Version 17** (`7c11c5e35`), the one bump of §15.2. It makes every banked edge decode, song-end stem and join check
+  stale on main and the clone alike (§15.2 note), so the video plan's pre-freeze edge pass covers all 450 members.
+- **Defect fixed, same commit: a completed run could still read `manual_review.status = required`** (21036, 21240:
+  re-cut by re-extraction, never confirmed). `MediaProcessingRunTransitionService::markAsCompleted` now closes such a
+  review as `resolved` by `completion`, keeping its reason; a confirmed review is untouched. Every reader that decides
+  anything also checks `failed`/`manual_review_required`, so no output or count changed; the flag misled queries.
+  Tests red first (`MediaProcessingRunTransitionServiceTest`). Full suite 12,523 green, PHPStan 0, Pint clean.
+- **Defect fixed (`56f392908`): Finder files moved the code revision.** `CodeRevision` hashed `.DS_Store` (and would
+  hash `._*`), the only difference between main and the clone on 11-19 and 11-29; a folder opened in Finder mid-round
+  would have moved the frozen revision and stranded dispatch and evidence checks. They are now skipped; an untracked
+  code file still counts (`CodeRevisionTest::finder_metadata_does_not_change_the_revision`, red first).
+- **Prepared on the clone, not run** (`storage/scratch/canary/stagec-20261129/`, README in order): `withdraw.php` (dry
+  by default; the dry run names the 24 runs), `occasions.txt` for the dispatcher, `rulings-before-rerun.json` (every
+  answer on the current runs by archive sermon id, to match to the new runs' questions by content; answers held only
+  in this plan are listed in the README: 493 absent, 511 Jonah talk = sermon, 516/518 no sermon, 514 partial), and
+  `check.php`, the ground truth above as an automatic check (start passes in [t−1.5, t+0.8], end in [t−0.8, t+2.0],
+  K22 openings either way). **Baseline on the 11-20/21 runs:** misses only where expected: 38's start and end, 216's
+  end (hymn introductions), 154's end (owed a listen), 235's start and 128's end (single cases), 540's start, 511 not
+  cut, and 0 song sections on every two-side service.
+- **Blocked:** the Staging drive was unplugged on 11-29; the clone's disks and main's `historic-work` are on it. When it
+  is back, check Docker sees the owner-only folders before restarting workers (README step 0).
+- **Order changed (operator, 11-29): stage C part 3 before the edge pass** (§15.3 item 1). Then parts 4–5, then the
+  video plan's W13.
+

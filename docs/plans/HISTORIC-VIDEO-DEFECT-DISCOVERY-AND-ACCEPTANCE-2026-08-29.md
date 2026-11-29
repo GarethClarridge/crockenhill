@@ -13,6 +13,11 @@ backend's measurement runs after the round, on whisper-1's replacement, before t
 **OpenAI retires both production transcription models on 2027-02-26.** See
 [the production transcription migration](#production-transcription-migration-planned-2026-11-19) in §4.2.
 
+**State 11-29:** the one `MediaProcessingVersion` bump is made (17, `7c11c5e35`), which makes every banked edge
+decode stale, so the pre-freeze edge pass now covers all 450 round members. **Order before the freeze (11-29):**
+archive canary re-run (W18, stage C part 3) → edge pass on the 450 → replay and inventory → W13 → freeze. Both
+the re-run and the pass are prepared and wait only on the Staging drive. W8 is closed.
+
 **Start here (11-17):** [§4.1f "Work packages to the last round"](#work-packages-to-the-last-round-review-2026-11-17--follow-these-the-text-below-is-the-record)
 is the ordered list of everything left (W1–W17), with a done-when for each and the operator
 decisions it needs. Everything else in §4 is the record behind it. Where they disagree, the work
@@ -1813,7 +1818,7 @@ the state column here in place; no diaries.
 
 | Row | State 11-17 | Package |
 |---|---|---|
-| 1 Edge evidence and complete replay | Passed on `9ec03a526` (11-14); owed on the candidate | W13 |
+| 1 Edge evidence and complete replay | Passed on `9ec03a526` (11-14); owed on the candidate. **11-29:** version 17 made all banked edge evidence stale; the pass covers all 450 members (`edge-pass-20261129/README.md`, four run lists) and runs after W18's re-run, before W13 | W13 |
 | 2 Acceptance checks that mean reprocessing | 11-27: measured on a 45-run sample. No new shared cut-changing cause shown; L1–L6 triaged with no listening needed; join argument integrity and song stage 2 remain unassessed until the round; evaluator fixed for deleted subjects (`w9-acceptance-20261127/report.md`, W9 note) | W9 |
 | 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16); **Closed 11-27:** remainder listed (W5 note); low-confidence question kept; hand setting left to the round | W5 |
 | 4 Stopped runs | 11-17: 954 corrected to 2 John 1:10-11 (curated); 844's Luke 1:26–56 confirmed from its analysis, X13 clean-up has run. Owed: operator review of 569 then re-extract; 945's review (`named-runs-20261117-wp08/report.md`). **11-29: no re-extract owed** (20934 typed the address `sermon`, sermon 1314 exists); 945's merge is moot under S18 (W8 note) | W8 |
@@ -1823,14 +1828,14 @@ the state column here in place; no diaries.
 | 8 Repair route | Done 11-14 | — |
 | 9 Weekly backend | 11-17: W3 decided (R20): production song ends use whisper-1 word ends through the same rule (sample: speech left in 3 of 149, upper bound 5.8%, accepted as residue); built (`02f1c34bd`): an OpenAI-provider run banks all four song-end windows and plans cuts with none unavailable; local timing unchanged. **W3 done.** 11-20: W4 moved out of the pre-freeze work to the transcription migration (R21) | — |
 | 10 Fresh-services trial | Moved after the round as the take-over validation (R16, 11-17) | W17 |
-| 11 CI-validated revision | 11-17: green again from `213a433cc` (W1 done: parallel-token disk roots in two tests, the song handler's audio rule); owed again on the candidate | W13 |
+| 11 CI-validated revision | 11-17: green again from `213a433cc` (W1 done: parallel-token disk roots in two tests, the song handler's audio rule); owed again on the candidate 11-29: `CodeRevision` no longer counts Finder's `.DS_Store`/`._*` (`56f392908`), which had made the clone differ from main and could have moved the frozen revision mid-round | W13 |
 | 12 Windows derived twice | Built (`c0e81c4d6`); evidence top-up not counted | W13 |
 | 13 Missing songs | 11-17: seven added locally (1163–1169; 1165's title and 4345 = "Welcome Home" confirmed by ear) and listed for OpenLP; they bind at W13's replay. **W7 done.** | W7 |
 | 14 Round measures | 11-17: redraw comparison built (`ebd7b718f`). 11-27: stage capacity (wall × width) and logged spend added to `video-pass-status --performance-report` (runbook §5.4). Built; **done when the round's canary shows them** | W6 |
 | 15 Pending production actions | Not reconciled since 10-16 | W10 |
 | 16 Production configuration and capacity (new) | Unknown: droplet size, `.env.production` values, image contents, time per service | W10 |
 | 17 Speaker naming (new; G15) | 11-26: built and applied to local sermons (299 named, 48 waiting) and talks (260 named); production not deployed (W12 "Built and applied") | W12 |
-| 18 Archive canary (new; G17) | 11-20: canary runs on `../crockenhill-audio-canary`; 4 defects fixed; holds open on 511, 516, 518, 154, 128, 241, 540, 545 and 498; A3 ground truth and the export/import/release/rollback rehearsal not done. 11-28: held cases settled; checks, version bump and stage C parts 3–5 owed | W18 |
+| 18 Archive canary (new; G17) | 11-20: canary runs on `../crockenhill-audio-canary`; 4 defects fixed; holds open on 511, 516, 518, 154, 128, 241, 540, 545 and 498; A3 ground truth and the export/import/release/rollback rehearsal not done. 11-28: held cases settled; checks, version bump and stage C parts 3–5 owed 11-29: bumped (17); clone on `56f392908`; part 3 prepared (`stagec-20261129/` on the clone: withdraw, dispatch, saved answers, ground-truth check with baseline), blocked on the Staging drive; runs **before** the edge pass | W18 |
 | 19 Wrong-recording checks (new 11-26) | 11-27: both checks built test first and running in `ProcessTranscriptWithAI`, committed (`6afa83802`, `1b6d1f174`); each raises a hold and withdraws nothing. Duplicate audio: 3 pairs held in 788,140 local pairs at the shipped 0.90 (62 at the brief's 0.75). Filed passage: 1 hold in 455 sermons with a banked analysis; 802 historic sermons unmeasured (no transcript). Evidence `storage/scratch/wrong-recording-20261127-wp19/report.md` | W19 |
 
 **W1 — Master green.** Three tests fail in CI only, all checking media inside a run's recorded
@@ -2504,7 +2509,9 @@ archive runs on the same frozen revision as the round, so its canary must pass b
 bar, A3's written ground truth, the open holds settled, and the capacity figures (§8) that size the
 archive dispatch. A defect it finds is a commit before W13, like any other.
 *11-28:* the held cases are settled (audio plan, notes at the end); still owed are §15.3 item 1's remaining checks,
-the processing-version bump, and stage C parts 3–5. *Done when* stage C's
+the processing-version bump, and stage C parts 3–5. *11-29:* bump made (`7c11c5e35`); part 3 prepared and runs
+first of the remaining pre-freeze work, before row 1's edge pass, so a defect it finds lands before that pass
+(audio plan §15.3 item 1, note 11-29). *Done when* stage C's
 pass is recorded and the held-out recordings for stage D are named.
 
 **W19 — Catch a wrong recording (row 19; planned 11-26, built 11-27).** Operator, asked whether the
@@ -2606,7 +2613,8 @@ mark is derived and lifted when the match goes.
   recordings from live singing.
 - Applies at the round. Nothing is marked locally yet (the table needs `artisan migrate`).
 
-**W13 — Candidate revision (rows 1, 11, 12, 18).** After the last cut-changing commit: full gates and
+**W13 — Candidate revision (rows 1, 11, 12, 18).** *11-29:* W18's re-run, then the edge pass on all 450 members
+(row 1), come first. After the last cut-changing commit: full gates and
 CI green; evidence top-up for moved windows; the guarded replay (harness in
 `final-replay-20261114/`) with post-flight PASS; inventory and routes; moved ends reconciled
 against rulings (words and levels first, a page only for what needs the ear); K21 recount; then
@@ -3076,7 +3084,7 @@ It includes production-only sermons and starts after historic completion and wee
 
 | Decision | Recorded status / next evidence |
 |---|---|
-| Last-round readiness | **11-17: no freeze yet.** Work packages W1–W13 in §4.1f stand between here and the freeze; the row table there gives each row's state. HEAD is red in CI (W1); production aligned timing (W3), the whisper-1 measurement (W4), and the pre-freeze acceptance and fresh trial (W9) have not started. The W10 server visit captured the census and dump, with acceptance held at the seed gate. Earlier record: §4.1f, added 11-10: eight rows open. Reconciled against the code 11-11/12: rows 7 and 8 have their decisions (T8, T9, C7); row 5 is ruled (A5, P6) with two small builds owed; row 3's answer preservation and operator-end guard are built and committed (`a6abce118`, `8f523439f`). **The operator authorised the edge evidence pass on 11-12 if it takes under eight hours.** Most of the rest of row 3 waits on it. No freeze until each is done or disposed of. **11-16:** rows 4, 5 and 8 are done apart from named runs (944's replacement, 954, 1019, 1380, 945's review); row 1's replay passed on `9ec03a526` and is owed again on the candidate; row 2 has not started; row 3 still owes RA3's hold check and a disposition for RA4 and RA5; row 6 waits on the push and the server visit. Rows 9–15 were added 11-16 (weekly backend under R13, fresh-services trial under R14, CI-validated revision, twice-derived windows, missing songs, round measurements, pending production actions). |
+| Last-round readiness | **11-29: no freeze yet.** Version 17 bumped; W8 closed; order W18 re-run → edge pass (450) → replay/inventory → W13 → freeze; both runs prepared, blocked on the Staging drive. **11-17:** Work packages W1–W13 in §4.1f stand between here and the freeze; the row table there gives each row's state. HEAD is red in CI (W1); production aligned timing (W3), the whisper-1 measurement (W4), and the pre-freeze acceptance and fresh trial (W9) have not started. The W10 server visit captured the census and dump, with acceptance held at the seed gate. Earlier record: §4.1f, added 11-10: eight rows open. Reconciled against the code 11-11/12: rows 7 and 8 have their decisions (T8, T9, C7); row 5 is ruled (A5, P6) with two small builds owed; row 3's answer preservation and operator-end guard are built and committed (`a6abce118`, `8f523439f`). **The operator authorised the edge evidence pass on 11-12 if it takes under eight hours.** Most of the rest of row 3 waits on it. No freeze until each is done or disposed of. **11-16:** rows 4, 5 and 8 are done apart from named runs (944's replacement, 954, 1019, 1380, 945's review); row 1's replay passed on `9ec03a526` and is owed again on the candidate; row 2 has not started; row 3 still owes RA3's hold check and a disposition for RA4 and RA5; row 6 waits on the push and the server visit. Rows 9–15 were added 11-16 (weekly backend under R13, fresh-services trial under R14, CI-validated revision, twice-derived windows, missing songs, round measurements, pending production actions). |
 | Processing | November round and named repairs closed. K19 reach-back built and ruled 11-06, not yet applied; it and the other later built fixes need the measured routes and output checks above. No new dispatch authority. |
 | Content acceptance | Incomplete. Ten stale main generations require verified recovery; other coverage, content and editorial obligations are in the audit ledger. The old 21-container-path incident is resolved, not an outstanding loss. |
 | Production convergence and delivery | Fresh programme census, rehearsal and destination verification still required. |

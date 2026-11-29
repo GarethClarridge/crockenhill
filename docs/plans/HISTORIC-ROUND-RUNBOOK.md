@@ -253,7 +253,10 @@ Every dispatch is a dry run without `--execute` and is bounded by `--max`.
   revision after the last edge-moving change, rerun the replay and the inventory, and freeze only when no sermon
   end is unassessable for missing evidence. If a later commit changes the processing signature, the affected
   windows are decoded again before the freeze. Inside the round the step is then a recount that should find
-  nothing to do. The rest of this entry is the 11-07 record and the timings. The 11-07 final-code
+  nothing to do. **11-29:** version 17 made every member's banked evidence stale, so the pass covers all 450
+  members (`storage/scratch/edge-pass-20261129/`), and it runs after the archive canary's re-run (video plan W18),
+  which shares the host Whisper and classifier and may still produce an edge-moving commit. The rest of this entry is
+  the 11-07 record and the timings. The 11-07 final-code
   replay could not assess 430 sermon ends: their K16 answers and sentence checks were never asked under the
   current processing signature (version 16), though most of their word decodes were already banked. Only the 42 runs whose cuts the replay changed were prepared before
   the freeze (`storage/scratch/edge-step-20261107/`). After the freeze, before any recompose or cut, run
