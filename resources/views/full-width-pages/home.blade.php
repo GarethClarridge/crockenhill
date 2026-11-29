@@ -76,6 +76,48 @@
     </div>
   </div>
 
+  @php $upcomingChristmasEvents = \App\Support\ChristmasEvents::upcoming(); @endphp
+  @if ($upcomingChristmasEvents !== [])
+    <section data-seasonal class="relative isolate overflow-hidden bg-cbc-christmas-sage text-base text-cbc-christmas-pine" aria-labelledby="christmas-banner-heading">
+      <img
+        src="{{ asset('/images/christmas/tree-2026-1000.webp') }}"
+        width="1000" height="1793"
+        alt=""
+        loading="lazy"
+        class="pointer-events-none absolute right-0 -bottom-1 -z-10 h-[55%] w-auto max-w-none translate-x-[30%] select-none md:h-[105%] md:translate-x-[8%] lg:translate-x-0"
+      >
+
+      <div class="mx-auto grid max-w-6xl items-center gap-10 px-6 pt-12 pb-36 sm:pt-16 md:grid-cols-[auto_minmax(0,26rem)] md:gap-14 md:pb-16 md:pr-56 lg:pr-72">
+        <div class="flex flex-col items-center">
+          <h2 id="christmas-banner-heading" class="font-sans text-sm font-bold tracking-[0.2em] uppercase">
+            Christmas at Crockenhill
+          </h2>
+          <x-christmas.headline size="banner" class="mt-5" />
+        </div>
+
+        <div>
+          <ul class="divide-y divide-cbc-christmas-pine/10 overflow-hidden rounded-xl bg-white/90 text-center shadow-sm sm:text-left ring-1 ring-cbc-christmas-pine/10" role="list">
+            @foreach ($upcomingChristmasEvents as $event)
+              <li class="flex flex-col px-5 py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                <span class="font-display text-xl leading-tight">{{ $event['name'] }}</span>
+                <time datetime="{{ $event['start']->toIso8601String() }}" class="shrink-0 text-base text-gray-700">
+                  {{ $event['start']->format('D j M') }}, {{ $event['start']->format('g:ia') }}
+                </time>
+              </li>
+            @endforeach
+          </ul>
+
+          <div class="mt-10 text-center sm:mt-6 md:text-left">
+            <a href="{{ route('pages.christmas') }}" wire:navigate class="inline-flex min-h-11 items-center gap-2 rounded-full bg-cbc-christmas-pine px-6 py-3 font-sans font-bold text-white shadow-sm transition-colors hover:bg-cbc-christmas-pine/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-christmas-pine">
+              Christmas services
+              <svg aria-hidden="true" class="size-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 10a.75.75 0 0 1 .75-.75h10.638L10.23 5.29a.75.75 0 1 1 1.04-1.08l5.5 5.25a.75.75 0 0 1 0 1.08l-5.5 5.25a.75.75 0 1 1-1.04-1.08l4.158-3.96H3.75A.75.75 0 0 1 3 10Z" clip-rule="evenodd"/></svg>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  @endif
+
   <x-h2>
     Welcome
   </x-h2>

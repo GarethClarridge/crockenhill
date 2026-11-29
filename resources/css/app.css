@@ -27,6 +27,12 @@
     --color-cbc-crimson:      #6b0f1a;
     --color-cbc-rose-muted:   #c07c84;
 
+    /* Christmas campaign palette, sampled from the 2026 publicity leaflet (used by /christmas). */
+    --color-cbc-christmas-sage: #b5c2ac;
+    --color-cbc-christmas-mist: #e7ece3;
+    --color-cbc-christmas-pine: #24362c;
+    --color-cbc-christmas-gold: #746b3d;
+
     --animate-progress: progress 2s ease-in-out infinite;
 
     @keyframes progress {
