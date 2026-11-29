@@ -1,7 +1,7 @@
 @extends('layouts.main')
 
 @php
-    $description = 'Join us this Christmas at Crockenhill Baptist Church: Alternative Carols, Carols at the Chequers, Coffee Cup Carols, Carols by Candlelight and our Christmas Day service.';
+    $description = 'Join us this Christmas at Crockenhill Baptist Church: our women\'s Christmas event, Alternative Carols, Carols at the Chequers, Coffee Cup Carols, Carols by Candlelight and our Christmas Day service.';
     $shareImage = asset('/images/christmas/leaflet-2026.webp');
 
     $events = \App\Support\ChristmasEvents::all();
@@ -51,6 +51,11 @@
                 '@id' => url('/christmas') . '#event-' . $event['slug'],
                 'name' => $event['name'],
                 'startDate' => $event['start']->toIso8601String(),
+                ...($event['end'] !== null ? ['endDate' => $event['end']->toIso8601String()] : []),
+                'description' => $event['note'],
+                'url' => $event['meeting'] !== null
+                    ? route('meetings.show', $event['meeting'])
+                    : url('/christmas') . '#event-' . $event['slug'],
                 'eventStatus' => 'https://schema.org/EventScheduled',
                 'eventAttendanceMode' => 'https://schema.org/OfflineEventAttendanceMode',
                 'location' => $event['location'] !== null
@@ -144,23 +149,32 @@
                 <span class="text-xs font-bold tracking-widest uppercase">{{ $event['start']->format('M') }}</span>
               </div>
               <div class="flex min-w-0 flex-col justify-center px-5 py-4 sm:px-7">
-                <h3 class="font-display text-2xl leading-tight sm:text-3xl">{{ $event['name'] }}</h3>
+                <h3 class="font-display text-2xl leading-tight sm:text-3xl">
+                  @if ($event['meeting'] !== null)
+                    <a href="{{ route('meetings.show', $event['meeting']) }}" wire:navigate class="underline decoration-cbc-christmas-gold decoration-2 underline-offset-4 hover:decoration-cbc-christmas-pine focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-christmas-pine">{{ $event['name'] }}</a>
+                  @else
+                    {{ $event['name'] }}
+                  @endif
+                </h3>
                 <p class="mt-1 text-base text-gray-700 sm:text-lg">
                   <time datetime="{{ $event['start']->toIso8601String() }}">
-                    <span class="sr-only">{{ $event['start']->format('l jS F') }}, </span>{{ $event['start']->format('g:ia') }}
+                    <span class="sr-only">{{ $event['start']->format('l jS F') }}, </span>{{ $event['time'] }}
                   </time>
                   <span aria-hidden="true" class="mx-1.5 text-cbc-christmas-gold">&middot;</span>
                   {{ $event['location'] ?? 'At the church' }}
+                </p>
+                <p class="mt-1 text-base text-gray-700">
+                  @if ($event['noteLink'] !== null)
+                    {{ \Illuminate\Support\Str::before($event['note'], $event['noteLink']['text']) }}<a href="{{ route('meetings.show', $event['noteLink']['meeting']) }}" wire:navigate class="text-cbc-christmas-pine underline decoration-cbc-christmas-gold decoration-2 underline-offset-2 hover:decoration-cbc-christmas-pine focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-christmas-pine">{{ $event['noteLink']['text'] }}</a>{{ \Illuminate\Support\Str::after($event['note'], $event['noteLink']['text']) }}
+                  @else
+                    {{ $event['note'] }}
+                  @endif
                 </p>
               </div>
             </li>
           @endforeach
         </ol>
       @endif
-
-      <p class="mt-10 text-center text-base text-gray-700">
-        {{ config('church.name') }}, {{ config('church.address.street') }}, {{ config('church.address.locality') }}, {{ config('church.address.postal_code') }}
-      </p>
     </div>
   </section>
 

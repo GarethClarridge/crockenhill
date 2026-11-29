@@ -23,7 +23,7 @@ class ChristmasSeoTest extends TestCase
         $response->assertStatus(200);
 
         $response->assertSee('<title>Christmas | Crockenhill Baptist Church</title>', false);
-        $response->assertSee('<meta name="description" content="Join us this Christmas at Crockenhill Baptist Church: Alternative Carols, Carols at the Chequers, Coffee Cup Carols, Carols by Candlelight and our Christmas Day service.">', false);
+        $response->assertSee('<meta name="description" content="Join us this Christmas at Crockenhill Baptist Church: our women&#039;s Christmas event, Alternative Carols, Carols at the Chequers, Coffee Cup Carols, Carols by Candlelight and our Christmas Day service.">', false);
         $response->assertSee('<meta property="og:image" content="http://localhost/images/christmas/leaflet-2026.webp">', false);
 
         $response->assertSee('"@type": "WebPage"', false);
@@ -31,13 +31,17 @@ class ChristmasSeoTest extends TestCase
         $response->assertSee('"@type": "ItemList"', false);
         $response->assertSee('"@type": "Event"', false);
 
+        $response->assertSee('"startDate": "2026-12-05T15:00:00+00:00"', false);
+        $response->assertSee('"endDate": "2026-12-05T18:00:00+00:00"', false);
         $response->assertSee('"startDate": "2026-12-13T18:00:00+00:00"', false);
+        $response->assertSee('"url": "http://localhost/community/carols-in-the-chequers"', false);
         $response->assertSee('"startDate": "2026-12-16T19:30:00+00:00"', false);
         $response->assertSee('"name": "The Chequers, Crockenhill"', false);
         $response->assertSee('"startDate": "2026-12-17T10:30:00+00:00"', false);
         $response->assertSee('"startDate": "2026-12-20T18:00:00+00:00"', false);
         $response->assertSee('"startDate": "2026-12-25T10:30:00+00:00"', false);
         $response->assertSee('"@id": "http://localhost/christmas#event-carols-by-candlelight"', false);
+        $response->assertSee('"description": "Carol singing at Coffee Cup."', false);
 
         $response->assertDontSee('2024-', false);
     }
@@ -50,14 +54,24 @@ class ChristmasSeoTest extends TestCase
         $this->get(route('pages.christmas'))
             ->assertOk()
             ->assertSeeInOrder([
+                'Christmas Holiday Hopes', 'Sat', '5', 'Dec', '3:00–6:00pm', 'At the church',
+                "Our women's Christmas event, with crafts, a short talk and afternoon tea.",
                 'Alternative Carols', 'Sun', '13', 'Dec', '6:00pm',
+                'A service with a less traditional selection of carols.',
                 'Carols at the Chequers', '7:30pm', 'The Chequers, Crockenhill',
-                'Coffee Cup Carols', '10:30am',
-                'Carols by Candlelight', '6:00pm',
+                'Carol singing at the village pub.',
+                'Coffee Cup Carols', '10:30am', 'Carol singing at',
+                'Carols by Candlelight', '6:00pm', 'A service of readings and carols.',
                 'Christmas Day', 'Fri', '25', 'Dec', '10:30am',
+                'A 45-minute service to celebrate the birth of Jesus together.',
             ])
+            ->assertSee('>Coffee Cup</a>.', false)
+            ->assertSee('href="'.route('meetings.show', 'coffee-cup').'"', false)
             ->assertSee('id="event-carols-at-the-chequers"', false)
-            ->assertSee('alt="great"', false);
+            ->assertSee('href="'.route('meetings.show', 'carols-in-the-chequers').'"', false)
+            ->assertSee('alt="great"', false)
+            ->assertDontSee('Eynsford Road, Crockenhill, BR8 8JS</p>', false)
+            ->assertDontSee('Sign up');
     }
 
     #[Test]

@@ -33,6 +33,21 @@ class HomeChristmasBannerTest extends TestCase
     }
 
     #[Test]
+    public function home_page_banner_shows_the_womens_event_and_links_the_chequers_carols(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-29 12:00', 'Europe/London'));
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSeeInOrder([
+                'Christmas Holiday Hopes', 'Sat 5 Dec, 3:00–6:00pm',
+                'Alternative Carols', 'Sun 13 Dec, 6:00pm',
+            ])
+            ->assertDontSee('afternoon tea')
+            ->assertSee('href="'.route('meetings.show', 'carols-in-the-chequers').'"', false);
+    }
+
+    #[Test]
     public function home_page_drops_the_banner_once_christmas_day_has_passed(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-12-26 09:00', 'Europe/London'));
