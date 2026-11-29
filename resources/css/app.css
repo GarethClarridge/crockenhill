@@ -2,6 +2,9 @@
 @plugin "@tailwindcss/forms";
 @plugin "@tailwindcss/typography";
 
+/* public/storage is a tracked symlink into storage/app/public (gigabytes of media); scanning it stalls every build. */
+@source not "../../public/storage";
+
 @import './tailwind/components/typography.css';
 @import './tailwind/components/header.css';
 @import './tailwind/components/footer.css';
