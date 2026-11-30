@@ -22,6 +22,7 @@ final readonly class ValidationContext
      * @param  array<int, int>  $oosItemPositions  ChurchServiceItem id → planned position, so anchoring can reject same-type items claimed out of order
      * @param  array<int, string>  $oosItemRawTypes  ChurchServiceItem id → raw OpenLP item type (songs, bibles, custom, presentations…); same-type ordering is judged per raw type because only raw types are authored as printed blocks
      * @param  bool  $recordingOmitsSongs  The recording was assembled from the fragments between the songs, so it contains none of them
+     * @param  list<array{start: float, end: float, reason: string}>  $unobservableWindows  The transcript's windows it could not read, with why
      */
     public function __construct(
         public float $recordingDuration,
@@ -31,7 +32,36 @@ final readonly class ValidationContext
         public array $oosItemPositions = [],
         public array $oosItemRawTypes = [],
         public bool $recordingOmitsSongs = false,
+        public array $unobservableWindows = [],
     ) {}
+
+    /**
+     * Nothing was recorded after this moment: no transcript cue starts at or after it, and the
+     * recording either ends there or its remainder is a window measured to hold no sound
+     * (`window_holds_no_sound`). A window left unread for any other reason may hold speech.
+     *
+     * The one-second allowance is for float rounding of the recording's length, not a limit.
+     */
+    public function recordingHoldsNoSoundAfter(float $time): bool
+    {
+        foreach ($this->cues as $cue) {
+            if ((float) $cue['start'] >= $time) {
+                return false;
+            }
+        }
+
+        if ($time >= $this->recordingDuration - 1.0) {
+            return true;
+        }
+
+        foreach ($this->unobservableWindows as $window) {
+            if ($window['reason'] === 'window_holds_no_sound' && (float) $window['end'] >= $this->recordingDuration - 1.0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /**
      * A concatenated historic recording is built from the fragments that survive
@@ -81,6 +111,7 @@ final readonly class ValidationContext
             oosItemPositions: $oosItemPositions,
             oosItemRawTypes: $oosItemRawTypes,
             recordingOmitsSongs: $recordingOmitsSongs,
+            unobservableWindows: $transcript->unobservableWindows,
         );
     }
 }

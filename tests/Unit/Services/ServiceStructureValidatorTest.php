@@ -8,6 +8,7 @@ use App\Data\ServiceStructure;
 use App\Data\ServiceStructureSection;
 use App\Enums\ServiceSectionType;
 use App\Models\Song;
+use App\Services\ChurchService\Structure\ServiceStructureDrawExecutor;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\ValidationContext;
 use App\Services\ChurchService\Structure\ValidationResult;
@@ -350,6 +351,61 @@ class ServiceStructureValidatorTest extends TestCase
         $result = $this->validator->validate($structure, $this->context());
 
         $this->assertContains('sermon_duration_out_of_bounds', $result->failureCodes());
+    }
+
+    /**
+     * 514's tape (stage C part 3, 11-29): reading 0–137 s, the sermon to 300 s, then no sound to the
+     * end. Three draws said exactly that and the floor rejected them; the one it kept ran the sermon
+     * through 1,900 s of silence. A sermon the recording cuts short is a partial recording, not a
+     * mislabelled short talk. Checked through the ensemble's snapshot, which is how draws validate.
+     */
+    #[Test]
+    public function a_short_sermon_after_which_the_recording_holds_no_sound_is_not_rejected(): void
+    {
+        $structure = ServiceStructure::fromSections([
+            $this->section('bible_reading', 0.0, 137.28),
+            $this->section('sermon', 137.84, 300.302),
+        ]);
+
+        $context = ServiceStructureDrawExecutor::contextFromSnapshot(ServiceStructureDrawExecutor::contextSnapshot(
+            $this->tapeThatRunsOut(windowReason: 'window_holds_no_sound', cueAfterSermon: false),
+        ));
+
+        $this->assertNotContains('sermon_duration_out_of_bounds', $this->validator->validate($structure, $context)->failureCodes());
+    }
+
+    #[Test]
+    #[TestWith(['window_holds_no_sound', true], 'more speech after the sermon')]
+    #[TestWith(['transcription_failed', false], 'a tail that may hold sound nobody transcribed')]
+    public function a_short_sermon_the_recording_does_not_cut_short_is_still_rejected(string $windowReason, bool $cueAfterSermon): void
+    {
+        $structure = ServiceStructure::fromSections([
+            $this->section('bible_reading', 0.0, 137.28),
+            $this->section('sermon', 137.84, 300.302),
+        ]);
+
+        $result = $this->validator->validate($structure, $this->tapeThatRunsOut($windowReason, $cueAfterSermon));
+
+        $this->assertContains('sermon_duration_out_of_bounds', $result->failureCodes());
+    }
+
+    private function tapeThatRunsOut(string $windowReason, bool $cueAfterSermon): ValidationContext
+    {
+        $cues = [
+            ['start' => 0.5, 'end' => 137.0, 'text' => 'A reading from 2 Corinthians.'],
+            ['start' => 138.0, 'end' => 300.3, 'text' => 'This morning we turn to the passage we read.'],
+        ];
+
+        if ($cueAfterSermon) {
+            $cues[] = ['start' => 305.0, 'end' => 309.0, 'text' => 'Let us pray.'];
+        }
+
+        return new ValidationContext(
+            recordingDuration: 2198.47,
+            speechDuration: 300.0,
+            cues: $cues,
+            unobservableWindows: [['start' => 310.6, 'end' => 2198.47, 'reason' => $windowReason]],
+        );
     }
 
     #[Test]

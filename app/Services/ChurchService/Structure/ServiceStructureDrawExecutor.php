@@ -127,6 +127,7 @@ class ServiceStructureDrawExecutor
             'oos_item_positions' => $context->oosItemPositions,
             'oos_item_raw_types' => $context->oosItemRawTypes,
             'recording_omits_songs' => $context->recordingOmitsSongs,
+            'unobservable_windows' => $context->unobservableWindows,
         ];
     }
 
@@ -151,6 +152,7 @@ class ServiceStructureDrawExecutor
             oosItemPositions: $payload['oos_item_positions'] ?? [],
             oosItemRawTypes: $payload['oos_item_raw_types'] ?? [],
             recordingOmitsSongs: (bool) ($payload['recording_omits_songs'] ?? false),
+            unobservableWindows: $payload['unobservable_windows'] ?? [],
         );
     }
 }

@@ -446,7 +446,7 @@ class ServiceStructureValidator
         $this->checkChronology($structure, $hardFailures);
         $this->checkRecordingBounds($structure, $context, $hardFailures);
         $this->checkCoverage($structure, $context, $hardFailures);
-        $this->checkSermons($structure, $hardFailures);
+        $this->checkSermons($structure, $context, $hardFailures);
         $inversions = $this->checkOosAnchoring($structure, $context, $hardFailures);
 
         $annotated = $this->annotateSoftFlags($structure, $context, $inversions);
@@ -871,7 +871,7 @@ class ServiceStructureValidator
     /**
      * @param  list<array{code: string, message: string}>  $hardFailures
      */
-    private function checkSermons(ServiceStructure $structure, array &$hardFailures): void
+    private function checkSermons(ServiceStructure $structure, ValidationContext $context, array &$hardFailures): void
     {
         $sermons = $structure->sectionsOfType(ServiceSectionType::Sermon);
 
@@ -893,7 +893,9 @@ class ServiceStructureValidator
 
         // Only the floor rejects a proposal. A long sermon is real often enough (53 minutes,
         // 2008-03-16) that it is flagged for review instead: {@see self::plausibleMaximumSeconds()}.
-        if ($sermon->duration() < $minDuration) {
+        // A sermon the recording cuts short is a partial recording, not a mislabelled short talk:
+        // the floor rejected the true answer for 498, 514 and 535 (tapes that run out, 11-29).
+        if ($sermon->duration() < $minDuration && ! $context->recordingHoldsNoSoundAfter($sermon->endTime)) {
             $hardFailures[] = [
                 'code' => 'sermon_duration_out_of_bounds',
                 'message' => sprintf(
