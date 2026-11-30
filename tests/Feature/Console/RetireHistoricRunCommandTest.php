@@ -15,6 +15,7 @@ use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\HistoricMedia\HistoricVideoPassStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
@@ -392,6 +393,193 @@ class RetireHistoricRunCommandTest extends TestCase
             ->assertSuccessful();
 
         $this->assertSame(1, HistoricImportAlert::query()->count());
+    }
+
+    /**
+     * An audio-only run re-cuts the archive's own sermon row in place (`sermon_binding`). The row is
+     * the incumbent, not the run's result: retiring the run moves the run's files aside and puts the
+     * row back as it stood before the run, never deletes it (stage C part 3, 11-29).
+     *
+     * @return array{0: MediaProcessingLog, 1: Sermon, 2: array<string, mixed>}
+     */
+    private function runThatTookOverAnIncumbent(): array
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('sermons/audio/2005/11/incumbent.mp3', 'incumbent-bytes');
+
+        $sermon = Sermon::factory()->create([
+            'date' => '2005-11-20',
+            'service' => 'evening',
+            'publication_state' => SermonPublicationState::Published,
+            'asset_disk' => null,
+            'historic_import_operation_id' => null,
+            'title' => '124B',
+            'reference' => '2 Timothy 2:1-13',
+            'audio_file_path' => 'sermons/audio/2005/11/incumbent.mp3',
+            'video_file_path' => null,
+            'transcript_file_path' => null,
+            'thumbnail_file_path' => null,
+            'summary' => null,
+            'livestream_processing_id' => null,
+        ]);
+
+        $before = (array) DB::table('sermons')->where('id', $sermon->id)->first();
+        unset($before['id'], $before['created_at'], $before['updated_at']);
+
+        $run = MediaProcessingLog::factory()->create([
+            'historic_import_operation_id' => $this->operation->id,
+            'status' => ProcessingStatus::Completed,
+            'current_step' => 'completed',
+            'sermon_id' => $sermon->id,
+            'extracted_date' => '2005-11-20',
+            'extracted_service' => 'evening',
+            'processing_metadata' => [
+                'historic_import' => [
+                    'operation_id' => $this->operation->operation_id,
+                    'manifest_item_key' => '2005-11-20-evening',
+                ],
+                'sermon_binding' => [
+                    'main_sermon_id' => $sermon->id,
+                    'absorbed_sermon_ids' => [],
+                    'linked_section_sermon_ids' => [],
+                    'rule' => 'part_1_row',
+                    'source' => 'audio_only_identity_bindings',
+                ],
+                'bound_rows_before_run' => [['sermon_id' => $sermon->id, 'attributes' => $before]],
+            ],
+        ]);
+
+        $cut = "sermons/audio/{$run->processing_id}_sermon_ad9e70bebd16.mp3";
+        Storage::disk('historic_quarantine')->put($cut, 'recut-bytes');
+        Storage::disk('historic_quarantine')->put("transcripts/sermon_{$sermon->id}.md", 'recut-transcript');
+
+        $sermon->forceFill([
+            'publication_state' => SermonPublicationState::Quarantined,
+            'asset_disk' => 'historic_quarantine',
+            'historic_import_operation_id' => $this->operation->id,
+            'audio_file_path' => $cut,
+            'transcript_file_path' => "transcripts/sermon_{$sermon->id}.md",
+            'summary' => 'An analysed summary of the re-cut.',
+            'livestream_processing_id' => $run->processing_id,
+        ])->save();
+
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'published_sermon_id' => $sermon->id,
+            'published_at' => now(),
+        ]);
+
+        return [$run, $sermon, $before];
+    }
+
+    #[Test]
+    public function it_restores_a_bound_incumbent_row_instead_of_deleting_it(): void
+    {
+        [$run, $sermon, $before] = $this->runThatTookOverAnIncumbent();
+        $prefix = 'superseded/'.$this->operation->operation_id.'/'.$sermon->id.'/'.$run->processing_id;
+        $cut = "sermons/audio/{$run->processing_id}_sermon_ad9e70bebd16.mp3";
+
+        $this->artisan('historic-import:retire-run', $this->applyArgs($run))->assertSuccessful();
+
+        $after = (array) DB::table('sermons')->where('id', $sermon->id)->first();
+        unset($after['id'], $after['created_at'], $after['updated_at']);
+        $this->assertSame($before, $after, 'every column is back as it stood before the run');
+        $this->assertTrue($run->fresh()?->isRetired());
+
+        $quarantine = Storage::disk('historic_quarantine');
+        $quarantine->assertMissing($cut);
+        $quarantine->assertMissing("transcripts/sermon_{$sermon->id}.md");
+        $this->assertSame('recut-bytes', $quarantine->get($prefix.'/audio-'.basename($cut)));
+        $this->assertSame('recut-transcript', $quarantine->get($prefix."/transcript-sermon_{$sermon->id}.md"));
+        $quarantine->assertExists($prefix.'/retirement.json');
+        $this->assertSame('incumbent-bytes', Storage::disk('public')->get('sermons/audio/2005/11/incumbent.mp3'));
+
+        $record = $run->fresh()?->retirementRecord();
+        $this->assertTrue($record['sermon']['restored_to_state_before_run'] ?? null);
+        $this->assertCount(2, $record['assets'] ?? []);
+    }
+
+    #[Test]
+    public function the_dry_run_says_a_bound_row_is_restored_not_withdrawn(): void
+    {
+        [$run, $sermon] = $this->runThatTookOverAnIncumbent();
+
+        $this->artisan('historic-import:retire-run', [
+            '--operation' => $this->operation->operation_id,
+            '--processing-id' => [$run->processing_id],
+            '--note' => 'Re-run the canary.',
+        ])->expectsOutputToContain('restored as before the run')->assertSuccessful();
+
+        $this->assertSame(SermonPublicationState::Quarantined, $sermon->fresh()?->publication_state);
+    }
+
+    /** Two runs of one row write the same transcript name; each retirement keeps its own folder. */
+    #[Test]
+    public function a_second_retirement_of_the_same_row_does_not_collide_with_the_first(): void
+    {
+        [$first, $sermon, $before] = $this->runThatTookOverAnIncumbent();
+        $this->artisan('historic-import:retire-run', $this->applyArgs($first))->assertSuccessful();
+
+        $second = MediaProcessingLog::factory()->create([
+            'historic_import_operation_id' => $this->operation->id,
+            'status' => ProcessingStatus::Failed,
+            'current_step' => 'manual_review_required',
+            'sermon_id' => $sermon->id,
+            'processing_metadata' => [
+                ...$first->fresh()->processing_metadata->toArray(),
+                'retirement' => null,
+            ],
+        ]);
+        Storage::disk('historic_quarantine')->put("transcripts/sermon_{$sermon->id}.md", 'second-transcript');
+        $sermon->refresh()->forceFill([
+            'publication_state' => SermonPublicationState::Quarantined,
+            'asset_disk' => 'historic_quarantine',
+            'historic_import_operation_id' => $this->operation->id,
+            'audio_file_path' => null,
+            'transcript_file_path' => "transcripts/sermon_{$sermon->id}.md",
+        ])->save();
+
+        $this->artisan('historic-import:retire-run', $this->applyArgs($second))->assertSuccessful();
+
+        $this->assertSame('second-transcript', Storage::disk('historic_quarantine')->get(
+            'superseded/'.$this->operation->operation_id.'/'.$sermon->id.'/'.$second->processing_id."/transcript-sermon_{$sermon->id}.md",
+        ));
+        $after = (array) DB::table('sermons')->where('id', $sermon->id)->first();
+        unset($after['id'], $after['created_at'], $after['updated_at']);
+        $this->assertSame($before, $after);
+    }
+
+    /** Without the record of how the row stood, retirement cannot restore it and must not delete it. */
+    #[Test]
+    public function it_refuses_a_bound_row_with_no_record_of_its_state_before_the_run(): void
+    {
+        [$run, $sermon] = $this->runThatTookOverAnIncumbent();
+        $metadata = $run->processing_metadata->toArray();
+        unset($metadata['bound_rows_before_run']);
+        $run->forceFill(['processing_metadata' => $metadata])->save();
+
+        $this->artisan('historic-import:retire-run', $this->applyArgs($run))
+            ->expectsOutputToContain('no record of how it stood before the run')
+            ->assertFailed();
+
+        $this->assertNotNull($sermon->fresh());
+        $this->assertFalse($run->fresh()?->isRetired());
+        Storage::disk('historic_quarantine')->assertExists("transcripts/sermon_{$sermon->id}.md");
+    }
+
+    /** A released re-cut is public; undoing it is release's business, not retirement's. */
+    #[Test]
+    public function it_refuses_a_bound_row_whose_recut_was_released(): void
+    {
+        [$run, $sermon] = $this->runThatTookOverAnIncumbent();
+        $sermon->forceFill(['publication_state' => SermonPublicationState::Published, 'asset_disk' => 'public'])->save();
+
+        $this->artisan('historic-import:retire-run', $this->applyArgs($run))
+            ->expectsOutputToContain('was released')
+            ->assertFailed();
+
+        $this->assertSame('public', $sermon->fresh()?->asset_disk);
+        $this->assertFalse($run->fresh()?->isRetired());
     }
 
     #[Test]

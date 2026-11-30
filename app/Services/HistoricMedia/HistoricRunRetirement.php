@@ -65,6 +65,7 @@ class HistoricRunRetirement
      *     status_now: string,
      *     sermon: ?Sermon,
      *     keeps_sermon: bool,
+     *     sermon_before_run: ?array<string, mixed>,
      *     assets: list<array{role:string, disk:string, path:string, bytes:int}>,
      *     sections: int,
      *     published_sections: list<int>,
@@ -113,6 +114,8 @@ class HistoricRunRetirement
 
             $sermon = $this->sermonFor($run);
             $keepsSermon = $weekly && $sermon?->publication_state === SermonPublicationState::Published;
+            $beforeRun = $sermon instanceof Sermon ? $this->boundRowBeforeRun($run, $sermon) : null;
+            $this->guardBoundRowsOutsideTheMainSermon($run);
 
             $entries[] = [
                 'run' => $run,
@@ -122,7 +125,12 @@ class HistoricRunRetirement
                 'status_now' => $run->status->value,
                 'sermon' => $sermon,
                 'keeps_sermon' => $keepsSermon,
-                'assets' => $sermon instanceof Sermon && ! $keepsSermon ? $this->sermonWithdrawal->assetsFor($sermon) : [],
+                'sermon_before_run' => $beforeRun,
+                'assets' => match (true) {
+                    ! $sermon instanceof Sermon, $keepsSermon => [],
+                    $beforeRun !== null => $this->runsOwnAssets($sermon, $beforeRun),
+                    default => $this->sermonWithdrawal->assetsFor($sermon),
+                },
                 'sections' => ServiceSection::query()->where('media_processing_log_id', $run->id)->count(),
                 'published_sections' => array_values(array_map('intval', ServiceSection::query()
                     ->where('media_processing_log_id', $run->id)
@@ -165,13 +173,14 @@ class HistoricRunRetirement
      *     status_now: string,
      *     sermon: ?Sermon,
      *     keeps_sermon: bool,
+     *     sermon_before_run: ?array<string, mixed>,
      *     assets: list<array{role:string, disk:string, path:string, bytes:int}>,
      *     sections: int,
      *     published_sections: list<int>,
      *     already_retired: bool,
      *     already_superseded: bool
      * }>  $entries
-     * @return array{retired: int, already_retired: int, sermons_deleted: int, sermons_kept: int, assets_relocated: int}
+     * @return array{retired: int, already_retired: int, sermons_deleted: int, sermons_kept: int, sermons_restored: int, assets_relocated: int}
      */
     public function apply(HistoricImportOperation $operation, array $entries, string $note): array
     {
@@ -183,6 +192,7 @@ class HistoricRunRetirement
         $alreadyRetired = 0;
         $sermonsDeleted = 0;
         $sermonsKept = 0;
+        $sermonsRestored = 0;
         $assetsRelocated = 0;
 
         foreach ($entries as $entry) {
@@ -195,7 +205,9 @@ class HistoricRunRetirement
             }
 
             $sermon = $entry['sermon'];
-            $withdrawn = $entry['keeps_sermon'] ? null : $sermon;
+            $beforeRun = $entry['sermon_before_run'];
+            $restored = $beforeRun !== null ? $sermon : null;
+            $withdrawn = $entry['keeps_sermon'] || $restored instanceof Sermon ? null : $sermon;
             $moved = [];
 
             if ($withdrawn instanceof Sermon) {
@@ -203,8 +215,12 @@ class HistoricRunRetirement
                 $moved = $this->sermonWithdrawal->relocate($sermon, $operation, $entry['assets']);
             }
 
+            if ($restored instanceof Sermon) {
+                $moved = $this->sermonWithdrawal->relocate($restored, $operation, $entry['assets'], $run->processing_id);
+            }
+
             try {
-                DB::transaction(function () use ($run, $operation, $sermon, $withdrawn, $entry, $note, $moved): void {
+                DB::transaction(function () use ($run, $operation, $sermon, $withdrawn, $restored, $beforeRun, $entry, $note, $moved): void {
                     $run->putRetirement([
                         'recorded_by' => 'operator',
                         'note' => $note,
@@ -223,12 +239,18 @@ class HistoricRunRetirement
                             'asset_disk' => $sermon->asset_disk,
                             'publication_state' => $sermon->publication_state->value,
                             'awaiting_replacement' => $entry['keeps_sermon'],
+                            'restored_to_state_before_run' => $restored instanceof Sermon,
                         ] : null,
                         'published_sections' => $entry['published_sections'],
                         'assets' => $moved,
                     ]);
 
                     $withdrawn?->delete();
+
+                    if ($restored instanceof Sermon) {
+                        $restored->setRawAttributes([...$restored->getAttributes(), ...$beforeRun]);
+                        $restored->save();
+                    }
 
                     // A run another path already superseded keeps the moment it
                     // was withdrawn; only the operator's disposition is new.
@@ -258,11 +280,20 @@ class HistoricRunRetirement
                 ]);
             }
 
+            if ($restored instanceof Sermon) {
+                $this->sermonWithdrawal->writeInventory($operation, $run, $sermon, $moved, 'retirement.json', [
+                    'retired_at' => now()->toIso8601String(),
+                    'row_restored_to_state_before_run' => true,
+                ], $run->processing_id, $moved[0]['disk'] ?? null);
+            }
+
             $retired++;
             $assetsRelocated += count($moved);
 
             if ($withdrawn instanceof Sermon) {
                 $sermonsDeleted++;
+            } elseif ($restored instanceof Sermon) {
+                $sermonsRestored++;
             } elseif ($sermon instanceof Sermon) {
                 $sermonsKept++;
             }
@@ -273,6 +304,7 @@ class HistoricRunRetirement
             'already_retired' => $alreadyRetired,
             'sermons_deleted' => $sermonsDeleted,
             'sermons_kept' => $sermonsKept,
+            'sermons_restored' => $sermonsRestored,
             'assets_relocated' => $assetsRelocated,
         ];
     }
@@ -292,6 +324,98 @@ class HistoricRunRetirement
         }
 
         return $run->extracted_date->toDateString().'-'.$run->extracted_service->value;
+    }
+
+    /**
+     * How a row this run was bound to re-cut stood before the run, or null for a row the run
+     * created itself. An audio-only run re-cuts the archive's own row in place, so that row is the
+     * incumbent: retiring the run puts it back rather than deleting it. A bound row with no record
+     * of its earlier state cannot be put back, and one whose re-cut was released is public, so both
+     * are refused rather than guessed at.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function boundRowBeforeRun(MediaProcessingLog $run, Sermon $sermon): ?array
+    {
+        if (! in_array($sermon->id, $this->boundSermonIds($run), true)) {
+            return null;
+        }
+
+        $recorded = collect((array) data_get($run->processing_metadata?->toArray(), 'bound_rows_before_run', []))
+            ->first(static fn (mixed $row): bool => is_array($row) && ($row['sermon_id'] ?? null) === $sermon->id);
+
+        if (! is_array($recorded) || ! is_array($recorded['attributes'] ?? null) || $recorded['attributes'] === []) {
+            throw new RuntimeException(
+                "Run [{$run->processing_id}] re-cut the bound sermon [{$sermon->id}] but has no record of how it stood before the run; it cannot be restored and will not be deleted."
+            );
+        }
+
+        if ($sermon->publication_state === SermonPublicationState::Published && $sermon->historic_import_operation_id !== null) {
+            throw new RuntimeException(
+                "Sermon [{$sermon->id}]'s re-cut from run [{$run->processing_id}] was released; retirement does not undo a release."
+            );
+        }
+
+        return $recorded['attributes'];
+    }
+
+    /**
+     * Retirement restores only the row the run's sermon names. A section of this run that
+     * published another bound row (a linked talk) would be left half re-cut, so it is refused.
+     */
+    private function guardBoundRowsOutsideTheMainSermon(MediaProcessingLog $run): void
+    {
+        $others = array_values(array_diff($this->boundSermonIds($run), [$run->sermon_id]));
+
+        if ($others === []) {
+            return;
+        }
+
+        $published = ServiceSection::query()
+            ->where('media_processing_log_id', $run->id)
+            ->whereIn('published_sermon_id', $others)
+            ->pluck('published_sermon_id')
+            ->all();
+
+        if ($published !== []) {
+            throw new RuntimeException(
+                "Run [{$run->processing_id}] published bound sermon(s) [".implode(', ', $published).'] beside its main sermon; retirement restores only the main sermon row.'
+            );
+        }
+    }
+
+    /** @return list<int> */
+    private function boundSermonIds(MediaProcessingLog $run): array
+    {
+        $binding = data_get($run->processing_metadata?->toArray(), 'sermon_binding');
+
+        if (! is_array($binding)) {
+            return [];
+        }
+
+        return array_values(array_filter([
+            $binding['main_sermon_id'] ?? null,
+            ...(array) ($binding['absorbed_sermon_ids'] ?? []),
+            ...(array) ($binding['linked_section_sermon_ids'] ?? []),
+        ], 'is_int'));
+    }
+
+    /**
+     * The files the run put on the row: every stored asset except one the row already named, on
+     * the same disk, before the run. The incumbent's own recording stays exactly where it is.
+     *
+     * @param  array<string, mixed>  $beforeRun
+     * @return list<array{role:string, disk:string, path:string, bytes:int}>
+     */
+    private function runsOwnAssets(Sermon $sermon, array $beforeRun): array
+    {
+        return array_values(array_filter(
+            $this->sermonWithdrawal->assetsFor($sermon),
+            static fn (array $asset): bool => ! (
+                $asset['disk'] === ($beforeRun['asset_disk'] ?? null)
+                && in_array($asset['path'], array_intersect_key($beforeRun, array_flip(HistoricSermonWithdrawal::ASSET_COLUMNS)), true)
+            ),
+        ));
     }
 
     private function sermonFor(MediaProcessingLog $run): ?Sermon

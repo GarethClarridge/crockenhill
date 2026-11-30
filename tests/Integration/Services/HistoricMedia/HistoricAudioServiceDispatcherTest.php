@@ -6,6 +6,7 @@ namespace Tests\Integration\Services\HistoricMedia;
 
 use App\Data\ProcessingResult;
 use App\Enums\HistoricImportOperationState;
+use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Models\ChurchService;
 use App\Models\HistoricImportOperation;
@@ -15,6 +16,7 @@ use App\Services\HistoricMedia\HistoricRerunWatch;
 use App\Services\Processing\UnifiedMediaProcessor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -189,6 +191,50 @@ class HistoricAudioServiceDispatcherTest extends TestCase
 
         $this->assertSame('refused', $results[0]['outcome']);
         $this->assertSame(0, ChurchService::query()->count());
+    }
+
+    /**
+     * Retirement puts a bound row back exactly as it stood before the run, so the run has to record
+     * that state before anything can change it (stage C part 3, 11-29: retire-run deleted the row).
+     */
+    #[Test]
+    public function every_bound_row_is_recorded_as_it_stood_before_the_run(): void
+    {
+        $this->sermon(235, '2005-11-20', 'evening');
+        $this->sermon(233, '2005-11-20', 'evening');
+        [$path, $operation] = $this->bindings([$this->service('2005-11-20-evening', '2005-11-20', 'evening', [233, 235], survivor: 235, linked: [233], status: 'settled_by_operator')]);
+
+        app(HistoricAudioServiceDispatcher::class)->dispatch($path, $operation, ['2005-11-20-evening']);
+
+        $recorded = $this->calls[0][1]['options']['processing_metadata']['bound_rows_before_run'];
+
+        $this->assertSame([235, 233], array_column($recorded, 'sermon_id'));
+
+        foreach ($recorded as $row) {
+            $attributes = (array) DB::table('sermons')->where('id', $row['sermon_id'])->first();
+            unset($attributes['id'], $attributes['created_at'], $attributes['updated_at']);
+
+            $this->assertSame($attributes, $row['attributes']);
+        }
+    }
+
+    /**
+     * A bound row still holding an earlier run's unreleased cut is not the incumbent: measuring it
+     * would compare the new cut with the old run's (the six "could not be measured" holds, 11-29).
+     */
+    #[Test]
+    public function a_bound_row_still_holding_an_unreleased_historic_result_is_refused(): void
+    {
+        $this->sermon(514, '2009-04-26', 'morning');
+        [$path, $operation] = $this->bindings([$this->service('2009-04-26-morning', '2009-04-26', 'morning', [514])]);
+        Sermon::query()->whereKey(514)->update([
+            'publication_state' => SermonPublicationState::Quarantined->value,
+            'asset_disk' => 'historic_quarantine',
+            'historic_import_operation_id' => $operation->id,
+        ]);
+
+        $this->expectRefusal(fn () => app(HistoricAudioServiceDispatcher::class)->dispatch($path, $operation, ['2009-04-26-morning']), 'retire the run that produced it');
+        $this->assertSame([], $this->calls);
     }
 
     #[Test]

@@ -8,6 +8,7 @@ use App\Data\HistoricStagingContext;
 use App\Enums\ChurchServiceItemSource;
 use App\Enums\HistoricImportOperationState;
 use App\Enums\ProcessingIntent;
+use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Models\ChurchService;
 use App\Models\HistoricImportOperation;
@@ -16,6 +17,7 @@ use App\Models\Sermon;
 use App\Services\Processing\UnifiedMediaProcessor;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use RuntimeException;
 use Throwable;
@@ -273,7 +275,30 @@ final class HistoricAudioServiceDispatcher
             if (! $row instanceof Sermon || $row->date->toDateString() !== $date || $row->service !== $service) {
                 throw new RuntimeException("Service [{$occasionKey}] binds sermon {$id}, which is not a sermon of that date and service here.");
             }
+
+            if ($row->publication_state === SermonPublicationState::Quarantined && $row->historic_import_operation_id !== null) {
+                throw new RuntimeException("Service [{$occasionKey}] binds sermon {$id}, which still holds an unreleased historic result; retire the run that produced it first.");
+            }
         }
+    }
+
+    /**
+     * Each bound row exactly as it stands before the run, so retiring the run can put it back
+     * ({@see HistoricRunRetirement}). Raw column values: a restore writes them as read, with no casts.
+     *
+     * @param  array{main_sermon_id: int, absorbed_sermon_ids: list<int>, linked_section_sermon_ids: list<int>, rule: string}  $binding
+     * @return list<array{sermon_id: int, attributes: array<string, mixed>}>
+     */
+    private function boundRowsBeforeRun(array $binding): array
+    {
+        $ids = array_values(array_unique([$binding['main_sermon_id'], ...$binding['absorbed_sermon_ids'], ...$binding['linked_section_sermon_ids']]));
+
+        return array_map(static function (int $id): array {
+            $attributes = (array) DB::table('sermons')->where('id', $id)->first();
+            unset($attributes['id'], $attributes['created_at'], $attributes['updated_at']);
+
+            return ['sermon_id' => $id, 'attributes' => $attributes];
+        }, $ids);
     }
 
     /**
@@ -311,6 +336,7 @@ final class HistoricAudioServiceDispatcher
                 'source' => 'audio_only_identity_bindings',
                 'bindings_sha256' => $context->manifestHash,
             ],
+            'bound_rows_before_run' => $this->boundRowsBeforeRun($item['binding']),
         ];
 
         if (is_array($incumbent)) {

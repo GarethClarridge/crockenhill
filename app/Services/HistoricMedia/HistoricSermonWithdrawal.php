@@ -35,7 +35,7 @@ class HistoricSermonWithdrawal
      * inventory. Ordered so the largest file moves first: a failure then costs
      * the least rollback work.
      */
-    private const ASSET_COLUMNS = [
+    public const ASSET_COLUMNS = [
         'video' => 'video_file_path',
         'audio' => 'audio_file_path',
         'transcript' => 'transcript_file_path',
@@ -108,16 +108,18 @@ class HistoricSermonWithdrawal
      * moved. A destination that already holds a file is refused rather than
      * overwritten: it means a previous withdrawal of this sermon is still there.
      *
+     * Pass a run folder when the row survives the withdrawal (see {@see prefix()}).
+     *
      * @param  list<array{role:string, disk:string, path:string, bytes:int}>  $assets
      * @return list<array{role:string, disk:string, from:string, to:string, bytes:int, sha256:string}>
      */
-    public function relocate(Sermon $sermon, HistoricImportOperation $operation, array $assets): array
+    public function relocate(Sermon $sermon, HistoricImportOperation $operation, array $assets, ?string $runFolder = null): array
     {
         $moved = [];
 
         foreach ($assets as $asset) {
             $disk = Storage::disk($asset['disk']);
-            $destination = $this->prefix($operation, $sermon).'/'.$asset['role'].'-'.basename($asset['path']);
+            $destination = $this->prefix($operation, $sermon, $runFolder).'/'.$asset['role'].'-'.basename($asset['path']);
 
             if ($disk->exists($destination)) {
                 $this->rollBack($moved);
@@ -187,13 +189,15 @@ class HistoricSermonWithdrawal
         array $moved,
         string $filename,
         array $context,
+        ?string $runFolder = null,
+        ?string $diskName = null,
     ): void {
         if ($moved === []) {
             return;
         }
 
-        Storage::disk((string) $sermon->asset_disk)->put(
-            $this->prefix($operation, $sermon).'/'.$filename,
+        Storage::disk($diskName ?? (string) $sermon->asset_disk)->put(
+            $this->prefix($operation, $sermon, $runFolder).'/'.$filename,
             json_encode([
                 'operation_id' => $operation->operation_id,
                 'processing_id' => $run->processing_id,
@@ -205,8 +209,12 @@ class HistoricSermonWithdrawal
         );
     }
 
-    private function prefix(HistoricImportOperation $operation, Sermon $sermon): string
+    /**
+     * A restored row outlives its retirement and can be re-cut and retired again, writing the same
+     * transcript name each time, so its files are kept apart by run.
+     */
+    private function prefix(HistoricImportOperation $operation, Sermon $sermon, ?string $runFolder = null): string
     {
-        return self::SUPERSEDED_PREFIX.'/'.$operation->operation_id.'/'.$sermon->id;
+        return self::SUPERSEDED_PREFIX.'/'.$operation->operation_id.'/'.$sermon->id.($runFolder !== null ? '/'.$runFolder : '');
     }
 }
