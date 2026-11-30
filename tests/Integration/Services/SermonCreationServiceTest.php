@@ -29,10 +29,12 @@ use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
+use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
 
 class SermonCreationServiceTest extends TestCase
 {
+    use CreatesHistoricImportOperations;
     use RefreshDatabase;
 
     private SermonCreationService $service;
@@ -116,6 +118,44 @@ class SermonCreationServiceTest extends TestCase
 
         $this->assertSame($existing->id, $result->id);
         $this->assertSame($expected, $result->reference);
+    }
+
+    /**
+     * A historic run re-cutting an archive row wrote its staging paths onto the row while leaving it
+     * published on the public disk, so until promotion (and for good when the run failed: 37, 540, 545
+     * on 11-20, 235 on 11-29) the public row named files that were not there. The row takes the run's
+     * custody in the same write, as a row the run creates does.
+     */
+    #[Test]
+    #[TestWith([false], 'replaced')]
+    #[TestWith([true], 'enriched')]
+    public function a_historic_run_takes_custody_of_an_archive_row_in_the_write_that_gives_it_new_media(bool $enriched): void
+    {
+        config(['media-processing.storage.sermon_disk' => 'historic_staging', 'media-processing.storage.historic_staging_disk' => 'historic_staging']);
+        $operation = $this->createHistoricImportOperation();
+        $existing = Sermon::factory()->create([
+            'date' => '2005-11-20', 'service' => SermonService::Evening, 'content_type' => TalkType::Sermon,
+            'source_type' => $enriched ? SermonSourceType::AudioUpload : SermonSourceType::AudioService,
+            'publication_state' => SermonPublicationState::Published, 'asset_disk' => null,
+            'audio_file_path' => 'sermons/audio/2005/11/incumbent.mp3', 'video_file_path' => null,
+            'livestream_processing_id' => null,
+        ]);
+        $log = MediaProcessingLog::factory()->audio()->create([
+            'historic_import_operation_id' => $operation->id,
+            'processing_metadata' => ['sermon_binding' => ['main_sermon_id' => $existing->id]],
+        ]);
+
+        $result = $this->service->createSermon($log, new SermonCreationOptions(
+            audioFilePath: 'sermons/audio/run_sermon.mp3', originalFilename: 'service.mp3',
+            sourceType: SermonSourceType::AudioService,
+            date: '2005-11-20', service: SermonService::Evening,
+        ))->refresh();
+
+        $this->assertSame($existing->id, $result->id);
+        $this->assertSame('sermons/audio/run_sermon.mp3', $result->audio_file_path);
+        $this->assertSame(SermonPublicationState::Quarantined, $result->publication_state);
+        $this->assertSame('historic_staging', $result->asset_disk);
+        $this->assertSame($operation->id, $result->historic_import_operation_id);
     }
 
     #[Test]

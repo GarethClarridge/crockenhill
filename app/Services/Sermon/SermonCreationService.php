@@ -547,7 +547,7 @@ class SermonCreationService
         }
 
         if (filled($updates)) {
-            $existing->fill($updates);
+            $existing->fill($updates)->forceFill($this->historicCustody($existing, $processingLog, $updates));
             $existing->save();
         }
 
@@ -644,7 +644,7 @@ class SermonCreationService
         }
 
         if (filled($updates)) {
-            $existing->fill($updates);
+            $existing->fill($updates)->forceFill($this->historicCustody($existing, $processingLog, $updates));
             $existing->save();
         }
 
@@ -789,6 +789,32 @@ class SermonCreationService
         }
 
         return Sermon::query()->create($sermonData);
+    }
+
+    /**
+     * The custody a historic run's media brings with it, written with the paths that name it.
+     *
+     * A row the run creates is born quarantined on the run's disk ({@see self::createFresh()}). A row it
+     * re-cuts got the run's staging paths but kept its public custody until promotion, so it was published
+     * while naming files not on its disk, and stayed so when the run failed (37, 540, 545 on 11-20; 235 on
+     * 11-29). Holding the local row is the accepted route: production changes only by release (plan B06–B08).
+     *
+     * @param  array<string, mixed>  $updates
+     * @return array<string, mixed>
+     */
+    private function historicCustody(Sermon $existing, MediaProcessingLog $processingLog, array $updates): array
+    {
+        $writesMedia = array_intersect_key($updates, array_flip(['audio_file_path', 'video_file_path', 'transcript_file_path'])) !== [];
+
+        if (! $writesMedia || ($processingLog->historic_import_operation_id === null && MediaAssetPath::holdingDisk() === null)) {
+            return [];
+        }
+
+        return [
+            'publication_state' => SermonPublicationState::Quarantined,
+            'asset_disk' => $this->sermonDisk(),
+            'historic_import_operation_id' => $processingLog->historic_import_operation_id ?? $existing->historic_import_operation_id,
+        ];
     }
 
     private function sermonDisk(): string

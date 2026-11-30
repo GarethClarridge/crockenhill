@@ -2924,4 +2924,11 @@ end, not speech. Not yet applied on the run.
   call without `response_format`; a malformed reply is not retried by design, so the run continued on fallback
   analysis. **Fixed:** the request asks for `json_object`.
 Full suite 12,535 green, PHPStan 0, Pint clean. Clone reset and re-dispatch: clone README "11-30".
+- **A re-cut archive row was public while naming files not on its disk.** Sermon creation wrote the run's staging
+  paths onto a bound row but left it `published` with no disk until promotion; a run that failed between the two left
+  it that way (37, 540, 545 on 11-20; 235 on 11-29). **Fixed:** the write that gives the row the run's media also gives
+  it the run's custody (quarantined, the run's disk, the operation), as a row the run creates already gets. Holding
+  the local row is the route B06–B08 accepted; production changes only by release. Test red first
+  (`SermonCreationServiceTest`, replaced and enriched). Full suite 12,537 green. The canary re-run dispatched earlier on
+  11-30 was stopped before any run reached sermon creation and re-dispatched on this revision.
 
