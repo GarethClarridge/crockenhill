@@ -2932,3 +2932,31 @@ Full suite 12,535 green, PHPStan 0, Pint clean. Clone reset and re-dispatch: clo
   (`SermonCreationServiceTest`, replaced and enriched). Full suite 12,537 green. The canary re-run dispatched earlier on
   11-30 was stopped before any run reached sermon creation and re-dispatched on this revision.
 
+
+**11-30 evening: stage C part 3 settled.** Of the 24: 19 completed; 37, 540 and 545 failed at the transcript guard as
+ruled 11-21 (source audio largely missing; rows partial, not retried); 498 held on purpose (no sermon, ruled 11-21,
+confirmed 11-30; `ConfirmNoSermon` is not offered while a sermon section exists). Holds were answered on three listening
+pages (clone README §4). `check.php`: 12 misses against the ground truth, 10 explained (today's answers, E24, known
+cases) and two heard: 321 right; 163's closing Amen clipped. Four fixes, each test-first, full suite green:
+- `e2130dab7`: a composition review may add the `other` section running straight into the sermon's reading as its
+  introduction (216's visiting preacher). A voice-matched K18 was measured and dropped: ECAPA scored 216's introduction
+  0.65–0.81 against its sermon and a leader's handover 0.71–0.72 (`storage/scratch/k18-widen-20261130/`).
+- `e31c62291`: a composition review may keep the prayer directly before the sermon that amended D1 already selects; the
+  review guard refused it.
+- `af34181d7`: spoken edges are placed among speech only. 163's edge decode wrote "*sad music*" over the Amen, read as
+  the words "sad" and "music*", which left no pause after it. Song edges still read "*music*" (1272's ruled fade
+  depends on it). 397 of 45,059 banked edge windows hold such descriptions. 163's file was left as cut (operator); its
+  end edge (3457.2) is recorded for the next re-cut.
+
+**Open for the G7 review (11-30, no code):**
+- **A. Reference-only disputes.** 4 of 13 holding questions had identical spans and differed in reference (128 "John
+  14:1-6"/"John 14"; 537 "Ephesians 2:1-6"/none; 540's reading "Exodus 10:23-26"/none; 241 "John 1:1-14"/none). Not
+  holding on equal spans alone would override F08 (`sermon_references_that_change_reading_membership_disagree`): 241's
+  lessons and possibly 128 and 540 pair a different reading. The F08-faithful rule: a reference disagreement holds only
+  when the alternatives give different reading membership against the readings in the service (clears 537, maybe 128).
+- **B. The re-cut gate is stricter than the run gate.** `EnsembleReviewGate::projectionRefusal` refuses on any section
+  flagged `ensemble_disagrees` and on `sections_synced: false`, including quiet disputes `requiresReview` lets through:
+  163 ran, but cannot be re-cut. Aligning them needs the planned spans inside the gate (the resolver depends on the gate).
+- **C. A spoken end with no spoken words ignores the sound.** It takes the cue end: 163's Amen peaks at 3456.9
+  (−25.7 dB) and fades by 3457.2, so the cue end 3456.95 is mid-word. To measure across the corpus before any rule.
+- D (514's re-cut waiver labelled `archive_binding`) dropped: cosmetic.
