@@ -2958,5 +2958,7 @@ cases) and two heard: 321 right; 163's closing Amen clipped. Four fixes, each te
   flagged `ensemble_disagrees` and on `sections_synced: false`, including quiet disputes `requiresReview` lets through:
   163 ran, but cannot be re-cut. Aligning them needs the planned spans inside the gate (the resolver depends on the gate).
 - **C. A spoken end with no spoken words ignores the sound.** It takes the cue end: 163's Amen peaks at 3456.9
-  (−25.7 dB) and fades by 3457.2, so the cue end 3456.95 is mid-word. To measure across the corpus before any rule.
+  (−25.7 dB) and fades by 3457.2, so the cue end 3456.95 is mid-word. Measured 11-30: none of the canary's 21 final
+  sermon ends; main unmeasurable until the edge pass refreshes its evidence (453 of 456 plans stale), so the count is
+  added to the edge-pass handoff (`storage/scratch/edge-pass-20261129/README.md`). No rule before that count.
 - D (514's re-cut waiver labelled `archive_binding`) dropped: cosmetic.
