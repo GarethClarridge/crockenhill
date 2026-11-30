@@ -472,6 +472,35 @@ class SermonExtractionPlanResolverTest extends TestCase
         $this->assertSame([$introduction->id, $reading->id, $sermon->id], $reviewed['selected_section_ids']);
     }
 
+    /** Amended D1 (operator 10-11): the rules take the prayer directly before the sermon, so a review may keep it (canary 216). */
+    #[Test]
+    public function a_review_may_keep_the_prayer_directly_before_the_sermon_that_the_rules_chose(): void
+    {
+        $log = $this->logWithSermon(500.0, 1200.0);
+        $sermon = $log->serviceSections()->sole();
+        $this->section($log, ServiceSectionType::Song, 1, 200.0, 300.0);
+        $prayer = $this->section($log, ServiceSectionType::Prayer, 2, 300.0, 495.0);
+        $composition = $this->resolver->compose($log);
+        $this->assertSame([$prayer->id, $sermon->id], $composition['selected_section_ids']);
+
+        $this->resolver->reviewComposition($log, $composition['selected_section_ids'], $composition['input_identity'], 1);
+
+        $this->assertSame([$prayer->id, $sermon->id], $this->resolver->compose($log->fresh())['selected_section_ids']);
+    }
+
+    #[Test]
+    public function a_review_still_refuses_a_prayer_further_back_than_the_one_before_the_sermon(): void
+    {
+        $log = $this->logWithSermon(500.0, 1200.0);
+        $sermon = $log->serviceSections()->sole();
+        $prayer = $this->section($log, ServiceSectionType::Prayer, 1, 50.0, 100.0);
+        $reading = $this->reading($log, 2, 100, 200);
+        $this->section($log, ServiceSectionType::Song, 3, 200.0, 495.0);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->resolver->reviewComposition($log, [$prayer->id, $reading->id, $sermon->id], $this->resolver->compose($log)['input_identity'], 1);
+    }
+
     #[Test]
     #[TestWith([[100.0, 140.0], 'song'])]
     #[TestWith([[100.0, 140.0], 'notices'])]

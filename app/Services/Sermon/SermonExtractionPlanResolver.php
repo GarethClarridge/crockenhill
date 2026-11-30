@@ -604,10 +604,12 @@ class SermonExtractionPlanResolver
         $sermonEnd = (float) $sermonParts->max('end_time');
         $songStart = $log->serviceSections()->where('section_type', ServiceSectionType::Song)
             ->where('start_time', '>=', $sermonEnd)->min('start_time');
+        // Amended D1 (operator 10-11): the rules take the prayer directly before the sermon, so a review may keep it.
+        $prayerBefore = $log->serviceSections()->where('end_time', '<=', $sermonStart + 0.001)->orderByDesc('end_time')->orderByDesc('start_time')->first();
         foreach ($sections as $section) {
             // A reading running on into the sermon still comes before it: it ends where the sermon begins, as at a seam.
             if (($section->section_type === ServiceSectionType::BibleReading && $section->start_time >= $sermonStart)
-                || ($section->section_type === ServiceSectionType::Prayer
+                || ($section->section_type === ServiceSectionType::Prayer && $section->id !== $prayerBefore?->id
                     && ($section->start_time < $sermonEnd || ($songStart !== null && $section->end_time > $songStart)))) {
                 throw new InvalidArgumentException('Select the reading before the sermon and the concluding prayer before the post-sermon song.');
             }
