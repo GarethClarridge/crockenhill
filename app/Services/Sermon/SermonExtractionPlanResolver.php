@@ -535,6 +535,32 @@ class SermonExtractionPlanResolver
         return preg_match("/\\bI(?:'ve| have) (?:been preaching|had the opportunity to preach)\\b|\\bmy (?:choice of|preparation for (?:this|the)) sermon\\b/iu", $text) === 1;
     }
 
+    /**
+     * The `other` section an operator may add as the sermon's introduction: the earliest chosen section,
+     * running straight into the chosen reading with no section between, as K18 takes one by rule. The
+     * rules cannot always tell a preacher's own introduction from a leader's handover (canary 216, 11-30:
+     * a guest introducing himself names no passage, and his voice scored no further from the sermon than a handover), so
+     * the operator, who can hear it, chooses. Null when the selection opens on anything else.
+     *
+     * @param  list<ServiceSection>  $selected  The chosen sections in time order
+     */
+    private function reviewedIntroduction(MediaProcessingLog $log, array $selected): ?ServiceSection
+    {
+        [$first, $next] = [$selected[0] ?? null, $selected[1] ?? null];
+        if ($first?->section_type !== ServiceSectionType::Other || $next?->section_type !== ServiceSectionType::BibleReading) {
+            return null;
+        }
+        $end = (float) $first->end_time;
+        $readingStart = (float) $next->start_time;
+        if ($end > $readingStart + 0.001 || $readingStart - $end > self::UNACCOUNTED_GAP_SECONDS) {
+            return null;
+        }
+        $between = $log->serviceSections()->whereKeyNot([$first->id, $next->id])
+            ->where('start_time', '<', $readingStart)->where('end_time', '>', $end)->exists();
+
+        return $between ? null : $first;
+    }
+
     /** @param list<int> $sectionIds */
     public function reviewComposition(MediaProcessingLog $log, array $sectionIds, string $inputIdentity, int $userId): void
     {
@@ -549,10 +575,12 @@ class SermonExtractionPlanResolver
         if ($sections->count() !== count($sectionIds)) {
             throw new InvalidArgumentException('Composition contains a section outside this run.');
         }
+        $introduction = $this->reviewedIntroduction($log, array_values($sections->sortBy('start_time')->all()));
         foreach ($sections as $section) {
             if (! in_array($section->section_type, [ServiceSectionType::Sermon, ServiceSectionType::BibleReading, ServiceSectionType::Prayer], true)
-                && ! $this->continues($section, (int) $current['sermon_section_id'])) {
-                throw new InvalidArgumentException('Select only the sermon reading, sermon parts and concluding prayer.');
+                && ! $this->continues($section, (int) $current['sermon_section_id'])
+                && $section->id !== $introduction?->id) {
+                throw new InvalidArgumentException('Select only the sermon introduction, reading, sermon parts and concluding prayer.');
             }
         }
         if (! in_array($current['sermon_section_id'], $sectionIds, true)) {

@@ -449,6 +449,44 @@ class SermonExtractionPlanResolverTest extends TestCase
         $this->assertSame('rules', $this->resolver->compose($log->fresh())['selection_source']);
     }
 
+    /**
+     * Canary 216 (operator 11-30): a visiting preacher's minute introducing himself, typed `other` and
+     * running straight into his reading, belongs in the sermon's media. The rules (K18/K20) take such a
+     * section only when it names the passage or frames the sermon, and his voice could not tell it from
+     * a leader's handover (ECAPA 0.65–0.81 against a handover's 0.72), so the operator's review adds it.
+     */
+    #[Test]
+    public function an_operator_may_add_the_section_running_into_the_sermon_reading_as_its_introduction(): void
+    {
+        $log = $this->logWithSermon(500.0, 1200.0);
+        $sermon = $log->serviceSections()->sole();
+        $introduction = $this->section($log, ServiceSectionType::Other, 1, 100.0, 160.0, 'Speaker introduction');
+        $reading = $this->reading($log, 3, 160, 260);
+        $composition = $this->resolver->compose($log);
+        $this->assertNotContains($introduction->id, $composition['selected_section_ids']);
+
+        $this->resolver->reviewComposition($log, [$introduction->id, $reading->id, $sermon->id], $composition['input_identity'], 1);
+
+        $reviewed = $this->resolver->compose($log->fresh());
+        $this->assertSame('operator_review', $reviewed['selection_source']);
+        $this->assertSame([$introduction->id, $reading->id, $sermon->id], $reviewed['selected_section_ids']);
+    }
+
+    #[Test]
+    #[TestWith([[100.0, 140.0], 'song'])]
+    #[TestWith([[100.0, 140.0], 'notices'])]
+    public function only_the_section_running_into_the_sermon_reading_may_be_added_as_its_introduction(array $span, string $between): void
+    {
+        $log = $this->logWithSermon(500.0, 1200.0);
+        $sermon = $log->serviceSections()->sole();
+        $other = $this->section($log, ServiceSectionType::Other, 1, $span[0], $span[1], 'Announcements');
+        $this->section($log, ServiceSectionType::from($between), 2, $span[1], 160.0);
+        $reading = $this->reading($log, 3, 160, 260);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->resolver->reviewComposition($log, [$other->id, $reading->id, $sermon->id], $this->resolver->compose($log)['input_identity'], 1);
+    }
+
     #[Test]
     #[TestWith([210.0])]
     #[TestWith([200.0001])]
