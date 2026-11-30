@@ -184,7 +184,7 @@ class HistoricFailedTranscriptCandidatesTest extends TestCase
     {
         $evidence = Mockery::mock(OutputEdgeWordTimings::class, [app(OutputEdgeDecodeWindow::class)])->makePartial();
         $evidence->shouldNotReceive('cues');
-        $evidence->shouldReceive('read')->andReturn(['words' => []]);
+        $evidence->shouldReceive('read')->andReturn(['words' => [], 'spoken_words' => []]);
         $evidence->shouldReceive('heardWords')->andReturn([]);
         $this->app->instance(OutputEdgeWordTimings::class, $evidence);
         $run = new MediaProcessingLog(['processing_id' => 'read-only', 'duration' => 100, 'processing_metadata' => []]);

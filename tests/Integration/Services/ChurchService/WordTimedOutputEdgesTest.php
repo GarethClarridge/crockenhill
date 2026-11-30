@@ -51,6 +51,30 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertSame($original, $plan['cue_edge_widening'][0]['original_time']);
     }
 
+    /**
+     * Canary 163 (operator 11-30, "only in cut B"): the decoder wrote its "*sad music*" over the closing
+     * Amen. Read as the words "sad" and "music*", it left no pause after the Amen and the end was cut
+     * before it. A decoder's own sound description is not speech, so it is no edge word.
+     */
+    #[Test]
+    public function a_decoders_sound_description_is_not_an_edge_word(): void
+    {
+        $cue = ['start' => 3456.83, 'end' => 3456.95, 'text' => 'Amen.'];
+        $log = $this->log($cue);
+        $this->bank($log, $cue, [
+            ['start' => 3455.98, 'end' => 3456.04, 'word' => ' *'],
+            ['start' => 3456.04, 'end' => 3456.24, 'word' => 's'],
+            ['start' => 3456.24, 'end' => 3456.67, 'word' => 'ad'],
+            ['start' => 3456.67, 'end' => 3457.73, 'word' => ' music'],
+            ['start' => 3457.73, 'end' => 3457.94, 'word' => '*'],
+        ]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 10.0, 'end_time' => $cue['end']]]);
+
+        $this->assertGreaterThanOrEqual($cue['end'], $plan['segments'][0]['end_time']);
+        $this->assertSame([], app(OutputEdgeWordTimings::class)->read($log->fresh(), $plan['cue_edge_widening'][0]['window'])['spoken_words']);
+    }
+
     public static function edgeCases(): array
     {
         return [

@@ -531,7 +531,8 @@ class CueSafeExtractionPlan
                 }
                 if ($window !== null) {
                     $payload = $evidence->read($log, $window);
-                    $words = $payload['words'];
+                    // A spoken edge is placed among speech: the decoder's "*music*" is no word of it (canary 163).
+                    $words = $songEnds ? $payload['words'] : $payload['spoken_words'];
                     // J4: a phrase the decoder smeared over the dead air must not read as speech inside it (run 241).
                     $words = $atSplitJoin ? self::withoutSmear($words, $payload['tokens'] ?? $words) : $words;
                     if ($words !== []) {
