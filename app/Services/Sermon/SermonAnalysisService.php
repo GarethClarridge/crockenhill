@@ -318,6 +318,9 @@ class SermonAnalysisService implements SermonAnalysisInterface
                     ],
                 ],
                 'service_tier' => config('openai.service_tier'),
+                // The prompt asks for JSON; the API is what guarantees it. Without this a reply
+                // that was not JSON degraded the run on its first attempt (11-03, 11-29).
+                'response_format' => ['type' => 'json_object'],
                 'temperature' => 0.3,
                 // Headroom for reasoning models, whose hidden reasoning tokens share this budget
                 // with the visible JSON; classic models stop early so the ceiling costs nothing.

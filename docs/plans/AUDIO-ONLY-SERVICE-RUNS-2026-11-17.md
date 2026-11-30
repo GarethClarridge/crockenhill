@@ -11,6 +11,8 @@ Next: the checks still owed under §15.3 item 1, the one `MediaProcessingVersion
 **Status (11-29):** the bump is made (version 17, `7c11c5e35`); the clone is on `56f392908` and stage C part 3 is
 prepared but not started, blocked only on the Staging drive (unplugged 11-29). **Order changed 11-29: stage C part 3
 runs before the video plan's pre-freeze edge pass**, not after it (§15.3 item 1, notes at the end).
+**Status (11-30):** the 11-29 evening attempt at part 3 is a **rehearsal, not evidence**: it found three faults, now
+fixed (notes at the end). Part 3 is re-run from a clean start on the fixed revision.
 **Origin:** Operator, 2026-11-17, after the speaker-library listening (video plan W12 step 4): "the much
 older 'sermons' might benefit from being put through the whole pipeline, as some of these appear to be
 whole services. Also audio quality is sometimes poor and could be improved."
@@ -2895,4 +2897,31 @@ end, not speech. Not yet applied on the run.
   is back, check Docker sees the owner-only folders before restarting workers (README step 0).
 - **Order changed (operator, 11-29): stage C part 3 before the edge pass** (§15.3 item 1). Then parts 4–5, then the
   video plan's W13.
+
+**11-30: part 3 attempt of 11-29 treated as a rehearsal; three faults fixed.** All 24 re-dispatched runs stopped
+(15 at review holds waiting for answers, as designed). The rest exposed three faults:
+- **`retire-run` could not release a run that re-cut an archive row.** It deletes the run's sermon row, which for an
+  audio-only run is the archive's own incumbent, so on 11-29 the 16 completed runs were released by hand
+  (`superseded_at`, `dedup_key = null`) and the rows restored from main by hand. Each hand step then met another guard:
+  six runs recorded the old run's quarantine cut as the incumbent at dispatch ("published recording could not be
+  measured"), and 235's transfer refused `transcripts/sermon_235.md`, still on quarantine from the old run. **Fixed:**
+  the dispatcher records every bound row as it stood (`bound_rows_before_run`, raw columns; local only, not in the
+  export allowlist) and refuses a bound row still quarantined under an operation ("retire the run that produced it");
+  `retire-run` restores such a row from that record and moves only the files the run put on it, under
+  `superseded/{operation}/{sermon}/{run}/`. It refuses a bound row with no record, a released re-cut, and a run whose
+  sections published another bound row. Tests red first (`RetireHistoricRunCommandTest`,
+  `HistoricAudioServiceDispatcherTest`).
+- **The 300 s sermon floor rejected true partial sermons.** 514: three draws said reading 0–137 s, sermon to 300 s,
+  and the recording holds no sound from 310.6 s to the end; all three were rejected and the one kept ran the sermon
+  through 1,900 s of silence. The same on **535** (two true draws of 54 s rejected; the two that passed ran into
+  silence from 191.8 s) and **498** (all four draws, 133 s, rejected: "fewer than two validated draws"). **Fixed:** the
+  floor does not reject a sermon after which nothing was recorded: no cue starts after it and the recording ends or its
+  remainder is a `window_holds_no_sound` window (`ValidationContext::recordingHoldsNoSoundAfter`; the windows now
+  travel in the ensemble's context snapshot). A short sermon followed by speech, or by a window unread for another
+  reason, is still rejected. **Consequence to check on the re-run:** 498 (ruled partial 11-21, nothing published) and
+  535 now reach a short partial cut, as 514 did.
+- **Sermon analysis degraded on a reply that was not JSON** (235 on 11-29; main once on 11-03). It was the only model
+  call without `response_format`; a malformed reply is not retried by design, so the run continued on fallback
+  analysis. **Fixed:** the request asks for `json_object`.
+Full suite 12,535 green, PHPStan 0, Pint clean. Clone reset and re-dispatch: clone README "11-30".
 
