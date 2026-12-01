@@ -164,6 +164,88 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $this->assertLessThan(1.0, $result['time']);
     }
 
+    /**
+     * 939 (operator 12-01: "should have jumped the other way"): the start sat after "…look forward to." but inside that
+     * word's stop, which the decode stretched over the silence after it, so J2 carried it back to "But we as believers".
+     * A start inside a sentence's last word belongs to the sentence after it.
+     */
+    #[Test]
+    public function a_start_inside_a_sentences_last_word_moves_on_to_the_next_sentence(): void
+    {
+        $words = [['start' => 1486.91, 'end' => 1487.62, 'word' => 'world?'], ['start' => 1488.32, 'end' => 1488.32, 'word' => 'But'],
+            ['start' => 1491.82, 'end' => 1492.0, 'word' => 'wonderful'], ['start' => 1492.0, 'end' => 1492.26, 'word' => 'to'],
+            ['start' => 1492.26, 'end' => 1492.59, 'word' => 'look'], ['start' => 1493.13, 'end' => 1493.62, 'word' => 'forward'],
+            ['start' => 1493.7, 'end' => 1494.36, 'word' => 'to.'], ['start' => 1495.5, 'end' => 1495.5, 'word' => "We're"],
+            ['start' => 1495.5, 'end' => 1495.5, 'word' => 'going']];
+
+        $result = CueSafeExtractionPlan::sentenceStartFor($words, 1494.13, 1480.0);
+
+        $this->assertSame('moved', $result['kind'], json_encode($result, JSON_THROW_ON_ERROR));
+        $this->assertSame('after_stop', $result['rule']);
+        $this->assertEqualsWithDelta(1495.0, $result['time'], 0.001, 'before "We\'re", the next sentence\'s first word');
+    }
+
+    /**
+     * The move on needs the transcript to agree the sentence is ending there: 939's line "…look forward to." ends 0.21 s
+     * after its start. 1198's start sits 0.2 s into "everyone" of "Good evening everyone.", a line with 1.2 s to run,
+     * and its start was ruled right back at "Good evening".
+     */
+    #[Test]
+    public function only_a_start_the_transcript_puts_at_a_sentences_end_moves_on(): void
+    {
+        $this->assertTrue(CueSafeExtractionPlan::transcriptSentenceEndsAt([
+            ['start' => 1492.76, 'end' => 1494.34, 'text' => 'forward to.'], ['start' => 1495.0, 'end' => 1498.9, 'text' => "We're going to turn in God's Word now to 2 Peter."],
+        ], 1494.13), '939');
+        $this->assertFalse(CueSafeExtractionPlan::transcriptSentenceEndsAt([
+            ['start' => 88.6, 'end' => 89.14, 'text' => 'Thank you, Adrian.'], ['start' => 89.7, 'end' => 96.7, 'text' => 'Good evening everyone.'],
+        ], 95.52), '1198');
+    }
+
+    /**
+     * 1268, 1229 and 1060 (operator 12-01): a lead-in decoded without punctuation ("…sake Amen Amen We're going to have")
+     * shows no sentence start, so J2 went back to a half-second pause: the congregation's Amen, 11 s into a prayer, or
+     * "this | morning". The transcript's own punctuation says these starts sit between sentences. 1036's start sat
+     * inside the line "we're going to have Mark's reading now", where J2's move was heard right.
+     */
+    #[Test]
+    public function a_start_between_transcript_sentences_is_a_sentence_start(): void
+    {
+        $this->assertTrue(CueSafeExtractionPlan::transcriptSentenceGapAt([
+            ['start' => 786.6, 'end' => 787.0, 'text' => 'Amen.'], ['start' => 788.26, 'end' => 788.86, 'text' => 'Amen.'],
+            ['start' => 789.28, 'end' => 790.66, 'text' => "We're going to have our Bible reading now."],
+        ], 789.28), '1268');
+        $this->assertTrue(CueSafeExtractionPlan::transcriptSentenceGapAt([
+            ['start' => 1737.14, 'end' => 1737.36, 'text' => 'Amen.'], ['start' => 1738.44, 'end' => 1741.05, 'text' => "I'll ask John, if you will, to come and do our Bible"],
+        ], 1737.59), '1229');
+        $this->assertTrue(CueSafeExtractionPlan::transcriptSentenceGapAt([
+            ['start' => 1635.46, 'end' => 1636.0, 'text' => 'Thank you, Deborah.'], ['start' => 1643.6, 'end' => 1648.82, 'text' => 'The reading is taken from Luke chapter 23, verses 1 to 25.'],
+        ], 1636.0), '1060');
+        $this->assertFalse(CueSafeExtractionPlan::transcriptSentenceGapAt([
+            ['start' => 1729.96, 'end' => 1731.46, 'text' => 'with all the verses'], ['start' => 1731.46, 'end' => 1734.2, 'text' => "we're going to have Mark's reading now"],
+        ], 1732.42), '1036 sits inside a line');
+        $this->assertFalse(CueSafeExtractionPlan::transcriptSentenceGapAt([
+            ['start' => 1729.96, 'end' => 1731.46, 'text' => 'with all the verses'], ['start' => 1731.46, 'end' => 1734.2, 'text' => "We're going to have Mark's reading now"],
+        ], 1731.46), 'a line that closes no sentence is no sentence end');
+    }
+
+    /**
+     * 1233, 1328 and 967 (operator 12-01): the decode smeared the first word and stacked every word after it at one
+     * instant, so J3 put the start before the next sentence ("and I've asked him"). Such a decode has no timing to
+     * place a start by. 1256's and 1287's smeared first words, followed by words at speaking pace, were heard right.
+     */
+    #[Test]
+    public function a_smeared_first_word_followed_by_stacked_words_places_no_start(): void
+    {
+        $stacked = [['start' => 1425.2, 'end' => 1425.53, 'word' => 'Our', 'smeared' => true],
+            ...array_map(static fn (string $word): array => ['start' => 1425.53, 'end' => 1425.53, 'word' => $word], ['preacher', 'for', 'this', 'morning', 'is'])];
+        $paced = [['start' => 1501.12, 'end' => 1501.45, 'word' => 'We', 'smeared' => true], ['start' => 1501.45, 'end' => 1501.78, 'word' => 'turn', 'smeared' => true],
+            ['start' => 1501.78, 'end' => 1502.11, 'word' => 'in', 'smeared' => true], ['start' => 1502.11, 'end' => 1502.44, 'word' => 'our', 'smeared' => true],
+            ['start' => 1502.44, 'end' => 1502.77, 'word' => 'Bibles', 'smeared' => true], ['start' => 1502.77, 'end' => 1503.43, 'word' => 'this']];
+
+        $this->assertTrue(CueSafeExtractionPlan::stackedAfter($stacked, $stacked[0]['start']), '1233');
+        $this->assertFalse(CueSafeExtractionPlan::stackedAfter($paced, $paced[0]['start']), '1256');
+    }
+
     /** The search never goes before the floor, the previous part's end. */
     #[Test]
     public function a_start_is_never_moved_before_the_previous_parts_end(): void

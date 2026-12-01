@@ -1170,6 +1170,47 @@ for question_id, ruling in answers.items():
     else:
         raise ValueError((question_id, choice))
 
+# 12-01, the edges the newer rules (J2/J3, song-end onset) moved: cut A the earlier ruling, cut B today's. A "neither"
+# whose note gives a direction is banked as one (1304's end "still a little late"; 939's start "should have jumped the
+# other way"); 1364's (both mid-sentence) gives none.
+NEITHER_DIRECTION = {'e1304-section3875': ('b', 'inward'), 's939-sermon': ('a', 'inward')}
+edges = {f"{'s' if row['edge'] == 'start' else 'e'}{row['run']}-{row['output'].replace(':', '')}": row
+         for row in load('edge-pass-20261129/listening-j2-20261201/edges.json')}
+answers = saved('edge-pass-20261129/listening-j2-20261201/answers/rulings')
+if set(answers) != set(edges):
+    sys.exit('moved-edges-listening-20261201: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    row = edges[question_id]
+    output = 'sermon' if row['output'] == 'sermon' else 'section'
+    section_id = None if output == 'sermon' else int(row['output'].split(':')[1])
+    section_type = None if row['section'] is None else row['section'][0]
+    where = {'run': row['run'], 'edge': row['edge'], 'output': output, 'section_id': section_id, 'section_type': section_type}
+    choice = ruling['choice']
+    if choice == 'either':
+        add('moved-edges-listening-20261201', ruling, heard=row['heard'], heard_range=[row['heard'], row['today']], **where)
+    elif choice in ('a', 'b'):
+        add('moved-edges-listening-20261201', ruling, heard=row['heard'] if choice == 'a' else row['today'], expect='keep', **where)
+    elif choice == 'neither' and question_id in NEITHER_DIRECTION:
+        cut, direction = NEITHER_DIRECTION[question_id]
+        add('moved-edges-listening-20261201', ruling, heard=row['heard'] if cut == 'a' else row['today'], expect=direction, **where)
+    elif choice != 'neither':
+        raise ValueError((question_id, choice))
+
+# 12-01, the two "neither" edges heard again: 1364's talk opening is not audible, so its first cut stands; 1304's song
+# ends either before the leader's "Do" with a 1 s fade or at today's cut with a 1.5 s fade (the fade, not the time, was short).
+answers = saved('edge-pass-20261129/listening-two-20261201/answers/rulings')
+if set(answers) != {'s1364-opening', 'e1304-end'}:
+    sys.exit('open-edges-listening-20261201: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    if question_id == 's1364-opening' and ruling['choice'] == 'lost':
+        add('open-edges-listening-20261201', ruling, run=1364, edge='start', heard=507.11, output='section', section_id=4548,
+            section_type='short_talk', expect='keep')
+    elif question_id == 'e1304-end' and ruling['choice'] == 'either':
+        add('open-edges-listening-20261201', ruling, run=1304, edge='end', heard=1321.77, output='section', section_id=3875,
+            section_type='song', heard_range=[1320.8, 1321.77])
+    else:
+        raise ValueError((question_id, ruling['choice']))
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'

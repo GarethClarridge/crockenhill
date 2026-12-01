@@ -2989,3 +2989,15 @@ The largest moves (`trace/FINDINGS-composition-trace.md`) are not composition ch
   Refined the same day (operator): where the clipped sentence is the reading's only announcement, it opens on its last
   comma clause if that is the bare reference ("to 2 Chronicles, 2 Chronicles chapter 30." → "2 Chronicles chapter
   30."); otherwise it stays whole. Moves only 1157 (0 → 1.47) of 857.
+- **J2/J3 page answered 12-01** (https://claude.ai/artifact/XmARng1PzCZfikQzZqMdcx; 20 of the 31 distinct regression
+  edges, the other 11 moved across silence only): B 6, either 5, A 6, neither 3. Faults traced and fixed test-first:
+  J2 walked back by pauses in lead-ins decoded without punctuation (1268's congregation Amen, 1229 11 s into a prayer,
+  1060's "this | morning") — the transcript's punctuation now keeps a start between sentences, still waiting out an
+  Amen's quiet (F4); J2 walked back from inside a stop the decoder stretched over silence (939) — a start inside a
+  sentence's last word moves on to the next sentence where the transcript line ends within 0.5 s (1198, ruled at
+  "Good evening", has 1.2 s to run and keeps going back); J3 placed starts from decodes that stacked every word after
+  a smeared first word at one instant (1233, 1328, 967) — such a decode no longer places a start. Across all spoken
+  starts 221 move: every ruled one that moves is better (14), none worse. Unbanked: 1364 (opening not audible, so its
+  first cut stands: second page https://claude.ai/artifact/Kk98BTSbQsAUZH7uBo4rkY) and 1304's song end, heard "either"
+  before the leader's "Do" with a 1 s fade or at today's cut with 1.5 s: the transcript puts "Do you please sit down?"
+  inside the song section, so the split-line guard (WP19 R4) never sees it — open.

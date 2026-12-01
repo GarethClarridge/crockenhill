@@ -307,6 +307,9 @@ class CueSafeExtractionPlan
     /** How far a start may sit from a word's edge and still be taken as beside it. */
     private const SENTENCE_START_SLACK = 0.05;
 
+    /** Words decoded this close together, three of them at once, are stacked, not said ({@see self::stackedAfter()}). */
+    private const STACKED_WORDS_SECONDS = 0.05;
+
     /** The share of the stretch a start moves back over that may be music: none is wanted (J2). */
     private const SENTENCE_START_MUSIC = 0.2;
 
@@ -3019,9 +3022,25 @@ class CueSafeExtractionPlan
             $floor = max($window['start'], (float) ($spans[$index - 1]['end_time'] ?? 0.0));
             // A start is not carried back into the sound of the song before it.
             $floor = max($floor, $this->songCutBefore($log, $cues, $original)['time'] ?? 0.0);
-            $result = self::sentenceStartFor($words, $time, $floor);
+            $result = self::sentenceStartFor($words, $time, $floor, self::transcriptSentenceEndsAt($cues, $time));
+            // A decode without punctuation shows no sentence start; the transcript's punctuation then says whether the
+            // start already sits between sentences (1268, 1229, 1060; 12-01).
+            if ($result['kind'] !== 'kept' && ! array_any($words, static fn (array $word): bool => self::closesSentence($word['word']))
+                && self::transcriptSentenceGapAt($cues, $time)) {
+                // Kept where it is, but still waiting out the quiet after a closing Amen (F4, 18424 §335949).
+                $before = array_find(array_reverse($words), static fn (array $word): bool => $word['end'] <= $time + self::SENTENCE_START_SLACK);
+                $after = array_find($words, static fn (array $word): bool => $word['start'] >= $time - self::SENTENCE_START_SLACK);
+                // The quiet is measured from the Amen, not from a start already inside it.
+                $waited = $this->afterTheAmenQuiet($log, self::sentenceStartResult('moved', min($time, $before['start'] ?? $time), $before, $after, 'transcript_gap'), $original);
+                if ($waited['time'] <= $time + 0.001) {
+                    continue;
+                }
+                $result = $waited;
+            }
             if ($result['kind'] === 'kept') {
-                $result = $this->onFirstHeardWord($log, $result, $time);
+                if ($result['word_after'] === null || ! self::stackedAfter($words, (float) $result['word_after']['start'])) {
+                    $result = $this->onFirstHeardWord($log, $result, $time);
+                }
                 if ($result['kind'] === 'kept') {
                     continue;
                 }
@@ -3191,12 +3210,14 @@ class CueSafeExtractionPlan
      * The start is kept where the word before it closes a sentence and no word straddles it. Otherwise
      * the nearest earlier word after sentence-final punctuation is taken, within reach and not before
      * the floor; failing that, the nearest after a pause of about half a second. A pause alone is not
-     * enough for a start the rule is judging ("was | right."), so only a stop keeps one.
+     * enough for a start the rule is judging ("was | right."), so only a stop keeps one. A start inside a sentence's
+     * last word moves on to the next sentence's first word, where `sentenceEndsHere` says the transcript agrees
+     * ({@see self::transcriptSentenceEndsAt()}).
      *
      * @param  list<array{start: float, end: float, word: string}>  $words  Lexical words, punctuation joined
      * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string, smeared?: bool}|null, rule?: string}
      */
-    public static function sentenceStartFor(array $words, float $time, float $floor): array
+    public static function sentenceStartFor(array $words, float $time, float $floor, bool $sentenceEndsHere = true): array
     {
         usort($words, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
         $count = count($words);
@@ -3209,6 +3230,14 @@ class CueSafeExtractionPlan
             }
         }
         $inside = $next < $count && $words[$next]['start'] < $time - self::SENTENCE_START_SLACK;
+        // Inside a sentence's last word, whose stop the decode stretches over the silence after it: the start
+        // belongs to the sentence after it (939's "…look forward to. | We're going to turn", 12-01).
+        if ($sentenceEndsHere && $inside && self::closesSentence($words[$next]['word']) && isset($words[$next + 1])) {
+            $placed = self::inThePauseBefore($words[$next], $words[$next + 1], $floor);
+            if ($placed > $time) {
+                return self::sentenceStartResult('moved', $placed, $words[$next], $words[$next + 1], 'after_stop');
+            }
+        }
         $previous = $words[$next - 1] ?? null;
         if (! $inside && ($previous === null || self::closesSentence($previous['word'])
             || (isset($words[$next]) && $words[$next]['start'] - $previous['end'] >= self::SENTENCE_START_LONG_PAUSE))) {
@@ -3257,6 +3286,67 @@ class CueSafeExtractionPlan
             }];
 
         return $rule === null ? $result : [...$result, 'rule' => $rule];
+    }
+
+    /**
+     * Whether a start sits between two of the transcript's lines where the first closes a sentence and the second opens
+     * one: in the gap between them, or at either edge of it. A start inside a line, or after a line that closes no
+     * sentence, is not (1036's "we're going to have Mark's reading now").
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     */
+    public static function transcriptSentenceGapAt(array $cues, float $time): bool
+    {
+        $before = null;
+        $after = null;
+        foreach ($cues as $cue) {
+            if ($cue['start'] < $time - self::SENTENCE_START_SLACK && $cue['end'] > $time + self::SENTENCE_START_SLACK) {
+                return false;
+            }
+            if ($cue['end'] <= $time + self::SENTENCE_START_SLACK && ($before === null || $cue['end'] >= $before['end'])) {
+                $before = $cue;
+            }
+            if ($cue['start'] >= $time - self::SENTENCE_START_SLACK && ($after === null || $cue['start'] < $after['start'])) {
+                $after = $cue;
+            }
+        }
+
+        return $before !== null && $after !== null && self::closesSentence($before['text']) && preg_match('/^\s*["\'\x{201C}\x{2018}]?\p{Lu}/u', $after['text']) === 1;
+    }
+
+    /**
+     * Whether the transcript line a start falls in closes a sentence within {@see self::SENTENCE_START_PAUSE} after it:
+     * 939's "…look forward to." ending 0.21 s on, not 1198's "Good evening everyone." with 1.2 s to run (12-01).
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     */
+    public static function transcriptSentenceEndsAt(array $cues, float $time): bool
+    {
+        $line = array_find($cues, static fn (array $cue): bool => $cue['start'] <= $time && $cue['end'] >= $time);
+
+        return $line !== null && $line['end'] - $time <= self::SENTENCE_START_PAUSE && self::closesSentence($line['text']);
+    }
+
+    /**
+     * Whether a decode stacked the words after a smeared first word at one instant: three of the six that follow
+     * starting within {@see self::STACKED_WORDS_SECONDS} of each other. Such a decode has no timing to place a start by
+     * (1233's "Our~ | preacher for this morning is" all at 1425.53; 1328; 967; 12-01).
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  float  $firstStart  When the smeared first word starts
+     */
+    public static function stackedAfter(array $words, float $firstStart): bool
+    {
+        usort($words, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+        $following = array_slice(array_values(array_filter($words, static fn (array $word): bool => $word['start'] > $firstStart + 0.001)), 0, 6);
+        foreach ($following as $word) {
+            $together = array_filter($following, static fn (array $other): bool => abs($other['start'] - $word['start']) <= self::STACKED_WORDS_SECONDS);
+            if (count($together) >= 3) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
