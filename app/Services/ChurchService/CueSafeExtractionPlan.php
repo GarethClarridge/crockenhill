@@ -41,8 +41,14 @@ class CueSafeExtractionPlan
      */
     private const OPENING_INVITATION = '/\\b(?:bibles|chapters?|verses?|turn\\s+(?:with|to|in)|open\\s+(?:at|to|your|with))\\b/iu';
 
+    /** The Bible's books, as a regular-expression alternation. */
+    private const BIBLE_BOOKS = 'genesis|exodus|leviticus|numbers|deuteronomy|joshua|judges|ruth|samuel|kings|chronicles|ezra|nehemiah|esther|job|psalms?|proverbs|ecclesiastes|song\\s+of\\s+(?:songs|solomon)|isaiah|jeremiah|lamentations|ezekiel|daniel|hosea|joel|amos|obadiah|jonah|micah|nahum|habakkuk|zephaniah|haggai|zechariah|malachi|matthew|mark|luke|john|acts|romans|corinthians|galatians|ephesians|philippians|colossians|thessalonians|timothy|titus|philemon|hebrews|james|peter|jude|revelation';
+
     /** The books of the Bible, as an announcement names them. */
-    private const BIBLE_BOOK = '/\\b(genesis|exodus|leviticus|numbers|deuteronomy|joshua|judges|ruth|samuel|kings|chronicles|ezra|nehemiah|esther|job|psalms?|proverbs|ecclesiastes|song\\s+of\\s+(?:songs|solomon)|isaiah|jeremiah|lamentations|ezekiel|daniel|hosea|joel|amos|obadiah|jonah|micah|nahum|habakkuk|zephaniah|haggai|zechariah|malachi|matthew|mark|luke|john|acts|romans|corinthians|galatians|ephesians|philippians|colossians|thessalonians|timothy|titus|philemon|hebrews|james|peter|jude|revelation)\\b/iu';
+    private const BIBLE_BOOK = '/\\b('.self::BIBLE_BOOKS.')\\b/iu';
+
+    /** A clause that is only a reference: "Psalm 85.", "2 Chronicles chapter 30.", "Hosea and chapter 8". */
+    private const BARE_REFERENCE = '/^(?:\\d\\s+)?(?:'.self::BIBLE_BOOKS.')(?:\\s+(?:and|chapters?|verses?|to|\\d+))*[\\s,]*[.!?]?$/iu';
 
     /**
      * How far after the next cue's start a K16 kept line's last word may be decoded and still be that line's:
@@ -4624,32 +4630,12 @@ class CueSafeExtractionPlan
             preg_match_all(self::BIBLE_BOOK, $next, $again);
             $again = array_map(strtolower(...), $again[1]);
             if (! array_any($named[1], static fn (string $book): bool => in_array(strtolower($book), $again, true))) {
-                return $decision;
+                return $this->atClosingReference($sentence[1], $words, $window, $decision);
             }
         }
-        $said = explode(' ', $this->normalize($sentence[1]));
-        $run = array_slice($said, -2);
         // The sentence may say its closing words more than once (1166's "to Psalm 85, Psalm 85."): its end is their last.
-        $times = 0;
-        for ($at = 0; $at + count($run) <= count($said); $at++) {
-            $times += array_slice($said, $at, count($run)) === $run ? 1 : 0;
-        }
-        usort($words, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
-        $tokens = [];
-        foreach ($words as $index => $word) {
-            foreach (explode(' ', $this->normalize($word['word'])) as $token) {
-                if ($token !== '') {
-                    $tokens[] = ['token' => $token, 'word' => $index];
-                }
-            }
-        }
-        $closing = null;
-        for ($at = 0; $at + count($run) <= count($tokens); $at++) {
-            if (array_column(array_slice($tokens, $at, count($run)), 'token') === $run && --$times === 0) {
-                $closing = $words[$tokens[$at + count($run) - 1]['word']];
-                break;
-            }
-        }
+        $run = array_slice(explode(' ', $this->normalize($sentence[1])), -2);
+        $closing = $this->sayingOf($words, $run, $this->timesSaid($sentence[1], $run), last: true);
         $pause = $closing === null ? null : array_find($this->pauses($words, $window), static fn (array $pause): bool => $pause['word_before'] !== null
             && abs($pause['word_before']['end'] - $closing['end']) <= 0.001);
         // Nothing decoded after it in the window: where the sentence closes its line, the transcript's next line says where
@@ -4664,6 +4650,80 @@ class CueSafeExtractionPlan
 
         return $time <= $decision['time'] ? $decision : ['time' => $time, 'chosen_pause' => ['start' => $pause['start'], 'end' => $pause['end']],
             'word_before' => $pause['word_before'], 'word_after' => $pause['word_after']];
+    }
+
+    /**
+     * The reading's only announcement, clipped by the recording's opening, opens on its last comma clause where that is
+     * the bare reference: 1157's "to 2 Chronicles, 2 Chronicles chapter 30." opens on "2 Chronicles chapter 30."
+     * (operator 12-01: a clipped sentence is never ideal, but one whole reference beats both losing it and keeping
+     * "to"). Otherwise the clipped announcement stays whole.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>}  $window
+     * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}  $decision
+     * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
+     */
+    private function atClosingReference(string $sentence, array $words, array $window, array $decision): array
+    {
+        $comma = strrpos($sentence, ',');
+        $clause = $comma === false ? '' : trim(substr($sentence, $comma + 1));
+        if ($clause === '' || preg_match(self::BARE_REFERENCE, $clause) !== 1) {
+            return $decision;
+        }
+        $run = array_slice(explode(' ', $this->normalize($clause)), 0, 2);
+        $first = $this->sayingOf($words, $run, $this->timesSaid($sentence, $run), last: false);
+        $pause = $first === null ? null : array_find($this->pauses($words, $window), static fn (array $pause): bool => $pause['word_after'] !== null
+            && abs($pause['word_after']['start'] - $first['start']) <= 0.001);
+        if ($pause === null) {
+            return $decision;
+        }
+        $time = max((float) $pause['start'], (float) $first['start'] - self::FIRST_WORD_LEAD);
+
+        return $time <= $decision['time'] ? $decision : ['time' => $time, 'chosen_pause' => ['start' => $pause['start'], 'end' => $pause['end']],
+            'word_before' => $pause['word_before'], 'word_after' => $pause['word_after']];
+    }
+
+    /**
+     * How many times a run of normalised words is said in a text.
+     *
+     * @param  list<string>  $run
+     */
+    private function timesSaid(string $text, array $run): int
+    {
+        $said = explode(' ', $this->normalize($text));
+        $times = 0;
+        for ($at = 0; $at + count($run) <= count($said); $at++) {
+            $times += array_slice($said, $at, count($run)) === $run ? 1 : 0;
+        }
+
+        return $times;
+    }
+
+    /**
+     * The decoded word that opens (or, with `last`, closes) the n-th saying of a run of normalised words, if heard that often.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  list<string>  $run
+     * @return array{start: float, end: float, word: string}|null
+     */
+    private function sayingOf(array $words, array $run, int $times, bool $last): ?array
+    {
+        usort($words, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+        $tokens = [];
+        foreach ($words as $index => $word) {
+            foreach (explode(' ', $this->normalize($word['word'])) as $token) {
+                if ($token !== '') {
+                    $tokens[] = ['token' => $token, 'word' => $index];
+                }
+            }
+        }
+        for ($at = 0; $run !== [] && $at + count($run) <= count($tokens); $at++) {
+            if (array_column(array_slice($tokens, $at, count($run)), 'token') === $run && --$times === 0) {
+                return $words[$tokens[$last ? $at + count($run) - 1 : $at]['word']];
+            }
+        }
+
+        return null;
     }
 
     /**

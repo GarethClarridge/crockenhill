@@ -793,6 +793,20 @@ class WordTimedOutputEdgesTest extends TestCase
                 ['start' => 2.88, 'end' => 3.30, 'word' => ' Psalm'],
                 ['start' => 3.40, 'end' => 3.90, 'word' => ' 85.'],
             ], 0.0, 21.3],
+            '1157 opens its only, clipped announcement on the reference it closes with' => [[
+                ['start' => 0.0, 'end' => 6.5, 'text' => "to 2 Chronicles, 2 Chronicles chapter 30. I'm not going to"],
+                ['start' => 6.5, 'end' => 9.0, 'text' => "read at this point. We're going to"],
+            ], [
+                ['start' => 0.00, 'end' => 0.20, 'word' => ' to'],
+                ['start' => 0.30, 'end' => 0.50, 'word' => ' 2'],
+                ['start' => 0.50, 'end' => 1.10, 'word' => ' Chronicles,'],
+                ['start' => 1.60, 'end' => 1.80, 'word' => ' 2'],
+                ['start' => 1.80, 'end' => 2.40, 'word' => ' Chronicles'],
+                ['start' => 2.50, 'end' => 2.90, 'word' => ' chapter'],
+                ['start' => 3.00, 'end' => 3.40, 'word' => ' 30.'],
+                ['start' => 4.00, 'end' => 4.20, 'word' => " I'm"],
+                ['start' => 4.20, 'end' => 4.40, 'word' => ' not'],
+            ], 0.0, 1.1],
         ];
     }
 

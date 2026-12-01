@@ -2986,3 +2986,6 @@ The largest moves (`trace/FINDINGS-composition-trace.md`) are not composition ch
   does not name again. Of 857 opening outputs, 15 runs move (1046, 1054, 1063, 1094, 1101, 1105, 1110, 1113, 1114,
   1139, 1147, 1159, 1166, 1173, 1179); 999, 1058, 1065, 1201 and others keep their only announcement. 1063 moves only
   0.74→0.57: J2 hears a pause before its opening words. 1046's end fixture takes its new start as a `live_revision`.
+  Refined the same day (operator): where the clipped sentence is the reading's only announcement, it opens on its last
+  comma clause if that is the bare reference ("to 2 Chronicles, 2 Chronicles chapter 30." → "2 Chronicles chapter
+  30."); otherwise it stays whole. Moves only 1157 (0 → 1.47) of 857.
