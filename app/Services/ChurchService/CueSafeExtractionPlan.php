@@ -41,6 +41,9 @@ class CueSafeExtractionPlan
      */
     private const OPENING_INVITATION = '/\\b(?:bibles|chapters?|verses?|turn\\s+(?:with|to|in)|open\\s+(?:at|to|your|with))\\b/iu';
 
+    /** The books of the Bible, as an announcement names them. */
+    private const BIBLE_BOOK = '/\\b(genesis|exodus|leviticus|numbers|deuteronomy|joshua|judges|ruth|samuel|kings|chronicles|ezra|nehemiah|esther|job|psalms?|proverbs|ecclesiastes|song\\s+of\\s+(?:songs|solomon)|isaiah|jeremiah|lamentations|ezekiel|daniel|hosea|joel|amos|obadiah|jonah|micah|nahum|habakkuk|zephaniah|haggai|zechariah|malachi|matthew|mark|luke|john|acts|romans|corinthians|galatians|ephesians|philippians|colossians|thessalonians|timothy|titus|philemon|hebrews|james|peter|jude|revelation)\\b/iu';
+
     /**
      * How far after the next cue's start a K16 kept line's last word may be decoded and still be that line's:
      * whole-second cues ran 0.01–0.30 s ahead of the words at 1193, 1031 and 1375 (defect-fix plan F6, 10-30).
@@ -2047,7 +2050,7 @@ class CueSafeExtractionPlan
             $decision = $songEnds ? $decision : $this->openedOnStraddledInvitation($log, $words, $unclipped, $original, $decision);
             $decision = $this->keptAtHeardStart($log, $words, $original, $decision);
 
-            return $songEnds ? $this->keptMusicalOpening($log, $original, $decision) : $decision;
+            return $songEnds ? $this->keptMusicalOpening($log, $original, $decision) : $this->afterOpeningSentenceTail($words, $window, $cues, $original, $decision);
         }
 
         return $songEnds ? $decision : $this->atWideSentenceStop($log, $cues, $original, $this->keptOutOfMusic($log, $original, $decision));
@@ -4579,6 +4582,88 @@ class CueSafeExtractionPlan
 
         return $kept === null ? $decision : ['time' => $placed($kept), 'chosen_pause' => ['start' => $kept['start'], 'end' => $kept['end']],
             'word_before' => $kept['word_before'], 'word_after' => $kept['word_after']];
+    }
+
+    /**
+     * A recording that opens part-way through a sentence does not open the output there: the start goes to the end of
+     * that sentence, {@see self::FIRST_WORD_LEAD} before the next word. 1101 opened on the leader's "here, Hosea and
+     * chapter 8." and, after 14 s of quiet, the reader's own "Hosea chapter 8, and we're going to read the whole chapter"
+     * (operator 12-01: the first word is halfway through a sentence). The transcript's line says where that sentence
+     * ends (operator 12-01, over the decode's "here."), found among the decoded words by its closing run. Only at the
+     * recording's opening, and only on a line that opens lower-case and closes a sentence; a start is never moved earlier.
+     * A sentence that announces the reading stays unless the next sentence names its book again (K19: dropping the
+     * reading's announcement is a defect; 999's "to 1 Timothy chapter 1." is its only one, 1105's Hosea is said again).
+     * J2's sentence start may still carry it back where the wider decode hears a pause before the opening words (1063).
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>}  $window
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}  $decision
+     * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
+     */
+    private function afterOpeningSentenceTail(array $words, array $window, array $cues, float $original, array $decision): array
+    {
+        if ($original > self::CUE_BOUNDARY_TOLERANCE || isset($decision['candidate_anchors'])) {
+            return $decision;
+        }
+        $line = array_find($window['cues'], static fn (array $cue): bool => $cue['start'] <= $original + self::CUE_BOUNDARY_TOLERANCE);
+        if ($line === null || preg_match('/^\s*\p{Ll}/u', $line['text']) !== 1 || preg_match('/^(.*?[.!?])(?=\s|$)/u', $line['text'], $sentence) !== 1) {
+            return $decision;
+        }
+        if (preg_match(self::OPENING_INVITATION, $sentence[1]) === 1 || preg_match(self::BIBLE_BOOK, $sentence[1]) === 1) {
+            preg_match_all(self::BIBLE_BOOK, $sentence[1], $named);
+            $next = substr($line['text'], strlen($sentence[1]));
+            foreach ($cues as $cue) {
+                if (preg_match('/[.!?]/u', $next) === 1) {
+                    break;
+                }
+                if ($cue['start'] >= $line['end'] - self::CUE_BOUNDARY_TOLERANCE) {
+                    $next .= ' '.$cue['text'];
+                }
+            }
+            preg_match_all(self::BIBLE_BOOK, $next, $again);
+            $again = array_map(strtolower(...), $again[1]);
+            if (! array_any($named[1], static fn (string $book): bool => in_array(strtolower($book), $again, true))) {
+                return $decision;
+            }
+        }
+        $said = explode(' ', $this->normalize($sentence[1]));
+        $run = array_slice($said, -2);
+        // The sentence may say its closing words more than once (1166's "to Psalm 85, Psalm 85."): its end is their last.
+        $times = 0;
+        for ($at = 0; $at + count($run) <= count($said); $at++) {
+            $times += array_slice($said, $at, count($run)) === $run ? 1 : 0;
+        }
+        usort($words, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+        $tokens = [];
+        foreach ($words as $index => $word) {
+            foreach (explode(' ', $this->normalize($word['word'])) as $token) {
+                if ($token !== '') {
+                    $tokens[] = ['token' => $token, 'word' => $index];
+                }
+            }
+        }
+        $closing = null;
+        for ($at = 0; $at + count($run) <= count($tokens); $at++) {
+            if (array_column(array_slice($tokens, $at, count($run)), 'token') === $run && --$times === 0) {
+                $closing = $words[$tokens[$at + count($run) - 1]['word']];
+                break;
+            }
+        }
+        $pause = $closing === null ? null : array_find($this->pauses($words, $window), static fn (array $pause): bool => $pause['word_before'] !== null
+            && abs($pause['word_before']['end'] - $closing['end']) <= 0.001);
+        // Nothing decoded after it in the window: where the sentence closes its line, the transcript's next line says where
+        // speech resumes (1166's reader, 21.8); a line that runs on has words the decode missed, so the start stays.
+        $closesLine = trim(substr($line['text'], strlen($sentence[1]))) === '';
+        $resumes = $pause['word_after']['start']
+            ?? ($closesLine ? array_find($cues, static fn (array $cue): bool => $cue['start'] >= $line['end'] - self::CUE_BOUNDARY_TOLERANCE)['start'] ?? null : null);
+        if ($pause === null || $resumes === null) {
+            return $decision;
+        }
+        $time = max((float) $pause['start'], (float) $resumes - self::FIRST_WORD_LEAD);
+
+        return $time <= $decision['time'] ? $decision : ['time' => $time, 'chosen_pause' => ['start' => $pause['start'], 'end' => $pause['end']],
+            'word_before' => $pause['word_before'], 'word_after' => $pause['word_after']];
     }
 
     /**

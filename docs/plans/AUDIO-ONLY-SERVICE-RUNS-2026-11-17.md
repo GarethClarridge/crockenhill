@@ -2978,3 +2978,11 @@ The largest moves (`trace/FINDINGS-composition-trace.md`) are not composition ch
   R22). No code change: the round re-detects them.
 - Listening page for six older rulings beaten (1063, 1323, 1001, 1044 ends; 1101, 1053 starts):
   https://claude.ai/artifact/8jqzJwAoaZwnBx7CQtpTMh (`storage/scratch/edge-pass-20261129/listening-20261201/`).
+- **Page answered 12-01** (`e45b5fd73`): 1063, 1323, 1001, 1044 ends and 1053's start "either"; 1101's start A (its
+  October cut). 1101 traced: the recording opens inside the leader's "here, Hosea and chapter 8.", and the start
+  anchored on that line's first word. Operator: the first word is halfway through a sentence; skip the transcript's
+  sentence, not the decode's "here.", unless it is the reading's only announcement (K19). A start at the recording's
+  opening now skips the sentence its first line opens inside, keeping an announcement whose book the next sentence
+  does not name again. Of 857 opening outputs, 15 runs move (1046, 1054, 1063, 1094, 1101, 1105, 1110, 1113, 1114,
+  1139, 1147, 1159, 1166, 1173, 1179); 999, 1058, 1065, 1201 and others keep their only announcement. 1063 moves only
+  0.74→0.57: J2 hears a pause before its opening words. 1046's end fixture takes its new start as a `live_revision`.

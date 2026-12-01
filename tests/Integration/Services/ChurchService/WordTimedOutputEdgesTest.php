@@ -736,6 +736,63 @@ class WordTimedOutputEdgesTest extends TestCase
                 ['start' => 1291.75, 'end' => 1291.88, 'word' => ' Lisa'],
                 ['start' => 1291.88, 'end' => 1292.00, 'word' => '.'],
             ], 1290.64, 1292.0],
+            '1101 reading skips the leader\'s sentence the recording opens inside' => [[
+                ['start' => 0.0, 'end' => 21.3, 'text' => "here, Hosea and chapter 8. Hosea chapter 8, and we're going"],
+            ], [
+                ['start' => 0.00, 'end' => 0.10, 'word' => ' here'],
+                ['start' => 0.10, 'end' => 0.12, 'word' => '.'],
+                ['start' => 4.10, 'end' => 4.12, 'word' => ' H'],
+                ['start' => 4.12, 'end' => 4.30, 'word' => 'ose'],
+                ['start' => 4.30, 'end' => 4.60, 'word' => 'a'],
+                ['start' => 5.30, 'end' => 5.50, 'word' => ' and'],
+                ['start' => 5.80, 'end' => 6.20, 'word' => ' chapter'],
+                ['start' => 6.30, 'end' => 6.55, 'word' => ' 8'],
+                ['start' => 6.60, 'end' => 6.62, 'word' => '.'],
+                ['start' => 20.50, 'end' => 20.52, 'word' => ' H'],
+                ['start' => 20.52, 'end' => 20.80, 'word' => 'ose'],
+                ['start' => 20.80, 'end' => 21.10, 'word' => 'a'],
+                ['start' => 21.70, 'end' => 22.10, 'word' => ' chapter'],
+            ], 0.0, 20.0],
+            '999 keeps the only announcement of its reading, though the recording opens inside it' => [[
+                ['start' => 0.0, 'end' => 7.1, 'text' => 'to 1 Timothy chapter 1. Last week we looked at verses 3 to'],
+                ['start' => 7.1, 'end' => 8.0, 'text' => '11.'],
+            ], [
+                ['start' => 0.00, 'end' => 0.20, 'word' => ' to'],
+                ['start' => 0.30, 'end' => 0.50, 'word' => ' 1'],
+                ['start' => 0.50, 'end' => 0.90, 'word' => ' Timothy'],
+                ['start' => 0.90, 'end' => 1.30, 'word' => ' chapter'],
+                ['start' => 1.30, 'end' => 1.60, 'word' => ' 1.'],
+                ['start' => 2.60, 'end' => 2.90, 'word' => ' Last'],
+                ['start' => 2.90, 'end' => 3.20, 'word' => ' week'],
+                ['start' => 3.20, 'end' => 3.40, 'word' => ' we'],
+                ['start' => 3.40, 'end' => 3.80, 'word' => ' looked'],
+            ], 0.0, 0.0],
+            '1105 skips the opening announcement the next sentence names again' => [[
+                ['start' => 0.0, 'end' => 7.15, 'text' => "your Bibles open at Hosea and chapter 5. We're taking our"],
+                ['start' => 7.7, 'end' => 9.0, 'text' => 'way through the book of Hosea.'],
+            ], [
+                ['start' => 0.00, 'end' => 0.33, 'word' => ' your'],
+                ['start' => 0.41, 'end' => 0.83, 'word' => ' Bibles'],
+                ['start' => 0.83, 'end' => 1.18, 'word' => ' open'],
+                ['start' => 1.18, 'end' => 1.41, 'word' => ' at'],
+                ['start' => 2.08, 'end' => 3.29, 'word' => ' Hosea'],
+                ['start' => 3.29, 'end' => 4.22, 'word' => ' and'],
+                ['start' => 4.22, 'end' => 4.82, 'word' => ' chapter'],
+                ['start' => 5.18, 'end' => 5.26, 'word' => ' 5'],
+                ['start' => 5.26, 'end' => 5.55, 'word' => '.'],
+                ['start' => 6.15, 'end' => 6.46, 'word' => " We're"],
+                ['start' => 6.46, 'end' => 6.66, 'word' => ' taking'],
+            ], 0.0, 5.65],
+            '1166 skips the whole opening sentence that says its closing words twice' => [[
+                ['start' => 0.0, 'end' => 4.1, 'text' => 'to Psalm 85, Psalm 85.'],
+                ['start' => 21.8, 'end' => 26.3, 'text' => 'Psalm 85, you, Lord, showed favour to your land,'],
+            ], [
+                ['start' => 0.00, 'end' => 0.20, 'word' => ' to'],
+                ['start' => 0.30, 'end' => 0.80, 'word' => ' Psalm'],
+                ['start' => 1.03, 'end' => 1.82, 'word' => ' 85,'],
+                ['start' => 2.88, 'end' => 3.30, 'word' => ' Psalm'],
+                ['start' => 3.40, 'end' => 3.90, 'word' => ' 85.'],
+            ], 0.0, 21.3],
         ];
     }
 
