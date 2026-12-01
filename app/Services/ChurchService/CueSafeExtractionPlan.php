@@ -537,7 +537,8 @@ class CueSafeExtractionPlan
                     $words = $atSplitJoin ? self::withoutSmear($words, $payload['tokens'] ?? $words) : $words;
                     if ($words !== []) {
                         $decision = $this->placedEdge($log, $words, $window, $cues, $original, $edge, $songEnds,
-                            closingLine: $besideSong ? ($songIntroduction['line'] ?? null) : null);
+                            closingLine: $besideSong ? ($songIntroduction['line'] ?? null) : null,
+                            untied: $besideSong && ($songIntroduction['ties_to_sermon'] ?? null) === false);
                         $sentenceStartMoved = false;
                         if ($songEnds && $edge === 'start') {
                             $afterSentence = $this->afterSongOpeningSentence($words, $window, $cues, $decision);
@@ -2035,10 +2036,10 @@ class CueSafeExtractionPlan
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
      */
-    private function placedEdge(MediaProcessingLog $log, array $words, array $window, array $cues, float $original, string $edge, bool $songEnds, ?string $closingLine = null): array
+    private function placedEdge(MediaProcessingLog $log, array $words, array $window, array $cues, float $original, string $edge, bool $songEnds, ?string $closingLine = null, bool $untied = false): array
     {
         $unclipped = $this->withoutClippedOpening($words, $window, $cues);
-        $decision = $this->wordPause($words, $unclipped, $original, $edge, $closingLine);
+        $decision = $this->wordPause($words, $unclipped, $original, $edge, $closingLine, $untied);
 
         if ($edge === 'start') {
             // A song start drops the rest of a spoken sentence on purpose ({@see self::afterSongOpeningSentence()}).
@@ -4420,7 +4421,7 @@ class CueSafeExtractionPlan
      * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>, between?: true}  $window
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
      */
-    private function wordPause(array $words, array $window, float $original, string $edge, ?string $closingLine = null): array
+    private function wordPause(array $words, array $window, float $original, string $edge, ?string $closingLine = null, bool $untied = false): array
     {
         $decision = $this->cueBoundaryPause($words, $window, $original, $edge)
             ?? (isset($window['between']) ? $this->nearestPause($words, $window, $original, $edge) : $this->pause($words, $window, $original, $edge));
@@ -4432,7 +4433,45 @@ class CueSafeExtractionPlan
             }
         }
 
-        return $edge === 'end' && ! isset($decision['candidate_anchors']) ? $this->atSentenceEnd($words, $window, $original, $decision) : $decision;
+        if ($edge !== 'end' || isset($decision['candidate_anchors'])) {
+            return $decision;
+        }
+        $decision = $this->atSentenceEnd($words, $window, $original, $decision);
+
+        return $closingLine === null || ! $untied ? $decision : $this->beforeUnfinishedClosingSentence($words, $window, $original, $decision, $closingLine);
+    }
+
+    /**
+     * An untied K16 end whose line runs on past the sermon's sentence into the start of the next stops at
+     * the sentence the line closed: "…faithful to the Lord Jesus. Well, we'll pray and then we'll"
+     * (1191) and "…in his name amen now it may be that" (952), whose answers re-asked on 12-01 named
+     * that line where the earlier answers ended at the sentence. A line that finishes a sentence is
+     * left alone, as is the unpunctuated phrase K16 keeps before a bare hymn number (1216), and an
+     * end with no sentence end heard before it in the decode. A tied answer's line runs on into the
+     * introduction K16 keeps (1111, 1198), so its end is not stepped back.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>}  $window
+     * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null}  $decision
+     * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null}
+     */
+    private function beforeUnfinishedClosingSentence(array $words, array $window, float $original, array $decision, string $closingLine): array
+    {
+        $before = $decision['word_before'];
+        if ($before === null || $this->endsSentence($before['word']) || $this->endsSentence($closingLine)) {
+            return $decision;
+        }
+        foreach ($window['cues'] as $next) {
+            if (abs($next['start'] - $original) <= self::CUE_BOUNDARY_TOLERANCE && preg_match('/^\d+$/', trim($next['text'])) === 1) {
+                return $decision;
+            }
+        }
+        $sentenceEnds = array_values(array_filter($this->pauses($words, $window), fn (array $pause): bool => $pause['word_before'] !== null
+            && $this->endsSentence($pause['word_before']['word']) && $pause['start'] < $decision['time'] - self::CUE_BOUNDARY_TOLERANCE));
+        $pause = $sentenceEnds === [] ? null : $sentenceEnds[array_key_last($sentenceEnds)];
+
+        return $pause === null ? $decision : ['time' => $pause['start'], 'chosen_pause' => ['start' => $pause['start'], 'end' => $pause['end']],
+            'word_before' => $pause['word_before'], 'word_after' => $pause['word_after']];
     }
 
     /**

@@ -2962,3 +2962,19 @@ cases) and two heard: 321 right; 163's closing Amen clipped. Four fixes, each te
   sermon ends; main unmeasurable until the edge pass refreshes its evidence (453 of 456 plans stale), so the count is
   added to the edge-pass handoff (`storage/scratch/edge-pass-20261129/README.md`). No rule before that count.
 - D (514's re-cut waiver labelled `archive_binding`) dropped: cosmetic.
+
+**12-01: 450-run edge pass done on main; the moved edges traced.** All 450 members prepared once, 0 failures
+(`storage/scratch/edge-pass-20261129/pass-*.log`). Replay: 1,263 of 1,266 rulings plannable (890/893/894, non-members,
+refused). C closed: 0 `no_words_whole_cue` final sermon ends of 446. 38 rulings met on 11-28 and miss now, all from
+rules first applied now that edge decodes are banked (J2/J3 starts, song-end onset); their A/B page is still owed.
+The largest moves (`trace/FINDINGS-composition-trace.md`) are not composition changes — live sections equal the fixtures:
+- **K16 re-drawn by the bump.** Its identity carries `media_processing.version`, so 16→17 re-asked all 445 questions:
+  419 ends within 1 s, 23 moved >1 s, 19 tie flips (`trace/k16all.json`).
+- **An untied K16 end left inside a sentence** now steps back to the last sentence end the decode heard (this commit,
+  test-first). Of 448 sermon plans it moves one: 1184 ("…in everyday life." instead of "…pray for a moment and then").
+  Tied answers are untouched: their line runs on into the introduction K16 keeps.
+- **Song-change dips (1237, 1267, 1307) no longer fire** because RT4's clean transcript switches off
+  `transcriptBreaksDown`, while the song sections are still placed from the old transcript (RT5 deferred to the round,
+  R22). No code change: the round re-detects them.
+- Listening page for six older rulings beaten (1063, 1323, 1001, 1044 ends; 1101, 1053 starts):
+  https://claude.ai/artifact/8jqzJwAoaZwnBx7CQtpTMh (`storage/scratch/edge-pass-20261129/listening-20261201/`).

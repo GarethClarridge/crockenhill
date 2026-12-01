@@ -174,6 +174,48 @@ class SpokenEndBesideSongTest extends TestCase
         $this->assertLessThan(889.52, $plan['segments'][0]['end_time']);
     }
 
+    /**
+     * 1191 and 952 after the 12-01 re-ask: the kept line closes the sermon's sentence and then runs on into the
+     * start of the next ("…faithful to the Lord Jesus. Well, we'll pray and then we'll"). The sermon ends at the
+     * sentence the line closed, the shorter whole-sentence end K16 prefers, not after "we'll". A tied answer's line
+     * runs on into the introduction it keeps, so it is not stepped back.
+     */
+    #[Test]
+    #[TestWith(['faithful to the Lord Jesus. Well, we\'ll pray and then we\'ll', ' Jesus.'])]
+    #[TestWith(['this in his name amen now it may be that', ' Amen.'])]
+    #[TestWith(['faithful to the Lord Jesus. Well, we\'ll pray and then we\'ll', ' Jesus.', true])]
+    public function a_kept_line_running_on_past_its_sentence_ends_at_that_sentence(string $line, string $closingWord, bool $tied = false): void
+    {
+        $log = $this->service([
+            ['start' => 1072.0, 'end' => 1075.5, 'text' => 'be encouraged, whatever comes your way, whatever trials or'],
+            ['start' => 1075.5, 'end' => 1078.3, 'text' => 'challenges you might face to remain'],
+            ['start' => 1078.3, 'end' => 1085.9, 'text' => $line],
+            ['start' => 1085.9, 'end' => 1090.1, 'text' => 'move into a time of communion.'],
+            ['start' => 1096.0, 'end' => 1100.0, 'text' => 'How great thou art'],
+        ], [['sermon', 0.0, 1085.9], ['song', 1092.0, 1300.0]], timeline: [[1060, 1092, 0.01, 0.8], [1092, 1300, 0.7, 0.02]]);
+        $spans = [['start_time' => 0.0, 'end_time' => 1085.9]];
+        $kept = collect(app(SermonSongIntroductionCheck::class)->question($log, $spans)['lines'])
+            ->first(fn (array $candidate): bool => str_ends_with($candidate['text'], $line))['n'];
+        $this->introduction($log, $spans, [$kept, $tied, $kept], [$kept, $tied, $kept]);
+        $this->bank($log, 1085.9, [
+            ['start' => 1078.4, 'end' => 1079.0, 'word' => ' faithful'], ['start' => 1079.0, 'end' => 1079.6, 'word' => ' to the Lord'],
+            ['start' => 1080.6, 'end' => 1081.2, 'word' => $closingWord], ['start' => 1082.0, 'end' => 1082.3, 'word' => ' Well,'],
+            ['start' => 1082.4, 'end' => 1082.7, 'word' => " we'll"], ['start' => 1082.8, 'end' => 1083.2, 'word' => ' pray'],
+            ['start' => 1083.3, 'end' => 1083.8, 'word' => ' and then'], ['start' => 1085.3, 'end' => 1085.8, 'word' => " we'll"],
+            ['start' => 1086.0, 'end' => 1086.4, 'word' => ' move'],
+        ]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log, $spans, sermonEnd: true);
+
+        if ($tied) {
+            $this->assertGreaterThanOrEqual(1085.8, $plan['segments'][0]['end_time'], 'a tied line runs on into the introduction K16 keeps');
+
+            return;
+        }
+        $this->assertGreaterThanOrEqual(1081.2, $plan['segments'][0]['end_time'], json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+        $this->assertLessThan(1082.0, $plan['segments'][0]['end_time'], json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
     /** 1273: the kept line ends "…in Jesus name Amen"; the "Amen." decoded 1.34 s into the next cue is the answer. */
     #[Test]
     public function an_amen_said_again_after_the_next_cues_start_is_not_the_kept_lines(): void
