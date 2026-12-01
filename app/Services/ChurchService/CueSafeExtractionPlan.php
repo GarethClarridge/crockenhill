@@ -3496,7 +3496,8 @@ class CueSafeExtractionPlan
         $located = $onset->locate($log, $end, $decision['time'] ?? $end, $timeline, $start);
 
         if ($located === null) {
-            return $this->beforeAgreedSpeech($log, $decision, $timeline, $lyrics, $cues, $stems);
+            return $this->beforeSplitLine($log, $end, $start, $cues, $lyrics, $timeline,
+                $this->beforeAgreedSpeech($log, $decision, $timeline, $lyrics, $cues, $stems));
         }
         $tail = $located['time'];
         // Speech alone before the agreed words: the next item has begun, so the end before it stands
@@ -3537,6 +3538,33 @@ class CueSafeExtractionPlan
             'fade_out' => $lyric['fade_out'] ?? $fade, 'speech_onset' => $located['speech_onset'],
             ...($split === null ? [] : ['split_line' => $split]),
             ...($lyric === null ? [] : ['last_lyric' => $lyric['last_lyric'], 'tail_cut' => $cut])];
+    }
+
+    /**
+     * An end the tail onset did not place keeps the line rule a tail end keeps (WP19 R4, E32): no
+     * speech under a song's end. 1304 §3875 (12-01): the leader's "Do you please sit down?" is the
+     * section's own last line, said over the final chord; the end was placed from the speech after
+     * it, and the outro's silence cut inside "please". Moved before the line, the song drops that
+     * outro reading, fades over {@see self::SONG_END_FADE_MIN} as a moved tail end does, and still
+     * keeps a last sung word the move would cross ({@see SongTailLastLyric}).
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  array<string, mixed>|null  $decision
+     * @return array<string, mixed>|null
+     */
+    private function beforeSplitLine(MediaProcessingLog $log, float $end, float $start, array $cues, ?string $lyrics, ?AudioTimeline $timeline, ?array $decision): ?array
+    {
+        $split = $decision === null ? null : app(SongTailSpeechOnset::class)->beforeSplitLine($log, $end, (float) $decision['time'], $cues, $lyrics, $start);
+        if ($split === null) {
+            return $decision;
+        }
+        $lyric = app(SongTailLastLyric::class)->protect($log, $end, $split['time'], self::SONG_END_FADE_MIN, $lyrics,
+            $decision['speech_cue']['text'] ?? null, $timeline, $start);
+        $outro = ['song_end_outro', 'speech', 'last_sung', 'outro_end', 'noise', 'voice_removal'];
+
+        return [...array_diff_key($decision, array_flip($outro)), 'time' => $lyric['time'] ?? $split['time'],
+            'fade_out' => $lyric['fade_out'] ?? self::SONG_END_FADE_MIN, 'split_line' => $split,
+            ...($lyric === null ? [] : ['last_lyric' => $lyric['last_lyric'], 'tail_cut' => $split['time']])];
     }
 
     /** The lyrics of the song a section is bound to, if any. */

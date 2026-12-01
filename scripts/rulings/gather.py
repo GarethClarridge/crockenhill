@@ -1211,6 +1211,23 @@ for question_id, ruling in answers.items():
     else:
         raise ValueError((question_id, ruling['choice']))
 
+# 12-01, the song-end line rule: each song end as planned before the change (A) and with WP19 R4 run on ends the tail
+# onset did not place (B), from plan-before.json / plan-after.json.
+plans = {'a': load('song-end-guard-20261201/listening/plan-before.json'), 'b': load('song-end-guard-20261201/listening/plan-after.json')}
+answers = saved('song-end-guard-20261201/listening/answers/rulings')
+if set(answers) != {f's{section}-end' for section in plans['a']}:
+    sys.exit('song-end-line-listening-20261201: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    section = question_id[1:-4]
+    a, b = plans['a'][section]['end'], plans['b'][section]['end']
+    where = {'run': plans['a'][section]['run'], 'edge': 'end', 'output': 'section', 'section_id': int(section), 'section_type': 'song'}
+    if ruling['choice'] == 'either':
+        add('song-end-line-listening-20261201', ruling, heard=b, heard_range=[b, a], **where)
+    elif ruling['choice'] in ('a', 'b'):
+        add('song-end-line-listening-20261201', ruling, heard=a if ruling['choice'] == 'a' else b, expect='keep', **where)
+    else:
+        raise ValueError((question_id, ruling['choice']))
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'

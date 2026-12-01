@@ -3001,3 +3001,11 @@ The largest moves (`trace/FINDINGS-composition-trace.md`) are not composition ch
   first cut stands: second page https://claude.ai/artifact/Kk98BTSbQsAUZH7uBo4rkY) and 1304's song end, heard "either"
   before the leader's "Do" with a 1 s fade or at today's cut with 1.5 s: the transcript puts "Do you please sit down?"
   inside the song section, so the split-line guard (WP19 R4) never sees it — open.
+- **1304 song end fixed 12-01.** The line guard already found a line the cut falls inside, wherever the transcript
+  puts it; it ran only on ends the tail onset placed. 1304's end took the agreed-speech route (E29 outro silence at
+  1321.77, inside "please"), so it never ran. The guard now runs on every song end the tail onset does not place: moved,
+  the song ends 0.3 s before the line's first word, drops the outro reading, fades over 1.5 s, and still keeps a last
+  sung word. Across all 1,285 member song ends 25 move, all earlier (`storage/scratch/song-end-guard-20261201/`).
+  Heard on https://claude.ai/artifact/9iXGGijUQBjav4qi9bFQpw (nine: the four that moved away from a ruling, 1219 ruled
+  earlier, the four largest moves): new better 4 (1304 → 1320.1, 1219 −4.0 s, 1242 −3.2 s, 18426 −8.7 s), either 5,
+  worse 0. Banked as `song-end-line-listening-20261201`.
