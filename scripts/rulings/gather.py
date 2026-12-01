@@ -1152,6 +1152,24 @@ for source, page, section_type in (
             expect={'right': 'keep', 'extra': 'inward', 'short': 'outward'}[ruling['choice']])
 
 
+# 12-01, after the 450-run edge pass: six October sermon rulings today's cut no longer met, heard as cut A (the
+# October cut) against cut B (today's). "Either" keeps both cuts; A keeps the October one.
+EDGE_PASS_CUTS = {'e1063-end': (1063, 'end', 1625.77, 1565.36), 'e1323-end': (1323, 'end', 3367.86, 3390.31),
+                  'e1001-end': (1001, 'end', 1939.2, 1932.11), 'e1044-end': (1044, 'end', 1321.0, 1283.17),
+                  's1101-start': (1101, 'start', 20.99, 0.0), 's1053-start': (1053, 'start', 72.81, 0.0)}
+answers = saved('edge-pass-20261129/listening-20261201/answers/rulings')
+if set(answers) != set(EDGE_PASS_CUTS):
+    sys.exit('edge-pass-listening-20261201: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    run, edge, cut_a, cut_b = EDGE_PASS_CUTS[question_id]
+    choice = ruling['choice']
+    if choice == 'either':
+        add('edge-pass-listening-20261201', ruling, run=run, edge=edge, heard=cut_a, output='sermon', heard_range=[cut_a, cut_b])
+    elif choice in ('a', 'b'):
+        add('edge-pass-listening-20261201', ruling, run=run, edge=edge, heard=cut_a if choice == 'a' else cut_b, output='sermon', expect='keep')
+    else:
+        raise ValueError((question_id, choice))
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'
