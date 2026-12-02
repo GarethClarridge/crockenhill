@@ -24,8 +24,10 @@
     {{-- Main content (default slot = lg:col-span-2) --}}
     @if($awaitingPublication)
         <x-alert type="warning" title="Not published">
-            @if($publicationHolds === [])
-                <p>Processing has not finished, or a check held this {{ strtolower($contentTypeLabel) }} and has since been reviewed. It can be published now.</p>
+            @if(!$heldForPublicationReview)
+                <p>This {{ strtolower($contentTypeLabel) }} is awaiting its publication checks.</p>
+            @elseif($publicationHolds === [])
+                <p>The publication hold has been reviewed. You can publish this {{ strtolower($contentTypeLabel) }} now.</p>
             @else
                 <p>A check held this {{ strtolower($contentTypeLabel) }} back from publication. Review it, save the form to clear the review flag, then publish.</p>
                 <ul class="mt-2 list-disc pl-5">
@@ -34,11 +36,13 @@
                     @endforeach
                 </ul>
             @endif
-            <div class="mt-4">
-                <x-form-button type="button" variant="secondary" size="sm" icon="cloud-arrow-up" wire:click="publish" :disabled="$publicationHolds !== []" loading-label="Publishing...">
-                    Publish {{ strtolower($contentTypeLabel) }}
-                </x-form-button>
-            </div>
+            @if($heldForPublicationReview)
+                <div class="mt-4">
+                    <x-form-button type="button" variant="secondary" size="sm" icon="cloud-arrow-up" wire:click="publish" :disabled="$publicationHolds !== []" loading-label="Publishing...">
+                        Publish {{ strtolower($contentTypeLabel) }}
+                    </x-form-button>
+                </div>
+            @endif
         </x-alert>
     @endif
 

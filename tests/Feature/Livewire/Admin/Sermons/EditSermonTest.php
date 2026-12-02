@@ -57,6 +57,22 @@ class EditSermonTest extends TestCase
     }
 
     #[Test]
+    public function an_admin_cannot_publish_while_the_sermon_awaits_the_gate(): void
+    {
+        $gate = app(WeeklyPublicationGate::class);
+        $run = MediaProcessingLog::factory()->audio()->processing()->create();
+        $sermon = Sermon::factory()->create($gate->withholdingAttributes($run));
+        $run->update(['sermon_id' => $sermon->id]);
+
+        $this->actingAs($this->admin);
+
+        $component = Livewire::test(EditSermon::class, ['sermon' => $sermon])->call('publish');
+
+        $this->assertSame(SermonPublicationState::Quarantined, $sermon->refresh()->publication_state);
+        $component->assertDontSee('Publish sermon');
+    }
+
+    #[Test]
     public function a_sermon_the_gate_did_not_hold_offers_no_publish_action(): void
     {
         $sermon = Sermon::factory()->create(['publication_state' => SermonPublicationState::Quarantined]);

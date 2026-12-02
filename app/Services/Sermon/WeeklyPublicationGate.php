@@ -79,6 +79,12 @@ class WeeklyPublicationGate
             && in_array($sermon->recording_metadata[self::KEY]['state'] ?? null, [self::AWAITING, self::HELD], true);
     }
 
+    public function heldForReview(Sermon $sermon): bool
+    {
+        return $sermon->publication_state === SermonPublicationState::Quarantined
+            && ($sermon->recording_metadata[self::KEY]['state'] ?? null) === self::HELD;
+    }
+
     /**
      * Every reason the sermon may not be published yet; an empty list is the only clearance.
      *
@@ -140,8 +146,8 @@ class WeeklyPublicationGate
         return DB::transaction(function () use ($sermon, $userId): array {
             $locked = Sermon::query()->lockForUpdate()->find($sermon->id);
 
-            if (! $locked instanceof Sermon || ! $this->awaits($locked)) {
-                return ['The weekly publish gate does not hold this sermon.'];
+            if (! $locked instanceof Sermon || ! $this->heldForReview($locked)) {
+                return ['The weekly publish gate must hold this sermon for review before it can be published.'];
             }
 
             $holds = $this->holds($locked);

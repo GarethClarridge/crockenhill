@@ -133,6 +133,7 @@ class EditSermon extends Component
 
         return view('livewire.admin.sermons.edit-sermon', [
             'awaitingPublication' => $gate->awaits($this->sermon),
+            'heldForPublicationReview' => $gate->heldForReview($this->sermon),
             'publicationHolds' => $gate->holds($this->sermon),
             'services' => SermonService::cases(),
             'preachers' => $this->preacherOptions,
