@@ -288,6 +288,79 @@ class HistoricProcessingResultInventoryTest extends TestCase
     }
 
     /**
+     * Stage C part 4 (12-02): 11 of the 20 completed canary runs failed export on two section blocks
+     * written after the export was classified. A publication candidate's digests are keyed by the
+     * file's role and hold only its size and sha256; they travel, because promotion at the destination
+     * refuses a candidate whose bytes it cannot check. A talk-type proposal's input provenance names
+     * local runs, items, sections and an artifact path, so it stays here; its `rule_id` names a rule,
+     * not a row, and travels.
+     */
+    #[Test]
+    public function it_carries_candidate_digests_and_talk_type_rules_but_not_the_proposal_input_provenance(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create([
+            'processing_id' => 'canary-part-four-shapes',
+        ]);
+        $digest = ['size' => 458589, 'sha256' => str_repeat('7d', 32)];
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'church_service_item_id' => null,
+            'section_order' => 1,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'source_segment_ids' => [],
+            'metadata' => [
+                'publication_candidate_extraction' => [
+                    'processing_id' => 'canary-part-four-shapes',
+                    'media_digests' => ['extracted_audio_path' => $digest],
+                ],
+                'talk_type' => [
+                    'proposed' => 'partner_update',
+                    'rule_id' => 'T7-item',
+                    'reasons' => [['rule_id' => null, 'text' => 'It reports the mission.']],
+                    'input_provenance' => [
+                        'run_id' => $run->id, 'item_id' => 36168, 'section_id' => 370955,
+                        'outline' => [['id' => 370949, 'item_id' => null, 'text_hash' => str_repeat('6d', 32)]],
+                        'transcript' => ['disk' => 'service_artifacts', 'path' => 'service-transcripts/2004-09-26/evening.json'],
+                    ],
+                    'proposal_history' => [['proposed' => 'other', 'rule_id' => null, 'input_provenance' => ['run_id' => $run->id]]],
+                ],
+            ],
+        ]);
+
+        $metadata = app(HistoricProcessingResultInventory::class)->build($run->fresh())['sections'][0]['metadata'];
+
+        $this->assertSame(['extracted_audio_path' => $digest], $metadata['publication_candidate_extraction']['media_digests']);
+        $this->assertSame('T7-item', $metadata['talk_type']['rule_id']);
+        $this->assertNull($metadata['talk_type']['reasons'][0]['rule_id']);
+        $this->assertArrayNotHasKey('input_provenance', $metadata['talk_type']);
+        $this->assertArrayNotHasKey('input_provenance', $metadata['talk_type']['proposal_history'][0]);
+        $this->assertSame('partner_update', $metadata['talk_type']['proposed']);
+    }
+
+    /**
+     * A digest is only ever a size and a sha256; anything else under the key is not one and fails closed.
+     */
+    #[Test]
+    public function a_candidate_digest_carrying_anything_but_its_size_and_hash_fails_the_export(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create(['processing_id' => 'bad-digest']);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'church_service_item_id' => null,
+            'section_order' => 1,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'source_segment_ids' => [],
+            'metadata' => ['publication_candidate_extraction' => ['media_digests' => [
+                'extracted_audio_path' => ['size' => 1, 'sha256' => str_repeat('a', 64), 'path' => '/var/www/html/x.mp3'],
+            ]]],
+        ]);
+
+        $this->expectException(RuntimeException::class);
+
+        app(HistoricProcessingResultInventory::class)->build($run->fresh());
+    }
+
+    /**
      * 2026-10-15: none of 368 completed historic runs passed export, each on a section metadata
      * field written after the export's classification: the sync's superseded signatures (359
      * runs), content holds (71), boundary inputs and a sermon continuation's sermon.

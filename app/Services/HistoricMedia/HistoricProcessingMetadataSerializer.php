@@ -77,6 +77,9 @@ class HistoricProcessingMetadataSerializer
     private const LOCAL_ONLY_KEYS = [
         'analysed_transcript',
         'audio_compression',
+        // Each bound row's columns before the run, by local sermon id, so retiring the run here restores
+        // them (HistoricRunRetirement). At the destination the production mapping names the rows.
+        'bound_rows_before_run',
         'cached_local_video_path',
         'concatenated_source_restage',
         'corpus_rerun',

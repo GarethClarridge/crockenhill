@@ -2817,10 +2817,13 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
 - **Holds:** 25 on 19 of 24 runs. The operator answered 14 by ear (two pages, 11-30). The rest were re-applied from
   earlier rulings. Operator minutes were not timed. The canary was chosen for hard cases, so this hold rate is an upper
   bound; the held-out set measures the real one.
-- **Paid calls:** gpt-5.6-luna, 192 calls, **$0.156** (structure $0.105, song introductions $0.021, sermon analysis
-  $0.010, edge sentence checks $0.004), about $0.0065 per service. **gpt-6-luna is unpriced:** no rate is on file. Its 50
-  structure calls used 556k input tokens (222k cached) and 207k output tokens, about 23k and 8.6k per service. **20 of
-  those 50 fell back from flex to the default tier** (the flex pool was full), at full price.
+- **Paid calls: $0.254 for 256 calls, about $0.011 per service, so about $8 for stage D** (rates observed 12-02, snapshot
+  v2 `price-snapshot.json`: gpt-6-luna $0.10 / $0.01 / $0.50 per million tokens for input / cached input / output,
+  gpt-5.6-luna $0.20 / $0.02 / $1.20, flex 50%). By operation: structure $0.203 (gpt-5.6-luna $0.105; gpt-6-luna $0.041 on
+  flex and **$0.058 on the default tier**), song introductions $0.021, talk types $0.016, sermon analysis $0.010, edge
+  sentence checks $0.004. **20 of the 50 gpt-6-luna calls fell back from flex to the default tier** (the flex pool was
+  full), and those 20 cost more than the 30 that ran on flex. OpenAI's pricing page says Flex "won't be added to new
+  models", so a successor model would run at the full rate.
 - **Measurement fault:** every run's execution profile records ffmpeg width 1, while the workers ran width 3 (the clone's
   `.env`, 11-30). The dispatching container was booted before that change, and the profile records the dispatcher's
   configuration, not the workers' (memory: workers hold boot-time env). The width table in the report is therefore wrong
@@ -2836,8 +2839,8 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
 - **Pause when:** a free-space floor is crossed; the same failure or hold reason repeats on 3 runs in a pass (a
   repeatable defect: fix it, then re-run those cases); or the gpt-6-luna default-tier share stays above half over a pass.
   Resume after the cause is fixed, then compare one cut with an unpaused cut (2a's missing comparison).
-- **Spend check between passes:** this report with `--usage-log` over the pass window. gpt-6-luna needs a dated rate in
-  the price snapshot before stage D. Without one, those calls are listed as unpriced and are left out of the total.
+- **Spend check between passes:** this report with `--usage-log` over the pass window and the 12-02 snapshot (copy it
+  next to the stage D evidence). Pause if a pass costs more than twice $0.011 per service.
 
 **Stage D held-out set named 12-02:** 40 services, 25.9 source hours
 (`storage/scratch/audio-only-20261118/stage-d/held-out.json`, drawn by `select.py`, seed 20261202, occasions in

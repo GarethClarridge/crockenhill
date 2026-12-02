@@ -234,6 +234,20 @@ class HistoricProcessingMetadataSerializerTest extends TestCase
     }
 
     /**
+     * The dispatcher records each bound row's columns before the run (11-30) so retiring the run here
+     * restores them. Those are this machine's sermon ids and values; at the destination the production
+     * mapping names the rows. Every audio run dispatched since then carries the block, and stage C part 4
+     * (12-02) found that it failed the whole export as unclassified.
+     */
+    #[Test]
+    public function the_bound_rows_recorded_before_a_run_stay_local(): void
+    {
+        $this->assertSame([], (new HistoricProcessingMetadataSerializer)->serialize([
+            'bound_rows_before_run' => [['sermon_id' => 142, 'attributes' => ['audio_file_path' => 'sermons/audio/2004/12/old.mp3', 'duration' => 2794.0]]],
+        ]));
+    }
+
+    /**
      * Review blocker 2: the destination has to know how many published rows a run absorbed, or a
      * production mapping can leave one out. The local sermon ids mean nothing there and stay behind;
      * the counts and the rule travel, and the mapping names the production rows.

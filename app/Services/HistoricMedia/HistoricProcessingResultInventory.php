@@ -16,6 +16,7 @@ use App\Models\Song;
 use App\Models\SongVideo;
 use App\Support\CanonicalJson;
 use App\Support\PlayedRecordingPartners;
+use App\Support\PublicationCandidate;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;
@@ -640,6 +641,32 @@ class HistoricProcessingResultInventory
                 continue;
             }
 
+            /**
+             * What a talk-type proposal read: local run, item, outline-section and service rows and
+             * the artifact path of the transcript. Its `input_hash` travels and stands for it.
+             */
+            if ($key === 'input_provenance') {
+                continue;
+            }
+
+            /** A talk-type rule's name, or null when no rule decided: a label, not a row. */
+            if ($key === 'rule_id' && ($value === null || (is_string($value) && ! is_numeric($value)))) {
+                $portable[$key] = $value;
+
+                continue;
+            }
+
+            /**
+             * The size and sha256 of each file a publication candidate was cut to, keyed by the
+             * file's role. Promotion checks the imported bytes against them, so they travel; each
+             * entry is exactly a size and a hash, or the export fails.
+             */
+            if ($key === PublicationCandidate::DIGESTS_KEY) {
+                $portable[$key] = $this->portableDigests($value);
+
+                continue;
+            }
+
             if ($key === 'preacher_id') {
                 $preacherName = $metadata['preacher_name'] ?? null;
 
@@ -781,6 +808,29 @@ class HistoricProcessingResultInventory
         }
 
         return $portable;
+    }
+
+    /** @return array<string, array{size: int, sha256: string}> */
+    private function portableDigests(mixed $digests): array
+    {
+        if (! is_array($digests)) {
+            throw new RuntimeException('Historic durable metadata has a candidate digest record that is not a map.');
+        }
+
+        foreach ($digests as $role => $digest) {
+            if (! is_string($role)
+                || ! HistoricProcessingResultFieldClassifier::isPathKey($role)
+                || ! is_array($digest)
+                || array_keys($digest) !== ['size', 'sha256'] && array_keys($digest) !== ['sha256', 'size']
+                || ! is_int($digest['size'])
+                || ! is_string($digest['sha256'])
+                || preg_match('/\A[0-9a-f]{64}\z/', $digest['sha256']) !== 1) {
+                throw new RuntimeException('Historic durable metadata has a candidate digest that is not a role with a size and sha256.');
+            }
+        }
+
+        /** @var array<string, array{size: int, sha256: string}> $digests */
+        return $digests;
     }
 
     private function sectionReference(mixed $id): ?string
