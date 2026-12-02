@@ -309,7 +309,7 @@ class HistoricProcessingResultBundleExporter
             'assertions' => $record->assertions->sortBy('assertion_key')->map(function ($assertion) use ($run, $mediaGraph): array {
                 $metadata = $assertion->metadata ?? [];
                 $localSectionId = $metadata['livestream_service_section_id'] ?? null;
-                unset($metadata['livestream_service_section_id'], $metadata['oos_item_id']);
+                unset($metadata['livestream_service_section_id'], $metadata['oos_item_id'], $metadata['livestream_processing_id']);
 
                 if (is_numeric($localSectionId)) {
                     $section = $run->serviceSections->firstWhere('id', (int) $localSectionId);

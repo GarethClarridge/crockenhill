@@ -395,7 +395,8 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
         $record = ChurchServiceSourceRecord::query()->where('source_key', 'f6-segments|v1')->firstOrFail();
         $assertion = ChurchServiceItemAssertion::factory()->create([
             'source_record_id' => $record->id,
-            'metadata' => ['livestream_projection' => ['confidence_level' => 'high', 'source_segment_ids' => [$segment->id], 'needs_manual_review' => false]],
+            // The run's own id; convergence at the destination writes it again from the imported run.
+            'metadata' => ['livestream_processing_id' => 'f6-segments', 'livestream_projection' => ['confidence_level' => 'high', 'source_segment_ids' => [$segment->id], 'needs_manual_review' => false]],
         ]);
 
         File::ensureDirectoryExists(storage_path('scratch'));
@@ -407,6 +408,7 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
             $projection = $payload['services'][0]['livestream_source_revision']['assertions'][0]['metadata']['livestream_projection'];
 
             $this->assertSame(['f6-segments:segment:4'], $projection['source_segment_keys']);
+            $this->assertArrayNotHasKey('livestream_processing_id', $payload['services'][0]['livestream_source_revision']['assertions'][0]['metadata']);
             $this->assertArrayNotHasKey('source_segment_ids', $projection);
         } finally {
             File::delete($path);
