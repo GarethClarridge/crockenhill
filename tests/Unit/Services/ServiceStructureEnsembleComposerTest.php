@@ -666,6 +666,29 @@ class ServiceStructureEnsembleComposerTest extends TestCase
     }
 
     #[Test]
+    public function deciding_where_the_reading_begins_keeps_the_supported_reference(): void
+    {
+        $draw = fn (int $start, ?string $reference): ServiceStructure => $this->structure(
+            $this->section(ServiceSectionType::BibleReading, $start, 2447, $reference),
+            $this->section(ServiceSectionType::Sermon, 2500, 4600),
+        );
+        $result = app(ServiceStructureEnsembleComposer::class)->compose([
+            0 => $this->vote($draw(2209, null)),
+            1 => $this->vote($draw(2209, null)),
+            2 => $this->vote($draw(2226, null)),
+            3 => $this->vote($draw(2226, 'John 19')),
+        ], ChurchServiceTranscript::fromCues([
+            ['start' => 2209.0, 'end' => 2225.0, 'text' => 'Our reading is from John chapter nineteen.'],
+            ['start' => 2226.0, 'end' => 2447.0, 'text' => 'Then Pilate took Jesus and had him flogged.'],
+        ], 4700.0, ChurchServiceTranscript::SOURCE_MOCK));
+
+        $this->assertSame([], $result->disputes);
+        $reading = $result->structure->sectionsOfType(ServiceSectionType::BibleReading)[0];
+        $this->assertSame('John 19', $reading->readingReference);
+        $this->assertSame(2209.0, $reading->startTime);
+    }
+
+    #[Test]
     public function a_numbered_book_is_recognised_in_its_spoken_form_and_a_song_in_the_gap_is_no_introduction(): void
     {
         $draw = fn (int $readingStart, bool $song = false): ServiceStructure => $this->structure(...array_values(array_filter([

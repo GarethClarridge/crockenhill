@@ -286,12 +286,13 @@ class ServiceStructureEnsembleComposer
             // that would have won without the merge, so a merge changes only votes and citation.
             $core = $cores[$order[0]];
             $winningVotes = count($winner);
-            $representative = $this->withSupportedReferences($this->withSupportedLink($this->representative($core), $core), $winner);
+            $representative = $this->representative($core);
 
             if ($representative['section']->type === ServiceSectionType::BibleReading) {
-                $representative = $this->readingIntroductionChoice($core, $representative, $transcript);
+                $representative = $this->readingIntroductionChoice($core, $representative, $transcript, $winner);
             }
 
+            $representative = $this->withSupportedReferences($this->withSupportedLink($representative, $core), $winner);
             $source = $representative['section'];
             if ($source->type === ServiceSectionType::Sermon) {
                 $source = $this->widestSermon($source, $core, $eligible);
@@ -850,9 +851,10 @@ class ServiceStructureEnsembleComposer
      *
      * @param  non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>  $supporters
      * @param  array{slot:int,index:int,section:ServiceStructureSection}  $representative
+     * @param  non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>  $citationSupporters
      * @return array{slot:int,index:int,section:ServiceStructureSection}
      */
-    private function readingIntroductionChoice(array $supporters, array $representative, ?ChurchServiceTranscript $transcript): array
+    private function readingIntroductionChoice(array $supporters, array $representative, ?ChurchServiceTranscript $transcript, array $citationSupporters): array
     {
         $starts = array_map(static fn (array $claim): float => $claim['section']->startTime, $supporters);
 
@@ -863,7 +865,7 @@ class ServiceStructureEnsembleComposer
         $introduction = mb_strtolower($transcript->sliceText(min($starts), max($starts)));
         $announced = false;
 
-        foreach ($supporters as $claim) {
+        foreach ($citationSupporters as $claim) {
             foreach ($this->spokenPassages->bookNames($claim['section']->readingReference) as $book) {
                 $announced = $announced || preg_match('/\b'.preg_quote($book, '/').'\b/u', $introduction) === 1;
             }
@@ -1158,9 +1160,8 @@ class ServiceStructureEnsembleComposer
      *
      * @param  list<non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>>  $variants
      * @param  array{reading_references: list<string>, sermon_references: list<string>}  $context
-     * Each merged variant keeps its core: the part of it that would have won on its own
-     * ({@see self::variantOrder()}), which alone shapes the composed section.
-     *
+     *                                                                                             Each merged variant keeps its core: the part of it that would have won on its own
+     *                                                                                             ({@see self::variantOrder()}), which alone shapes the composed section.
      * @return array{0: list<non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>>, 1: list<non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>>}
      */
     private function withUncitedVariantsMerged(array $variants, array $context): array
