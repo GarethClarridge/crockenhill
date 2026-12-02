@@ -9,6 +9,9 @@ use App\Enums\ChurchServiceSource;
 use App\Enums\MediaOutputKind;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
+use App\Models\ServiceSection;
+use App\Models\SongVideo;
 use App\Support\CanonicalJson;
 use App\Support\MediaAssetPath;
 use App\Support\SeedSignature;
@@ -281,7 +284,7 @@ class HistoricProcessingResultBundleExporter
             'pre_review_hash' => $review->base_canonical_hash,
             'media_graph' => $mediaGraph,
             'livestream_source_revision' => $this->sourceRevision($livestream, $run, $mediaGraph),
-            'assets' => $this->assets($mediaGraph),
+            'assets' => $this->assets($mediaGraph, $run),
         ];
     }
 
@@ -356,8 +359,11 @@ class HistoricProcessingResultBundleExporter
      * @param  array<string, mixed>  $graph
      * @return list<array{path: string, size: int, sha256: string, kind: string, roles: list<string>}>
      */
-    private function assets(array $graph): array
+    private function assets(array $graph, MediaProcessingLog $run): array
     {
+        $quarantined = $this->quarantinedPaths($run);
+        $quarantineDisk = (string) config('media-processing.storage.historic_quarantine_disk');
+        $mediaDisk = static fn (string $path): string => isset($quarantined[$path]) ? $quarantineDisk : MediaAssetPath::disk();
         $references = [];
         $roleSources = [];
 
@@ -425,7 +431,7 @@ class HistoricProcessingResultBundleExporter
                     $addReference(
                         HistoricProcessingResultAssetRole::publicationField($publicationKey, $field),
                         $path,
-                        MediaAssetPath::disk(),
+                        $mediaDisk($path),
                         $this->assetKind($field),
                     );
                 }
@@ -463,7 +469,7 @@ class HistoricProcessingResultBundleExporter
                                     $field,
                                 ),
                                 $path,
-                                MediaAssetPath::disk(),
+                                $mediaDisk($path),
                                 'thumbnail',
                             );
                         }
@@ -484,7 +490,7 @@ class HistoricProcessingResultBundleExporter
                     $addReference(
                         HistoricProcessingResultAssetRole::section($section['section_key'], $field),
                         $path,
-                        MediaAssetPath::disk(),
+                        $mediaDisk($path),
                         $this->assetKind($field),
                     );
                 }
@@ -502,7 +508,7 @@ class HistoricProcessingResultBundleExporter
                 $addReference(
                     HistoricProcessingResultAssetRole::songVideo($songVideo['section_key']),
                     $path,
-                    MediaAssetPath::disk(),
+                    $mediaDisk($path),
                     ($songVideo['media_kind'] ?? null) === MediaOutputKind::Audio->value ? 'audio' : 'video',
                 );
             }
@@ -510,6 +516,7 @@ class HistoricProcessingResultBundleExporter
 
         $this->stagingGuard->assertExportSourcesAreStaged(
             array_values(array_unique(array_column($references, 'disk'))),
+            allowQuarantine: $quarantined !== [],
         );
 
         uasort($references, fn (array $left, array $right): int => [$left['path'], $left['disk']] <=> [$right['path'], $right['disk']]);
@@ -600,5 +607,54 @@ class HistoricProcessingResultBundleExporter
         } finally {
             fclose($stream);
         }
+    }
+
+    /**
+     * The paths this run's own rows record on the historic quarantine disk. Promotion moves a run's
+     * sermon, section and song files there and records it on each row (`asset_disk`), so after
+     * promotion nothing is left in staging; the export reads exactly these paths from quarantine and
+     * every other path from staging, so quarantine is never a second place to look (stage C part 4).
+     *
+     * @return array<string, true>
+     */
+    private function quarantinedPaths(MediaProcessingLog $run): array
+    {
+        $disk = config('media-processing.storage.historic_quarantine_disk');
+
+        if (! is_string($disk) || $disk === '') {
+            return [];
+        }
+
+        $sectionIds = ServiceSection::query()->where('media_processing_log_id', $run->id)->pluck('id');
+        $sermonIds = ServiceSection::query()->whereKey($sectionIds)->whereNotNull('published_sermon_id')->pluck('published_sermon_id')
+            ->push($run->sermon_id)->filter()->unique();
+        $paths = [];
+        $collect = static function (mixed $value) use (&$collect, &$paths): void {
+            if (is_string($value) && $value !== '') {
+                $paths[$value] = true;
+            } elseif (is_array($value)) {
+                array_walk($value, $collect);
+            }
+        };
+
+        foreach (Sermon::query()->whereKey($sermonIds)->where('asset_disk', $disk)->get() as $sermon) {
+            foreach (HistoricProcessingResultAssetRole::PUBLICATION_FIELDS as $field) {
+                $collect($sermon->getAttribute($field));
+            }
+
+            $collect($sermon->thumbnail_metadata?->toArray());
+        }
+
+        foreach (ServiceSection::query()->whereKey($sectionIds)->where('asset_disk', $disk)->get() as $section) {
+            foreach (HistoricProcessingResultAssetRole::SECTION_FIELDS as $field) {
+                $collect($section->getAttribute($field));
+            }
+        }
+
+        foreach (SongVideo::query()->whereIn('service_section_id', $sectionIds)->where('asset_disk', $disk)->get() as $songVideo) {
+            $collect($songVideo->getAttribute(HistoricProcessingResultAssetRole::SONG_VIDEO_FIELD));
+        }
+
+        return $paths;
     }
 }

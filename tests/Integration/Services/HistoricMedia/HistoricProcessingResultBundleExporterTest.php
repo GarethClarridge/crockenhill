@@ -320,6 +320,88 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
         }
     }
 
+    /**
+     * Stage C part 4 (12-02): promotion moves a run's sermon files into private quarantine and the row
+     * records it (`asset_disk`), but the export read every asset from staging, so no promoted run (451
+     * video sermons, the canary's 17) could be exported. An asset is read from quarantine exactly when
+     * one of the run's own rows records that path there.
+     */
+    #[Test]
+    public function it_reads_a_promoted_sermons_files_from_the_quarantine_its_row_records(): void
+    {
+        Storage::fake('local');
+        Storage::fake('quarantine_private');
+        config()->set('filesystems.disks.quarantine_private.visibility', 'private');
+        foreach (['media-processing.storage.sermon_disk', 'media-processing.storage.transcript_disk', 'media-processing.storage.temp_disk', 'media-processing.storage.historic_staging_disk', 'thumbnail-generation.storage.disk', 'thumbnail-generation.processing.temp_disk'] as $key) {
+            config()->set($key, 'local');
+        }
+        config()->set('media-processing.storage.historic_quarantine_disk', 'quarantine_private');
+
+        $operation = $this->createHistoricImportOperation();
+        $stagingContext = app(HistoricStagingGuard::class)->contextForApprovedPlan(str_repeat('2', 64), str_repeat('1', 64));
+        $run = $this->createMinimalExportableRun(
+            $operation, $stagingContext, 'd4-promoted', '2026-08-06',
+            app(HistoricProcessingFingerprint::class)->forStagingContext($stagingContext),
+            app(HistoricProcessingThroughput::class)->executionProfile(),
+        );
+        $sermon = Sermon::query()->where('slug', 'd4-promoted')->firstOrFail();
+        $sermon->forceFill(['asset_disk' => 'quarantine_private'])->saveQuietly();
+
+        app(HistoricStagingContextRegistry::class)->within($stagingContext, function () use ($sermon): void {
+            foreach (['video_file_path', 'audio_file_path', 'transcript_file_path', 'thumbnail_file_path'] as $field) {
+                Storage::disk('quarantine_private')->put((string) $sermon->{$field}, Storage::disk('local')->get((string) $sermon->{$field}));
+                Storage::disk('local')->delete((string) $sermon->{$field});
+            }
+        });
+
+        File::ensureDirectoryExists(storage_path('scratch'));
+        $path = storage_path('scratch/promoted-export-'.uniqid().'.json');
+
+        try {
+            app(HistoricProcessingResultBundleExporter::class)->export([$run->processing_id], $stagingContext->manifestHash, $path);
+            $payload = json_decode(File::get($path), true, flags: JSON_THROW_ON_ERROR);
+            $assets = collect($payload['services'][0]['assets'])->keyBy('path');
+
+            $this->assertSame(hash('sha256', 'd4-promoted audio'), $assets[(string) $sermon->audio_file_path]['sha256']);
+        } finally {
+            File::delete($path);
+        }
+    }
+
+    /**
+     * A path no row of the run records in quarantine is still read from staging only: quarantine is not
+     * a second place to look for anything.
+     */
+    #[Test]
+    public function a_file_only_in_quarantine_that_no_row_records_there_is_still_missing(): void
+    {
+        Storage::fake('local');
+        Storage::fake('quarantine_private');
+        config()->set('filesystems.disks.quarantine_private.visibility', 'private');
+        foreach (['media-processing.storage.sermon_disk', 'media-processing.storage.transcript_disk', 'media-processing.storage.temp_disk', 'media-processing.storage.historic_staging_disk', 'thumbnail-generation.storage.disk', 'thumbnail-generation.processing.temp_disk'] as $key) {
+            config()->set($key, 'local');
+        }
+        config()->set('media-processing.storage.historic_quarantine_disk', 'quarantine_private');
+
+        $operation = $this->createHistoricImportOperation();
+        $stagingContext = app(HistoricStagingGuard::class)->contextForApprovedPlan(str_repeat('2', 64), str_repeat('1', 64));
+        $run = $this->createMinimalExportableRun(
+            $operation, $stagingContext, 'e5-unrecorded', '2026-08-07',
+            app(HistoricProcessingFingerprint::class)->forStagingContext($stagingContext),
+            app(HistoricProcessingThroughput::class)->executionProfile(),
+        );
+        $sermon = Sermon::query()->where('slug', 'e5-unrecorded')->firstOrFail();
+
+        app(HistoricStagingContextRegistry::class)->within($stagingContext, function () use ($sermon): void {
+            Storage::disk('quarantine_private')->put((string) $sermon->audio_file_path, 'e5-unrecorded audio');
+            Storage::disk('local')->delete((string) $sermon->audio_file_path);
+        });
+
+        $this->expectExceptionMessage('Staged asset is missing');
+
+        app(HistoricProcessingResultBundleExporter::class)->export([$run->processing_id], $stagingContext->manifestHash, storage_path('scratch/unrecorded-export-'.uniqid().'.json'));
+    }
+
     /** @return array<string, mixed> */
     private function stagingContextForPlan(string $planHash): array
     {
