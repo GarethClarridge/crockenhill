@@ -2899,6 +2899,20 @@ destination bound it to 50493 through its section. The 24 Elam assets (28,429,20
   untimed observed items by the run's own `source_position` before identity, bump `PROJECTION_POLICY_VERSION` and
   re-project. Then re-finalise the canary services, re-export both bundles, rebuild the destination (it holds the union
   content), re-converge, and release with the five clips and redirects 50039 and 50242.
+- **Projection policy 6 and the canary rebuild (12-02).** Untimed livestream items use their recorded section position
+  as the fallback after plan position. Service 1130's regression reproduced the reversed order before the fix. On
+  local main, the same evidence projected in a different order for 402 of 456 livestream-backed services. In 64
+  services, items shared by the stored list and the new projection changed relative order when matched by canonical
+  identity or linked section. Three of those services have projection conflicts. The measurement was read-only.
+  The canary was moved to main's commit, and all 19 services were reprojected and finalised under G19. Seventeen
+  changed order, including the Ephesians 2 reading moving before the sermon on 1130. The canary workers stayed
+  stopped and the queue stayed empty.
+- **Completed the local release rehearsal (12-02).** Re-exported both bundle pairs and rebuilt the destination in
+  a fresh database. Verified 943 bundle assets, reproduced nine prior review bases, and converged the four- and
+  five-service batches. Both exact audits passed and both replays created zero assets. Signed release and retry
+  published nine public sermons, Barnabas Fund for verified members, and five members-only audio clips. HTTP
+  verified the four page, audio and API redirects, including 50039 → 50038 and 50242 → 50241. The podcast reports
+  50537's sermon-only cut at 30:16. The evidence is in `storage/scratch/stagec-part4-20261202/`.
 
 **5. Capacity** (§8, §15.3 item 3)
 - [x] From the re-run: eligible minutes, throughput per stage, p95 wall time, queue waits, CPU, disk high-water mark, memory peak
