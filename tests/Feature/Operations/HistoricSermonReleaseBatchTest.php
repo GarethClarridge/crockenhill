@@ -734,7 +734,9 @@ class HistoricSermonReleaseBatchTest extends TestCase
         $path = $this->authorisation($operation, [$sermon->id], []);
 
         app(SuspectRecordingHold::class)->raise($sermon, HoldSermonsSharingAudio::CHECK, ['key' => '201', 'partners' => [201]]);
-        $sermon->refresh()->forceFill(['needs_preacher_review' => false])->save();
+        $hold = app(SuspectRecordingHold::class);
+        $hold->acknowledge($sermon, 1, $hold->evidence($sermon));
+        $sermon->refresh();
 
         $this->artisan('historic-import:release-batch', ['authorisation' => $path, '--dry-run' => true])
             ->doesntExpectOutputToContain('may hold the wrong recording')

@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Actions\ApplySpeakerNaming;
+use App\Data\SpeakerNamingVerdict;
+use App\Enums\PreacherSource;
 use App\Enums\SermonPublicationState;
 use App\Jobs\PublishWeeklySermon;
 use App\Models\MediaProcessingLog;
+use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\User;
 use App\Services\Sermon\SermonExposurePolicy;
@@ -85,14 +89,43 @@ class WeeklyPublicationGateTest extends TestCase
         $this->assertNotSame([], $refused);
         $this->assertSame(SermonPublicationState::Quarantined, $sermon->refresh()->publication_state);
 
-        // Saving the sermon in the admin is the review: it clears the flag and keeps the check's entry.
-        $sermon->forceFill(['needs_preacher_review' => false])->save();
+        $hold = app(SuspectRecordingHold::class);
+        $hold->acknowledge($sermon, $operator->id, $hold->evidence($sermon));
 
         $this->assertSame([], $this->gate->publishAfterReview($sermon->refresh(), $operator->id));
         $sermon->refresh();
         $this->assertSame(SermonPublicationState::Published, $sermon->publication_state);
         $this->assertSame('operator', $sermon->recording_metadata[WeeklyPublicationGate::KEY]['published_by']);
         $this->assertSame($operator->id, $sermon->recording_metadata[WeeklyPublicationGate::KEY]['published_by_user_id']);
+    }
+
+    #[Test]
+    public function an_operator_cannot_acknowledge_new_recording_evidence_from_a_stale_page(): void
+    {
+        [, $sermon] = $this->awaitingRun();
+        $hold = app(SuspectRecordingHold::class);
+        $hold->raise($sermon, 'shared_audio', ['key' => 'original-match']);
+        $reviewed = $hold->evidence($sermon);
+        $hold->raise($sermon, 'shared_audio', ['key' => 'replacement-match']);
+
+        $this->assertFalse($hold->acknowledge($sermon, User::factory()->create()->id, $reviewed));
+        $this->assertSame(['shared_audio'], $hold->unreviewedChecks($sermon->fresh()));
+    }
+
+    #[Test]
+    public function automatic_naming_cannot_acknowledge_a_recording_hold(): void
+    {
+        [$run, $sermon] = $this->awaitingRun(['preacher_source' => PreacherSource::Default]);
+        $preacher = Preacher::factory()->create();
+        app(SuspectRecordingHold::class)->raise($sermon, 'shared_audio', ['key' => 'pair-1-2']);
+
+        app(ApplySpeakerNaming::class)->name($sermon, new SpeakerNamingVerdict(
+            'named', $preacher->id, 'voice', 'Voice matched',
+        ));
+        (new PublishWeeklySermon($run))->handle($this->gate);
+
+        $this->assertSame($preacher->id, $sermon->fresh()->preacher_id);
+        $this->assertSame(SermonPublicationState::Quarantined, $sermon->fresh()->publication_state);
     }
 
     #[Test]

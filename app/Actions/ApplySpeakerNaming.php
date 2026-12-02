@@ -8,6 +8,7 @@ use App\Data\SpeakerNamingVerdict;
 use App\Enums\PreacherSource;
 use App\Models\Preacher;
 use App\Models\Sermon;
+use App\Services\Sermon\SuspectRecordingHold;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -56,7 +57,7 @@ class ApplySpeakerNaming
                 'preacher' => $preacher->name,
                 'preacher_source' => PreacherSource::SpeakerModel,
                 'preacher_confidence' => $verdict->voiceSimilarity,
-                'needs_preacher_review' => false,
+                'needs_preacher_review' => app(SuspectRecordingHold::class)->unreviewedChecks($current) !== [],
             ])->save();
 
             return $before;

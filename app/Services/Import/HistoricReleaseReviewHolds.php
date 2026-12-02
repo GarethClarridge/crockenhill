@@ -106,7 +106,7 @@ class HistoricReleaseReviewHolds
     /**
      * A wrong-recording check (video plan W19) holds a sermon whose audio another sermon shares, or whose
      * filed passage its transcript never preaches. The hold stands until the operator reviews the sermon:
-     * saving it in the admin clears `needs_preacher_review`, and the check's entry stays as the record.
+     * confirming the recording review in the admin acknowledges the displayed evidence for each check.
      * Without this the hold refused nothing (11-27): 347, recorded over 201's tape, would have been released.
      *
      * @param  list<Sermon>  $sermons

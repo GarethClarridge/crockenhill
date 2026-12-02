@@ -22,19 +22,24 @@
     </x-slot:actions>
 
     {{-- Main content (default slot = lg:col-span-2) --}}
-    @if($awaitingPublication)
-        <x-alert type="warning" title="Not published">
-            @if(!$heldForPublicationReview)
+    @if($awaitingPublication || $publicationHolds !== [])
+        <x-alert type="warning" :title="$awaitingPublication ? 'Not published' : 'Recording review required'">
+            @if($awaitingPublication && !$heldForPublicationReview)
                 <p>This {{ strtolower($contentTypeLabel) }} is awaiting its publication checks.</p>
-            @elseif($publicationHolds === [])
+            @elseif($heldForPublicationReview && $publicationHolds === [])
                 <p>The publication hold has been reviewed. You can publish this {{ strtolower($contentTypeLabel) }} now.</p>
-            @else
-                <p>A check held this {{ strtolower($contentTypeLabel) }} back from publication. Review it, save the form to clear the review flag, then publish.</p>
+            @endif
+            @if($publicationHolds !== [])
                 <ul class="mt-2 list-disc pl-5">
                     @foreach($publicationHolds as $hold)
                         <li>{{ $hold }}</li>
                     @endforeach
                 </ul>
+                <div class="mt-4">
+                    <x-form-button type="button" variant="secondary" size="sm" wire:click="confirmRecordingReview" loading-label="Confirming...">
+                        Confirm recording reviewed
+                    </x-form-button>
+                </div>
             @endif
             @if($heldForPublicationReview)
                 <div class="mt-4">

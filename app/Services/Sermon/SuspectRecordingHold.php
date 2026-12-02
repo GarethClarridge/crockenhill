@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Sermon;
 
 use App\Models\Sermon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The hold a wrong-recording check raises for the operator (video plan W19). It withdraws nothing:
@@ -13,8 +14,8 @@ use App\Models\Sermon;
  * The hold is the marker already used for sermons 194 and 291, `recording_metadata.suspect_recording`,
  * with `needs_preacher_review` set so the sermon shows in the admin review filter. Each check keeps
  * its own entry under `checks`, so two checks never overwrite each other, and the hand-written `note`
- * is left alone. Saving the sermon in the admin clears `needs_preacher_review` as it does for any
- * other review; the entry stays as the record, and the same evidence does not raise the flag again.
+ * is left alone. The admin recording review acknowledges the displayed recording checks.
+ * The entry and its acknowledgement stay as the record until the check changes or is lifted.
  */
 class SuspectRecordingHold
 {
@@ -101,21 +102,63 @@ class SuspectRecordingHold
         return isset($sermon->recording_metadata[self::KEY]['checks'][$check]);
     }
 
-    /**
-     * The checks still holding the sermon from publication: those with an entry while the review flag
-     * stands. Saving the sermon in the admin clears the flag, which is the review; the entries stay as
-     * the record. Historic release and the weekly publish gate (G18) both refuse on this.
-     *
-     * @return list<string>
-     */
+    /** @return array<string, string> Evidence identifiers for the checks shown to the operator. */
+    public function evidence(Sermon $sermon): array
+    {
+        $checks = $sermon->recording_metadata[self::KEY]['checks'] ?? [];
+        $evidence = [];
+
+        foreach ($checks as $check => $entry) {
+            if (is_array($entry)) {
+                $evidence[$check] = hash('sha256', serialize([
+                    $entry['key'] ?? null, $entry['raised_at'] ?? null,
+                    $sermon->asset_disk, $sermon->audio_file_path, $sermon->video_file_path,
+                ]));
+            }
+        }
+
+        return $evidence;
+    }
+
+    /** @param array<string, string> $reviewedEvidence */
+    public function acknowledge(Sermon $sermon, int $userId, array $reviewedEvidence): bool
+    {
+        if ($reviewedEvidence === []) {
+            return false;
+        }
+
+        return DB::transaction(function () use ($sermon, $userId, $reviewedEvidence): bool {
+            $locked = Sermon::query()->lockForUpdate()->findOrFail($sermon->id);
+            $metadata = $locked->recording_metadata ?? [];
+            $current = $this->evidence($locked);
+
+            if ($current !== $reviewedEvidence) {
+                return false;
+            }
+
+            foreach ($current as $check => $evidence) {
+                $metadata[self::KEY]['checks'][$check]['acknowledgement'] = [
+                    'evidence' => $evidence,
+                    'user_id' => $userId,
+                    'at' => now()->toIso8601String(),
+                ];
+            }
+
+            $locked->forceFill(['recording_metadata' => $metadata])->save();
+
+            return true;
+        });
+    }
+
+    /** @return list<string> */
     public function unreviewedChecks(Sermon $sermon): array
     {
         $checks = $sermon->recording_metadata[self::KEY]['checks'] ?? [];
 
-        if (! $sermon->needs_preacher_review || ! is_array($checks)) {
-            return [];
-        }
-
-        return array_map(strval(...), array_keys($checks));
+        return array_keys(array_filter(
+            $this->evidence($sermon),
+            static fn (string $evidence, string $check): bool => ($checks[$check]['acknowledgement']['evidence'] ?? null) !== $evidence,
+            ARRAY_FILTER_USE_BOTH,
+        ));
     }
 }

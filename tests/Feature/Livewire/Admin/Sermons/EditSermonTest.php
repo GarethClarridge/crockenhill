@@ -51,7 +51,8 @@ class EditSermonTest extends TestCase
 
         $this->assertSame(SermonPublicationState::Quarantined, $sermon->refresh()->publication_state);
 
-        $component->call('save')->call('publish')->assertDontSee('Not published');
+        $component->call('save')->call('publish')->assertSee('Not published');
+        $component->call('confirmRecordingReview')->call('publish')->assertDontSee('Not published');
 
         $this->assertSame(SermonPublicationState::Published, $sermon->refresh()->publication_state);
     }
