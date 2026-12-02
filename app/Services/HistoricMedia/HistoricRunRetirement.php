@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\HistoricMedia;
 
 use App\Actions\HoldSermonsSharingAudio;
+use App\Actions\WithdrawRetiredRunEvidence;
 use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
@@ -36,7 +37,9 @@ use Throwable;
  * of every reader without a second mechanism. The sermon needs explicit work:
  * it has no supersession state, so its assets are relocated under
  * `superseded/{operation}/{sermon}/` on the same disk and its row is deleted,
- * leaving every existing sermon query correct with no change.
+ * leaving every existing sermon query correct with no change. Its livestream evidence is
+ * withdrawn from its church service ({@see WithdrawRetiredRunEvidence}), so the service stops
+ * projecting the retired result.
  *
  * A weekly livestream run (no operation) may be retired *into* an operation, so the
  * round re-imports its service from the manifest's source (plan §4.1a step 3b; the
@@ -54,6 +57,7 @@ class HistoricRunRetirement
         private readonly ProcessingNotificationRouter $notificationRouter,
         private readonly HistoricSermonWithdrawal $sermonWithdrawal,
         private readonly HoldSermonsSharingAudio $sharedAudio,
+        private readonly WithdrawRetiredRunEvidence $withdrawEvidence,
     ) {}
 
     /**
@@ -185,7 +189,7 @@ class HistoricRunRetirement
      *     already_retired: bool,
      *     already_superseded: bool
      * }>  $entries
-     * @return array{retired: int, already_retired: int, sermons_deleted: int, sermons_kept: int, sermons_restored: int, assets_relocated: int}
+     * @return array{retired: int, already_retired: int, sermons_deleted: int, sermons_kept: int, sermons_restored: int, assets_relocated: int, evidence_withdrawn: int}
      */
     public function apply(HistoricImportOperation $operation, array $entries, string $note): array
     {
@@ -199,12 +203,15 @@ class HistoricRunRetirement
         $sermonsKept = 0;
         $sermonsRestored = 0;
         $assetsRelocated = 0;
+        $evidenceWithdrawn = 0;
 
         foreach ($entries as $entry) {
             $run = $entry['run'];
 
             if ($run->retirementRecord() !== null) {
                 $alreadyRetired++;
+                // A run retired before retirement withdrew its evidence catches up here (1130).
+                $evidenceWithdrawn += $this->withdrawEvidence->execute($run);
 
                 continue;
             }
@@ -225,7 +232,7 @@ class HistoricRunRetirement
             }
 
             try {
-                DB::transaction(function () use ($run, $operation, $sermon, $withdrawn, $restored, $beforeRun, $entry, $note, $moved): void {
+                DB::transaction(function () use ($run, $operation, $sermon, $withdrawn, $restored, $beforeRun, $entry, $note, $moved, &$evidenceWithdrawn): void {
                     $run->putRetirement([
                         'recorded_by' => 'operator',
                         'note' => $note,
@@ -262,6 +269,7 @@ class HistoricRunRetirement
                     // A run another path already superseded keeps the moment it
                     // was withdrawn; only the operator's disposition is new.
                     $run->forceFill(['superseded_at' => $run->superseded_at ?? now()])->save();
+                    $evidenceWithdrawn += $this->withdrawEvidence->execute($run);
 
                     $this->notificationRouter->suppressIfHistoric(
                         $run->fresh() ?? $run,
@@ -313,6 +321,7 @@ class HistoricRunRetirement
             'sermons_kept' => $sermonsKept,
             'sermons_restored' => $sermonsRestored,
             'assets_relocated' => $assetsRelocated,
+            'evidence_withdrawn' => $evidenceWithdrawn,
         ];
     }
 

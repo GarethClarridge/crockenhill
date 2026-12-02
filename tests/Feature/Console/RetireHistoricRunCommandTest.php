@@ -5,16 +5,21 @@ declare(strict_types=1);
 namespace Tests\Feature\Console;
 
 use App\Actions\HoldSermonsSharingAudio;
+use App\Enums\ChurchServiceSource;
 use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionPublicationStatus;
+use App\Models\ChurchService;
+use App\Models\ChurchServiceItemAssertion;
+use App\Models\ChurchServiceSourceRecord;
 use App\Models\HistoricImportAlert;
 use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\SermonAudioFingerprint;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\ChurchServiceProjector;
 use App\Services\HistoricMedia\HistoricVideoPassStatus;
 use App\Services\Sermon\SuspectRecordingHold;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -400,6 +405,73 @@ class RetireHistoricRunCommandTest extends TestCase
             ->assertSuccessful();
 
         $this->assertSame(1, HistoricImportAlert::query()->count());
+    }
+
+    /**
+     * 1130 (2026-12-02): retirement left the run's livestream evidence standing, so its service kept
+     * projecting the retired run's items beside its replacement's. Retiring now withdraws it once a
+     * live run's evidence stands, and re-running retirement on a run retired before this fix withdraws
+     * it then, which is how the existing retirements catch up.
+     */
+    #[Test]
+    public function it_withdraws_the_runs_livestream_evidence_once_replaced_even_on_a_run_retired_before(): void
+    {
+        [$run] = $this->completedRunWithSermon();
+        [$earlier] = $this->completedRunWithSermon('2024-08-04-morning');
+        $replacement = MediaProcessingLog::factory()->livestream()->create();
+        $service = ChurchService::factory()->create();
+
+        foreach ([$run, $earlier, $replacement] as $owner) {
+            $this->livestreamEvidence($service, $owner);
+        }
+
+        $earlier->putRetirement(['recorded_by' => 'operator', 'note' => 'Retired before evidence was withdrawn.', 'lane' => 'historic']);
+        $earlier->forceFill(['superseded_at' => now()])->save();
+
+        $this->artisan('historic-import:retire-run', $this->applyArgs($run))
+            ->expectsOutputToContain('evidence withdrawn: 1')
+            ->assertSuccessful();
+        $this->artisan('historic-import:retire-run', $this->applyArgs($earlier))
+            ->expectsOutputToContain('already retired: 1; sermons withdrawn: 0; sermons kept until replaced: 0; sermons restored: 0; assets relocated: 0; evidence withdrawn: 1')
+            ->assertSuccessful();
+        $this->artisan('historic-import:retire-run', $this->applyArgs($earlier))
+            ->expectsOutputToContain('evidence withdrawn: 0')
+            ->assertSuccessful();
+
+        $withdrawn = app(ChurchServiceProjector::class)->activeSourceRecords($service->fresh()->sourceRecords)
+            ->mapWithKeys(fn (ChurchServiceSourceRecord $record): array => [strtok($record->source_key, '|') => $record->isWithdrawal()])
+            ->all();
+        $expected = [$earlier->processing_id => true, $replacement->processing_id => false, $run->processing_id => true];
+        ksort($withdrawn);
+        ksort($expected);
+        $this->assertSame($expected, $withdrawn);
+    }
+
+    /** Until a replacement reports, the retired run's items are all the service has, so they stay. */
+    #[Test]
+    public function it_leaves_the_evidence_of_a_run_nothing_has_replaced_yet(): void
+    {
+        [$run] = $this->completedRunWithSermon();
+        $service = ChurchService::factory()->create();
+        $record = $this->livestreamEvidence($service, $run);
+
+        $this->artisan('historic-import:retire-run', $this->applyArgs($run))
+            ->expectsOutputToContain('evidence withdrawn: 0')
+            ->assertSuccessful();
+
+        $this->assertSame([$record->id], app(ChurchServiceProjector::class)->activeSourceRecords($service->fresh()->sourceRecords)->modelKeys());
+    }
+
+    private function livestreamEvidence(ChurchService $service, MediaProcessingLog $owner): ChurchServiceSourceRecord
+    {
+        $record = ChurchServiceSourceRecord::factory()->create([
+            'church_service_id' => $service->id,
+            'source' => ChurchServiceSource::Livestream,
+            'source_key' => $owner->processing_id.'|v1',
+        ]);
+        ChurchServiceItemAssertion::factory()->create(['source_record_id' => $record->id, 'title' => 'Sermon of '.$owner->processing_id]);
+
+        return $record;
     }
 
     /**

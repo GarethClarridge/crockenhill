@@ -16,6 +16,8 @@ class LivestreamSourceAdapter
 {
     public const int FORMAT_VERSION = 1;
 
+    public const string WITHDRAWAL_FORMAT = 'livestream-withdrawal';
+
     public function __construct(
         private readonly ChurchServiceAssertionNormalizer $normalizer,
     ) {}
@@ -148,6 +150,27 @@ class LivestreamSourceAdapter
             processingFingerprint: $processingFingerprint,
             serviceContent: $serviceContent,
             batchHash: $batchHash,
+        );
+    }
+
+    /**
+     * The revision that withdraws a retired run's evidence under one of its source keys: no
+     * assertions and no service content, so the service projects as if the run never reported.
+     */
+    public function withdrawal(MediaProcessingLog $processingLog, string $sourceKey): ChurchServiceSourceRevision
+    {
+        return new ChurchServiceSourceRevision(
+            source: ChurchServiceSource::Livestream,
+            sourceKey: $sourceKey,
+            inputHash: CanonicalJson::hash(['withdrawn' => $sourceKey]),
+            assertions: [],
+            processingFingerprint: [
+                'format' => self::WITHDRAWAL_FORMAT,
+                'version' => 1,
+                'processing_id' => $processingLog->processing_id,
+                'reason' => 'retired',
+            ],
+            capturedAt: now(),
         );
     }
 }

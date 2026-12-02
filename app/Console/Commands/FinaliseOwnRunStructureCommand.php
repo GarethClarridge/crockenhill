@@ -59,7 +59,7 @@ class FinaliseOwnRunStructureCommand extends Command
 
         foreach ($services as $service) {
             $plan = $finalisation->plan($service);
-            $outcome = $plan['refusal'] === null ? "accept {$plan['accept']}, reject ".(implode(',', $plan['reject']) ?: 'none') : "left: {$plan['refusal']}";
+            $outcome = $plan['refusal'] === null ? "accept {$plan['accept']}, stale ".(implode(',', $plan['stale']) ?: 'none') : "left: {$plan['refusal']}";
 
             if ($operator instanceof User && $plan['refusal'] === null) {
                 try {

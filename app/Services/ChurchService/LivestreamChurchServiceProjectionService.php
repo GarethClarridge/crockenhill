@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\ChurchService;
 
 use App\Actions\IngestChurchServiceSourceRevision;
+use App\Actions\WithdrawRetiredRunEvidence;
 use App\Data\ServiceSermonAbsence;
 use App\Data\ServiceStructure;
 use App\Enums\ChurchServiceItemSource;
@@ -32,6 +33,7 @@ class LivestreamChurchServiceProjectionService
         private readonly ProcessingRunSupersessionService $supersessionService,
         private readonly IngestChurchServiceSourceRevision $ingestSourceRevision,
         private readonly LivestreamSourceAdapter $sourceAdapter,
+        private readonly WithdrawRetiredRunEvidence $withdrawRetiredRunEvidence,
     ) {}
 
     /**
@@ -165,6 +167,7 @@ class LivestreamChurchServiceProjectionService
                     $churchService,
                     $this->sourceAdapter->adapt($processingLog, $itemPayloads, $structureContent),
                 );
+                $this->withdrawRetiredRunEvidence->forService($churchService);
 
                 return [
                     'church_service' => $churchService->fresh() ?? $churchService,
@@ -193,6 +196,8 @@ class LivestreamChurchServiceProjectionService
                 $churchService,
                 $this->sourceAdapter->adapt($processingLog, $itemPayloads, $structureContent),
             );
+            // This run replaces any retired run on the service, so their evidence leaves it (1130).
+            $this->withdrawRetiredRunEvidence->forService($churchService);
 
             try {
                 $syncResult = $this->itemSyncService->sync(

@@ -2781,10 +2781,11 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
       **12-02: 8 of 20 exported** (clone `storage/scratch/canary/release-rehearsal-20261202/`: `bundle-a.json` hash
       `ace5c227…`, 8 services, 857 assets, 0.26 GiB; `bundle-b.json` hash `2ed8eb72…`). Runs 38, 130, 241, 323 (with 322
       absorbed), 321, 514, 537 and 535. Findings below.
-- [ ] Production-shaped destination: a separate database and separate disks, rows under shifted primary keys, and an app pointed
+      The second pass added run 21456 (Barnabas Fund 233 and sermon 235), with 936 verified assets across nine services.
+- [x] Production-shaped destination: a separate database and separate disks, rows under shifted primary keys, and an app pointed
       at it so real HTTP responses can be read. **Never activate the staging context on it, and mount the staging disks
       read-only** (the 10-29 and 11-07 incidents).
-- [ ] Census (taken after `de926189e`). Then bind with the 233/235 mapping (template `a3/mapping-233-235.template.json`) and
+- [x] Census (taken after `de926189e`). Then bind with the 233/235 mapping (template `a3/mapping-233-235.template.json`) and
       `absorbed_targets` for every ordered join.
 - [ ] Converge (Bundles A and B), sign and release, roll back, retry. Before and after each step, compare:
       - each sermon's page, audio, API, feed GUID and duration, and served sitemap;
@@ -2814,11 +2815,90 @@ through the bundle's own rules: after the fixes, 0 violations on all 20 canary a
   each sha256. Production needs a recorded transfer step (W16).
 - **Open, not exported:** 7 runs hold sections still in pending approval: talks awaiting talk type or speaker, and songs
   awaiting approval. These are review items (G14/G16), not export defects: 128, 142, 154, 216, 235 (the 233/235 case),
-  246, 511. 3 runs have no sermon: 493, 516, 518. **Open question:** do no-sermon archive runs export at all, and what
-  happens to their production rows? 63 and 163 each have a structure step left `started` by an interrupted re-detection.
+  246, 511. **G20:** omit 516 (unintelligible audio) and 518 (92 seconds of reading only) from export and retain both
+  production rows. Record both dispositions alongside the census. Map the Elam presentation to row 493 by section.
+  63 and 163 each have a structure step left `started` by an interrupted re-detection.
   511 has one more unclassified `path`. 154 has unsettled Scripture enrichment.
 - **Open, video:** 220 runs fail inventory with "unresolved preacher identity", so the walker could not check them;
   945 has one unclassified `path`.
+
+**Part 4 rehearsal continuation, 12-02.** The operator classified 233 and 493 as Partner Updates. The canary exported
+233 as a separate section, with 235 as the main sermon. The inherited Barnabas Fund reference (Matthew 15:31–40)
+failed passage normalisation. The talk names Matthew 25 and quotes verses 35–40, so the canary uses that passage.
+The rehearsal binding targets 50233 by section and 50235 as the main sermon, with shifted absorbed targets 50039,
+50131, 50242 and 50322 for the four joined runs. The census sidecar names the reasons to keep 516 and 518 and
+omit them from the bundle. Elam (493) completed in the canary and exported a section-only bundle. The isolated
+destination bound it to 50493 through its section. The 24 Elam assets (28,429,208 bytes) were also verified.
+
+- Fixed three failures reproduced with real bundles and pinned by tests. Binding now accepts the exporter's
+  publication-key asset roles, the export keeps the operator's talk-type decision while dropping the local user ID,
+  and both bundles hash the same active machine revisions.
+- The W16 transfer needs to cover staging, quarantine and the service-artifact disk. The destination verified all
+  936 assets (336,516,746 bytes). Service audio and transcripts must land on the destination's service-artifact disk
+  when it is configured.
+- The destination holds 17 incumbent recordings under shifted IDs and authentic copies of the 26 earlier source
+  revisions. Replaying the first revision into each service reproduced all nine exported review bases. Over HTTP,
+  all 17 incumbent pages, audio files and API records were reachable, and the served sitemap listed each page.
+- The first exact-hash apply held all nine. The destination held each original review base and the prospective
+  source sets matched the bundles. The preflight now admits a conflicting projection when the destination
+  already holds the exact base and the incoming proposal matches the recorded review. It checks the base, evidence
+  and proposal identities again before replaying the Manual revision.
+- The Barnabas Fund service passed that check. Its first write exposed the 255-character run path limit. Long
+  asset paths now use deterministic filenames under the same operation and binding prefixes. The next real apply
+  reached Livestream revision verification and rolled back on a different digest. All nine incoming digests
+  differ in the read-only diagnostic. The bundle now verifies a portable payload digest separately from the original
+  revision hash. The portable proposal export reproduces the reviewed source projection before deriving the destination
+  identity, and carries both identities. All nine services converged in two operations, and Elam converged separately.
+- Elam passed the exact audit and created zero assets on replay. Its signed local release and signed retry both passed
+  using simulated operation closeout. The verified member page and MP3 returned HTTP 200, while anonymous requests
+  followed the site's login boundary. The redirect rollback restored zero rows for Elam, which had no absorbed parts.
+- The five-service follow-up first passed three of five exact audits. Both song-bearing services failed because a
+  replay read a clip this operation had written as an incumbent, then added the operation prefix a second time. A clip
+  row owned by the same operation now takes the deterministic allocation; an incumbent clip keeps its stored path
+  (`an_operation_owned_song_clip_reruns_as_an_exact_no_op`, red first with the rehearsal's own message). No destination
+  repair was needed: the exact audit then passed 5 of 5, and a fresh exact-hash replay created 0 assets and recorded
+  `exact_noop_rerun` for 5 services. All five clips carry the prefix once.
+- **Signed release is refused for 6 of the 9 converged publications: each carries an unanswered review flag.** 50233
+  and 50235 (section 24, `sermon_audio_speech_near_noise`), 50537 (`sermon_evidence_incomplete`), 50038
+  (`structure_ensemble_disagrees` on its short talk, `sermon_audio_speech_near_noise`), 50241
+  (`sermon_audio_speech_near_noise`) and 50514 (`structure_talk_audio_dropout`, `sermon_runs_into_recording_end`;
+  this plan already holds "514 partial" as its answer). The gate is correct: convergence imports held rows
+  quarantined, and release refuses a batch that holds one. All five clips are cut from held runs (one in 50038, four
+  in 50241), so no clip release has been rehearsed yet.
+- The unheld rows were released as two signed batches, `stage-c-four-unheld-local` (50321, 50535) and
+  `stage-c-five-unheld-local` (50130, 50323, with redirects 50131 → 50130 and 50322 → 50323), using the same
+  simulated closeout. Over HTTP, anonymous and verified member, each released row served page 200, audio 302 to a
+  playable 200, API 200, a feed item with its duration and a sitemap entry. The absorbed rows redirected, and every
+  held row and clip stayed hidden. Rolling back the five's redirects restored both absorbed rows with their own audio,
+  feed items and sitemap entries. A retry of the same authorisation succeeded and left them restored.
+- **Speech near noise answered 12-02 (register A6):** all three sermons are fine to publish as treated, and recordings
+  like these are no longer a review question. No automatic repair existed: treatment was unchanged since the runs were
+  cut, so a re-extract would have measured the same margins. The 38 short talk ends at 9:26 by D25(a); the words after
+  it introduce the song. The flag still holds a sermon until its code changes; no change was asked for now.
+- **Holds applied on the canary 12-02:** sections of 38, 235, 241 and 514 confirmed; 21445 q0 banked as Version A
+  (D25(a)). 537: the archive MP3 is digitally silent from 11.9 s to 249.7 s, inside the Ephesians 2 reading. The operator
+  answered "sermon only", and the re-cut (263.6–2080.1 s, 1816.54 s) completed after three fixes:
+  - `EnsembleReviewGate` counted G19's `manual` restatements of our own runs' livestream items as new evidence, which
+    blocked every re-cut of a G19-finalised run. An item that only restates a livestream assertion is now detected content.
+  - Promotion of an audio-only re-cut: only the video path handed the re-extract request on to promotion, so the
+    fixed-path transcript collided. A pending request now permits the replacement.
+  - The shortening hold was confirmed because the 263 s it removes are exactly the reading and the silence.
+- **Retired runs' evidence stayed in the projection (operator chose withdrawal, 12-02).** Retirement left a run's
+  livestream source records active, so each service projected the union of all its runs. G19 finalised that union on
+  18 of 19 services: 112 extra items, 15 missing, and 1130 with two sermons. `WithdrawRetiredRunEvidence` now writes an
+  assertion-less successor revision under each retired key once a live run's evidence stands. Retirement calls it, and
+  re-running retirement on an already-retired run is the backfill. The livestream projection calls it when a replacing
+  run ingests. Withdrawals are left out of the evidence set, and a proposal they stage is attributed to the latest
+  run's revision. G19 refuses while another run's evidence stands, and it now marks older proposals stale rather than
+  rejecting them in a second review, which tied on `captured_at` and picked a manual revision at random. On the canary,
+  44 keys were withdrawn and 19 services re-finalised; each equals its latest run's own projection.
+- **Livestream items are ordered alphabetically (found 12-02, fix agreed):** `LivestreamSectionToServiceItemMapper`
+  passes no `start_seconds`, so every livestream assertion is untimed. The projector sorts untimed observed items by
+  OpenLP/email plan position, then by identity string. 15 of 17 multi-item stage C services are out of recording order
+  (1130 lists the sermon before the reading), and main is built the same way. **Agreed fix (operator, 12-02):** order
+  untimed observed items by the run's own `source_position` before identity, bump `PROJECTION_POLICY_VERSION` and
+  re-project. Then re-finalise the canary services, re-export both bundles, rebuild the destination (it holds the union
+  content), re-converge, and release with the five clips and redirects 50039 and 50242.
 
 **5. Capacity** (§8, §15.3 item 3)
 - [x] From the re-run: eligible minutes, throughput per stage, p95 wall time, queue waits, CPU, disk high-water mark, memory peak

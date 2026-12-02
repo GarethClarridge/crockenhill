@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Actions\WithdrawRetiredRunEvidence;
 use App\Enums\ChurchServiceSource;
+use App\Services\ChurchService\SourceAdapters\LivestreamSourceAdapter;
 use App\Support\ChurchServiceSourceKey;
 use Database\Factories\ChurchServiceSourceRecordFactory;
 use Illuminate\Database\Eloquent\Collection;
@@ -99,6 +101,16 @@ class ChurchServiceSourceRecord extends Model
     public function assertions(): HasMany
     {
         return $this->hasMany(ChurchServiceItemAssertion::class, 'source_record_id');
+    }
+
+    /**
+     * A revision recording that a retired run's livestream evidence is withdrawn
+     * ({@see WithdrawRetiredRunEvidence}). It carries no assertions and no
+     * service content, so it is no evidence: lineage prunes the run's earlier revision.
+     */
+    public function isWithdrawal(): bool
+    {
+        return ($this->processing_fingerprint['format'] ?? null) === LivestreamSourceAdapter::WITHDRAWAL_FORMAT;
     }
 
     /** @return HasMany<ChurchServiceMergeProposal, $this> */

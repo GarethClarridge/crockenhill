@@ -1077,14 +1077,18 @@ class MediaProcessingLog extends Model
 
     /**
      * Whether historic promotion may replace this run's already-promoted sermon
-     * video. See {@see self::authoriseVideoReplacementOnPromotion()}.
+     * assets. See {@see self::authoriseVideoReplacementOnPromotion()}.
+     *
+     * A request still pending at promotion counts too: an audio-only re-cut stores no video, so
+     * nothing spends the request and hands it on, and its fixed-path transcript was refused against
+     * the old cut's (537, 2026-12-02). Promotion spends either once every asset is verified.
      */
     public function permitsPromotionVideoReplacement(): bool
     {
-        return (bool) data_get(
-            $this->processing_metadata?->toArray(),
-            're_extraction.replacement_authorised'
-        );
+        $metadata = $this->processing_metadata?->toArray();
+
+        return (bool) data_get($metadata, 're_extraction.replacement_authorised')
+            || (bool) data_get($metadata, 're_extraction.requested');
     }
 
     /**

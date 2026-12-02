@@ -406,6 +406,28 @@ class HistoricAssetPromotionTest extends TestCase
     }
 
     /**
+     * 537 (2026-12-02): an audio-only re-cut never passes the video store guard that hands the
+     * operator's request on as promotion authority, so the request itself reached promotion and was
+     * not read. The MP3 takes a new name per cut, but the transcript's path is fixed, and the re-cut's
+     * new transcript failed the run permanently against the old one in quarantine.
+     */
+    #[Test]
+    public function an_audio_only_recut_replaces_its_quarantined_transcript_on_the_operators_request(): void
+    {
+        [$log, $sermon] = $this->historicRun();
+        $sermon->forceFill(['video_file_path' => null])->save();
+        $this->stage('transcripts/sermon_537.md', 'the re-cut transcript');
+        Storage::disk('historic_quarantine')->put('transcripts/sermon_537.md', 'the old cut transcript');
+
+        $log->markAsReExtraction();
+
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $this->assertSame('the re-cut transcript', Storage::disk('historic_quarantine')->get('transcripts/sermon_537.md'));
+        $this->assertFalse($log->fresh()?->isReExtraction(), 'the request is spent once the replacement is verified');
+    }
+
+    /**
      * A re-cut replaces the sermon video *and* every section asset cut from the
      * same source, and those promote after it. Spending the authority on the
      * first asset left the rest of the run's own assets refused, so it is read

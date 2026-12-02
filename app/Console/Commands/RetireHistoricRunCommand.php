@@ -103,13 +103,14 @@ class RetireHistoricRunCommand extends Command
             $result = $retirement->apply($operation, $entries, $note);
 
             $this->info(sprintf(
-                'Retired %d run(s); already retired: %d; sermons withdrawn: %d; sermons kept until replaced: %d; sermons restored: %d; assets relocated: %d.',
+                'Retired %d run(s); already retired: %d; sermons withdrawn: %d; sermons kept until replaced: %d; sermons restored: %d; assets relocated: %d; evidence withdrawn: %d.',
                 $result['retired'],
                 $result['already_retired'],
                 $result['sermons_deleted'],
                 $result['sermons_kept'],
                 $result['sermons_restored'],
                 $result['assets_relocated'],
+                $result['evidence_withdrawn'],
             ));
 
             return self::SUCCESS;

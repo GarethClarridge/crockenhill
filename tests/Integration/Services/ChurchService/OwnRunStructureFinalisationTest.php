@@ -27,7 +27,7 @@ class OwnRunStructureFinalisationTest extends TestCase
     use RefreshDatabase;
 
     #[Test]
-    public function the_latest_runs_proposal_is_accepted_an_older_runs_rejected_and_the_service_finalised(): void
+    public function the_latest_runs_proposal_is_accepted_an_older_runs_retired_as_stale_and_the_service_finalised(): void
     {
         $operator = User::factory()->create(['is_admin' => true]);
         $service = $this->service();
@@ -41,17 +41,21 @@ class OwnRunStructureFinalisationTest extends TestCase
 
         $this->assertNull($plan['refusal']);
         $this->assertSame($latestProposal->id, $plan['accept']);
-        $this->assertSame([$olderProposal->id], $plan['reject']);
+        $this->assertSame([$olderProposal->id], $plan['stale']);
         $this->assertSame('latest-run', $plan['processing_id']);
 
         $finalisation->apply($service, $plan, $operator->id);
 
         $service->refresh();
         $this->assertSame(ChurchServiceProposalStatus::Accepted, $latestProposal->fresh()->status);
-        $this->assertSame(ChurchServiceProposalStatus::Rejected, $olderProposal->fresh()->status);
+        $this->assertSame(ChurchServiceProposalStatus::Stale, $olderProposal->fresh()->status);
+        // One review and one manual revision: a rejection reviewed in the same second tied with the
+        // acceptance on `captured_at`, and the projector then chose between them by a random key.
+        $this->assertSame(1, $service->reviewSessions()->count());
+        $this->assertSame(1, $service->sourceRecords()->where('source', ChurchServiceSource::Manual)->count());
         $this->assertNotNull($service->reviewed_canonical_revision);
         $this->assertFalse($service->needs_review);
-        $this->assertNotNull($service->reviewSessions()->whereNotNull('completed_at')->latest('completed_at')->first()?->base_canonical_hash);
+        $this->assertSame(hash('sha256', 'pre-review'), $service->reviewSessions()->whereNotNull('completed_at')->sole()->base_canonical_hash);
         $this->assertSame(['Latest title'], $service->items()->orderBy('position')->pluck('title')->all());
         $this->assertStringContainsString('G19', (string) ChurchServiceProposalDecisionRule::query()->whereKey($latestProposal->fresh()->decision_rule_id)->value('rationale'));
     }
@@ -97,7 +101,7 @@ class OwnRunStructureFinalisationTest extends TestCase
         $plan = app(OwnRunStructureFinalisation::class)->plan($service);
 
         $this->assertSame($current->id, $plan['accept']);
-        $this->assertSame([$stale->id], $plan['reject']);
+        $this->assertSame([$stale->id], $plan['stale']);
     }
 
     #[Test]
@@ -138,6 +142,8 @@ class OwnRunStructureFinalisationTest extends TestCase
             'needs_review' => true,
             'review_reason' => 'projection_requires_review',
             'projection_policy_version' => ChurchServiceProjector::PROJECTION_POLICY_VERSION,
+            'canonical_revision' => 1,
+            'canonical_hash' => hash('sha256', 'pre-review'),
         ]);
     }
 

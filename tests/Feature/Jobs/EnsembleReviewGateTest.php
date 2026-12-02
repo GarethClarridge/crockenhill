@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Jobs;
 
+use App\Enums\ChurchServiceEvidenceKind;
+use App\Enums\ChurchServiceSource;
+use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
-use App\Enums\ServiceSectionType;
+use App\Models\ChurchServiceItemAssertion;
+use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
@@ -263,6 +267,83 @@ class EnsembleReviewGateTest extends TestCase
 
         $item->update([...$projectedBy($log), 'metadata' => null]);
         $this->assertFalse($gate->inputIsCurrent($log, $evidence), 'a type with no projection record is not the run\'s output');
+    }
+
+    /**
+     * 537 (2026-12-02): register G19 finalised service 1130 to its runs' structure, so each item's
+     * provenance became `manual` although its content is one of our own runs' livestream
+     * assertions, the same detected content the bundle read as no order of service. A manual
+     * assertion that only restates a livestream assertion is not new evidence; an edited one, one
+     * with no livestream assertion behind it, or one corroborated by another source still is.
+     */
+    #[Test]
+    public function a_manual_item_restating_one_of_our_own_runs_livestream_assertions_does_not_make_its_input_stale(): void
+    {
+        Config::set('media-processing.storage.service_artifact_disk', 'local');
+        Storage::fake('local');
+        $service = ChurchService::factory()->create();
+        $log = MediaProcessingLog::factory()->livestream()->create(['church_service_id' => $service->id]);
+        $older = MediaProcessingLog::factory()->livestream()->create(['church_service_id' => $service->id]);
+        $record = ChurchServiceSourceRecord::factory()->create([
+            'church_service_id' => $service->id,
+            'source' => ChurchServiceSource::Livestream,
+            'source_key' => $older->processing_id.'|v1',
+        ]);
+        ChurchServiceItemAssertion::factory()->create([
+            'source_record_id' => $record->id,
+            'assertion_key' => '363199',
+            'evidence_kind' => ChurchServiceEvidenceKind::Observed,
+            'type' => 'custom',
+            'section_type' => 'sermon',
+            'title' => 'Divine Reversals',
+            'song_id' => null,
+        ]);
+        $item = ChurchServiceItem::factory()->for($service)->create([
+            'position' => 1,
+            'type' => 'custom',
+            'section_type' => 'sermon',
+            'title' => 'Divine Reversals',
+            'song_id' => null,
+            'source' => 'manual',
+            'livestream_processing_id' => null,
+            'metadata' => [
+                'livestream_projection' => ['confidence_level' => 'high'],
+                'livestream_processing_id' => $older->processing_id,
+                'livestream_service_section_id' => 363199,
+                'source_assertion_sources' => ['manual'],
+            ],
+        ]);
+        $inputPath = 'service-transcripts/g19-finalised.input.json';
+        $input = json_encode([
+            'source' => [
+                'church_service_id' => $service->id,
+                'transcript_path' => null,
+                'audio_timeline_path' => null,
+                'rms_log_path' => null,
+                'transcript_hash' => null,
+                'audio_timeline_hash' => null,
+                'rms_log_hash' => null,
+            ],
+            'validation_context' => ['recording_omits_songs' => false],
+            'oos_items' => [],
+        ], JSON_THROW_ON_ERROR);
+        Storage::disk('local')->put($inputPath, $input);
+        $evidence = ['artifact_disk' => 'local', 'input_path' => $inputPath, 'input_hash' => hash('sha256', $input)];
+        $gate = app(EnsembleReviewGate::class);
+
+        $this->assertTrue($gate->inputIsCurrent($log, $evidence));
+
+        $item->update(['title' => 'Divine Reversals in Ephesians']);
+        $this->assertFalse($gate->inputIsCurrent($log, $evidence), 'an edited title is the reviewer\'s evidence');
+        $item->update(['title' => 'Divine Reversals']);
+
+        $item->update(['metadata' => [...$item->metadata, 'livestream_service_section_id' => 999999]]);
+        $this->assertFalse($gate->inputIsCurrent($log, $evidence), 'no livestream assertion stands behind it');
+        $item->update(['metadata' => [...$item->metadata, 'livestream_service_section_id' => 363199]]);
+        $this->assertTrue($gate->inputIsCurrent($log, $evidence));
+
+        $item->update(['metadata' => [...$item->metadata, 'source_assertion_sources' => ['email', 'manual']]]);
+        $this->assertFalse($gate->inputIsCurrent($log, $evidence), 'an email plan corroborating it is evidence');
     }
 
     #[Test]
