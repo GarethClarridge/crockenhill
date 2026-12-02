@@ -13,6 +13,7 @@ use App\Models\ChurchServiceProposalDecisionRule;
 use App\Models\ChurchServiceReviewDecision;
 use App\Models\ChurchServiceReviewSession;
 use App\Models\ChurchServiceSourceRecord;
+use App\Models\LivestreamSegment;
 use RuntimeException;
 
 class ChurchServiceConvergenceBundleExporter
@@ -192,7 +193,26 @@ class ChurchServiceConvergenceBundleExporter
             return null;
         }
 
-        unset($metadata['livestream_service_section_id'], $metadata['oos_item_id']);
+        unset($metadata['livestream_service_section_id'], $metadata['oos_item_id'], $metadata['livestream_processing_id']);
+
+        /**
+         * A finalised service's manual revision keeps the projection's segments by local row id (register
+         * G19). They travel as the run's segment keys, as Bundle A writes them (stage C part 4, 12-02).
+         */
+        if (is_array($metadata['livestream_projection']['source_segment_ids'] ?? null)) {
+            $ids = array_values($metadata['livestream_projection']['source_segment_ids']);
+            $segments = LivestreamSegment::query()->with('processingLog:id,processing_id')->whereKey($ids)->get()->keyBy('id');
+            $metadata['livestream_projection']['source_segment_keys'] = array_map(static function (mixed $id) use ($segments): string {
+                $segment = is_numeric($id) ? $segments->get((int) $id) : null;
+
+                if (! $segment instanceof LivestreamSegment || $segment->processingLog === null) {
+                    throw new RuntimeException('A manual revision assertion names a segment that no longer exists.');
+                }
+
+                return "{$segment->processingLog->processing_id}:segment:{$segment->segment_index}";
+            }, $ids);
+            unset($metadata['livestream_projection']['source_segment_ids']);
+        }
 
         return $metadata;
     }

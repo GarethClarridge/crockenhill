@@ -11,6 +11,11 @@ use App\Enums\ChurchServiceEvidenceKind;
 use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\ChurchServiceSource;
 use App\Models\ChurchService;
+use App\Models\ChurchServiceMergeProposal;
+use App\Models\ChurchServiceSourceRecord;
+use App\Models\LivestreamSegment;
+use App\Models\MediaProcessingLog;
+use App\Models\User;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Services\ChurchService\ChurchServiceConvergenceAuditor;
 use App\Services\ChurchService\ChurchServiceConvergenceBundle;
@@ -18,6 +23,7 @@ use App\Services\ChurchService\ChurchServiceConvergenceBundleExporter;
 use App\Services\ChurchService\ChurchServiceConvergenceBundleImporter;
 use App\Services\ChurchService\ChurchServiceEvidenceSet;
 use App\Services\ChurchService\ChurchServiceProjector;
+use App\Services\ChurchService\OwnRunStructureFinalisation;
 use App\Support\CanonicalJson;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
@@ -76,6 +82,53 @@ class ChurchServiceConvergenceBundleExporterTest extends TestCase
         $audit = app(ChurchServiceConvergenceAuditor::class)->audit($bundle);
 
         $this->assertTrue($audit['passed']);
+    }
+
+    /**
+     * Stage C part 4 (12-02): a service finalised to its run's structure (register G19) keeps the projection's
+     * metadata on its manual revision, including the run's segments by local row id and the run's own id,
+     * which Bundle B refused. The segments travel as the run's segment keys; the run id is left out, as
+     * Bundle A leaves it out; a segment that no longer exists fails the export.
+     */
+    #[Test]
+    public function a_finalised_services_manual_revision_carries_its_runs_segments_as_keys(): void
+    {
+        $operator = User::factory()->create(['is_admin' => true]);
+        $service = ChurchService::factory()->create([
+            'date' => '2004-09-26', 'service' => 'evening', 'needs_review' => true,
+            'review_reason' => 'projection_requires_review', 'projection_policy_version' => ChurchServiceProjector::PROJECTION_POLICY_VERSION,
+            'canonical_revision' => 1, 'canonical_hash' => str_repeat('c', 64),
+        ]);
+        $run = MediaProcessingLog::factory()->audio()->completed()->create(['processing_id' => 'g19-run', 'church_service_id' => $service->id]);
+        $segment = LivestreamSegment::factory()->create(['media_processing_log_id' => $run->id, 'segment_index' => 3]);
+        $record = ChurchServiceSourceRecord::factory()->create(['church_service_id' => $service->id, 'source' => ChurchServiceSource::Livestream, 'source_key' => 'g19-run|v1']);
+        ChurchServiceMergeProposal::factory()->create([
+            'church_service_id' => $service->id, 'trigger_source_record_id' => $record->id,
+            'field_decisions' => [['match_tier' => 1]],
+            'conflicts' => [['kind' => 'unnormalized_legacy_items', 'canonical_identity' => 'custom:sermon']],
+            'proposed_items' => [[
+                'canonical_identity' => 'custom:sermon', 'position' => 1, 'type' => 'custom', 'title' => 'Sermon',
+                'source' => 'livestream', 'section_type' => 'sermon', 'occurrence_state' => 'observed_only',
+                'metadata' => [
+                    'livestream_processing_id' => 'g19-run',
+                    'livestream_projection' => ['confidence_level' => 'high', 'source_segment_ids' => [$segment->id], 'needs_manual_review' => false],
+                ],
+            ]],
+        ]);
+        $finalisation = app(OwnRunStructureFinalisation::class);
+        $finalisation->apply($service, $finalisation->plan($service), $operator->id);
+
+        $bundle = app(ChurchServiceConvergenceBundleExporter::class)->export([$service->id], str_repeat('1', 64), str_repeat('2', 64), ['format' => 'test-media', 'version' => 1]);
+        $metadata = $bundle['services'][0]['manual_revision']['assertions'][0]['metadata'];
+
+        $this->assertSame(['g19-run:segment:3'], $metadata['livestream_projection']['source_segment_keys']);
+        $this->assertArrayNotHasKey('source_segment_ids', $metadata['livestream_projection']);
+        $this->assertArrayNotHasKey('livestream_processing_id', $metadata);
+
+        $segment->delete();
+        $this->expectExceptionMessage('segment that no longer exists');
+
+        app(ChurchServiceConvergenceBundleExporter::class)->export([$service->id], str_repeat('1', 64), str_repeat('2', 64), ['format' => 'test-media', 'version' => 1]);
     }
 
     #[Test]
