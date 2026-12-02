@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\HistoricMedia;
 
 use App\Support\CanonicalJson;
+use Illuminate\Support\Str;
 use JsonException;
 use RuntimeException;
 
@@ -327,6 +328,7 @@ class HistoricProcessingResultBundle
                 && ! in_array($key, ['processing_id', 'source_segment_keys', 'source_assertion_hashes', 'bible_id'], true)
                 && HistoricProcessingResultFieldClassifier::isIdentityKey($key)
                 && ! ($key === 'id' && str_contains($path, 'thumbnail_candidates'))
+                && ! self::isPortableLabel($key, $nested)
             ) {
                 throw new RuntimeException("{$nestedPath} contains a local database identity.");
             }
@@ -370,5 +372,19 @@ class HistoricProcessingResultBundle
 
         return preg_match('/\Abundle\.services\.\d+\.assets\.\d+\z/', $parentPath) === 1
             || preg_match('/\Abundle\.services\.\d+\.media_graph\.metadata\.service_artifacts\.\d+\z/', $parentPath) === 1;
+    }
+
+    /**
+     * Keys shaped like identities that the inventory carries as labels (HistoricProcessingResultInventory):
+     * a publication candidate's minted UUID, as `processing_id` is, and a talk-type rule's name, or null
+     * when no rule decided. A number under either key is a row and is still refused.
+     */
+    private static function isPortableLabel(string $key, mixed $value): bool
+    {
+        return match ($key) {
+            'candidate_id' => is_string($value) && Str::isUuid($value),
+            'rule_id' => $value === null || (is_string($value) && ! is_numeric($value)),
+            default => false,
+        };
     }
 }

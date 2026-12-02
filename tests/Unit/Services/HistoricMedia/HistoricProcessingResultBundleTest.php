@@ -70,6 +70,36 @@ class HistoricProcessingResultBundleTest extends TestCase
         );
     }
 
+    /**
+     * Stage C part 4 (12-02): the inventory carries a publication candidate's minted UUID and a talk-type
+     * rule's name, but the bundle's own guard read both as local row ids, refusing 727 video sections and
+     * every canary run with a song clip. A numeric value under either key is still a row and is refused.
+     */
+    #[Test]
+    public function it_carries_a_minted_candidate_uuid_and_a_rule_name_but_not_row_ids_under_those_keys(): void
+    {
+        $service = $this->service();
+        $service['media_graph']['sections'][0]['metadata'] = [
+            'song_video_extraction' => ['candidate_id' => '412cba8f-1929-41fd-8a01-fab2a6bb5915'],
+            'talk_type' => ['rule_id' => 'T7-item', 'reasons' => [['rule_id' => null]]],
+        ];
+
+        $bundle = (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$service]);
+
+        $this->assertSame('412cba8f-1929-41fd-8a01-fab2a6bb5915', $bundle['services'][0]['media_graph']['sections'][0]['metadata']['song_video_extraction']['candidate_id']);
+
+        foreach ([['song_video_extraction' => ['candidate_id' => 370755]], ['talk_type' => ['rule_id' => 12]]] as $metadata) {
+            $service['media_graph']['sections'][0]['metadata'] = $metadata;
+
+            try {
+                (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$service]);
+                $this->fail('A numeric '.array_key_first($metadata).' identity was carried.');
+            } catch (RuntimeException $exception) {
+                $this->assertStringContainsString('local database identity', $exception->getMessage());
+            }
+        }
+    }
+
     #[Test]
     public function it_rejects_an_unclassified_relative_path_field(): void
     {
