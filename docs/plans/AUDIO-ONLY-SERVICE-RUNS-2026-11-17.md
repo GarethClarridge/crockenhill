@@ -2963,6 +2963,20 @@ cases) and two heard: 321 right; 163's closing Amen clipped. Four fixes, each te
   added to the edge-pass handoff (`storage/scratch/edge-pass-20261129/README.md`). No rule before that count.
 - D (514's re-cut waiver labelled `archive_binding`) dropped: cosmetic.
 
+**12-02: A and B built (operator: build both before the freeze).** Measurements in `storage/scratch/g7-decision-20261201/`.
+- **A.** The canary's rulings show the pattern: 537, 540 and 241 differed only in whether a draw cited the passage, and the
+  operator chose the cited one each time; 128 ("John 14:1-6"/"John 14") changes membership against John 13:36-14:10 and
+  still asks. Rule: draws that cite nothing join the one variant that does (`withUncitedVariantsMerged`); with two or
+  more citing variants the question stands. The section's shape (edges, confidence, flags, notes, link and overlap
+  votes) comes from the variant that would have won alone, so the merge changes votes and citation only: the first
+  build let 1268's merged votes win an overlap trim and moved §4736's ruled end 2.6 s (2338.9 → 2341.5). Replay of
+  the 450 video members against `18c94eca2`: 16 compositions differ, open questions 115 → 113 (1315, 1363), seven
+  sections gain the cited passage, no edge moves except 960's sermon end by 0.01 s (its answered question merged away).
+- **B.** `EnsembleReviewGate::projectionRefusal` no longer refuses on a section flagged by an open question. The flag
+  check (10-03) stood in for "answers not in the sections", which the projection stamp and `sections_synced` now
+  check directly; an open question is held by the run's own gates (`ExtractSermon` with the plan's spans, publication
+  candidates by the flag). On main it affected 945 and 18430 only.
+
 **12-01: 450-run edge pass done on main; the moved edges traced.** All 450 members prepared once, 0 failures
 (`storage/scratch/edge-pass-20261129/pass-*.log`). Replay: 1,263 of 1,266 rulings plannable (890/893/894, non-members,
 refused). C closed: 0 `no_words_whole_cue` final sermon ends of 446. 38 rulings met on 11-28 and miss now, all from

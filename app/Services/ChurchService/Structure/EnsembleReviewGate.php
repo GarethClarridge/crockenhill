@@ -9,7 +9,6 @@ use App\Enums\ChurchServiceItemSource;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
-use App\Models\ServiceSection;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
@@ -18,6 +17,15 @@ use Throwable;
 /** Fail closed when a banked ensemble is incomplete or has unresolved claims. */
 class EnsembleReviewGate
 {
+    /**
+     * Refuse a cut whose sections have not taken the banked composition and answers: the
+     * projection stamp must match them, and an answer saved without a re-sync refuses. An open
+     * question does not refuse here (G7 finding B, 2026-12-02): it flags the section it
+     * concerns, and the run's own gates hold that output — {@see self::requiresReview()} with
+     * the plan's spans for the sermon, the flag for publication candidates. Refusing on any
+     * flag (10-03, before the stamp existed) left runs like canary 163 able to run but never
+     * re-cut.
+     */
     public function projectionRefusal(MediaProcessingLog $log): ?string
     {
         $metadata = $log->processing_metadata?->toArray() ?? [];
@@ -35,9 +43,7 @@ class EnsembleReviewGate
         if ($provenance === null
             || ! is_array($projected)
             || ($composition['sections_synced'] ?? null) === false
-            || ($provenance !== $projected && $this->provenance($metadata, canonical: false) !== $projected)
-            || ServiceSection::query()->where('media_processing_log_id', $log->id)
-                ->whereJsonContains('metadata->review_flags', ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES)->exists()) {
+            || ($provenance !== $projected && $this->provenance($metadata, canonical: false) !== $projected)) {
             return 'Banked composition/answers are not reflected in projected sections; run historic-import:rerun-recompose before extraction.';
         }
 

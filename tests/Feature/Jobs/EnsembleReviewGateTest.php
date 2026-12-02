@@ -6,8 +6,11 @@ namespace Tests\Feature\Jobs;
 
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
+use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
+use App\Models\ServiceSection;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Config;
@@ -27,6 +30,33 @@ class EnsembleReviewGateTest extends TestCase
         $log = MediaProcessingLog::factory()->livestream()->create(['processing_metadata' => $metadata]);
 
         $this->assertNull(app(EnsembleReviewGate::class)->projectionRefusal($log));
+    }
+
+    /**
+     * G7 finding B (canary 163, 11-30; main 18430): an open question flags the section it concerns,
+     * and the run gate holds an output only when the question concerns it ({@see EnsembleReviewGate::requiresReview()}
+     * with the plan's spans; publication candidates skip a flagged section). A current projection
+     * already carries every answer, so the flag alone does not refuse a re-cut; an answer the
+     * sections have not taken still does.
+     */
+    #[Test]
+    public function an_open_question_on_a_current_projection_does_not_refuse_a_re_cut(): void
+    {
+        $metadata = $this->projectionMetadata();
+        $log = MediaProcessingLog::factory()->livestream()->create(['processing_metadata' => $metadata]);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id, 'church_service_item_id' => null, 'section_order' => 1,
+            'section_type' => ServiceSectionType::Other, 'title' => 'Introduction to the closing song',
+            'start_time' => 4150.26, 'end_time' => 4169.78,
+            'metadata' => ['review_flags' => [ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES]],
+        ]);
+        $gate = app(EnsembleReviewGate::class);
+
+        $this->assertNull($gate->projectionRefusal($log->fresh()));
+
+        $metadata['service_structure_ensemble'][0]['composition']['sections_synced'] = false;
+        $log->forceFill(['processing_metadata' => $metadata])->save();
+        $this->assertStringContainsString('historic-import:rerun-recompose', $gate->projectionRefusal($log->fresh()) ?? '');
     }
 
     #[Test]

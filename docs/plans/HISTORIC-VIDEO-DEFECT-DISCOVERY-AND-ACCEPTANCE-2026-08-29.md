@@ -15,8 +15,13 @@ backend's measurement runs after the round, on whisper-1's replacement, before t
 
 **State 11-29:** the one `MediaProcessingVersion` bump is made (17, `7c11c5e35`), which makes every banked edge
 decode stale, so the pre-freeze edge pass now covers all 450 round members. **Order before the freeze (11-29):**
-archive canary re-run (W18, stage C part 3) → edge pass on the 450 → replay and inventory → W13 → freeze. Both
-the re-run and the pass are prepared and wait only on the Staging drive. W8 is closed.
+archive canary re-run (W18, stage C part 3) → edge pass on the 450 → replay and inventory → W13 → freeze. W8 is closed.
+
+**State 12-02:** stage C part 3 done (11-30); the edge pass on all 450 done (12-01, 0 failures); its replay traced and
+every listening page of 12-01 banked (last cut-changing commit `18c94eca2`). G7 findings A and B built 12-02 (audio
+plan, 11-30 G7 notes). Still before the freeze: W18 stage C parts 4–5 and the stage D held-out set; W10's server visit
+(rows 6, 15, 16); then W13 on the candidate — push, CI green, the guarded replay again (three cut-changing commits
+since the 12-01 replay), inventory, K21 recount, freeze record.
 
 **Start here (11-17):** [§4.1f "Work packages to the last round"](#work-packages-to-the-last-round-review-2026-11-17--follow-these-the-text-below-is-the-record)
 is the ordered list of everything left (W1–W17), with a done-when for each and the operator

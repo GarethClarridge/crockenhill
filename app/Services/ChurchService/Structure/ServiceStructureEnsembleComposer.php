@@ -274,27 +274,27 @@ class ServiceStructureEnsembleComposer
                 $variants[] = [$claim];
             }
 
+            [$variants, $cores] = $this->withUncitedVariantsMerged(array_values($variants), $context);
             $supported = count($group);
             $absent = $validVotes - $supported;
-            $variantList = array_values($variants);
-            usort($variantList, static function (array $a, array $b): int {
-                $firstA = min(array_column($a, 'slot'));
-                $firstB = min(array_column($b, 'slot'));
-
-                return [count($b), $firstA] <=> [count($a), $firstB];
-            });
+            $order = array_keys($variants);
+            usort($order, static fn (int $a, int $b): int => self::variantOrder($variants[$a], $variants[$b]));
+            $variantList = array_map(static fn (int $index): array => $variants[$index], $order);
 
             $winner = $variantList[0];
+            // The section's shape — its edges, confidence, flags and notes — comes from the claims
+            // that would have won without the merge, so a merge changes only votes and citation.
+            $core = $cores[$order[0]];
             $winningVotes = count($winner);
-            $representative = $this->withSupportedLink($this->representative($winner), $winner);
+            $representative = $this->withSupportedReferences($this->withSupportedLink($this->representative($core), $core), $winner);
 
             if ($representative['section']->type === ServiceSectionType::BibleReading) {
-                $representative = $this->readingIntroductionChoice($winner, $representative, $transcript);
+                $representative = $this->readingIntroductionChoice($core, $representative, $transcript);
             }
 
             $source = $representative['section'];
             if ($source->type === ServiceSectionType::Sermon) {
-                $source = $this->widestSermon($source, $winner, $eligible);
+                $source = $this->widestSermon($source, $core, $eligible);
             }
             $prayerEquivalent = $source->type === ServiceSectionType::Prayer
                 && $this->equivalentPreSermonPrayer($source, $eligible);
@@ -345,10 +345,10 @@ class ServiceStructureEnsembleComposer
             // Holds remain a union; the stitch warning describes the supporting majority's structure.
             $supporterFlags = array_merge(...array_map(
                 static fn (array $supporter): array => $supporter['section']->reviewFlags,
-                $winner,
+                $core,
             ));
-            $stitchVotes = count(array_filter($winner, static fn (array $supporter): bool => in_array(ServiceStructureValidator::FLAG_SERMON_INTERRUPTION_MERGED, $supporter['section']->reviewFlags, true)));
-            if ($stitchVotes <= count($winner) / 2) {
+            $stitchVotes = count(array_filter($core, static fn (array $supporter): bool => in_array(ServiceStructureValidator::FLAG_SERMON_INTERRUPTION_MERGED, $supporter['section']->reviewFlags, true)));
+            if ($stitchVotes <= count($core) / 2) {
                 $supporterFlags = array_values(array_diff($supporterFlags, [ServiceStructureValidator::FLAG_SERMON_INTERRUPTION_MERGED]));
             }
             // A draft's marker flag is about that draft's own chapter markers; the composition's
@@ -358,22 +358,25 @@ class ServiceStructureEnsembleComposer
             // A speech question is answerable only with its interval, which travels in the note of
             // whichever supporter raised it.
             $questionNotes = array_values(array_unique(array_filter(
-                array_merge(...array_map(static fn (array $supporter): array => $supporter['section']->notes, $winner)),
+                array_merge(...array_map(static fn (array $supporter): array => $supporter['section']->notes, $core)),
                 static fn (string $note): bool => self::isIntervalQuestionNote($note) && ! in_array($note, $source->notes, true),
             )));
-            $section = $this->withConfidence($source->withoutReviewFlags()->withReviewFlags([...$supporterFlags, ...$flags], $questionNotes), $winner);
+            $section = $this->withConfidence($source->withoutReviewFlags()->withReviewFlags([...$supporterFlags, ...$flags], $questionNotes), $core);
             $sections[] = $section;
-            $linkVotes[] = $section->oosItemId === null ? 0 : count(array_filter($winner, static fn (array $supporter): bool => $supporter['section']->oosItemId === $section->oosItemId));
+            $linkVotes[] = $section->oosItemId === null ? 0 : count(array_filter($core, static fn (array $supporter): bool => $supporter['section']->oosItemId === $section->oosItemId));
             $provenance[] = [
                 'group' => $groupIndex,
                 'slot' => $representative['slot'],
                 'claim_index' => $representative['index'],
                 'supporting_slots' => array_column($winner, 'slot'),
+                // Shape votes only: read by the overlap trim, then dropped ({@see self::resolveFillerOverlaps()}).
+                'shape_slots' => array_column($core, 'slot'),
             ];
         }
 
         $sections = $this->withOneClaimPerItem($sections, $linkVotes);
         [$sections, $provenance] = $this->resolveFillerOverlaps($sections, $provenance);
+        $provenance = array_map(static fn (array $entry): array => array_diff_key($entry, ['shape_slots' => true]), $provenance);
         [$questions, $majorityDecisions] = $this->separateMajorityDecisions($records, array_keys($eligible));
         $disputes = [...$disputes, ...$questions];
 
@@ -531,7 +534,7 @@ class ServiceStructureEnsembleComposer
             $earlierGivesWay = match (true) {
                 ! $laterUnheld => true,
                 ! $earlierUnheld => false,
-                default => count($provenance[$index]['supporting_slots'] ?? []) < count($provenance[$index + 1]['supporting_slots'] ?? []),
+                default => count($provenance[$index]['shape_slots'] ?? $provenance[$index]['supporting_slots'] ?? []) < count($provenance[$index + 1]['shape_slots'] ?? $provenance[$index + 1]['supporting_slots'] ?? []),
             };
             $loser = $earlierGivesWay ? $index : $index + 1;
             $trimmed = $earlierGivesWay
@@ -1125,7 +1128,7 @@ class ServiceStructureEnsembleComposer
      * @param  non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>  $variant
      * @param  array{reading_references: list<string>, sermon_references: list<string>}  $context
      */
-    private function sameClaim(array $claim, array $variant, array $context): bool
+    private function sameClaim(array $claim, array $variant, array $context, bool $uncitedAgrees = false): bool
     {
         $section = $claim['section'];
 
@@ -1135,14 +1138,93 @@ class ServiceStructureEnsembleComposer
             if ($this->signature($section) !== $this->signature($other)
                 || ($section->oosItemId !== null && $other->oosItemId !== null && $section->oosItemId !== $other->oosItemId)
                 || ! $this->referencesAgree($section->readingReference, $other->readingReference,
-                    fn (string $reading, string $sermon): string => $this->scriptureReferences->readingRelation($sermon, $reading), $context['sermon_references'])
+                    fn (string $reading, string $sermon): string => $this->scriptureReferences->readingRelation($sermon, $reading), $context['sermon_references'], $uncitedAgrees)
                 || ! $this->referencesAgree($section->sermonReference, $other->sermonReference,
-                    $this->scriptureReferences->readingRelation(...), $context['reading_references'])) {
+                    $this->scriptureReferences->readingRelation(...), $context['reading_references'], $uncitedAgrees)) {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /**
+     * Drafts that cite no passage join the one variant that does, when it is otherwise the same
+     * claim (G7 finding A, 2026-12-02): a missing reference pairs no reading, so it makes no
+     * competing claim, and extraction still checks the membership the stated reference gives.
+     * Canary 537, 540 and 241 asked this; the operator chose the stated reference each time.
+     * With two or more citing variants the question stands, so an uncited draft never decides
+     * between passages.
+     *
+     * @param  list<non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>>  $variants
+     * @param  array{reading_references: list<string>, sermon_references: list<string>}  $context
+     * Each merged variant keeps its core: the part of it that would have won on its own
+     * ({@see self::variantOrder()}), which alone shapes the composed section.
+     *
+     * @return array{0: list<non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>>, 1: list<non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>>}
+     */
+    private function withUncitedVariantsMerged(array $variants, array $context): array
+    {
+        $uncited = static fn (array $variant): bool => array_all($variant, static fn (array $claim): bool => $claim['section']->readingReference === null && $claim['section']->sermonReference === null);
+        $cited = array_keys(array_filter($variants, static fn (array $variant): bool => ! $uncited($variant)));
+        $cores = $variants;
+
+        if (count($cited) !== 1) {
+            return [$variants, $cores];
+        }
+
+        $target = $cited[0];
+
+        foreach ($variants as $index => $variant) {
+            if ($index !== $target && $uncited($variant)
+                && array_all($variant, fn (array $claim): bool => $this->sameClaim($claim, $variants[$target], $context, uncitedAgrees: true))) {
+                $variants[$target] = [...$variants[$target], ...$variant];
+                $cores[$target] = self::variantOrder($variant, $cores[$target]) < 0 ? $variant : $cores[$target];
+                unset($variants[$index], $cores[$index]);
+            }
+        }
+
+        return [array_values($variants), array_values($cores)];
+    }
+
+    /**
+     * Most supporters first, then the variant holding the earliest slot.
+     *
+     * @param  non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>  $a
+     * @param  non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>  $b
+     */
+    private static function variantOrder(array $a, array $b): int
+    {
+        return [count($b), min(array_column($a, 'slot'))] <=> [count($a), min(array_column($b, 'slot'))];
+    }
+
+    /**
+     * The representative, carrying the passage a supporter cited when it cited none itself
+     * ({@see self::withUncitedVariantsMerged()}).
+     *
+     * @param  array{slot:int,index:int,section:ServiceStructureSection}  $representative
+     * @param  non-empty-list<array{slot:int,index:int,section:ServiceStructureSection}>  $supporters
+     * @return array{slot:int,index:int,section:ServiceStructureSection}
+     */
+    private function withSupportedReferences(array $representative, array $supporters): array
+    {
+        $section = $representative['section'];
+
+        if ($section->readingReference !== null || $section->sermonReference !== null) {
+            return $representative;
+        }
+
+        $citing = array_values(array_filter($supporters, static fn (array $supporter): bool => $supporter['section']->readingReference !== null || $supporter['section']->sermonReference !== null));
+
+        if ($citing === []) {
+            return $representative;
+        }
+
+        $source = $this->representative($citing)['section'];
+        $cited = ServiceStructureSection::fromArray([...$section->toArray(),
+            'reading_reference' => $source->readingReference, 'sermon_reference' => $source->sermonReference]);
+
+        return $cited === null ? $representative : [...$representative, 'section' => $cited];
     }
 
     /**
@@ -1193,15 +1275,16 @@ class ServiceStructureEnsembleComposer
      * reference is checked against every voter's sermon reference, and a sermon reference
      * against every voter's reading reference, by the relation extraction itself uses. Sharing
      * verses is not enough: a passage the reading holds is cut with it, one it only overlaps
-     * is asked about. A missing reference agrees only with another.
+     * is asked about. A missing reference agrees only with another, unless `$uncitedAgrees`
+     * ({@see self::withUncitedVariantsMerged()}).
      *
      * @param  \Closure(string, string): string  $relation  The membership relation of a reference to a counterpart
      * @param  list<string>  $counterparts
      */
-    private function referencesAgree(?string $a, ?string $b, \Closure $relation, array $counterparts): bool
+    private function referencesAgree(?string $a, ?string $b, \Closure $relation, array $counterparts, bool $uncitedAgrees = false): bool
     {
         if ($a === null || $b === null) {
-            return $a === $b;
+            return $a === $b || $uncitedAgrees;
         }
 
         if (mb_strtolower($this->normalizedReference($a)) === mb_strtolower($this->normalizedReference($b))) {
