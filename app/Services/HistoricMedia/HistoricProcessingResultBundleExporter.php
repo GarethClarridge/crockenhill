@@ -88,9 +88,16 @@ class HistoricProcessingResultBundleExporter
          */
         $built = [];
 
+        /**
+         * Ids first, then the rows by key. Looking runs up by `processing_id` and ordering whole rows
+         * by id made MySQL sort 100–425 KB of metadata per run, which ran out of the default 256 KB
+         * sort buffer on 20 canary runs (stage C part 4, 12-02); a key range needs no sort.
+         */
+        $runIds = MediaProcessingLog::query()->whereIn('processing_id', $processingIds)->pluck('id')->all();
+
         MediaProcessingLog::query()
             ->with(['churchService.reviewSessions', 'churchService.sourceRecords.assertions'])
-            ->whereIn('processing_id', $processingIds)
+            ->whereKey($runIds)
             ->lazyById()
             ->each(function (MediaProcessingLog $run) use (&$built): void {
                 $built[$run->processing_id] = $this->service($run);

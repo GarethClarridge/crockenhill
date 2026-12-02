@@ -22,6 +22,7 @@ use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\HistoricMedia\HistoricStagingGuard;
 use App\Services\HistoricMedia\HistoricVideoPassPerformance;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
@@ -265,6 +266,56 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
             $this->assertSame(2, $profiles['new-width-two']['ffmpeg']['worker_width']);
             $this->assertSame(2, $bundle['service_count']);
         } finally {
+            File::delete($path);
+        }
+    }
+
+    /**
+     * Stage C part 4 (12-02): the export sorted whole run rows by id after a `processing_id` lookup, and
+     * runs carry 100–425 KB of metadata, so MySQL's default 256 KB sort buffer ran out on 20 canary runs
+     * ("Out of sort memory", 1038). Production has the same default. The rows are walked in key order.
+     */
+    #[Test]
+    public function it_exports_runs_whose_metadata_outgrows_the_sort_buffer(): void
+    {
+        Storage::fake('local');
+        foreach (['media-processing.storage.sermon_disk', 'media-processing.storage.historic_quarantine_disk', 'media-processing.storage.transcript_disk', 'media-processing.storage.temp_disk', 'media-processing.storage.historic_staging_disk', 'thumbnail-generation.storage.disk', 'thumbnail-generation.processing.temp_disk'] as $key) {
+            config()->set($key, 'local');
+        }
+
+        $operation = $this->createHistoricImportOperation();
+        $stagingContext = app(HistoricStagingGuard::class)->contextForApprovedPlan(str_repeat('2', 64), str_repeat('1', 64));
+        $fingerprint = app(HistoricProcessingFingerprint::class)->forStagingContext($stagingContext);
+        $profile = app(HistoricProcessingThroughput::class)->executionProfile();
+        $runs = [];
+
+        foreach (['a1-bulky' => '2026-08-03', 'b2-bulky' => '2026-08-04', 'c3-bulky' => '2026-08-05'] as $itemKey => $date) {
+            $run = $this->createMinimalExportableRun($operation, $stagingContext, $itemKey, $date, $fingerprint, $profile);
+            // The structure draws are local review state the export drops; here they only make the row large.
+            $run->forceFill(['processing_metadata' => [...$run->processing_metadata->toArray(), 'service_structure_ensemble' => ['draws' => str_repeat('x', 200_000)]]])->saveQuietly();
+            $runs[] = $run->processing_id;
+        }
+
+        // Enough other runs that MySQL looks the three up by `processing_id`, as on the canary's 21,000.
+        foreach (array_chunk(range(1, 2000), 500) as $chunk) {
+            DB::table('media_processing_logs')->insert(array_map(static fn (int $n): array => [
+                'processing_id' => "filler-{$n}", 'original_filename' => "filler-{$n}.mp4", 'processing_type' => 'livestream',
+            ], $chunk));
+        }
+        DB::statement('ANALYZE TABLE media_processing_logs');
+        $plan = DB::selectOne("EXPLAIN SELECT * FROM media_processing_logs WHERE processing_id IN ('a1-bulky', 'b2-bulky') ORDER BY id");
+        $this->assertSame('media_processing_logs_processing_id_unique', $plan->key, 'the lookup this test needs the optimizer to choose');
+
+        DB::statement('SET SESSION sort_buffer_size = 32768');
+        File::ensureDirectoryExists(storage_path('scratch'));
+        $path = storage_path('scratch/bulky-export-'.uniqid().'.json');
+
+        try {
+            $bundle = app(HistoricProcessingResultBundleExporter::class)->export($runs, $stagingContext->manifestHash, $path);
+
+            $this->assertSame(3, $bundle['service_count']);
+        } finally {
+            DB::statement('SET SESSION sort_buffer_size = DEFAULT');
             File::delete($path);
         }
     }
