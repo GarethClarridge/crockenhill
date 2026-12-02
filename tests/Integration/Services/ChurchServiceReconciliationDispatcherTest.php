@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Enums\ChurchServiceProposalStatus;
+use App\Enums\ChurchServiceSource;
 use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Events\ChurchServiceCanonicalListChanged;
 use App\Jobs\ReconcileServiceSections;
 use App\Models\ChurchService;
+use App\Models\ChurchServiceItem;
+use App\Models\ChurchServiceMergeProposal;
+use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\ChurchServiceReconciliationDispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -82,6 +87,41 @@ class ChurchServiceReconciliationDispatcherTest extends TestCase
 
         Bus::assertDispatched(ReconcileServiceSections::class, 1);
         Bus::assertDispatched(ReconcileServiceSections::class, fn (ReconcileServiceSections $job): bool => $job->processingLog->is($audioService));
+    }
+
+    /**
+     * Stage C part 4 (12-02): accepting a run's own projection as the service's list (register G19) changed
+     * the list, so every finalised service re-detected its run's structure with paid ensemble calls, which
+     * can only reproduce what the list was taken from. A run whose accepted projection is exactly the
+     * service's list is not reconciled; a list that differs from it still reconciles the run.
+     */
+    #[Test]
+    public function a_run_whose_own_accepted_projection_is_the_list_is_not_reconciled(): void
+    {
+        Bus::fake([ReconcileServiceSections::class]);
+        $service = ChurchService::factory()->create(['date' => '2005-11-20', 'service' => SermonService::Evening->value]);
+        $identity = ['extracted_date' => $service->date, 'extracted_service' => $service->service, 'processing_intent' => ProcessingIntent::WholeService];
+        $own = MediaProcessingLog::factory()->audio()->completed()->create([...$identity, 'processing_id' => 'own-run']);
+        $other = MediaProcessingLog::factory()->audio()->completed()->create([...$identity, 'processing_id' => 'other-run']);
+        $items = [['canonical_identity' => 'custom:introduction#1', 'title' => 'Introduction', 'type' => 'custom'], ['canonical_identity' => 'custom:sermon#1', 'title' => 'Sermon', 'type' => 'custom']];
+
+        foreach ($items as $position => $item) {
+            ChurchServiceItem::factory()->create(['church_service_id' => $service->id, 'position' => $position + 1, ...$item]);
+        }
+
+        foreach (['own-run' => $items, 'other-run' => [$items[1]]] as $processingId => $proposed) {
+            $record = ChurchServiceSourceRecord::factory()->create(['church_service_id' => $service->id, 'source' => ChurchServiceSource::Livestream, 'source_key' => "{$processingId}|v1"]);
+            ChurchServiceMergeProposal::factory()->create([
+                'church_service_id' => $service->id, 'trigger_source_record_id' => $record->id,
+                'status' => ChurchServiceProposalStatus::Accepted, 'proposed_items' => $proposed,
+            ]);
+        }
+
+        event(new ChurchServiceCanonicalListChanged($service->id, 'manual', [['action' => 'replaced']]));
+
+        Bus::assertDispatched(ReconcileServiceSections::class, 1);
+        Bus::assertDispatched(ReconcileServiceSections::class, fn (ReconcileServiceSections $job): bool => $job->processingLog->is($other));
+        Bus::assertNotDispatched(ReconcileServiceSections::class, fn (ReconcileServiceSections $job): bool => $job->processingLog->is($own));
     }
 
     #[Test]
