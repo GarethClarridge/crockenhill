@@ -75,7 +75,7 @@ final class HistoricVideoPassPerformance
         $runReports = [];
 
         foreach ($runs as $run) {
-            $runReports[] = $this->runReport($run);
+            $runReports[] = $this->runReport($run, $since);
         }
 
         $stepSummaries = $this->stepSummaries($runReports);
@@ -119,6 +119,7 @@ final class HistoricVideoPassPerformance
             'measurement' => [
                 'run_source' => 'media_processing_logs',
                 'step_source' => 'sermon_processing_steps',
+                'steps_started_since' => $since?->toISOString(),
                 'attempt_history' => false,
                 'retry_semantics' => 'A retry replaces canonical step timestamps; this is not an attempt-history ledger.',
                 'missing_step_coverage' => $this->missingStepCoverage($stepSummaries),
@@ -182,7 +183,7 @@ final class HistoricVideoPassPerformance
     /**
      * @return array<string, mixed>
      */
-    private function runReport(MediaProcessingLog $run): array
+    private function runReport(MediaProcessingLog $run, ?Carbon $since): array
     {
         $metadata = $run->processing_metadata?->toArray() ?? [];
         $terminal = $this->isTerminal($run->status);
@@ -232,7 +233,7 @@ final class HistoricVideoPassPerformance
                 $mountFailed,
                 $degraded,
             ),
-            'steps' => $this->stepTimings($run->processingSteps),
+            'steps' => $this->stepTimings($run->processingSteps, $since),
         ];
     }
 
@@ -448,7 +449,7 @@ final class HistoricVideoPassPerformance
      * @param  EloquentCollection<int, SermonProcessingStep>  $steps
      * @return list<array<string, mixed>>
      */
-    private function stepTimings(EloquentCollection $steps): array
+    private function stepTimings(EloquentCollection $steps, ?Carbon $since): array
     {
         $rows = [];
 
@@ -456,6 +457,10 @@ final class HistoricVideoPassPerformance
             $rawStep = $step->step;
             $canonicalStep = ProcessingStep::canonicalize($rawStep) ?? $rawStep;
             $startedAt = $step->started_at;
+            if ($since !== null && ($startedAt === null || $startedAt->lt($since))) {
+                continue;
+            }
+
             $completedAt = $this->isTerminal($step->status) ? $step->completed_at : null;
 
             $rows[] = [
@@ -527,14 +532,13 @@ final class HistoricVideoPassPerformance
     private function stageCapacity(array $runs, ?Carbon $since, array $observed, array $configured): array
     {
         $intervals = [];
-        $from = $since === null ? null : (float) $since->format('U.u');
 
         foreach ($runs as $run) {
             foreach ($run['steps'] as $step) {
                 $startedAt = $this->timestamp($step['started_at'] ?? null);
                 $completedAt = $this->timestamp($step['completed_at'] ?? null);
 
-                if ($startedAt === null || $completedAt === null || $completedAt <= $startedAt || ($from !== null && $startedAt < $from)) {
+                if ($startedAt === null || $completedAt === null || $completedAt <= $startedAt) {
                     continue;
                 }
 

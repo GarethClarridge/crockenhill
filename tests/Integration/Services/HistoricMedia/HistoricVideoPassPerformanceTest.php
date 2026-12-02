@@ -297,13 +297,18 @@ class HistoricVideoPassPerformanceTest extends TestCase
         // A re-run overwrites only the steps it repeats and records no widths of its own: from a
         // start time, earlier steps are left out and the width is the one configured now.
         config(['media-processing.historic_import.stages.ffmpeg.workers' => 3]);
-        $since = app(HistoricVideoPassPerformance::class)
-            ->report($operation, ['item-one', 'item-two'], Carbon::parse('2026-08-31 12:00:30'))['stage_capacity'];
+        $rerun = app(HistoricVideoPassPerformance::class)
+            ->report($operation, ['item-one', 'item-two'], Carbon::parse('2026-08-31 12:00:30'));
+        $since = $rerun['stage_capacity'];
 
         $this->assertSame(10.0, $since['ffmpeg']['wall_seconds']);
         $this->assertSame('configured_now', $since['ffmpeg']['width_basis']);
         $this->assertSame(30.0, $since['ffmpeg']['reserved_worker_seconds']);
         $this->assertArrayNotHasKey('whisper', $since);
+        $this->assertSame(0, $rerun['steps']['rms_generation']['observed_count']);
+        $this->assertArrayNotHasKey('transcribe_full_service', $rerun['steps']);
+        $this->assertSame(1, $rerun['stages']['max_overlapping_step_intervals']['ffmpeg']);
+        $this->assertSame(0, $rerun['stages']['max_overlapping_step_intervals']['whisper']);
     }
 
     private function createRun(
