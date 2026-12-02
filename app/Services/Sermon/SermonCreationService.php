@@ -33,6 +33,7 @@ use App\Support\SeedSignature;
 use App\Traits\SanitizesLogData;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -90,6 +91,19 @@ class SermonCreationService
         MediaProcessingLog $processingLog,
         SermonCreationOptions $options
     ): Sermon {
+        if ($processingLog->historic_import_operation_id === null && MediaAssetPath::holdingDisk() === null) {
+            return $this->upsert($processingLog, $options, recordOwnership: false);
+        }
+
+        return DB::transaction(function () use ($processingLog, $options): Sermon {
+            MediaProcessingLog::query()->lockForUpdate()->findOrFail($processingLog->id);
+
+            return $this->upsert($processingLog, $options, recordOwnership: true);
+        });
+    }
+
+    private function upsert(MediaProcessingLog $processingLog, SermonCreationOptions $options, bool $recordOwnership): Sermon
+    {
         $sermonDate = $options->date ?? $this->extractDate($processingLog, $options->originalFilename);
         $service = $options->service ?? $this->extractServiceType($processingLog, $options->originalFilename);
 
@@ -98,7 +112,21 @@ class SermonCreationService
             ?? $this->findByDateServiceAndType($sermonDate, $service, $options);
 
         if (blank($existing)) {
-            return $this->withRecordingCompleteness($this->withReviewedSeries($this->createFresh($processingLog, $options, $sermonDate, $service), $options), $processingLog, $options);
+            $sermon = $this->createFresh($processingLog, $options, $sermonDate, $service);
+            if ($recordOwnership) {
+                $processingLog->writeProcessingMetadata(static function (array $metadata) use ($sermon): array {
+                    $metadata['created_sermon_ids'][] = $sermon->id;
+
+                    return $metadata;
+                });
+            }
+
+            return $this->withRecordingCompleteness($this->withReviewedSeries($sermon, $options), $processingLog, $options);
+        }
+
+        if ($recordOwnership) {
+            $existing = Sermon::query()->lockForUpdate()->findOrFail($existing->id);
+            $this->recordIncumbent($existing, $processingLog);
         }
 
         $this->assertNotSeeded($existing);
@@ -120,6 +148,22 @@ class SermonCreationService
                 $incomingLevel,
             ),
         }, $options), $processingLog, $options);
+    }
+
+    private function recordIncumbent(Sermon $sermon, MediaProcessingLog $run): void
+    {
+        $run->writeProcessingMetadata(static function (array $metadata) use ($sermon): array {
+            if (in_array($sermon->id, (array) ($metadata['created_sermon_ids'] ?? []), true)
+                || in_array($sermon->id, array_column((array) ($metadata['bound_rows_before_run'] ?? []), 'sermon_id'), true)) {
+                return $metadata;
+            }
+
+            $attributes = $sermon->getRawOriginal();
+            unset($attributes['id'], $attributes['created_at'], $attributes['updated_at']);
+            $metadata['bound_rows_before_run'][] = ['sermon_id' => $sermon->id, 'attributes' => $attributes];
+
+            return $metadata;
+        });
     }
 
     /**

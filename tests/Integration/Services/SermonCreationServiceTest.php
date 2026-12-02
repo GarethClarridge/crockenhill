@@ -142,7 +142,6 @@ class SermonCreationServiceTest extends TestCase
         ]);
         $log = MediaProcessingLog::factory()->audio()->create([
             'historic_import_operation_id' => $operation->id,
-            'processing_metadata' => ['sermon_binding' => ['main_sermon_id' => $existing->id]],
         ]);
 
         $result = $this->service->createSermon($log, new SermonCreationOptions(
@@ -156,6 +155,10 @@ class SermonCreationServiceTest extends TestCase
         $this->assertSame(SermonPublicationState::Quarantined, $result->publication_state);
         $this->assertSame('historic_staging', $result->asset_disk);
         $this->assertSame($operation->id, $result->historic_import_operation_id);
+        $snapshot = $log->fresh()->processing_metadata->toArray()['bound_rows_before_run'][0] ?? null;
+        $this->assertSame($existing->id, $snapshot['sermon_id'] ?? null);
+        $this->assertSame('sermons/audio/2005/11/incumbent.mp3', $snapshot['attributes']['audio_file_path'] ?? null);
+        $this->assertSame('published', $snapshot['attributes']['publication_state'] ?? null);
     }
 
     #[Test]

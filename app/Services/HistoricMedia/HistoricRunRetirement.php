@@ -13,6 +13,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\Processing\ProcessingNotificationRouter;
+use App\Services\Sermon\WeeklyPublicationGate;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
@@ -114,7 +115,9 @@ class HistoricRunRetirement
 
             $sermon = $this->sermonFor($run);
             $keepsSermon = $weekly && $sermon?->publication_state === SermonPublicationState::Published;
-            $beforeRun = $sermon instanceof Sermon ? $this->boundRowBeforeRun($run, $sermon) : null;
+            $beforeRun = $sermon instanceof Sermon && ! $keepsSermon && $run->retirementRecord() === null
+                ? $this->sermonBeforeRun($run, $sermon)
+                : null;
             $this->guardBoundRowsOutsideTheMainSermon($run);
 
             $entries[] = [
@@ -327,22 +330,25 @@ class HistoricRunRetirement
     }
 
     /**
-     * How a row this run was bound to re-cut stood before the run, or null for a row the run
-     * created itself. An audio-only run re-cuts the archive's own row in place, so that row is the
-     * incumbent: retiring the run puts it back rather than deleting it. A bound row with no record
-     * of its earlier state cannot be put back, and one whose re-cut was released is public, so both
-     * are refused rather than guessed at.
+     * The incumbent's pre-run state, or null for a sermon the run demonstrably created.
      *
      * @return array<string, mixed>|null
      */
-    private function boundRowBeforeRun(MediaProcessingLog $run, Sermon $sermon): ?array
+    private function sermonBeforeRun(MediaProcessingLog $run, Sermon $sermon): ?array
     {
-        if (! in_array($sermon->id, $this->boundSermonIds($run), true)) {
-            return null;
-        }
-
-        $recorded = collect((array) data_get($run->processing_metadata?->toArray(), 'bound_rows_before_run', []))
+        $metadata = $run->processing_metadata?->toArray() ?? [];
+        $recorded = collect((array) ($metadata['bound_rows_before_run'] ?? []))
             ->first(static fn (mixed $row): bool => is_array($row) && ($row['sermon_id'] ?? null) === $sermon->id);
+
+        if ($recorded === null && ! in_array($sermon->id, $this->boundSermonIds($run), true)) {
+            $weeklyGateRun = $sermon->recording_metadata[WeeklyPublicationGate::KEY]['processing_id'] ?? null;
+            if (in_array($sermon->id, (array) ($metadata['created_sermon_ids'] ?? []), true)
+                || ($run->historic_import_operation_id === null && $weeklyGateRun === $run->processing_id)) {
+                return null;
+            }
+
+            throw new RuntimeException("Run [{$run->processing_id}] has no evidence that it created sermon [{$sermon->id}]; the sermon will not be deleted.");
+        }
 
         if (! is_array($recorded) || ! is_array($recorded['attributes'] ?? null) || $recorded['attributes'] === []) {
             throw new RuntimeException(
@@ -365,7 +371,9 @@ class HistoricRunRetirement
      */
     private function guardBoundRowsOutsideTheMainSermon(MediaProcessingLog $run): void
     {
-        $others = array_values(array_diff($this->boundSermonIds($run), [$run->sermon_id]));
+        $snapshots = (array) data_get($run->processing_metadata?->toArray(), 'bound_rows_before_run', []);
+        $incumbents = [...$this->boundSermonIds($run), ...array_column($snapshots, 'sermon_id')];
+        $others = array_values(array_diff($incumbents, [$run->sermon_id]));
 
         if ($others === []) {
             return;

@@ -66,6 +66,7 @@ class RetireHistoricRunCommandTest extends TestCase
             'extracted_date' => '2024-07-28',
             'extracted_service' => 'morning',
             'processing_metadata' => [
+                'created_sermon_ids' => [$sermon->id],
                 'historic_import' => [
                     'operation_id' => $this->operation->operation_id,
                     'manifest_item_key' => $itemKey,
@@ -124,6 +125,8 @@ class RetireHistoricRunCommandTest extends TestCase
             'processing_metadata' => [],
         ]);
 
+        $sermon->update(['recording_metadata' => ['publication_gate' => ['processing_id' => $run->processing_id]]]);
+
         return [$run, $sermon];
     }
 
@@ -181,6 +184,7 @@ class RetireHistoricRunCommandTest extends TestCase
             'current_step' => 'completed',
             'sermon_id' => $sermon->id,
             'processing_metadata' => [
+                'created_sermon_ids' => [$sermon->id],
                 'historic_import' => [
                     'operation_id' => $this->operation->operation_id,
                     'manifest_item_key' => '2024-07-28-morning',
@@ -565,6 +569,24 @@ class RetireHistoricRunCommandTest extends TestCase
         $this->assertNotNull($sermon->fresh());
         $this->assertFalse($run->fresh()?->isRetired());
         Storage::disk('historic_quarantine')->assertExists("transcripts/sermon_{$sermon->id}.md");
+    }
+
+    #[Test]
+    public function it_refuses_to_delete_a_legacy_row_without_creation_evidence(): void
+    {
+        [$run, $sermon] = $this->completedRunWithSermon();
+        $run->writeProcessingMetadata(static function (array $metadata): array {
+            unset($metadata['created_sermon_ids']);
+
+            return $metadata;
+        });
+
+        $this->artisan('historic-import:retire-run', $this->applyArgs($run))
+            ->expectsOutputToContain('no evidence that it created')
+            ->assertFailed();
+
+        $this->assertModelExists($sermon);
+        Storage::disk('historic_quarantine')->assertExists($sermon->video_file_path);
     }
 
     /** A released re-cut is public; undoing it is release's business, not retirement's. */
