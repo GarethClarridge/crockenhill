@@ -338,39 +338,6 @@ class HistoricProcessingResultInventoryTest extends TestCase
     }
 
     /**
-     * Stage C part 4 (12-02): song and short-talk boundary evidence records which local artifact files it
-     * read (`inputs`: a path and its status each), which failed export on 1,189 video song sections. Its
-     * `inputs_fingerprint` stands for them and travels; the local file references stay here. An `inputs`
-     * of any other shape is not this record and still fails closed.
-     */
-    #[Test]
-    public function boundary_evidence_carries_its_inputs_fingerprint_but_not_the_local_input_files(): void
-    {
-        $run = MediaProcessingLog::factory()->livestream()->completed()->create(['processing_id' => 'boundary-inputs']);
-        ServiceSection::factory()->create([
-            'media_processing_log_id' => $run->id,
-            'church_service_item_id' => null,
-            'section_order' => 1,
-            'section_type' => ServiceSectionType::Song,
-            'source_segment_ids' => [],
-            'metadata' => ['song_publication_boundary' => [
-                'action' => 'retain_inclusive_candidate',
-                'inputs' => [
-                    'rms_log' => ['path' => 'service-transcripts/2003-09-28/morning.rms.json', 'status' => 'available', 'threshold' => -39.42, 'sample_count' => 30116],
-                    'service_transcript' => ['path' => 'service-transcripts/2003-09-28/morning.json', 'status' => 'available'],
-                ],
-                'inputs_fingerprint' => str_repeat('ab', 32),
-            ]],
-        ]);
-
-        $boundary = app(HistoricProcessingResultInventory::class)->build($run->fresh())['sections'][0]['metadata']['song_publication_boundary'];
-
-        $this->assertArrayNotHasKey('inputs', $boundary);
-        $this->assertSame(str_repeat('ab', 32), $boundary['inputs_fingerprint']);
-        $this->assertSame('retain_inclusive_candidate', $boundary['action']);
-    }
-
-    /**
      * A digest is only ever a size and a sha256; anything else under the key is not one and fails closed.
      */
     #[Test]

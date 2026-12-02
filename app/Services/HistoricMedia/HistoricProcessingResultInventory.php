@@ -649,15 +649,6 @@ class HistoricProcessingResultInventory
                 continue;
             }
 
-            /**
-             * Boundary evidence's record of the local artifact files it read: each entry a path and its
-             * status. Its `inputs_fingerprint` stands for them and travels. Any other `inputs` is not
-             * this record and goes through the checks below.
-             */
-            if ($key === 'inputs' && $this->isLocalInputFileRecord($value)) {
-                continue;
-            }
-
             /** A talk-type rule's name, or null when no rule decided: a label, not a row. */
             if ($key === 'rule_id' && ($value === null || (is_string($value) && ! is_numeric($value)))) {
                 $portable[$key] = $value;
@@ -817,21 +808,6 @@ class HistoricProcessingResultInventory
         }
 
         return $portable;
-    }
-
-    private function isLocalInputFileRecord(mixed $inputs): bool
-    {
-        if (! is_array($inputs) || $inputs === [] || array_is_list($inputs)) {
-            return false;
-        }
-
-        foreach ($inputs as $input) {
-            if (! is_array($input) || ! array_key_exists('path', $input) || ! array_key_exists('status', $input)) {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /** @return array<string, array{size: int, sha256: string}> */
