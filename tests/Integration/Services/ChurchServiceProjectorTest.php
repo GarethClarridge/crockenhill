@@ -123,6 +123,29 @@ class ChurchServiceProjectorTest extends TestCase
     }
 
     #[Test]
+    public function untimed_livestream_items_follow_the_recording_section_order(): void
+    {
+        $service = ChurchService::factory()->create();
+
+        $this->ingestItems($service, ChurchServiceSource::Livestream, [
+            [
+                ...$this->item(1, 'bibles', 'Ephesians 2', 'ephesians 2'),
+                'section_type' => 'bible_reading',
+                'scripture_reference' => 'Ephesians 2',
+            ],
+            [
+                ...$this->item(2, 'custom', 'But God: Divine Reversals', 'but god divine reversals'),
+                'section_type' => 'sermon',
+            ],
+        ], ChurchServiceEvidenceKind::Observed);
+
+        $this->assertSame(
+            ['Ephesians 2', 'But God: Divine Reversals'],
+            $service->items()->orderBy('position')->pluck('title')->all(),
+        );
+    }
+
+    #[Test]
     public function compatible_incomplete_sources_match_without_a_proposal(): void
     {
         $service = ChurchService::factory()->create();

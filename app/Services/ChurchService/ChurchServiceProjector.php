@@ -29,8 +29,12 @@ class ChurchServiceProjector
      *
      * 5 (2026-08-22): a NIP ("not in Praise!") line resolves to a song the hymnbook does not
      * number ahead of an identically titled numbered song, so keys move again on those lines.
+     *
+     * 6 (2026-12-02): when an observed group has no start time, its livestream section position
+     * breaks ties in plan position before the canonical identity. This restores recording order
+     * for livestream-only services and can change their projection hashes.
      */
-    public const int PROJECTION_POLICY_VERSION = 5;
+    public const int PROJECTION_POLICY_VERSION = 6;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -732,7 +736,7 @@ class ChurchServiceProjector
         ));
         $untimedObserved = array_values(array_diff($observed, $timedObserved));
         usort($timedObserved, fn (string $left, string $right): int => $this->compareObservedGroups($groups[$left], $groups[$right], $left, $right));
-        usort($untimedObserved, fn (string $left, string $right): int => $this->comparePlanGroups($groups[$left], $groups[$right], $left, $right));
+        usort($untimedObserved, fn (string $left, string $right): int => $this->comparePlanGroups($groups[$left], $groups[$right], $left, $right, useLivestreamPosition: true));
         $observedOrder = [...$timedObserved, ...$untimedObserved];
 
         $plannedOrder = array_keys(array_filter(
@@ -823,11 +827,24 @@ class ChurchServiceProjector
      * @param  array{assertions: Collection<int, ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}  $left
      * @param  array{assertions: Collection<int, ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}  $right
      */
-    private function comparePlanGroups(array $left, array $right, string $leftIdentity, string $rightIdentity): int
+    private function comparePlanGroups(
+        array $left,
+        array $right,
+        string $leftIdentity,
+        string $rightIdentity,
+        bool $useLivestreamPosition = false,
+    ): int
     {
-        foreach ([ChurchServiceSource::OpenLp, ChurchServiceSource::Email] as $source) {
-            $leftPosition = $this->planPosition($left['assertions'], $source);
-            $rightPosition = $this->planPosition($right['assertions'], $source);
+        $sources = [ChurchServiceSource::OpenLp, ChurchServiceSource::Email];
+
+        if ($useLivestreamPosition) {
+            $sources[] = ChurchServiceSource::Livestream;
+        }
+
+        foreach ($sources as $source) {
+            $kind = $source === ChurchServiceSource::Livestream ? ChurchServiceEvidenceKind::Observed : ChurchServiceEvidenceKind::Planned;
+            $leftPosition = $this->sourcePosition($left['assertions'], $source, $kind);
+            $rightPosition = $this->sourcePosition($right['assertions'], $source, $kind);
 
             if ($leftPosition === $rightPosition) {
                 continue;
@@ -848,10 +865,10 @@ class ChurchServiceProjector
     }
 
     /** @param Collection<int, ChurchServiceItemAssertion> $assertions */
-    private function planPosition(Collection $assertions, ChurchServiceSource $source): ?int
+    private function sourcePosition(Collection $assertions, ChurchServiceSource $source, ChurchServiceEvidenceKind $kind): ?int
     {
         $positions = $assertions
-            ->filter(fn (ChurchServiceItemAssertion $assertion): bool => $assertion->evidence_kind === ChurchServiceEvidenceKind::Planned
+            ->filter(fn (ChurchServiceItemAssertion $assertion): bool => $assertion->evidence_kind === $kind
                 && $assertion->sourceRecord->source === $source)
             ->pluck('source_position')
             ->map(fn (mixed $position): int => (int) $position)
