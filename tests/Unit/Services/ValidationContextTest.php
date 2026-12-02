@@ -41,6 +41,21 @@ class ValidationContextTest extends TestCase
         $this->assertFalse(ValidationContext::recordingOmitsSongs(null));
     }
 
+    #[Test]
+    public function a_silent_tail_must_cover_the_entire_remainder(): void
+    {
+        $gap = ['start' => 200.0, 'end' => 550.0, 'reason' => 'decode_failed'];
+        $silence = ['start' => 550.0, 'end' => 600.0, 'reason' => 'window_holds_no_sound'];
+
+        $this->assertFalse((new ValidationContext(600.0, 200.0, unobservableWindows: [$gap, $silence]))->recordingHoldsNoSoundAfter(200.0));
+        $this->assertTrue((new ValidationContext(600.0, 200.0, unobservableWindows: [
+            $silence, [...$silence, 'start' => 199.0, 'end' => 550.0],
+        ]))->recordingHoldsNoSoundAfter(200.0));
+        $this->assertFalse((new ValidationContext(600.0, 200.0, cues: [
+            ['start' => 199.0, 'end' => 201.0, 'text' => 'Still speaking'],
+        ], unobservableWindows: [[...$silence, 'start' => 200.0]]))->recordingHoldsNoSoundAfter(200.0));
+    }
+
     private function withConcatenation(?string $concatenation): ProcessingMetadata
     {
         return ProcessingMetadata::fromArray(['historic_import' => ['concatenation' => $concatenation]]);

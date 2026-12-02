@@ -36,31 +36,28 @@ final readonly class ValidationContext
     ) {}
 
     /**
-     * Nothing was recorded after this moment: no transcript cue starts at or after it, and the
-     * recording either ends there or its remainder is a window measured to hold no sound
-     * (`window_holds_no_sound`). A window left unread for any other reason may hold speech.
-     *
-     * The one-second allowance is for float rounding of the recording's length, not a limit.
+     * No speech overlaps the remainder, and measured silence covers it up to the
+     * one-second allowance for rounding the recording's duration.
      */
     public function recordingHoldsNoSoundAfter(float $time): bool
     {
         foreach ($this->cues as $cue) {
-            if ((float) $cue['start'] >= $time) {
+            if ($cue['end'] > $time) {
                 return false;
             }
         }
 
-        if ($time >= $this->recordingDuration - 1.0) {
-            return true;
-        }
+        $windows = $this->unobservableWindows;
+        usort($windows, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
 
-        foreach ($this->unobservableWindows as $window) {
-            if ($window['reason'] === 'window_holds_no_sound' && (float) $window['end'] >= $this->recordingDuration - 1.0) {
-                return true;
+        $coveredUntil = $time;
+        foreach ($windows as $window) {
+            if ($window['reason'] === 'window_holds_no_sound' && $window['start'] <= $coveredUntil) {
+                $coveredUntil = max($coveredUntil, $window['end']);
             }
         }
 
-        return false;
+        return $coveredUntil >= $this->recordingDuration - 1.0;
     }
 
     /**

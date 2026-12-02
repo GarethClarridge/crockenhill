@@ -404,7 +404,7 @@ class ServiceStructureValidatorTest extends TestCase
             recordingDuration: 2198.47,
             speechDuration: 300.0,
             cues: $cues,
-            unobservableWindows: [['start' => 310.6, 'end' => 2198.47, 'reason' => $windowReason]],
+            unobservableWindows: [['start' => $cueAfterSermon ? 310.6 : 300.302, 'end' => 2198.47, 'reason' => $windowReason]],
         );
     }
 
