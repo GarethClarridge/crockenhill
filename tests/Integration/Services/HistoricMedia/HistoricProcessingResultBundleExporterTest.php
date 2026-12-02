@@ -12,6 +12,7 @@ use App\Models\ChurchServiceItemAssertion;
 use App\Models\ChurchServiceReviewSession;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\HistoricImportOperation;
+use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Services\HistoricMedia\HistoricProcessingFingerprint;
@@ -368,6 +369,53 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
         } finally {
             File::delete($path);
         }
+    }
+
+    /**
+     * Stage C part 4 (12-02): a projection's assertions record the run's segments they came from by local
+     * row id (`livestream_projection.source_segment_ids`), which the bundle refused. They travel as the
+     * graph's segment keys; a segment outside the run fails the export.
+     */
+    #[Test]
+    public function an_assertions_source_segments_travel_as_the_runs_segment_keys(): void
+    {
+        Storage::fake('local');
+        foreach (['media-processing.storage.sermon_disk', 'media-processing.storage.historic_quarantine_disk', 'media-processing.storage.transcript_disk', 'media-processing.storage.temp_disk', 'media-processing.storage.historic_staging_disk', 'thumbnail-generation.storage.disk', 'thumbnail-generation.processing.temp_disk'] as $key) {
+            config()->set($key, 'local');
+        }
+
+        $operation = $this->createHistoricImportOperation();
+        $stagingContext = app(HistoricStagingGuard::class)->contextForApprovedPlan(str_repeat('2', 64), str_repeat('1', 64));
+        $run = $this->createMinimalExportableRun(
+            $operation, $stagingContext, 'f6-segments', '2026-08-08',
+            app(HistoricProcessingFingerprint::class)->forStagingContext($stagingContext),
+            app(HistoricProcessingThroughput::class)->executionProfile(),
+        );
+        $segment = LivestreamSegment::factory()->create(['media_processing_log_id' => $run->id, 'segment_index' => 4]);
+        $record = ChurchServiceSourceRecord::query()->where('source_key', 'f6-segments|v1')->firstOrFail();
+        $assertion = ChurchServiceItemAssertion::factory()->create([
+            'source_record_id' => $record->id,
+            'metadata' => ['livestream_projection' => ['confidence_level' => 'high', 'source_segment_ids' => [$segment->id], 'needs_manual_review' => false]],
+        ]);
+
+        File::ensureDirectoryExists(storage_path('scratch'));
+        $path = storage_path('scratch/segments-export-'.uniqid().'.json');
+
+        try {
+            app(HistoricProcessingResultBundleExporter::class)->export([$run->processing_id], $stagingContext->manifestHash, $path);
+            $payload = json_decode(File::get($path), true, flags: JSON_THROW_ON_ERROR);
+            $projection = $payload['services'][0]['livestream_source_revision']['assertions'][0]['metadata']['livestream_projection'];
+
+            $this->assertSame(['f6-segments:segment:4'], $projection['source_segment_keys']);
+            $this->assertArrayNotHasKey('source_segment_ids', $projection);
+        } finally {
+            File::delete($path);
+        }
+
+        $assertion->forceFill(['metadata' => ['livestream_projection' => ['source_segment_ids' => [$segment->id + 1000]]]])->saveQuietly();
+        $this->expectExceptionMessage('outside its run');
+
+        app(HistoricProcessingResultBundleExporter::class)->export([$run->processing_id], $stagingContext->manifestHash, storage_path('scratch/segments-export-'.uniqid().'.json'));
     }
 
     /**

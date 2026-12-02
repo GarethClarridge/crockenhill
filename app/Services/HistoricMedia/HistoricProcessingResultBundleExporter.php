@@ -334,6 +334,23 @@ class HistoricProcessingResultBundleExporter
                     $metadata['livestream_service_section_key'] = $portableSection['section_key'];
                 }
 
+                /**
+                 * The segments an assertion came from, by local row id; they travel as the graph's segment
+                 * keys (stage C part 4, 12-02). A segment outside the run fails the export.
+                 */
+                if (is_array($metadata['livestream_projection']['source_segment_ids'] ?? null)) {
+                    $metadata['livestream_projection']['source_segment_keys'] = array_map(function (mixed $segmentId) use ($assertion, $run): string {
+                        $segment = $run->segments->firstWhere('id', is_numeric($segmentId) ? (int) $segmentId : null);
+
+                        if ($segment === null) {
+                            throw new RuntimeException("Livestream assertion {$assertion->assertion_key} references a segment outside its run.");
+                        }
+
+                        return "{$run->processing_id}:segment:{$segment->segment_index}";
+                    }, array_values($metadata['livestream_projection']['source_segment_ids']));
+                    unset($metadata['livestream_projection']['source_segment_ids']);
+                }
+
                 return [
                     'assertion_key' => $assertion->assertion_key,
                     'source_position' => $assertion->source_position,
