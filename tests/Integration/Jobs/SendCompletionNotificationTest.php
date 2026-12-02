@@ -7,6 +7,8 @@ namespace Tests\Integration\Jobs;
 use App\Jobs\SendCompletionNotification;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Services\Sermon\SuspectRecordingHold;
+use App\Services\Sermon\WeeklyPublicationGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -41,6 +43,32 @@ class SendCompletionNotificationTest extends TestCase
 
         $log->refresh();
         $this->assertEquals('notification_sent', $log->current_step);
+    }
+
+    #[Test]
+    public function it_sends_the_review_link_and_hold_reason_for_a_withheld_sermon(): void
+    {
+        config([
+            'media-processing.email.send_success_notifications' => true,
+            'media-processing.email.admin_email' => 'admin@example.com',
+        ]);
+        $log = MediaProcessingLog::factory()->processing()->create();
+        $gate = app(WeeklyPublicationGate::class);
+        $sermon = Sermon::factory()->create($gate->withholdingAttributes($log));
+        $log->update(['sermon_id' => $sermon->id]);
+        app(SuspectRecordingHold::class)->raise($sermon, 'shared_audio', ['key' => 'match']);
+        $gate->settle($sermon);
+
+        Mail::shouldReceive('raw')->once()->withArgs(function (string $message, callable $configure) use ($sermon): bool {
+            $this->assertStringContainsString('may hold the wrong recording (shared_audio)', $message);
+            $this->assertStringContainsString(route('admin.sermons.edit', $sermon->slug), $message);
+            $this->assertStringNotContainsString(route('sermons.show', $sermon->slug), $message);
+
+            return true;
+        });
+
+        (new SendCompletionNotification($log))->handle();
+        $this->assertSame('notification_sent', $log->fresh()->current_step);
     }
 
     #[Test]
