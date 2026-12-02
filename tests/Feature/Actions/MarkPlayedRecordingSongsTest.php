@@ -150,6 +150,26 @@ class MarkPlayedRecordingSongsTest extends TestCase
         $this->assertFalse($earlier['sections'][0]->fresh()->isPlayedRecording());
     }
 
+    #[Test]
+    public function it_remeasures_a_replaced_rms_log_at_the_same_path(): void
+    {
+        $recording = SyntheticLoudness::recording(7, 170);
+        $earlier = $this->service([[100.0, $recording]]);
+        $later = $this->service([[100.0, $recording]]);
+        $replacement = $this->service([[100.0, SyntheticLoudness::recording(8, 170)]]);
+        $mark = app(MarkPlayedRecordingSongs::class);
+        $mark($earlier['run']);
+        $mark($later['run']);
+        $this->assertTrue($later['sections'][0]->fresh()->isPlayedRecording());
+
+        $path = $later['run']->rms_log_path;
+        Storage::disk(ServiceArtifactDisk::for($path))->put($path, $replacement['run']->storedRmsLogContents());
+        $mark($later['run']->fresh());
+
+        $this->assertFalse($later['sections'][0]->fresh()->isPlayedRecording());
+        $this->assertFalse($earlier['sections'][0]->fresh()->isPlayedRecording());
+    }
+
     /** A partner deleted by another run's re-detection no longer marks the section it matched. */
     #[Test]
     public function it_drops_a_partner_that_no_longer_exists(): void

@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $service_section_id
  * @property int $version
+ * @property string|null $rms_log_sha256
  * @property string $rms_log_path
  * @property float $start_time
  * @property float $end_time
@@ -28,7 +29,7 @@ class ServiceSectionAudioFingerprint extends Model
     /**
      * @var list<string>
      */
-    protected $fillable = ['service_section_id', 'version', 'rms_log_path', 'start_time', 'end_time', 'envelope'];
+    protected $fillable = ['service_section_id', 'version', 'rms_log_path', 'rms_log_sha256', 'start_time', 'end_time', 'envelope'];
 
     protected function casts(): array
     {

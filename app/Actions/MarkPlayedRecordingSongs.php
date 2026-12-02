@@ -67,9 +67,10 @@ class MarkPlayedRecordingSongs
             ->orderBy('start_time')
             ->get();
 
+        $rmsLogHash = hash('sha256', $rmsLog);
         $fingerprints = [];
         foreach ($sections as $section) {
-            $fingerprints[$section->id] = $this->fingerprint($section, $run->rms_log_path, $rmsLog);
+            $fingerprints[$section->id] = $this->fingerprint($section, $run->rms_log_path, $rmsLog, $rmsLogHash);
         }
 
         $marked = [];
@@ -85,7 +86,7 @@ class MarkPlayedRecordingSongs
         return ['marked' => $marked];
     }
 
-    private function fingerprint(ServiceSection $section, string $rmsLogPath, string $rmsLog): ServiceSectionAudioFingerprint
+    private function fingerprint(ServiceSection $section, string $rmsLogPath, string $rmsLog, string $rmsLogHash): ServiceSectionAudioFingerprint
     {
         $existing = ServiceSectionAudioFingerprint::query()->where('service_section_id', $section->id)->first();
         $start = (float) $section->start_time;
@@ -94,6 +95,7 @@ class MarkPlayedRecordingSongs
         if ($existing !== null
             && $existing->version === LoudnessEnvelope::VERSION
             && $existing->rms_log_path === $rmsLogPath
+            && $existing->rms_log_sha256 === $rmsLogHash
             && abs($existing->start_time - $start) < 0.001
             && abs($existing->end_time - $end) < 0.001) {
             return $existing;
@@ -104,6 +106,7 @@ class MarkPlayedRecordingSongs
             [
                 'version' => LoudnessEnvelope::VERSION,
                 'rms_log_path' => $rmsLogPath,
+                'rms_log_sha256' => $rmsLogHash,
                 'start_time' => $start,
                 'end_time' => $end,
                 'envelope' => $this->loudness->fromRmsLog($rmsLog, $start, $end),
