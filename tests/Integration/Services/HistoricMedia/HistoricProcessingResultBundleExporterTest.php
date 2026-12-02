@@ -346,6 +346,8 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
         );
         $sermon = Sermon::query()->where('slug', 'd4-promoted')->firstOrFail();
         $sermon->forceFill(['asset_disk' => 'quarantine_private'])->saveQuietly();
+        // As on the canary, the run row names the same delivered audio as its sermon.
+        $run->forceFill(['audio_file_path' => $sermon->audio_file_path])->saveQuietly();
 
         app(HistoricStagingContextRegistry::class)->within($stagingContext, function () use ($sermon): void {
             foreach (['video_file_path', 'audio_file_path', 'transcript_file_path', 'thumbnail_file_path'] as $field) {

@@ -400,7 +400,7 @@ class HistoricProcessingResultBundleExporter
                 $addReference(
                     HistoricProcessingResultAssetRole::run($field),
                     $path,
-                    in_array($field, ['rms_log_path', 'audio_timeline_path'], true) ? ServiceArtifactDisk::for($path) : MediaAssetPath::disk(),
+                    in_array($field, ['rms_log_path', 'audio_timeline_path'], true) ? ServiceArtifactDisk::for($path) : $mediaDisk($path),
                     $this->assetKind($field),
                 );
             }
@@ -447,7 +447,7 @@ class HistoricProcessingResultBundleExporter
                         $addReference(
                             HistoricProcessingResultAssetRole::publicationThumbnailMetadata($publicationKey, $field),
                             $path,
-                            MediaAssetPath::disk(),
+                            $mediaDisk($path),
                             'thumbnail',
                         );
                     }
