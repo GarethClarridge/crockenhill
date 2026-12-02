@@ -35,6 +35,19 @@ class HoldSermonsSharingAudioTest extends TestCase
         $this->app->instance(LoudnessEnvelope::class, $extractor);
     }
 
+    #[Test]
+    public function it_stores_the_envelope_of_a_two_hour_recording(): void
+    {
+        $envelope = str_repeat("\x80", 72000);
+        $sermon = $this->sermonWithAudio('two-hour.mp3', $envelope);
+
+        app(HoldSermonsSharingAudio::class)($sermon);
+
+        $stored = SermonAudioFingerprint::query()->where('sermon_id', $sermon->id)->firstOrFail();
+        $this->assertSame($envelope, $stored->envelope);
+        $this->assertSame(7200, $stored->seconds);
+    }
+
     /**
      * Sermon 284 (filed as Bryan Martin's "God's Soverign Favour To David", 2006-05-21) held a copy of
      * sermon 280's audio ("Ambition", 2006-05-14): the same recording, starting a few seconds
