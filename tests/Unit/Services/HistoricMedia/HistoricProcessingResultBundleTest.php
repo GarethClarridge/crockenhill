@@ -100,6 +100,30 @@ class HistoricProcessingResultBundleTest extends TestCase
         }
     }
 
+    /**
+     * Stage C part 4 (12-02): the inventory carries a boundary's input files as service-artifact paths
+     * (HistoricProcessingResultInventory::portableBoundaryInputs), but the bundle refused `path` there,
+     * failing 1,189 video song sections and every canary run with a song. The same key elsewhere in the
+     * section's metadata is still unclassified.
+     */
+    #[Test]
+    public function it_carries_a_boundary_input_files_artifact_path_but_not_a_path_elsewhere(): void
+    {
+        $service = $this->service();
+        $service['media_graph']['sections'][0]['metadata'] = ['song_publication_boundary' => ['inputs' => [
+            'rms_log' => ['path' => 'service-transcripts/2003-09-28/morning.rms.json', 'status' => 'available'],
+        ]]];
+
+        $bundle = (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$service]);
+
+        $this->assertSame('service-transcripts/2003-09-28/morning.rms.json', $bundle['services'][0]['media_graph']['sections'][0]['metadata']['song_publication_boundary']['inputs']['rms_log']['path']);
+
+        $service['media_graph']['sections'][0]['metadata'] = ['song_publication_boundary' => ['evidence' => ['path' => 'service-transcripts/x.json']]];
+        $this->expectExceptionMessage('unclassified path field');
+
+        (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$service]);
+    }
+
     #[Test]
     public function it_rejects_an_unclassified_relative_path_field(): void
     {

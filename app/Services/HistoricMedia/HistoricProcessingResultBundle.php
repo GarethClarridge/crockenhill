@@ -370,8 +370,13 @@ class HistoricProcessingResultBundle
             return in_array($key, HistoricProcessingResultAssetRole::allowedPathFields(), true);
         }
 
+        /**
+         * A boundary's input files, which the inventory carries as service-artifact paths
+         * (HistoricProcessingResultInventory::portableBoundaryInputs).
+         */
         return preg_match('/\Abundle\.services\.\d+\.assets\.\d+\z/', $parentPath) === 1
-            || preg_match('/\Abundle\.services\.\d+\.media_graph\.metadata\.service_artifacts\.\d+\z/', $parentPath) === 1;
+            || preg_match('/\Abundle\.services\.\d+\.media_graph\.metadata\.service_artifacts\.\d+\z/', $parentPath) === 1
+            || preg_match('/\Abundle\.services\.\d+\.media_graph\.sections\.\d+\.metadata\.[a-z_]+_boundary\.inputs\.[a-z_]+\z/', $parentPath) === 1;
     }
 
     /**
