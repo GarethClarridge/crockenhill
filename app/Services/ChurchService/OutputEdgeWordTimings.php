@@ -312,9 +312,9 @@ class OutputEdgeWordTimings
      *
      * @return list<array{start: float, end: float, word: string}>
      */
-    public function heardWords(MediaProcessingLog $log): array
+    public function heardWords(MediaProcessingLog $log, bool $spokenOnly = false): array
     {
-        return array_merge([], ...array_column($this->bankedWindows($log), 'words'));
+        return array_merge([], ...array_column($this->bankedWindows($log, spokenOnly: $spokenOnly), 'words'));
     }
 
     /**
@@ -323,7 +323,7 @@ class OutputEdgeWordTimings
      *
      * @return list<array{start: float, end: float, words: list<array{start: float, end: float, word: string}>}>
      */
-    public function bankedWindows(MediaProcessingLog $log, bool $includeWide = false): array
+    public function bankedWindows(MediaProcessingLog $log, bool $includeWide = false, bool $spokenOnly = false): array
     {
         $windows = [];
         // Wide text evidence must never change a timing guard's union of heard words.
@@ -349,7 +349,7 @@ class OutputEdgeWordTimings
                             $window[$key] = $identity[$key];
                         }
                     }
-                    $windows[] = ['start' => $window['start'], 'end' => $window['end'], 'words' => $this->read($log, $window)['words']];
+                    $windows[] = ['start' => $window['start'], 'end' => $window['end'], 'words' => $this->read($log, $window)[$spokenOnly ? 'spoken_words' : 'words']];
                 }
             } catch (OutputEdgeTimingsMissing) {
                 // A decode for another version or model is not this run's evidence.

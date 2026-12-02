@@ -75,6 +75,21 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertSame([], app(OutputEdgeWordTimings::class)->read($log->fresh(), $plan['cue_edge_widening'][0]['window'])['spoken_words']);
     }
 
+    #[Test]
+    public function a_sound_description_cannot_shorten_the_tail_of_the_final_spoken_word(): void
+    {
+        $cue = ['start' => 100.0, 'end' => 101.0, 'text' => 'Amen.'];
+        $log = $this->log($cue);
+        $this->bank($log, $cue, [
+            ['start' => 100.0, 'end' => 101.0, 'word' => 'Amen.'],
+            ['start' => 101.08, 'end' => 101.19, 'word' => '*music*'],
+        ]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 10.0, 'end_time' => 101.0]]);
+
+        $this->assertEqualsWithDelta(101.3, $plan['segments'][0]['end_time'], 0.001);
+    }
+
     public static function edgeCases(): array
     {
         return [

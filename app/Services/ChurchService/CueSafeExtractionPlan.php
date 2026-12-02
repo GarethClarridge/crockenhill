@@ -590,7 +590,7 @@ class CueSafeExtractionPlan
                             $decision = $this->afterClosingAmen($decision, $words);
                         }
                         if ($edge === 'end') {
-                            $heardWords ??= $evidence->heardWords($log);
+                            $heardWords ??= $evidence->heardWords($log, spokenOnly: ! $songEnds);
                             $endLevels = $levels ?? $this->levels($log);
                             $decision = $this->beforeWordHeardElsewhere($this->withSpokenEndTail($decision), $heardWords, $endLevels);
                             if ($besideSong && $thoughtComplete) {
