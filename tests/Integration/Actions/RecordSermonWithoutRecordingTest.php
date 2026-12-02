@@ -131,16 +131,40 @@ class RecordSermonWithoutRecordingTest extends TestCase
             'audio_file_path' => 'sermons/gone.mp3', 'publication_state' => SermonPublicationState::Published,
         ]);
 
+        $confirmation = ['by_user_id' => 3, 'evidence' => 'absent from public', 'assets' => RecordSermonWithoutRecording::recordingAssets($sermon)];
         $kept = app(RecordSermonWithoutRecording::class)(CarbonImmutable::parse('2007-05-06'), SermonService::Morning, NoRecordingReason::MissingFile, [],
-            sermonId: $sermon->id, confirmedUnplayable: ['by_user_id' => 3, 'evidence' => 'absent from public']);
+            sermonId: $sermon->id, confirmedUnplayable: $confirmation);
 
         $this->assertTrue($sermon->is($kept));
         $sermon->refresh();
         $this->assertTrue($sermon->hasNoRecording());
         $this->assertNull($sermon->audio_file_path);
         $this->assertSame('sermons/gone.mp3', $sermon->recording_metadata['no_recording']['previous_audio_file_path']);
-        $this->assertEquals(['by_user_id' => 3, 'evidence' => 'absent from public'], $sermon->recording_metadata['no_recording']['confirmed']);
+        $this->assertEquals($confirmation, $sermon->recording_metadata['no_recording']['confirmed']);
         $this->assertSame(SermonPublicationState::Published, $sermon->publication_state, 'an existing sermon keeps its publication');
+    }
+
+    #[Test]
+    public function a_replacement_made_after_the_check_is_preserved(): void
+    {
+        $sermon = Sermon::factory()->create([
+            'date' => '2007-05-06', 'service' => SermonService::Morning, 'content_type' => TalkType::Sermon,
+            'asset_disk' => 'public', 'audio_file_path' => 'sermons/audio.mp3', 'video_file_path' => 'sermons/old.mp4',
+        ]);
+        $sermon->update(['video_file_path' => 'sermons/replacement.mp4']);
+
+        try {
+            app(RecordSermonWithoutRecording::class)(CarbonImmutable::parse('2007-05-06'), SermonService::Morning, NoRecordingReason::WrongRecording, [],
+                sermonId: $sermon->id, confirmedUnplayable: ['evidence' => 'Reviewed the previous cut', 'assets' => [
+                    'disk' => 'public', 'audio' => 'sermons/audio.mp3', 'video' => 'sermons/old.mp4',
+                ]]);
+            $this->fail('Stale evidence was accepted.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('recording changed', $exception->getMessage());
+        }
+
+        $this->assertSame('sermons/replacement.mp4', $sermon->fresh()->video_file_path);
+        $this->assertFalse($sermon->fresh()->hasNoRecording());
     }
 
     private function sermonWithoutMedia(string $title): Sermon

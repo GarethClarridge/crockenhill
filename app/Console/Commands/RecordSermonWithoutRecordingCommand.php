@@ -8,7 +8,6 @@ use App\Actions\RecordSermonWithoutRecording;
 use App\Enums\NoRecordingReason;
 use App\Enums\TalkType;
 use App\Models\Sermon;
-use App\Services\Sermon\SermonStorageService;
 use FilesystemIterator;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
@@ -41,7 +40,7 @@ class RecordSermonWithoutRecordingCommand extends Command
     /** Reasons about what a file holds, so the operator names the bytes they heard. */
     private const array JUDGED_REASONS = [NoRecordingReason::UnintelligibleNoise, NoRecordingReason::WrongRecording];
 
-    public function handle(RecordSermonWithoutRecording $record, SermonStorageService $storage): int
+    public function handle(RecordSermonWithoutRecording $record): int
     {
         try {
             $reason = NoRecordingReason::tryFrom((string) $this->argument('reason'));
@@ -64,7 +63,8 @@ class RecordSermonWithoutRecordingCommand extends Command
 
             $service = $sermon->service ?? throw new RuntimeException("Sermon {$sermon->id} has no service to name its occasion by.");
 
-            $checked = $this->check($sermon, $reason, $storage);
+            $assets = $record::recordingAssets($sermon);
+            $checked = $this->check($sermon, $reason, $assets);
             $kept = $record(
                 $sermon->date,
                 $service,
@@ -74,6 +74,7 @@ class RecordSermonWithoutRecordingCommand extends Command
                 confirmedUnplayable: array_filter([
                     'evidence' => $evidence,
                     'checked' => $checked,
+                    'assets' => $assets,
                     'judged_sha256' => in_array($reason, self::JUDGED_REASONS, true) ? implode(',', $this->judgedHashes()) : null,
                     'via' => 'sermons:record-without-recording',
                     'confirmed_at' => now()->toIso8601String(),
@@ -97,11 +98,12 @@ class RecordSermonWithoutRecordingCommand extends Command
     /**
      * The evidence, checked against the sermon's own audio and video.
      *
+     * @param  array{disk: string, audio: ?string, video: ?string}  $assets
      * @return string what was checked
      */
-    private function check(Sermon $sermon, NoRecordingReason $reason, SermonStorageService $storage): string
+    private function check(Sermon $sermon, NoRecordingReason $reason, array $assets): string
     {
-        $present = $this->presentFiles($sermon, $storage);
+        $present = $this->presentFiles($assets);
 
         if (! in_array($reason, self::JUDGED_REASONS, true)) {
             if ($present !== []) {
@@ -135,14 +137,19 @@ class RecordSermonWithoutRecordingCommand extends Command
     /**
      * The sermon's own audio and video that exist with bytes.
      *
+     * @param  array{disk: string, audio: ?string, video: ?string}  $assets
      * @return list<array{disk: string, path: string}>
      */
-    private function presentFiles(Sermon $sermon, SermonStorageService $storage): array
+    private function presentFiles(array $assets): array
     {
         $present = [];
 
-        foreach (array_filter([$sermon->audio_file_path, $sermon->video_file_path], filled(...)) as $path) {
-            $disk = $storage->assetDisk($sermon, (string) config('media-processing.storage.sermon_disk', 'local'));
+        foreach ([$assets['audio'], $assets['video']] as $path) {
+            if ($path === null || blank($path)) {
+                continue;
+            }
+
+            $disk = $assets['disk'];
             $this->requireReachable($disk);
 
             if (Storage::disk($disk)->exists($path) && Storage::disk($disk)->size($path) > 0) {

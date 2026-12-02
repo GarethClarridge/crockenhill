@@ -46,6 +46,16 @@ class RecordSermonWithoutRecording
         private readonly SermonSlugGenerator $slugs,
     ) {}
 
+    /** @return array{disk: string, audio: ?string, video: ?string} */
+    public static function recordingAssets(Sermon $sermon): array
+    {
+        return [
+            'disk' => $sermon->assetDisk((string) config('media-processing.storage.sermon_disk', 'local')),
+            'audio' => $sermon->audio_file_path,
+            'video' => $sermon->video_file_path,
+        ];
+    }
+
     /**
      * @param  array<string, array{value: string, source: string}>  $facts  keyed by {@see self::FACTS}
      * @param  int|null  $sermonId  the surviving sermon, which must be one of the occasion's
@@ -81,6 +91,11 @@ class RecordSermonWithoutRecording
                 throw new \RuntimeException("{$date->toDateString()} {$service->value} holds {$candidates->count()} sermons; name the surviving sermon.");
             } else {
                 $existing = $candidates->first();
+            }
+
+            if ($confirmedUnplayable !== null
+                && (! $existing instanceof Sermon || ($confirmedUnplayable['assets'] ?? null) !== self::recordingAssets($existing))) {
+                throw new \RuntimeException('The sermon recording changed after it was checked. Check the current recording before confirming again.');
             }
 
             if ($existing instanceof Sermon && (filled($existing->audio_file_path) || filled($existing->video_file_path))
