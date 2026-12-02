@@ -83,6 +83,8 @@ class ChristmasSeoTest extends TestCase
         $this->travelTo(CarbonImmutable::parse('2026-12-14 00:05', 'Europe/London'));
         $this->get(route('pages.christmas'))
             ->assertDontSee('id="event-alternative-carols"', false)
+            ->assertDontSee('/christmas#event-alternative-carols', false)
+            ->assertSee('/christmas#event-carols-at-the-chequers', false)
             ->assertSee('id="event-carols-at-the-chequers"', false);
     }
 
@@ -95,6 +97,6 @@ class ChristmasSeoTest extends TestCase
             ->assertOk()
             ->assertSee('Our Christmas services have finished for this year.')
             ->assertDontSee('id="event-christmas-day"', false)
-            ->assertSee('"@type": "Event"', false);
+            ->assertDontSee('"@type": "Event"', false);
     }
 }

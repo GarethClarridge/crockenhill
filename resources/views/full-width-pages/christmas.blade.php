@@ -4,7 +4,6 @@
     $description = 'Join us this Christmas at Crockenhill Baptist Church: our women\'s Christmas event, Alternative Carols, Carols at the Chequers, Coffee Cup Carols, Carols by Candlelight and our Christmas Day service.';
     $shareImage = asset('/images/christmas/leaflet-2026.webp');
 
-    $events = \App\Support\ChristmasEvents::all();
     $upcomingEvents = \App\Support\ChristmasEvents::upcoming();
 
     $names = ['Jesus', 'Immanuel', 'Son of the Most High', 'Prince of Peace', 'Mighty God'];
@@ -85,13 +84,15 @@
                     'url' => url('/'),
                 ],
             ],
-        ], $events, array_keys($events)),
+        ], $upcomingEvents, array_keys($upcomingEvents)),
     ];
 @endphp
 
+@if ($upcomingEvents !== [])
 <script type="application/ld+json">
 {!! json_encode($itemList, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
 </script>
+@endif
 @stop
 
 @section('content')
