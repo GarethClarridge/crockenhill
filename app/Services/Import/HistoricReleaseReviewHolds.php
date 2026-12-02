@@ -367,20 +367,21 @@ class HistoricReleaseReviewHolds
             return [];
         }
 
-        $held = ServiceSection::query()
-            ->whereIn('id', $sectionIds)
-            ->where('needs_manual_review', true)
-            ->pluck('id')
-            ->all();
+        $sections = ServiceSection::query()->whereIn('id', $sectionIds)->get()->keyBy('id');
 
         $holds = [];
 
         foreach ($songVideos as $video) {
-            if (! in_array($video->service_section_id, $held, true)) {
+            $section = $sections->get($video->service_section_id);
+            if (! $section instanceof ServiceSection) {
                 continue;
             }
 
-            $holds[] = "Song video {$video->id} is held for review: section {$video->service_section_id} awaits manual review.";
+            if ($section->isPlayedRecording()) {
+                $holds[] = "Song video {$video->id} is held for review: section {$section->id} is a played recording.";
+            } elseif ($section->needs_manual_review) {
+                $holds[] = "Song video {$video->id} is held for review: section {$section->id} awaits manual review.";
+            }
         }
 
         return $holds;

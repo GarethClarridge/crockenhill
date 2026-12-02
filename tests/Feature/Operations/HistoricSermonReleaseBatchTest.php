@@ -864,6 +864,26 @@ class HistoricSermonReleaseBatchTest extends TestCase
         $this->assertSame(SermonPublicationState::Quarantined, $songVideo->refresh()->publication_state);
     }
 
+    #[Test]
+    public function a_played_recording_refuses_release_of_an_existing_song_video(): void
+    {
+        $operation = $this->completedOperation();
+        $sermon = $this->quarantinedSermon($operation);
+        $songVideo = $this->quarantinedSongVideo($operation);
+        $section = $this->holdSection($sermon, ServiceSectionType::Song, []);
+        $section->forceFill(['needs_manual_review' => false, 'metadata' => ['played_recording' => ['partners' => [123]]]])->save();
+        $songVideo->update(['service_section_id' => $section->id]);
+
+        $path = $this->authorisation($operation, [$sermon->id], [$songVideo->id]);
+
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path])
+            ->expectsOutputToContain('played recording')
+            ->assertFailed();
+
+        $this->assertFalse($section->fresh()->needs_manual_review);
+        $this->assertSame(SermonPublicationState::Quarantined, $songVideo->fresh()->publication_state);
+    }
+
     /**
      * A review hold is a statement about *new* publication, so it must not turn
      * a completed batch's replay into a failure. HIR7 requires that replay to be

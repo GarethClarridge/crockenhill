@@ -155,6 +155,23 @@ class PublishApprovedServiceSectionTest extends TestCase
     }
 
     #[Test]
+    public function an_approved_song_marked_as_a_played_recording_does_not_publish(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->create();
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Song,
+            'publication_status' => ServiceSectionPublicationStatus::Approved,
+            'metadata' => ['played_recording' => ['partners' => [123]]],
+        ]);
+
+        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+
+        $this->assertNotSame(ServiceSectionPublicationStatus::Published, $section->fresh()->publication_status);
+        $this->assertDatabaseMissing('song_videos', ['service_section_id' => $section->id]);
+    }
+
+    #[Test]
     public function it_is_a_no_op_for_non_approved_sections(): void
     {
         Storage::fake('public');

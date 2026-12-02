@@ -72,6 +72,12 @@ class PublishApprovedServiceSection implements ShouldQueue
                 return;
             }
 
+            if ($section->isPlayedRecording()) {
+                Log::info('Withheld an approved song identified as a played recording', ['service_section_id' => $section->id]);
+
+                return;
+            }
+
             $processingLog = $section->processingLog;
             if (! $processingLog->isWholeServiceRun()) {
                 throw new \RuntimeException('Only sections of a whole-service run can be published');
