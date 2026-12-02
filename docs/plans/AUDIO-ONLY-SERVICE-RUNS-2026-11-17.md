@@ -2789,11 +2789,64 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
 - [ ] Q3a before any production row changes.
 
 **5. Capacity** (§8, §15.3 item 3)
-- [ ] From the re-run: eligible minutes, throughput per stage, p95 wall time, queue waits, CPU, disk high-water mark, memory peak
+- [x] From the re-run: eligible minutes, throughput per stage, p95 wall time, queue waits, CPU, disk high-water mark, memory peak
       (2b), retries, holds and operator minutes per service.
-- [ ] Paid calls: total the `OpenAI chat completion usage` lines by operation, as above. That is the spend check between passes
+- [x] Paid calls: total the `OpenAI chat completion usage` lines by operation, as above. That is the spend check between passes
       that replaced `max_cost_minor_units`.
-- [ ] Set worker widths, the free-space floor and pause/resume criteria from these numbers.
+- [x] Set worker widths, the free-space floor and pause/resume criteria from these numbers.
+
+**Part 5 measured 12-02** (read-only, from the 24 runs dispatched 11-30 09:49 on the clone; HEAD's
+`historic-import:video-pass-status --performance --since="2026-11-30 09:49:00"` against the canary database; evidence
+`storage/scratch/stagec-part5-20261202/`: `report.txt`, `performance.json`, `price-snapshot.json`).
+- **Eligible minutes:** 1,183 source minutes (49 per service, 1.06 GiB); 479 content minutes delivered.
+- **Busy time per service, by stage:** ffmpeg 689 s (deep-filter dominates: `extract_sermon` p50 503 s, p95 1,037 s,
+  max 1,316 s), whisper 217 s (`transcribe_full_service` p95 248 s, `transcribe_output_edges` p95 382 s), LLM 199 s
+  (`detect_service_structure` p95 462 s). At widths ffmpeg 3 / whisper 1 / LLM 1 the three stages are within 15% of one
+  another (230, 217, 199 s per service), so none of them is idle waiting for the others.
+- **Queue waits (p95):** whisper 2,874 s and structure 1,104 s at the head of the batch, because all 24 were dispatched at once.
+  Later steps' waits (talk types 15,682 s, publication candidates 6,907 s) include time held for an answer, so they are not
+  capacity figures.
+- **Wall time:** the batch ran 09:49–16:17 (6.5 h), including the afternoon's two listening pages. Per-run elapsed
+  includes holds, so it does not give a capacity p95; the step p95s above do.
+- **CPU:** not recorded. The stage busy times are the only measure (ffmpeg 16,535 s busy over 10,629 s wall = 1.6 of
+  3 workers on average).
+- **Disk:** the re-run wrote 1.6 GiB of working sources (68 MiB per service). The clone's whole `historic-work` is 10 GiB
+  after about 100 runs since 11-19 (about 100 MiB per run, with temp cleanup paused). Memory peak is 2b's 1,234 MiB
+  container.
+- **Retries:** 6 runs retried. The 3 that failed are the silent sources (37, 540, 545; 11-21 ruling), 3 attempts each.
+- **Holds:** 25 on 19 of 24 runs. The operator answered 14 by ear (two pages, 11-30). The rest were re-applied from
+  earlier rulings. Operator minutes were not timed. The canary was chosen for hard cases, so this hold rate is an upper
+  bound; the held-out set measures the real one.
+- **Paid calls:** gpt-5.6-luna, 192 calls, **$0.156** (structure $0.105, song introductions $0.021, sermon analysis
+  $0.010, edge sentence checks $0.004), about $0.0065 per service. **gpt-6-luna is unpriced:** no rate is on file. Its 50
+  structure calls used 556k input tokens (222k cached) and 207k output tokens, about 23k and 8.6k per service. **20 of
+  those 50 fell back from flex to the default tier** (the flex pool was full), at full price.
+- **Measurement fault:** every run's execution profile records ffmpeg width 1, while the workers ran width 3 (the clone's
+  `.env`, 11-30). The dispatching container was booted before that change, and the profile records the dispatcher's
+  configuration, not the workers' (memory: workers hold boot-time env). The width table in the report is therefore wrong
+  for this batch. The busy times above are not affected.
+
+**Settings for stage D (from these numbers):**
+- **Widths:** ffmpeg 3, whisper 1, LLM 1. Projection for the 765 services outside the canary at 49 min each (about 625
+  source hours): about 49 h of busy time on the busiest stage (ffmpeg), so about 2–3 days unattended with pipelining,
+  plus holds. The held-out set (40 services, 25.9 h) should take about 3 h of machine time.
+- **Free-space floor:** pause below 100 GiB free on Staging (404 GiB free on 12-02; stage D needs about 75 GiB while
+  cleanup is paused), and below 10 GiB free on the Mac's internal disk (Docker; 17 GiB free on 12-02; binlogs took
+  10 GiB in the 12-01 edge pass).
+- **Pause when:** a free-space floor is crossed; the same failure or hold reason repeats on 3 runs in a pass (a
+  repeatable defect: fix it, then re-run those cases); or the gpt-6-luna default-tier share stays above half over a pass.
+  Resume after the cause is fixed, then compare one cut with an unpaused cut (2a's missing comparison).
+- **Spend check between passes:** this report with `--usage-log` over the pass window. gpt-6-luna needs a dated rate in
+  the price snapshot before stage D. Without one, those calls are listed as unpriced and are left out of the total.
+
+**Stage D held-out set named 12-02:** 40 services, 25.9 source hours
+(`storage/scratch/audio-only-20261118/stage-d/held-out.json`, drawn by `select.py`, seed 20261202, occasions in
+`select.out`). Drawn from the 731 services left after removing the canary (24), the two 2c uploads, the 11 recordings
+the treatment listening rounds and refit used, and the 23 in the ao4 meter re-score. Spread by year in proportion to the
+pool, with at least 2 per year from 2003 to 2013. It includes 2 two-file services, 11 recordings over 2,700 s (the
+53-minute class) and 2 under 1,200 s; 22 morning, 18 evening. Each part's sha256 is recorded. Watch 235's faint-hymn start
+in these older tapes. The held-out set runs first in stage D, on the frozen revision, and nothing is tuned on it
+before that.
 
 **Pass:** §8's content, publication and effort criteria. A repeatable defect is fixed, and its cases are re-run before the
 773-recording dispatch (stage D, held-out set first, after the video round under G17).

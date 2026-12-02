@@ -19,9 +19,12 @@ archive canary re-run (W18, stage C part 3) → edge pass on the 450 → replay 
 
 **State 12-02:** stage C part 3 done (11-30); the edge pass on all 450 done (12-01, 0 failures); its replay traced and
 every listening page of 12-01 banked (last cut-changing commit `18c94eca2`). G7 findings A and B built 12-02 (audio
-plan, 11-30 G7 notes). Still before the freeze: W18 stage C parts 4–5 and the stage D held-out set; W10's server visit
-(rows 6, 15, 16); then W13 on the candidate — push, CI green, the guarded replay again (three cut-changing commits
-since the 12-01 replay), inventory, K21 recount, freeze record.
+plan, 11-30 G7 notes). W18 stage C part 5 (capacity) and the stage D held-out set were done 12-02 (audio plan §15.5).
+Still before the freeze: W18 part 4 (release rehearsal, on a clone moved to HEAD, because the export, release-hold
+and retirement code changed 12-02); W10's server visit (rows 6, 15, 16); then W13 on the candidate: push, CI green,
+the guarded replay again (it covers every cut-changing commit since the 12-01 replay at `4e5881ab3`, including
+12-02's `5c743c410` and Codex's `557683ee0` final-word guard, `eaff69c7b` reading boundaries and `818e0ed9e`
+short-sermon silence; for the last, check 514, 535 and 498), inventory, K21 recount, freeze record.
 
 **Start here (11-17):** [§4.1f "Work packages to the last round"](#work-packages-to-the-last-round-review-2026-11-17--follow-these-the-text-below-is-the-record)
 is the ordered list of everything left (W1–W17), with a done-when for each and the operator
