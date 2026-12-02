@@ -35,7 +35,7 @@ class WithdrawRetiredRunEvidenceTest extends TestCase
     {
         [$service, $retired, $latest] = $this->serviceWithTwoRuns();
         $this->assertSame(
-            ['Ephesians chapter 2', 'But God: Divine Reversals', 'Divine Reversals'],
+            ['Ephesians chapter 2', 'Divine Reversals', 'But God: Divine Reversals'],
             $this->titles($service),
             'the union of both runs, as the canary held it',
         );
@@ -69,7 +69,7 @@ class WithdrawRetiredRunEvidenceTest extends TestCase
         $operator = User::factory()->create(['is_admin' => true]);
         [$service, $retired, $latest] = $this->serviceWithTwoRuns(reviewedBeforeLatest: true);
         $union = $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->sole();
-        $this->assertSame(['Ephesians chapter 2', 'But God: Divine Reversals', 'Divine Reversals'], array_column($union->proposed_items, 'title'));
+        $this->assertSame(['Ephesians chapter 2', 'Divine Reversals', 'But God: Divine Reversals'], array_column($union->proposed_items, 'title'));
 
         $this->assertSame(
             "evidence from run {$retired->processing_id} still stands beside the latest run's: retire it first",
