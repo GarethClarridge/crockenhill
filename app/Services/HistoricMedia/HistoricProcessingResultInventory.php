@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\HistoricMedia;
 
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Enums\SermonSourceType;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
@@ -14,6 +15,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\SongVideo;
 use App\Support\CanonicalJson;
+use App\Support\PlayedRecordingPartners;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;
@@ -478,6 +480,20 @@ class HistoricProcessingResultInventory
         }
 
         $metadata = $this->withoutLocalSectionState($metadata);
+        if (isset($metadata[MarkPlayedRecordingSongs::METADATA_KEY])) {
+            $keys = array_values(array_unique([
+                ...$section->playedRecordingPartnerKeys(),
+                ...array_keys(PlayedRecordingPartners::byLocalIds($section->legacyPlayedRecordingPartnerIds())),
+            ]));
+            sort($keys);
+
+            if ($keys === []) {
+                unset($metadata[MarkPlayedRecordingSongs::METADATA_KEY]);
+            } else {
+                $metadata[MarkPlayedRecordingSongs::METADATA_KEY] = ['partner_keys' => $keys];
+            }
+        }
+
         $boundaryInputs = [];
 
         foreach ($metadata as $key => $value) {

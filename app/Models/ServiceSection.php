@@ -19,6 +19,7 @@ use App\Services\ChurchService\TalkReadingPairing;
 use App\Support\BirthdaySong;
 use App\Support\MediaAssetPath;
 use App\Support\MediaProcessingVersion;
+use App\Support\PlayedRecordingPartners;
 use Database\Factories\ServiceSectionFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -365,7 +366,8 @@ class ServiceSection extends Model
      */
     public function isPlayedRecording(): bool
     {
-        return $this->section_type === ServiceSectionType::Song && $this->playedRecordingPartners() !== [];
+        return $this->section_type === ServiceSectionType::Song
+            && ($this->playedRecordingPartnerKeys() !== [] || $this->legacyPlayedRecordingPartnerIds() !== []);
     }
 
     /**
@@ -374,6 +376,26 @@ class ServiceSection extends Model
      * @return list<int>
      */
     public function playedRecordingPartners(): array
+    {
+        $ids = [
+            ...$this->legacyPlayedRecordingPartnerIds(),
+            ...array_map(static fn (ServiceSection $section): int => $section->id, array_values(PlayedRecordingPartners::resolve($this->playedRecordingPartnerKeys()))),
+        ];
+        sort($ids);
+
+        return array_values(array_unique($ids));
+    }
+
+    /** @return list<string> */
+    public function playedRecordingPartnerKeys(): array
+    {
+        $partners = $this->metadata?->toArray()[MarkPlayedRecordingSongs::METADATA_KEY]['partner_keys'] ?? [];
+
+        return is_array($partners) ? array_values(array_filter($partners, 'is_string')) : [];
+    }
+
+    /** @return list<int> */
+    public function legacyPlayedRecordingPartnerIds(): array
     {
         $partners = $this->metadata?->toArray()[MarkPlayedRecordingSongs::METADATA_KEY]['partners'] ?? [];
 

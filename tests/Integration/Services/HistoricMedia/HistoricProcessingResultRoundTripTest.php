@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services\HistoricMedia;
 
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Data\HistoricProcessingResultImportPlan;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Models\MediaProcessingLog;
@@ -88,6 +89,55 @@ class HistoricProcessingResultRoundTripTest extends TestCase
         );
 
         $this->assertSame($expectedHash, $targetGraph['logical_hash']);
+    }
+
+    #[Test]
+    public function played_recording_partners_survive_new_database_ids(): void
+    {
+        $this->buildSourceGraph();
+        $run = MediaProcessingLog::query()->where('processing_id', self::PROCESSING_ID)->firstOrFail();
+        $otherRun = MediaProcessingLog::factory()->livestream()->create(['processing_id' => 'partner-run']);
+        $fields = [
+            'section_type' => 'song',
+            'section_order' => 1,
+            'start_time' => 130,
+            'end_time' => 280,
+            'duration' => 150,
+            'church_service_item_id' => null,
+            'source_segment_ids' => [],
+            'extracted_video_path' => null,
+            'extracted_audio_path' => null,
+        ];
+        $partner = $otherRun->serviceSections()->create(ServiceSection::factory()->raw($fields));
+        $song = $run->serviceSections()->create(ServiceSection::factory()->raw([
+            ...$fields,
+            'section_order' => 2,
+            'metadata' => ['played_recording' => ['partners' => [$partner->id]]],
+        ]));
+        $inventory = app(HistoricProcessingResultInventory::class);
+        $graph = $inventory->build($run->fresh());
+        $assets = $this->stageAssetsFor($graph);
+        $this->tearDownSourceGraph();
+        $partner->delete();
+        $replacement = $otherRun->serviceSections()->create(ServiceSection::factory()->raw($fields));
+        ServiceSection::factory()->create([...$fields, 'id' => $partner->id]);
+
+        $result = app(HistoricMediaGraphPersister::class)->persist(new HistoricProcessingResultImportPlan(
+            classification: 'create',
+            reason: 'Import the played-recording mark into a database with different row IDs.',
+            planHash: str_repeat('a', 64),
+            bundleHash: str_repeat('b', 64),
+            service: ['media_graph' => $graph],
+            assets: $assets,
+        ));
+
+        $target = $result['processing_log']->serviceSections()->where('section_order', 2)->firstOrFail();
+        app(MarkPlayedRecordingSongs::class)($result['processing_log']);
+
+        $this->assertNotSame($song->id, $target->id);
+        $this->assertTrue($target->fresh()->isPlayedRecording());
+        $this->assertSame([$replacement->id], $target->fresh()->playedRecordingPartners());
+        $this->assertSame($graph['logical_hash'], $inventory->build($result['processing_log']->fresh())['logical_hash']);
     }
 
     /**

@@ -13,6 +13,8 @@ use App\Services\ChurchService\SectionPublication\SongPublicationHandler;
 use App\Services\ChurchService\SectionPublication\UnrecordedSongReview;
 use App\Services\Media\Audio\LoudnessEnvelope;
 use App\Services\Media\Audio\PlayedRecordingMatcher;
+use App\Support\PlayedRecordingPartners;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Mark the song sections of a run that play a recording another song section also plays (register
@@ -51,7 +53,7 @@ class MarkPlayedRecordingSongs
     {
         $this->dropVanishedPartners();
 
-        if ($run->superseded_by_processing_log_id !== null) {
+        if ($run->superseded_at !== null || $run->superseded_by_processing_log_id !== null) {
             return ['marked' => []];
         }
 
@@ -61,7 +63,7 @@ class MarkPlayedRecordingSongs
             return ['marked' => []];
         }
 
-        $sections = ServiceSection::query()
+        $sections = ServiceSection::query()->with('processingLog')
             ->where('media_processing_log_id', $run->id)
             ->where('section_type', ServiceSectionType::Song)
             ->orderBy('start_time')
@@ -124,6 +126,7 @@ class MarkPlayedRecordingSongs
             ->join('media_processing_logs', 'media_processing_logs.id', '=', 'service_sections.media_processing_log_id')
             ->where('service_sections.section_type', ServiceSectionType::Song->value)
             ->where('service_sections.id', '!=', $section->id)
+            ->whereNull('media_processing_logs.superseded_at')
             ->whereNull('media_processing_logs.superseded_by_processing_log_id')
             ->where('service_section_audio_fingerprints.version', LoudnessEnvelope::VERSION)
             ->where(function ($query) use ($run, $section): void {
@@ -163,58 +166,82 @@ class MarkPlayedRecordingSongs
      */
     private function apply(ServiceSection $section, array $partners): void
     {
-        $previous = $section->playedRecordingPartners();
-        $this->write($section, $partners);
+        $matched = PlayedRecordingPartners::byLocalIds($partners);
+        $previous = $section->playedRecordingPartnerKeys();
+        $resolved = PlayedRecordingPartners::resolve($previous);
+        $measuredIds = ServiceSectionAudioFingerprint::query()
+            ->whereIn('service_section_id', array_column($resolved, 'id'))
+            ->where('version', LoudnessEnvelope::VERSION)
+            ->pluck('service_section_id')->all();
+        $disproved = array_filter(
+            array_diff_key($resolved, $matched),
+            static fn (ServiceSection $former): bool => in_array($former->id, $measuredIds, true),
+        );
 
-        foreach ($partners as $partnerId) {
-            $partner = ServiceSection::query()->find($partnerId);
-
-            if ($partner instanceof ServiceSection) {
-                $this->write($partner, [...$partner->playedRecordingPartners(), $section->id]);
-            }
+        $this->changePartners($section, add: array_keys($matched), remove: array_keys($disproved));
+        $sectionKey = PlayedRecordingPartners::key($section);
+        foreach ($matched as $partner) {
+            $this->changePartners($partner, add: [$sectionKey]);
         }
 
-        foreach (array_diff($previous, $partners) as $formerId) {
-            $former = ServiceSection::query()->find($formerId);
-
-            if ($former instanceof ServiceSection) {
-                $this->write($former, array_diff($former->playedRecordingPartners(), [$section->id]));
-            }
+        foreach ($disproved as $former) {
+            $this->changePartners($former, remove: [$sectionKey]);
         }
     }
 
-    /**
-     * Partners deleted by another run's re-detection leave a section marked against nothing.
+    /** @param list<string> $add
+     * @param  list<string>  $remove
      */
+    private function changePartners(ServiceSection $section, array $add = [], array $remove = []): void
+    {
+        DB::transaction(function () use ($section, $add, $remove): void {
+            $locked = ServiceSection::query()->lockForUpdate()->find($section->id);
+            if ($locked instanceof ServiceSection) {
+                $this->write($locked, [...array_diff($locked->playedRecordingPartnerKeys(), $remove), ...$add]);
+            }
+        });
+    }
+
     private function dropVanishedPartners(): void
     {
         $marked = ServiceSection::query()->whereNotNull('metadata->'.self::METADATA_KEY)->get();
-
         if ($marked->isEmpty()) {
             return;
         }
 
-        $all = $marked->flatMap(static fn (ServiceSection $section): array => $section->playedRecordingPartners())->unique()->values()->all();
-        $existing = ServiceSection::query()->whereIn('id', $all)->where('section_type', ServiceSectionType::Song)->pluck('id')->all();
+        $legacyIds = array_values($marked->flatMap(static fn (ServiceSection $section): array => $section->legacyPlayedRecordingPartnerIds())->unique()->all());
+        $legacyKeys = [];
+        foreach (PlayedRecordingPartners::byLocalIds($legacyIds) as $key => $partner) {
+            $legacyKeys[$partner->id] = $key;
+        }
+
+        $allKeys = array_values($marked->flatMap(static fn (ServiceSection $section): array => $section->playedRecordingPartnerKeys())
+            ->merge(array_values($legacyKeys))->unique()->all());
+        $available = PlayedRecordingPartners::resolve($allKeys);
+        $knownRuns = MediaProcessingLog::query()->whereIn('processing_id', PlayedRecordingPartners::runKeys($allKeys))
+            ->pluck('processing_id')->all();
 
         foreach ($marked as $section) {
-            $kept = array_intersect($section->playedRecordingPartners(), $existing);
+            $keys = $section->playedRecordingPartnerKeys();
+            $legacy = array_values(array_intersect_key($legacyKeys, array_flip($section->legacyPlayedRecordingPartnerIds())));
+            $remove = array_filter(array_diff($keys, array_keys($available)), static fn (string $key): bool => in_array(
+                explode('|', $key, 2)[0], $knownRuns, true,
+            ));
+            $add = array_values(array_intersect($legacy, array_keys($available)));
 
-            if (count($kept) !== count($section->playedRecordingPartners())) {
-                $this->write($section, $kept);
+            if ($remove !== [] || $section->legacyPlayedRecordingPartnerIds() !== []) {
+                $this->changePartners($section, add: $add, remove: array_values($remove));
             }
         }
     }
 
-    /**
-     * @param  array<int>  $partners
-     */
+    /** @param array<int, string> $partners */
     private function write(ServiceSection $section, array $partners): void
     {
-        $partners = array_values(array_unique(array_map('intval', $partners)));
+        $partners = array_values(array_unique($partners));
         sort($partners);
 
-        if ($partners === $section->playedRecordingPartners()) {
+        if ($partners === $section->playedRecordingPartnerKeys() && $section->legacyPlayedRecordingPartnerIds() === []) {
             return;
         }
 
@@ -223,7 +250,7 @@ class MarkPlayedRecordingSongs
         if ($partners === []) {
             unset($metadata[self::METADATA_KEY]);
         } else {
-            $metadata[self::METADATA_KEY] = ['partners' => $partners];
+            $metadata[self::METADATA_KEY] = ['partner_keys' => $partners];
         }
 
         $section->forceFill(['metadata' => ServiceSectionMetadata::fromArray($metadata)])->save();
