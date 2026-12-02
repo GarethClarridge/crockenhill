@@ -333,7 +333,7 @@ class HistoricProcessingResultBundle
                 throw new RuntimeException("{$nestedPath} contains a local database identity.");
             }
 
-            if (is_string($key) && preg_match('/(secret|token|queue|job|attempt|retry)/i', $key) === 1) {
+            if (is_string($key) && preg_match('/(secret|token|queue|job|attempt|retry)/i', $key) === 1 && ! self::isClassifierRecord($key, $path)) {
                 throw new RuntimeException("{$nestedPath} contains secret or runtime state.");
             }
 
@@ -366,6 +366,12 @@ class HistoricProcessingResultBundle
 
     private function isAllowedPathKey(string $key, string $parentPath): bool
     {
+        /** The run's artifact paths the serializer carries (HistoricProcessingMetadataSerializer::PORTABLE_KEYS). */
+        if (in_array($key, ['service_transcript_path', 'raw_service_transcript_path', 'compressed_service_audio_path', 'rms_log_path'], true)
+            && preg_match('/\Abundle\.services\.\d+\.media_graph\.metadata\z/', $parentPath) === 1) {
+            return true;
+        }
+
         if ($key !== 'path') {
             return in_array($key, HistoricProcessingResultAssetRole::allowedPathFields(), true);
         }
@@ -381,15 +387,27 @@ class HistoricProcessingResultBundle
 
     /**
      * Keys shaped like identities that the inventory carries as labels (HistoricProcessingResultInventory):
-     * a publication candidate's minted UUID, as `processing_id` is, and a talk-type rule's name, or null
-     * when no rule decided. A number under either key is a row and is still refused.
+     * a publication candidate's minted UUID, as `processing_id` is, a talk-type rule's name, or null
+     * when no rule decided, and a thumbnail's selected candidate label. A null identity names nothing
+     * local, as the inventory already reads it. A number under any of these keys is a row and is refused.
      */
     private static function isPortableLabel(string $key, mixed $value): bool
     {
         return match ($key) {
             'candidate_id' => is_string($value) && Str::isUuid($value),
             'rule_id' => $value === null || (is_string($value) && ! is_numeric($value)),
-            default => false,
+            'selected_thumbnail_candidate_id' => is_string($value) && ! is_numeric($value),
+            default => $value === null,
         };
+    }
+
+    /**
+     * A talk-type classifier's own record: its token limit is a setting and its attempt count a tally,
+     * though their names match the runtime-state words. Nowhere else.
+     */
+    private static function isClassifierRecord(string $key, string $parentPath): bool
+    {
+        return ($key === 'max_completion_tokens' && str_ends_with($parentPath, '.talk_type.versions'))
+            || ($key === 'attempts' && str_ends_with($parentPath, '.talk_type.provenance'));
     }
 }

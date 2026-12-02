@@ -124,6 +124,47 @@ class HistoricProcessingResultBundleTest extends TestCase
         (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$service]);
     }
 
+    /**
+     * Stage C part 4 (12-02), from walking every canary and video run with these rules: the bundle refused
+     * shapes the inventory and serializer carry on purpose. A run's portable artifact paths (233 video runs),
+     * a talk-type classifier's token limit and call count (42 and 40), a thumbnail's selected candidate label
+     * (20) and a null identity (5). Each still fails in any other form.
+     */
+    #[Test]
+    public function it_carries_the_portable_shapes_the_inventory_writes_and_nothing_wider(): void
+    {
+        $service = $this->service();
+        $service['media_graph']['metadata'] = ['service_transcript_path' => 'service-transcripts/2003-09-28/morning.json'];
+        $service['media_graph']['publications'] = [['publication_key' => 'main', 'thumbnail_metadata' => ['selected_thumbnail_candidate_id' => 'candidate-5']]];
+        $service['media_graph']['sections'][0]['metadata'] = [
+            'talk_type' => ['versions' => ['max_completion_tokens' => 8000], 'provenance' => ['attempts' => 1]],
+            'publication' => ['demoted' => ['previously_published_sermon_id' => null]],
+        ];
+
+        $bundle = (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$service]);
+
+        $this->assertSame('candidate-5', $bundle['services'][0]['media_graph']['publications'][0]['thumbnail_metadata']['selected_thumbnail_candidate_id']);
+
+        $refused = [
+            'numeric candidate label' => ['publications', [['publication_key' => 'main', 'thumbnail_metadata' => ['selected_thumbnail_candidate_id' => 7]]]],
+            'a real sermon id' => ['sections', [['section_key' => 'historic-run:section:1', 'metadata' => ['publication' => ['demoted' => ['previously_published_sermon_id' => 42]]]]]],
+            'attempts outside talk-type provenance' => ['sections', [['section_key' => 'historic-run:section:1', 'metadata' => ['retry_state' => ['attempts' => 3]]]]],
+            'a transcript path elsewhere' => ['sections', [['section_key' => 'historic-run:section:1', 'metadata' => ['service_transcript_path' => 'service-transcripts/x.json']]]],
+        ];
+
+        foreach ($refused as $case => [$field, $value]) {
+            $candidate = $this->service();
+            $candidate['media_graph'][$field] = $value;
+
+            try {
+                (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$candidate]);
+                $this->fail("The bundle carried {$case}.");
+            } catch (RuntimeException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
     #[Test]
     public function it_rejects_an_unclassified_relative_path_field(): void
     {
