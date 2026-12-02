@@ -890,11 +890,7 @@ class HistoricSermonReleaseBatchTest extends TestCase
      * an exact no-op, and the gate sits after the completed-attempt return so it
      * stays one even for content held since.
      *
-     * Asked of the service rather than the command, because that is the layer
-     * owning the guarantee. The command is separately not replayable at all: it
-     * writes a `release-batch-{key}` artifact each run, and
-     * `historic_import_artifacts` holds a unique index on
-     * (operation, artifact_key). That predates this gate and is left alone here.
+     * This exercises the service's completed-attempt gate directly.
      */
     #[Test]
     public function a_hold_raised_after_release_leaves_a_replay_an_exact_no_op(): void

@@ -6,6 +6,7 @@ namespace Tests\Integration\Services\ChurchService;
 
 use App\Actions\IngestChurchServiceSourceRevision;
 use App\Data\ChurchServiceSourceRevision;
+use App\Data\PortableChurchServiceSourceRevision;
 use App\Enums\ChurchServiceCanonicalFinalization;
 use App\Enums\ChurchServiceEvidenceKind;
 use App\Enums\ChurchServiceProposalStatus;
@@ -102,17 +103,24 @@ class ChurchServiceConvergenceBundleExporterTest extends TestCase
         $run = MediaProcessingLog::factory()->audio()->completed()->create(['processing_id' => 'g19-run', 'church_service_id' => $service->id]);
         $segment = LivestreamSegment::factory()->create(['media_processing_log_id' => $run->id, 'segment_index' => 3]);
         $record = ChurchServiceSourceRecord::factory()->create(['church_service_id' => $service->id, 'source' => ChurchServiceSource::Livestream, 'source_key' => 'g19-run|v1']);
-        ChurchServiceMergeProposal::factory()->create([
+        $sourceMetadata = [
+            'livestream_processing_id' => 'g19-run',
+            'livestream_projection' => ['confidence_level' => 'high', 'source_segment_ids' => [$segment->id], 'needs_manual_review' => false],
+        ];
+        $assertions = app(ChurchServiceAssertionNormalizer::class)->normalize([[
+            'position' => 1, 'type' => 'custom', 'title' => 'Sermon', 'metadata' => $sourceMetadata,
+        ]], ChurchServiceEvidenceKind::Observed);
+        $record->assertions()->createMany($assertions);
+        $projection = app(ChurchServiceProjector::class)->project(collect([$record->load('assertions.sourceRecord')]));
+        $proposal = ChurchServiceMergeProposal::factory()->create([
             'church_service_id' => $service->id, 'trigger_source_record_id' => $record->id,
+            'included_source_hashes' => [$record->revision_hash], 'proposed_hash' => $projection->hash,
             'field_decisions' => [['match_tier' => 1]],
             'conflicts' => [['kind' => 'unnormalized_legacy_items', 'canonical_identity' => 'custom:sermon']],
             'proposed_items' => [[
                 'canonical_identity' => 'custom:sermon', 'position' => 1, 'type' => 'custom', 'title' => 'Sermon',
                 'source' => 'livestream', 'section_type' => 'sermon', 'occurrence_state' => 'observed_only',
-                'metadata' => [
-                    'livestream_processing_id' => 'g19-run',
-                    'livestream_projection' => ['confidence_level' => 'high', 'source_segment_ids' => [$segment->id], 'needs_manual_review' => false],
-                ],
+                'metadata' => $sourceMetadata,
             ]],
         ]);
         $finalisation = app(OwnRunStructureFinalisation::class);
@@ -124,6 +132,25 @@ class ChurchServiceConvergenceBundleExporterTest extends TestCase
         $this->assertSame(['g19-run:segment:3'], $metadata['livestream_projection']['source_segment_keys']);
         $this->assertArrayNotHasKey('source_segment_ids', $metadata['livestream_projection']);
         $this->assertArrayNotHasKey('livestream_processing_id', $metadata);
+
+        $portableMetadata = [
+            'livestream_processing_key' => 'g19-run',
+            'livestream_projection' => ['confidence_level' => 'high', 'source_segment_keys' => ['g19-run:segment:3'], 'needs_manual_review' => false],
+        ];
+        $media = [[
+            'date' => '2004-09-26', 'service' => 'evening',
+            'media_graph' => ['processing_key' => 'g19-run'],
+            'livestream_source_revision' => PortableChurchServiceSourceRevision::seal(ChurchServiceSource::Livestream, [
+                'source_key' => $record->source_key, 'revision_hash' => $record->revision_hash,
+                'assertions' => [[...$assertions[0], 'metadata' => $portableMetadata]],
+            ]),
+        ]];
+        $portable = app(ChurchServiceConvergenceBundleExporter::class)->export([$service->id], str_repeat('1', 64), str_repeat('2', 64), ['format' => 'test-media', 'version' => 1], $media);
+        $review = $portable['services'][0]['review'];
+        $disposition = $review['proposal_dispositions'][0];
+        $this->assertStringEndsWith($proposal->proposed_hash, $disposition['source_proposal_identity']);
+        $this->assertNotSame($disposition['source_proposal_identity'], $disposition['proposal_identity']);
+        $this->assertContains($disposition['proposal_identity'], $review['decision_rules'][0]['proposal_identities']);
 
         $segment->delete();
         $this->expectExceptionMessage('segment that no longer exists');

@@ -31,7 +31,7 @@ class HistoricProcessingResultReadinessService
 
     public function audit(MediaProcessingLog $processingLog, ?string $expectedLogicalHash = null): HistoricProcessingResultReadiness
     {
-        $processingLog->loadMissing(['sermon', 'processingSteps', 'serviceSections']);
+        $processingLog->loadMissing(['sermon', 'processingSteps', 'serviceSections.publishedSermon']);
 
         // An excluded run (a rehearsal, a private occasion) is never exported, so nothing else about it is asked.
         // R2: a silent run that keeps a confirmed sermon without a recording exports that record, and is
@@ -86,7 +86,7 @@ class HistoricProcessingResultReadinessService
 
         if ($sermon === null) {
             // A run that adopted a better recording's sermon publishes none; the holder's run does.
-            if (! $processingLog->adoptedSermon() instanceof Sermon) {
+            if (! $processingLog->adoptedSermon() instanceof Sermon && ! $this->hasPublishedRecordedTalk($processingLog)) {
                 $reasons[] = 'Main sermon publication is missing.';
             }
         } else {
@@ -128,6 +128,21 @@ class HistoricProcessingResultReadinessService
             reasons: array_values(array_unique($reasons)),
             logicalHash: $logicalHash,
         );
+    }
+
+    private function hasPublishedRecordedTalk(MediaProcessingLog $run): bool
+    {
+        return $run->serviceSections->contains(function (ServiceSection $section): bool {
+            $talk = $section->publishedSermon;
+
+            return $section->section_type === ServiceSectionType::ShortTalk
+                && $section->publication_status === ServiceSectionPublicationStatus::Published
+                && ! $section->needs_manual_review
+                && $talk instanceof Sermon
+                && ! $talk->content_type->isSermon()
+                && $section->publicationTalkType() === $talk->content_type
+                && (filled($talk->audio_file_path) || filled($talk->video_file_path));
+        });
     }
 
     /**

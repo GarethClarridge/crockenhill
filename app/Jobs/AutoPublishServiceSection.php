@@ -10,6 +10,8 @@ use App\Models\HistoricImportNestedJob;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\SectionPublication\AutomaticPublicationJudgement;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
+use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
+use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -103,6 +105,12 @@ class AutoPublishServiceSection implements ShouldQueue
                 ]);
 
                 return;
+            }
+
+            if ($handler instanceof TalkPublicationHandler
+                && $section->publication_status === ServiceSectionPublicationStatus::NotApplicable
+                && ! app(ServiceSectionPublicationTransitionService::class)->transition($section, ServiceSectionPublicationStatus::PendingApproval)) {
+                throw new \RuntimeException('The talk could not enter the approval workflow.');
             }
 
             if ($section->publication_status === ServiceSectionPublicationStatus::PendingApproval) {

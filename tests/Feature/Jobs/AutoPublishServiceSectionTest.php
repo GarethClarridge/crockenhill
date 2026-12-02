@@ -6,6 +6,9 @@ namespace Tests\Feature\Jobs;
 
 use App\Data\ServiceSectionMetadata;
 use App\Enums\AudioProfile;
+use App\Enums\MediaOutputKind;
+use App\Enums\ProcessingIntent;
+use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
@@ -217,6 +220,44 @@ class AutoPublishServiceSectionTest extends TestCase
 
         $this->assertSame(ServiceSectionPublicationStatus::Approved, $section->fresh()->publication_status);
         $this->assertSame('automatic', $section->fresh()->metadata->raw['publication']['batch_approvals'][0]['source']);
+        Queue::assertPushed(PublishApprovedServiceSection::class, 1);
+    }
+
+    #[Test]
+    public function a_fresh_classified_partner_update_gets_its_approval_signature(): void
+    {
+        Storage::fake('public');
+        Queue::fake();
+        config(['media-processing.storage.sermon_disk' => 'public']);
+        $run = MediaProcessingLog::factory()->audio()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'extracted_date' => '2009-01-25',
+            'extracted_service' => SermonService::Evening,
+        ]);
+        $path = 'section-publications/elam.mp3';
+        Storage::disk('public')->put($path, 'candidate audio');
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
+            'confidence' => 1.0,
+            'needs_manual_review' => false,
+            'output_media_kind' => MediaOutputKind::Audio,
+            'extracted_audio_path' => $path,
+            'extracted_video_path' => null,
+            'metadata' => [
+                'talk_type' => ['reviewed' => ['value' => 'partner_update']],
+                'talk_speaker' => ['reviewed' => ['preacher_name' => 'Elam Ministries', 'source' => 'manual']],
+                'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
+            ],
+        ]);
+        $section = PublicationCandidateFixture::recordDigests($section);
+
+        (new AutoPublishServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+
+        $section->refresh();
+        $this->assertSame(ServiceSectionPublicationStatus::Approved, $section->publication_status);
+        $this->assertSame($section->classificationSignature(), $section->metadata?->raw['publication']['approved_signature']);
         Queue::assertPushed(PublishApprovedServiceSection::class, 1);
     }
 

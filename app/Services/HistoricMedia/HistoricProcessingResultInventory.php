@@ -627,7 +627,7 @@ class HistoricProcessingResultInventory
         $portable = [];
 
         foreach ($metadata as $key => $value) {
-            if (str_ends_with($key, '_user_id')) {
+            if ($key === 'user_id' || str_ends_with($key, '_user_id')) {
                 continue;
             }
 

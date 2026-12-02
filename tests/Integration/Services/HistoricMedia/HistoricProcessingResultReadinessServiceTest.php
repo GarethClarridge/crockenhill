@@ -226,6 +226,28 @@ class HistoricProcessingResultReadinessServiceTest extends TestCase
         $this->assertNotContains('Main sermon publication is missing.', $readiness->audit($adopting->fresh())->reasons);
     }
 
+    #[Test]
+    public function a_reviewed_talk_with_recorded_audio_can_export_without_a_main_sermon(): void
+    {
+        $run = MediaProcessingLog::factory()->audio()->completed()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_id' => null,
+        ]);
+        $talk = Sermon::factory()->create(['content_type' => 'partner_update', 'audio_file_path' => 'elam.mp3']);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'publication_status' => ServiceSectionPublicationStatus::Published,
+            'published_sermon_id' => $talk->id,
+            'metadata' => ['talk_type' => ['reviewed' => ['value' => 'partner_update']]],
+        ]);
+        $readiness = app(HistoricProcessingResultReadinessService::class);
+
+        $this->assertNotContains('Main sermon publication is missing.', $readiness->audit($run)->reasons);
+        $talk->update(['audio_file_path' => null, 'video_file_path' => null]);
+        $this->assertContains('Main sermon publication is missing.', $readiness->audit($run->fresh())->reasons);
+    }
+
     /** An excluded run (a rehearsal, a private occasion) is never exported, whatever its metadata holds. */
     #[Test]
     public function an_excluded_run_is_not_exported(): void

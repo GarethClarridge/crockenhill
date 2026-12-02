@@ -107,6 +107,7 @@ class HistoricProcessingResultBundleImporter
     public function persistPreparedService(
         HistoricProcessingResultImportPlan $plan,
         string $planHash,
+        bool $deferServiceItemLinks = false,
     ): array {
         if (! hash_equals($plan->planHash, $planHash)) {
             throw new RuntimeException('Historic processing import plan hash does not match.');
@@ -126,7 +127,7 @@ class HistoricProcessingResultBundleImporter
             throw new RuntimeException("Historic processing import is {$plan->classification}: {$plan->reason}");
         }
 
-        return $this->persister->persist($plan);
+        return $this->persister->persist($plan, $deferServiceItemLinks);
     }
 
     /**

@@ -6,6 +6,7 @@ namespace App\Services\HistoricMedia;
 
 use App\Actions\SaveSermonDetails;
 use App\Enums\SermonService;
+use App\Enums\TalkType;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
@@ -129,7 +130,9 @@ class ProductionSermonBinding
             }
             $main = $this->mainPublication($service);
             $allocation = null;
-            if ($row === null) {
+            if ($main === null) {
+                $this->assertSectionOnlyBinding($service, $target, array_keys($sectionTargets));
+            } elseif ($row === null) {
                 foreach ($census['sermons'] as $candidate) {
                     if ($this->sameService($candidate, $service) && $candidate['content_type'] === $main['content_type']) {
                         throw new RuntimeException('Explicit create has an unmapped census sermon; enumerate its replacement or exclude the run.');
@@ -160,7 +163,7 @@ class ProductionSermonBinding
                 $this->validateOldAssets($row);
                 $this->retarget($service, $main['slug'], $row['slug'], true);
             }
-            $sectionEntries = $this->bindSectionTargets($service, $census['sermons'], $sectionTargets, $this->mainPublication($service)['slug']);
+            $sectionEntries = $this->bindSectionTargets($service, $census['sermons'], $sectionTargets, $this->mainPublication($service)['slug'] ?? null);
             $absorbedEntries = [];
             foreach ($absorbedTargets as $absorbedTarget) {
                 $absorbedRow = $census['sermons'][$absorbedTarget] ?? null;
@@ -230,12 +233,21 @@ class ProductionSermonBinding
             $this->validateSectionTargets($entry, $service, $targets);
             $this->validateAbsorbedTargets($entry, $service, $targets);
             $corrections = $this->normaliseCorrections($entry['corrections'] ?? null, $target);
+            $main = $this->mainPublication($service);
+            if ($main === null) {
+                $this->assertSectionOnlyBinding($service, $target, array_column($entry['section_targets'] ?? [], 'section_key'));
+                if ($entry['previous_row'] !== null || ($entry['slug_allocation'] ?? null) !== null) {
+                    throw new RuntimeException('A section-only binding cannot carry a main replacement or slug allocation.');
+                }
+
+                continue;
+            }
+
             if ($target === null) {
                 if ($entry['previous_row'] !== null) {
                     throw new RuntimeException('Create binding carries a replacement row.');
                 }
                 $allocation = $entry['slug_allocation'] ?? null;
-                $main = $this->mainPublication($service);
                 if ($allocation !== null && (! is_array($allocation)
                     || ! is_string($allocation['source_slug'] ?? null) || ! is_string($allocation['allocated_slug'] ?? null)
                     || $allocation['source_slug'] === $allocation['allocated_slug']
@@ -249,13 +261,13 @@ class ProductionSermonBinding
             $row = $entry['previous_row'];
             if (! is_int($target) || $target < 1 || isset($targets[$target]) || ! is_array($row)
                 || ($row['id'] ?? null) !== $target || ! $this->sameService($row, $service, $corrections)
-                || ($row['slug'] ?? null) !== $this->mainPublication($service)['slug']
-                || ($row['content_type'] ?? null) !== $this->mainPublication($service)['content_type']) {
+                || ($row['slug'] ?? null) !== $main['slug']
+                || ($row['content_type'] ?? null) !== $main['content_type']) {
                 throw new RuntimeException('Invalid, duplicate or mismatched production binding target.');
             }
             $targets[$target] = true;
             $this->validateOldAssets($row);
-            $this->guardPlayableIncumbent($row, $this->mainPublication($service), $service);
+            $this->guardPlayableIncumbent($row, $main, $service);
         }
     }
 
@@ -333,9 +345,12 @@ class ProductionSermonBinding
         $history = $target->getAttribute('media_replacement_history') ?? [];
         $matching = array_values(array_filter($history, fn (array $item): bool => ($item['binding_hash'] ?? null) === $entry['binding_hash']));
         if ($matching !== []) {
+            // Eloquent's JSON cast stores whole-valued floats as integers.
+            $expectedStoredRow = json_decode(json_encode($entry['previous_row'], JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+            $storedRowHash = CanonicalJson::hash($matching[0]['previous_row'] ?? null);
             if (count($matching) !== 1 || ($matching[0]['processing_key'] ?? null) !== $entry['processing_key']
                 || ($matching[0]['census_sha256'] ?? null) !== $entry['census_sha256']
-                || CanonicalJson::hash($matching[0]['previous_row'] ?? null) !== $entry['previous_row_hash']
+                || ($storedRowHash !== $entry['previous_row_hash'] && $storedRowHash !== CanonicalJson::hash($expectedStoredRow))
                 || $target->livestream_processing_id !== $entry['processing_key']
                 || $target->slug !== $entry['previous_row']['slug']
                 || ! $this->ownsReplacement($entry, $target)) {
@@ -422,7 +437,7 @@ class ProductionSermonBinding
      * @param  array<string, int>  $sectionTargets
      * @return list<array{section_key: string, target_sermon_id: int, previous_row: array<string, mixed>, previous_row_hash: string}>
      */
-    private function bindSectionTargets(array &$service, array $census, array $sectionTargets, string $mainSlug): array
+    private function bindSectionTargets(array &$service, array $census, array $sectionTargets, ?string $mainSlug): array
     {
         $entries = [];
         $censusSlugs = array_column($census, 'slug');
@@ -689,6 +704,16 @@ class ProductionSermonBinding
      */
     public function comparableHash(array $graph, ?array $entry, bool $expected = false): string
     {
+        return $this->comparableGraph($graph, $entry, $expected)['logical_hash'];
+    }
+
+    /**
+     * @param  array<string, mixed>  $graph
+     * @param  array<string, mixed>|null  $entry
+     * @return array<string, mixed>
+     */
+    public function comparableGraph(array $graph, ?array $entry, bool $expected = false): array
+    {
         $rows = ($entry['target_sermon_id'] ?? null) === null ? [] : [$entry['previous_row']];
 
         foreach ($entry['section_targets'] ?? [] as $section) {
@@ -696,7 +721,7 @@ class ProductionSermonBinding
         }
 
         if ($rows === []) {
-            return $graph['logical_hash'];
+            return $graph;
         }
 
         foreach ($rows as $row) {
@@ -718,7 +743,9 @@ class ProductionSermonBinding
             $graph = $this->maskKeptEditorial($graph, $row['slug']);
         }
 
-        return app(HistoricProcessingResultInventory::class)->logicalHash($graph);
+        $graph['logical_hash'] = app(HistoricProcessingResultInventory::class)->logicalHash($graph);
+
+        return $graph;
     }
 
     /**
@@ -761,23 +788,71 @@ class ProductionSermonBinding
 
     /**
      * @param  array<string, mixed>  $service
-     * @return array<string, mixed>
+     * @return array<string, mixed>|null
      */
-    private function mainPublication(array $service): array
+    private function mainPublication(array $service): ?array
     {
-        $main = array_values(array_filter($service['media_graph']['publications'] ?? [], fn (array $item): bool => ($item['section_key'] ?? null) === null));
+        $publications = $service['media_graph']['publications'] ?? [];
+        $main = array_values(array_filter($publications, fn (array $item): bool => ($item['section_key'] ?? null) === null));
+        if ($main === [] && $publications !== []) {
+            return null;
+        }
+
         if (count($main) !== 1 || ($main[0]['date'] ?? null) !== $service['date'] || ($main[0]['service'] ?? null) !== $service['service']) {
             throw new RuntimeException('Production binding requires one main publication with matching service identity.');
         }
+
+        $this->assertPublicationAssetRoles($service, $main[0], main: true);
+
+        return $main[0];
+    }
+
+    /**
+     * @param  array<string, mixed>  $service
+     * @param  list<int|string>  $sectionKeys
+     */
+    private function assertSectionOnlyBinding(array $service, mixed $target, array $sectionKeys): void
+    {
+        $publications = $service['media_graph']['publications'];
+        $publishedKeys = array_column($publications, 'section_key');
+        sort($publishedKeys, SORT_STRING);
+        sort($sectionKeys, SORT_STRING);
+        if ($target !== null || $publishedKeys !== $sectionKeys) {
+            throw new RuntimeException('A section-only binding must explicitly replace every publication by section and has no main target.');
+        }
+
+        foreach ($publications as $publication) {
+            $type = TalkType::tryFrom((string) ($publication['content_type'] ?? ''));
+            if ($type === null || $type->isSermon() || ($publication['date'] ?? null) !== $service['date']
+                || ($publication['service'] ?? null) !== $service['service']
+                || (blank($publication['audio_file_path'] ?? null) && blank($publication['video_file_path'] ?? null))) {
+                throw new RuntimeException('A section-only binding requires recorded talks with matching service identity.');
+            }
+
+            $this->assertPublicationAssetRoles($service, $publication, main: false);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $service
+     * @param  array<string, mixed>  $publication
+     */
+    private function assertPublicationAssetRoles(array $service, array $publication, bool $main): void
+    {
         $roles = array_merge([], ...array_column($service['assets'], 'roles'));
-        foreach (['audio_file_path', 'video_file_path', 'transcript_file_path', 'thumbnail_file_path'] as $field) {
-            if (is_string($main[0][$field] ?? null) && $main[0][$field] !== ''
-                && ! in_array('publication:main:'.$field, $roles, true)) {
-                throw new RuntimeException('Production binding main publication is missing a replacement asset role: '.$field);
+        foreach (HistoricProcessingResultAssetRole::PUBLICATION_FIELDS as $field) {
+            $path = $publication[$field] ?? null;
+            if (! is_string($path) || $path === '') {
+                continue;
+            }
+
+            $role = HistoricProcessingResultAssetRole::publicationField($publication['publication_key'], $field);
+            if (! in_array($role, $roles, true) && (! $main || ! in_array('publication:main:'.$field, $roles, true))) {
+                $label = $main ? 'main publication' : 'section publication';
+                throw new RuntimeException("Production binding {$label} is missing a replacement asset role: {$field}");
             }
         }
 
-        return $main[0];
     }
 
     /** @return array{sermons: array<int, array<string, mixed>>, sha256: string, header: array<string, mixed>} */

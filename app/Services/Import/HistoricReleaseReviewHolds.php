@@ -228,42 +228,35 @@ class HistoricReleaseReviewHolds
 
         $sermonIds = array_map(static fn (Sermon $sermon): int => $sermon->id, $sermons);
 
-        /**
-         * A quarantined sermon has no `published_service_section` yet — that
-         * link is written *at* publication — so the obvious relation reads as
-         * "no sections held" for every record a release could ever name. The
-         * run is the only join that exists before release.
-         *
-         * @var array<int, int> $sermonIdByLog
-         */
-        $sermonIdByLog = MediaProcessingLog::query()
+        $targetsByRun = [];
+        $mainTargets = MediaProcessingLog::query()
             ->whereIn('sermon_id', $sermonIds)
-            ->pluck('sermon_id', 'id')
-            ->all();
-
-        if ($sermonIdByLog === []) {
-            return array_map(
-                static fn (int $id): string => "Sermon {$id} has no processing run, so its review state cannot be established.",
-                $sermonIds,
-            );
+            ->pluck('sermon_id', 'id');
+        foreach ($mainTargets as $runId => $sermonId) {
+            $targetsByRun[$runId][$sermonId] = $sermonId;
         }
 
-        $holds = [];
+        $sectionTargets = ServiceSection::query()
+            ->whereIn('published_sermon_id', $sermonIds)
+            ->get(['media_processing_log_id', 'published_sermon_id']);
+        foreach ($sectionTargets as $section) {
+            $targetsByRun[$section->media_processing_log_id][$section->published_sermon_id] = $section->published_sermon_id;
+        }
+
+        $covered = array_merge([], ...array_values($targetsByRun));
+        $holds = array_values(array_map(
+            static fn (int $id): string => "Sermon {$id} has no processing run, so its review state cannot be established.",
+            array_diff($sermonIds, $covered),
+        ));
 
         $sectionsByLog = ServiceSection::query()
-            ->whereIn('media_processing_log_id', array_keys($sermonIdByLog))
+            ->whereIn('media_processing_log_id', array_keys($targetsByRun))
             ->orderBy('media_processing_log_id')
             ->orderBy('start_time')
             ->get()
             ->groupBy('media_processing_log_id');
 
         foreach ($sectionsByLog as $logId => $runSections) {
-            $sermonId = $sermonIdByLog[$logId] ?? null;
-
-            if ($sermonId === null) {
-                continue;
-            }
-
             foreach ($runSections->where('needs_manual_review', true) as $section) {
                 $reason = $this->sermonHoldReason($section, array_values($runSections->all()));
 
@@ -271,7 +264,9 @@ class HistoricReleaseReviewHolds
                     continue;
                 }
 
-                $holds[] = "Sermon {$sermonId} is held for review: {$reason}.";
+                foreach ($targetsByRun[$logId] as $sermonId) {
+                    $holds[] = "Sermon {$sermonId} is held for review: {$reason}.";
+                }
             }
         }
 

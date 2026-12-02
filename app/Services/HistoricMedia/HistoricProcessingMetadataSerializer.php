@@ -83,6 +83,8 @@ class HistoricProcessingMetadataSerializer
         'cached_local_video_path',
         'concatenated_source_restage',
         'corpus_rerun',
+        // Retiring the source run uses these local IDs to remove rows it created.
+        'created_sermon_ids',
         'date_extraction_method',
         'embedded_id3_metadata',
         'exclusion',

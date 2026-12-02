@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Data\ChurchServiceProjection;
 use App\Data\ChurchServiceSourceIngestionResult;
 use App\Data\ChurchServiceSourceRevision;
+use App\Data\PortableChurchServiceSourceRevision;
 use App\Enums\ChurchServiceCanonicalFinalization;
 use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\ChurchServiceSource;
@@ -37,8 +38,9 @@ class IngestChurchServiceSourceRevision
         ChurchServiceSourceRevision $revision,
         bool $project = true,
         bool $dispatchEvents = true,
+        ?PortableChurchServiceSourceRevision $portableRevision = null,
     ): ChurchServiceSourceIngestionResult {
-        $revisionHash = CanonicalJson::hash([
+        $revisionHash = $portableRevision?->hashFor($revision) ?? CanonicalJson::hash([
             'assertions' => $this->portableAssertions($revision->assertions),
             'service_content' => $revision->serviceContent,
             // Content equality does not make a source authority replay-safe. A

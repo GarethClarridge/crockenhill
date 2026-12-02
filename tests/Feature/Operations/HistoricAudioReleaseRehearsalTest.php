@@ -102,12 +102,16 @@ class HistoricAudioReleaseRehearsalTest extends TestCase
         $before = [$main->id => $this->surfaces($main), $partner->id => $this->surfaces($partner)];
         $this->assertSame(200, $before[$main->id]['page']);
 
+        $runAudioPath = str_repeat('recording-', 11).'.mp3';
+        $graph['run']['audio_file_path'] = $runAudioPath;
         $bound = $this->bindTo($graph, [
-            'approved.mp3' => ['approved audio', 'audio', ['publication:main:audio_file_path']],
+            'approved.mp3' => ['approved audio', 'audio', ['publication:approved-run:main:sermon:audio_file_path']],
             'partner.mp3' => ['approved partner audio', 'audio', ["publication:{$sectionKey}:sermon:audio_file_path", "section:{$sectionKey}:extracted_audio_path"]],
+            $runAudioPath => ['service audio', 'audio', ['run_audio_file_path']],
         ], ['target_sermon_id' => $main->id, 'section_targets' => [$sectionKey => $partner->id]]);
         $operation = $this->operationFor($bound);
         $run = $this->import($bound, $operation);
+        $this->assertLessThanOrEqual(255, strlen((string) $run->audio_file_path));
 
         $afterImport = $this->surfaces($main->fresh());
         $this->assertSame([9235, 9233], [$run->sermon_id, ServiceSection::query()->where('media_processing_log_id', $run->id)->whereNotNull('published_sermon_id')->value('published_sermon_id')]);
@@ -171,7 +175,8 @@ class HistoricAudioReleaseRehearsalTest extends TestCase
         $this->assertSame([200, true, true], [$rolledBack['page'], $rolledBack['in_feed'], $rolledBack['in_sitemap']]);
         $this->assertSame('old part two audio', Storage::disk('production')->get('old-part-two.mp3'));
 
-        $this->artisan('historic-import:release-batch', ['authorisation' => $path]);
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path])->assertSuccessful();
+        $this->assertSame(1, $operation->artifacts()->where('artifact_key', 'release-batch-rehearsal')->count());
         $retried = $this->surfaces($absorbed->fresh());
         $this->assertSame($rolledBack, $retried, 'a retried release leaves the restored part restored');
         $this->assertSame(200, $this->surfaces($survivor->fresh())['page']);
@@ -209,26 +214,57 @@ class HistoricAudioReleaseRehearsalTest extends TestCase
         $this->recordStages('silent-opposite-playable', ['before' => $before, 'after_refused_binding' => $this->surfaces($incumbent->fresh())]);
     }
 
+    #[Test]
+    public function a_talk_only_run_releases_into_its_explicit_section_target(): void
+    {
+        $artifactPath = 'service-transcripts/elam.json';
+        [$graph, $sectionKey] = $this->stagingRun(null, [
+            'slug' => 'elam-staging', 'content_type' => 'partner_update', 'audio_file_path' => 'partner.mp3',
+        ], ['service_artifacts' => [['kind' => 'normalized', 'path' => $artifactPath]]]);
+        $incumbent = $this->productionSermon(9493, 'elam-incumbent', 'old-elam.mp3', 'old Elam audio');
+        $bound = $this->bindTo($graph, [
+            'partner.mp3' => ['approved Elam audio', 'audio', [
+                "publication:{$sectionKey}:partner_update:audio_file_path", "section:{$sectionKey}:extracted_audio_path",
+            ]],
+            $artifactPath => ['{}', 'transcript', ['service_artifact:normalized:'.hash('sha256', $artifactPath)]],
+        ], ['target_sermon_id' => null, 'section_targets' => [$sectionKey => $incumbent->id]]);
+        $operation = $this->operationFor($bound);
+        $run = $this->import($bound, $operation);
+        $this->assertNull($run->sermon_id);
+        $this->assertSame($incumbent->id, $run->serviceSections()->sole()->published_sermon_id);
+        $this->assertSame(
+            'already_present',
+            app(HistoricProcessingResultBundleImporter::class)->prepareService($bound, 0, $operation)->classification,
+        );
+
+        $this->release($operation, [$incumbent->id]);
+
+        $incumbent->refresh();
+        $this->assertSame('elam-incumbent', $incumbent->slug);
+        $this->assertSame('partner_update', $incumbent->content_type->value);
+        $this->assertSame('approved Elam audio', Storage::disk('production')->get((string) $incumbent->audio_file_path));
+    }
+
     /**
      * A staging run and its graph, with the staging rows then removed, so nothing in the destination shares
      * a primary key with them.
      *
-     * @param  array<string, mixed>  $sermon
+     * @param  array<string, mixed>|null  $sermon
      * @param  array<string, mixed>|null  $partner
      * @param  array<string, mixed>  $runMetadata
      * @return array{0: array<string, mixed>, 1: string|null}
      */
-    private function stagingRun(array $sermon, ?array $partner = null, array $runMetadata = []): array
+    private function stagingRun(?array $sermon, ?array $partner = null, array $runMetadata = []): array
     {
         $common = [
             'date' => '2026-08-02', 'service' => 'morning', 'content_type' => 'sermon', 'reference' => null,
             'preacher' => 'Unknown', 'preacher_id' => null, 'video_file_path' => null,
             'transcript_file_path' => null, 'thumbnail_file_path' => null,
         ];
-        $localMain = Sermon::factory()->create([...$common, 'title' => 'Approved local title', ...$sermon]);
+        $localMain = $sermon === null ? null : Sermon::factory()->create([...$common, 'title' => 'Approved local title', ...$sermon]);
         $localPartner = $partner === null ? null : Sermon::factory()->create([...$common, ...$partner]);
         $run = MediaProcessingLog::factory()->audio()->completed()->create([
-            'processing_id' => 'approved-run', 'sermon_id' => $localMain->id, 'file_hash' => str_repeat('e', 64),
+            'processing_id' => 'approved-run', 'sermon_id' => $localMain?->id, 'file_hash' => str_repeat('e', 64),
             'audio_file_path' => null, 'video_file_path' => null, 'transcript_file_path' => null, 'church_service_id' => null,
             'processing_metadata' => ['service_artifacts' => [], ...$runMetadata],
         ]);
@@ -244,7 +280,7 @@ class HistoricAudioReleaseRehearsalTest extends TestCase
 
         $section?->deleteQuietly();
         $localPartner?->deleteQuietly();
-        $localMain->deleteQuietly();
+        $localMain?->deleteQuietly();
         $run->deleteQuietly();
 
         return [$graph, $sectionKey];

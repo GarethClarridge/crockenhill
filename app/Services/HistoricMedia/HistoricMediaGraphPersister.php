@@ -45,15 +45,15 @@ class HistoricMediaGraphPersister
     /**
      * @return array{processing_log: MediaProcessingLog, created_assets: list<string>}
      */
-    public function persist(HistoricProcessingResultImportPlan $plan): array
+    public function persist(HistoricProcessingResultImportPlan $plan, bool $deferServiceItemLinks = false): array
     {
-        return Model::withoutEvents(fn (): array => $this->persistEventQuietly($plan));
+        return Model::withoutEvents(fn (): array => $this->persistEventQuietly($plan, $deferServiceItemLinks));
     }
 
     /**
      * @return array{processing_log: MediaProcessingLog, created_assets: list<string>}
      */
-    private function persistEventQuietly(HistoricProcessingResultImportPlan $plan): array
+    private function persistEventQuietly(HistoricProcessingResultImportPlan $plan, bool $deferServiceItemLinks): array
     {
         $graph = $plan->service['media_graph'];
         SeedSignature::assertMediaGraphClean($graph, 'Historic import');
@@ -69,9 +69,20 @@ class HistoricMediaGraphPersister
         $run = $this->createRun($graph, $churchService, $plan->historicImportOperationId);
         $this->createSteps($processingId, $graph['steps'] ?? []);
         $segments = $this->createSegments($run, $graph['segments'] ?? []);
-        $serviceItems = $this->resolveServiceItems($churchService, $graph['sections'] ?? []);
-        $sections = $this->createSections($run, $graph['sections'] ?? [], $segments, $serviceItems);
-        $this->linkServiceItems($processingId, $sections);
+        $sectionPayloads = $graph['sections'] ?? [];
+        if ($deferServiceItemLinks) {
+            $sectionPayloads = array_map(
+                static fn (array $section): array => array_diff_key($section, array_flip([
+                    'service_item_identity', 'matched_item_identity', 'expected_item_identity',
+                ])),
+                $sectionPayloads,
+            );
+        }
+        $serviceItems = $this->resolveServiceItems($churchService, $sectionPayloads);
+        $sections = $this->createSections($run, $sectionPayloads, $segments, $serviceItems);
+        if (! $deferServiceItemLinks) {
+            $this->linkServiceItems($processingId, $sections);
+        }
         $publications = $this->createPublications(
             $graph['publications'] ?? [],
             $processingId,
@@ -103,28 +114,32 @@ class HistoricMediaGraphPersister
      */
     private function operationOwnedDestinations(HistoricProcessingResultImportPlan $plan, array $destinations): array
     {
+        $prefix = '';
+        if ($plan->historicImportOperationId !== null) {
+            $operation = HistoricImportOperation::query()->find($plan->historicImportOperationId);
+            if (! $operation instanceof HistoricImportOperation) {
+                throw new RuntimeException('Historic media graph lost its owning import operation.');
+            }
+            $prefix = "historic-import/{$operation->operation_id}/";
+        }
+
         if ($plan->productionBinding !== null) {
             $hash = $plan->productionBinding['binding_hash'];
-            $destinations = array_map(
-                static fn (string $path): string => "production-bindings/{$hash}/{$path}",
-                $destinations,
-            );
+            $prefix .= "production-bindings/{$hash}/";
         }
 
-        if ($plan->historicImportOperationId === null) {
-            return $destinations;
-        }
+        return array_map(static function (string $path) use ($prefix): string {
+            $owned = $prefix.$path;
+            if (strlen($owned) <= 255) {
+                return $owned;
+            }
 
-        $operation = HistoricImportOperation::query()->find($plan->historicImportOperationId);
+            // Run media paths are stored in varchar(255). Keep custody and use a deterministic filename.
+            $extension = pathinfo($path, PATHINFO_EXTENSION);
+            $suffix = preg_match('/\A[a-zA-Z0-9]{1,12}\z/', $extension) === 1 ? '.'.$extension : '';
 
-        if (! $operation instanceof HistoricImportOperation) {
-            throw new RuntimeException('Historic media graph lost its owning import operation.');
-        }
-
-        return array_map(
-            static fn (string $path): string => "historic-import/{$operation->operation_id}/{$path}",
-            $destinations,
-        );
+            return $prefix.'assets/'.hash('sha256', $path).$suffix;
+        }, $destinations);
     }
 
     /**
@@ -191,7 +206,7 @@ class HistoricMediaGraphPersister
             $plan,
             $this->assetDestinations($plan, $run, $sections, $publications),
         );
-        $livePaths = $this->liveAssetPaths($plan, $run, $sections, $publications);
+        $livePaths = $this->liveAssetPaths($plan, $run, $sections, $publications, $destinations);
 
         foreach ($this->assets->expand($plan->assets) as $asset) {
             $role = $asset['role'];
@@ -1036,6 +1051,40 @@ class HistoricMediaGraphPersister
     }
 
     /**
+     * A reviewed service can introduce an item absent from the machine base.
+     * The convergence transaction resolves each promised link after applying the review.
+     *
+     * @param  array<int, array<string, mixed>>  $payloads
+     * @param  array<string, ServiceSection>  $sections
+     */
+    public function attachReviewedServiceItems(ChurchService $service, string $processingId, array $payloads, array $sections): void
+    {
+        $items = $this->resolveServiceItems($service, $payloads);
+        $linked = [];
+        foreach ($payloads as $payload) {
+            $section = $sections[$payload['section_key']];
+            $attributes = [];
+            foreach ([
+                'service_item_identity' => 'church_service_item_id',
+                'matched_item_identity' => 'matched_item_id',
+                'expected_item_identity' => 'expected_item_id',
+            ] as $identity => $column) {
+                if (isset($payload[$identity])) {
+                    $attributes[$column] = $this->serviceItemId($payload[$identity], $items);
+                }
+            }
+            if ($attributes !== []) {
+                $section->forceFill($attributes)->save();
+            }
+            if (isset($payload['service_item_identity'])) {
+                $linked[$payload['section_key']] = $section;
+            }
+        }
+
+        $this->linkServiceItems($processingId, $linked);
+    }
+
+    /**
      * @param  array<int, array<string, mixed>>  $sectionPayloads
      * @return array<string, ChurchServiceItem>
      */
@@ -1304,6 +1353,7 @@ class HistoricMediaGraphPersister
     /**
      * @param  array<string, ServiceSection>  $sections
      * @param  array<string, Sermon>  $publications
+     * @param  array<string, string>  $destinations
      * @return array<string, string|null>
      */
     private function liveAssetPaths(
@@ -1311,6 +1361,7 @@ class HistoricMediaGraphPersister
         MediaProcessingLog $run,
         array $sections,
         array $publications,
+        array $destinations,
     ): array {
         $paths = [];
         $metadata = $run->processing_metadata?->toArray() ?? [];
@@ -1356,8 +1407,10 @@ class HistoricMediaGraphPersister
                     : SongVideo::query()->where('service_section_id', $section->id)->value('video_file_path');
             } else {
                 foreach ($artifacts as $artifact) {
-                    if (is_array($artifact) && HistoricProcessingResultAssetRole::serviceArtifact($artifact) === $role) {
-                        $path = $artifact['path'] ?? null;
+                    if (is_array($artifact)
+                        && ($artifact['path'] ?? null) === ($destinations[$role] ?? null)
+                        && HistoricProcessingResultAssetRole::serviceArtifact([...$artifact, 'path' => $asset['path']]) === $role) {
+                        $path = $artifact['path'];
 
                         break;
                     }
@@ -1468,7 +1521,15 @@ class HistoricMediaGraphPersister
 
                 $canonicalDestination = "sermons/songs/{$video->song_id}/{$section->id}.{$extension}";
                 $productionDisk = Storage::disk($this->assets->targetDiskName());
-                $destinations[$role] = $video->video_file_path !== ''
+
+                /**
+                 * A clip this operation wrote already holds its operation-owned path, which the
+                 * caller prefixes again. Only an incumbent clip keeps its stored path.
+                 */
+                $ownedByThisOperation = $plan->historicImportOperationId !== null
+                    && $video->historic_import_operation_id === $plan->historicImportOperationId;
+                $destinations[$role] = ! $ownedByThisOperation
+                    && $video->video_file_path !== ''
                     && ! isset($stagedPaths[$video->video_file_path])
                     && $productionDisk->exists($video->video_file_path)
                     ? $video->video_file_path

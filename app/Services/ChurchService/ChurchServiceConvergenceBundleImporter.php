@@ -7,6 +7,7 @@ namespace App\Services\ChurchService;
 use App\Actions\IngestChurchServiceSourceRevision;
 use App\Data\ChurchServiceConvergenceImportPlan;
 use App\Data\ChurchServiceSourceRevision;
+use App\Data\PortableChurchServiceSourceRevision;
 use App\Enums\ChurchServiceCanonicalFinalization;
 use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\ChurchServiceSource;
@@ -169,7 +170,11 @@ class ChurchServiceConvergenceBundleImporter
             ? $payload['resulting_canonical_hash']
             : $payload['pre_review_hash'];
 
-        if ($projection->hash !== $expectedHash) {
+        $stagesReviewedProposal = $payload['finalization'] === ChurchServiceCanonicalFinalization::Manual->value
+            && ! $canonicalDiffers
+            && $projection->conflicts !== []
+            && $this->matchesProspectiveProposal($service, $records, $projection->hash, $payload['review']['proposal_dispositions']);
+        if ($projection->hash !== $expectedHash && ! $stagesReviewedProposal) {
             return $plan;
         }
 
@@ -180,12 +185,15 @@ class ChurchServiceConvergenceBundleImporter
             return $plan;
         }
 
+        $reason = $stagesReviewedProposal
+            ? 'Prospective Bundle A Livestream evidence stages the exact reviewed proposal against the current base.'
+            : 'Prospective Bundle A Livestream evidence reproduces the reviewed state.';
         $planHash = CanonicalJson::hash([
             'bundle_hash' => $plan->bundleHash,
             'service' => [$payload['date'], $payload['service']],
             'classification' => [
                 'classification' => HistoricImportClassification::SafeEnrichment->value,
-                'reason' => 'Prospective Bundle A Livestream evidence reproduces the reviewed state.',
+                'reason' => $reason,
                 'evidence_set_hash' => $evidenceHash,
                 'projection_hash' => $projection->hash,
             ],
@@ -194,13 +202,44 @@ class ChurchServiceConvergenceBundleImporter
 
         return new ChurchServiceConvergenceImportPlan(
             classification: HistoricImportClassification::SafeEnrichment->value,
-            reason: 'Prospective Bundle A Livestream evidence reproduces the reviewed state.',
+            reason: $reason,
             planHash: $planHash,
             bundleHash: $plan->bundleHash,
             churchService: $service,
             reviewer: $plan->reviewer,
             servicePayload: $payload,
         );
+    }
+
+    /**
+     * Conflicting evidence stages an incoming proposal while the existing canonical list remains
+     * the review base. Ingestion stales earlier pending proposals and retains resolved ones.
+     *
+     * @param  Collection<int, ChurchServiceSourceRecord>  $records
+     * @param  list<array<string, mixed>>  $dispositions
+     */
+    private function matchesProspectiveProposal(ChurchService $service, Collection $records, string $projectionHash, array $dispositions): bool
+    {
+        $incoming = $records->firstWhere('id', -1);
+        if (! $incoming instanceof ChurchServiceSourceRecord) {
+            return false;
+        }
+
+        $prospective = new ChurchServiceMergeProposal;
+        $prospective->forceFill(['proposed_hash' => $projectionHash])->setRelation('triggerSourceRecord', $incoming);
+        $identities = $service->mergeProposals()
+            ->whereNotIn('status', [ChurchServiceProposalStatus::Pending->value, ChurchServiceProposalStatus::Stale->value])
+            ->with('triggerSourceRecord')
+            ->get()
+            ->push($prospective)
+            ->map(fn (ChurchServiceMergeProposal $proposal): string => $this->proposalIdentity->for($proposal))
+            ->sort()
+            ->values()
+            ->all();
+        $expected = array_column($dispositions, 'proposal_identity');
+        sort($expected);
+
+        return $identities === $expected;
     }
 
     public function persistPreparedService(
@@ -230,7 +269,14 @@ class ChurchServiceConvergenceBundleImporter
             throw new RuntimeException("Convergence import is {$plan->classification}: {$plan->reason}");
         }
 
+        $reviewBase = $plan->churchService->fresh(['sourceRecords']) ?? $plan->churchService;
+        $reviewInputs = $this->classify($reviewBase, $payload, $plan->reviewer);
+        if ($reviewInputs['classification'] !== HistoricImportClassification::SafeEnrichment->value) {
+            throw new RuntimeException('Reviewed convergence no longer matches the applied evidence: '.$reviewInputs['reason']);
+        }
+
         $manual = $payload['manual_revision'];
+        $receipt = PortableChurchServiceSourceRevision::verify(ChurchServiceSource::Manual, $manual);
         $expectedRevisionHash = CanonicalJson::hash([
             'assertions' => $manual['assertions'],
             'service_content' => $manual['service_content'],
@@ -240,7 +286,7 @@ class ChurchServiceConvergenceBundleImporter
             'payload_complete' => $manual['payload_complete'],
         ]);
 
-        if (! hash_equals($manual['revision_hash'], $expectedRevisionHash)) {
+        if ($receipt === null && ! hash_equals($manual['revision_hash'], $expectedRevisionHash)) {
             throw new RuntimeException('Manual revision hash changed during natural-identity remapping.');
         }
 
@@ -260,6 +306,7 @@ class ChurchServiceConvergenceBundleImporter
                 createdByUserId: $plan->reviewer->id,
             ),
             dispatchEvents: $dispatchEvents,
+            portableRevision: $receipt,
         );
         $service = $plan->churchService->fresh(['items.song']) ?? $plan->churchService;
 
@@ -580,14 +627,10 @@ class ChurchServiceConvergenceBundleImporter
      */
     private function prospectiveAssertionMetadata(array $assertion, string $processingKey): ?array
     {
-        $metadata = is_array($assertion['metadata'] ?? null) ? $assertion['metadata'] : [];
-
-        if (array_key_exists('livestream_service_section_key', $metadata)) {
-            unset($metadata['livestream_service_section_key']);
-            $metadata['livestream_processing_id'] = $processingKey;
-        }
-
-        return $metadata === [] ? null : $metadata;
+        return PortableChurchServiceSourceRevision::restoreProcessingIdentity(
+            is_array($assertion['metadata'] ?? null) ? $assertion['metadata'] : null,
+            $processingKey,
+        );
     }
 
     /**
@@ -597,6 +640,7 @@ class ChurchServiceConvergenceBundleImporter
     private function remapAssertions(array $assertions): array
     {
         return array_map(function (array $assertion): array {
+            $assertion['metadata'] = PortableChurchServiceSourceRevision::restoreProcessingIdentity($assertion['metadata'] ?? null);
             $canonicalKey = $assertion['song_canonical_key'] ?? null;
             $assertion['song_id'] = is_string($canonicalKey)
                 ? Song::query()->where('canonical_key', $canonicalKey)->value('id')

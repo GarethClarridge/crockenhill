@@ -15,6 +15,7 @@ use App\Models\HistoricImportOperation;
 use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Services\ChurchService\ChurchServiceEvidenceSet;
 use App\Services\HistoricMedia\HistoricProcessingFingerprint;
 use App\Services\HistoricMedia\HistoricProcessingResultBundle;
 use App\Services\HistoricMedia\HistoricProcessingResultBundleExporter;
@@ -66,11 +67,20 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
             'base_canonical_hash' => str_repeat('8', 64),
             'completed_at' => now(),
         ]);
+        $predecessor = ChurchServiceSourceRecord::factory()->create([
+            'church_service_id' => $service->id,
+            'source' => ChurchServiceSource::Livestream,
+            'source_key' => 'historic-processing|v1',
+            'revision_hash' => str_repeat('3', 64),
+            'captured_at' => now()->subMinute(),
+        ]);
         $source = ChurchServiceSourceRecord::factory()->create([
             'church_service_id' => $service->id,
             'source' => ChurchServiceSource::Livestream,
             'source_key' => 'historic-processing|v1',
             'revision_hash' => str_repeat('7', 64),
+            'supersedes_id' => $predecessor->id,
+            'captured_at' => now(),
             'input_hash' => str_repeat('6', 64),
             'processing_fingerprint' => ['format' => 'livestream-projection', 'version' => 1],
             'service_content' => ['summary' => 'Reviewed locally', 'notices' => [], 'chapter_markers' => []],
@@ -138,6 +148,10 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
             $json = File::get($path);
             $bundle = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
             app(HistoricProcessingResultBundle::class)->decode($json);
+            $this->assertSame(
+                app(ChurchServiceEvidenceSet::class)->hash($service->sourceRecords()->get()),
+                $bundle['services'][0]['evidence_set_hash'],
+            );
             $this->assertSame($processingFingerprint['source_manifest_hash'], $bundle['processing_fingerprint']['source_manifest_hash']);
             $this->assertArrayNotHasKey('throughput', $bundle['processing_fingerprint']);
             $sharedAsset = collect($bundle['services'][0]['assets'])

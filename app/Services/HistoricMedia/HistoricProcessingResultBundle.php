@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\HistoricMedia;
 
+use App\Data\PortableChurchServiceSourceRevision;
+use App\Enums\ChurchServiceSource;
 use App\Support\CanonicalJson;
 use Illuminate\Support\Str;
 use JsonException;
@@ -160,6 +162,7 @@ class HistoricProcessingResultBundle
         if (! is_array($service['livestream_source_revision'])) {
             throw new RuntimeException("services.{$index}.livestream_source_revision must be an object.");
         }
+        PortableChurchServiceSourceRevision::verify(ChurchServiceSource::Livestream, $service['livestream_source_revision']);
 
         if (! is_array($service['assets']) || ! array_is_list($service['assets'])) {
             throw new RuntimeException("services.{$index}.assets must be a list.");

@@ -244,6 +244,7 @@ class HistoricProcessingMetadataSerializerTest extends TestCase
     {
         $this->assertSame([], (new HistoricProcessingMetadataSerializer)->serialize([
             'bound_rows_before_run' => [['sermon_id' => 142, 'attributes' => ['audio_file_path' => 'sermons/audio/2004/12/old.mp3', 'duration' => 2794.0]]],
+            'created_sermon_ids' => [1317],
         ]));
     }
 

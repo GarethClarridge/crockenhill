@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Services\ChurchService\ChurchServiceConvergenceBundleExporter;
 use App\Services\ChurchService\ChurchServiceConvergenceBundleImporter;
+use App\Services\ChurchService\ChurchServiceEvidenceSet;
 use App\Services\ChurchService\ChurchServiceProjectionPersister;
 use App\Services\ChurchService\ChurchServiceProjector;
 use App\Services\ChurchService\ChurchServiceProposalIdentity;
@@ -107,6 +108,67 @@ class ChurchServiceConvergenceBundleImporterTest extends TestCase
 
         $this->assertSame('blocked_difference', $plan->classification);
         $this->assertStringContainsString('machine evidence', $plan->reason);
+    }
+
+    #[Test]
+    public function prospective_conflicting_evidence_can_reproduce_an_exact_reviewed_proposal(): void
+    {
+        [$service, , $bundle, $preReviewHash] = $this->reviewedBundle();
+        $this->restoreMachineBase($service, $preReviewHash);
+        $service->mergeProposals()->delete();
+        $ingest = app(IngestChurchServiceSourceRevision::class);
+        $fingerprint = ['format' => 'livestream-projection', 'version' => 1];
+        $firstContent = ['summary' => 'Earlier summary', 'notices' => [], 'chapter_markers' => []];
+        $ingest->execute($service, new ChurchServiceSourceRevision(
+            source: ChurchServiceSource::Livestream,
+            sourceKey: 'z-earlier-run',
+            inputHash: CanonicalJson::hash($firstContent),
+            assertions: [],
+            processingFingerprint: $fingerprint,
+            serviceContent: $firstContent,
+        ), dispatchEvents: false);
+        $service->refresh();
+
+        $incomingContent = ['summary' => 'Reviewed incoming summary', 'notices' => [], 'chapter_markers' => []];
+        $incoming = new ChurchServiceSourceRevision(
+            source: ChurchServiceSource::Livestream,
+            sourceKey: 'a-incoming-run',
+            inputHash: CanonicalJson::hash($incomingContent),
+            assertions: [],
+            processingFingerprint: $fingerprint,
+            serviceContent: $incomingContent,
+        );
+        DB::beginTransaction();
+        try {
+            $result = $ingest->execute($service, $incoming, dispatchEvents: false);
+            $proposal = $service->mergeProposals()->sole();
+            $this->assertNotSame($service->canonical_hash, $proposal->proposed_hash);
+            $payload = &$bundle['services'][0];
+            $payload['pre_review_hash'] = $service->canonical_hash;
+            $payload['evidence_set_hash'] = app(ChurchServiceEvidenceSet::class)->hash($service->sourceRecords()->get());
+            $payload['review']['proposal_dispositions'][0]['proposal_identity'] = app(ChurchServiceProposalIdentity::class)->for($proposal);
+            $revision = [
+                'source_key' => $incoming->sourceKey,
+                'revision_hash' => $result->sourceRecord->revision_hash,
+                'input_hash' => $incoming->inputHash,
+                'batch_hash' => null,
+                'processing_fingerprint' => $fingerprint,
+                'service_content' => $incomingContent,
+                'payload_complete' => true,
+                'assertions' => [],
+            ];
+        } finally {
+            DB::rollBack();
+        }
+        $bundle['bundle_hash'] = CanonicalJson::hash(array_diff_key($bundle, ['bundle_hash' => true]));
+        $importer = app(ChurchServiceConvergenceBundleImporter::class);
+
+        $this->assertSame('safe_enrichment', $importer->prepareServiceForHistoricImport($bundle, 0, $revision, 'incoming')->classification);
+        $this->assertSame(0, $service->mergeProposals()->count());
+
+        $payload['review']['proposal_dispositions'][0]['proposal_identity'] = 'wrong-proposal';
+        $bundle['bundle_hash'] = CanonicalJson::hash(array_diff_key($bundle, ['bundle_hash' => true]));
+        $this->assertSame('blocked_difference', $importer->prepareServiceForHistoricImport($bundle, 0, $revision, 'incoming')->classification);
     }
 
     #[Test]

@@ -15,6 +15,7 @@ use App\Services\HistoricMedia\HistoricProcessingResultBundle;
 use App\Services\HistoricMedia\HistoricProcessingResultBundleImporter;
 use App\Services\HistoricMedia\HistoricProcessingResultFieldClassifier;
 use App\Services\HistoricMedia\HistoricProcessingResultInventory;
+use App\Services\HistoricMedia\ProductionSermonBinding;
 use App\Support\CanonicalJson;
 use RuntimeException;
 use Throwable;
@@ -34,6 +35,7 @@ class ChurchServiceConvergenceAuditor
         private readonly HistoricProcessingResultBundle $mediaBundles,
         private readonly HistoricProcessingResultBundleImporter $mediaImporter,
         private readonly HistoricProcessingResultInventory $mediaInventory,
+        private readonly ProductionSermonBinding $mediaBindings,
     ) {}
 
     /**
@@ -303,8 +305,8 @@ class ChurchServiceConvergenceAuditor
             $differences = [
                 ...$differences,
                 ...$this->differences(
-                    $this->portableAuditValue($expected),
-                    $this->portableAuditValue($this->mediaInventory->build($run)),
+                    $this->portableAuditValue($this->mediaBindings->comparableGraph($expected, $plan->productionBinding, expected: true)),
+                    $this->portableAuditValue($this->mediaBindings->comparableGraph($this->mediaInventory->build($run), $plan->productionBinding)),
                     'media_graph',
                 ),
             ];
@@ -314,6 +316,11 @@ class ChurchServiceConvergenceAuditor
                     'path' => 'media_graph.classification',
                     'expected' => HistoricImportClassification::AlreadyPresent->value,
                     'actual' => $plan->classification,
+                ];
+                $differences[] = [
+                    'path' => 'media_graph.classification_reason',
+                    'expected' => null,
+                    'actual' => $plan->reason,
                 ];
             }
         } catch (Throwable $exception) {

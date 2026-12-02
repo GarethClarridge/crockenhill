@@ -198,6 +198,55 @@ class HistoricProcessingResultBundleImporterTest extends TestCase
         $this->assertSame(1, MediaProcessingLog::query()->where('processing_id', 'imported-run')->count());
     }
 
+    /**
+     * Stage C part 4: a song clip written by this operation already sits at its
+     * prefixed path when the operation replays. The reuse branch for clips that
+     * production already held read that path as an incumbent, and the operation
+     * prefix was then applied a second time, so the exact no-op rerun failed
+     * with "a different canonical link" on every song-bearing service.
+     */
+    #[Test]
+    public function an_operation_owned_song_clip_reruns_as_an_exact_no_op(): void
+    {
+        Storage::disk('historic_staging')->put('historic/run/audio.mp3', 'audio');
+        Storage::disk('historic_staging')->put('historic/run/song.mp4', 'song video');
+        $song = Song::factory()->create(['canonical_key' => 'portable-song-video']);
+        $operation = $this->historicImportOperation();
+        $bundle = $this->graphBundle('portable-song-video');
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $plan = $importer->prepareService($bundle, 0, $operation);
+
+        $result = DB::transaction(fn (): array => $importer->persistPreparedService($plan, $plan->planHash));
+        $songVideo = SongVideo::query()->sole();
+        $clipPath = "historic-import/{$operation->operation_id}/sermons/songs/{$song->id}/{$songVideo->service_section_id}.mp4";
+
+        $this->assertSame($clipPath, $songVideo->video_file_path);
+        Storage::disk('local')->assertExists($clipPath);
+
+        /** An exported bundle carries the section key the inventory derives, not the fixture's placeholder. */
+        $inventory = app(HistoricProcessingResultInventory::class)->build($result['processing_log']->fresh());
+        $bundle = json_decode(str_replace(
+            'imported-run:section:1:signature',
+            $inventory['sections'][0]['section_key'],
+            json_encode($bundle, JSON_THROW_ON_ERROR),
+        ), true, flags: JSON_THROW_ON_ERROR);
+        $bundle['services'][0]['media_graph']['logical_hash'] = $inventory['logical_hash'];
+        $bundle = app(HistoricProcessingResultBundle::class)->make(
+            $bundle['batch_hash'],
+            $bundle['processing_fingerprint'],
+            $bundle['services'],
+        );
+
+        $secondPlan = $importer->prepareService($bundle, 0, $operation);
+
+        $this->assertSame('already_present', $secondPlan->classification, (string) $secondPlan->reason);
+
+        $second = DB::transaction(fn (): array => $importer->persistPreparedService($secondPlan, $secondPlan->planHash));
+
+        $this->assertSame([], $second['created_assets']);
+        $this->assertSame($clipPath, SongVideo::query()->sole()->video_file_path);
+    }
+
     private function historicImportOperation(): HistoricImportOperation
     {
         return HistoricImportOperation::query()->create([

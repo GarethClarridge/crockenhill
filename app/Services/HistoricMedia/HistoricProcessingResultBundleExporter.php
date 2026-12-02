@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\HistoricMedia;
 
 use App\Data\HistoricStagingContext;
+use App\Data\PortableChurchServiceSourceRevision;
 use App\Enums\ChurchServiceSource;
 use App\Enums\MediaOutputKind;
 use App\Models\ChurchServiceSourceRecord;
@@ -12,6 +13,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SongVideo;
+use App\Services\ChurchService\ChurchServiceEvidenceSet;
 use App\Support\CanonicalJson;
 use App\Support\MediaAssetPath;
 use App\Support\SeedSignature;
@@ -30,6 +32,7 @@ class HistoricProcessingResultBundleExporter
         private readonly HistoricStagingGuard $stagingGuard,
         private readonly HistoricStagingContextRegistry $stagingContextRegistry,
         private readonly HistoricProcessingFingerprint $fingerprints,
+        private readonly ChurchServiceEvidenceSet $evidenceSet,
     ) {}
 
     /**
@@ -262,10 +265,6 @@ class HistoricProcessingResultBundleExporter
             throw new RuntimeException("Processing run {$run->processing_id} has no complete Livestream source revision.");
         }
 
-        $machineRecords = $service->sourceRecords
-            ->where('source', '!=', ChurchServiceSource::Manual)
-            ->sortBy('revision_hash')
-            ->values();
         $mediaGraph = $this->inventory->build($run);
         SeedSignature::assertMediaGraphClean($mediaGraph, 'Historic result export');
 
@@ -275,12 +274,7 @@ class HistoricProcessingResultBundleExporter
             'source_manifest_hash' => CanonicalJson::hash(
                 data_get($mediaGraph, 'metadata.historic_import.sources', []),
             ),
-            'evidence_set_hash' => CanonicalJson::hash($machineRecords->map(fn (ChurchServiceSourceRecord $record): array => [
-                'source' => $record->source->value,
-                'source_key' => $record->source_key,
-                'revision_hash' => $record->revision_hash,
-                'processing_fingerprint' => $record->processing_fingerprint,
-            ])->all()),
+            'evidence_set_hash' => $this->evidenceSet->hash($service->sourceRecords),
             'pre_review_hash' => $review->base_canonical_hash,
             'media_graph' => $mediaGraph,
             'livestream_source_revision' => $this->sourceRevision($livestream, $run, $mediaGraph),
@@ -297,7 +291,7 @@ class HistoricProcessingResultBundleExporter
         MediaProcessingLog $run,
         array $mediaGraph,
     ): array {
-        return [
+        return PortableChurchServiceSourceRevision::seal(ChurchServiceSource::Livestream, [
             'source_key' => $record->source_key,
             'revision_hash' => $record->revision_hash,
             'input_hash' => $record->input_hash,
@@ -309,7 +303,11 @@ class HistoricProcessingResultBundleExporter
             'assertions' => $record->assertions->sortBy('assertion_key')->map(function ($assertion) use ($run, $mediaGraph): array {
                 $metadata = $assertion->metadata ?? [];
                 $localSectionId = $metadata['livestream_service_section_id'] ?? null;
+                $processingKey = $metadata['livestream_processing_id'] ?? null;
                 unset($metadata['livestream_service_section_id'], $metadata['oos_item_id'], $metadata['livestream_processing_id']);
+                if (is_string($processingKey)) {
+                    $metadata['livestream_processing_key'] = $processingKey;
+                }
 
                 if (is_numeric($localSectionId)) {
                     $section = $run->serviceSections->firstWhere('id', (int) $localSectionId);
@@ -369,7 +367,7 @@ class HistoricProcessingResultBundleExporter
                     'metadata' => $metadata === [] ? null : $metadata,
                 ];
             })->values()->all(),
-        ];
+        ]);
     }
 
     /**

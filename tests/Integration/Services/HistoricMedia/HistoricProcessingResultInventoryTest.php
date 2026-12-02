@@ -315,6 +315,7 @@ class HistoricProcessingResultInventoryTest extends TestCase
                 ],
                 'talk_type' => [
                     'proposed' => 'partner_update',
+                    'reviewed' => ['value' => 'partner_update', 'user_id' => 19, 'at' => '2026-12-02T12:00:00+00:00'],
                     'rule_id' => 'T7-item',
                     'reasons' => [['rule_id' => null, 'text' => 'It reports the mission.']],
                     'input_provenance' => [
@@ -335,6 +336,10 @@ class HistoricProcessingResultInventoryTest extends TestCase
         $this->assertArrayNotHasKey('input_provenance', $metadata['talk_type']);
         $this->assertArrayNotHasKey('input_provenance', $metadata['talk_type']['proposal_history'][0]);
         $this->assertSame('partner_update', $metadata['talk_type']['proposed']);
+        $this->assertSame([
+            'at' => '2026-12-02T12:00:00+00:00',
+            'value' => 'partner_update',
+        ], $metadata['talk_type']['reviewed']);
     }
 
     /**
