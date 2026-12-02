@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Console;
 
+use App\Actions\HoldSermonsSharingAudio;
 use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
@@ -12,8 +13,10 @@ use App\Models\HistoricImportAlert;
 use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Models\SermonAudioFingerprint;
 use App\Models\ServiceSection;
 use App\Services\HistoricMedia\HistoricVideoPassStatus;
+use App\Services\Sermon\SuspectRecordingHold;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -501,6 +504,28 @@ class RetireHistoricRunCommandTest extends TestCase
         $record = $run->fresh()?->retirementRecord();
         $this->assertTrue($record['sermon']['restored_to_state_before_run'] ?? null);
         $this->assertCount(2, $record['assets'] ?? []);
+    }
+
+    #[Test]
+    public function restoring_an_incumbent_discards_the_recut_fingerprint_and_its_reciprocal_hold(): void
+    {
+        [$run, $sermon] = $this->runThatTookOverAnIncumbent();
+        $partner = Sermon::factory()->create();
+        $fingerprint = SermonAudioFingerprint::query()->create([
+            'sermon_id' => $sermon->id, 'audio_sha256' => str_repeat('a', 64), 'version' => 1,
+            'seconds' => 1, 'envelope' => str_repeat('a', 10),
+        ]);
+        $holds = app(SuspectRecordingHold::class);
+        $check = HoldSermonsSharingAudio::CHECK;
+        $holds->raise($sermon, $check, ['key' => (string) $partner->id, 'partners' => [$partner->id]]);
+        $holds->raise($partner, $check, ['key' => (string) $sermon->id, 'partners' => [$sermon->id]]);
+        $holds->raise($partner, 'unheard_passage', ['key' => 'John 19']);
+
+        $this->artisan('historic-import:retire-run', $this->applyArgs($run))->assertSuccessful();
+
+        $this->assertModelMissing($fingerprint);
+        $this->assertSame(['unheard_passage'], $holds->unreviewedChecks($partner->fresh()));
+        $this->assertSame([], $holds->unreviewedChecks($sermon->fresh()));
     }
 
     #[Test]

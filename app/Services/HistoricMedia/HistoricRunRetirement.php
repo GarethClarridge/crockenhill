@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\HistoricMedia;
 
+use App\Actions\HoldSermonsSharingAudio;
 use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
@@ -52,6 +53,7 @@ class HistoricRunRetirement
     public function __construct(
         private readonly ProcessingNotificationRouter $notificationRouter,
         private readonly HistoricSermonWithdrawal $sermonWithdrawal,
+        private readonly HoldSermonsSharingAudio $sharedAudio,
     ) {}
 
     /**
@@ -251,8 +253,10 @@ class HistoricRunRetirement
                     $withdrawn?->delete();
 
                     if ($restored instanceof Sermon) {
+                        $discardedCut = clone $restored;
                         $restored->setRawAttributes([...$restored->getAttributes(), ...$beforeRun]);
                         $restored->save();
+                        $this->sharedAudio->forgetDiscardedFingerprint($discardedCut, $restored);
                     }
 
                     // A run another path already superseded keeps the moment it

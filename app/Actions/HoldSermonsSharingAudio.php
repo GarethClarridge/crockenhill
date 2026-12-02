@@ -163,19 +163,31 @@ class HoldSermonsSharingAudio
             }
         }
 
-        foreach (array_diff($previous, $partners) as $formerId) {
-            $former = Sermon::query()->find($formerId);
+        $this->removeReciprocalHolds($sermon->id, array_diff($previous, $partners));
+    }
 
-            if (! $former instanceof Sermon) {
+    public function forgetDiscardedFingerprint(Sermon $discarded, Sermon $restored): void
+    {
+        SermonAudioFingerprint::query()->where('sermon_id', $restored->id)->delete();
+        $this->removeReciprocalHolds($restored->id, array_diff($this->partnersHeld($discarded), $this->partnersHeld($restored)));
+    }
+
+    /** @param array<int, int> $formerPartnerIds */
+    private function removeReciprocalHolds(int $sermonId, array $formerPartnerIds): void
+    {
+        foreach (Sermon::query()->whereKey($formerPartnerIds)->orderBy('id')->get() as $former) {
+            $previous = $this->partnersHeld($former);
+            $remaining = array_values(array_diff($previous, [$sermonId]));
+            if ($remaining === $previous) {
                 continue;
             }
-
-            $remaining = array_values(array_diff($this->partnersHeld($former), [$sermon->id]));
 
             if ($remaining === []) {
                 $this->holds->lift($former, self::CHECK);
             } else {
-                $this->holds->raise($former, self::CHECK, ['key' => implode(',', $remaining), 'partners' => $remaining, 'probes' => []]);
+                $probes = $former->recording_metadata[SuspectRecordingHold::KEY]['checks'][self::CHECK]['probes'] ?? [];
+                unset($probes[$sermonId]);
+                $this->holds->raise($former, self::CHECK, ['key' => implode(',', $remaining), 'partners' => $remaining, 'probes' => $probes]);
             }
         }
     }
