@@ -2777,7 +2777,10 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
 - [ ] One listening page for what needs the operator's ear only (triage from words and levels first).
 
 **4. Real-bundle release rehearsal** (the parts the rehearsal test cannot cover)
-- [ ] Export the completed canary runs (`historic:export-processing-results`) and the matching convergence bundle.
+- [x] Export the completed canary runs (`historic:export-processing-results`) and the matching convergence bundle.
+      **12-02: 8 of 20 exported** (clone `storage/scratch/canary/release-rehearsal-20261202/`: `bundle-a.json` hash
+      `ace5c227…`, 8 services, 857 assets, 0.26 GiB; `bundle-b.json` hash `2ed8eb72…`). Runs 38, 130, 241, 323 (with 322
+      absorbed), 321, 514, 537 and 535. Findings below.
 - [ ] Production-shaped destination: a separate database and separate disks, rows under shifted primary keys, and an app pointed
       at it so real HTTP responses can be read. **Never activate the staging context on it, and mount the staging disks
       read-only** (the 10-29 and 11-07 incidents).
@@ -2787,6 +2790,35 @@ Transcription and the denoiser are local. Stage C is a few dozen runs; the 773-s
       - each sermon's page, audio, API, feed GUID and duration, and served sitemap;
       - song clips and private song access.
 - [ ] Q3a before any production row changes.
+
+**Part 4 findings, 12-02.** Nobody had exported a promoted historic run before; the export failed for every one, video
+included. Each item was fixed test-first unless marked open. A read-only walker
+(`storage/scratch/stagec-part4-20261202/guard-collect.php`) runs every completed run's graph and source revision
+through the bundle's own rules: after the fixes, 0 violations on all 20 canary and 454 video runs it could build.
+- Metadata written after the export was classified: `bound_rows_before_run` (local), a candidate's `media_digests`
+  (travel), talk-type `input_provenance` (local) and `rule_id` (a label) (`5a0441bec`, `a5a68c9b5`).
+- **No service was "finally reviewed"** (0 of 453 video, 0 of 20 canary): register **G19** and
+  `services:finalise-own-run-structure` (`7084f6cd0`), applied to the canary's 19 eligible services.
+- **G19 then set off a paid re-detection of every finalised run** (the canonical-list change dispatches a reconcile):
+  31 calls, $0.09, no cut moved (ground-truth check identical to 11-30), 13 queued jobs cleared, canary workers stopped.
+  Fixed: a run whose own accepted projection is the list is not reconciled (`e9aff3141`).
+- MySQL ran out of sort memory sorting whole run rows (100–425 KB of metadata each): rows are walked by key (`c82d84b58`).
+- **Promotion moves files into quarantine, but the export read only staging**: an asset is read from quarantine when one
+  of the run's own rows records that path there (`43ed94878`, `962e54b26`).
+- Inventory and bundle disagreed on shapes the inventory carries on purpose: candidate UUIDs, boundary input files,
+  run artifact paths, classifier settings, a selected thumbnail label and null identities (`5419ac44a`, `41759971d`).
+- Source revisions carried local segment ids and the run id, in Bundle A and in G19's manual revisions in Bundle B
+  (`d510a921d`, `4ea865148`, `19befa623`).
+- **Open: no step carries assets to the destination.** The destination reads every asset from its own staging disk, but
+  nothing copies them there. For the rehearsal: copy by bundle path from the source's staging or quarantine and check
+  each sha256. Production needs a recorded transfer step (W16).
+- **Open, not exported:** 7 runs hold sections still in pending approval: talks awaiting talk type or speaker, and songs
+  awaiting approval. These are review items (G14/G16), not export defects: 128, 142, 154, 216, 235 (the 233/235 case),
+  246, 511. 3 runs have no sermon: 493, 516, 518. **Open question:** do no-sermon archive runs export at all, and what
+  happens to their production rows? 63 and 163 each have a structure step left `started` by an interrupted re-detection.
+  511 has one more unclassified `path`. 154 has unsettled Scripture enrichment.
+- **Open, video:** 220 runs fail inventory with "unresolved preacher identity", so the walker could not check them;
+  945 has one unclassified `path`.
 
 **5. Capacity** (§8, §15.3 item 3)
 - [x] From the re-run: eligible minutes, throughput per stage, p95 wall time, queue waits, CPU, disk high-water mark, memory peak
