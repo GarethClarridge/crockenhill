@@ -14,7 +14,6 @@ use App\Models\Sermon;
 use App\Models\SpeakerProfile;
 use App\Models\SpeakerSample;
 use App\Models\User;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Mockery\MockInterface;
@@ -193,10 +192,13 @@ class PreacherAdminTest extends TestCase
         $otherPreacher = Preacher::factory()->create();
         $otherProfile = SpeakerProfile::factory()->create(['preacher_id' => $otherPreacher->id]);
 
-        $this->expectException(ModelNotFoundException::class);
+        $otherProfileBefore = $otherProfile->fresh()->getAttributes();
 
         Livewire::test(EditPreacher::class, ['preacher' => $preacher])
-            ->call('recomputeProfile', $otherProfile->id);
+            ->call('recomputeProfile', $otherProfile->id)
+            ->assertNotFound();
+
+        $this->assertSame($otherProfileBefore, $otherProfile->fresh()->getAttributes());
     }
 
     #[Test]

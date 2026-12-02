@@ -91,6 +91,11 @@
         "optimize-autoloader": true,
         "allow-plugins": {
             "php-http/discovery": true
+        },
+        "audit": {
+            "ignore": {
+                "PKSA-yxbx-3c9s-cjt9": "Low: Concurrency process output injection, fixed in laravel/framework 13.40. Only reachable from the operator-run EvaluateServiceStructureEnsembleCommand. Laravel is held at 13.35 until the PHPStan 2.3 findings are fixed (13.36+ needs Larastan 3.13+, which needs PHPStan 2.3); remove this entry when Laravel moves to 13.40+."
+            }
         }
     }
 }
