@@ -903,8 +903,7 @@ class ChurchServiceProjector
         string $leftIdentity,
         string $rightIdentity,
         bool $useLivestreamPosition = false,
-    ): int
-    {
+    ): int {
         $sources = [ChurchServiceSource::OpenLp, ChurchServiceSource::Email];
 
         if ($useLivestreamPosition) {

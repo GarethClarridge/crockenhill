@@ -1130,7 +1130,7 @@ CREATE TABLE `sermon_audio_fingerprints` (
   `version` smallint unsigned NOT NULL,
   `audio_sha256` char(64) COLLATE utf8mb4_unicode_ci NOT NULL,
   `seconds` int unsigned NOT NULL,
-  `envelope` blob NOT NULL,
+  `envelope` mediumblob NOT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
@@ -1361,6 +1361,7 @@ CREATE TABLE `service_section_audio_fingerprints` (
   `envelope` blob NOT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
+  `rms_log_sha256` char(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `service_section_audio_fingerprints_service_section_id_unique` (`service_section_id`),
   CONSTRAINT `service_section_audio_fingerprints_service_section_id_foreign` FOREIGN KEY (`service_section_id`) REFERENCES `service_sections` (`id`) ON DELETE CASCADE
@@ -2019,3 +2020,5 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_26_090000_add_s
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_26_150000_add_audible_share_to_speaker_embeddings_table',121);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_27_090000_create_sermon_audio_fingerprints_table',121);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_27_173758_create_service_section_audio_fingerprints_table',121);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_02_130000_add_rms_log_digest_to_service_section_audio_fingerprints',122);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_02_130100_expand_sermon_audio_fingerprint_envelope_capacity',122);
