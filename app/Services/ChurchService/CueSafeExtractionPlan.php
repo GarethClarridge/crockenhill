@@ -292,6 +292,9 @@ class CueSafeExtractionPlan
     /** How far before its first heard word a start is cut, where nothing smeared the word's timing. */
     private const FIRST_WORD_LEAD = 0.5;
 
+    /** Allow for quiet opening words before the first strong speech frame (960, 1257). */
+    private const SMEARED_START_SOUND_LEAD = 1.0;
+
     /** How far before the denoised stretch's first speech a split join's start may be cut. */
     private const SPLIT_START_MARGIN = 1.0;
 
@@ -3185,11 +3188,10 @@ class CueSafeExtractionPlan
     }
 
     /**
-     * J3: a start already at a sentence's first word begins no earlier than the word is heard. Where the
-     * word is more than {@see self::FIRST_WORD_LEAD} on, the start moves up to that far before it when the
-     * levels show a quiet lead-in. For a smeared word, a loud frame in a speech window vetoes the
-     * move: the decoder may have timed several opening words over silence (960). The classifier
-     * distinguishes speech from a song's outro or background noise (948 and 1091).
+     * J3 moves a spoken start towards the first word when the levels show a quiet lead-in.
+     * A smeared decode can time several opening words over silence (960), so a strong frame in
+     * a speech window limits how far the start moves. The classifier distinguishes speech
+     * from a song's outro or background noise (948 and 1091).
      *
      * @param  array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}  $result
      * @return array{kind: 'kept'|'moved'|'unresolved'|'first_word', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}
@@ -3207,21 +3209,26 @@ class CueSafeExtractionPlan
             return $result;
         }
         $levels = $this->levels($log);
-        if ($levels === null || ! ($smeared
-            ? $this->canTrimSmearedLeadIn($log, $levels, $time, $placed)
-            : $this->quietThroughout($levels, $time, $placed))) {
+        if ($levels === null || (! $smeared && ! $this->quietThroughout($levels, $time, $placed))) {
             return $result;
         }
 
-        return [...$result, 'kind' => 'first_word', 'time' => $placed, 'rule' => $smeared ? 'smeared_word' : 'quiet_lead_in'];
+        $bounded = $smeared ? $this->boundSmearedStartBySound($log, $levels, $time, $placed) : $placed;
+        if ($bounded <= $time) {
+            return $result;
+        }
+
+        $rule = $smeared ? 'smeared_word' : 'quiet_lead_in';
+
+        return [...$result, 'kind' => 'first_word', 'time' => $bounded, 'rule' => $bounded < $placed ? 'smeared_word_sound' : $rule];
     }
 
     /** @param array{samples: list<array{time: float, rms: float}>, threshold: float} $levels */
-    private function canTrimSmearedLeadIn(MediaProcessingLog $log, array $levels, float $from, float $to): bool
+    private function boundSmearedStartBySound(MediaProcessingLog $log, array $levels, float $from, float $to): float
     {
         $samples = $this->samplesBetween($levels, $from, $to);
         if ($samples === []) {
-            return false;
+            return $from;
         }
 
         $timeline = $this->timeline($log);
@@ -3229,13 +3236,13 @@ class CueSafeExtractionPlan
             if ($sample['rms'] < $levels['threshold'] + self::ONSET_HEARD_ABOVE) {
                 continue;
             }
-            $window = $timeline?->windowAt($sample['time']);
-            if ($window === null || $timeline->windows[$window]['speech'] >= AudioTimeline::SPEECH_CUTOFF) {
-                return false;
+            if ($timeline === null || ($window = $timeline->windowAt($sample['time'])) === null
+                || $timeline->windows[$window]['speech'] >= AudioTimeline::SPEECH_CUTOFF) {
+                return max($from, $sample['time'] - self::SMEARED_START_SOUND_LEAD);
             }
         }
 
-        return true;
+        return $to;
     }
 
     /**

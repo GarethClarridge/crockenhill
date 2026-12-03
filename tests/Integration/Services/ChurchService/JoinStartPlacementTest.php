@@ -104,7 +104,17 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     {
         $plan = $this->planWithLeadIn('960');
 
-        $this->assertEqualsWithDelta(2430.7, $plan['segments'][1]['start_time'], 0.02);
+        $this->assertGreaterThanOrEqual(2430.7, $plan['segments'][1]['start_time']);
+        $this->assertLessThanOrEqual(2432.0, $plan['segments'][1]['start_time']);
+    }
+
+    /** 929 still opens with its first words after a long lead-in of quiet service audio. */
+    #[Test]
+    public function a_loud_frame_does_not_restore_a_whole_lead_in(): void
+    {
+        $plan = $this->planWithLeadIn('929');
+
+        $this->assertEqualsWithDelta(2019.32, $plan['segments'][1]['start_time'], 0.03);
     }
 
     /** The operator heard 1091 start correctly after the background noise at the beginning of the recording. */
@@ -301,6 +311,10 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     {
         $captured = json_decode((string) file_get_contents(base_path('tests/Fixtures/JoinStarts/lead-ins.json')), true, flags: JSON_THROW_ON_ERROR)[$case];
         $fixture = json_decode((string) gzdecode((string) file_get_contents(base_path("tests/Fixtures/RuledEndings/{$captured['run']}.json.gz"))), true, flags: JSON_THROW_ON_ERROR);
+        if (isset($captured['rms_samples'])) {
+            array_push($fixture['rms']['samples'], ...$captured['rms_samples']);
+            usort($fixture['rms']['samples'], static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+        }
         $log = $this->rebuild($fixture);
         $evidence = app(OutputEdgeWordTimings::class);
         $window = $evidence->leadInWindow($evidence->cues($log), $captured['section_start'], $log->duration);
