@@ -14,6 +14,8 @@ use App\Enums\ChurchServiceSource;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItemAssertion;
 use App\Models\ChurchServiceSourceRecord;
+use App\Models\LivestreamSegment;
+use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Services\ChurchService\ChurchServiceProjector;
 use App\Services\ChurchService\ChurchServiceSourceRevisionLineageInspector;
@@ -619,6 +621,53 @@ class ChurchServiceProjectorTest extends TestCase
         $this->assertSame($fromEveryRevision->hash, $fromActiveRevisions->hash);
         $this->assertSame($fromEveryRevision->fieldDecisions, $fromActiveRevisions->fieldDecisions);
         $this->assertTrue($projector->hasCompleteAudit($projector->activeSourceRecords($records), $fromActiveRevisions));
+    }
+
+    /**
+     * W10 (12-03): the source projects a livestream item's segments by local row id and the destination
+     * by the portable key the bundle carries, so the same evidence hashed differently on each side.
+     */
+    #[Test]
+    public function a_livestream_items_segments_hash_by_portable_key_whether_stored_by_id_or_key(): void
+    {
+        $run = MediaProcessingLog::factory()->create();
+        $segments = collect([4, 7])->map(fn (int $index): LivestreamSegment => LivestreamSegment::factory()
+            ->forProcessingLog($run->id)->withIndex($index)->create());
+        $service = ChurchService::factory()->create();
+        $item = [
+            ...$this->item(1, 'custom', 'Faith, Love and Hope', 'faith love and hope'),
+            'section_type' => 'sermon',
+            'metadata' => ['livestream_projection' => [
+                'source_segment_ids' => $segments->pluck('id')->all(),
+                'confidence_level' => 'high',
+                'needs_manual_review' => false,
+            ]],
+        ];
+        $this->ingestItems($service, ChurchServiceSource::Livestream, [$item], ChurchServiceEvidenceKind::Observed);
+
+        $projector = app(ChurchServiceProjector::class);
+        $records = $this->loadedRecords($service);
+        $portable = $records->map(function (ChurchServiceSourceRecord $record) use ($run, $segments): ChurchServiceSourceRecord {
+            $copy = clone $record;
+            $copy->setRelation('assertions', $record->assertions->map(function (ChurchServiceItemAssertion $assertion) use ($copy, $run, $segments): ChurchServiceItemAssertion {
+                $metadata = $assertion->metadata;
+                unset($metadata['livestream_projection']['source_segment_ids']);
+                $metadata['livestream_projection']['source_segment_keys'] = $segments
+                    ->map(fn (LivestreamSegment $segment): string => "{$run->processing_id}:segment:{$segment->segment_index}")
+                    ->all();
+
+                return (clone $assertion)->forceFill(['metadata' => $metadata])->setRelation('sourceRecord', $copy);
+            }));
+
+            return $copy;
+        });
+
+        $this->assertSame($projector->project($records)->hash, $projector->project($portable)->hash);
+        $this->assertSame(
+            $segments->pluck('id')->all(),
+            $projector->project($records)->items[0]['metadata']['livestream_projection']['source_segment_ids'],
+            'Persisted items keep their local segment ids; only the hash reads them as keys.',
+        );
     }
 
     /** @return Collection<int, ChurchServiceSourceRecord> */

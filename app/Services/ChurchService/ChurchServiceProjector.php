@@ -12,6 +12,7 @@ use App\Enums\ChurchServiceSource;
 use App\Enums\HistoricVideoCorroborationGrade;
 use App\Models\ChurchServiceItemAssertion;
 use App\Models\ChurchServiceSourceRecord;
+use App\Models\LivestreamSegment;
 use App\Models\Song;
 use App\Support\CanonicalJson;
 use Illuminate\Support\Collection;
@@ -33,8 +34,12 @@ class ChurchServiceProjector
      * 6 (2026-12-02): when an observed group has no start time, its livestream section position
      * breaks ties in plan position before the canonical identity. This restores recording order
      * for livestream-only services and can change their projection hashes.
+     *
+     * 7 (2026-12-03): a livestream item's source segments hash by portable segment key rather than
+     * local row id, so a bundle's pre-review hash reproduces on the destination (W10). Every
+     * projection with livestream segment provenance changes hash; its items do not change.
      */
-    public const int PROJECTION_POLICY_VERSION = 6;
+    public const int PROJECTION_POLICY_VERSION = 7;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -196,7 +201,9 @@ class ChurchServiceProjector
      */
     private function portableHashItems(array $items): array
     {
-        return array_map(function (array $item): array {
+        $segmentKeys = $this->portableSegmentKeys($items);
+
+        return array_map(function (array $item) use ($segmentKeys): array {
             unset($item['song_id'], $item['livestream_service_section_id']);
 
             if (is_array($item['metadata'] ?? null)) {
@@ -205,10 +212,73 @@ class ChurchServiceProjector
                     $item['metadata']['oos_item_id'],
                     $item['metadata']['livestream_service_section_id'],
                 );
+
+                $item['metadata'] = $this->withPortableSegmentKeys($item['metadata'], $segmentKeys);
             }
 
             return $item;
         }, $items);
+    }
+
+    /**
+     * A livestream item names its source segments by local row id; an exported assertion names them
+     * by `{processing_id}:segment:{segment_index}`, as both bundle exporters write them. The hash reads
+     * either as the key, so the same evidence projects to the same hash in every database (W10, 12-03).
+     * An id with no surviving segment keeps its id, as before.
+     *
+     * @param  array<string, mixed>  $metadata
+     * @param  array<int, string>  $segmentKeys
+     * @return array<string, mixed>
+     */
+    private function withPortableSegmentKeys(array $metadata, array $segmentKeys): array
+    {
+        $ids = $metadata['livestream_projection']['source_segment_ids'] ?? null;
+        if (! is_array($ids) || ! is_array($metadata['livestream_projection'])) {
+            return $metadata;
+        }
+
+        $resolved = [];
+        foreach ($ids as $id) {
+            $key = is_numeric($id) ? ($segmentKeys[(int) $id] ?? null) : null;
+            if ($key === null) {
+                return $metadata;
+            }
+            $resolved[] = $key;
+        }
+
+        unset($metadata['livestream_projection']['source_segment_ids']);
+        $metadata['livestream_projection']['source_segment_keys'] = $resolved;
+
+        return $metadata;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     * @return array<int, string>
+     */
+    private function portableSegmentKeys(array $items): array
+    {
+        $ids = [];
+        foreach ($items as $item) {
+            foreach ((array) ($item['metadata']['livestream_projection']['source_segment_ids'] ?? []) as $id) {
+                if (is_numeric($id)) {
+                    $ids[(int) $id] = true;
+                }
+            }
+        }
+
+        if ($ids === []) {
+            return [];
+        }
+
+        return LivestreamSegment::query()
+            ->join('media_processing_logs', 'media_processing_logs.id', '=', 'livestream_segments.media_processing_log_id')
+            ->whereIn('livestream_segments.id', array_keys($ids))
+            ->get(['livestream_segments.id', 'livestream_segments.segment_index', 'media_processing_logs.processing_id'])
+            ->mapWithKeys(fn (LivestreamSegment $segment): array => [
+                $segment->id => "{$segment->getAttribute('processing_id')}:segment:{$segment->segment_index}",
+            ])
+            ->all();
     }
 
     /**
