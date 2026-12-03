@@ -138,7 +138,8 @@ class RestageHistoricSourceCommand extends Command
                         throw new RuntimeException('Unable to write the restored source.');
                     }
                 } finally {
-                    if (is_resource($stream)) {
+                    // A storage adapter may already have closed the stream.
+                    if (is_resource($stream)) { // @phpstan-ignore function.alreadyNarrowedType (The adapter can close the resource.)
                         fclose($stream);
                     }
                 }

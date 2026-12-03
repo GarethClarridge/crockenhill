@@ -296,7 +296,7 @@ class HistoricRunRetirement
             }
 
             if ($restored instanceof Sermon) {
-                $this->sermonWithdrawal->writeInventory($operation, $run, $sermon, $moved, 'retirement.json', [
+                $this->sermonWithdrawal->writeInventory($operation, $run, $restored, $moved, 'retirement.json', [
                     'retired_at' => now()->toIso8601String(),
                     'row_restored_to_state_before_run' => true,
                 ], $run->processing_id, $moved[0]['disk'] ?? null);

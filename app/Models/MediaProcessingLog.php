@@ -1954,7 +1954,7 @@ class MediaProcessingLog extends Model
      */
     public function putExclusion(string $reason, array $evidence): void
     {
-        if (! in_array($reason, self::EXCLUSION_REASONS, true)) {
+        if (! in_array($reason, self::EXCLUSION_REASONS, true)) { // @phpstan-ignore function.alreadyNarrowedType (Guard callers outside static analysis.)
             throw new InvalidArgumentException(sprintf('Unknown processing exclusion reason [%s].', $reason));
         }
 

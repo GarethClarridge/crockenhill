@@ -265,7 +265,7 @@ class SermonExtractionPlanResolver
             return $composition;
         }
         $upgrade = null;
-        if ($reviewedSelection !== null && is_array($review) && ! array_key_exists('identity_version', $review)) {
+        if ($reviewedSelection !== null && ! array_key_exists('identity_version', $review)) {
             $upgrade = [
                 ...$review,
                 'identity_version' => 2,
@@ -370,7 +370,7 @@ class SermonExtractionPlanResolver
             $claimed = $previous !== null && array_any($sections, static fn (ServiceSection $section): bool => ! in_array($section, $selected, true)
                 && $section->start_time < $span['start_time'] && $section->end_time > $previous['end_time']);
 
-            if ($last !== null && $previous !== null && self::SILENT_GAP_SECONDS + 0.001 >= $span['start_time'] - $previous['end_time'] && ! $claimed) {
+            if ($last !== null && self::SILENT_GAP_SECONDS + 0.001 >= $span['start_time'] - $previous['end_time'] && ! $claimed) {
                 if ($isSermonPart($parts[$last]) && $isSermonPart($selected[$index])) {
                     $joined[$last]['end_time'] = $span['end_time'];
 

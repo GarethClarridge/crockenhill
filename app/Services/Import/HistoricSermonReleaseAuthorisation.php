@@ -442,7 +442,6 @@ final class HistoricSermonReleaseAuthorisation
             throw new RuntimeException("The release authorisation {$label} contains duplicate ids.");
         }
 
-        /** @var list<int> $values */
         return $values;
     }
 
