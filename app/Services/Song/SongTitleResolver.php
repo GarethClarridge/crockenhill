@@ -25,6 +25,8 @@ class SongTitleResolver
      */
     private const CONTAINMENT_SCORE = 0.98;
 
+    private const LEGACY_KEY_PREFIX = 'legacy-song-';
+
     public const DEFAULT_FUZZY_MARGIN = 0.05;
 
     public const DEFAULT_FUZZY_MIN_PROBE_LENGTH = 10;
@@ -72,6 +74,11 @@ class SongTitleResolver
      */
     private array $fuzzyCandidates = [];
 
+    /**
+     * The same lookups without the legacy placeholder rows, or null when there are none.
+     */
+    private ?self $currentCatalogue = null;
+
     private function __construct(
         private bool $fuzzyEnabled,
         private float $fuzzyThreshold,
@@ -117,13 +124,30 @@ class SongTitleResolver
             fuzzyMinProbeLength: $options['fuzzy_min_probe_length'] ?? self::DEFAULT_FUZZY_MIN_PROBE_LENGTH,
         );
 
+        $rows = is_array($rows) ? $rows : iterator_to_array($rows, false);
         $resolver->buildLookups($rows);
+
+        $currentRows = array_filter($rows, static fn (array $row): bool => ! str_starts_with((string) $row['canonical_key'], self::LEGACY_KEY_PREFIX));
+        if (count($currentRows) < count($rows)) {
+            $resolver->currentCatalogue = self::fromRows($currentRows, $options);
+        }
 
         return $resolver;
     }
 
+    /**
+     * Rows carried over from the old website keep a placeholder key and no lyrics, and many
+     * duplicate a catalogued song. The current catalogue answers first, so such a duplicate can
+     * neither win a match nor make one ambiguous; the whole catalogue is asked only when it has
+     * no answer, because some hymns are held by a legacy row alone.
+     */
     public function resolve(string $searchTitle): ?SongTitleMatch
     {
+        $current = $this->currentCatalogue?->resolve($searchTitle);
+        if ($current instanceof SongTitleMatch) {
+            return $current;
+        }
+
         [$probes, $fuzzyProbe] = $this->buildProbes($searchTitle);
 
         $hymnbookAbsent = $this->hymnbookAbsentMatch($searchTitle, $probes);

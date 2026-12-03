@@ -6,13 +6,16 @@ namespace App\Services\HistoricMedia;
 
 use App\Data\HistoricStagingContext;
 use App\Data\PortableChurchServiceSourceRevision;
+use App\Enums\ChurchServiceCanonicalFinalization;
 use App\Enums\ChurchServiceSource;
 use App\Enums\MediaOutputKind;
+use App\Models\ChurchService;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SongVideo;
+use App\Services\ChurchService\ChurchServiceConvergenceBundleExporter;
 use App\Services\ChurchService\ChurchServiceEvidenceSet;
 use App\Support\CanonicalJson;
 use App\Support\MediaAssetPath;
@@ -33,6 +36,7 @@ class HistoricProcessingResultBundleExporter
         private readonly HistoricStagingContextRegistry $stagingContextRegistry,
         private readonly HistoricProcessingFingerprint $fingerprints,
         private readonly ChurchServiceEvidenceSet $evidenceSet,
+        private readonly ChurchServiceConvergenceBundleExporter $convergenceExporter,
     ) {}
 
     /**
@@ -102,7 +106,7 @@ class HistoricProcessingResultBundleExporter
         $runIds = MediaProcessingLog::query()->whereIn('processing_id', $processingIds)->pluck('id')->all();
 
         MediaProcessingLog::query()
-            ->with(['churchService.reviewSessions', 'churchService.sourceRecords.assertions'])
+            ->with(['churchService.mergeProposals:id,church_service_id,status', 'churchService.reviewSessions', 'churchService.sourceRecords.assertions.sourceRecord'])
             ->whereKey($runIds)
             ->lazyById()
             ->each(function (MediaProcessingLog $run) use (&$built): void {
@@ -243,18 +247,13 @@ class HistoricProcessingResultBundleExporter
 
         $service = $run->churchService;
 
-        if ($service === null || $service->reviewed_canonical_revision === null) {
+        if ($service === null) {
             throw new RuntimeException("Processing run {$run->processing_id} has no finally reviewed church service.");
         }
 
-        $review = $service->reviewSessions
-            ->whereNotNull('completed_at')
-            ->sortByDesc('completed_at')
-            ->first();
-
-        if ($review === null || blank($review->base_canonical_hash)) {
-            throw new RuntimeException("Processing run {$run->processing_id} has no completed canonical review base.");
-        }
+        $preReviewHash = $service->canonical_finalization === ChurchServiceCanonicalFinalization::Automatic
+            ? $this->convergenceExporter->automaticPreReviewHash($service)
+            : $this->manualPreReviewHash($run, $service);
 
         $livestream = $service->sourceRecords
             ->where('source', ChurchServiceSource::Livestream)
@@ -275,11 +274,29 @@ class HistoricProcessingResultBundleExporter
                 data_get($mediaGraph, 'metadata.historic_import.sources', []),
             ),
             'evidence_set_hash' => $this->evidenceSet->hash($service->sourceRecords),
-            'pre_review_hash' => $review->base_canonical_hash,
+            'pre_review_hash' => $preReviewHash,
             'media_graph' => $mediaGraph,
             'livestream_source_revision' => $this->sourceRevision($livestream, $run, $mediaGraph),
             'assets' => $this->assets($mediaGraph, $run),
         ];
+    }
+
+    private function manualPreReviewHash(MediaProcessingLog $run, ChurchService $service): string
+    {
+        if ($service->reviewed_canonical_revision === null) {
+            throw new RuntimeException("Processing run {$run->processing_id} has no finally reviewed church service.");
+        }
+
+        $review = $service->reviewSessions
+            ->whereNotNull('completed_at')
+            ->sortByDesc('completed_at')
+            ->first();
+
+        if ($review === null || blank($review->base_canonical_hash)) {
+            throw new RuntimeException("Processing run {$run->processing_id} has no completed canonical review base.");
+        }
+
+        return $review->base_canonical_hash;
     }
 
     /**

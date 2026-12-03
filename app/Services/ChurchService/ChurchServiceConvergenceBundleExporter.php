@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
+use App\Data\ChurchServiceProjection;
 use App\Data\PortableChurchServiceSourceRevision;
 use App\Enums\ChurchServiceCanonicalFinalization;
 use App\Enums\ChurchServiceProposalStatus;
@@ -84,11 +85,6 @@ class ChurchServiceConvergenceBundleExporter
     {
         $sourceRecords = $service->sourceRecords;
         $projection = $this->projector->project($sourceRecords);
-        $review = $service->reviewSessions
-            ->whereNotNull('completed_at')
-            ->sortByDesc('completed_at')
-            ->first();
-        $manual = $this->projector->activeManualSourceRecord($sourceRecords);
 
         $common = [
             'date' => $service->date->toDateString(),
@@ -100,22 +96,10 @@ class ChurchServiceConvergenceBundleExporter
         ];
 
         if ($service->canonical_finalization === ChurchServiceCanonicalFinalization::Automatic) {
-            if (
-                $manual instanceof ChurchServiceSourceRecord
-                || $service->needs_review
-                || $this->hasUnresolvedProposals($service)
-                || blank($service->canonical_hash)
-                || $service->canonical_hash !== $projection->hash
-                || $service->projection_policy_version !== $projection->policyFingerprint['version']
-                || ! $this->projector->hasCompleteAudit($sourceRecords, $projection)
-            ) {
-                throw new RuntimeException("Service {$service->date->toDateString()} {$service->service->value} is not conflict-free and machine-final.");
-            }
-
             return [
                 ...$common,
                 'finalization' => ChurchServiceCanonicalFinalization::Automatic->value,
-                'pre_review_hash' => $service->canonical_hash,
+                'pre_review_hash' => $this->automaticPreReviewHash($service, $projection),
                 'manual_revision' => null,
                 'review' => null,
             ];
@@ -127,6 +111,12 @@ class ChurchServiceConvergenceBundleExporter
                 .'Re-project it so its canonical state declares whether a machine or a person settled it.'
             );
         }
+
+        $review = $service->reviewSessions
+            ->whereNotNull('completed_at')
+            ->sortByDesc('completed_at')
+            ->first();
+        $manual = $this->projector->activeManualSourceRecord($sourceRecords);
 
         if (
             ! $review instanceof ChurchServiceReviewSession
@@ -162,6 +152,25 @@ class ChurchServiceConvergenceBundleExporter
             'manual_revision' => $manualPayload,
             'review' => $reviewPayload,
         ];
+    }
+
+    public function automaticPreReviewHash(ChurchService $service, ?ChurchServiceProjection $projection = null): string
+    {
+        $sourceRecords = $service->sourceRecords;
+        $projection ??= $this->projector->project($sourceRecords);
+        if (
+            $service->canonical_finalization !== ChurchServiceCanonicalFinalization::Automatic
+            || $this->projector->activeManualSourceRecord($sourceRecords) instanceof ChurchServiceSourceRecord
+            || $service->needs_review
+            || $this->hasUnresolvedProposals($service)
+            || $service->canonical_hash !== $projection->hash
+            || $service->projection_policy_version !== $projection->policyFingerprint['version']
+            || ! $this->projector->hasCompleteAudit($sourceRecords, $projection)
+        ) {
+            throw new RuntimeException("Service {$service->date->toDateString()} {$service->service->value} is not conflict-free and machine-final.");
+        }
+
+        return $projection->hash;
     }
 
     /**

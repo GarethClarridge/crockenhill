@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Services\HistoricMedia;
 
 use App\Data\HistoricStagingContext;
+use App\Enums\ChurchServiceCanonicalFinalization;
 use App\Enums\ChurchServiceSource;
 use App\Enums\SermonService;
 use App\Models\ChurchService;
@@ -15,7 +16,9 @@ use App\Models\HistoricImportOperation;
 use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Services\ChurchService\ChurchServiceConvergenceBundleExporter;
 use App\Services\ChurchService\ChurchServiceEvidenceSet;
+use App\Services\ChurchService\CurrentEraChurchServiceReprojection;
 use App\Services\HistoricMedia\HistoricProcessingFingerprint;
 use App\Services\HistoricMedia\HistoricProcessingResultBundle;
 use App\Services\HistoricMedia\HistoricProcessingResultBundleExporter;
@@ -40,7 +43,9 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
     #[Test]
     public function it_exports_the_same_set_to_the_same_logical_bundle(): void
     {
-        Storage::fake('local');
+        $fakeRoot = Storage::fake('local')->path('');
+        // Staging reopens the disk from configuration after discarding the fake adapter.
+        config()->set('filesystems.disks.local.root', $fakeRoot);
         config()->set('media-processing.storage.sermon_disk', 'local');
         config()->set('media-processing.storage.historic_quarantine_disk', 'local');
         config()->set('media-processing.storage.transcript_disk', 'local');
@@ -113,7 +118,8 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
             ],
         ]);
 
-        app(HistoricStagingContextRegistry::class)->within($stagingContext, function () use ($sermon, $run): void {
+        app(HistoricStagingContextRegistry::class)->within($stagingContext, function () use ($stagingContext, $fakeRoot, $sermon, $run): void {
+            $this->assertSame($fakeRoot.$stagingContext->batchRoot.'/'.$run->audio_file_path, Storage::disk('local')->path($run->audio_file_path));
             Storage::disk('local')->put($sermon->video_file_path, 'video');
             if (is_string($sermon->audio_file_path)) {
                 Storage::disk('local')->put($sermon->audio_file_path, 'audio');
@@ -125,7 +131,7 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
         });
 
         File::ensureDirectoryExists(storage_path('scratch'));
-        $path = storage_path('scratch/historic-processing-export-test.json');
+        $path = storage_path('scratch/historic-processing-export-test-'.bin2hex(random_bytes(8)).'.json');
         $exporter = app(HistoricProcessingResultBundleExporter::class);
 
         try {
@@ -219,7 +225,7 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
     #[Test]
     public function it_exports_mixed_legacy_and_new_width_profiles_with_one_fingerprint(): void
     {
-        Storage::fake('local');
+        config()->set('filesystems.disks.local.root', Storage::fake('local')->path(''));
         config()->set('media-processing.storage.sermon_disk', 'local');
         config()->set('media-processing.storage.historic_quarantine_disk', 'local');
         config()->set('media-processing.storage.transcript_disk', 'local');
@@ -293,7 +299,7 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
     #[Test]
     public function it_exports_runs_whose_metadata_outgrows_the_sort_buffer(): void
     {
-        Storage::fake('local');
+        config()->set('filesystems.disks.local.root', Storage::fake('local')->path(''));
         foreach (['media-processing.storage.sermon_disk', 'media-processing.storage.historic_quarantine_disk', 'media-processing.storage.transcript_disk', 'media-processing.storage.temp_disk', 'media-processing.storage.historic_staging_disk', 'thumbnail-generation.storage.disk', 'thumbnail-generation.processing.temp_disk'] as $key) {
             config()->set($key, 'local');
         }
@@ -344,7 +350,7 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
     #[Test]
     public function it_reads_a_promoted_sermons_files_from_the_quarantine_its_row_records(): void
     {
-        Storage::fake('local');
+        config()->set('filesystems.disks.local.root', Storage::fake('local')->path(''));
         Storage::fake('quarantine_private');
         config()->set('filesystems.disks.quarantine_private.visibility', 'private');
         foreach (['media-processing.storage.sermon_disk', 'media-processing.storage.transcript_disk', 'media-processing.storage.temp_disk', 'media-processing.storage.historic_staging_disk', 'thumbnail-generation.storage.disk', 'thumbnail-generation.processing.temp_disk'] as $key) {
@@ -393,7 +399,7 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
     #[Test]
     public function an_assertions_source_segments_travel_as_the_runs_segment_keys(): void
     {
-        Storage::fake('local');
+        config()->set('filesystems.disks.local.root', Storage::fake('local')->path(''));
         foreach (['media-processing.storage.sermon_disk', 'media-processing.storage.historic_quarantine_disk', 'media-processing.storage.transcript_disk', 'media-processing.storage.temp_disk', 'media-processing.storage.historic_staging_disk', 'thumbnail-generation.storage.disk', 'thumbnail-generation.processing.temp_disk'] as $key) {
             config()->set($key, 'local');
         }
@@ -434,6 +440,45 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
         app(HistoricProcessingResultBundleExporter::class)->export([$run->processing_id], $stagingContext->manifestHash, storage_path('scratch/segments-export-'.uniqid().'.json'));
     }
 
+    #[Test]
+    public function an_automatically_finalised_service_exports_the_same_base_in_both_bundles(): void
+    {
+        config()->set('filesystems.disks.local.root', Storage::fake('local')->path(''));
+        foreach (['media-processing.storage.sermon_disk', 'media-processing.storage.historic_quarantine_disk', 'media-processing.storage.transcript_disk', 'media-processing.storage.temp_disk', 'media-processing.storage.historic_staging_disk', 'thumbnail-generation.storage.disk', 'thumbnail-generation.processing.temp_disk'] as $key) {
+            config()->set($key, 'local');
+        }
+
+        $stagingContext = app(HistoricStagingGuard::class)->contextForApprovedPlan(str_repeat('2', 64), str_repeat('1', 64));
+        $run = $this->createMinimalExportableRun(
+            $this->createHistoricImportOperation(), $stagingContext, 'a1-automatic', '2026-08-09',
+            app(HistoricProcessingFingerprint::class)->forStagingContext($stagingContext),
+            app(HistoricProcessingThroughput::class)->executionProfile(),
+        );
+        $service = $run->churchService()->firstOrFail();
+        $service->update(['reviewed_canonical_revision' => null]);
+        app(CurrentEraChurchServiceReprojection::class)->reproject($service, true);
+        $service->refresh();
+        $this->assertSame(ChurchServiceCanonicalFinalization::Automatic, $service->canonical_finalization);
+
+        $path = storage_path('scratch/automatic-export-'.uniqid().'.json');
+        File::ensureDirectoryExists(dirname($path));
+
+        try {
+            app(HistoricProcessingResultBundleExporter::class)->export([$run->processing_id], $stagingContext->manifestHash, $path);
+            $media = app(HistoricProcessingResultBundle::class)->decode(File::get($path));
+            $convergence = app(ChurchServiceConvergenceBundleExporter::class)->export(
+                [$service->id], $media['batch_hash'], $media['bundle_hash'], $media['processing_fingerprint'], $media['services'],
+            );
+
+            $this->assertSame($service->canonical_hash, $media['services'][0]['pre_review_hash']);
+            $this->assertSame($media['services'][0]['pre_review_hash'], $convergence['services'][0]['pre_review_hash']);
+            $this->assertSame($media['services'][0]['evidence_set_hash'], $convergence['services'][0]['evidence_set_hash']);
+            $this->assertSame('automatic', $convergence['services'][0]['finalization']);
+        } finally {
+            File::delete($path);
+        }
+    }
+
     /**
      * A path no row of the run records in quarantine is still read from staging only: quarantine is not
      * a second place to look for anything.
@@ -441,7 +486,7 @@ class HistoricProcessingResultBundleExporterTest extends TestCase
     #[Test]
     public function a_file_only_in_quarantine_that_no_row_records_there_is_still_missing(): void
     {
-        Storage::fake('local');
+        config()->set('filesystems.disks.local.root', Storage::fake('local')->path(''));
         Storage::fake('quarantine_private');
         config()->set('filesystems.disks.quarantine_private.visibility', 'private');
         foreach (['media-processing.storage.sermon_disk', 'media-processing.storage.transcript_disk', 'media-processing.storage.temp_disk', 'media-processing.storage.historic_staging_disk', 'thumbnail-generation.storage.disk', 'thumbnail-generation.processing.temp_disk'] as $key) {

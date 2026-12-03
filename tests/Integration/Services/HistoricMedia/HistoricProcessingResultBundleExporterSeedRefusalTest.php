@@ -108,7 +108,7 @@ class HistoricProcessingResultBundleExporterSeedRefusalTest extends TestCase
     /** @param array<string, mixed> $sermonOverrides */
     private function readyRun(array $sermonOverrides, string $processingId = 'historic-processing'): MediaProcessingLog
     {
-        Storage::fake('local');
+        config()->set('filesystems.disks.local.root', Storage::fake('local')->path(''));
         foreach (['sermon_disk', 'historic_quarantine_disk', 'transcript_disk', 'temp_disk', 'historic_staging_disk'] as $key) {
             config()->set('media-processing.storage.'.$key, 'local');
         }
