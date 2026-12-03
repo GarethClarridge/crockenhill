@@ -98,6 +98,24 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $this->assertSame([], CueSafeExtractionPlan::unresolvedEdges($plan['metadata']['cue_edge_widening']));
     }
 
+    /** 960's lead-in puts “At Christmas we give and receive” before the silence where it was actually said. */
+    #[Test]
+    public function a_smeared_word_does_not_trim_an_audible_opening_phrase(): void
+    {
+        $plan = $this->planWithLeadIn('960');
+
+        $this->assertEqualsWithDelta(2430.7, $plan['segments'][1]['start_time'], 0.02);
+    }
+
+    /** The operator heard 1091 start correctly after the background noise at the beginning of the recording. */
+    #[Test]
+    public function a_smeared_word_can_still_trim_the_approved_lead_in(): void
+    {
+        $plan = $this->planWithLeadIn('1091');
+
+        $this->assertEqualsWithDelta(16.05, $plan['segments'][0]['start_time'], 0.02);
+    }
+
     /** A pause too long to be inside a sentence, with the first word after it, is a sentence start. */
     #[Test]
     public function a_start_in_a_long_pause_before_a_word_is_kept(): void

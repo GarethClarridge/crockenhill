@@ -3178,9 +3178,9 @@ class CueSafeExtractionPlan
     /**
      * J3: a start already at a sentence's first word begins no earlier than the word is heard. Where the
      * word is more than {@see self::FIRST_WORD_LEAD} on, the start moves up to that far before it when the
-     * word's timing was smeared (the decoder spread it back over the dead air, so its end is the word), or
-     * when the sound levels show the stretch is quiet. Non-speech that is not quiet, and so might be a word
-     * the decode dropped, is left in.
+     * levels show a quiet lead-in. For a smeared word, a loud frame in a speech window vetoes the
+     * move: the decoder may have timed several opening words over silence (960). The classifier
+     * distinguishes speech from a song's outro or background noise (948 and 1091).
      *
      * @param  array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}  $result
      * @return array{kind: 'kept'|'moved'|'unresolved'|'first_word', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}
@@ -3198,11 +3198,35 @@ class CueSafeExtractionPlan
             return $result;
         }
         $levels = $this->levels($log);
-        if (! $smeared && ($levels === null || ! $this->quietThroughout($levels, $time, $placed))) {
+        if ($levels === null || ! ($smeared
+            ? $this->canTrimSmearedLeadIn($log, $levels, $time, $placed)
+            : $this->quietThroughout($levels, $time, $placed))) {
             return $result;
         }
 
         return [...$result, 'kind' => 'first_word', 'time' => $placed, 'rule' => $smeared ? 'smeared_word' : 'quiet_lead_in'];
+    }
+
+    /** @param array{samples: list<array{time: float, rms: float}>, threshold: float} $levels */
+    private function canTrimSmearedLeadIn(MediaProcessingLog $log, array $levels, float $from, float $to): bool
+    {
+        $samples = $this->samplesBetween($levels, $from, $to);
+        if ($samples === []) {
+            return false;
+        }
+
+        $timeline = $this->timeline($log);
+        foreach ($samples as $sample) {
+            if ($sample['rms'] < $levels['threshold'] + self::ONSET_HEARD_ABOVE) {
+                continue;
+            }
+            $window = $timeline?->windowAt($sample['time']);
+            if ($window === null || $timeline->windows[$window]['speech'] >= AudioTimeline::SPEECH_CUTOFF) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

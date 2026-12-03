@@ -996,5 +996,179 @@
     "word": " morning"
    }
   ]
+ },
+ "960": {
+  "run": "run-960-2026-10-23",
+  "section_start": 2431.56,
+  "clip_start": 0.0,
+  "words": [
+   {
+    "start": 2416.69,
+    "end": 2417.39,
+    "word": " All"
+   },
+   {
+    "start": 2417.39,
+    "end": 2418.21,
+    "word": "elu"
+   },
+   {
+    "start": 2418.21,
+    "end": 2418.7599999999998,
+    "word": "ia"
+   },
+   {
+    "start": 2418.7599999999998,
+    "end": 2419.31,
+    "word": " to"
+   },
+   {
+    "start": 2419.31,
+    "end": 2420.14,
+    "word": " the"
+   },
+   {
+    "start": 2420.14,
+    "end": 2421.2599999999998,
+    "word": " King"
+   },
+   {
+    "start": 2421.39,
+    "end": 2422,
+    "word": " At"
+   },
+   {
+    "start": 2422,
+    "end": 2425.34,
+    "word": " Christmas"
+   },
+   {
+    "start": 2425.34,
+    "end": 2426.08,
+    "word": " we"
+   },
+   {
+    "start": 2426.08,
+    "end": 2427.57,
+    "word": " give"
+   },
+   {
+    "start": 2427.57,
+    "end": 2428.68,
+    "word": " and"
+   },
+   {
+    "start": 2428.68,
+    "end": 2430.73,
+    "word": " receive"
+   },
+   {
+    "start": 2430.73,
+    "end": 2434.25,
+    "word": " presents"
+   },
+   {
+    "start": 2434.25,
+    "end": 2434.99,
+    "word": ","
+   },
+   {
+    "start": 2434.99,
+    "end": 2436.1,
+    "word": " don"
+   },
+   {
+    "start": 2436.1,
+    "end": 2436.83,
+    "word": "'t"
+   },
+   {
+    "start": 2437.5499999999997,
+    "end": 2437.58,
+    "word": " we"
+   },
+   {
+    "start": 2437.58,
+    "end": 2438.68,
+    "word": "?"
+   }
+  ]
+ },
+ "1091": {
+  "run": "run-1091-2026-10-23",
+  "section_start": 0,
+  "clip_start": 0.0,
+  "words": [
+   {
+    "start": 0.01,
+    "end": 4,
+    "word": " we"
+   },
+   {
+    "start": 4,
+    "end": 17.04,
+    "word": " often"
+   },
+   {
+    "start": 17.04,
+    "end": 17.48,
+    "word": " hear"
+   },
+   {
+    "start": 17.48,
+    "end": 17.8,
+    "word": " of"
+   },
+   {
+    "start": 17.8,
+    "end": 18.580000000000002,
+    "word": " traged"
+   },
+   {
+    "start": 18.580000000000002,
+    "end": 18.98,
+    "word": "ies"
+   },
+   {
+    "start": 18.98,
+    "end": 19.43,
+    "word": " taking"
+   },
+   {
+    "start": 19.52,
+    "end": 19.88,
+    "word": " place"
+   },
+   {
+    "start": 19.88,
+    "end": 20.54,
+    "word": " around"
+   },
+   {
+    "start": 20.54,
+    "end": 20.830000000000002,
+    "word": " the"
+   },
+   {
+    "start": 20.830000000000002,
+    "end": 21.32,
+    "word": " world"
+   },
+   {
+    "start": 21.32,
+    "end": 21.68,
+    "word": " don"
+   },
+   {
+    "start": 21.68,
+    "end": 21.92,
+    "word": "'t"
+   },
+   {
+    "start": 21.92,
+    "end": 22.12,
+    "word": " we"
+   }
+  ]
  }
 }
