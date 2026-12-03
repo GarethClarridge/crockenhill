@@ -27,9 +27,10 @@ the guarded replay again (it covers every cut-changing commit since the 12-01 re
 short-sermon silence; for the last, check 514, 535 and 498), inventory, K21 recount, freeze record.
 
 **State 12-03:** W18 part 4 passed in the isolated audio rehearsal. W10's live capture and
-binding inventory are complete. The video rehearsal on a fresh production copy found missing
-church-service rows and a portable projection hash mismatch. Row 6 is open until quarantined
-apply, exact audit and no-op replay pass. Details are under W10 below.
+binding inventory are complete. After both source lanes, both video samples passed quarantined
+apply, exact audit and replay on the restored production copy. October required one verified song
+alias on both isolated copies. Catalogue parity and the combined evidence review remain open
+before the freeze. Details are under W10 below.
 
 **Start here (11-17):** [§4.1f "Work packages to the last round"](#work-packages-to-the-last-round-review-2026-11-17--follow-these-the-text-below-is-the-record)
 is the ordered list of everything left (W1–W17), with a done-when for each and the operator
@@ -1836,7 +1837,7 @@ the state column here in place; no diaries.
 | 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16); **Closed 11-27:** remainder listed (W5 note); low-confidence question kept; hand setting left to the round | W5 |
 | 4 Stopped runs | 11-17: 954 corrected to 2 John 1:10-11 (curated); 844's Luke 1:26–56 confirmed from its analysis, X13 clean-up has run. Owed: operator review of 569 then re-extract; 945's review (`named-runs-20261117-wp08/report.md`). **11-29: no re-extract owed** (20934 typed the address `sermon`, sermon 1314 exists); 945's merge is moot under S18 (W8 note) | W8 |
 | 5 Bytes and tags | Done; 49 sermons and 6 songs re-encode in the round (`peak-1055-20261112/pns-manifest.json`) | W13 |
-| 6 Production census and rehearsal | 12-03: live census and binding inventory refreshed. The restored production copy lacks both sampled service rows. Empty prerequisites on the copy got past the identity check, then both services were held on the pre-review projection hash. Quarantined apply remains open. | W10 |
+| 6 Production census and rehearsal | 12-03: live census and binding inventory refreshed. Both sampled service rows were created by Email/OpenLP and passed quarantined apply, exact audit and replay on the copy. October required a verified catalogue alias. Across the candidate, 16 recording-only identities need rows and 41 services need catalogue parity. | W10 |
 | 7 Talk-type detection and confirmation | 11-17: proposals stored on 283 of 334 (255 by model, $0.31); 201 of 225 typed match the labels, no exposing error. Bar ruled (T12); automatic confirmation, T11 withholding and the approval change built (`31b5d9278`) and applied: 165 confirmed, 6 withheld, 163 of 334 still questions. **W11 done.** Talks still wait on a named speaker (P8, W12) (`talk-types-20261117-wp11/report.md`) | W11 |
 | 8 Repair route | Done 11-14 | — |
 | 9 Weekly backend | 11-17: W3 decided (R20): production song ends use whisper-1 word ends through the same rule (sample: speech left in 3 of 149, upper bound 5.8%, accepted as residue); built (`02f1c34bd`): an OpenAI-provider run banks all four song-end windows and plans cuts with none unavailable; local timing unchanged. **W3 done.** 11-20: W4 moved out of the pre-freeze work to the transcription migration (R21) | — |
@@ -2257,6 +2258,63 @@ of the canonical comparison. Prove the service-row prerequisites and repeat quar
 exact audit and no-op replay before freezing. Evidence is in
 `storage/scratch/deploy-readiness-20261116-wp58/w10-20261202/report.md`.
 
+**2026-12-03 follow-up.** Commit `9d0aa2cbc` makes segment provenance portable in the canonical
+hash (projection policy 7). The isolated audio canary's 19 services were re-finalised under G19.
+All 19 hashes changed and every item order was preserved. The four- and five-service rehearsal
+bundle pairs were exported again. The earlier convergence, audit and release evidence is for
+policy 6. On the two earlier video fixtures, both policy-7 machine-only hashes now reproduce on
+the destination. Re-finalising the already-reviewed fixture produced a review bound to the old
+Manual list, so it still held against the empty destination.
+
+The media exporter now checks automatic finalisation against the same projection, policy and audit
+as the convergence exporter. A separate recording-only fixture of the two samples passed
+quarantined apply and exact audit under policy 7. Apply created 92 quarantine assets and replay
+created zero. This exercised the automatic path on the production copy with fixture identities
+and refreshed review flags. The source-lane rehearsal below is still the W10 acceptance check.
+
+Use IC7's Email and OpenLP lanes before video. Stage the exact production-bound Email assertions
+and OpenLP manifest in the local review workflow before finalising video. Bind the review to the
+combined evidence and to the pre-video base the destination will actually have. Use the
+production-copy apply to verify both prerequisites, including the manual-review path where video
+adds a conflicting proposal. Empty service rows are only for own-run-only identities still absent
+after the source lanes. The August evidence comparison found 429 of the 448 missing identities
+covered by Email or OpenLP, including both rehearsal services. Its estimate of 221 conflicting
+projections across the 450 services is provisional until the current source lanes have run.
+The `service-tracking:prepare-historic-service-identities` dry run and apply are bound to Bundle A.
+They prove recording-only membership with the exact evidence-set hash and leave missing source-lane
+prerequisites visible. Four isolated recording-only identities were created and replayed.
+
+The current Email bundle was rebuilt from all 553 approved entries with reusable parses and no
+paid calls. It staged 658 revisions across 632 identities on each isolated copy and created both
+sampled production-copy service rows. On the 450 video identities, the Email-only checkpoint gave
+409 matching evidence sets and 41 mismatches. The 41 all have a song-catalogue assertion difference
+(46 assertions in total). A shared catalogue and matching normalized evidence are therefore
+prerequisites alongside identical files. Reconcile the song catalogue on both sides before either
+source import, then compare active revision hashes before recording reviews. The 614-archive
+OpenLP manifest passed the current preflight and all 614 archives imported on each copy without
+failure. After both lanes, 434 of the 450 video identities carry planned evidence and 16 identities
+still need a recording-only row. The 41 evidence mismatches remain. The current source projection
+found 215 conflicting services, 235 with complete audits and 431 changed item lists.
+
+Both sample service rows were created by the real source lanes. The combined evidence and
+prospective projection hashes match across the copies for both. December 3 evening has ten
+projected items and no conflict. On the isolated source copy, reprojection replaced the
+compatibility-era item list and its superseded proposal was marked stale. The resulting automatic
+bundle pair applied to the restored copy, created 49 quarantine assets, passed the exact audit and
+created zero assets on replay. October 29 morning initially had twenty projected items and two
+song membership and order disagreements. Both trace to the same song. The Email calls it “What a
+Faithful God Have I”, the chorus of catalogue song 587, “Lord I Come Before Your Throne Of Grace”.
+After adding the alias to both isolated catalogues and replaying the approved Email entry, the
+19-item automatic projection matched on both sides. Quarantined apply created 43 assets, exact
+audit passed and core database and file hashes stayed equal on replay. The shared catalogue still
+needs the alias. See `storage/scratch/deploy-readiness-20261116-wp58/w10-20261202/` for the private
+evidence, including the exact 16 identities and the pre-alias census of 215 conflicts.
+
+The latest SQLite found in scratch, `song-catalogue-transfer-20261002.sqlite`, contains 1,160 songs
+and predates all eight local-only entries 1162–1169. W7 wrote 1163–1169 to the local Laravel
+`songs` table and catalogued them as additions for OpenLP. Song 1162 was added there on October 21.
+Use a catalogue input that includes the later changes when resolving the lane hash mismatches.
+
 **2026-11-17 visit record.** Production ran image `589d2d5a6` with no pending migrations.
 All ten queues were empty at the observation, with Horizon and the scheduler running and
 import ingress open. Production has one CPU and 1,968 MiB RAM. Torch, Demucs and the pinned
@@ -2659,6 +2717,11 @@ audio-only archive (G17). The 251 runs re-transcribed on 11-23/24 (audio-only pl
 R22) still carry sections detected from their old text, so their route is re-detect, never recompose;
 none has banked draws that fit its new transcript (checked 11-24), so `rerun-redetect` takes them
 even unnamed.
+
+Carry forward W10's exact Email and OpenLP inputs and the resulting local combined-evidence
+proposal census. Finalise what the evidence settles and record consequential unresolved cases in
+the held list. Before freeze, prove the sampled production-copy apply, exact audit and no-op replay
+with the same source-lane inputs.
 
 **W14 — The round.** Runbook §§3–8, on the operator's dispatch authority. Two operations on the one
 frozen revision (G17): the video round first, then the audio-only archive (stage D), each with its

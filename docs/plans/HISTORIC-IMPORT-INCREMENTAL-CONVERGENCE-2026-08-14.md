@@ -531,6 +531,14 @@ The §7 procedure, per lane per round: Email+OpenLP evidence first (drive-free),
 Bundle A rounds per era, then hymn. Each round is RG-B-gated and ends with the audit report. No
 round publishes anything.
 
+**W10 finding, 2026-12-03.** Reconcile the song catalogue before rehearsing the Email/OpenLP
+lanes against the production copy. Apply the same approved inputs on both sides and compare the
+active machine revision hashes before finalising local reviews. The Email rehearsal produced 41
+different evidence sets across the 450 video-era identities despite identical input, with a
+catalogue assertion difference on every mismatch. After those lanes, prepare any remaining
+recording-only identities from the approved Bundle A and run video convergence against the resulting
+destination state.
+
 ### IC8 — Retirement (at historic closeout)
 
 As the archived WP10: record every one-shot's deletion trigger; remove spent commands, temporary
