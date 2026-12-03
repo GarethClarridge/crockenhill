@@ -14,7 +14,6 @@ use App\Models\SongAuthor;
 use App\Models\SongBook;
 use App\Models\SongVideo;
 use App\Models\User;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -289,8 +288,11 @@ class AdminSongCatalogTest extends TestCase
         $component->call('toggleQuietRecording', $video->id);
         $this->assertFalse($video->fresh()->quiet_recording);
 
-        $this->expectException(ModelNotFoundException::class);
-        $component->call('toggleQuietRecording', $otherSongsVideo->id);
+        $otherSongsVideoWasQuiet = (bool) $otherSongsVideo->fresh()->quiet_recording;
+
+        $component->call('toggleQuietRecording', $otherSongsVideo->id)
+            ->assertNotFound();
+        $this->assertSame($otherSongsVideoWasQuiet, (bool) $otherSongsVideo->fresh()->quiet_recording);
     }
 
     #[Test]
