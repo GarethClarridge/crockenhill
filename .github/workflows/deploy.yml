@@ -310,6 +310,12 @@ jobs:
 
           for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18080/up >/dev/null; then
+              policy_url="http://127.0.0.1:18080/media/documents/BehaviourPolicy.pdf"
+              if ! curl -fsS -o /tmp/behaviour-policy.pdf "$policy_url" \
+                || [ "$(head -c 5 /tmp/behaviour-policy.pdf)" != '%PDF-' ]; then
+                echo "Positive behaviour policy PDF is missing or invalid."
+                exit 1
+              fi
               echo "Smoke check passed."
               exit 0
             fi
