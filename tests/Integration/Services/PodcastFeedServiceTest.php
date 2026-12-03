@@ -137,8 +137,28 @@ class PodcastFeedServiceTest extends TestCase
         $this->assertEquals(5242880, $sermon->enclosureLength);
     }
 
+    /**
+     * Review finding 5: a video run's MP3 can be shorter than its video (J4b takes a gap out of the MP3
+     * only), and the enclosure is the MP3, so `itunes:duration` is the MP3's own measured length.
+     */
     #[Test]
-    public function it_uses_zero_for_file_size_when_null(): void
+    public function the_itunes_duration_is_the_mp3s_own_length_where_one_was_measured(): void
+    {
+        Sermon::factory()->create(['service' => 'morning', 'audio_file_path' => 'sermons/split.mp3', 'duration' => 1000.4, 'audio_duration' => 970.2]);
+        Sermon::factory()->create(['service' => 'morning', 'audio_file_path' => 'sermons/older.mp3', 'duration' => 1800.0, 'audio_duration' => null]);
+
+        $this->storageService->method('getAudioDeliveryUrl')->willReturn('https://cdn.example.com/sermon.mp3');
+        $this->storageService->method('getFileSize')->willReturn(5242880);
+
+        config(['podcast.cache.enabled' => false]);
+
+        $durations = $this->service->getSermonsForFeed(SermonService::Morning)->pluck('itunesDuration')->sort()->values()->all();
+
+        $this->assertSame(['00:16:10', '00:30:00'], $durations, 'the MP3 length where measured, the sermon duration otherwise');
+    }
+
+    #[Test]
+    public function it_omits_an_item_whose_audio_has_no_measurable_bytes(): void
     {
         Sermon::factory()->create([
             'service' => 'morning',
@@ -152,7 +172,8 @@ class PodcastFeedServiceTest extends TestCase
 
         $sermons = $this->service->getSermonsForFeed(SermonService::Morning);
 
-        $this->assertEquals(0, $sermons->first()->enclosureLength);
+        // A dangling path would advertise a zero-byte enclosure (R2, audio-only plan §4.8).
+        $this->assertTrue($sermons->isEmpty());
     }
 
     #[Test]
@@ -269,7 +290,7 @@ class PodcastFeedServiceTest extends TestCase
 
         $firstFeed = $this->service->getSermonsForFeed(SermonService::Morning);
 
-        $this->assertSame(0, $firstFeed->sole()->enclosureLength);
+        $this->assertTrue($firstFeed->isEmpty(), 'An item whose bytes could not be measured is left out, not served empty.');
         $this->assertFalse(Cache::has('podcast_feed_v2_morning'));
         $secondFeed = $this->service->getSermonsForFeed(SermonService::Morning);
 

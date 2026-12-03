@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Jobs\AssessSermonVideoQuality;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\CreateSermonTranscriptFromService;
 use App\Jobs\ExtractAudioFromVideo;
+use App\Jobs\GenerateRmsLog;
 use App\Jobs\GenerateThumbnail;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\PublishWeeklySermon;
 use App\Jobs\SendCompletionNotification;
 use App\Jobs\TranscribeAudio;
 use App\Mail\LivestreamProcessingFailed;
@@ -136,6 +139,7 @@ class ProcessingRunOrchestratorTest extends TestCase
         Bus::assertChained([
             TranscribeAudio::class,
             ProcessTranscriptWithAI::class,
+            PublishWeeklySermon::class,
             SendCompletionNotification::class,
             PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,
@@ -232,6 +236,7 @@ class ProcessingRunOrchestratorTest extends TestCase
             AssessSermonVideoQuality::class,
             GenerateThumbnail::class,
             PrepareSectionPublicationCandidates::class,
+            PublishWeeklySermon::class,
             SendCompletionNotification::class,
             PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,
@@ -423,6 +428,7 @@ class ProcessingRunOrchestratorTest extends TestCase
             ProcessTranscriptWithAI::class,
             AssessSermonVideoQuality::class,
             GenerateThumbnail::class,
+            PublishWeeklySermon::class,
             SendCompletionNotification::class,
             PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,
@@ -534,6 +540,119 @@ class ProcessingRunOrchestratorTest extends TestCase
         $thenCallback(Bus::dispatchFakeBatch('cancel-before-then-chain'));
 
         Bus::assertNotDispatched(CleanupTemporaryFiles::class);
+    }
+
+    #[Test]
+    public function it_starts_a_service_recorded_as_sound_on_the_service_chain(): void
+    {
+        Bus::fake();
+
+        $processingLog = MediaProcessingLog::factory()->audio()->pending()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+        ]);
+
+        app(ProcessingRunOrchestrator::class)->start($processingLog);
+
+        Bus::assertBatched(fn (PendingBatch $batch): bool => $batch->jobs->count() === 1
+            && $batch->jobs->first() instanceof GenerateRmsLog);
+    }
+
+    #[Test]
+    public function it_retries_a_service_recorded_as_sound_over_its_own_chain_on_the_service_queue(): void
+    {
+        Bus::fake();
+
+        $processingLog = MediaProcessingLog::factory()->audio()->failed()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'current_step' => 'transcribing_audio_failed',
+        ]);
+
+        $result = app(ProcessingRunOrchestrator::class)->retry($processingLog);
+
+        $this->assertTrue($result->success);
+        Bus::assertChained([
+            CreateSermonTranscriptFromService::class,
+            ProcessTranscriptWithAI::class,
+            PrepareSectionPublicationCandidates::class,
+            PublishWeeklySermon::class,
+            SendCompletionNotification::class,
+            PromoteHistoricAssets::class,
+            CleanupTemporaryFiles::class,
+        ]);
+        Bus::assertDispatched(CreateSermonTranscriptFromService::class, fn (CreateSermonTranscriptFromService $job): bool => $job->queue === config('media-processing.queues.livestream', 'livestream-processing'));
+    }
+
+    #[Test]
+    public function it_resumes_a_service_recorded_as_sound_after_manual_review(): void
+    {
+        $processingLog = MediaProcessingLog::factory()->audio()->pending()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+        ]);
+
+        $builder = $this->mock(ProcessingPipelineBuilder::class);
+        $builder->shouldReceive('buildLivestreamPostReviewChainJobs')
+            ->once()
+            ->andReturn([new CleanupTemporaryFiles($processingLog)]);
+        $this->app->forgetInstance(ProcessingRunOrchestrator::class);
+        Bus::fake();
+
+        app(ProcessingRunOrchestrator::class)->resumeAfterManualReview($processingLog);
+
+        Bus::assertDispatched(CleanupTemporaryFiles::class);
+    }
+
+    /**
+     * A resumed chain is serialised with whatever staging context is active when it is dispatched.
+     * Confirming a held section from outside the batch used to resume the chain against the
+     * plain temp root, so the worker never found the assembled source the run still owned.
+     */
+    #[Test]
+    public function it_resumes_a_historic_run_inside_its_recorded_staging_context(): void
+    {
+        $stagingRoot = sys_get_temp_dir().'/orchestrator-staging-'.uniqid();
+        mkdir($stagingRoot, 0755, true);
+        config([
+            'filesystems.disks.historic_staging.root' => $stagingRoot,
+            'media-processing.storage.historic_staging_disk' => 'historic_staging',
+            'media-processing.storage.sermon_disk' => 'historic_staging',
+            'media-processing.storage.transcript_disk' => 'historic_staging',
+        ]);
+        Storage::forgetDisk('historic_staging');
+
+        $stagingContext = app(HistoricStagingGuard::class)->contextForApprovedPlan(
+            hash('sha256', 'manifest'),
+            hash('sha256', 'plan'),
+        );
+
+        $processingLog = MediaProcessingLog::factory()->audio()->pending()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'processing_metadata' => [
+                'historic_import' => [
+                    'job_key' => 'historic-job-key',
+                    'staging_context' => $stagingContext->toArray(),
+                ],
+            ],
+        ]);
+
+        $activeWhenBuilt = null;
+        $builder = $this->mock(ProcessingPipelineBuilder::class);
+        $builder->shouldReceive('buildLivestreamPostReviewChainJobs')
+            ->once()
+            ->andReturnUsing(function () use (&$activeWhenBuilt, $processingLog): array {
+                $activeWhenBuilt = app(HistoricStagingContextRegistry::class)->activeContext()?->batchRoot;
+
+                return [new CleanupTemporaryFiles($processingLog)];
+            });
+        $this->app->forgetInstance(ProcessingRunOrchestrator::class);
+        Bus::fake();
+
+        app(ProcessingRunOrchestrator::class)->resumeAfterManualReview($processingLog);
+
+        File::deleteDirectory($stagingRoot);
+
+        $this->assertSame($stagingContext->batchRoot, $activeWhenBuilt, 'The resume ran outside the run\'s recorded staging context.');
+        $this->assertFalse(app(HistoricStagingContextRegistry::class)->isActive(), 'The context must close once the resume has dispatched.');
+        Bus::assertDispatched(CleanupTemporaryFiles::class);
     }
 
     private function unwrapCallback(mixed $callback): callable

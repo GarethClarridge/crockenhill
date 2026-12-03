@@ -9,6 +9,7 @@
 
     $transcript = $sermonView['transcript'] ?? null;
     $duration = $sermonView['duration_iso8601'] ?? null;
+    $audioDuration = $sermonView['audio_duration_iso8601'] ?? $duration;
     $preacherName = $sermonView['preacher_name'];
     $thumbnailUrl = $sermonView['thumbnail_url'] ?: asset('images/Primary.png');
     $datePublished = $sermon->date->toIso8601String();
@@ -144,8 +145,8 @@
             'publisher' => $schema['publisher'],
         ];
 
-        if ($duration) {
-            $schema['audio']['duration'] = $duration;
+        if ($audioDuration) {
+            $schema['audio']['duration'] = $audioDuration;
         }
 
         if ($transcript) {

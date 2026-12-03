@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin\ChurchServices;
 
+use App\Enums\MediaOutputKind;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Models\Song;
 use App\Models\SongVideo;
@@ -59,6 +60,7 @@ class ShowSong extends Component
                 'duration' => $video->duration,
                 'is_featured' => $video->is_featured,
                 'quiet_recording' => $video->quiet_recording,
+                'is_audio' => $video->media_kind === MediaOutputKind::Audio,
             ])
             ->all();
 

@@ -1,0 +1,297 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Integration\Services\ChurchService;
+
+use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdgeWordTimings;
+use App\Services\Media\Audio\EdgeWindowWords;
+use App\Services\Media\Audio\ServiceArtifactStorage;
+use App\Services\Sermon\SermonExtractionPlanResolver;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\RuledEndingsTestCase;
+
+/**
+ * J2 (audio-only plan §14.5b, causes C2 and C3): a spoken start begins at the first word of a sentence,
+ * found from the words. Each case is a start the operator heard cut into speech at a join (11-21), on the
+ * captured run that made it, with the lead-in decode the edge step now banks
+ * ({@see OutputEdgeWordTimings::leadInWindow()}) captured from the staging media with the pipeline's own
+ * edge-window request (host whisper.cpp, large-v3-turbo).
+ */
+class JoinStartPlacementTest extends RuledEndingsTestCase
+{
+    /** cada0690 (run 1245): the cue opens mid-sentence, so the start sat inside "particular text," at 2360.96. */
+    #[Test]
+    public function a_start_inside_a_sentence_moves_back_to_the_sentence_after_the_last_stop(): void
+    {
+        $start = $this->sermonStart('cada0690');
+
+        $this->assertGreaterThanOrEqual(2356.5, $start['time'], json_encode($start, JSON_THROW_ON_ERROR));
+        $this->assertLessThan(2357.1, $start['time'], 'before "It\'s customary", not on its onset');
+        $this->assertSame(CueSafeExtractionPlan::SPOKEN_START_SENTENCE, $start['reason']);
+        $this->assertSame('sentence_stop', $start['sentence_start']);
+    }
+
+    /**
+     * af851a4b (run 1247): a start in a transcript gap, mid-sentence ("promised | and how God promised"). The sentence
+     * begins 4.7 s earlier, over the end of the song before it, whose sound the start is held to
+     * ({@see CueSafeExtractionPlan} after-song rule), so it is not carried back there: it asks.
+     */
+    #[Test]
+    public function a_start_in_a_sentence_that_began_over_the_song_before_it_is_asked_about(): void
+    {
+        $plan = $this->planWithLeadIn('af851a4b');
+        $entries = $this->startEntries($plan);
+
+        $this->assertSame([CueSafeExtractionPlan::SPOKEN_START_UNRESOLVED], array_values(array_unique(array_column($entries, 'reason'))), json_encode($entries, JSON_THROW_ON_ERROR));
+        $this->assertGreaterThanOrEqual(1995.7, $plan['segments'][1]['start_time']);
+    }
+
+    /**
+     * 4a35cf41 (run 1016): the start fell inside "was right." after "Maybe Tyndale". The decode smears "Maybe" over 5 s
+     * of silence; it was said just before "Ty", so the start sits there, not 4.5 s of dead air before it (J3).
+     */
+    #[Test]
+    public function a_start_never_cuts_the_end_of_a_sentence_off_its_beginning(): void
+    {
+        $start = $this->sermonStart('4a35cf41');
+
+        $this->assertGreaterThanOrEqual(2526.0, $start['time'], json_encode($start, JSON_THROW_ON_ERROR));
+        $this->assertLessThanOrEqual(2526.63, $start['time'], 'before "Maybe", the sentence\'s first word');
+    }
+
+    /** 69a30297 (run 1106): "recently, | but if you go for a job interview"; the sentence opens "I don't know whether" (smeared). */
+    #[Test]
+    public function a_start_at_a_comma_is_not_a_sentence_start(): void
+    {
+        $start = $this->sermonStart('69a30297');
+
+        $this->assertGreaterThanOrEqual(2286.0, $start['time'], json_encode($start, JSON_THROW_ON_ERROR));
+        $this->assertLessThanOrEqual(2287.23, $start['time'], 'before "I", the sentence\'s first word');
+    }
+
+    /**
+     * 928c74c8 (run 1293): the pause rule had carried the start 20.7 s on, to "every", in the decode's last
+     * word. The sentence "I think we would all agree" begins 1.8 s before it (its "I" smeared back over 4 s), after the hymn's last word.
+     */
+    #[Test]
+    public function a_start_carried_into_a_sentence_from_the_end_of_the_decode_returns_to_that_sentences_first_word(): void
+    {
+        $start = $this->sermonStart('928c74c8');
+
+        $this->assertEqualsWithDelta(1518.84, $start['time'], 0.3, json_encode($start, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * 68c88f92 (run 948): the decode smears "Do" over 17 s of the song's outro, which survived into the sermon. "Do"
+     * was said just before "have": the start is the first heard word (J3), 10 s on.
+     */
+    #[Test]
+    public function a_start_over_a_smeared_first_word_begins_at_the_word_not_the_smear(): void
+    {
+        $plan = $this->planWithLeadIn('68c88f92');
+        $entries = $this->startEntries($plan);
+
+        $this->assertSame([CueSafeExtractionPlan::SPOKEN_START_FIRST_WORD], array_values(array_unique(array_column($entries, 'reason'))), json_encode($entries, JSON_THROW_ON_ERROR));
+        $this->assertEqualsWithDelta(2200.39, $plan['segments'][1]['start_time'], 0.1);
+        $this->assertSame([], CueSafeExtractionPlan::unresolvedEdges($plan['metadata']['cue_edge_widening']));
+    }
+
+    /** A pause too long to be inside a sentence, with the first word after it, is a sentence start. */
+    #[Test]
+    public function a_start_in_a_long_pause_before_a_word_is_kept(): void
+    {
+        $words = [['start' => 1.0, 'end' => 1.3, 'word' => 'me'], ['start' => 9.0, 'end' => 9.3, 'word' => 'Now']];
+
+        $this->assertSame('kept', CueSafeExtractionPlan::sentenceStartFor($words, 5.0, 0.0)['kind']);
+        $this->assertSame('moved', CueSafeExtractionPlan::sentenceStartFor([...$words, ['start' => 2.0, 'end' => 2.3, 'word' => 'and']], 2.2, 0.0)['kind']);
+    }
+
+    /** Smear: a word opening a run decoded over 1 s, or any word over 3 s, was said at the end, 0.33 s before the next word. */
+    #[Test]
+    public function smeared_words_are_put_where_they_were_said(): void
+    {
+        $words = [
+            ['start' => 0.0, 'end' => 4.0, 'word' => 'Maybe'], ['start' => 4.0, 'end' => 4.2, 'word' => 'Ty'],
+            ['start' => 4.2, 'end' => 4.9, 'word' => 'was'], ['start' => 4.9, 'end' => 6.1, 'word' => 'recently,'],
+            ['start' => 6.1, 'end' => 20.0, 'word' => 'do'], ['start' => 20.0, 'end' => 20.4, 'word' => 'have'],
+        ];
+
+        $retimed = CueSafeExtractionPlan::withoutSmear($words, array_map(static fn (array $word): array => $word, $words));
+
+        $this->assertEqualsWithDelta(3.67, $retimed[0]['start'], 0.001);
+        $this->assertTrue($retimed[0]['smeared']);
+        $this->assertSame(4.9, $retimed[3]['start'], 'a slow word inside a run is not a smear');
+        $this->assertFalse($retimed[3]['smeared']);
+        $this->assertEqualsWithDelta(19.67, $retimed[4]['start'], 0.001);
+        $this->assertEqualsWithDelta(20.0, $retimed[4]['end'], 0.001);
+    }
+
+    /** A smeared word with no word at speaking pace after it is left as decoded. */
+    #[Test]
+    public function a_smeared_word_with_nothing_after_it_is_left_as_decoded(): void
+    {
+        $words = [['start' => 0.0, 'end' => 5.0, 'word' => 'every']];
+
+        $this->assertSame(0.0, CueSafeExtractionPlan::withoutSmear($words, $words)[0]['start']);
+    }
+
+    /** A start the lead-in decode puts at a sentence's first word is left where the earlier rules placed it. */
+    #[Test]
+    public function a_start_after_a_stop_is_kept(): void
+    {
+        $words = [['start' => 10.0, 'end' => 10.4, 'word' => 'Amen.'], ['start' => 11.0, 'end' => 11.3, 'word' => 'Now'], ['start' => 11.3, 'end' => 11.6, 'word' => 'then']];
+
+        $result = CueSafeExtractionPlan::sentenceStartFor($words, 10.7, 0.0);
+
+        $this->assertSame('kept', $result['kind']);
+        $this->assertSame(10.7, $result['time']);
+    }
+
+    /** A pause alone does not make a start a sentence start ("was | right."): only a stop does. */
+    #[Test]
+    public function a_pause_inside_a_sentence_is_not_a_start_where_a_stop_is_in_reach(): void
+    {
+        $words = [['start' => 1.0, 'end' => 1.3, 'word' => 'Maybe'], ['start' => 1.3, 'end' => 1.6, 'word' => 'it'], ['start' => 1.6, 'end' => 1.9, 'word' => 'was'],
+            ['start' => 3.0, 'end' => 3.3, 'word' => 'right.'], ['start' => 4.0, 'end' => 4.3, 'word' => 'Next']];
+        $before = [['start' => 0.0, 'end' => 0.4, 'word' => 'Earlier.'], ...$words];
+
+        $result = CueSafeExtractionPlan::sentenceStartFor($before, 3.0, 0.0);
+
+        $this->assertSame('moved', $result['kind']);
+        $this->assertSame('sentence_stop', $result['rule']);
+        $this->assertLessThan(1.0, $result['time']);
+    }
+
+    /**
+     * 939 (operator 12-01: "should have jumped the other way"): the start sat after "…look forward to." but inside that
+     * word's stop, which the decode stretched over the silence after it, so J2 carried it back to "But we as believers".
+     * A start inside a sentence's last word belongs to the sentence after it.
+     */
+    #[Test]
+    public function a_start_inside_a_sentences_last_word_moves_on_to_the_next_sentence(): void
+    {
+        $words = [['start' => 1486.91, 'end' => 1487.62, 'word' => 'world?'], ['start' => 1488.32, 'end' => 1488.32, 'word' => 'But'],
+            ['start' => 1491.82, 'end' => 1492.0, 'word' => 'wonderful'], ['start' => 1492.0, 'end' => 1492.26, 'word' => 'to'],
+            ['start' => 1492.26, 'end' => 1492.59, 'word' => 'look'], ['start' => 1493.13, 'end' => 1493.62, 'word' => 'forward'],
+            ['start' => 1493.7, 'end' => 1494.36, 'word' => 'to.'], ['start' => 1495.5, 'end' => 1495.5, 'word' => "We're"],
+            ['start' => 1495.5, 'end' => 1495.5, 'word' => 'going']];
+
+        $result = CueSafeExtractionPlan::sentenceStartFor($words, 1494.13, 1480.0);
+
+        $this->assertSame('moved', $result['kind'], json_encode($result, JSON_THROW_ON_ERROR));
+        $this->assertSame('after_stop', $result['rule']);
+        $this->assertEqualsWithDelta(1495.0, $result['time'], 0.001, 'before "We\'re", the next sentence\'s first word');
+    }
+
+    /**
+     * The move on needs the transcript to agree the sentence is ending there: 939's line "…look forward to." ends 0.21 s
+     * after its start. 1198's start sits 0.2 s into "everyone" of "Good evening everyone.", a line with 1.2 s to run,
+     * and its start was ruled right back at "Good evening".
+     */
+    #[Test]
+    public function only_a_start_the_transcript_puts_at_a_sentences_end_moves_on(): void
+    {
+        $this->assertTrue(CueSafeExtractionPlan::transcriptSentenceEndsAt([
+            ['start' => 1492.76, 'end' => 1494.34, 'text' => 'forward to.'], ['start' => 1495.0, 'end' => 1498.9, 'text' => "We're going to turn in God's Word now to 2 Peter."],
+        ], 1494.13), '939');
+        $this->assertFalse(CueSafeExtractionPlan::transcriptSentenceEndsAt([
+            ['start' => 88.6, 'end' => 89.14, 'text' => 'Thank you, Adrian.'], ['start' => 89.7, 'end' => 96.7, 'text' => 'Good evening everyone.'],
+        ], 95.52), '1198');
+    }
+
+    /**
+     * 1268, 1229 and 1060 (operator 12-01): a lead-in decoded without punctuation ("…sake Amen Amen We're going to have")
+     * shows no sentence start, so J2 went back to a half-second pause: the congregation's Amen, 11 s into a prayer, or
+     * "this | morning". The transcript's own punctuation says these starts sit between sentences. 1036's start sat
+     * inside the line "we're going to have Mark's reading now", where J2's move was heard right.
+     */
+    #[Test]
+    public function a_start_between_transcript_sentences_is_a_sentence_start(): void
+    {
+        $this->assertTrue(CueSafeExtractionPlan::transcriptSentenceGapAt([
+            ['start' => 786.6, 'end' => 787.0, 'text' => 'Amen.'], ['start' => 788.26, 'end' => 788.86, 'text' => 'Amen.'],
+            ['start' => 789.28, 'end' => 790.66, 'text' => "We're going to have our Bible reading now."],
+        ], 789.28), '1268');
+        $this->assertTrue(CueSafeExtractionPlan::transcriptSentenceGapAt([
+            ['start' => 1737.14, 'end' => 1737.36, 'text' => 'Amen.'], ['start' => 1738.44, 'end' => 1741.05, 'text' => "I'll ask John, if you will, to come and do our Bible"],
+        ], 1737.59), '1229');
+        $this->assertTrue(CueSafeExtractionPlan::transcriptSentenceGapAt([
+            ['start' => 1635.46, 'end' => 1636.0, 'text' => 'Thank you, Deborah.'], ['start' => 1643.6, 'end' => 1648.82, 'text' => 'The reading is taken from Luke chapter 23, verses 1 to 25.'],
+        ], 1636.0), '1060');
+        $this->assertFalse(CueSafeExtractionPlan::transcriptSentenceGapAt([
+            ['start' => 1729.96, 'end' => 1731.46, 'text' => 'with all the verses'], ['start' => 1731.46, 'end' => 1734.2, 'text' => "we're going to have Mark's reading now"],
+        ], 1732.42), '1036 sits inside a line');
+        $this->assertFalse(CueSafeExtractionPlan::transcriptSentenceGapAt([
+            ['start' => 1729.96, 'end' => 1731.46, 'text' => 'with all the verses'], ['start' => 1731.46, 'end' => 1734.2, 'text' => "We're going to have Mark's reading now"],
+        ], 1731.46), 'a line that closes no sentence is no sentence end');
+    }
+
+    /**
+     * 1233, 1328 and 967 (operator 12-01): the decode smeared the first word and stacked every word after it at one
+     * instant, so J3 put the start before the next sentence ("and I've asked him"). Such a decode has no timing to
+     * place a start by. 1256's and 1287's smeared first words, followed by words at speaking pace, were heard right.
+     */
+    #[Test]
+    public function a_smeared_first_word_followed_by_stacked_words_places_no_start(): void
+    {
+        $stacked = [['start' => 1425.2, 'end' => 1425.53, 'word' => 'Our', 'smeared' => true],
+            ...array_map(static fn (string $word): array => ['start' => 1425.53, 'end' => 1425.53, 'word' => $word], ['preacher', 'for', 'this', 'morning', 'is'])];
+        $paced = [['start' => 1501.12, 'end' => 1501.45, 'word' => 'We', 'smeared' => true], ['start' => 1501.45, 'end' => 1501.78, 'word' => 'turn', 'smeared' => true],
+            ['start' => 1501.78, 'end' => 1502.11, 'word' => 'in', 'smeared' => true], ['start' => 1502.11, 'end' => 1502.44, 'word' => 'our', 'smeared' => true],
+            ['start' => 1502.44, 'end' => 1502.77, 'word' => 'Bibles', 'smeared' => true], ['start' => 1502.77, 'end' => 1503.43, 'word' => 'this']];
+
+        $this->assertTrue(CueSafeExtractionPlan::stackedAfter($stacked, $stacked[0]['start']), '1233');
+        $this->assertFalse(CueSafeExtractionPlan::stackedAfter($paced, $paced[0]['start']), '1256');
+    }
+
+    /** The search never goes before the floor, the previous part's end. */
+    #[Test]
+    public function a_start_is_never_moved_before_the_previous_parts_end(): void
+    {
+        $words = [['start' => 1.0, 'end' => 1.3, 'word' => 'Earlier.'], ['start' => 2.0, 'end' => 2.3, 'word' => 'and'], ['start' => 2.3, 'end' => 2.6, 'word' => 'so']];
+
+        $result = CueSafeExtractionPlan::sentenceStartFor($words, 2.3, 1.9);
+
+        $this->assertSame('moved', $result['kind']);
+        $this->assertGreaterThanOrEqual(1.9, $result['time']);
+        $this->assertLessThanOrEqual(2.0, $result['time']);
+    }
+
+    /** @return array<string, mixed> */
+    private function sermonStart(string $case): array
+    {
+        $entries = $this->startEntries($this->planWithLeadIn($case));
+        $this->assertNotSame([], $entries, $case.': no start entry');
+
+        return $entries[array_key_last($entries)];
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan
+     * @return list<array<string, mixed>>
+     */
+    private function startEntries(array $plan): array
+    {
+        return array_values(array_filter($plan['metadata']['cue_edge_widening'],
+            static fn (array $entry): bool => $entry['edge'] === 'start' && in_array($entry['reason'] ?? null, [CueSafeExtractionPlan::SPOKEN_START_SENTENCE, CueSafeExtractionPlan::SPOKEN_START_UNRESOLVED, CueSafeExtractionPlan::SPOKEN_START_FIRST_WORD], true)));
+    }
+
+    /** @return array<string, mixed> */
+    private function planWithLeadIn(string $case): array
+    {
+        $captured = json_decode((string) file_get_contents(base_path('tests/Fixtures/JoinStarts/lead-ins.json')), true, flags: JSON_THROW_ON_ERROR)[$case];
+        $fixture = json_decode((string) gzdecode((string) file_get_contents(base_path("tests/Fixtures/RuledEndings/{$captured['run']}.json.gz"))), true, flags: JSON_THROW_ON_ERROR);
+        $log = $this->rebuild($fixture);
+        $evidence = app(OutputEdgeWordTimings::class);
+        $window = $evidence->leadInWindow($evidence->cues($log), $captured['section_start'], $log->duration);
+        $words = array_map(static fn (array $word): array => [...$word, 'start' => $word['start'] + $captured['clip_start'], 'end' => $word['end'] + $captured['clip_start']],
+            EdgeWindowWords::refitted($captured['words']));
+        $identity = $evidence->identity($log, $window);
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity),
+            ['identity' => $identity, 'words' => $words, 'compute_seconds' => 0.0, 'recorded_at' => now()->toIso8601String()], ['model' => $identity['model']]);
+
+        return app(SermonExtractionPlanResolver::class)->resolve($log->fresh());
+    }
+}

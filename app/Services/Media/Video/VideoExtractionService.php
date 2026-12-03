@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace App\Services\Media\Video;
 
+use App\Data\ServiceSourceMap;
 use App\Enums\AudioProfile;
 use App\Exceptions\VideoProcessingException;
+use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricStagingUrlGuard;
 use App\Services\Media\Audio\AudioCompressionService;
 use App\Services\Media\Audio\AudioTreatmentSettings;
 use App\Services\Media\Audio\PartLoudness;
 use App\Services\Media\Audio\SectionAudioTreatment;
+use App\Services\Media\Audio\ServiceTranscriptReader;
+use App\Services\Media\Audio\SpeechTreatmentChooser;
+use App\Services\Media\AudioOutputChecker;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Traits\RequiresFfmpeg;
 use FFMpeg\Coordinate\TimeCode;
@@ -20,6 +25,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
 
 class VideoExtractionService
 {
@@ -86,7 +92,7 @@ class VideoExtractionService
      */
     public function extractConcatenatedSegmentAsFile(string $inputPath, array $segments, ?string $outputFilename = null, ?float $audioFadeOut = null): string
     {
-        return $this->extractMedia($inputPath, $segments, null, $outputFilename, $audioFadeOut)->videoPath;
+        return $this->extractMedia($inputPath, $segments, null, $outputFilename, $audioFadeOut)->requireVideoPath();
     }
 
     /**
@@ -102,6 +108,9 @@ class VideoExtractionService
      * @param  AudioProfile|null  $profile  null leaves the sound as recorded
      * @param  float|null  $audioFadeOut  Seconds over which the last span's sound fades out (a song ending at speech)
      * @param  array<string, mixed>  $treatmentOverrides  this run's overrides of the profile's settings
+     * @param  MediaProcessingLog|null  $speechRun  the run a speech cut belongs to: each speech part's treatment is then
+     *                                              chosen by its hum, the model and a transcriber's check (plan §12.3),
+     *                                              unless the run's overrides set the denoise ("off" or a filter)
      * @param  array{from: float, instruments_path: string, instruments_start: float}|null  $voiceRemoval  A song whose outro runs under talking (E29):
      *                                                                                                     from `from` (source seconds) the last span's sound is the separated instrument track, a local
      *                                                                                                     file starting at source second `instruments_start`, crossfaded in before treatment and fade
@@ -117,7 +126,18 @@ class VideoExtractionService
         array $treatmentOverrides = [],
         bool $withPublicAudio = false,
         ?array $voiceRemoval = null,
+        bool $withVideo = true,
+        ?ServiceSourceMap $sourceMap = null,
+        ?MediaProcessingLog $speechRun = null,
     ): ExtractedMedia {
+        if (! $withVideo && ! $withPublicAudio) {
+            throw new VideoProcessingException('An audio-only cut must produce its MP3.');
+        }
+
+        if ($sourceMap !== null) {
+            $segments = $this->splitAtJoins($segments, $sourceMap);
+        }
+
         $checker = $this->timingChecker;
         $checker->validateSpans($inputPath, $segments);
         $lastSpan = $segments[array_key_last($segments)] ?? null;
@@ -133,12 +153,105 @@ class VideoExtractionService
         $disk = Storage::disk($this->tempDisk);
         $relativePath = 'temp/'.($outputFilename ?? Str::uuid().'.mp4');
         $audioRelativePath = $withPublicAudio ? preg_replace('/\.mp4$/', '', $relativePath).'.mp3' : null;
+        $videoRelativePath = $withVideo ? $relativePath : null;
         $outputPath = $disk->path($relativePath);
         $disk->makeDirectory(dirname($relativePath));
         $settings = $profile !== null ? AudioTreatmentSettings::for($profile, $treatmentOverrides) : null;
-        $parts = $settings !== null
-            ? array_map(fn (array $span): PartLoudness => $this->audioTreatment->measure($inputPath, $span['start_time'], $span['end_time'] - $span['start_time'], $settings), $segments)
-            : [];
+        $workDirectory = null;
+
+        try {
+            $choices = [];
+
+            if ($settings !== null && $settings->profile === AudioProfile::Speech && $speechRun !== null && ! AudioTreatmentSettings::overridesDenoise($treatmentOverrides)) {
+                if ($voiceRemoval !== null) {
+                    throw new VideoProcessingException('Voice removal is for songs; a speech cut has no instrument track.');
+                }
+
+                $workDirectory = $disk->path('temp/speech-treatment-'.Str::uuid()->toString());
+                $choices = $this->chooseSpeechTreatments($speechRun, $inputPath, $segments, $workDirectory);
+            }
+
+            $partSettings = [];
+            $parts = [];
+
+            foreach ($segments as $index => $span) {
+                $duration = $span['end_time'] - $span['start_time'];
+                $choice = $choices[$index] ?? null;
+
+                if ($settings === null) {
+                    continue;
+                }
+
+                $partSettings[] = $chosenSettings = match ($choice['choice'] ?? null) {
+                    SpeechTreatmentChooser::MODEL => $settings->forChosenPart([], null),
+                    SpeechTreatmentChooser::TODAY => $settings->forChosenPart($choice['notches'], $choice['afftdn']),
+                    SpeechTreatmentChooser::UNTREATED => $settings->forChosenPart($choice['notches'], null),
+                    default => $settings,
+                };
+                $part = ($choice['model_wav'] ?? null) !== null
+                    ? $this->audioTreatment->measure((string) $choice['model_wav'], 0.0, $duration, $chosenSettings)
+                    : $this->audioTreatment->measure($inputPath, $span['start_time'], $duration, $chosenSettings);
+                // A chosen part's settings carry no pause rules, so the chooser's reading of the original sound stands in.
+                $parts[] = $part->pauseRelative === null && is_numeric($choice['pause_relative'] ?? null)
+                    ? $part->withPauseRelative((float) $choice['pause_relative'])
+                    : $part;
+            }
+
+            return $this->encodeMedia($inputPath, $segments, $settings, $partSettings, $parts, $choices, $audioFadeOut, $voiceRemoval, $withVideo, $relativePath, $audioRelativePath, $videoRelativePath, $outputPath);
+        } finally {
+            if ($workDirectory !== null) {
+                (new Process(['rm', '-rf', $workDirectory]))->run();
+            }
+        }
+    }
+
+    /**
+     * Each speech part's treatment, chosen before the encode. A part too short to measure keeps the
+     * profile's own treatment. A hold or a denoiser failure fails the cut, so nothing is published
+     * with a treatment nobody chose.
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $segments
+     * @return array<int, array<string, mixed>>
+     */
+    private function chooseSpeechTreatments(MediaProcessingLog $run, string $inputPath, array $segments, string $workDirectory): array
+    {
+        $transcript = app(ServiceTranscriptReader::class)->tryRead($run);
+        $cues = $transcript->cues ?? [];
+        $minimum = (float) config('media-processing.audio_treatment.minimum_measurable_seconds', 3.0);
+        $choices = [];
+
+        foreach ($segments as $index => $span) {
+            $duration = $span['end_time'] - $span['start_time'];
+
+            if ($duration < $minimum) {
+                continue;
+            }
+
+            $partDirectory = $workDirectory.'/part-'.($index + 1);
+
+            if (! @mkdir($partDirectory, 0775, true) && ! is_dir($partDirectory)) {
+                throw new VideoProcessingException("Could not create the speech treatment directory [{$partDirectory}].");
+            }
+
+            $choices[$index] = app(SpeechTreatmentChooser::class)->choose($run, $inputPath, $span['start_time'], $duration, $cues, $partDirectory, $transcript !== null);
+        }
+
+        return $choices;
+    }
+
+    /**
+     * @param  list<array{start_time: float, end_time: float}>  $segments
+     * @param  list<AudioTreatmentSettings>  $partSettings
+     * @param  list<PartLoudness>  $parts
+     * @param  array<int, array<string, mixed>>  $choices
+     * @param  array{from: float, instruments_path: string, instruments_start: float}|null  $voiceRemoval
+     *
+     * @throws VideoProcessingException
+     */
+    private function encodeMedia(string $inputPath, array $segments, ?AudioTreatmentSettings $settings, array $partSettings, array $parts, array $choices, ?float $audioFadeOut, ?array $voiceRemoval, bool $withVideo, string $relativePath, ?string $audioRelativePath, ?string $videoRelativePath, string $outputPath): ExtractedMedia
+    {
+        $disk = Storage::disk($this->tempDisk);
+        $checker = $this->timingChecker;
         $filters = [];
         $inputs = [];
         $instrumentInputs = [];
@@ -150,8 +263,13 @@ class VideoExtractionService
             // On the host the media engine decodes as well as encodes: the frames are bit-identical
             // to software decoding, and it halves the CPU each encode takes (spike 2026-10-13).
             $duration = $span['end_time'] - $span['start_time'];
-            array_push($inputs, ...[...($this->encodesOnHost() ? ['-hwaccel', 'videotoolbox'] : []), '-ss', $this->seconds($span['start_time']), '-t', $this->seconds($duration), '-i', $inputPath]);
-            $filters[] = "[{$index}:v:0]trim=duration=".$this->seconds($duration).",setpts=PTS-STARTPTS[v{$index}]";
+            if ($withVideo) {
+                array_push($inputs, ...[...($this->encodesOnHost() ? ['-hwaccel', 'videotoolbox'] : []), '-ss', $this->seconds($span['start_time']), '-t', $this->seconds($duration), '-i', $inputPath]);
+                $filters[] = "[{$index}:v:0]trim=duration=".$this->seconds($duration).",setpts=PTS-STARTPTS[v{$index}]";
+            } else {
+                // An MP3's cover art is a picture stream: leave it unread.
+                array_push($inputs, '-vn', '-ss', $this->seconds($span['start_time']), '-t', $this->seconds($duration), '-i', $inputPath);
+            }
             $fade = '';
 
             if ($audioFadeOut !== null && $audioFadeOut > 0 && $index === array_key_last($segments)) {
@@ -160,16 +278,27 @@ class VideoExtractionService
             }
 
             $sound = $settings !== null
-                ? $this->audioTreatment->partFilter($duration, $settings, $parts[$index])
+                ? $this->audioTreatment->partFilter($duration, $partSettings[$index], $parts[$index])
                 : 'atrim=duration='.$this->seconds($duration).',asetpts=PTS-STARTPTS';
             $source = "[{$index}:a:0]";
+            $modelWav = $choices[$index]['model_wav'] ?? null;
+
+            if (is_string($modelWav)) {
+                // The model's part replaces this span's sound: an input of its own after the spans' inputs.
+                $source = '['.(count($segments) + intdiv(count($instrumentInputs), 2)).':a:0]';
+                array_push($instrumentInputs, '-i', $modelWav);
+            }
             $removeFrom = $voiceRemoval !== null && $index === array_key_last($segments) ? $voiceRemoval['from'] - $span['start_time'] : null;
             if ($removeFrom !== null && $removeFrom < $duration) {
                 $source = $this->withoutVoice($index, count($segments), max(0.0, $removeFrom), $duration, $span['start_time'] - $voiceRemoval['instruments_start'], $filters);
                 array_push($instrumentInputs, '-i', $voiceRemoval['instruments_path']);
             }
             $filters[] = "{$source}{$sound}{$fade}[a{$index}]";
-            $pairs .= "[v{$index}][a{$index}]";
+            $pairs .= ($withVideo ? "[v{$index}]" : '')."[a{$index}]";
+        }
+
+        if (! $withVideo) {
+            return $this->encodeAudioOnly($inputPath, $segments, $inputs, $instrumentInputs, $filters, $pairs, $settings, $parts, (string) $audioRelativePath, $partSettings, $choices);
         }
 
         // Speech is the same sound in both channels: the MP3 takes one, where summing them would add 3 dB.
@@ -192,14 +321,82 @@ class VideoExtractionService
             Log::info('Section media passed source-aware timing checks', ['output_path' => $outputPath, 'timing_check' => $report]);
 
             return new ExtractedMedia(
-                $relativePath,
+                $videoRelativePath,
                 $audioRelativePath,
-                $settings !== null ? $this->audioReport($settings, $parts, $output, $outputPath, $audioRelativePath !== null ? $disk->path($audioRelativePath) : null) : null,
+                $settings !== null ? $this->audioReport($settings, $parts, $output, $outputPath, $audioRelativePath !== null ? $disk->path($audioRelativePath) : null, $partSettings, $choices) : null,
             );
         } catch (\Throwable $exception) {
             $disk->delete(array_filter([$relativePath, $audioRelativePath]));
             throw $exception;
         }
+    }
+
+    /**
+     * An audio-only cut: the same treated parts joined and written straight to
+     * the MP3, with no picture read or encoded, then checked by its decoded
+     * samples against the spans it was cut from.
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $segments
+     * @param  list<string>  $inputs
+     * @param  list<string>  $instrumentInputs
+     * @param  list<string>  $filters
+     * @param  list<PartLoudness>  $parts
+     * @param  list<AudioTreatmentSettings>  $partSettings
+     * @param  array<int, array<string, mixed>>  $choices
+     *
+     * @throws VideoProcessingException
+     */
+    private function encodeAudioOnly(string $inputPath, array $segments, array $inputs, array $instrumentInputs, array $filters, string $pairs, ?AudioTreatmentSettings $settings, array $parts, string $audioRelativePath, array $partSettings = [], array $choices = []): ExtractedMedia
+    {
+        $disk = Storage::disk($this->tempDisk);
+        $audioPath = $disk->path($audioRelativePath);
+        $filters[] = $pairs.'concat=n='.count($segments).':v=0:a=1[joined];'
+            .($settings?->isMono() ? '[joined]pan=mono|c0=c0[mp3]' : '[joined]anull[mp3]');
+
+        try {
+            $output = $this->runFfmpeg([
+                ...$inputs,
+                ...$instrumentInputs,
+                '-filter_complex', implode(';', $filters),
+                ...$this->publicAudioArguments($audioPath, $settings),
+            ], 'audio-only section encode');
+            $report = app(AudioOutputChecker::class)->check(
+                $audioPath,
+                $segments,
+                (int) config('media-processing.audio_treatment.public_mp3.sample_rate', 48000),
+            );
+            Log::info('Audio-only section media passed its sample check', ['audio_path' => $audioPath, 'audio_check' => $report]);
+
+            return new ExtractedMedia(
+                null,
+                $audioRelativePath,
+                $settings !== null ? $this->audioReport($settings, $parts, $output, null, $audioPath, $partSettings, $choices) : null,
+                $report,
+            );
+        } catch (\Throwable $exception) {
+            $disk->delete($audioRelativePath);
+            throw $exception;
+        }
+    }
+
+    /**
+     * Each span split at the recording joins inside it, so no part's treatment
+     * or check reaches across a join.
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $segments
+     * @return list<array{start_time: float, end_time: float}>
+     */
+    private function splitAtJoins(array $segments, ServiceSourceMap $sourceMap): array
+    {
+        $pieces = [];
+
+        foreach ($segments as $span) {
+            foreach ($sourceMap->splitSpan($span['start_time'], $span['end_time']) as [$start, $end]) {
+                $pieces[] = ['start_time' => $start, 'end_time' => $end];
+            }
+        }
+
+        return $pieces;
     }
 
     /**
@@ -209,14 +406,16 @@ class VideoExtractionService
      * is named in `loudness_misses`; the caller decides which misses require review.
      *
      * @param  list<PartLoudness>  $parts
+     * @param  list<AudioTreatmentSettings>  $partSettings  each part's own settings, when chosen per part
+     * @param  array<int, array<string, mixed>>  $choices  each speech part's treatment choice
      * @return array<string, mixed>
      *
      * @throws VideoProcessingException When an encoded file cannot be read
      */
-    private function audioReport(AudioTreatmentSettings $settings, array $parts, string $encodeOutput, string $videoPath, ?string $audioPath): array
+    private function audioReport(AudioTreatmentSettings $settings, array $parts, string $encodeOutput, ?string $videoPath, ?string $audioPath, array $partSettings = [], array $choices = []): array
     {
         $modes = $this->audioTreatment->modesFromEncode($encodeOutput, $parts);
-        $video = $this->audioTreatment->verify($videoPath, $parts, $settings);
+        $video = $videoPath !== null ? $this->audioTreatment->verify($videoPath, $parts, $settings) : [];
         $audio = $audioPath !== null ? $this->audioTreatment->verify($audioPath, $parts, $settings, monoFile: $settings->isMono(), peakCeiling: (float) config('media-processing.audio_treatment.public_mp3.true_peak_ceiling_db', 1.0)) : [];
 
         $misses = [];
@@ -234,15 +433,17 @@ class VideoExtractionService
 
         return [
             // Output provenance, deliberately outside the signature that binds banked edge evidence (A5).
-            'video_encoding' => ['codec' => 'aac', 'sample_rate' => 48000, 'bitrate' => 128000, 'aac_pns' => false],
+            'video_encoding' => $videoPath !== null ? ['codec' => 'aac', 'sample_rate' => 48000, 'bitrate' => 128000, 'aac_pns' => false] : null,
             'settings' => $settings->toArray(),
             'loudness_misses' => $misses,
             'parts' => array_map(static fn (PartLoudness $part, int $index): array => [
                 ...$part->toArray(),
                 'mode' => $modes[$index],
-                'expected_mode' => $part->expectedMode($settings),
-                'video' => $video[$index],
+                'expected_mode' => $part->expectedMode($partSettings[$index] ?? $settings),
+                'video' => $video[$index] ?? null,
                 'public_audio' => $audio[$index] ?? null,
+                // What was chosen for this speech part and why; the WAV it used is gone with the cut.
+                ...(isset($choices[$index]) ? ['speech_choice' => array_diff_key($choices[$index], ['model_wav' => true])] : []),
             ], $parts, array_keys($parts)),
         ];
     }

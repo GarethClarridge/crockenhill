@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Integration\Jobs;
 
 use App\Data\SermonCreationOptions;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonPublicationState;
+use App\Enums\SermonSourceType;
 use App\Enums\TalkType;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\PrepareSectionPublicationCandidates;
@@ -232,6 +234,35 @@ class SubmitToProcessingTest extends TestCase
     }
 
     #[Test]
+    public function a_sermon_cut_as_audio_stores_no_video_and_records_its_service_audio_source(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('sermons/audio/service-recut.mp3', 'fake-audio-content');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+
+        $sermon = Sermon::factory()->create(['audio_file_path' => 'sermons/audio/old.mp3', 'livestream_processing_id' => null]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_id' => $sermon->id,
+            'audio_file_path' => 'sermons/audio/service-recut.mp3',
+            'video_file_path' => null,
+            'sermon_start_time' => 300.0,
+            'sermon_end_time' => 2100.0,
+        ]);
+
+        $mockCreationService = $this->createMock(SermonCreationService::class);
+        $mockCreationService->expects($this->never())->method('createSermon');
+
+        (new SubmitToProcessing($log))->handle($mockCreationService);
+
+        $sermon->refresh();
+        $this->assertSame('sermons/audio/service-recut.mp3', $sermon->audio_file_path);
+        $this->assertSame(SermonSourceType::AudioService, $sermon->source_type);
+        Queue::assertNotPushed(StoreSermonVideo::class);
+        $this->assertSame(0, HistoricImportNestedJob::query()->count());
+    }
+
+    #[Test]
     public function it_refreshes_existing_sermon_duration_from_observed_concat_media(): void
     {
         Storage::fake('public');
@@ -268,6 +299,7 @@ class SubmitToProcessingTest extends TestCase
                 'trim' => [
                     'final_duration' => 1500.0,
                     'observed_duration' => 1425.5,
+                    'audio_duration' => 1401.25,
                 ],
             ],
         ]);
@@ -284,6 +316,7 @@ class SubmitToProcessingTest extends TestCase
         $sermon->refresh();
 
         $this->assertEquals(1425.5, $sermon->duration);
+        $this->assertEquals(1401.25, $sermon->audio_duration, 'the MP3 keeps its own measured length (review finding 5)');
         $this->assertSame('Curated sermon title', $sermon->title);
         $this->assertSame('2 John 1:10-11', $sermon->reference);
         $this->assertSame('curated', $sermon->reference_provenance?->value);

@@ -169,16 +169,27 @@ class HistoricStagingGuard
      * Bundle A imports read every asset from the single staging disk. Refuse to
      * export a bundle whose source references cannot make that round trip.
      *
+     * A promoted run's own files sit in private quarantine, its rows recording so; the exporter
+     * names exactly those paths, and passes `allowQuarantine` only then. The quarantine disk is held
+     * to the same private-disk test as staging.
+     *
      * @param  list<string>  $disks
      */
-    public function assertExportSourcesAreStaged(array $disks): void
+    public function assertExportSourcesAreStaged(array $disks, bool $allowQuarantine = false): void
     {
         $staging = $this->stagingDisk();
 
         $artifactDisk = $this->serviceArtifactDisk();
+        $quarantine = config('media-processing.storage.historic_quarantine_disk');
 
         foreach (array_unique($disks) as $disk) {
             if ($disk === $staging) {
+                continue;
+            }
+
+            if ($allowQuarantine && is_string($quarantine) && $disk === $quarantine) {
+                $this->assertNotPubliclyServed($disk);
+
                 continue;
             }
 

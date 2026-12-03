@@ -64,6 +64,7 @@ class RetireHistoricRunCommand extends Command
                         match (true) {
                             ! $sermon instanceof Sermon => '(none)',
                             $entry['keeps_sermon'] => "#{$sermon->id} {$sermon->slug} (kept until replaced)",
+                            $entry['sermon_before_run'] !== null => "#{$sermon->id} {$sermon->slug} (restored as before the run)",
                             default => "#{$sermon->id} ".$sermon->slug,
                         },
                         count($entry['assets']).' file(s), '.self::formatBytes(
@@ -90,6 +91,8 @@ class RetireHistoricRunCommand extends Command
             $this->line('deleted and the sermon assets move to a superseded prefix on the same disk. The identity');
             $this->line('becomes dispatchable again. A historic run with a published sermon cannot be retired; a');
             $this->line("weekly run's published sermon stays live until release replaces it with the re-import's cut.");
+            $this->line('A row the run was bound to re-cut is the incumbent: only the files the run put on it move,');
+            $this->line('and the row is restored as it stood before the run.');
 
             if (! $apply) {
                 $this->warn('DRY RUN: nothing was written and no file was moved. Re-run with --apply --yes for this exact selection.');
@@ -100,12 +103,14 @@ class RetireHistoricRunCommand extends Command
             $result = $retirement->apply($operation, $entries, $note);
 
             $this->info(sprintf(
-                'Retired %d run(s); already retired: %d; sermons withdrawn: %d; sermons kept until replaced: %d; assets relocated: %d.',
+                'Retired %d run(s); already retired: %d; sermons withdrawn: %d; sermons kept until replaced: %d; sermons restored: %d; assets relocated: %d; evidence withdrawn: %d.',
                 $result['retired'],
                 $result['already_retired'],
                 $result['sermons_deleted'],
                 $result['sermons_kept'],
+                $result['sermons_restored'],
                 $result['assets_relocated'],
+                $result['evidence_withdrawn'],
             ));
 
             return self::SUCCESS;

@@ -26,7 +26,6 @@ trait CreatesHistoricImportOperations
             ...$identity->toArray(),
             'state' => HistoricImportOperationState::Planned,
             'accepted_deadline' => now()->addDay(),
-            'max_cost_minor_units' => 10_000,
             ...$attributes,
         ]);
     }

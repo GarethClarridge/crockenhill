@@ -40,13 +40,17 @@ class ChurchServiceEvidenceSet
     }
 
     /**
+     * The active machine evidence. A withdrawn run's revision is no evidence, so a database that never
+     * held the retired run has the same set (1130, 2026-12-02).
+     *
      * @param  Collection<int, ChurchServiceSourceRecord>  $sourceRecords
      * @return Collection<int, ChurchServiceSourceRecord>
      */
     public function records(Collection $sourceRecords): Collection
     {
         return $this->projector->activeSourceRecords($sourceRecords)
-            ->filter(fn (ChurchServiceSourceRecord $record): bool => $record->source !== ChurchServiceSource::Manual)
+            ->filter(fn (ChurchServiceSourceRecord $record): bool => $record->source !== ChurchServiceSource::Manual
+                && ! $record->isWithdrawal())
             ->sortBy(fn (ChurchServiceSourceRecord $record): string => (string) $record->revision_hash)
             ->values();
     }

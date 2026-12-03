@@ -8,6 +8,7 @@ use App\Contracts\SectionPublicationHandler;
 use App\Data\SermonCreationOptions;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\AudioProfile;
+use App\Enums\MediaOutputKind;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
@@ -157,17 +158,19 @@ class TalkPublicationHandler implements SectionPublicationHandler
             throw new \RuntimeException("The reading cut with this talk (section {$reading->id}) is held for content review");
         }
 
-        $videoPath = $section->extracted_video_path;
+        // A talk cut from a service recorded as sound only publishes its MP3 alone.
+        $audioOnly = $section->outputMediaKind() === MediaOutputKind::Audio;
+        $videoPath = $audioOnly ? null : $section->extracted_video_path;
         $audioPath = $section->extracted_audio_path;
 
-        if (! is_string($videoPath) || $videoPath === '') {
+        if (! $audioOnly && (! is_string($videoPath) || $videoPath === '')) {
             throw new \RuntimeException('Section video path missing for approved publication');
         }
         if (! is_string($audioPath) || $audioPath === '') {
             throw new \RuntimeException('Section audio path missing for approved publication');
         }
 
-        if (! Storage::disk($section->extractedAssetDisk())->exists($videoPath)) {
+        if ($videoPath !== null && ! Storage::disk($section->extractedAssetDisk())->exists($videoPath)) {
             throw new \RuntimeException('Section video file is missing for approved publication');
         }
         if (! Storage::disk($section->extractedAssetDisk())->exists($audioPath)) {
@@ -208,7 +211,7 @@ class TalkPublicationHandler implements SectionPublicationHandler
             throw new \RuntimeException('Talk candidate '.$staleReason.'; prepare the candidate again before publishing');
         }
 
-        $section->extracted_video_path = $this->promoteExtractedAsset(
+        $section->extracted_video_path = $videoPath === null ? null : $this->promoteExtractedAsset(
             $section,
             $videoPath,
             'sermons/sections/'.$section->id.'/video.'.pathinfo($videoPath, PATHINFO_EXTENSION),

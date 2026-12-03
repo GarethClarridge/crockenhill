@@ -204,7 +204,6 @@ class HistoricConvergenceCloseoutCommandTest extends TestCase
             'target_fingerprint' => app(HistoricImportTargetFingerprint::class)->hash(),
             'runtime_fingerprint' => str_repeat('f', 64),
             'notification_mode' => 'external_disabled',
-            'max_cost_minor_units' => 1_000,
             'state' => HistoricImportOperationState::CloseoutRequired,
             'accepted_deadline' => now()->addHour(),
         ]);

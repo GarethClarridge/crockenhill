@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Models\MediaProcessingLog;
@@ -66,8 +65,8 @@ class RecutSectionCandidatesCommand extends Command
             return 'no processing run has this ID.';
         }
 
-        if ($processingLog->processing_type !== MediaType::Livestream) {
-            return 'only a livestream run has section clips.';
+        if (! $processingLog->isWholeServiceRun()) {
+            return 'only a whole-service run has section clips.';
         }
 
         if ($processingLog->status === ProcessingStatus::Processing) {

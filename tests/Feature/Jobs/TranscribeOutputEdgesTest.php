@@ -12,6 +12,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DeadFeedExcision;
+use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
 use App\Services\ChurchService\SongEndSpeechOnset;
@@ -54,7 +55,7 @@ class TranscribeOutputEdgesTest extends TestCase
         ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 1200.0, 'end_time' => 1322.40]);
 
         $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('forSpans')->once()->andReturn(['segments' => [['start_time' => 1200.0, 'end_time' => 1322.4]], 'cue_edge_widening' => []]);
+            $mock->shouldReceive('forSpans')->twice()->andReturn(['segments' => [['start_time' => 1200.0, 'end_time' => 1322.4]], 'cue_edge_widening' => []]);
         });
 
         $this->mock(PrepareOutputEdgeWordTimings::class, function (MockInterface $mock): void {
@@ -64,6 +65,39 @@ class TranscribeOutputEdgesTest extends TestCase
         });
 
         app()->call([new TranscribeOutputEdges($log), 'handle']);
+    }
+
+    /**
+     * J2: a spoken output's start is judged against the sentence it opens in, so the edge step decodes the
+     * lead-in before the start ({@see OutputEdgeWordTimings::leadInWindow()}) with the section's own edge windows.
+     */
+    #[Test]
+    public function it_decodes_the_lead_in_of_each_spoken_start_with_the_edge_windows(): void
+    {
+        Storage::fake('local');
+        config(['media-processing.storage.service_artifact_disk' => 'local']);
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create(['duration' => 5000]);
+        $log->putServiceTranscriptPath('temp/edges.json');
+        Storage::disk('local')->put('temp/edges.json', json_encode(ChurchServiceTranscript::fromCues([
+            ['start' => 300.0, 'end' => 312.0, 'text' => 'Let us read together.'],
+        ], 5000, ChurchServiceTranscript::SOURCE_MOCK)->toArray(), JSON_THROW_ON_ERROR));
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 300.0, 'end_time' => 360.0]);
+        $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('songEndSpeechEdges')->andReturn([]);
+        });
+        $leadIn = null;
+        $this->mock(PrepareOutputEdgeWordTimings::class, function (MockInterface $mock) use (&$leadIn): void {
+            $mock->shouldReceive('prepare')->once()->andReturnUsing(function (MediaProcessingLog $run, array $spans, $transcript = null, array $extraWindows = []) use (&$leadIn): array {
+                $leadIn = array_values($extraWindows);
+
+                return ['windows' => 0, 'decoded' => 0, 'compute_seconds' => 0.0];
+            });
+            $mock->shouldReceive('prepareWindows')->andReturn(['windows' => 0, 'decoded' => 0, 'compute_seconds' => 0.0]);
+        });
+
+        app()->call([new TranscribeOutputEdges($log), 'handle']);
+
+        $this->assertSame([['start' => 285.0, 'end' => 313.0, 'window_rule' => OutputEdgeWordTimings::LEAD_IN_RULE]], $leadIn);
     }
 
     /**
@@ -84,7 +118,7 @@ class TranscribeOutputEdgesTest extends TestCase
         $order = [];
         $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock) use (&$order): void {
             $mock->shouldReceive('songEndSpeechEdges')->andReturn([]);
-            $mock->shouldReceive('forSpans')->once()->andReturnUsing(function () use (&$order): array {
+            $mock->shouldReceive('forSpans')->twice()->andReturnUsing(function () use (&$order): array {
                 $order[] = 'plan';
 
                 return ['segments' => [['start_time' => 90.0, 'end_time' => 200.0]], 'cue_edge_widening' => []];
@@ -105,7 +139,8 @@ class TranscribeOutputEdgesTest extends TestCase
 
         app()->call([new TranscribeOutputEdges($log), 'handle']);
 
-        $this->assertSame(['tail', 'plan'], $order);
+        // The tail is decoded before the song's cut is planned; the second plan is the join check's (J5).
+        $this->assertSame(['tail', 'plan', 'plan'], $order);
     }
 
     /**
@@ -167,7 +202,7 @@ class TranscribeOutputEdgesTest extends TestCase
         ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 90.0, 'end_time' => 200.0]);
         $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock): void {
             $mock->shouldReceive('songEndSpeechEdges')->andReturn([]);
-            $mock->shouldReceive('forSpans')->once()->andReturn(['segments' => [['start_time' => 100.0, 'end_time' => 200.0]], 'cue_edge_widening' => [['span_index' => 0, 'edge' => 'start', 'original_time' => 100.0, 'time' => 100.0, 'reason' => 'song_start_dependent',
+            $mock->shouldReceive('forSpans')->twice()->andReturn(['segments' => [['start_time' => 100.0, 'end_time' => 200.0]], 'cue_edge_widening' => [['span_index' => 0, 'edge' => 'start', 'original_time' => 100.0, 'time' => 100.0, 'reason' => 'song_start_dependent',
                 'dependent_opening' => ['window' => ['start' => 100.0, 'end' => 111.0, 'window_rule' => 'dependent-song-opening-pause-0.8-cap-15-v1']]]]]);
         });
         $order = [];

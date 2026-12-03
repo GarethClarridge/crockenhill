@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\HistoricMedia;
 
+use App\Data\PortableChurchServiceSourceRevision;
+use App\Enums\ChurchServiceSource;
 use App\Support\CanonicalJson;
+use Illuminate\Support\Str;
 use JsonException;
 use RuntimeException;
 
@@ -159,6 +162,7 @@ class HistoricProcessingResultBundle
         if (! is_array($service['livestream_source_revision'])) {
             throw new RuntimeException("services.{$index}.livestream_source_revision must be an object.");
         }
+        PortableChurchServiceSourceRevision::verify(ChurchServiceSource::Livestream, $service['livestream_source_revision']);
 
         if (! is_array($service['assets']) || ! array_is_list($service['assets'])) {
             throw new RuntimeException("services.{$index}.assets must be a list.");
@@ -327,11 +331,12 @@ class HistoricProcessingResultBundle
                 && ! in_array($key, ['processing_id', 'source_segment_keys', 'source_assertion_hashes', 'bible_id'], true)
                 && HistoricProcessingResultFieldClassifier::isIdentityKey($key)
                 && ! ($key === 'id' && str_contains($path, 'thumbnail_candidates'))
+                && ! self::isPortableLabel($key, $nested)
             ) {
                 throw new RuntimeException("{$nestedPath} contains a local database identity.");
             }
 
-            if (is_string($key) && preg_match('/(secret|token|queue|job|attempt|retry)/i', $key) === 1) {
+            if (is_string($key) && preg_match('/(secret|token|queue|job|attempt|retry)/i', $key) === 1 && ! self::isClassifierRecord($key, $path)) {
                 throw new RuntimeException("{$nestedPath} contains secret or runtime state.");
             }
 
@@ -364,11 +369,48 @@ class HistoricProcessingResultBundle
 
     private function isAllowedPathKey(string $key, string $parentPath): bool
     {
+        /** The run's artifact paths the serializer carries (HistoricProcessingMetadataSerializer::PORTABLE_KEYS). */
+        if (in_array($key, ['service_transcript_path', 'raw_service_transcript_path', 'compressed_service_audio_path', 'rms_log_path'], true)
+            && preg_match('/\Abundle\.services\.\d+\.media_graph\.metadata\z/', $parentPath) === 1) {
+            return true;
+        }
+
         if ($key !== 'path') {
             return in_array($key, HistoricProcessingResultAssetRole::allowedPathFields(), true);
         }
 
+        /**
+         * A boundary's input files, which the inventory carries as service-artifact paths
+         * (HistoricProcessingResultInventory::portableBoundaryInputs).
+         */
         return preg_match('/\Abundle\.services\.\d+\.assets\.\d+\z/', $parentPath) === 1
-            || preg_match('/\Abundle\.services\.\d+\.media_graph\.metadata\.service_artifacts\.\d+\z/', $parentPath) === 1;
+            || preg_match('/\Abundle\.services\.\d+\.media_graph\.metadata\.service_artifacts\.\d+\z/', $parentPath) === 1
+            || preg_match('/\Abundle\.services\.\d+\.media_graph\.sections\.\d+\.metadata\.[a-z_]+_boundary\.inputs\.[a-z_]+\z/', $parentPath) === 1;
+    }
+
+    /**
+     * Keys shaped like identities that the inventory carries as labels (HistoricProcessingResultInventory):
+     * a publication candidate's minted UUID, as `processing_id` is, a talk-type rule's name, or null
+     * when no rule decided, and a thumbnail's selected candidate label. A null identity names nothing
+     * local, as the inventory already reads it. A number under any of these keys is a row and is refused.
+     */
+    private static function isPortableLabel(string $key, mixed $value): bool
+    {
+        return match ($key) {
+            'candidate_id' => is_string($value) && Str::isUuid($value),
+            'rule_id' => $value === null || (is_string($value) && ! is_numeric($value)),
+            'selected_thumbnail_candidate_id' => is_string($value) && ! is_numeric($value),
+            default => $value === null,
+        };
+    }
+
+    /**
+     * A talk-type classifier's own record: its token limit is a setting and its attempt count a tally,
+     * though their names match the runtime-state words. Nowhere else.
+     */
+    private static function isClassifierRecord(string $key, string $parentPath): bool
+    {
+        return ($key === 'max_completion_tokens' && str_ends_with($parentPath, '.talk_type.versions'))
+            || ($key === 'attempts' && str_ends_with($parentPath, '.talk_type.provenance'));
     }
 }

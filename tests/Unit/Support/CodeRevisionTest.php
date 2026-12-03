@@ -72,6 +72,23 @@ class CodeRevisionTest extends TestCase
         $this->assertNotSame($before, CodeRevision::compute($this->checkout));
     }
 
+    /**
+     * Finder writes `.DS_Store` (and `._*` on non-Apple volumes) into any folder it opens; the main
+     * checkout and the canary clone differed by exactly that on 11-19 and 11-29, and a folder opened
+     * mid-round would have moved the frozen revision.
+     */
+    #[Test]
+    public function finder_metadata_does_not_change_the_revision(): void
+    {
+        $before = CodeRevision::compute($this->checkout);
+
+        File::put($this->checkout.'/app/.DS_Store', "\0\0\0\1Bud1");
+        File::put($this->checkout.'/app/Jobs/.DS_Store', "\0\0\0\1Bud1");
+        File::put($this->checkout.'/app/Jobs/._Detect.php', "\0\5\26\7");
+
+        $this->assertSame($before, CodeRevision::compute($this->checkout));
+    }
+
     #[Test]
     public function the_running_checkout_has_a_revision(): void
     {

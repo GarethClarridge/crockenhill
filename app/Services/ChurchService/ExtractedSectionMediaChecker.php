@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
+use App\Enums\MediaOutputKind;
 use App\Enums\ServiceSectionType;
 use App\Models\ServiceSection;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
@@ -16,14 +17,18 @@ class ExtractedSectionMediaChecker
      * audio, a song's video. Songs are never cut to audio, so asking for one refused every song
      * held for review (1363's "Rejoice", 2026-10-22) and let a split or merged song keep its clip.
      * A publication handler passes its own audio rule; otherwise the section's type decides.
+     *
+     * A section cut from a service recorded as sound only has its MP3 and nothing else, whatever
+     * its type: the audio is required and a video is not looked for.
      */
     public function hasExtractedMedia(ServiceSection $section, ?bool $audioRequired = null): bool
     {
-        $audioRequired ??= $section->section_type !== ServiceSectionType::Song;
-        $videoPath = $section->extracted_video_path;
+        $audioOnly = $section->outputMediaKind() === MediaOutputKind::Audio;
+        $audioRequired = $audioOnly || ($audioRequired ?? $section->section_type !== ServiceSectionType::Song);
+        $videoPath = $audioOnly ? null : $section->extracted_video_path;
         $audioPath = $audioRequired ? $section->extracted_audio_path : null;
 
-        if (! is_string($videoPath) || $videoPath === ''
+        if ((! $audioOnly && (! is_string($videoPath) || $videoPath === ''))
             || ($audioRequired && (! is_string($audioPath) || $audioPath === ''))) {
             return false;
         }
@@ -31,7 +36,7 @@ class ExtractedSectionMediaChecker
         $read = static function () use ($section, $videoPath, $audioPath): bool {
             $disk = Storage::disk($section->extractedAssetDisk());
 
-            return $disk->exists($videoPath) && ($audioPath === null || $disk->exists($audioPath));
+            return ($videoPath === null || $disk->exists($videoPath)) && ($audioPath === null || $disk->exists($audioPath));
         };
         $context = $section->processingLog->historicStagingContext();
 

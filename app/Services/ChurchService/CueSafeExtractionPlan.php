@@ -20,6 +20,7 @@ use App\Services\ChurchService\Structure\UntranscribedSpeechBeforeSection;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\RmsAnalysisService;
 use App\Services\Media\Audio\UntranscribedSpeechRecovery;
+use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\ServiceArtifactDisk;
 use App\Support\ServiceTimestamp;
@@ -40,11 +41,27 @@ class CueSafeExtractionPlan
      */
     private const OPENING_INVITATION = '/\\b(?:bibles|chapters?|verses?|turn\\s+(?:with|to|in)|open\\s+(?:at|to|your|with))\\b/iu';
 
+    /** The Bible's books, as a regular-expression alternation. */
+    private const BIBLE_BOOKS = 'genesis|exodus|leviticus|numbers|deuteronomy|joshua|judges|ruth|samuel|kings|chronicles|ezra|nehemiah|esther|job|psalms?|proverbs|ecclesiastes|song\\s+of\\s+(?:songs|solomon)|isaiah|jeremiah|lamentations|ezekiel|daniel|hosea|joel|amos|obadiah|jonah|micah|nahum|habakkuk|zephaniah|haggai|zechariah|malachi|matthew|mark|luke|john|acts|romans|corinthians|galatians|ephesians|philippians|colossians|thessalonians|timothy|titus|philemon|hebrews|james|peter|jude|revelation';
+
+    /** The books of the Bible, as an announcement names them. */
+    private const BIBLE_BOOK = '/\\b('.self::BIBLE_BOOKS.')\\b/iu';
+
+    /** A clause that is only a reference: "Psalm 85.", "2 Chronicles chapter 30.", "Hosea and chapter 8". */
+    private const BARE_REFERENCE = '/^(?:\\d\\s+)?(?:'.self::BIBLE_BOOKS.')(?:\\s+(?:and|chapters?|verses?|to|\\d+))*[\\s,]*[.!?]?$/iu';
+
     /**
      * How far after the next cue's start a K16 kept line's last word may be decoded and still be that line's:
      * whole-second cues ran 0.01–0.30 s ahead of the words at 1193, 1031 and 1375 (defect-fix plan F6, 10-30).
      */
     private const KEPT_WORD_CUE_DRIFT = 0.5;
+
+    /**
+     * A cut this near a kept word's decoded end is not clipping it: decodes end words early. The operator heard
+     * cuts 0.02 s (1135, 3722.2 against 3722.22), 0.12 s (1154, 1623.4 against 1623.52) and 0.15 s (1135, 1586.22
+     * against 1586.37) inside a decoded end as right; the heard defects are 0.3 s (249ce9a3) and 0.96 s (3c21ce64) in.
+     */
+    private const CLIPPED_WORD_MARGIN = 0.2;
 
     /** Seconds from the cue boundary within which its edge word must be heard to anchor the cut. */
     private const ANCHOR_REACH = 2.0;
@@ -194,6 +211,9 @@ class CueSafeExtractionPlan
     /** Decibels over the speech threshold at which the next word's sound counts as up at the cut. */
     private const ONSET_HEARD_ABOVE = 10.0;
 
+    /** How far past a kept word the next word's rising sound is looked for when an end is placed by sound (J1). */
+    private const NEXT_WORD_REACH = 3.0;
+
     /**
      * A gap this long after a long word is observed whatever that word was: 1250 §4911's held
      * "all" before 6.9 s of outro. Shorter gaps after a smeared word are not (1304's "Music" ran
@@ -247,6 +267,51 @@ class CueSafeExtractionPlan
      * unfinished, where nothing shows the next line is speech: whether to cut there is asked.
      */
     public const SPOKEN_END_UNRESOLVED = 'spoken_end_thought_unresolved';
+
+    /** The audit reason for a spoken start moved back to the first word of its sentence (J2). */
+    public const SPOKEN_START_SENTENCE = 'spoken_start_sentence';
+
+    /**
+     * The audit reason for a spoken start that is not at the start of a sentence, with none to be
+     * found within reach, or only inside music: where to start is asked (J2).
+     */
+    public const SPOKEN_START_UNRESOLVED = 'spoken_start_sentence_unresolved';
+
+    /** The audit reason for a spoken start moved on to its first heard word, past silence or a smeared lead-in (J3). */
+    public const SPOKEN_START_FIRST_WORD = 'spoken_start_first_word';
+
+    /** A start in a pause this long, with the sentence's first word after it, is at a sentence start: speakers do not pause so within one. */
+    private const SENTENCE_START_LONG_PAUSE = 3.0;
+
+    /** The quiet after an Amen that a start waits out: shorter ones sit inside speech. */
+    private const AMEN_QUIET_SECONDS = 1.0;
+
+    /** How long after an Amen's decoded end that quiet may begin, since its sound can outlast the decode. */
+    private const AMEN_QUIET_REACH = 0.3;
+
+    /** How far before its first heard word a start is cut, where nothing smeared the word's timing. */
+    private const FIRST_WORD_LEAD = 0.5;
+
+    /** How far before the denoised stretch's first speech a split join's start may be cut. */
+    private const SPLIT_START_MARGIN = 1.0;
+
+    /** The audit reason of an edge of a split join ({@see self::splitJoinEdge()}). */
+    public const SPLIT_JOIN_EDGE = 'split_join_edge';
+
+    /** A word decoded over this long is smeared wherever it falls (68c88f92's "do", 17 s); no word is said so slowly. */
+    private const SMEARED_ANYWHERE = 3.0;
+
+    /** A pause this long before a word makes it a start when no sentence-final stop is in reach. */
+    private const SENTENCE_START_PAUSE = 0.5;
+
+    /** How far a start may sit from a word's edge and still be taken as beside it. */
+    private const SENTENCE_START_SLACK = 0.05;
+
+    /** Words decoded this close together, three of them at once, are stacked, not said ({@see self::stackedAfter()}). */
+    private const STACKED_WORDS_SECONDS = 0.05;
+
+    /** The share of the stretch a start moves back over that may be music: none is wanted (J2). */
+    private const SENTENCE_START_MUSIC = 0.2;
 
     /** Where an operator's answers to refused edges are kept on the run. */
     public const EDGE_ANSWERS_KEY = 'unresolved_edge_answers';
@@ -321,7 +386,7 @@ class CueSafeExtractionPlan
      * talk, so the two meet and play straight through, as a sermon's silent joins do. A talk's or song's
      * output takes the operator's start and end ({@see OutputEdgeAnswers}).
      *
-     * @return array{segments: list<array{start_time: float, end_time: float}>, cue_edge_widening: list<array<string, mixed>>, audio_fade_out: float|null, audio_voice_removal?: array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null, dead_feed_excisions?: list<array<string, mixed>>, dead_feed_input_identity?: string}
+     * @return array{segments: list<array{start_time: float, end_time: float}>, audio_segments?: list<array{start_time: float, end_time: float}>|null, cue_edge_widening: list<array<string, mixed>>, audio_fade_out: float|null, audio_voice_removal?: array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null, dead_feed_excisions?: list<array<string, mixed>>, dead_feed_input_identity?: string}
      */
     public function forSection(ServiceSection $section, ?ChurchServiceTranscript $transcript = null): array
     {
@@ -383,9 +448,9 @@ class CueSafeExtractionPlan
      * @param  OutputEdgeAnswers|null  $edgeAnswers  The operator's start and end for this output, applied after every edge rule
      * @param  ChurchServiceTranscript|null  $transcript  Read-only candidate evidence; never installs a transcript on the run
      * @param  string|null  $songLyrics  The song's own lyrics, which protect its last sung word from the tail cut ({@see SongTailLastLyric})
-     * @return array{segments: list<array{start_time: float, end_time: float}>, cue_edge_widening: list<array<string, mixed>>, audio_fade_out: float|null, audio_voice_removal?: array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null, ended_before: list<array{start_time: float, end_time: float}>} `ended_before`: the trailing parts a K16 end falls before, left out of the output; `audio_voice_removal`: where the song's voice gives way to its separated instruments (E29)
+     * @return array{segments: list<array{start_time: float, end_time: float}>, audio_segments: list<array{start_time: float, end_time: float}>|null, cue_edge_widening: list<array<string, mixed>>, audio_fade_out: float|null, audio_voice_removal?: array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null, ended_before: list<array{start_time: float, end_time: float}>} `audio_segments`: a video run's MP3 spans where J4 splits a join the video keeps whole (J4b), else null; `ended_before`: the trailing parts a K16 end falls before, left out of the output; `audio_voice_removal`: where the song's voice gives way to its separated instruments (E29)
      */
-    public function forSpans(MediaProcessingLog $log, array $spans, bool $songEnds = false, bool $sermonEnd = false, ?OutputEdgeAnswers $edgeAnswers = null, ?ChurchServiceTranscript $transcript = null, ?string $songLyrics = null): array
+    public function forSpans(MediaProcessingLog $log, array $spans, bool $songEnds = false, bool $sermonEnd = false, ?OutputEdgeAnswers $edgeAnswers = null, ?ChurchServiceTranscript $transcript = null, ?string $songLyrics = null, ?bool $splitJoins = null): array
     {
         $evidence = app(OutputEdgeWordTimings::class);
         $cues = $transcript->cues ?? $evidence->cues($log);
@@ -415,6 +480,8 @@ class CueSafeExtractionPlan
         }
         $last = array_key_last($spans);
         $sectionSpans = $spans;
+        // J4: on audio only, a join with more than 6 s of no voice is cut out, not played through.
+        $audioOnly = ! $songEnds && ($splitJoins ?? ! app(RequiredMediaOutputs::class)->requiresMainVideo($log));
         $audit = [];
         /** @var list<array{start: float, end: float, word: string}>|null $heardWords */
         $heardWords = null;
@@ -425,8 +492,12 @@ class CueSafeExtractionPlan
                 // (1050's reading ends where its sermon starts; placing both edges dropped the
                 // sermon's first sentence).
                 $neighbour = $edge === 'end' ? ($sectionSpans[$index + 1]['start_time'] ?? null) : ($sectionSpans[$index - 1]['end_time'] ?? null);
+                $atSplitJoin = false;
                 if ($neighbour !== null && abs($neighbour - $original) < 0.001) {
-                    continue;
+                    $atSplitJoin = $this->splitsAt($log, $original, $audioOnly);
+                    if (! $atSplitJoin) {
+                        continue;
+                    }
                 }
                 $movedFrom = null;
                 $besideSong = false;
@@ -445,6 +516,16 @@ class CueSafeExtractionPlan
                     }
                 }
                 $time = $original;
+                if ($atSplitJoin && ($placed = $this->splitJoinEdge($log, $original, $edge)) !== null) {
+                    $span[$key] = $placed['time'];
+                    $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $original, 'time' => $placed['time'],
+                        'seconds_added' => abs($placed['time'] - $original), 'seconds_moved' => $placed['time'] - $original,
+                        'window' => null, 'cue' => null, 'cues' => [], 'chosen_pause' => $placed['chosen_pause'],
+                        'word_before' => $placed['word_before'], 'word_after' => $placed['word_after'], 'reason' => self::SPLIT_JOIN_EDGE,
+                        'sentence_check' => null, 'text_disagreement' => false, 'moved_beside_song_from' => null, 'song_introduction' => null];
+
+                    continue;
+                }
                 $window = $evidence->timingWindow($cues, $original, $log->duration);
                 if ($songEnds && $edge === 'end') {
                     $decision = $this->songEnd($log, $cues, $window, $original, $levels, $timeline,
@@ -462,10 +543,14 @@ class CueSafeExtractionPlan
                 }
                 if ($window !== null) {
                     $payload = $evidence->read($log, $window);
-                    $words = $payload['words'];
+                    // A spoken edge is placed among speech: the decoder's "*music*" is no word of it (canary 163).
+                    $words = $songEnds ? $payload['words'] : $payload['spoken_words'];
+                    // J4: a phrase the decoder smeared over the dead air must not read as speech inside it (run 241).
+                    $words = $atSplitJoin ? self::withoutSmear($words, $payload['tokens'] ?? $words) : $words;
                     if ($words !== []) {
                         $decision = $this->placedEdge($log, $words, $window, $cues, $original, $edge, $songEnds,
-                            closingLine: $besideSong ? ($songIntroduction['line'] ?? null) : null);
+                            closingLine: $besideSong ? ($songIntroduction['line'] ?? null) : null,
+                            untied: $besideSong && ($songIntroduction['ties_to_sermon'] ?? null) === false);
                         $sentenceStartMoved = false;
                         if ($songEnds && $edge === 'start') {
                             $afterSentence = $this->afterSongOpeningSentence($words, $window, $cues, $decision);
@@ -474,8 +559,11 @@ class CueSafeExtractionPlan
                             }
                             $sentenceWindow = $evidence->window($cues, $original, $log->duration, $log);
                             if ($sentenceWindow !== null && isset($sentenceWindow['window_rule'])) {
-                                $sentenceWords = $this->sentenceEvidenceAtTiming($words, $evidence->read($log, $sentenceWindow)['words'], $sentenceWindow, $cues);
-                                $wideSentence = $this->afterSongOpeningSentence($sentenceWords, $sentenceWindow, $cues, $afterSentence, textEvidence: true);
+                                // A line that cannot have been said where it is timed is no sign that a
+                                // sentence runs on past the decode (1005 §1240, an intro's invented 30 s line).
+                                $said = array_values(array_filter($cues, static fn (array $cue): bool => ! TranscriptCueEvidence::isTimingSuspect($cue, $timeline)));
+                                $sentenceWords = $this->sentenceEvidenceAtTiming($words, $evidence->read($log, $sentenceWindow)['words'], $sentenceWindow, $said);
+                                $wideSentence = $this->afterSongOpeningSentence($sentenceWords, $sentenceWindow, $said, $afterSentence, textEvidence: true);
                                 // Unknown wide text never retimes an existing cut. A confirmed stop can.
                                 if ($wideSentence['time'] > $afterSentence['time']) {
                                     $afterSentence = $wideSentence;
@@ -502,13 +590,17 @@ class CueSafeExtractionPlan
                             $decision = $this->afterClosingAmen($decision, $words);
                         }
                         if ($edge === 'end') {
-                            $heardWords ??= $evidence->heardWords($log);
+                            $heardWords ??= $evidence->heardWords($log, spokenOnly: ! $songEnds);
                             $endLevels = $levels ?? $this->levels($log);
                             $decision = $this->beforeWordHeardElsewhere($this->withSpokenEndTail($decision), $heardWords, $endLevels);
                             if ($besideSong && $thoughtComplete) {
-                                $decision = $this->beforeNextLine($decision, $cues, $songIntroduction, $this->withWindow($words, $window));
+                                $decision = $this->beforeNextLine($decision, $cues, $songIntroduction, $this->withWindow($words, $window), $endLevels);
                             }
                             $decision = $this->beforeNextWordSound($decision, $endLevels);
+                            $reason = ($decision['end_by_sound']['continuous_sound'] ?? false) ? self::SPOKEN_END_UNRESOLVED : $reason;
+                            if (! $songEnds && ! $besideSong && $reason === 'word_pause' && $this->stopsInsideASentence($decision, $original)) {
+                                $reason = self::SPOKEN_END_UNRESOLVED;
+                            }
                         }
                         $span[$key] = $decision['time'];
                         $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $movedFrom ?? $original,
@@ -551,6 +643,7 @@ class CueSafeExtractionPlan
         unset($span);
         if (! $songEnds) {
             $spans = $this->afterSongSound($log, $cues, $sectionSpans, $spans, $audit);
+            $spans = $this->withSentenceStarts($log, $cues, $sectionSpans, $spans, $audit);
         }
         $spans = $this->outOfDeadFeed($log, $sectionSpans, $spans, $audit, songStartsOnly: $songEnds, levels: $levels, cues: $cues);
         if ($songEnds) {
@@ -610,8 +703,113 @@ class CueSafeExtractionPlan
         $ending = array_values(array_filter($audit, static fn (array $entry): bool => ($entry['span_index'] ?? null) === $lastSpan
             && $entry['edge'] === 'end' && isset($entry['fade_out'])))[0] ?? [];
 
-        return ['segments' => $merged, 'cue_edge_widening' => $audit, 'audio_fade_out' => $songEnds ? ($ending['fade_out'] ?? null) : null,
-            'audio_voice_removal' => $songEnds ? ($ending['voice_removal'] ?? null) : null, 'ended_before' => $endedBefore];
+        $plan = ['segments' => $merged, 'cue_edge_widening' => $audit, 'audio_fade_out' => $songEnds ? ($ending['fade_out'] ?? null) : null,
+            'audio_voice_removal' => $songEnds ? ($ending['voice_removal'] ?? null) : null, 'ended_before' => $endedBefore,
+            'audio_segments' => null];
+
+        // J4b: a video keeps its touching parts whole, but its MP3 is split where J4 would split an audio-only run.
+        if ($splitJoins === null && ! $songEnds && ! $audioOnly && $this->anyJoinSplits($log, $sectionSpans)) {
+            $plan['audio_segments'] = $this->audioSegmentsFor($log, $plan['segments'], fn (): array => $this->forSpans(
+                $log, $composedSpans, sermonEnd: $sermonEnd, edgeAnswers: $edgeAnswers, transcript: $transcript, songLyrics: $songLyrics, splitJoins: true,
+            )['segments']);
+        }
+
+        return $plan;
+    }
+
+    /**
+     * The MP3's spans for a video run (J4b), or null where the MP3 is cut with the video: no join splits, or the
+     * split list breaks {@see AudioSpanPair}'s rule, in which case the one encode makes both as before.
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $video
+     * @param  \Closure(): list<array{start_time: float, end_time: float}>  $split
+     * @return list<array{start_time: float, end_time: float}>|null
+     */
+    private function audioSegmentsFor(MediaProcessingLog $log, array $video, \Closure $split): ?array
+    {
+        try {
+            $audio = AudioSpanPair::guarded($video, $split());
+        } catch (\InvalidArgumentException|OutputEdgeTimingsMissing) {
+            return null;
+        }
+
+        return AudioSpanPair::differs($video, $audio) ? $audio : null;
+    }
+
+    /**
+     * @param  list<array{start_time: float, end_time: float}>  $spans
+     */
+    private function anyJoinSplits(MediaProcessingLog $log, array $spans): bool
+    {
+        foreach ($spans as $index => $span) {
+            $next = $spans[$index + 1]['start_time'] ?? null;
+            if ($next !== null && abs((float) $next - (float) $span['end_time']) < 0.001 && $this->splitsAt($log, (float) $span['end_time'], true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Where one edge of a split join (J4) goes: in the pause around the cut that the join check's banked words show,
+     * with the decoder's smear taken out of them. An end sits {@see self::SPOKEN_END_TAIL} after the last heard word
+     * (at most half the pause), a start {@see self::FIRST_WORD_LEAD} before the first (the smeared word's own
+     * {@see self::SMEARED_WORD_SECONDS}). Null where the words were never banked, and the ordinary rules then place the edge.
+     *
+     * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null}|null
+     */
+    private function splitJoinEdge(MediaProcessingLog $log, float $cut, string $edge): ?array
+    {
+        $banked = app(JoinSpeechEvidence::class)->wordsAround($log, $cut);
+        if ($banked === null || $banked === []) {
+            return null;
+        }
+        $join = app(JoinSpeechEvidence::class)->recordedJoinAt($log, $cut);
+
+        return $this->splitEdgeFrom($banked, app(JoinSpeechEvidence::class)->window($cut, $log->duration), $join, $cut, $edge);
+    }
+
+    /**
+     * {@see self::splitJoinEdge()} from the banked words, the stretch they cover and the join as the check recorded it.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $banked
+     * @param  array{start: float, end: float}  $window
+     * @param  array<string, mixed>|null  $join
+     * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null}|null
+     */
+    public function splitEdgeFrom(array $banked, array $window, ?array $join, float $cut, string $edge): ?array
+    {
+        $words = self::withoutSmear($banked, $banked);
+        $pause = array_find($this->pauses($words, $window), static fn (array $pause): bool => $pause['start'] <= $cut + 0.001 && $pause['end'] >= $cut - 0.001);
+        if ($pause === null) {
+            return null;
+        }
+        if ($edge === 'end') {
+            $from = max((float) ($pause['word_before']['end'] ?? $pause['start']), (float) $pause['start']);
+            $time = $from + min(self::SPOKEN_END_TAIL, max(0.0, ((float) $pause['end'] - $from) / 2));
+        } else {
+            $lead = ($pause['word_after']['smeared'] ?? false) ? self::SMEARED_WORD_SECONDS : self::FIRST_WORD_LEAD;
+            $time = max((float) $pause['start'], (float) ($pause['word_after']['start'] ?? $pause['end']) - $lead);
+            // A phrase smeared over the whole gap keeps early word times even once retimed (241's "Tell me if I'm right"
+            // sat 10 s early): the denoised stretch says where speech resumes, and the start is never earlier than a
+            // second before it. It only bounds the start; the word rules still place it.
+            if (is_numeric($join['dead_start'] ?? null)) {
+                $time = max($time, $cut + (float) $join['dead_start'] - self::SPLIT_START_MARGIN);
+            }
+        }
+
+        return ['time' => round($time, 3), 'chosen_pause' => ['start' => (float) $pause['start'], 'end' => (float) $pause['end']],
+            'word_before' => $pause['word_before'], 'word_after' => $pause['word_after']];
+    }
+
+    /**
+     * Whether the touching join at a cut is split (J4): the join check's banked measure says it keeps more
+     * than 6 s with no voice, and the run's output is audio only.
+     */
+    private function splitsAt(MediaProcessingLog $log, float $cut, bool $audioOnly): bool
+    {
+        return $audioOnly && JoinSplit::splits(app(JoinSpeechEvidence::class)->recordedJoinAt($log, $cut), audioOnly: true);
     }
 
     /**
@@ -857,9 +1055,10 @@ class CueSafeExtractionPlan
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @param  array{end: float|null, ties_to_sermon: bool|null, line: string|null}  $introduction
      * @param  list<array{start: float, end: float, word: string, window_start: float}>  $words
+     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}|null  $levels
      * @return array<string, mixed>
      */
-    private function beforeNextLine(array $decision, array $cues, array $introduction, array $words = []): array
+    private function beforeNextLine(array $decision, array $cues, array $introduction, array $words = [], ?array $levels = null): array
     {
         foreach ($cues as $index => $cue) {
             if (abs($cue['end'] - $introduction['end']) > 0.001 || trim($cue['text']) !== $introduction['line']) {
@@ -871,6 +1070,7 @@ class CueSafeExtractionPlan
                 }
 
                 $bound = $next['start'];
+                $heardNext = null;
                 if ($words !== []) {
                     $lastWord = $decision['word_before'] ?? null;
                     $heard = $this->merged($words);
@@ -891,6 +1091,7 @@ class CueSafeExtractionPlan
                         if ($opening !== null && (TranscriptCueEvidence::tokens($opening['word']['word'])[0] ?? null) === $firstToken
                             && $opening['word']['end'] - $opening['word']['start'] <= self::ANCHOR_REACH) {
                             $bound = $opening['word']['start'];
+                            $heardNext = $opening['word']['start'];
                         } else {
                             $tail = $this->withSpokenEndTail([...$decision, 'time' => $lastWord['end'] ?? 0.0]);
                             $bound = max($bound, $tail['time']);
@@ -898,15 +1099,236 @@ class CueSafeExtractionPlan
                     }
                 }
 
-                return $decision['time'] >= $bound
+                $bounded = $decision['time'] >= $bound
                     ? [...$decision, 'time' => $bound, 'next_line_starts_at' => $next['start'], 'next_line_bound' => $bound]
                     : $decision;
+
+                return $words === [] ? $bounded : $this->placedBySound($bounded, $decision, $cue, $next, $this->merged($words), $heardNext, $levels);
             }
 
             break;
         }
 
         return $decision;
+    }
+
+    /**
+     * J1 (audio-only plan §14.5b, C1): a spoken end beside a song is placed by sound, not by the next
+     * cue's start. Cue starts are coarse (whole seconds in some transcripts), so bounding the end at one
+     * cut into the kept word itself (3c21ce64 at 2279.00 before "word." 2279.64–2279.96; 249ce9a3 at
+     * 2170.76 inside "Dave." to 2171.06). So the end is never before the kept word's decoded end, and
+     * it keeps the tail short of the next line it was bounded for. A cut with the sound still up at it
+     * goes on into the first quiet before the next word (128's Amen, cut at its loudest point because
+     * the decode timed "Well," inside it, 1509.94, so the decoded start is no ceiling while sound runs
+     * on into it). The tail branch no longer runs on past a cue the kept word ended before
+     * (b801cb72, 0.26 s into "Let's"). Where a raised cut has sound up at it and nothing quiet before
+     * the next word, nothing places it and the edge is the operator's (`continuous_sound`). Ruled
+     * endings hold: a cut already in a quiet, or one the next cue's start placed outside the kept word,
+     * is left as it was.
+     *
+     * @param  array<string, mixed>  $bounded  The decision as the next cue's start bounded it
+     * @param  array<string, mixed>  $placed  The decision as its pause placed it, before any bound
+     * @param  array{start: float, end: float, text: string}  $closing  The kept line's last cue
+     * @param  array{start: float, end: float, text: string}  $next  The cue after it
+     * @param  list<array{start: float, end: float, word: string}>  $heard
+     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}|null  $levels
+     * @return array<string, mixed>
+     */
+    private function placedBySound(array $bounded, array $placed, array $closing, array $next, array $heard, ?float $heardNext, ?array $levels): array
+    {
+        /** @var array{start: float, end: float, word: string}|null $word */
+        $word = $placed['word_before'] ?? null;
+        if (! is_array($word)) {
+            return $bounded;
+        }
+
+        // The decode can hear the next line's own first word as the last word before the cut (a second Amen,
+        // "Let's" timed over the kept word): the next cue's start stands, as it always has.
+        $nextFirst = TranscriptCueEvidence::tokens($next['text'])[0] ?? null;
+        if ($nextFirst !== null && (float) $word['start'] >= $next['start'] - 0.05 && (TranscriptCueEvidence::tokens($word['word'])[0] ?? null) === $nextFirst) {
+            return $bounded;
+        }
+
+        // A word decoded well after the next cue's start can be said again (1273's Amen 1.3 s on): the kept
+        // word is then the copy of the closing line's last word nearest its cue.
+        if ((float) $word['start'] > $next['start'] + self::KEPT_WORD_CUE_DRIFT) {
+            $word = $this->keptWordOfLine($closing, $heard, $word) ?? $word;
+        }
+
+        $floor = (float) $word['end'];
+        $time = (float) $bounded['time'];
+        $audit = ['floor' => $floor, 'placed_time' => (float) $placed['time'], 'raised_to_floor' => false, 'moved_into_quiet' => null, 'continuous_sound' => false];
+
+        // Never inside the kept word: the next cue's start is coarse, the decode's end for the word is not.
+        // A cut within a hair of the word's end stays where it was heard.
+        $raised = $time < $floor - self::CLIPPED_WORD_MARGIN;
+        if ($raised) {
+            $audit['raised_to_floor'] = true;
+            $time = max($floor, min((float) $placed['time'], $this->firstLaterThan($floor, [$heardNext, $this->decodedStartAfter($word, $heard, $levels, $floor)])));
+        }
+
+        // A tail that carries the cut on past the next cue's start into sound that is up has run into the next
+        // line's first word (b801cb72: "you." ends 1763.36, "Let's" is up from 1763.4, the tail ended 1763.66).
+        // Its cue's start, after the kept word, is the nearer bound.
+        if ($levels !== null && ! $raised && $time > $next['start'] + 0.001 && $next['start'] >= $floor - 0.001 && $this->soundIsUp($levels, $time)) {
+            $time = (float) $next['start'];
+        }
+
+        if ($levels !== null) {
+            $onsetInSound = array_any($heard, fn (array $candidate): bool => $candidate['start'] > (float) $word['start'] + 0.001 && $candidate['start'] >= $floor - 0.001 - self::CLIPPED_WORD_MARGIN
+                && $candidate['start'] <= $time + 0.01 && TranscriptCueEvidence::tokens($candidate['word']) !== [] && self::soundRunsOnInto($levels, $floor, (float) $candidate['start']));
+            if ($raised || $onsetInSound) {
+                $ceiling = $this->firstLaterThan($floor, [$heardNext, $this->decodedStartAfter($word, $heard, $levels, $floor), $this->nextWordSoundStart($levels, $floor, $floor + self::NEXT_WORD_REACH) ?? (float) $next['start']]);
+                [$time, $moved, $continuous] = $this->intoTheQuiet($levels, $floor, $time, $ceiling);
+                $audit['moved_into_quiet'] = $moved ? $time : null;
+                $audit['continuous_sound'] = $continuous && $raised;
+            }
+        }
+
+        if (abs($time - (float) $bounded['time']) < 0.001 && ! $audit['continuous_sound']) {
+            return $bounded;
+        }
+
+        return [...$bounded, 'time' => $time, 'next_line_starts_at' => (float) $next['start'], 'next_line_bound' => $time, 'end_by_sound' => $audit];
+    }
+
+    /**
+     * Whether the sound is up at a time: the nearest level, within 0.1 s, is clear of the speech threshold.
+     *
+     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}  $levels
+     */
+    private function soundIsUp(array $levels, float $time): bool
+    {
+        $nearest = array_reduce($this->samplesBetween($levels, $time - 0.1, $time + 0.1), static fn (?array $carry, array $sample): array => $carry === null || abs($sample['time'] - $time) < abs($carry['time'] - $time) ? $sample : $carry);
+
+        return $nearest !== null && is_finite($nearest['rms']) && $nearest['rms'] >= $levels['threshold'] + self::ONSET_HEARD_ABOVE;
+    }
+
+    /**
+     * The earliest of the given times that is not before $floor, or INF when none is.
+     *
+     * @param  list<float|null>  $times
+     */
+    private function firstLaterThan(float $floor, array $times): float
+    {
+        $later = array_filter($times, static fn (?float $time): bool => $time !== null && $time >= $floor - 0.001);
+
+        return $later === [] ? INF : min($later);
+    }
+
+    /**
+     * The decoded start of the first word after the kept word, unless sound runs on into it from the kept
+     * word with no quiet between: a decode that times the next word inside the kept word's own sound
+     * (128's "Well," at 1509.94 inside the Amen to 1510.4) found no pause.
+     *
+     * @param  array{start: float, end: float, word: string}  $word
+     * @param  list<array{start: float, end: float, word: string}>  $heard
+     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}|null  $levels
+     */
+    private function decodedStartAfter(array $word, array $heard, ?array $levels, float $floor): ?float
+    {
+        foreach ($heard as $candidate) {
+            if ($candidate['start'] > (float) $word['start'] + 0.001 && $candidate['start'] >= $floor - 0.001 && TranscriptCueEvidence::tokens($candidate['word']) !== []) {
+                if ($levels !== null && self::soundRunsOnInto($levels, $floor, (float) $candidate['start'])) {
+                    continue;
+                }
+
+                return (float) $candidate['start'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A cut with the sound still up at it moves on into the first quiet before the next word: a level
+     * at least {@see self::ONSET_DIP_DECIBELS} under the loudest just before the cut. None found is
+     * continuous sound, which the caller reports.
+     *
+     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}  $levels
+     * @return array{0: float, 1: bool, 2: bool} The cut, whether it moved, and whether the sound is continuous
+     */
+    private function intoTheQuiet(array $levels, float $floor, float $time, float $ceiling): array
+    {
+        $rms = static fn (array $sample): float => is_finite($sample['rms']) ? $sample['rms'] : -999.0;
+        $nearest = array_reduce($this->samplesBetween($levels, $time - 0.1, $time + 0.1), static fn (?array $carry, array $sample): array => $carry === null || abs($sample['time'] - $time) < abs($carry['time'] - $time) ? $sample : $carry);
+        if ($nearest === null || $rms($nearest) < $levels['threshold'] + self::ONSET_HEARD_ABOVE) {
+            return [$time, false, false];
+        }
+
+        $recent = array_map($rms, $this->samplesBetween($levels, max($floor, $time - self::ONSET_DIP_REACH), $time));
+        $loudest = $recent === [] ? $rms($nearest) : max($recent);
+        $quiet = array_values(array_filter($this->samplesBetween($levels, $time, is_finite($ceiling) ? $ceiling : $time + self::NEXT_WORD_REACH), static fn (array $sample): bool => $rms($sample) <= $loudest - self::ONSET_DIP_DECIBELS));
+
+        return $quiet === [] ? [$time, false, true] : [(float) $quiet[0]['time'], true, false];
+    }
+
+    /**
+     * The kept line's last word as the decode heard it: the copy of the closing cue's last word that ends
+     * nearest the cue's end, within {@see self::ANCHOR_REACH}, so an Amen said again by the
+     * congregation is not the preacher's (1273); else the word the pause was placed after.
+     *
+     * @param  array{start: float, end: float, text: string}  $closing
+     * @param  list<array{start: float, end: float, word: string}>  $heard
+     * @param  array{start: float, end: float, word: string}|null  $fallback
+     * @return array{start: float, end: float, word: string}|null
+     */
+    private function keptWordOfLine(array $closing, array $heard, ?array $fallback): ?array
+    {
+        $closingTokens = TranscriptCueEvidence::tokens($closing['text']);
+        $last = $closingTokens === [] ? null : end($closingTokens);
+        $nearest = null;
+        foreach ($heard as $word) {
+            $tokens = TranscriptCueEvidence::tokens($word['word']);
+            if ($last === null || $tokens === [] || end($tokens) !== $last || abs($word['end'] - $closing['end']) > self::ANCHOR_REACH) {
+                continue;
+            }
+            if ($nearest === null || abs($word['end'] - $closing['end']) < abs($nearest['end'] - $closing['end'])) {
+                $nearest = $word;
+            }
+        }
+
+        return $nearest ?? $fallback;
+    }
+
+    /**
+     * Whether sound is up at a time and nothing between the kept word's end and it was quiet: speech
+     * running on from one word into the next.
+     *
+     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}  $levels
+     */
+    private static function soundRunsOnInto(array $levels, float $floor, float $time): bool
+    {
+        $rms = static fn (array $sample): float => is_finite($sample['rms']) ? $sample['rms'] : -999.0;
+        $at = array_reduce(array_filter($levels['samples'], static fn (array $sample): bool => abs($sample['time'] - $time) <= 0.1),
+            static fn (?array $carry, array $sample): array => $carry === null || abs($sample['time'] - $time) < abs($carry['time'] - $time) ? $sample : $carry);
+        if ($at === null || $rms($at) < $levels['threshold'] + self::ONSET_HEARD_ABOVE) {
+            return false;
+        }
+        $beside = array_map($rms, array_values(array_filter($levels['samples'], static fn (array $sample): bool => $sample['time'] >= $floor - self::ONSET_DIP_REACH && $sample['time'] <= $time)));
+
+        return $beside === [] || max($beside) - min($beside) < self::ONSET_DIP_DECIBELS;
+    }
+
+    /**
+     * The first sample after $from whose sound is up at least {@see self::ONSET_DIP_DECIBELS} over the
+     * quietest sample since, and clear of the speech threshold: the next word's sound rising out of
+     * the pause. Null when no word rises in the stretch.
+     *
+     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}  $levels
+     */
+    private function nextWordSoundStart(array $levels, float $from, float $to): ?float
+    {
+        $quietest = INF;
+        foreach ($this->samplesBetween($levels, $from, $to) as $sample) {
+            $rms = is_finite($sample['rms']) ? $sample['rms'] : -999.0;
+            if ($quietest !== INF && $rms >= $levels['threshold'] + self::ONSET_HEARD_ABOVE && $rms - $quietest >= self::ONSET_DIP_DECIBELS) {
+                return (float) $sample['time'];
+            }
+            $quietest = min($quietest, $rms);
+        }
+
+        return null;
     }
 
     /**
@@ -1016,40 +1438,24 @@ class CueSafeExtractionPlan
     {
         foreach ($sectionSpans as $index => $sectionSpan) {
             $original = (float) $sectionSpan['start_time'];
-            $song = $log->serviceSections()->where('section_type', ServiceSectionType::Song->value)
-                ->whereBetween('end_time', [$original - self::SONG_BEFORE_REACH, $original + self::CUE_BOUNDARY_TOLERANCE])
-                ->where('start_time', '<', $original)->orderByDesc('end_time')->first();
+            $cut = $this->songCutBefore($log, $cues, $original);
 
-            if ($song === null) {
+            if ($cut === null) {
                 continue;
             }
 
-            $songEnd = (float) $song->end_time;
-            $window = app(OutputEdgeWordTimings::class)->timingWindow($cues, $songEnd, $log->duration);
-            // The gap after a song cut may contain noise that belongs to neither output.
-            $decision = $this->songEnd($log, $cues, $window, $songEnd, $this->levels($log), $this->timeline($log), requireSustainedReturn: false,
-                start: (float) $song->start_time);
-            // The song keeps its last note up to the agreed speech, but agreement can miss the
-            // speech's first word (796's "Would you"), so the next item still starts at the cut before it.
-            if ($decision !== null) {
-                $decision = self::cutBeforeTheMove($decision);
-            }
+            ['song' => $song, 'decision' => $decision, 'smeared' => $smeared, 'time' => $time] = $cut;
 
-            if (! in_array($decision['reason'] ?? null, ['song_end_silence', 'song_end_speech', self::SONG_END_FADE, self::SONG_END_SPEECH_OVER_MUSIC], true)) {
+            $span = $spans[$index] ?? null;
+
+            if ($span === null || $time <= $span['start_time'] + self::CUE_BOUNDARY_TOLERANCE || $time >= $span['end_time']) {
                 continue;
             }
 
-            // Only a fade leaves the speech's onset unestablished: silence or a heard onset already places it.
-            $smeared = $decision['reason'] === self::SONG_END_FADE ? $this->smearedOpening($log, $decision['speech_cue'] ?? null) : null;
-            $time = max((float) $decision['time'], $smeared['time'] ?? 0.0);
-
-            if ($time <= $spans[$index]['start_time'] + self::CUE_BOUNDARY_TOLERANCE || $time >= $spans[$index]['end_time']) {
-                continue;
-            }
-
-            $placed = $spans[$index]['start_time'];
-            $spans[$index]['start_time'] = $time;
+            $placed = $span['start_time'];
+            $spans[$index] = [...$span, 'start_time' => $time];
             $entry = array_key_first(array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === 'start'));
+            $window = app(OutputEdgeWordTimings::class)->timingWindow($cues, (float) $song->end_time, $log->duration);
             $moved = ['time' => $time, 'seconds_moved' => $time - $original, 'seconds_added' => abs($time - $original),
                 'after_song_sound' => ['section_id' => $song->id, 'reason' => $decision['reason'], 'placed_time' => $placed,
                     ...($smeared !== null && $smeared['time'] > (float) $decision['time'] ? ['song_cut' => (float) $decision['time'], 'smeared_opening' => $smeared] : [])]];
@@ -1062,6 +1468,44 @@ class CueSafeExtractionPlan
         }
 
         return $spans;
+    }
+
+    /**
+     * Where the song just before a start lets the next item begin: the song's own end rule, the speech's
+     * smeared opening, whichever is later. Null where no song ends within reach before the start, or its
+     * end is no cut the next item may follow (the song keeps its last note up to the agreed speech, but
+     * agreement can miss the speech's first word, 796's "Would you", so the next item still starts at the cut before it).
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @return array{song: ServiceSection, decision: array<string, mixed>, smeared: array<string, mixed>|null, time: float}|null
+     */
+    private function songCutBefore(MediaProcessingLog $log, array $cues, float $original): ?array
+    {
+        $song = $log->serviceSections()->where('section_type', ServiceSectionType::Song->value)
+            ->whereBetween('end_time', [$original - self::SONG_BEFORE_REACH, $original + self::CUE_BOUNDARY_TOLERANCE])
+            ->where('start_time', '<', $original)->orderByDesc('end_time')->first();
+
+        if ($song === null) {
+            return null;
+        }
+
+        $songEnd = (float) $song->end_time;
+        $window = app(OutputEdgeWordTimings::class)->timingWindow($cues, $songEnd, $log->duration);
+        // The gap after a song cut may contain noise that belongs to neither output.
+        $decision = $this->songEnd($log, $cues, $window, $songEnd, $this->levels($log), $this->timeline($log), requireSustainedReturn: false,
+            start: (float) $song->start_time);
+        if ($decision !== null) {
+            $decision = self::cutBeforeTheMove($decision);
+        }
+
+        if (! in_array($decision['reason'] ?? null, ['song_end_silence', 'song_end_speech', self::SONG_END_FADE, self::SONG_END_SPEECH_OVER_MUSIC], true)) {
+            return null;
+        }
+
+        // Only a fade leaves the speech's onset unestablished: silence or a heard onset already places it.
+        $smeared = $decision['reason'] === self::SONG_END_FADE ? $this->smearedOpening($log, $decision['speech_cue'] ?? null) : null;
+
+        return ['song' => $song, 'decision' => $decision, 'smeared' => $smeared, 'time' => max((float) $decision['time'], $smeared['time'] ?? 0.0)];
     }
 
     /**
@@ -1341,7 +1785,13 @@ class CueSafeExtractionPlan
                 continue;
             }
             $index = (int) $entry['span_index'];
-            $original = (float) $spans[$index]['start_time'];
+            $span = $spans[$index] ?? null;
+
+            if ($span === null) {
+                continue;
+            }
+
+            $original = (float) $span['start_time'];
             $placed = $this->wordPauseEdge($log, $cues, $original, 'start');
             if ($placed === null) {
                 continue;
@@ -1349,10 +1799,10 @@ class CueSafeExtractionPlan
             $decision = $this->placedEdge($log, $placed['words'], $placed['window'], $cues, $original, 'start', songEnds: false);
             [$decision, $check] = $this->sentenceChecked($log, $cues, $placed['words'], $placed['window'], $original, 'start', $decision, deadFeedOpening: true);
             // Only a move inward: the dead feed before this opening holds nothing to take back in.
-            if (! ($check['moved'] ?? false) || $decision['time'] <= $original || $decision['time'] >= $spans[$index]['end_time']) {
+            if (! ($check['moved'] ?? false) || $decision['time'] <= $original || $decision['time'] >= $span['end_time']) {
                 continue;
             }
-            $spans[$index]['start_time'] = $decision['time'];
+            $spans[$index] = [...$span, 'start_time' => (float) $decision['time']];
             $entry = [...$entry, ...$decision, 'reason' => 'sentence_check', 'sentence_check' => $check,
                 'seconds_moved' => $decision['time'] - $entry['original_time'], 'seconds_added' => abs($decision['time'] - $entry['original_time'])];
         }
@@ -1494,6 +1944,18 @@ class CueSafeExtractionPlan
     }
 
     /**
+     * Whether every sound level in the stretch is under the speech threshold, and the stretch is covered.
+     *
+     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
+     */
+    private function quietThroughout(array $levels, float $from, float $to): bool
+    {
+        $samples = $this->samplesBetween($levels, $from, $to);
+
+        return $samples !== [] && ! array_any($samples, static fn (array $sample): bool => ! is_finite($sample['rms']) ? false : $sample['rms'] >= $levels['threshold']);
+    }
+
+    /**
      * Whether the levels fall below their threshold for {@see self::SAME_WORD_QUIET} or longer between two times.
      *
      * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
@@ -1595,10 +2057,10 @@ class CueSafeExtractionPlan
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
      */
-    private function placedEdge(MediaProcessingLog $log, array $words, array $window, array $cues, float $original, string $edge, bool $songEnds, ?string $closingLine = null): array
+    private function placedEdge(MediaProcessingLog $log, array $words, array $window, array $cues, float $original, string $edge, bool $songEnds, ?string $closingLine = null, bool $untied = false): array
     {
         $unclipped = $this->withoutClippedOpening($words, $window, $cues);
-        $decision = $this->wordPause($words, $unclipped, $original, $edge, $closingLine);
+        $decision = $this->wordPause($words, $unclipped, $original, $edge, $closingLine, $untied);
 
         if ($edge === 'start') {
             // A song start drops the rest of a spoken sentence on purpose ({@see self::afterSongOpeningSentence()}).
@@ -1606,10 +2068,74 @@ class CueSafeExtractionPlan
             $decision = $songEnds ? $decision : $this->openedOnStraddledInvitation($log, $words, $unclipped, $original, $decision);
             $decision = $this->keptAtHeardStart($log, $words, $original, $decision);
 
-            return $songEnds ? $this->keptMusicalOpening($log, $original, $decision) : $decision;
+            return $songEnds ? $this->keptMusicalOpening($log, $original, $decision) : $this->afterOpeningSentenceTail($words, $window, $cues, $original, $decision);
         }
 
-        return $songEnds ? $decision : $this->keptOutOfMusic($log, $original, $decision);
+        return $songEnds ? $decision : $this->atWideSentenceStop($log, $cues, $original, $this->keptOutOfMusic($log, $original, $decision));
+    }
+
+    /**
+     * A spoken end still moved inward between two words of one sentence, after
+     * {@see self::atWideSentenceStop()} found no stop to go on to, is left to the operator: 1626's
+     * reading lost "the Lord" and 2796's kept "Well, it's good that" (7 of 885 spoken ends,
+     * 11-27). A cut before every word of the window drops a whole line on purpose (1960's
+     * "let's pray, shall we?", ruled right), so it needs a word before it.
+     *
+     * @param  array<string, mixed>  $decision  The end as placed, after its sound guards
+     */
+    private function stopsInsideASentence(array $decision, float $original): bool
+    {
+        $before = $decision['word_before']['word'] ?? null;
+        $after = $decision['word_after']['word'] ?? null;
+
+        return is_string($before) && is_string($after)
+            && $decision['time'] < $original - self::CUE_BOUNDARY_TOLERANCE
+            && ! $this->endsSentence($before) && preg_match('/^\p{Ll}/u', trim($after)) === 1;
+    }
+
+    /**
+     * A spoken end moved inward to before a lower-case word is inside a sentence: it goes on to the
+     * first stop the edge's wide decode heard, no later than detection put the end. The longest pause
+     * cut 2458's reading before "the angel left her", where the timing decode had no stops for
+     * {@see self::atSentenceEnd()} to go back to (11-27). Preparation banks the wide decode for every
+     * span edge; where it is not banked, or heard no stop, the cut stands.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}  $decision
+     * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
+     */
+    private function atWideSentenceStop(MediaProcessingLog $log, array $cues, float $original, array $decision): array
+    {
+        $after = $decision['word_after'];
+
+        if (isset($decision['candidate_anchors']) || $decision['time'] >= $original - self::CUE_BOUNDARY_TOLERANCE
+            || $after === null || preg_match('/^\p{Ll}/u', trim($after['word'])) !== 1) {
+            return $decision;
+        }
+
+        $evidence = app(OutputEdgeWordTimings::class);
+        $window = $evidence->window($cues, $original, $log->duration, $log);
+
+        if ($window === null || ! isset($window['window_rule'])) {
+            return $decision;
+        }
+
+        try {
+            $words = $evidence->read($log, $window)['words'];
+        } catch (OutputEdgeTimingsMissing) {
+            return $decision;
+        }
+
+        foreach ($words as $index => $word) {
+            if ($word['end'] > $decision['time'] && $word['end'] <= $original + self::CUE_BOUNDARY_TOLERANCE && $this->endsSentence($word['word'])) {
+                $next = $words[$index + 1] ?? null;
+
+                return ['time' => $word['end'], 'chosen_pause' => ['start' => $word['end'], 'end' => max($word['end'], $next['start'] ?? $word['end'])],
+                    'word_before' => $word, 'word_after' => $next];
+            }
+        }
+
+        return $decision;
     }
 
     /**
@@ -1945,7 +2471,7 @@ class CueSafeExtractionPlan
      */
     private function withAnswerIdentity(MediaProcessingLog $log, array $sectionSpans, bool $songEnds, bool $sermonEnd, array $cues, ?array $levels, ?AudioTimeline $timeline, array $audit): array
     {
-        $refused = static fn (array $entry): bool => in_array($entry['reason'] ?? null, [self::AMBIGUOUS_CUE_ANCHOR, self::SONG_END_UNRESOLVED, self::SPOKEN_END_UNRESOLVED], true);
+        $refused = static fn (array $entry): bool => in_array($entry['reason'] ?? null, [self::AMBIGUOUS_CUE_ANCHOR, self::SONG_END_UNRESOLVED, self::SPOKEN_END_UNRESOLVED, self::SPOKEN_START_UNRESOLVED], true);
 
         if (! array_any($audit, $refused)) {
             return $audit;
@@ -2014,7 +2540,7 @@ class CueSafeExtractionPlan
         }
 
         foreach ($audit as &$entry) {
-            if (! in_array($entry['reason'] ?? null, [self::AMBIGUOUS_CUE_ANCHOR, self::SONG_END_UNRESOLVED, self::SPOKEN_END_UNRESOLVED], true)) {
+            if (! in_array($entry['reason'] ?? null, [self::AMBIGUOUS_CUE_ANCHOR, self::SONG_END_UNRESOLVED, self::SPOKEN_END_UNRESOLVED, self::SPOKEN_START_UNRESOLVED], true)) {
                 continue;
             }
 
@@ -2467,6 +2993,394 @@ class CueSafeExtractionPlan
     }
 
     /**
+     * J2 (audio-only plan §14.5b, causes C2 and C3): a spoken start begins at the first word of a
+     * sentence, found from the words. The start the word-pause rule placed can sit mid-sentence
+     * (a cue that opens mid-sentence, a late section boundary), or in a transcript gap that nothing
+     * placed. Each is judged against the lead-in decode
+     * ({@see OutputEdgeWordTimings::leadInWindow()}) and moved back into the removed section's tail to
+     * the sentence it opens in, never before the previous part's end and never over music. With no
+     * sentence to move to, it asks. A lead-in nobody decoded changes nothing: the edge step decodes
+     * it before the plan is read.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  list<array{start_time: float, end_time: float}>  $sectionSpans
+     * @param  list<array{start_time: float, end_time: float}>  $spans
+     * @param  list<array<string, mixed>>  $audit
+     * @return list<array{start_time: float, end_time: float}>
+     */
+    private function withSentenceStarts(MediaProcessingLog $log, array $cues, array $sectionSpans, array $spans, array &$audit): array
+    {
+        $evidence = app(OutputEdgeWordTimings::class);
+        $timeline = null;
+        $timelineRead = false;
+
+        foreach (array_keys($spans) as $index) {
+            $original = (float) $sectionSpans[$index]['start_time'];
+            $neighbour = $sectionSpans[$index - 1]['end_time'] ?? null;
+            if ($neighbour !== null && abs($neighbour - $original) < 0.001) {
+                continue;
+            }
+            $window = $evidence->leadInWindow($cues, $original, $log->duration);
+            $time = (float) $spans[$index]['start_time'];
+            try {
+                $payload = $evidence->read($log, $window);
+            } catch (OutputEdgeTimingsMissing) {
+                continue;
+            }
+            $words = self::withoutSmear($payload['words'], $payload['tokens'] ?? $payload['words']);
+            $floor = max($window['start'], (float) ($spans[$index - 1]['end_time'] ?? 0.0));
+            // A start is not carried back into the sound of the song before it.
+            $floor = max($floor, $this->songCutBefore($log, $cues, $original)['time'] ?? 0.0);
+            $result = self::sentenceStartFor($words, $time, $floor, self::transcriptSentenceEndsAt($cues, $time));
+            // A decode without punctuation shows no sentence start; the transcript's punctuation then says whether the
+            // start already sits between sentences (1268, 1229, 1060; 12-01).
+            if ($result['kind'] !== 'kept' && ! array_any($words, static fn (array $word): bool => self::closesSentence($word['word']))
+                && self::transcriptSentenceGapAt($cues, $time)) {
+                // Kept where it is, but still waiting out the quiet after a closing Amen (F4, 18424 §335949).
+                $before = array_find(array_reverse($words), static fn (array $word): bool => $word['end'] <= $time + self::SENTENCE_START_SLACK);
+                $after = array_find($words, static fn (array $word): bool => $word['start'] >= $time - self::SENTENCE_START_SLACK);
+                // The quiet is measured from the Amen, not from a start already inside it.
+                $waited = $this->afterTheAmenQuiet($log, self::sentenceStartResult('moved', min($time, $before['start'] ?? $time), $before, $after, 'transcript_gap'), $original);
+                if ($waited['time'] <= $time + 0.001) {
+                    continue;
+                }
+                $result = $waited;
+            }
+            if ($result['kind'] === 'kept') {
+                if ($result['word_after'] === null || ! self::stackedAfter($words, (float) $result['word_after']['start'])) {
+                    $result = $this->onFirstHeardWord($log, $result, $time);
+                }
+                if ($result['kind'] === 'kept') {
+                    continue;
+                }
+            }
+            if ($result['kind'] === 'moved') {
+                if (! $timelineRead) {
+                    [$timeline, $timelineRead] = [$this->timeline($log), true];
+                }
+                if ($timeline !== null && $timeline->musicShare($result['time'], $time) >= self::SENTENCE_START_MUSIC) {
+                    $result = ['kind' => 'unresolved', 'time' => $time, 'word_before' => $result['word_before'], 'word_after' => $result['word_after'], 'into_music' => true];
+                }
+            }
+            if ($result['kind'] === 'moved') {
+                $result = $this->afterTheAmenQuiet($log, $result, $original);
+            }
+            $moved = in_array($result['kind'], ['moved', 'first_word'], true);
+            $placed = $moved ? $result['time'] : $time;
+            if ($placed >= $spans[$index]['end_time']) {
+                continue;
+            }
+            $audit[] = ['span_index' => $index, 'edge' => 'start', 'original_time' => $original, 'time' => $placed,
+                'seconds_added' => abs($placed - $original), 'seconds_moved' => $placed - $original,
+                'reason' => match ($result['kind']) {
+                    'first_word' => self::SPOKEN_START_FIRST_WORD,
+                    'moved' => self::SPOKEN_START_SENTENCE,
+                    default => self::SPOKEN_START_UNRESOLVED,
+                },
+                'placed_before' => $time, 'window' => $window, 'cue' => null, 'cues' => [],
+                'chosen_pause' => $result['word_before'] === null ? null : ['start' => $result['word_before']['end'], 'end' => $result['word_after']['start'] ?? $placed],
+                'word_before' => $result['word_before'], 'word_after' => $result['word_after'],
+                'sentence_start' => $result['rule'] ?? null, 'into_music' => $result['into_music'] ?? false, 'text_disagreement' => false];
+            if ($moved) {
+                $spans[$index]['start_time'] = $placed;
+            }
+        }
+
+        return $spans;
+    }
+
+    /**
+     * F4 by sound: a start moved back beside an Amen waits for the sound to resume where a long quiet
+     * follows it. The decoder can time the next item's first words in that quiet, hard against the Amen,
+     * so a start placed by words opened on the prayer's end (1362, 1366 and 18424, heard 11-26). Only an
+     * Amen earns this: after any other sentence the quiet may be a pause within the speaker's opening.
+     *
+     * @param  array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}  $result
+     * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}
+     */
+    private function afterTheAmenQuiet(MediaProcessingLog $log, array $result, float $detectedStart): array
+    {
+        $amen = array_find([$result['word_before'], $result['word_after']],
+            static fn (?array $word): bool => $word !== null && TranscriptCueEvidence::tokens($word['word']) === ['amen']);
+        $levels = $amen === null ? null : $this->levels($log);
+        if ($levels === null) {
+            return $result;
+        }
+
+        $quietFrom = null;
+        foreach ($this->samplesBetween($levels, $result['time'], $detectedStart + self::SENTENCE_START_LONG_PAUSE) as $sample) {
+            if (! is_finite($sample['rms']) || $sample['rms'] < $levels['threshold']) {
+                $quietFrom ??= $sample['time'];
+
+                continue;
+            }
+            $follows = $quietFrom !== null && $quietFrom <= $amen['end'] + self::AMEN_QUIET_REACH && $quietFrom < $detectedStart;
+            if ($follows && $sample['time'] > $amen['end'] && $sample['time'] - $quietFrom >= self::AMEN_QUIET_SECONDS) {
+                $placed = $sample['time'] - self::FIRST_WORD_LEAD;
+
+                return $placed > $result['time'] ? [...$result, 'time' => $placed, 'rule' => 'after_amen_quiet'] : $result;
+            }
+            $quietFrom = null;
+        }
+
+        return $result;
+    }
+
+    /**
+     * The words with the decoder's smear taken out (J3). The decoder spreads a word back over the silence
+     * before it: 4a35cf41's "Maybe" over 5 s, the 17 s "do" of 68c88f92's "Do you have your Bibles". Such a word
+     * opens a run of speech (the first word, one after a pause of {@see self::OBSERVED_PAUSE}, or one after another
+     * smeared word) and is decoded over more than {@see self::LONGEST_SPOKEN_WORD}, or is decoded over more than
+     * {@see self::SMEARED_ANYWHERE} wherever it falls. It was said at the end of that stretch, as
+     * {@see self::smearedOpening()} reads it after a song: it is put {@see self::SMEARED_WORD_SECONDS} before the
+     * word after it said at speaking pace, and a run of them one such step each. A slow word inside a run
+     * ("recently," at 1.1 s) is left alone, and so is a smeared word with no word at speaking pace after it.
+     * A word's own length is its letters' (a stop's token stretches the word before it over the silence after).
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words  Lexical, in time order
+     * @param  list<array{start: float, end: float, word: string}>  $tokens  The decoder's own tokens
+     * @return list<array{start: float, end: float, word: string, smeared: bool}>
+     */
+    public static function withoutSmear(array $words, array $tokens): array
+    {
+        $lettered = array_values(array_filter($tokens, static fn (array $token): bool => preg_match('/[\p{L}\p{N}]/u', $token['word']) === 1));
+        $smeared = [];
+        $opening = true;
+
+        foreach ($words as $index => $word) {
+            $lettersEnd = $word['start'];
+            foreach ($lettered as $token) {
+                if ($token['start'] >= $word['start'] - 0.001 && $token['end'] <= $word['end'] + 0.001) {
+                    $lettersEnd = max($lettersEnd, $token['end']);
+                }
+            }
+            $length = $lettersEnd - $word['start'];
+            $opening = $opening || ($index > 0 && ! ($smeared[$index - 1] ?? false) && $word['start'] - $words[$index - 1]['end'] >= self::OBSERVED_PAUSE);
+            $smeared[$index] = ($opening && $length > self::LONGEST_SPOKEN_WORD) || $length > self::SMEARED_ANYWHERE;
+            $opening = $smeared[$index];
+        }
+
+        $retimed = [];
+        $anchor = null;
+        $distance = 0;
+
+        for ($index = count($words) - 1; $index >= 0; $index--) {
+            $word = $words[$index];
+            $retimed[$index] = ['start' => $word['start'], 'end' => $word['end'], 'word' => $word['word'], 'smeared' => false];
+            if (! $smeared[$index]) {
+                [$anchor, $distance] = [$word['start'], 0];
+
+                continue;
+            }
+            if ($anchor === null) {
+                continue;
+            }
+            $distance++;
+            $start = max($word['start'], $anchor - self::SMEARED_WORD_SECONDS * $distance);
+            $retimed[$index] = ['start' => $start, 'end' => $start + self::SMEARED_WORD_SECONDS, 'word' => $word['word'], 'smeared' => true];
+        }
+        ksort($retimed);
+
+        return array_values($retimed);
+    }
+
+    /**
+     * J3: a start already at a sentence's first word begins no earlier than the word is heard. Where the
+     * word is more than {@see self::FIRST_WORD_LEAD} on, the start moves up to that far before it when the
+     * word's timing was smeared (the decoder spread it back over the dead air, so its end is the word), or
+     * when the sound levels show the stretch is quiet. Non-speech that is not quiet, and so might be a word
+     * the decode dropped, is left in.
+     *
+     * @param  array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}  $result
+     * @return array{kind: 'kept'|'moved'|'unresolved'|'first_word', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}
+     */
+    private function onFirstHeardWord(MediaProcessingLog $log, array $result, float $time): array
+    {
+        $after = $result['word_after'];
+        if ($after === null || $after['start'] - $time <= self::FIRST_WORD_LEAD) {
+            return $result;
+        }
+        $smeared = ($after['smeared'] ?? false) === true;
+        $lead = $smeared ? self::SMEARED_WORD_SECONDS : self::FIRST_WORD_LEAD;
+        $placed = $after['start'] - $lead;
+        if ($placed <= $time) {
+            return $result;
+        }
+        $levels = $this->levels($log);
+        if (! $smeared && ($levels === null || ! $this->quietThroughout($levels, $time, $placed))) {
+            return $result;
+        }
+
+        return [...$result, 'kind' => 'first_word', 'time' => $placed, 'rule' => $smeared ? 'smeared_word' : 'quiet_lead_in'];
+    }
+
+    /**
+     * Whether a start is at a sentence's first word, and where the sentence it is in begins when not.
+     * The start is kept where the word before it closes a sentence and no word straddles it. Otherwise
+     * the nearest earlier word after sentence-final punctuation is taken, within reach and not before
+     * the floor; failing that, the nearest after a pause of about half a second. A pause alone is not
+     * enough for a start the rule is judging ("was | right."), so only a stop keeps one. A start inside a sentence's
+     * last word moves on to the next sentence's first word, where `sentenceEndsHere` says the transcript agrees
+     * ({@see self::transcriptSentenceEndsAt()}).
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words  Lexical words, punctuation joined
+     * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string, smeared?: bool}|null, rule?: string}
+     */
+    public static function sentenceStartFor(array $words, float $time, float $floor, bool $sentenceEndsHere = true): array
+    {
+        usort($words, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+        $count = count($words);
+        $next = $count;
+        foreach ($words as $position => $word) {
+            if ($word['end'] > $time + self::SENTENCE_START_SLACK) {
+                $next = $position;
+
+                break;
+            }
+        }
+        $inside = $next < $count && $words[$next]['start'] < $time - self::SENTENCE_START_SLACK;
+        // Inside a sentence's last word, whose stop the decode stretches over the silence after it: the start
+        // belongs to the sentence after it (939's "…look forward to. | We're going to turn", 12-01).
+        if ($sentenceEndsHere && $inside && self::closesSentence($words[$next]['word']) && isset($words[$next + 1])) {
+            $placed = self::inThePauseBefore($words[$next], $words[$next + 1], $floor);
+            if ($placed > $time) {
+                return self::sentenceStartResult('moved', $placed, $words[$next], $words[$next + 1], 'after_stop');
+            }
+        }
+        $previous = $words[$next - 1] ?? null;
+        if (! $inside && ($previous === null || self::closesSentence($previous['word'])
+            || (isset($words[$next]) && $words[$next]['start'] - $previous['end'] >= self::SENTENCE_START_LONG_PAUSE))) {
+            return self::sentenceStartResult('kept', $time, $previous, $words[$next] ?? null);
+        }
+
+        $pause = null;
+        for ($position = $inside ? $next : $next - 1; $position >= 0 && $words[$position]['start'] >= $floor - 0.001; $position--) {
+            $before = $words[$position - 1] ?? null;
+            if ($before === null) {
+                // Nothing decoded between the floor and the first word: that silence is the pause.
+                if ($pause === null && $words[$position]['start'] - $floor >= self::SENTENCE_START_PAUSE) {
+                    return self::sentenceStartResult('moved', self::inThePauseBefore(null, $words[$position], $floor), null, $words[$position], 'pause');
+                }
+
+                break;
+            }
+            if (self::closesSentence($before['word'])) {
+                return self::sentenceStartResult('moved', self::inThePauseBefore($before, $words[$position], $floor), $before, $words[$position], 'sentence_stop');
+            }
+            if ($pause === null && $words[$position]['start'] - $before['end'] >= self::SENTENCE_START_PAUSE) {
+                $pause = $position;
+            }
+        }
+        if ($pause !== null) {
+            return self::sentenceStartResult('moved', self::inThePauseBefore($words[$pause - 1], $words[$pause], $floor), $words[$pause - 1], $words[$pause], 'pause');
+        }
+
+        return self::sentenceStartResult('unresolved', $time, $previous, $words[$next] ?? null);
+    }
+
+    /**
+     * @param  'kept'|'moved'|'unresolved'  $kind
+     * @param  array{start: float, end: float, word: string}|null  $before
+     * @param  array{start: float, end: float, word: string, smeared?: bool}|null  $after
+     * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string, smeared?: bool}|null, rule?: string}
+     */
+    private static function sentenceStartResult(string $kind, float $time, ?array $before, ?array $after, ?string $rule = null): array
+    {
+        $result = ['kind' => $kind, 'time' => $time,
+            'word_before' => $before === null ? null : ['start' => $before['start'], 'end' => $before['end'], 'word' => $before['word']],
+            'word_after' => match (true) {
+                $after === null => null,
+                ($after['smeared'] ?? false) === true => ['start' => $after['start'], 'end' => $after['end'], 'word' => $after['word'], 'smeared' => true],
+                default => ['start' => $after['start'], 'end' => $after['end'], 'word' => $after['word']],
+            }];
+
+        return $rule === null ? $result : [...$result, 'rule' => $rule];
+    }
+
+    /**
+     * Whether a start sits between two of the transcript's lines where the first closes a sentence and the second opens
+     * one: in the gap between them, or at either edge of it. A start inside a line, or after a line that closes no
+     * sentence, is not (1036's "we're going to have Mark's reading now").
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     */
+    public static function transcriptSentenceGapAt(array $cues, float $time): bool
+    {
+        $before = null;
+        $after = null;
+        foreach ($cues as $cue) {
+            if ($cue['start'] < $time - self::SENTENCE_START_SLACK && $cue['end'] > $time + self::SENTENCE_START_SLACK) {
+                return false;
+            }
+            if ($cue['end'] <= $time + self::SENTENCE_START_SLACK && ($before === null || $cue['end'] >= $before['end'])) {
+                $before = $cue;
+            }
+            if ($cue['start'] >= $time - self::SENTENCE_START_SLACK && ($after === null || $cue['start'] < $after['start'])) {
+                $after = $cue;
+            }
+        }
+
+        return $before !== null && $after !== null && self::closesSentence($before['text']) && preg_match('/^\s*["\'\x{201C}\x{2018}]?\p{Lu}/u', $after['text']) === 1;
+    }
+
+    /**
+     * Whether the transcript line a start falls in closes a sentence within {@see self::SENTENCE_START_PAUSE} after it:
+     * 939's "…look forward to." ending 0.21 s on, not 1198's "Good evening everyone." with 1.2 s to run (12-01).
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     */
+    public static function transcriptSentenceEndsAt(array $cues, float $time): bool
+    {
+        $line = array_find($cues, static fn (array $cue): bool => $cue['start'] <= $time && $cue['end'] >= $time);
+
+        return $line !== null && $line['end'] - $time <= self::SENTENCE_START_PAUSE && self::closesSentence($line['text']);
+    }
+
+    /**
+     * Whether a decode stacked the words after a smeared first word at one instant: three of the six that follow
+     * starting within {@see self::STACKED_WORDS_SECONDS} of each other. Such a decode has no timing to place a start by
+     * (1233's "Our~ | preacher for this morning is" all at 1425.53; 1328; 967; 12-01).
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  float  $firstStart  When the smeared first word starts
+     */
+    public static function stackedAfter(array $words, float $firstStart): bool
+    {
+        usort($words, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+        $following = array_slice(array_values(array_filter($words, static fn (array $word): bool => $word['start'] > $firstStart + 0.001)), 0, 6);
+        foreach ($following as $word) {
+            $together = array_filter($following, static fn (array $other): bool => abs($other['start'] - $word['start']) <= self::STACKED_WORDS_SECONDS);
+            if (count($together) >= 3) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Where the cut goes in the pause before a sentence's first word: the middle, but never more than
+     * half a second before the word, so a long pause (room noise, an outro) is not carried in, and
+     * never less than a tenth of a second before it where the pause allows, so the word's onset is whole.
+     *
+     * @param  array{start: float, end: float, word: string}|null  $before  Null where nothing was decoded back to the floor
+     * @param  array{start: float, end: float, word: string}  $word
+     */
+    private static function inThePauseBefore(?array $before, array $word, float $floor): float
+    {
+        // The word before is judged by its start: a stop's token stretches its end over the silence after it.
+        $gapStart = max($floor, $before['start'] ?? $floor);
+        $middle = ($gapStart + $word['start']) / 2;
+
+        return max($gapStart, min(max($middle, $word['start'] - 0.5), $word['start'] - 0.1));
+    }
+
+    private static function closesSentence(string $text): bool
+    {
+        return preg_match('/[.!?…][\'"’”)]*$/u', trim($text)) === 1;
+    }
+
+    /**
      * The edges a plan could not place: an ambiguous cue anchor, whose cut keeps every occurrence
      * the cue might start or end with, so nothing of the cue is dropped, and a song end whose
      * speech onset is not established ({@see self::SONG_END_UNRESOLVED}). Whether the cut is right
@@ -2479,7 +3393,7 @@ class CueSafeExtractionPlan
     {
         return array_values(array_map(
             static fn (array $entry): array => ['span_index' => (int) $entry['span_index'], 'edge' => (string) $entry['edge'], 'original_time' => (float) $entry['original_time']],
-            array_filter($audit, static fn (array $entry): bool => in_array($entry['reason'] ?? null, [self::AMBIGUOUS_CUE_ANCHOR, self::SONG_END_UNRESOLVED, self::SPOKEN_END_UNRESOLVED], true)),
+            array_filter($audit, static fn (array $entry): bool => in_array($entry['reason'] ?? null, [self::AMBIGUOUS_CUE_ANCHOR, self::SONG_END_UNRESOLVED, self::SPOKEN_END_UNRESOLVED, self::SPOKEN_START_UNRESOLVED], true)),
         ));
     }
 
@@ -2591,7 +3505,8 @@ class CueSafeExtractionPlan
         $located = $onset->locate($log, $end, $decision['time'] ?? $end, $timeline, $start);
 
         if ($located === null) {
-            return $this->beforeAgreedSpeech($log, $decision, $timeline, $lyrics, $cues, $stems);
+            return $this->beforeSplitLine($log, $end, $start, $cues, $lyrics, $timeline,
+                $this->beforeAgreedSpeech($log, $decision, $timeline, $lyrics, $cues, $stems));
         }
         $tail = $located['time'];
         // Speech alone before the agreed words: the next item has begun, so the end before it stands
@@ -2632,6 +3547,33 @@ class CueSafeExtractionPlan
             'fade_out' => $lyric['fade_out'] ?? $fade, 'speech_onset' => $located['speech_onset'],
             ...($split === null ? [] : ['split_line' => $split]),
             ...($lyric === null ? [] : ['last_lyric' => $lyric['last_lyric'], 'tail_cut' => $cut])];
+    }
+
+    /**
+     * An end the tail onset did not place keeps the line rule a tail end keeps (WP19 R4, E32): no
+     * speech under a song's end. 1304 §3875 (12-01): the leader's "Do you please sit down?" is the
+     * section's own last line, said over the final chord; the end was placed from the speech after
+     * it, and the outro's silence cut inside "please". Moved before the line, the song drops that
+     * outro reading, fades over {@see self::SONG_END_FADE_MIN} as a moved tail end does, and still
+     * keeps a last sung word the move would cross ({@see SongTailLastLyric}).
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  array<string, mixed>|null  $decision
+     * @return array<string, mixed>|null
+     */
+    private function beforeSplitLine(MediaProcessingLog $log, float $end, float $start, array $cues, ?string $lyrics, ?AudioTimeline $timeline, ?array $decision): ?array
+    {
+        $split = $decision === null ? null : app(SongTailSpeechOnset::class)->beforeSplitLine($log, $end, (float) $decision['time'], $cues, $lyrics, $start);
+        if ($split === null) {
+            return $decision;
+        }
+        $lyric = app(SongTailLastLyric::class)->protect($log, $end, $split['time'], self::SONG_END_FADE_MIN, $lyrics,
+            $decision['speech_cue']['text'] ?? null, $timeline, $start);
+        $outro = ['song_end_outro', 'speech', 'last_sung', 'outro_end', 'noise', 'voice_removal'];
+
+        return [...array_diff_key($decision, array_flip($outro)), 'time' => $lyric['time'] ?? $split['time'],
+            'fade_out' => $lyric['fade_out'] ?? self::SONG_END_FADE_MIN, 'split_line' => $split,
+            ...($lyric === null ? [] : ['last_lyric' => $lyric['last_lyric'], 'tail_cut' => $split['time']])];
     }
 
     /** The lyrics of the song a section is bound to, if any. */
@@ -3615,7 +4557,7 @@ class CueSafeExtractionPlan
      * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>, between?: true}  $window
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
      */
-    private function wordPause(array $words, array $window, float $original, string $edge, ?string $closingLine = null): array
+    private function wordPause(array $words, array $window, float $original, string $edge, ?string $closingLine = null, bool $untied = false): array
     {
         $decision = $this->cueBoundaryPause($words, $window, $original, $edge)
             ?? (isset($window['between']) ? $this->nearestPause($words, $window, $original, $edge) : $this->pause($words, $window, $original, $edge));
@@ -3627,7 +4569,45 @@ class CueSafeExtractionPlan
             }
         }
 
-        return $edge === 'end' && ! isset($decision['candidate_anchors']) ? $this->atSentenceEnd($words, $window, $original, $decision) : $decision;
+        if ($edge !== 'end' || isset($decision['candidate_anchors'])) {
+            return $decision;
+        }
+        $decision = $this->atSentenceEnd($words, $window, $original, $decision);
+
+        return $closingLine === null || ! $untied ? $decision : $this->beforeUnfinishedClosingSentence($words, $window, $original, $decision, $closingLine);
+    }
+
+    /**
+     * An untied K16 end whose line runs on past the sermon's sentence into the start of the next stops at
+     * the sentence the line closed: "…faithful to the Lord Jesus. Well, we'll pray and then we'll"
+     * (1191) and "…in his name amen now it may be that" (952), whose answers re-asked on 12-01 named
+     * that line where the earlier answers ended at the sentence. A line that finishes a sentence is
+     * left alone, as is the unpunctuated phrase K16 keeps before a bare hymn number (1216), and an
+     * end with no sentence end heard before it in the decode. A tied answer's line runs on into the
+     * introduction K16 keeps (1111, 1198), so its end is not stepped back.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>}  $window
+     * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null}  $decision
+     * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null}
+     */
+    private function beforeUnfinishedClosingSentence(array $words, array $window, float $original, array $decision, string $closingLine): array
+    {
+        $before = $decision['word_before'];
+        if ($before === null || $this->endsSentence($before['word']) || $this->endsSentence($closingLine)) {
+            return $decision;
+        }
+        foreach ($window['cues'] as $next) {
+            if (abs($next['start'] - $original) <= self::CUE_BOUNDARY_TOLERANCE && preg_match('/^\d+$/', trim($next['text'])) === 1) {
+                return $decision;
+            }
+        }
+        $sentenceEnds = array_values(array_filter($this->pauses($words, $window), fn (array $pause): bool => $pause['word_before'] !== null
+            && $this->endsSentence($pause['word_before']['word']) && $pause['start'] < $decision['time'] - self::CUE_BOUNDARY_TOLERANCE));
+        $pause = $sentenceEnds === [] ? null : $sentenceEnds[array_key_last($sentenceEnds)];
+
+        return $pause === null ? $decision : ['time' => $pause['start'], 'chosen_pause' => ['start' => $pause['start'], 'end' => $pause['end']],
+            'word_before' => $pause['word_before'], 'word_after' => $pause['word_after']];
     }
 
     /**
@@ -3735,6 +4715,142 @@ class CueSafeExtractionPlan
 
         return $kept === null ? $decision : ['time' => $placed($kept), 'chosen_pause' => ['start' => $kept['start'], 'end' => $kept['end']],
             'word_before' => $kept['word_before'], 'word_after' => $kept['word_after']];
+    }
+
+    /**
+     * A recording that opens part-way through a sentence does not open the output there: the start goes to the end of
+     * that sentence, {@see self::FIRST_WORD_LEAD} before the next word. 1101 opened on the leader's "here, Hosea and
+     * chapter 8." and, after 14 s of quiet, the reader's own "Hosea chapter 8, and we're going to read the whole chapter"
+     * (operator 12-01: the first word is halfway through a sentence). The transcript's line says where that sentence
+     * ends (operator 12-01, over the decode's "here."), found among the decoded words by its closing run. Only at the
+     * recording's opening, and only on a line that opens lower-case and closes a sentence; a start is never moved earlier.
+     * A sentence that announces the reading stays unless the next sentence names its book again (K19: dropping the
+     * reading's announcement is a defect; 999's "to 1 Timothy chapter 1." is its only one, 1105's Hosea is said again).
+     * J2's sentence start may still carry it back where the wider decode hears a pause before the opening words (1063).
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>}  $window
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}  $decision
+     * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
+     */
+    private function afterOpeningSentenceTail(array $words, array $window, array $cues, float $original, array $decision): array
+    {
+        if ($original > self::CUE_BOUNDARY_TOLERANCE || isset($decision['candidate_anchors'])) {
+            return $decision;
+        }
+        $line = array_find($window['cues'], static fn (array $cue): bool => $cue['start'] <= $original + self::CUE_BOUNDARY_TOLERANCE);
+        if ($line === null || preg_match('/^\s*\p{Ll}/u', $line['text']) !== 1 || preg_match('/^(.*?[.!?])(?=\s|$)/u', $line['text'], $sentence) !== 1) {
+            return $decision;
+        }
+        if (preg_match(self::OPENING_INVITATION, $sentence[1]) === 1 || preg_match(self::BIBLE_BOOK, $sentence[1]) === 1) {
+            preg_match_all(self::BIBLE_BOOK, $sentence[1], $named);
+            $next = substr($line['text'], strlen($sentence[1]));
+            foreach ($cues as $cue) {
+                if (preg_match('/[.!?]/u', $next) === 1) {
+                    break;
+                }
+                if ($cue['start'] >= $line['end'] - self::CUE_BOUNDARY_TOLERANCE) {
+                    $next .= ' '.$cue['text'];
+                }
+            }
+            preg_match_all(self::BIBLE_BOOK, $next, $again);
+            $again = array_map(strtolower(...), $again[1]);
+            if (! array_any($named[1], static fn (string $book): bool => in_array(strtolower($book), $again, true))) {
+                return $this->atClosingReference($sentence[1], $words, $window, $decision);
+            }
+        }
+        // The sentence may say its closing words more than once (1166's "to Psalm 85, Psalm 85."): its end is their last.
+        $run = array_slice(explode(' ', $this->normalize($sentence[1])), -2);
+        $closing = $this->sayingOf($words, $run, $this->timesSaid($sentence[1], $run), last: true);
+        $pause = $closing === null ? null : array_find($this->pauses($words, $window), static fn (array $pause): bool => $pause['word_before'] !== null
+            && abs($pause['word_before']['end'] - $closing['end']) <= 0.001);
+        // Nothing decoded after it in the window: where the sentence closes its line, the transcript's next line says where
+        // speech resumes (1166's reader, 21.8); a line that runs on has words the decode missed, so the start stays.
+        $closesLine = trim(substr($line['text'], strlen($sentence[1]))) === '';
+        $resumes = $pause['word_after']['start']
+            ?? ($closesLine ? array_find($cues, static fn (array $cue): bool => $cue['start'] >= $line['end'] - self::CUE_BOUNDARY_TOLERANCE)['start'] ?? null : null);
+        if ($pause === null || $resumes === null) {
+            return $decision;
+        }
+        $time = max((float) $pause['start'], (float) $resumes - self::FIRST_WORD_LEAD);
+
+        return $time <= $decision['time'] ? $decision : ['time' => $time, 'chosen_pause' => ['start' => $pause['start'], 'end' => $pause['end']],
+            'word_before' => $pause['word_before'], 'word_after' => $pause['word_after']];
+    }
+
+    /**
+     * The reading's only announcement, clipped by the recording's opening, opens on its last comma clause where that is
+     * the bare reference: 1157's "to 2 Chronicles, 2 Chronicles chapter 30." opens on "2 Chronicles chapter 30."
+     * (operator 12-01: a clipped sentence is never ideal, but one whole reference beats both losing it and keeping
+     * "to"). Otherwise the clipped announcement stays whole.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>}  $window
+     * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}  $decision
+     * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
+     */
+    private function atClosingReference(string $sentence, array $words, array $window, array $decision): array
+    {
+        $comma = strrpos($sentence, ',');
+        $clause = $comma === false ? '' : trim(substr($sentence, $comma + 1));
+        if ($clause === '' || preg_match(self::BARE_REFERENCE, $clause) !== 1) {
+            return $decision;
+        }
+        $run = array_slice(explode(' ', $this->normalize($clause)), 0, 2);
+        $first = $this->sayingOf($words, $run, $this->timesSaid($sentence, $run), last: false);
+        $pause = $first === null ? null : array_find($this->pauses($words, $window), static fn (array $pause): bool => $pause['word_after'] !== null
+            && abs($pause['word_after']['start'] - $first['start']) <= 0.001);
+        if ($pause === null) {
+            return $decision;
+        }
+        $time = max((float) $pause['start'], (float) $first['start'] - self::FIRST_WORD_LEAD);
+
+        return $time <= $decision['time'] ? $decision : ['time' => $time, 'chosen_pause' => ['start' => $pause['start'], 'end' => $pause['end']],
+            'word_before' => $pause['word_before'], 'word_after' => $pause['word_after']];
+    }
+
+    /**
+     * How many times a run of normalised words is said in a text.
+     *
+     * @param  list<string>  $run
+     */
+    private function timesSaid(string $text, array $run): int
+    {
+        $said = explode(' ', $this->normalize($text));
+        $times = 0;
+        for ($at = 0; $at + count($run) <= count($said); $at++) {
+            $times += array_slice($said, $at, count($run)) === $run ? 1 : 0;
+        }
+
+        return $times;
+    }
+
+    /**
+     * The decoded word that opens (or, with `last`, closes) the n-th saying of a run of normalised words, if heard that often.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  list<string>  $run
+     * @return array{start: float, end: float, word: string}|null
+     */
+    private function sayingOf(array $words, array $run, int $times, bool $last): ?array
+    {
+        usort($words, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+        $tokens = [];
+        foreach ($words as $index => $word) {
+            foreach (explode(' ', $this->normalize($word['word'])) as $token) {
+                if ($token !== '') {
+                    $tokens[] = ['token' => $token, 'word' => $index];
+                }
+            }
+        }
+        for ($at = 0; $run !== [] && $at + count($run) <= count($tokens); $at++) {
+            if (array_column(array_slice($tokens, $at, count($run)), 'token') === $run && --$times === 0) {
+                return $words[$tokens[$last ? $at + count($run) - 1 : $at]['word']];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -3863,7 +4979,7 @@ class CueSafeExtractionPlan
      *
      * @param  list<array{start: float, end: float, word: string}>  $words
      * @param  array{start: float, end: float}  $window
-     * @return list<array{start: float, end: float, length: float, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null}>
+     * @return list<array{start: float, end: float, length: float, word_before: array{start: float, end: float, word: string, smeared?: bool}|null, word_after: array{start: float, end: float, word: string, smeared?: bool}|null}>
      */
     private function pauses(array $words, array $window): array
     {

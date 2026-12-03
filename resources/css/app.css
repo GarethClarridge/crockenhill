@@ -2,6 +2,9 @@
 @plugin "@tailwindcss/forms";
 @plugin "@tailwindcss/typography";
 
+/* public/storage is a tracked symlink into storage/app/public (gigabytes of media); scanning it stalls every build. */
+@source not "../../public/storage";
+
 @import './tailwind/components/typography.css';
 @import './tailwind/components/header.css';
 @import './tailwind/components/footer.css';
@@ -23,6 +26,12 @@
     --color-cbc-teal-darkest: #134e4a;
     --color-cbc-crimson:      #6b0f1a;
     --color-cbc-rose-muted:   #c07c84;
+
+    /* Christmas campaign palette, sampled from the 2026 publicity leaflet (used by /christmas). */
+    --color-cbc-christmas-sage: #b5c2ac;
+    --color-cbc-christmas-mist: #e7ece3;
+    --color-cbc-christmas-pine: #24362c;
+    --color-cbc-christmas-gold: #746b3d;
 
     --animate-progress: progress 2s ease-in-out infinite;
 

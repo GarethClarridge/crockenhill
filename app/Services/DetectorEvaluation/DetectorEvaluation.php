@@ -9,6 +9,7 @@ use App\Data\DetectorSignal;
 use App\Enums\DetectorSurface;
 use App\Enums\SermonVideoQualityStatus;
 use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\SectionPublication\SongPublicationBoundaryEvidenceService;
 use App\Support\CanonicalJson;
@@ -45,7 +46,8 @@ use RuntimeException;
  *
  * **Absence is not agreement.** A transcript or video surface never assessed on
  * the run, or a song section never assessed, makes the case `unassessable`
- * rather than missed or clean. A class with no emitting detector (fixed at
+ * rather than missed or clean, and so does a run, section or sermon that has
+ * gone since the book was frozen. A class with no emitting detector (fixed at
  * source, ruled out, unbuilt) is unassessable from recorded output: showing
  * that a fix prevents its class needs re-processing evidence.
  */
@@ -78,15 +80,17 @@ class DetectorEvaluation
             ->get()
             ->keyBy('id');
 
-        $scored = [];
-
-        foreach ($cases as $case) {
-            $run = $runs->get($case['subject']['run']) ?? throw new RuntimeException(
-                "Run {$case['subject']['run']} named by case [{$case['case_id']}] could not be found. "
+        if ($cases !== [] && $runs->isEmpty()) {
+            throw new RuntimeException(
+                'None of the runs named by the case book could be found. '
                 .'Check nothing has repointed the database, such as a Dusk run in progress.'
             );
-            $scored[] = $this->scoreCase($case, $run);
         }
+
+        $scored = array_map(
+            fn (array $case): array => $this->scoreCase($case, $runs->get($case['subject']['run'])),
+            $cases,
+        );
 
         $detectors = [];
 
@@ -111,7 +115,7 @@ class DetectorEvaluation
      * @param  array<string, mixed>  $case
      * @return array<string, mixed>
      */
-    private function scoreCase(array $case, MediaProcessingLog $run): array
+    private function scoreCase(array $case, ?MediaProcessingLog $run): array
     {
         $entry = DetectorCatalogue::find($case['detector_id']);
         $base = [
@@ -122,8 +126,12 @@ class DetectorEvaluation
             'adjudicated' => $case['truth']['adjudicated'],
             'subject' => $case['subject'],
             'dimensions' => $case['dimensions'],
-            'subject_held' => $this->subjectHeld($case['subject'], $run),
+            'subject_held' => $run === null ? null : $this->subjectHeld($case['subject'], $run),
         ];
+
+        if ($run === null || ! $this->subjectExists($case['subject'])) {
+            return [...$base, 'outcome' => 'unassessable', 'reason' => 'subject_no_longer_exists', 'match_level' => null];
+        }
 
         if ($entry === null || $entry->surface === null) {
             return [...$base, 'outcome' => 'unassessable', 'reason' => 'detector_emits_nothing', 'match_level' => null];
@@ -153,6 +161,19 @@ class DetectorEvaluation
         };
 
         return [...$base, 'outcome' => $outcome, 'reason' => null, 'match_level' => $matchLevel];
+    }
+
+    /**
+     * Whether the section and sermon a case names are still there. The adapters
+     * would otherwise fall back to the whole run, match nothing by id, and
+     * report a subject that has gone as one the detector was silent about.
+     *
+     * @param  array{run: int, section: int|null, sermon: int|null}  $subject
+     */
+    private function subjectExists(array $subject): bool
+    {
+        return ($subject['section'] === null || ServiceSection::query()->whereKey($subject['section'])->exists())
+            && ($subject['sermon'] === null || Sermon::query()->whereKey($subject['sermon'])->exists());
     }
 
     /**

@@ -174,6 +174,10 @@ class SongTailSpeechOnset
      *
      * With no lyrics a sung line cannot be told from a spoken one, so nothing changes; nor does it
      * with no second decode or a line already started before the cut. Nothing limits how far it moves.
+     * Moving off one line can put the cut inside the line before it (1244 §3038, 11-26), so the rule
+     * is asked again where it moved to until it moves no further. A further move needs one of its
+     * agreeing decodes to give the word a length: two zero-length copies agree only on where the
+     * decoder dropped it (1299 §214775's "Praise God", ruled right at 2019.84 on 11-14).
      * Measured offline on the 13 November replay's 284 tail ends: 9 move, none away from a ruling.
      *
      * @param  list<array{start: float, end: float, text: string}>  $cues
@@ -208,6 +212,26 @@ class SongTailSpeechOnset
      */
     public function beforeSplitLineFrom(array $words, array $windows, float $cut, array $cues, string $lyrics, float $start): ?array
     {
+        $split = null;
+        $from = $cut;
+
+        // Each move is strictly earlier, so this ends at the first cut that splits no spoken line.
+        while (($earlier = $this->beforeLineAt($words, $windows, $cut, $cues, $lyrics, $start, timed: $split !== null)) !== null && $earlier['time'] < $cut) {
+            $split = [...$earlier, 'from' => $from];
+            $cut = $earlier['time'];
+        }
+
+        return $split;
+    }
+
+    /**
+     * @param  array<string, list<array{start: float, end: float, word: string}>>  $words
+     * @param  array<string, array{start: float, end: float, window_rule?: string}>  $windows
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @return array{time: float, line: string, first_word: float}|null
+     */
+    private function beforeLineAt(array $words, array $windows, float $cut, array $cues, string $lyrics, float $start, bool $timed): ?array
+    {
         $line = array_find($cues, fn (array $cue): bool => $cue['start'] < $cut - 0.001 && $cut + 0.001 < $cue['end'] && $this->terms($cue['text']) !== []);
 
         if ($line === null || $this->isLyric($this->terms($line['text']), $this->terms($lyrics))) {
@@ -221,13 +245,14 @@ class SongTailSpeechOnset
                 if (($this->terms($word['word'])[0] ?? null) === $first && $word['start'] >= $line['start'] - self::LINE_DRIFT && $word['start'] < $cut
                     && $word['end'] - $word['start'] <= self::WORD_SECONDS
                     && $word['start'] > $window['start'] + self::WIDE_EDGE && $word['start'] < $window['end'] - self::WIDE_EDGE) {
-                    $heard[] = ['window' => $name, 'start' => $word['start']];
+                    $heard[] = ['window' => $name, 'start' => $word['start'], 'timed' => $word['end'] > $word['start']];
                 }
             }
         }
 
         $agreed = array_filter($heard, static fn (array $one): bool => array_any($heard,
-            static fn (array $other): bool => $other['window'] !== $one['window'] && abs($other['start'] - $one['start']) <= self::AGREE));
+            static fn (array $other): bool => $other['window'] !== $one['window'] && abs($other['start'] - $one['start']) <= self::AGREE
+                && (! $timed || $one['timed'] || $other['timed'])));
 
         if ($agreed === []) {
             return null;
@@ -236,7 +261,7 @@ class SongTailSpeechOnset
         $opening = min(array_column($agreed, 'start'));
         $time = $opening - SongEndSpeechOnset::LEAD;
 
-        return $time > $start ? ['time' => round($time, 3), 'line' => $line['text'], 'first_word' => $opening, 'from' => $cut] : null;
+        return $time > $start ? ['time' => round($time, 3), 'line' => $line['text'], 'first_word' => $opening] : null;
     }
 
     /**

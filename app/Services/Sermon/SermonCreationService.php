@@ -15,6 +15,8 @@ use App\Enums\SermonService;
 use App\Enums\SermonSourceType;
 use App\Enums\SermonTitleProvenance;
 use App\Enums\SermonUpsertAction;
+use App\Enums\ServiceSectionType;
+use App\Enums\TalkType;
 use App\Enums\TitleGenerationStrategy;
 use App\Exceptions\SeedResidueException;
 use App\Exceptions\SermonRichnessDowngradeException;
@@ -22,13 +24,16 @@ use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Preacher\PreacherResolutionService;
 use App\Support\MediaAssetPath;
+use App\Support\NonPersonPreacherName;
 use App\Support\PlaceholderSermonTitle;
 use App\Support\SeedSignature;
 use App\Traits\SanitizesLogData;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -52,6 +57,7 @@ class SermonCreationService
         private readonly PreacherResolutionService $preacherResolutionService,
         private readonly SermonFilenameParser $filenameParser,
         private readonly SermonSlugGenerator $slugGenerator,
+        private readonly WeeklyPublicationGate $weeklyPublicationGate,
     ) {}
 
     /**
@@ -85,14 +91,42 @@ class SermonCreationService
         MediaProcessingLog $processingLog,
         SermonCreationOptions $options
     ): Sermon {
+        if ($processingLog->historic_import_operation_id === null && MediaAssetPath::holdingDisk() === null) {
+            return $this->upsert($processingLog, $options, recordOwnership: false);
+        }
+
+        return DB::transaction(function () use ($processingLog, $options): Sermon {
+            MediaProcessingLog::query()->lockForUpdate()->findOrFail($processingLog->id);
+
+            return $this->upsert($processingLog, $options, recordOwnership: true);
+        });
+    }
+
+    private function upsert(MediaProcessingLog $processingLog, SermonCreationOptions $options, bool $recordOwnership): Sermon
+    {
         $sermonDate = $options->date ?? $this->extractDate($processingLog, $options->originalFilename);
         $service = $options->service ?? $this->extractServiceType($processingLog, $options->originalFilename);
 
         $existing = $this->findSectionTalk($options)
+            ?? $this->findBoundSermon($processingLog, $options, $sermonDate, $service)
             ?? $this->findByDateServiceAndType($sermonDate, $service, $options);
 
         if (blank($existing)) {
-            return $this->withReviewedSeries($this->createFresh($processingLog, $options, $sermonDate, $service), $options);
+            $sermon = $this->createFresh($processingLog, $options, $sermonDate, $service);
+            if ($recordOwnership) {
+                $processingLog->writeProcessingMetadata(static function (array $metadata) use ($sermon): array {
+                    $metadata['created_sermon_ids'][] = $sermon->id;
+
+                    return $metadata;
+                });
+            }
+
+            return $this->withRecordingCompleteness($this->withReviewedSeries($sermon, $options), $processingLog, $options);
+        }
+
+        if ($recordOwnership) {
+            $existing = Sermon::query()->lockForUpdate()->findOrFail($existing->id);
+            $this->recordIncumbent($existing, $processingLog);
         }
 
         $this->assertNotSeeded($existing);
@@ -102,7 +136,7 @@ class SermonCreationService
         $incomingLevel = $this->detectIncomingRichness($processingLog, $options);
         $action = $this->decideUpsertAction($existingLevel, $incomingLevel);
 
-        return $this->withReviewedSeries(match ($action) {
+        return $this->withRecordingCompleteness($this->withReviewedSeries(match ($action) {
             SermonUpsertAction::Enrich => $this->enrichExisting($existing, $processingLog, $options),
             SermonUpsertAction::Replace => $this->replaceExisting($existing, $processingLog, $options),
             SermonUpsertAction::Reject => $this->rejectOrForce(
@@ -113,7 +147,88 @@ class SermonCreationService
                 $existingLevel,
                 $incomingLevel,
             ),
-        }, $options);
+        }, $options), $processingLog, $options);
+    }
+
+    private function recordIncumbent(Sermon $sermon, MediaProcessingLog $run): void
+    {
+        $run->writeProcessingMetadata(static function (array $metadata) use ($sermon): array {
+            if (in_array($sermon->id, (array) ($metadata['created_sermon_ids'] ?? []), true)
+                || in_array($sermon->id, array_column((array) ($metadata['bound_rows_before_run'] ?? []), 'sermon_id'), true)) {
+                return $metadata;
+            }
+
+            $attributes = $sermon->getRawOriginal();
+            unset($attributes['id'], $attributes['created_at'], $attributes['updated_at']);
+            $metadata['bound_rows_before_run'][] = ['sermon_id' => $sermon->id, 'attributes' => $attributes];
+
+            return $metadata;
+        });
+    }
+
+    /**
+     * Mark what the recording is missing: its ending (R1) or sound lost to a dead feed inside it.
+     *
+     * The main sermon takes the run's judgement of how its recording ends, and any sermon or talk
+     * whose own section carries the dead-feed flag is partial, since those words cannot be restored.
+     * A complete recording clears a flag the pipeline set before; an ambiguous ending alone changes
+     * nothing and waits for the operator. A flag the pipeline did not set (by hand, or imported) is
+     * never touched, nor one the operator cleared, so a retry keeps a manual decision.
+     */
+    private function withRecordingCompleteness(Sermon $sermon, MediaProcessingLog $processingLog, SermonCreationOptions $options): Sermon
+    {
+        $assessment = $options->publishingSection instanceof ServiceSection
+            ? null
+            : data_get($processingLog->processing_metadata?->toArray(), 'recording_tail');
+        $assessment = is_array($assessment) ? $assessment : null;
+        $recorded = $sermon->recording_metadata ?? [];
+        $deadFeed = $this->hasDeadFeedInside($processingLog, $options->publishingSection);
+        $deadFeedCleared = ! $deadFeed && ($recorded['dead_feed_inside'] ?? false) === true;
+
+        if ($assessment === null && ! $deadFeed && ! $deadFeedCleared) {
+            return $sermon;
+        }
+
+        $source = $recorded['partial_recording_source'] ?? null;
+        // An operator's decision either way is theirs (`manual`); otherwise the pipeline owns an unset flag or one it set.
+        $pipelineOwnsFlag = $source !== 'manual' && (! $sermon->partial_recording || $source === 'pipeline');
+        $proposed = $deadFeed ? true : ($assessment['partial_recording'] ?? ($deadFeedCleared ? false : null));
+        $updates = ['recording_metadata' => [
+            ...$recorded,
+            ...($assessment === null ? [] : [
+                'tail' => $assessment['tail'] ?? null,
+                'decision' => $assessment['decision'] ?? null,
+                'last_words' => $assessment['last_words'] ?? null,
+            ]),
+            'dead_feed_inside' => $deadFeed,
+            'processing_id' => $processingLog->processing_id,
+            'assessed_at' => now()->toIso8601String(),
+        ]];
+
+        if (is_bool($proposed) && $pipelineOwnsFlag) {
+            $updates['partial_recording'] = $proposed;
+            $updates['recording_metadata']['partial_recording_source'] = $proposed ? 'pipeline' : null;
+        }
+
+        $sermon->forceFill($updates)->save();
+
+        return $sermon;
+    }
+
+    /**
+     * Whether the recording's own section (a talk's, or the run's sermon sections) lost sound inside it.
+     */
+    private function hasDeadFeedInside(MediaProcessingLog $processingLog, ?ServiceSection $publishingSection): bool
+    {
+        $sections = $publishingSection instanceof ServiceSection
+            ? collect([$publishingSection])
+            : $processingLog->serviceSections()->where('section_type', ServiceSectionType::Sermon->value)->get();
+
+        return $sections->contains(fn (ServiceSection $section): bool => in_array(
+            ServiceStructureValidator::FLAG_TALK_AUDIO_DROPOUT,
+            (array) ($section->metadata?->toArray()['review_flags'] ?? []),
+            true,
+        ));
     }
 
     /**
@@ -224,6 +339,61 @@ class SermonCreationService
     }
 
     /**
+     * The row a run was bound to re-cut, when it carries a binding
+     * (`processing_metadata.sermon_binding`). An occasion can hold two sermon
+     * rows, so its date and service alone would choose between them
+     * arbitrarily: the main sermon takes the bound row, and a talk section the
+     * first linked row no other section has published. A binding to a row of
+     * another occasion is refused, never followed.
+     *
+     * @throws RuntimeException when the bound row is missing or belongs to another occasion
+     */
+    private function findBoundSermon(MediaProcessingLog $processingLog, SermonCreationOptions $options, Carbon|string $date, SermonService $service): ?Sermon
+    {
+        $binding = data_get($processingLog->processing_metadata?->toArray(), 'sermon_binding');
+
+        if (! is_array($binding)) {
+            return null;
+        }
+
+        $section = $options->publishingSection;
+
+        if ($options->contentType === TalkType::Sermon) {
+            $ids = is_int($binding['main_sermon_id'] ?? null) ? [$binding['main_sermon_id']] : [];
+        } elseif ($section instanceof ServiceSection) {
+            $ids = array_values(array_filter((array) ($binding['linked_section_sermon_ids'] ?? []), 'is_int'));
+        } else {
+            return null;
+        }
+
+        $dateString = $date instanceof Carbon ? $date->toDateString() : $date;
+
+        foreach ($ids as $id) {
+            $row = Sermon::query()->find($id);
+
+            if (! $row instanceof Sermon || $row->date->toDateString() !== $dateString || $row->service !== $service) {
+                throw new RuntimeException("Run {$processingLog->processing_id} is bound to sermon {$id}, which is not a sermon of {$dateString} {$service->value} here.");
+            }
+
+            if ($options->contentType === TalkType::Sermon) {
+                return $row;
+            }
+
+            $talk = $this->talkPublishedBy($section, $id);
+
+            if ($talk instanceof Sermon) {
+                if ($talk->content_type !== $options->contentType) {
+                    $talk->update(['content_type' => $options->contentType]);
+                }
+
+                return $talk;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * A recorded link counts only while no other section has since published that talk.
      */
     private function talkPublishedBy(ServiceSection $section, mixed $sermonId): ?Sermon
@@ -312,7 +482,9 @@ class SermonCreationService
     private function detectExistingRichness(Sermon $existing): SermonRichnessLevel
     {
         if (filled($existing->livestream_processing_id)) {
-            return SermonRichnessLevel::Livestream;
+            return $existing->source_type === SermonSourceType::AudioService || blank($existing->video_file_path)
+                ? SermonRichnessLevel::AudioService
+                : SermonRichnessLevel::Livestream;
         }
 
         if (filled($existing->video_file_path)) {
@@ -324,6 +496,10 @@ class SermonCreationService
 
     private function detectIncomingRichness(MediaProcessingLog $processingLog, SermonCreationOptions $options): SermonRichnessLevel
     {
+        if ($options->sourceType === SermonSourceType::AudioService) {
+            return SermonRichnessLevel::AudioService;
+        }
+
         return match ($this->incomingMediaType($processingLog)) {
             MediaType::Livestream => SermonRichnessLevel::Livestream,
             MediaType::Video => SermonRichnessLevel::Video,
@@ -350,8 +526,13 @@ class SermonCreationService
     }
 
     /**
-     * Strictly additive upgrade: incoming pipeline is richer than the existing record.
+     * Upgrade: incoming pipeline is richer than the existing record.
      * Manual edits and identity-shaping fields (slug/title/date/service/notes) are preserved.
+     *
+     * The media is replaced as a set. The richer run's MP3 is cut from the same
+     * treated sound as its video, and its duration is that cut's, so neither the
+     * old MP3 nor the old length is kept beside it: a re-cut that left the old
+     * file published would not be a re-cut.
      */
     private function enrichExisting(
         Sermon $existing,
@@ -359,6 +540,11 @@ class SermonCreationService
         SermonCreationOptions $options,
     ): Sermon {
         $updates = [];
+
+        if (filled($options->audioFilePath)) {
+            $updates['audio_file_path'] = $options->audioFilePath;
+            $updates += $existing->recordingRecoveredAttributes();
+        }
 
         if (filled($options->videoFilePath)) {
             $updates['video_file_path'] = $options->videoFilePath;
@@ -387,9 +573,7 @@ class SermonCreationService
         $this->fillReferenceIfBlank($existing, $options, $updates);
         $this->fillPointsIfBlank($existing, $options, $updates);
 
-        // A stored duration of 0 (or null) counts as missing, so a richer
-        // livestream/video source can still backfill the real length.
-        if (($existing->duration === null || $existing->duration <= 0) && filled($options->resolvedDuration())) {
+        if (filled($options->resolvedDuration())) {
             $updates['duration'] = $options->resolvedDuration();
         }
 
@@ -407,7 +591,7 @@ class SermonCreationService
         }
 
         if (filled($updates)) {
-            $existing->fill($updates);
+            $existing->fill($updates)->forceFill($this->historicCustody($existing, $processingLog, $updates));
             $existing->save();
         }
 
@@ -434,6 +618,10 @@ class SermonCreationService
 
         if ($incoming === MediaType::Audio || $incoming === MediaType::Livestream) {
             $updates['audio_file_path'] = $options->audioFilePath;
+
+            if (filled($options->audioFilePath)) {
+                $updates += $existing->recordingRecoveredAttributes();
+            }
         }
 
         if (($incoming === MediaType::Video || $incoming === MediaType::Livestream) && $options->videoFilePath) {
@@ -444,7 +632,8 @@ class SermonCreationService
             $updates['transcript_file_path'] = $options->transcriptFilePath;
         }
 
-        if ($incoming === MediaType::Livestream) {
+        // Any cut from a whole service names its run and span; a plain upload of a sermon has neither.
+        if ($processingLog->isWholeServiceRun()) {
             if (filled($options->livestreamProcessingId)) {
                 $updates['livestream_processing_id'] = $options->livestreamProcessingId;
             }
@@ -466,7 +655,8 @@ class SermonCreationService
         $this->refreshAiField($existing, $updates, 'series', filled($options->id3Series)
             ? $options->id3Series
             : ($options->aiAnalysis['series'] ?? null));
-        if ($existing->reference_provenance !== SermonReferenceProvenance::Curated) {
+        if ($existing->reference_provenance !== SermonReferenceProvenance::Curated
+            && ! $this->boundRowKeepsItsProvidedReference($existing, $processingLog)) {
             $this->refreshAiField($existing, $updates, 'reference', filled($options->id3Reference)
                 ? $options->id3Reference
                 : ($options->aiAnalysis['reference'] ?? null));
@@ -477,13 +667,19 @@ class SermonCreationService
             }
         }
 
-        if (isset($options->aiAnalysis['points'])) {
+        // A re-cut keeps the points it already has (Q3): no editor writes them, but they are public.
+        if (isset($options->aiAnalysis['points']) && blank($existing->points)) {
             $updates['points'] = $options->aiAnalysis['points'];
         }
 
-        // Preacher: only refresh when not Manual.
-        if ($existing->preacher_source !== PreacherSource::Manual) {
-            $resolved = $this->resolvePreacherAssignment($options);
+        // Preacher: only refresh when not Manual, and never back to the placeholder
+        // default from a name the sermon already had.
+        $resolved = $existing->preacher_source !== PreacherSource::Manual
+            ? $this->resolvePreacherAssignment($options)
+            : null;
+
+        if ($resolved !== null
+            && ($resolved['preacher_source'] !== PreacherSource::Default || $existing->preacher_source === PreacherSource::Default)) {
             $updates['preacher'] = $resolved['preacher_model']->name;
             $updates['preacher_id'] = $resolved['preacher_model']->id;
             $updates['preacher_source'] = $resolved['preacher_source'];
@@ -492,7 +688,7 @@ class SermonCreationService
         }
 
         if (filled($updates)) {
-            $existing->fill($updates);
+            $existing->fill($updates)->forceFill($this->historicCustody($existing, $processingLog, $updates));
             $existing->save();
         }
 
@@ -508,8 +704,9 @@ class SermonCreationService
     private function shouldUpgradeSourceType(Sermon $existing, SermonCreationOptions $options): bool
     {
         $rank = static fn (?SermonSourceType $type): int => match ($type) {
-            SermonSourceType::Livestream => 3,
-            SermonSourceType::VideoUpload => 2,
+            SermonSourceType::Livestream => 4,
+            SermonSourceType::VideoUpload => 3,
+            SermonSourceType::AudioService => 2,
             SermonSourceType::AudioUpload, SermonSourceType::Manual => 1,
             null => 0,
         };
@@ -581,6 +778,18 @@ class SermonCreationService
     }
 
     /**
+     * An archive row an identity binding names carries the reference it was given, before references
+     * recorded their provenance. A re-cut bound to that row keeps it: the analysis refreshes a legacy
+     * row's reference only when the run is not bound to it, and fills one the row lacks.
+     */
+    private function boundRowKeepsItsProvidedReference(Sermon $existing, MediaProcessingLog $processingLog): bool
+    {
+        $boundId = data_get($processingLog->processing_metadata?->toArray(), 'sermon_binding.main_sermon_id');
+
+        return $boundId === $existing->id && filled($existing->reference);
+    }
+
+    /**
      * @param  array<string, mixed>  $updates
      */
     private function refreshAiField(Sermon $existing, array &$updates, string $field, mixed $value): void
@@ -619,9 +828,37 @@ class SermonCreationService
             $sermonData['publication_state'] = SermonPublicationState::Quarantined;
             $sermonData['asset_disk'] = $this->sermonDisk();
             $sermonData['historic_import_operation_id'] = $processingLog->historic_import_operation_id;
+        } elseif ($this->weeklyPublicationGate->appliesToCreation($processingLog, $options)) {
+            $sermonData = [...$sermonData, ...$this->weeklyPublicationGate->withholdingAttributes($processingLog)];
         }
 
         return Sermon::query()->create($sermonData);
+    }
+
+    /**
+     * The custody a historic run's media brings with it, written with the paths that name it.
+     *
+     * A row the run creates is born quarantined on the run's disk ({@see self::createFresh()}). A row it
+     * re-cuts got the run's staging paths but kept its public custody until promotion, so it was published
+     * while naming files not on its disk, and stayed so when the run failed (37, 540, 545 on 11-20; 235 on
+     * 11-29). Holding the local row is the accepted route: production changes only by release (plan B06–B08).
+     *
+     * @param  array<string, mixed>  $updates
+     * @return array<string, mixed>
+     */
+    private function historicCustody(Sermon $existing, MediaProcessingLog $processingLog, array $updates): array
+    {
+        $writesMedia = array_intersect_key($updates, array_flip(['audio_file_path', 'video_file_path', 'transcript_file_path'])) !== [];
+
+        if (! $writesMedia || ($processingLog->historic_import_operation_id === null && MediaAssetPath::holdingDisk() === null)) {
+            return [];
+        }
+
+        return [
+            'publication_state' => SermonPublicationState::Quarantined,
+            'asset_disk' => $this->sermonDisk(),
+            'historic_import_operation_id' => $processingLog->historic_import_operation_id ?? $existing->historic_import_operation_id,
+        ];
     }
 
     private function sermonDisk(): string
@@ -738,6 +975,11 @@ class SermonCreationService
             'duration' => $options->resolvedDuration(),
         ];
 
+        // Only a measured MP3 length is written: an upload that measured none leaves a row's figure alone.
+        if ($options->audioDuration !== null) {
+            $sermonData['audio_duration'] = $options->audioDuration;
+        }
+
         if ($options->videoFilePath) {
             $sermonData['video_file_path'] = $options->videoFilePath;
         }
@@ -806,6 +1048,11 @@ class SermonCreationService
         }
 
         $id3Preacher = $this->normalizePreacherInput($options->id3Preacher);
+
+        if ($id3Preacher !== null && NonPersonPreacherName::matches($id3Preacher)) {
+            $id3Preacher = null;
+        }
+
         $preacherName = $id3Preacher ?? 'Visiting Speaker';
         $preacherSource = filled($id3Preacher) ? PreacherSource::Id3 : PreacherSource::Default;
 

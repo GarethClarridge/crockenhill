@@ -103,7 +103,7 @@ class ProcessingRunOrchestrator
                 $processingLog,
                 ProcessingRunFailureHandler::PROFILE_VIDEO_AUTO_TRIM
             ),
-            'livestream' => $this->dispatchLivestreamStart(
+            'livestream', 'service_audio' => $this->dispatchLivestreamStart(
                 $processingLog,
                 $this->pipelineBuilder->buildLivestreamParallelJobs($processingLog, $resuming),
                 $this->pipelineBuilder->buildLivestreamChainJobs($processingLog, $resuming),
@@ -125,7 +125,7 @@ class ProcessingRunOrchestrator
      */
     public function startTranscriptionRound(MediaProcessingLog $processingLog): void
     {
-        if ($processingLog->processingPipelineProfile() !== 'livestream') {
+        if (! in_array($processingLog->processingPipelineProfile(), ['livestream', 'service_audio'], true)) {
             throw new \InvalidArgumentException('Only a livestream run can start a transcription round.');
         }
 
@@ -149,8 +149,26 @@ class ProcessingRunOrchestrator
      */
     public function resumeAfterManualReview(MediaProcessingLog $processingLog): void
     {
+        $stagingContext = $processingLog->historicStagingContext();
+
+        if ($stagingContext instanceof HistoricStagingContext) {
+            $this->stagingContextRegistry->within($stagingContext, fn () => $this->dispatchPostReviewChain($processingLog));
+
+            return;
+        }
+
+        $this->dispatchPostReviewChain($processingLog);
+    }
+
+    /**
+     * The chain is serialised with the staging context active at dispatch, so a historic run resumed
+     * from outside its batch must enter that context first or its workers look for the run's
+     * retained source under the plain temp root.
+     */
+    private function dispatchPostReviewChain(MediaProcessingLog $processingLog): void
+    {
         match ($processingLog->processingPipelineProfile()) {
-            'livestream' => $this->dispatchChain(
+            'livestream', 'service_audio' => $this->dispatchChain(
                 $this->pipelineBuilder->buildLivestreamPostReviewChainJobs($processingLog),
                 $this->livestreamQueue(),
                 $processingLog,
@@ -875,7 +893,7 @@ class ProcessingRunOrchestrator
     {
         return match ($pipeline) {
             'video', 'video_auto_trim' => $this->videoQueue(),
-            'livestream' => $this->livestreamQueue(),
+            'livestream', 'service_audio' => $this->livestreamQueue(),
             default => $this->audioQueue(),
         };
     }
@@ -885,7 +903,7 @@ class ProcessingRunOrchestrator
         return match ($pipeline) {
             'video' => ProcessingRunFailureHandler::PROFILE_VIDEO,
             'video_auto_trim' => ProcessingRunFailureHandler::PROFILE_VIDEO_AUTO_TRIM,
-            'livestream' => ProcessingRunFailureHandler::PROFILE_LIVESTREAM,
+            'livestream', 'service_audio' => ProcessingRunFailureHandler::PROFILE_LIVESTREAM,
             default => ProcessingRunFailureHandler::PROFILE_AUDIO,
         };
     }
@@ -1013,7 +1031,7 @@ class ProcessingRunOrchestrator
             'audio' => array_slice($this->pipelineBuilder->buildAudioPipeline($freshLog), $jobOffset),
             'video' => array_slice($this->pipelineBuilder->buildDirectVideoPipeline($freshLog), $jobOffset),
             'video_auto_trim' => array_slice($this->pipelineBuilder->buildAutoTrimVideoPipeline($freshLog), $jobOffset),
-            'livestream' => array_slice($detectionOnly
+            'livestream', 'service_audio' => array_slice($detectionOnly
                 ? $this->pipelineBuilder->buildLivestreamDetectionOnlyChainJobs($freshLog, resuming: true)
                 : $this->pipelineBuilder->buildLivestreamChainJobs($freshLog, resuming: true), $jobOffset),
             default => [],
@@ -1035,18 +1053,9 @@ class ProcessingRunOrchestrator
 
         $this->dispatchChain(
             $jobs,
-            match ($pipeline) {
-                'video', 'video_auto_trim' => $this->videoQueue(),
-                'livestream' => $this->livestreamQueue(),
-                default => $this->audioQueue(),
-            },
+            $this->queueForPipeline($pipeline),
             $processingLog,
-            match ($pipeline) {
-                'video' => ProcessingRunFailureHandler::PROFILE_VIDEO,
-                'video_auto_trim' => ProcessingRunFailureHandler::PROFILE_VIDEO_AUTO_TRIM,
-                'livestream' => ProcessingRunFailureHandler::PROFILE_LIVESTREAM,
-                default => ProcessingRunFailureHandler::PROFILE_AUDIO,
-            }
+            $this->failureProfileForPipeline($pipeline),
         );
 
         return ProcessingResult::success(

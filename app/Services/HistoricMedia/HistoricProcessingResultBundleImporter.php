@@ -74,6 +74,7 @@ class HistoricProcessingResultBundleImporter
 
         $binding = $this->bindings->forService($bundle, $serviceIndex);
         $this->bindings->verifyTarget($binding);
+        $this->bindings->verifySectionTargets($binding);
         $classification = $this->classify($service, $operation, $binding);
         $planHash = CanonicalJson::hash([
             'bundle_hash' => $bundle['bundle_hash'],
@@ -106,12 +107,14 @@ class HistoricProcessingResultBundleImporter
     public function persistPreparedService(
         HistoricProcessingResultImportPlan $plan,
         string $planHash,
+        bool $deferServiceItemLinks = false,
     ): array {
         if (! hash_equals($plan->planHash, $planHash)) {
             throw new RuntimeException('Historic processing import plan hash does not match.');
         }
 
         $this->bindings->verifyTarget($plan->productionBinding, true);
+        $this->bindings->verifySectionTargets($plan->productionBinding, true);
 
         if ($plan->classification === 'already_present' && $plan->existingProcessingLogId !== null) {
             $existing = MediaProcessingLog::query()->findOrFail($plan->existingProcessingLogId);
@@ -124,7 +127,7 @@ class HistoricProcessingResultBundleImporter
             throw new RuntimeException("Historic processing import is {$plan->classification}: {$plan->reason}");
         }
 
-        return $this->persister->persist($plan);
+        return $this->persister->persist($plan, $deferServiceItemLinks);
     }
 
     /**

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Processing;
 
+use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
 use App\Jobs\AwaitHistoricSermonVideoStorage;
@@ -19,6 +21,7 @@ use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateRmsLog;
 use App\Jobs\GenerateThumbnail;
 use App\Jobs\IdentifySpeaker;
+use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\MergeSongContinuations;
 use App\Jobs\PrepareSectionPublicationCandidates;
@@ -26,6 +29,7 @@ use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\ProjectLivestreamServiceStructure;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\ProposeSectionTalkTypes;
+use App\Jobs\PublishWeeklySermon;
 use App\Jobs\RecordCorpusRerunTranscription;
 use App\Jobs\RecordDeferredCorpusRerunMedia;
 use App\Jobs\SendCompletionNotification;
@@ -60,6 +64,7 @@ class ProcessingPipelineBuilder
             new IdentifySpeaker($log),
             new TranscribeAudio($log),
             new ProcessTranscriptWithAI($log),
+            ...$this->weeklyPublicationGate($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
             new CleanupTemporaryFiles($log),
@@ -83,6 +88,7 @@ class ProcessingPipelineBuilder
             new ProcessTranscriptWithAI($log),
             new AssessSermonVideoQuality($log),
             new GenerateThumbnail($log),
+            ...$this->weeklyPublicationGate($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
             new CleanupTemporaryFiles($log),
@@ -113,6 +119,7 @@ class ProcessingPipelineBuilder
             new ProcessTranscriptWithAI($log),
             new AssessSermonVideoQuality($log),
             new GenerateThumbnail($log),
+            ...$this->weeklyPublicationGate($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
             new CleanupTemporaryFiles($log),
@@ -154,6 +161,8 @@ class ProcessingPipelineBuilder
             // settled, so this pass can anchor on song identity — and it is the
             // one that reports on the quality of the merge.
             new ProjectLivestreamServiceStructure($log, refining: true),
+            // Song edges have settled; a played recording is marked before any clip is cut (S18).
+            new MarkPlayedRecordings($log),
             new ProposeSectionTalkTypes($log),
             new TranscribeOutputEdges($log),
             new ExtractSermon($log),
@@ -164,9 +173,9 @@ class ProcessingPipelineBuilder
             new CreateSermonTranscriptFromService($log),
             new ProcessTranscriptWithAI($log),
             ...$this->historicSermonVideoStorageGate($log),
-            new AssessSermonVideoQuality($log),
-            new GenerateThumbnail($log),
+            ...$this->sermonVideoJobs($log),
             new PrepareSectionPublicationCandidates($log),
+            ...$this->weeklyPublicationGate($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
             new CleanupTemporaryFiles($log),
@@ -262,6 +271,23 @@ class ProcessingPipelineBuilder
     }
 
     /**
+     * The job classes of the service chain for a service recorded as sound only, in order.
+     *
+     * @return non-empty-list<class-string>
+     */
+    public function serviceAudioChainJobClasses(): array
+    {
+        $log = new MediaProcessingLog;
+        $log->processing_type = MediaType::Audio;
+        $log->processing_intent = ProcessingIntent::WholeService;
+
+        return array_map(
+            static fn (object $job): string => $job::class,
+            $this->buildLivestreamChainJobs($log)
+        );
+    }
+
+    /**
      * Resume chain for livestream runs after manual sermon segment confirmation.
      * Starts at ExtractSermon, skipping all upstream segmentation and analysis steps.
      *
@@ -278,9 +304,9 @@ class ProcessingPipelineBuilder
             new CreateSermonTranscriptFromService($log),
             new ProcessTranscriptWithAI($log),
             ...$this->historicSermonVideoStorageGate($log),
-            new AssessSermonVideoQuality($log),
-            new GenerateThumbnail($log),
+            ...$this->sermonVideoJobs($log),
             new PrepareSectionPublicationCandidates($log),
+            ...$this->weeklyPublicationGate($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
             new CleanupTemporaryFiles($log),
@@ -304,6 +330,7 @@ class ProcessingPipelineBuilder
             new ProcessTranscriptWithAI($log),
             new AssessSermonVideoQuality($log),
             new GenerateThumbnail($log),
+            ...$this->weeklyPublicationGate($log),
             new SendCompletionNotification($log),
             new PromoteHistoricAssets($log),
             new CleanupTemporaryFiles($log),
@@ -350,6 +377,36 @@ class ProcessingPipelineBuilder
     }
 
     /**
+     * The jobs that read the sermon's picture: quality assessment and the frame thumbnail.
+     * A sermon cut as audio has neither to read; it takes the presentation fallback.
+     *
+     * @return list<object>
+     */
+    private function sermonVideoJobs(MediaProcessingLog $log): array
+    {
+        if (! app(RequiredMediaOutputs::class)->requiresMainVideo($log)) {
+            return [];
+        }
+
+        return [
+            new AssessSermonVideoQuality($log),
+            new GenerateThumbnail($log),
+        ];
+    }
+
+    /**
+     * G18: a weekly chain ends by publishing its sermon unless a check holds it
+     * ({@see PublishWeeklySermon}). A historic chain omits the step, so its jobs and the offsets
+     * counted over them are unchanged; historic sermons are released by the release path.
+     *
+     * @return list<object>
+     */
+    private function weeklyPublicationGate(MediaProcessingLog $log): array
+    {
+        return $log->historic_import_operation_id === null ? [new PublishWeeklySermon($log)] : [];
+    }
+
+    /**
      * Keep the detached video copy out of the live chain while making every
      * historic media-output step wait for its operation-owned completion row.
      *
@@ -357,7 +414,9 @@ class ProcessingPipelineBuilder
      */
     private function historicSermonVideoStorageGate(MediaProcessingLog $log): array
     {
-        if ($log->historic_import_operation_id === null) {
+        // No video is stored for a sermon cut as audio, so there is nothing to wait for:
+        // the producer in SubmitToProcessing is omitted on the same decision.
+        if ($log->historic_import_operation_id === null || ! app(RequiredMediaOutputs::class)->requiresMainVideo($log)) {
             return [];
         }
 

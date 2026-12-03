@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Console;
 
+use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\ServiceSectionType;
 use App\Jobs\ExtractSermon;
@@ -42,6 +44,17 @@ class RecutSectionCandidatesCommandTest extends TestCase
         Bus::assertDispatched(PrepareSectionPublicationCandidates::class, static fn (PrepareSectionPublicationCandidates $job): bool => $job->standalone
             && $job->processingLog->is($run));
         Bus::assertNotDispatched(ExtractSermon::class);
+    }
+
+    #[Test]
+    public function it_re_cuts_the_clips_of_a_service_recorded_as_sound(): void
+    {
+        $run = $this->finishedRun();
+        $run->forceFill(['processing_type' => MediaType::Audio, 'processing_intent' => ProcessingIntent::WholeService])->save();
+
+        $this->artisan('sections:recut', ['processing_ids' => [$run->processing_id]])
+            ->expectsOutputToContain('re-cut dispatched')
+            ->assertExitCode(0);
     }
 
     #[Test]

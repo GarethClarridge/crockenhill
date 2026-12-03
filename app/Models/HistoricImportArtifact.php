@@ -9,6 +9,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LogicException;
 
+/**
+ * @property HistoricImportArtifactKind $kind
+ */
 class HistoricImportArtifact extends Model
 {
     public const UPDATED_AT = null;

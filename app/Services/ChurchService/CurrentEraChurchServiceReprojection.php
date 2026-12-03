@@ -89,7 +89,7 @@ class CurrentEraChurchServiceReprojection
             $residualItemDifferences = [];
             $residualServiceDifferences = [];
 
-            if ($applied && $prospective !== null) {
+            if ($applied) {
                 $after = $this->manifests->build($service);
                 $residualItemDifferences = $this->itemDifferences($prospective['items'], $after['items']);
                 $residualServiceDifferences = $this->serviceDifferences($prospective, $after);

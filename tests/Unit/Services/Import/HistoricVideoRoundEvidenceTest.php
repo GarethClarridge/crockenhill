@@ -206,7 +206,6 @@ class HistoricVideoRoundEvidenceTest extends TestCase
             'target_fingerprint' => $operation->target_fingerprint,
             'runtime_fingerprint' => $operation->runtime_fingerprint,
             'notification_mode' => 'suppress_external',
-            'max_cost_minor_units' => 100,
             'state' => HistoricImportOperationState::Planned,
             'accepted_deadline' => now()->addDay(),
         ]);

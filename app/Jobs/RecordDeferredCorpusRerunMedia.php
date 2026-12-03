@@ -150,6 +150,8 @@ class RecordDeferredCorpusRerunMedia implements ShouldQueue
             'reason' => $plan['metadata']['reason'] ?? null,
             'sermon_boundary' => $plan['metadata']['sermon_boundary'] ?? null,
             'segments' => $plan['segments'],
+            // The MP3's own spans where they differ from the video's (J4b); a change to them alone is a plan change.
+            'audio_segments' => $plan['audio_segments'] ?? null,
         ];
     }
 }

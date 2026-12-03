@@ -72,8 +72,10 @@ class SeedSignatureTest extends TestCase
         $this->assertFalse(SeedSignature::isSeededPreacherName('Mark Drury'));
         $this->assertFalse(SeedSignature::isSeededPreacherName('Visiting Speaker'));
         $this->assertTrue(SeedSignature::isSeededPreacherName('Paul Wilson'));
-        $this->assertTrue(SeedSignature::isSeededAlias('Guest Speaker'));
-        $this->assertFalse(SeedSignature::isSeededAlias('visiting speaker'));
+        $this->assertTrue(SeedSignature::isSeededAlias('Guest Speaker', 'Visiting Speaker'));
+        $this->assertTrue(SeedSignature::isSeededAlias('guest speaker', null));
+        $this->assertFalse(SeedSignature::isSeededAlias('guest speaker', 'Guest Speaker'));
+        $this->assertFalse(SeedSignature::isSeededAlias('visiting speaker', 'Visiting Speaker'));
         $this->assertTrue(SeedSignature::isSeededProcessingId('seed-prodigal-son-processing'));
         $this->assertFalse(SeedSignature::isSeededProcessingId('00000000-0000-0000-0000-000000000011'));
     }

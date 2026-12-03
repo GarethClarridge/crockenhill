@@ -16,6 +16,20 @@ use RuntimeException;
 /** Durable edge-only evidence. Readers never decode audio or borrow full-service word timings. */
 class OutputEdgeWordTimings
 {
+    /** The `window_rule` of a spoken start's lead-in decode ({@see self::leadInWindow()}). */
+    public const LEAD_IN_RULE = 'spoken-start-lead-in-v1';
+
+    /** How far before a spoken start the sentence it opens in is searched for: sentences run to about 15 s. */
+    public const LEAD_IN_REACH = 15.0;
+
+    /** Past the first cue's end, so its last word is heard whole. */
+    private const LEAD_IN_MARGIN = 1.0;
+
+    /** How far past a start in a transcript gap the first word is looked for. */
+    private const LEAD_IN_FORWARD = 8.0;
+
+    private const LEAD_IN_FORWARD_CAP = 30.0;
+
     public function __construct(private OutputEdgeDecodeWindow $decodeWindows) {}
 
     /** @return list<array{start: float, end: float, text: string}> */
@@ -102,6 +116,32 @@ class OutputEdgeWordTimings
         return ['start' => max(0.0, $start - 1), 'end' => min($duration ?? INF, $end + 1), 'cues' => $touching];
     }
 
+    /**
+     * The words a spoken start is judged against (J2, audio-only plan §14.5b): from {@see self::LEAD_IN_REACH}
+     * before the start, into the removed section's tail, to the end of the first cue that reaches the
+     * start or follows it, with a margin. A start in a transcript gap, which {@see self::timingWindow()}
+     * leaves unplaced, is decoded the same way. It is a wide window, so it never joins the heard words
+     * the timing guards count ({@see self::bankedWindows()}).
+     *
+     * The window depends on the span's own start and the cues alone, never on a neighbouring span, so the
+     * edge step and the plan derive the same one.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @return array{start: float, end: float, window_rule: string}
+     */
+    public function leadInWindow(array $cues, float $start, ?float $duration): array
+    {
+        $first = null;
+        foreach ($cues as $cue) {
+            if ($cue['end'] > $start + 0.001 && ($first === null || $cue['end'] < $first['end'])) {
+                $first = $cue;
+            }
+        }
+        $end = $first === null ? $start + self::LEAD_IN_FORWARD : min($first['end'] + self::LEAD_IN_MARGIN, $start + self::LEAD_IN_FORWARD_CAP);
+
+        return ['start' => max(0.0, $start - self::LEAD_IN_REACH), 'end' => min($duration ?? INF, $end), 'window_rule' => self::LEAD_IN_RULE];
+    }
+
     /** @param array{start: float, end: float, cues?: list<array{start: float, end: float, text: string}>, window_rule?: string, word_timing?: string} $window
      * @return array<string, mixed>
      */
@@ -185,21 +225,9 @@ class OutputEdgeWordTimings
                 // (" B", "ibles"): a gap between them is inside a word. Providers returning
                 // whole words never lead with a space, so only punctuation joins there.
                 $spaceMarksWords = array_any($words, static fn (array $word): bool => preg_match('/^\s/u', $word['word']) === 1);
-                $lexical = [];
-                foreach ($words as $word) {
-                    if (preg_match('/[\p{L}\p{N}]/u', $word['word']) !== 1
-                        || ($spaceMarksWords && $lexical !== [] && preg_match('/^\s/u', $word['word']) !== 1)) {
-                        $last = count($lexical) - 1;
-                        if ($last >= 0) {
-                            $lexical[$last]['word'] .= trim($word['word']);
-                            $lexical[$last]['end'] = max($lexical[$last]['end'], $word['end']);
-                        }
-
-                        continue;
-                    }
-                    $lexical[] = $word;
-                }
-                $payload['words'] = $lexical;
+                $payload['words'] = self::lexical($words, $spaceMarksWords);
+                // A spoken edge places itself among speech only; a song's edge still reads "*music*" as the music it is.
+                $payload['spoken_words'] = self::lexical(self::withoutSoundDescriptions($words), $spaceMarksWords);
 
                 return $payload;
             }
@@ -212,14 +240,81 @@ class OutputEdgeWordTimings
     }
 
     /**
+     * The decoder's tokens joined into words. whisper.cpp tokens start a word with a space and continue
+     * one without it (" B", "ibles"), and a token with no letter or digit joins the word before it.
+     *
+     * @param  list<array{start: float, end: float, word: string, aligned_end?: float}>  $tokens
+     * @return list<array{start: float, end: float, word: string, aligned_end?: float}>
+     */
+    private static function lexical(array $tokens, bool $spaceMarksWords): array
+    {
+        $lexical = [];
+        foreach ($tokens as $token) {
+            if (preg_match('/[\p{L}\p{N}]/u', $token['word']) !== 1
+                || ($spaceMarksWords && $lexical !== [] && preg_match('/^\s/u', $token['word']) !== 1)) {
+                $last = count($lexical) - 1;
+                if ($last >= 0) {
+                    $lexical[$last] = [...$lexical[$last], 'word' => $lexical[$last]['word'].trim($token['word']), 'end' => max($lexical[$last]['end'], $token['end'])];
+                }
+
+                continue;
+            }
+            $lexical[] = $token;
+        }
+
+        return $lexical;
+    }
+
+    /**
+     * The decoder's tokens without its own descriptions of sound: "*music*", "*piano music*", "*sigh*"
+     * (397 of 45,059 banked windows, 11-30). Canary 163's "*sad music*" over the closing Amen was read
+     * as the words "sad" and "music*", which left no pause after the Amen, and the end was cut before
+     * it (operator 11-30). A description runs from a token opening on "*" to the next closing on one;
+     * an asterisk never closed describes nothing, and its tokens stay. Only spoken edges read words
+     * without them: beside a song, "*music*" is the music still sounding (1272's ruled song fade).
+     *
+     * @template T of array{start: float, end: float, word: string}
+     *
+     * @param  list<T>  $tokens
+     * @return list<T>
+     */
+    private static function withoutSoundDescriptions(array $tokens): array
+    {
+        $kept = [];
+        $open = null;
+        foreach ($tokens as $token) {
+            $text = trim($token['word']);
+            if ($open === null && str_starts_with($text, '*')) {
+                if (mb_strlen($text) > 1 && str_ends_with($text, '*')) {
+                    continue;
+                }
+                $open = [$token];
+
+                continue;
+            }
+            if ($open !== null) {
+                $open[] = $token;
+                if (str_ends_with($text, '*')) {
+                    $open = null;
+                }
+
+                continue;
+            }
+            $kept[] = $token;
+        }
+
+        return $open === null ? $kept : [...$kept, ...$open];
+    }
+
+    /**
      * Every word the run's banked edge decodes heard, from each window {@see read()} still accepts:
      * windows overlap, so one decode can hear a word another lost to a dropout.
      *
      * @return list<array{start: float, end: float, word: string}>
      */
-    public function heardWords(MediaProcessingLog $log): array
+    public function heardWords(MediaProcessingLog $log, bool $spokenOnly = false): array
     {
-        return array_merge([], ...array_column($this->bankedWindows($log), 'words'));
+        return array_merge([], ...array_column($this->bankedWindows($log, spokenOnly: $spokenOnly), 'words'));
     }
 
     /**
@@ -228,7 +323,7 @@ class OutputEdgeWordTimings
      *
      * @return list<array{start: float, end: float, words: list<array{start: float, end: float, word: string}>}>
      */
-    public function bankedWindows(MediaProcessingLog $log, bool $includeWide = false): array
+    public function bankedWindows(MediaProcessingLog $log, bool $includeWide = false, bool $spokenOnly = false): array
     {
         $windows = [];
         // Wide text evidence must never change a timing guard's union of heard words.
@@ -254,7 +349,7 @@ class OutputEdgeWordTimings
                             $window[$key] = $identity[$key];
                         }
                     }
-                    $windows[] = ['start' => $window['start'], 'end' => $window['end'], 'words' => $this->read($log, $window)['words']];
+                    $windows[] = ['start' => $window['start'], 'end' => $window['end'], 'words' => $this->read($log, $window)[$spokenOnly ? 'spoken_words' : 'words']];
                 }
             } catch (OutputEdgeTimingsMissing) {
                 // A decode for another version or model is not this run's evidence.

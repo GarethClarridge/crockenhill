@@ -11,6 +11,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\SermonExtractionPlanResolver;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The evidence an output's edges are cut from, banked on the run: the dead-feed excision, where a
@@ -64,7 +65,19 @@ class PrepareOutputEdgeEvidence
         foreach ($this->cutPlans->spokenEndsBesideSongs($run, $sermonSpans) as $edge) {
             $spans[] = ['start_time' => $edge, 'end_time' => $edge];
         }
-        $summary = ['song_introduction' => $introduction, ...($innerParts === [] ? [] : ['part_song_introductions' => $innerParts])] + $this->prepare->prepare($run->fresh() ?? throw new \RuntimeException('Processing run disappeared'), $spans);
+        // Where each spoken output starts, and the sentence it opens in, decoded before its start is placed (J2).
+        $edgeEvidence = app(OutputEdgeWordTimings::class);
+        $leadIns = [];
+        $cues = $edgeEvidence->cues($run);
+        foreach ([...$sermonSpans, ...$this->resolver->withIntroduction($sermonSpans, $sermonSections, $composition['introduction'] ?? null)] as $span) {
+            $window = $edgeEvidence->leadInWindow($cues, (float) $span['start_time'], $run->duration);
+            $leadIns[$edgeEvidence->kind($edgeEvidence->identity($run, $window))] = $window;
+        }
+        foreach ($run->serviceSections()->whereIn('section_type', [ServiceSectionType::BibleReading, ServiceSectionType::ShortTalk])->orderBy('start_time')->get() as $section) {
+            $window = $edgeEvidence->leadInWindow($cues, (float) $section->start_time, $run->duration);
+            $leadIns[$edgeEvidence->kind($edgeEvidence->identity($run, $window))] = $window;
+        }
+        $summary = ['song_introduction' => $introduction, ...($innerParts === [] ? [] : ['part_song_introductions' => $innerParts])] + $this->prepare->prepare($run->fresh() ?? throw new \RuntimeException('Processing run disappeared'), $spans, extraWindows: $leadIns);
         $run->refresh();
         $knownEdges = array_merge(...array_map(array_values(...), $spans));
         $exposed = $this->sentenceCheck->outputEdges($run, array_values($run->serviceSections()->orderBy('start_time')->get()->all()), $composition['selected_section_ids'], $composition['introduction'] ?? null);
@@ -137,8 +150,60 @@ class PrepareOutputEdgeEvidence
         $summary['sentence_check'] = $this->sentenceCheck->prepare($run, $composition['selected_section_ids'], $composition['introduction'] ?? null);
         $run->refresh();
         $this->resolver->compose($run);
+        $summary['join_check'] = $this->recordJoinCheck($run);
 
         return $summary;
+    }
+
+    /**
+     * Measures the sermon plan's touching joins again where no recorded check still counts, for extraction to call
+     * before it plans. A retry restarts at extraction, after the edge step, and a check measured on older code or
+     * evidence splits nothing, so the join would stay whole with nothing asked (canary 241, 11-28: 26 s of dead air).
+     * As in the edge step (D2), a failure is recorded and never holds the run.
+     */
+    public function renewJoinCheck(MediaProcessingLog $run): void
+    {
+        $joins = app(JoinSpeechEvidence::class);
+
+        try {
+            $plan = $this->resolver->resolve($run, persist: false);
+            $segments = JoinSpeechEvidence::withSplitsRestored($plan['segments'], $plan['metadata']['cue_edge_widening'] ?? []);
+            $unmeasured = array_any(JoinSpeechEvidence::joins($segments), static fn (array $join): bool => $join['touching']
+                && $joins->recordedJoinAt($run, $join['end']) === null);
+
+            if ($unmeasured) {
+                $joins->record($run, $segments);
+            }
+        } catch (\Throwable $exception) {
+            Log::warning('The join check could not be renewed before extraction', [
+                'processing_id' => $run->processing_id,
+                'error' => $exception->getMessage(),
+            ]);
+            $joins->expire($run->fresh() ?? $run, $exception->getMessage(), evenIfNeverRecorded: true);
+        }
+    }
+
+    /**
+     * The join check of the plan as it now stands (J5), recorded only: a failure is reported in the summary
+     * and never holds the run (D2), and the plan it measures is never changed by it.
+     *
+     * @return array<string, mixed>
+     */
+    private function recordJoinCheck(MediaProcessingLog $run): array
+    {
+        try {
+            $plan = $this->resolver->resolve($run);
+
+            return app(JoinSpeechEvidence::class)->record($run, JoinSpeechEvidence::withSplitsRestored($plan['segments'], $plan['metadata']['cue_edge_widening'] ?? []));
+        } catch (\Throwable $exception) {
+            try {
+                app(JoinSpeechEvidence::class)->expire($run->fresh() ?? $run, $exception->getMessage());
+            } catch (\Throwable) {
+                // The check stays recorded-only; J4 still refuses a summary whose evidence is not current.
+            }
+
+            return ['error' => $exception->getMessage()];
+        }
     }
 
     /**

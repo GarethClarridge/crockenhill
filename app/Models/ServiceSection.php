@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Data\ServiceSectionMetadata;
 use App\Data\ServiceSectionMetadataCast;
 use App\Data\TalkSpeakerMetadata;
+use App\Enums\MediaOutputKind;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionStatus;
@@ -14,8 +16,10 @@ use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\TalkReadingPairing;
+use App\Support\BirthdaySong;
 use App\Support\MediaAssetPath;
 use App\Support\MediaProcessingVersion;
+use App\Support\PlayedRecordingPartners;
 use Database\Factories\ServiceSectionFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -49,6 +53,7 @@ use Illuminate\Validation\Rule;
  * @property int|null $published_sermon_id
  * @property string|null $extracted_video_path
  * @property string|null $extracted_audio_path
+ * @property MediaOutputKind|null $output_media_kind
  * @property string|null $asset_disk
  * @property Carbon|null $published_at
  * @property Carbon|null $extracted_at
@@ -98,6 +103,7 @@ class ServiceSection extends Model
         'published_at',
         'extracted_video_path',
         'extracted_audio_path',
+        'output_media_kind',
         'asset_disk',
         'extracted_at',
         'unpublished_expires_at',
@@ -113,6 +119,7 @@ class ServiceSection extends Model
             'media_processing_log_id' => 'integer',
             'church_service_item_id' => 'integer',
             'section_type' => ServiceSectionType::class,
+            'output_media_kind' => MediaOutputKind::class,
             'section_order' => 'integer',
             'start_time' => 'float',
             'end_time' => 'float',
@@ -298,6 +305,25 @@ class ServiceSection extends Model
     }
 
     /**
+     * What this section is cut as. Rows cut before the kind was recorded are video.
+     */
+    public function outputMediaKind(): MediaOutputKind
+    {
+        return $this->output_media_kind ?? MediaOutputKind::Video;
+    }
+
+    /**
+     * The one file a song clip is published from: its video, or for a service
+     * recorded as sound only, its MP3.
+     */
+    public function songClipPath(): ?string
+    {
+        return $this->outputMediaKind() === MediaOutputKind::Audio
+            ? $this->extracted_audio_path
+            : $this->extracted_video_path;
+    }
+
+    /**
      * The disk holding this section's extracted candidate media.
      *
      * A promoted historic candidate records its own disk, because the globally
@@ -324,6 +350,56 @@ class ServiceSection extends Model
     public function hasUnmatchedSongMatch(): bool
     {
         return $this->song_match_type === ServiceSectionSongMatchType::Unmatched;
+    }
+
+    /** A birthday song: a place in the order of service, no output and no question (S13). */
+    public function isBirthdaySong(): bool
+    {
+        return $this->section_type === ServiceSectionType::Song
+            && ($this->metadata?->toArray()[BirthdaySong::METADATA_KEY] ?? false) === true;
+    }
+
+    /**
+     * A song section that plays a recording another song section also plays (register S18): it keeps
+     * its place and title in the order of service but makes no clip. Written by
+     * {@see MarkPlayedRecordingSongs}.
+     */
+    public function isPlayedRecording(): bool
+    {
+        return $this->section_type === ServiceSectionType::Song
+            && ($this->playedRecordingPartnerKeys() !== [] || $this->legacyPlayedRecordingPartnerIds() !== []);
+    }
+
+    /**
+     * The song sections found playing the same recording as this one.
+     *
+     * @return list<int>
+     */
+    public function playedRecordingPartners(): array
+    {
+        $ids = [
+            ...$this->legacyPlayedRecordingPartnerIds(),
+            ...array_map(static fn (ServiceSection $section): int => $section->id, array_values(PlayedRecordingPartners::resolve($this->playedRecordingPartnerKeys()))),
+        ];
+        sort($ids);
+
+        return array_values(array_unique($ids));
+    }
+
+    /** @return list<string> */
+    public function playedRecordingPartnerKeys(): array
+    {
+        $partners = $this->metadata?->toArray()[MarkPlayedRecordingSongs::METADATA_KEY]['partner_keys'] ?? [];
+
+        return is_array($partners) ? array_values(array_filter($partners, 'is_string')) : [];
+    }
+
+    /** @return list<int> */
+    public function legacyPlayedRecordingPartnerIds(): array
+    {
+        $partners = $this->metadata?->toArray()[MarkPlayedRecordingSongs::METADATA_KEY]['partners'] ?? [];
+
+        return is_array($partners) ? array_values(array_map('intval', $partners)) : [];
     }
 
     /**

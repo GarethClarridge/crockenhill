@@ -53,11 +53,28 @@ RUN apt-get update && apt-get upgrade -y \
     && apt-get install -y postgresql-client-$POSTGRES_VERSION \
     && pip3 install --no-cache-dir --break-system-packages \
         --index-url https://download.pytorch.org/whl/cpu \
-        torch torchaudio \
-    && pip3 install --no-cache-dir --break-system-packages resemblyzer transformers==5.17.0 demucs==4.0.1 \
+        torch==2.15.0 torchaudio==2.11.1 \
+    && pip3 install --no-cache-dir --break-system-packages resemblyzer transformers==5.17.0 demucs==4.0.1 speechbrain==1.1.2 \
     && apt-get -y autoremove \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+
+# Speech denoiser: the DeepFilterNet CLI, MIT OR Apache-2.0 (audio-only plan §12.3, B21). Upstream release
+# v0.5.6 publishes no checksums or signatures, so each architecture's artifact is pinned by the sha256 taken
+# when it was fetched from the release (2026-11-19). The aarch64 artifact is byte-identical to the binary
+# heard in listening rounds 1–5. An architecture without a pinned artifact fails the build.
+ARG TARGETARCH
+RUN set -eu; \
+    arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch" in \
+        amd64) asset=x86_64-unknown-linux-musl; sha256=70775e251eee44c0f2451a1e833326cf8bcbbe304d3e7cd12851e6fce72ef7da ;; \
+        arm64) asset=aarch64-unknown-linux-gnu; sha256=14e02a1c0028f3ca0bdf83b62b3336e56ba0556894ef295a95e8573f06557166 ;; \
+        *) echo "No pinned deep-filter artifact for $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /usr/local/bin/deep-filter "https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-$asset"; \
+    echo "$sha256  /usr/local/bin/deep-filter" | sha256sum -c -; \
+    chmod 0755 /usr/local/bin/deep-filter; \
+    /usr/local/bin/deep-filter --version
 
 # Audio classifier weights (scripts/classify_audio.py), baked at the revision
 # the script pins so no run fetches a model at runtime.
@@ -70,6 +87,15 @@ ENV HF_HUB_OFFLINE=1
 ENV TORCH_HOME=/opt/torch
 RUN python3 -c "from demucs.pretrained import get_model; get_model('htdemucs')" \
     && chmod -R a+rX /opt/torch
+
+# Speaker embedding weights (scripts/extract_ecapa_embedding.py), at the revision
+# EcapaSpeakerIdentificationService::MODEL_VERSION names. The warm load creates the
+# one link file speechbrain expects, so runs load read-only and offline.
+ENV SPEAKER_ECAPA_MODEL_DIR=/opt/speechbrain/spkrec-ecapa-voxceleb
+RUN HF_HUB_OFFLINE=0 python3 -c "from huggingface_hub import snapshot_download; snapshot_download('speechbrain/spkrec-ecapa-voxceleb', revision='0f99f2d0ebe89ac095bcc5903c4dd8f72b367286', local_dir='$SPEAKER_ECAPA_MODEL_DIR', allow_patterns=['hyperparams.yaml', 'embedding_model.ckpt', 'mean_var_norm_emb.ckpt', 'classifier.ckpt', 'label_encoder.txt'])" \
+    && rm -rf "$SPEAKER_ECAPA_MODEL_DIR/.cache" \
+    && python3 -c "from speechbrain.inference.speaker import EncoderClassifier; d='$SPEAKER_ECAPA_MODEL_DIR'; EncoderClassifier.from_hparams(source=d, savedir=d, overrides={'pretrained_path': d}, run_opts={'device': 'cpu'})" \
+    && chmod -R a+rX /opt/speechbrain
 
 RUN setcap "cap_net_bind_service=+ep" /usr/bin/php8.4
 

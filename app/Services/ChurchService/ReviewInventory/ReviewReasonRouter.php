@@ -75,6 +75,7 @@ final class ReviewReasonRouter
         'sermon_composition_review_required' => ['RA5', 'recompose the sermon from current evidence'],
         'sermon_audio_loudness_missed' => ['sound treatment', 'existing sound-treatment repair and measurement'],
         'sermon_audio_speech_near_noise' => ['sound treatment', 'existing sound-treatment repair and measurement'],
+        'sermon_recut_much_shorter' => ['audio-only plan §4.10', 'compare the re-cut with the published recording'],
         'song_publication_hold' => ['RA3', 'song boundary repair (the publication review holds the manual-review flag)'],
     ];
 

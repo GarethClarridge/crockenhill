@@ -9,6 +9,7 @@ use App\Contracts\OosSemanticRepairer;
 use App\Contracts\SermonAnalysisInterface;
 use App\Contracts\ServiceStructureInterface;
 use App\Contracts\ServiceTranscriptionInterface;
+use App\Contracts\SpeakerNameExtractor;
 use App\Contracts\TalkTypeClassifier;
 use App\Contracts\TranscriptionServiceInterface;
 use App\Services\ChurchService\OpenAiTalkTypeClassifier;
@@ -24,6 +25,7 @@ use App\Services\Media\Audio\LocalWhisperTranscriptionService;
 use App\Services\Media\Audio\MockServiceTranscriptionService;
 use App\Services\Media\Audio\MockTranscriptionService;
 use App\Services\Media\Audio\OpenAiServiceTranscriptionService;
+use App\Services\Preacher\OpenAiSpeakerNameExtractor;
 use App\Services\Sermon\MockSermonAnalysisService;
 use App\Services\Sermon\SermonAnalysisEvaluationTelemetry;
 use App\Services\Sermon\SermonAnalysisService;
@@ -106,6 +108,7 @@ class AiServiceProvider extends ServiceProvider
         });
 
         $this->app->bind(TalkTypeClassifier::class, OpenAiTalkTypeClassifier::class);
+        $this->app->bind(SpeakerNameExtractor::class, OpenAiSpeakerNameExtractor::class);
 
         $this->app->singleton(OosParserEvaluationTelemetry::class);
         $this->app->bind(OosSemanticAnnotator::class, OpenAiOosSemanticAnnotator::class);

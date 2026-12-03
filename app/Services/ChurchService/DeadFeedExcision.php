@@ -10,6 +10,7 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\Structure\DeadFeedInsideSection;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Video\VideoDeadPictureProbe;
+use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Support\Facades\Log;
@@ -41,6 +42,12 @@ class DeadFeedExcision
     /** Collect once before edge planning, including re-extractions that reuse their RMS log. */
     public function prepare(MediaProcessingLog $log, StorageAdapterHelper $storage): void
     {
+        // A recording with no moving picture has no picture to corroborate a dropout: its
+        // interior silences are kept and flagged, never excised (E20 needs both).
+        if (! app(RequiredMediaOutputs::class)->requiresMainVideo($log)) {
+            return;
+        }
+
         $rms = $this->rms($log);
         if ($rms === null || ! filled($log->source_file_path)) {
             return;
@@ -209,6 +216,29 @@ class DeadFeedExcision
         }
 
         return $result;
+    }
+
+    /**
+     * The MP3's spans of a video run after the same excision the video's took (J4b), or null where the pair no longer
+     * keeps to {@see AudioSpanPair}'s rule: an excision inside a gap the MP3 already removed leaves the lists with
+     * different part counts, and the MP3 is then cut with the video, as before.
+     *
+     * @param  list<ServiceSection>  $sections
+     * @param  list<array{start_time: float, end_time: float}>  $excisedVideo  The video's spans after {@see self::apply()}
+     * @param  list<array{start_time: float, end_time: float}>  $audio  The MP3's spans before any excision
+     * @param  array<string, mixed>|null  $evidence  Explicit evidence for read-only replay, as for {@see self::apply()}
+     * @return list<array{start_time: float, end_time: float}>|null
+     */
+    public function audioSegmentsAfter(MediaProcessingLog $log, array $sections, array $excisedVideo, array $audio, ?array $evidence = null): ?array
+    {
+        $excised = $this->apply($log, $sections, $audio, $evidence)['segments'];
+        try {
+            $excised = AudioSpanPair::guarded($excisedVideo, $excised);
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
+
+        return AudioSpanPair::differs($excisedVideo, $excised) ? $excised : null;
     }
 
     /** @return array<string, mixed>|null */

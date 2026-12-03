@@ -99,13 +99,41 @@ class MediaProcessingRunTransitionService
         ?string $step = null,
         ?string $errorMessage = null
     ): bool {
-        return $this->updateRunFields($processingLog, [
+        $attributes = [
             'status' => ProcessingStatus::Completed,
             'current_step' => ProcessingStep::canonicalize($step ?? 'completed'),
             'completed_at' => now(),
             'error_message' => $errorMessage,
             'dedup_key' => $processingLog->historicImportJobKey(),
-        ]);
+        ];
+
+        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
+
+        if (data_get($metadata, 'manual_review.status') === 'required') {
+            $attributes['processing_metadata'] = $this->closeOpenReview($metadata);
+        }
+
+        return $this->updateRunFields($processingLog, $attributes);
+    }
+
+    /**
+     * A run reaches completion past its hold only by a route that settled it, such as a
+     * re-extraction rather than a confirmation, so a review still marked required is closed,
+     * keeping its reason as history.
+     *
+     * @param  array<string, mixed>  $metadata
+     * @return array<string, mixed>
+     */
+    private function closeOpenReview(array $metadata): array
+    {
+        $metadata['manual_review'] = [
+            ...$metadata['manual_review'],
+            'status' => 'resolved',
+            'resolved_by' => 'completion',
+            'resolved_at' => now()->toIso8601String(),
+        ];
+
+        return $metadata;
     }
 
     /**
@@ -263,6 +291,37 @@ class MediaProcessingRunTransitionService
             speechSegments: $speechSegments,
             confirmedSegmentId: null,
             confirmedByUserId: null,
+            confirmedAt: now()->toIso8601String(),
+        ))->toArray();
+
+        return $processingLog->update([
+            'status' => ProcessingStatus::Pending,
+            'current_step' => 'manual_review_confirmed',
+            'error_message' => null,
+            'processing_metadata' => $metadata,
+        ]);
+    }
+
+    /**
+     * Resolve a run's manual review on the operator's decision, with no segment selection.
+     *
+     * Used when the review asked a question about the cut, not which segment to cut — a
+     * re-cut held for shortening — so the resumed run cuts from its sermon section as before.
+     */
+    public function confirmManualReview(MediaProcessingLog $processingLog, int $userId): bool
+    {
+        $manualReview = $processingLog->processing_metadata->manualReview
+            ?? ProcessingManualReviewMetadata::fromArray($processingLog->manualReviewMetadata());
+
+        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
+        $metadata['manual_review'] = (new ProcessingManualReviewMetadata(
+            status: 'confirmed',
+            reasonCode: $manualReview?->reasonCode,
+            reasonMessage: $manualReview?->reasonMessage,
+            flaggedAt: $manualReview?->flaggedAt,
+            speechSegments: $manualReview instanceof ProcessingManualReviewMetadata ? $manualReview->speechSegments : [],
+            confirmedSegmentId: null,
+            confirmedByUserId: $userId,
             confirmedAt: now()->toIso8601String(),
         ))->toArray();
 

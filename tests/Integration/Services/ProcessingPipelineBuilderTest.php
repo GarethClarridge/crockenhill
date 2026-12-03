@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Enums\ProcessingIntent;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
 use App\Jobs\AwaitHistoricSermonVideoStorage;
@@ -19,6 +20,7 @@ use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateRmsLog;
 use App\Jobs\GenerateThumbnail;
 use App\Jobs\IdentifySpeaker;
+use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\MergeSongContinuations;
 use App\Jobs\PrepareSectionPublicationCandidates;
@@ -26,6 +28,7 @@ use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\ProjectLivestreamServiceStructure;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\ProposeSectionTalkTypes;
+use App\Jobs\PublishWeeklySermon;
 use App\Jobs\RecordCorpusRerunTranscription;
 use App\Jobs\RecordDeferredCorpusRerunMedia;
 use App\Jobs\SendCompletionNotification;
@@ -65,16 +68,17 @@ class ProcessingPipelineBuilderTest extends TestCase
 
         $jobs = $this->builder->buildAudioPipeline($log);
 
-        $this->assertCount(9, $jobs);
+        $this->assertCount(10, $jobs);
         $this->assertInstanceOf(ValidateAudioFile::class, $jobs[0]);
         $this->assertInstanceOf(EnhanceAudio::class, $jobs[1]);
         $this->assertInstanceOf(CreateSermonRecord::class, $jobs[2]);
         $this->assertInstanceOf(IdentifySpeaker::class, $jobs[3]);
         $this->assertInstanceOf(TranscribeAudio::class, $jobs[4]);
         $this->assertInstanceOf(ProcessTranscriptWithAI::class, $jobs[5]);
-        $this->assertInstanceOf(SendCompletionNotification::class, $jobs[6]);
-        $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[7]);
-        $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[8]);
+        $this->assertInstanceOf(PublishWeeklySermon::class, $jobs[6]);
+        $this->assertInstanceOf(SendCompletionNotification::class, $jobs[7]);
+        $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[8]);
+        $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[9]);
     }
 
     #[Test]
@@ -97,7 +101,7 @@ class ProcessingPipelineBuilderTest extends TestCase
 
         $jobs = $this->builder->buildDirectVideoPipeline($log);
 
-        $this->assertCount(12, $jobs);
+        $this->assertCount(13, $jobs);
         $this->assertInstanceOf(ValidateVideoFile::class, $jobs[0]);
         $this->assertInstanceOf(ExtractAudioFromVideo::class, $jobs[1]);
         $this->assertInstanceOf(EnhanceAudio::class, $jobs[2]);
@@ -107,9 +111,10 @@ class ProcessingPipelineBuilderTest extends TestCase
         $this->assertInstanceOf(ProcessTranscriptWithAI::class, $jobs[6]);
         $this->assertInstanceOf(AssessSermonVideoQuality::class, $jobs[7]);
         $this->assertInstanceOf(GenerateThumbnail::class, $jobs[8]);
-        $this->assertInstanceOf(SendCompletionNotification::class, $jobs[9]);
-        $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[10]);
-        $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[11]);
+        $this->assertInstanceOf(PublishWeeklySermon::class, $jobs[9]);
+        $this->assertInstanceOf(SendCompletionNotification::class, $jobs[10]);
+        $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[11]);
+        $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[12]);
     }
 
     #[Test]
@@ -146,7 +151,7 @@ class ProcessingPipelineBuilderTest extends TestCase
 
         $jobs = $this->builder->buildAutoTrimVideoPipeline($log);
 
-        $this->assertCount(18, $jobs);
+        $this->assertCount(19, $jobs);
         $this->assertInstanceOf(ValidateVideoFile::class, $jobs[0]);
         $this->assertInstanceOf(GenerateRmsLog::class, $jobs[1]);
         $this->assertInstanceOf(AnalyzeSegments::class, $jobs[2]);
@@ -162,9 +167,10 @@ class ProcessingPipelineBuilderTest extends TestCase
         $this->assertInstanceOf(ProcessTranscriptWithAI::class, $jobs[12]);
         $this->assertInstanceOf(AssessSermonVideoQuality::class, $jobs[13]);
         $this->assertInstanceOf(GenerateThumbnail::class, $jobs[14]);
-        $this->assertInstanceOf(SendCompletionNotification::class, $jobs[15]);
-        $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[16]);
-        $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[17]);
+        $this->assertInstanceOf(PublishWeeklySermon::class, $jobs[15]);
+        $this->assertInstanceOf(SendCompletionNotification::class, $jobs[16]);
+        $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[17]);
+        $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[18]);
     }
 
     // --- buildLivestreamParallelJobs() ---
@@ -189,7 +195,7 @@ class ProcessingPipelineBuilderTest extends TestCase
 
         $jobs = $this->builder->buildLivestreamChainJobs($log);
 
-        $this->assertCount(22, $jobs);
+        $this->assertCount(24, $jobs);
         $this->assertInstanceOf(AnalyzeSegments::class, $jobs[0]);
         $this->assertInstanceOf(TranscribeFullService::class, $jobs[1]);
         $this->assertInstanceOf(ClassifyServiceAudio::class, $jobs[2]);
@@ -201,19 +207,105 @@ class ProcessingPipelineBuilderTest extends TestCase
         // Second pass: song matching has resolved catalogue songs by now, so the
         // merge can anchor on song identity instead of automated title text.
         $this->assertInstanceOf(ProjectLivestreamServiceStructure::class, $jobs[8]);
-        $this->assertInstanceOf(ProposeSectionTalkTypes::class, $jobs[9]);
-        $this->assertInstanceOf(TranscribeOutputEdges::class, $jobs[10]);
-        $this->assertInstanceOf(ExtractSermon::class, $jobs[11]);
-        $this->assertInstanceOf(SubmitToProcessing::class, $jobs[12]);
-        $this->assertInstanceOf(IdentifySpeaker::class, $jobs[13]);
-        $this->assertInstanceOf(CreateSermonTranscriptFromService::class, $jobs[14]);
-        $this->assertInstanceOf(ProcessTranscriptWithAI::class, $jobs[15]);
-        $this->assertInstanceOf(AssessSermonVideoQuality::class, $jobs[16]);
-        $this->assertInstanceOf(GenerateThumbnail::class, $jobs[17]);
-        $this->assertInstanceOf(PrepareSectionPublicationCandidates::class, $jobs[18]);
-        $this->assertInstanceOf(SendCompletionNotification::class, $jobs[19]);
-        $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[20]);
-        $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[21]);
+        $this->assertInstanceOf(MarkPlayedRecordings::class, $jobs[9]);
+        $this->assertInstanceOf(ProposeSectionTalkTypes::class, $jobs[10]);
+        $this->assertInstanceOf(TranscribeOutputEdges::class, $jobs[11]);
+        $this->assertInstanceOf(ExtractSermon::class, $jobs[12]);
+        $this->assertInstanceOf(SubmitToProcessing::class, $jobs[13]);
+        $this->assertInstanceOf(IdentifySpeaker::class, $jobs[14]);
+        $this->assertInstanceOf(CreateSermonTranscriptFromService::class, $jobs[15]);
+        $this->assertInstanceOf(ProcessTranscriptWithAI::class, $jobs[16]);
+        $this->assertInstanceOf(AssessSermonVideoQuality::class, $jobs[17]);
+        $this->assertInstanceOf(GenerateThumbnail::class, $jobs[18]);
+        $this->assertInstanceOf(PrepareSectionPublicationCandidates::class, $jobs[19]);
+        $this->assertInstanceOf(PublishWeeklySermon::class, $jobs[20]);
+        $this->assertInstanceOf(SendCompletionNotification::class, $jobs[21]);
+        $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[22]);
+        $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[23]);
+    }
+
+    #[Test]
+    public function a_historic_service_cut_as_audio_has_no_video_storage_to_wait_for(): void
+    {
+        $operation = $this->createHistoricImportOperation();
+        $log = MediaProcessingLog::factory()->audio()->pending()->create([
+            'historic_import_operation_id' => $operation->id,
+            'processing_intent' => ProcessingIntent::WholeService,
+        ]);
+
+        $classes = array_map(static fn (object $job): string => $job::class, $this->builder->buildLivestreamChainJobs($log));
+
+        $this->assertNotContains(AwaitHistoricSermonVideoStorage::class, $classes);
+        $this->assertContains(SubmitToProcessing::class, $classes);
+    }
+
+    /**
+     * G18: the weekly publish gate ends every weekly chain; a historic chain keeps its jobs, and so
+     * its offsets, unchanged, since historic sermons are released by the release path.
+     */
+    #[Test]
+    public function only_weekly_chains_end_at_the_publish_gate(): void
+    {
+        $operation = $this->createHistoricImportOperation();
+        $chains = fn (MediaProcessingLog $log): array => [
+            'audio' => $this->builder->buildAudioPipeline($log),
+            'video' => $this->builder->buildDirectVideoPipeline($log),
+            'auto-trim' => $this->builder->buildAutoTrimVideoPipeline($log),
+            'auto-trim post-review' => $this->builder->buildAutoTrimVideoPostReviewChainJobs($log),
+            'livestream' => $this->builder->buildLivestreamChainJobs($log),
+            'livestream post-review' => $this->builder->buildLivestreamPostReviewChainJobs($log),
+        ];
+
+        foreach ([false, true] as $historic) {
+            $log = MediaProcessingLog::factory()->livestream()->pending()->create([
+                'historic_import_operation_id' => $historic ? $operation->id : null,
+            ]);
+
+            foreach ($chains($log) as $chain => $jobs) {
+                $classes = array_map(static fn (object $job): string => $job::class, $jobs);
+                $gate = array_search(PublishWeeklySermon::class, $classes, true);
+
+                if ($historic) {
+                    $this->assertFalse($gate, "historic {$chain}");
+
+                    continue;
+                }
+
+                $this->assertIsInt($gate, $chain);
+                $this->assertSame(SendCompletionNotification::class, $classes[$gate + 1], $chain);
+            }
+        }
+    }
+
+    #[Test]
+    public function a_service_cut_as_audio_assesses_no_video_and_grabs_no_frame_on_any_chain(): void
+    {
+        $log = MediaProcessingLog::factory()->audio()->pending()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+        ]);
+
+        foreach ([
+            'initial' => $this->builder->buildLivestreamChainJobs($log),
+            'post-review' => $this->builder->buildLivestreamPostReviewChainJobs($log),
+            'adopted' => $this->builder->buildAdoptedSermonServiceChainJobs($log),
+        ] as $chain => $jobs) {
+            $classes = array_map(static fn (object $job): string => $job::class, $jobs);
+
+            $this->assertNotContains(AssessSermonVideoQuality::class, $classes, $chain);
+            $this->assertNotContains(GenerateThumbnail::class, $classes, $chain);
+            $this->assertContains(PrepareSectionPublicationCandidates::class, $classes, $chain);
+        }
+    }
+
+    #[Test]
+    public function a_livestream_still_assesses_its_video_and_grabs_a_frame_after_review(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
+
+        $classes = array_map(static fn (object $job): string => $job::class, $this->builder->buildLivestreamPostReviewChainJobs($log));
+
+        $this->assertContains(AssessSermonVideoQuality::class, $classes);
+        $this->assertContains(GenerateThumbnail::class, $classes);
     }
 
     #[Test]
@@ -324,7 +416,7 @@ class ProcessingPipelineBuilderTest extends TestCase
 
         $jobs = $this->builder->buildLivestreamPostReviewChainJobs($log);
 
-        $this->assertCount(13, $jobs);
+        $this->assertCount(14, $jobs);
         $this->assertInstanceOf(ProposeSectionTalkTypes::class, $jobs[0]);
         $this->assertInstanceOf(TranscribeOutputEdges::class, $jobs[1]);
         $this->assertInstanceOf(ExtractSermon::class, $jobs[2]);
@@ -335,9 +427,10 @@ class ProcessingPipelineBuilderTest extends TestCase
         $this->assertInstanceOf(AssessSermonVideoQuality::class, $jobs[7]);
         $this->assertInstanceOf(GenerateThumbnail::class, $jobs[8]);
         $this->assertInstanceOf(PrepareSectionPublicationCandidates::class, $jobs[9]);
-        $this->assertInstanceOf(SendCompletionNotification::class, $jobs[10]);
-        $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[11]);
-        $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[12]);
+        $this->assertInstanceOf(PublishWeeklySermon::class, $jobs[10]);
+        $this->assertInstanceOf(SendCompletionNotification::class, $jobs[11]);
+        $this->assertInstanceOf(PromoteHistoricAssets::class, $jobs[12]);
+        $this->assertInstanceOf(CleanupTemporaryFiles::class, $jobs[13]);
     }
 
     /**
@@ -367,6 +460,7 @@ class ProcessingPipelineBuilderTest extends TestCase
             MergeSongContinuations::class,
             ExtendSongsOverOwnLyrics::class,
             ProjectLivestreamServiceStructure::class,
+            MarkPlayedRecordings::class,
             ProposeSectionTalkTypes::class,
             RecordDeferredCorpusRerunMedia::class,
             CleanupTemporaryFiles::class,

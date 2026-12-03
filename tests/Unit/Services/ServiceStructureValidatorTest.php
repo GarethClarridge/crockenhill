@@ -8,12 +8,16 @@ use App\Data\ServiceStructure;
 use App\Data\ServiceStructureSection;
 use App\Enums\ServiceSectionType;
 use App\Models\Song;
+use App\Services\ChurchService\Structure\ServiceStructureDrawExecutor;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\ValidationContext;
 use App\Services\ChurchService\Structure\ValidationResult;
 use App\Services\Song\SongCatalogueNaming;
 use App\Services\Song\SongTitleResolver;
+use App\Support\SectionReviewFlagPolicy;
+use App\Support\SermonAutoExtractionPolicy;
 use Illuminate\Support\Facades\Config;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
@@ -303,7 +307,7 @@ class ServiceStructureValidatorTest extends TestCase
     }
 
     #[Test]
-    public function an_implausibly_long_sermon_fails_hard(): void
+    public function an_over_long_sermon_is_held_for_review_rather_than_rejected(): void
     {
         $context = new ValidationContext(recordingDuration: 6000.0, speechDuration: 4000.0);
 
@@ -314,7 +318,25 @@ class ServiceStructureValidatorTest extends TestCase
 
         $result = $this->validator->validate($structure, $context);
 
-        $this->assertContains('sermon_duration_out_of_bounds', $result->failureCodes());
+        $sermon = $result->structure->sections[0];
+
+        $this->assertNotContains('sermon_duration_out_of_bounds', $result->failureCodes());
+        $this->assertContains(ServiceStructureValidator::FLAG_MACRO_SECTION, $sermon->reviewFlags);
+        $this->assertTrue(SectionReviewFlagPolicy::requiresManualReview($sermon->type, $sermon->reviewFlags));
+        $this->assertFalse(SermonAutoExtractionPolicy::reviewStatePermitsAutoExtraction(true, $sermon->reviewFlags));
+    }
+
+    #[Test]
+    public function a_sermon_within_the_ceiling_is_not_flagged_as_over_long(): void
+    {
+        $structure = ServiceStructure::fromSections([
+            $this->section('sermon', 0.0, 2700.0),
+            $this->section('song', 2800.0, 3100.0),
+        ]);
+
+        $result = $this->validator->validate($structure, new ValidationContext(recordingDuration: 3200.0, speechDuration: 2700.0));
+
+        $this->assertNotContains(ServiceStructureValidator::FLAG_MACRO_SECTION, $result->structure->sections[0]->reviewFlags);
     }
 
     #[Test]
@@ -329,6 +351,61 @@ class ServiceStructureValidatorTest extends TestCase
         $result = $this->validator->validate($structure, $this->context());
 
         $this->assertContains('sermon_duration_out_of_bounds', $result->failureCodes());
+    }
+
+    /**
+     * 514's tape (stage C part 3, 11-29): reading 0–137 s, the sermon to 300 s, then no sound to the
+     * end. Three draws said exactly that and the floor rejected them; the one it kept ran the sermon
+     * through 1,900 s of silence. A sermon the recording cuts short is a partial recording, not a
+     * mislabelled short talk. Checked through the ensemble's snapshot, which is how draws validate.
+     */
+    #[Test]
+    public function a_short_sermon_after_which_the_recording_holds_no_sound_is_not_rejected(): void
+    {
+        $structure = ServiceStructure::fromSections([
+            $this->section('bible_reading', 0.0, 137.28),
+            $this->section('sermon', 137.84, 300.302),
+        ]);
+
+        $context = ServiceStructureDrawExecutor::contextFromSnapshot(ServiceStructureDrawExecutor::contextSnapshot(
+            $this->tapeThatRunsOut(windowReason: 'window_holds_no_sound', cueAfterSermon: false),
+        ));
+
+        $this->assertNotContains('sermon_duration_out_of_bounds', $this->validator->validate($structure, $context)->failureCodes());
+    }
+
+    #[Test]
+    #[TestWith(['window_holds_no_sound', true], 'more speech after the sermon')]
+    #[TestWith(['transcription_failed', false], 'a tail that may hold sound nobody transcribed')]
+    public function a_short_sermon_the_recording_does_not_cut_short_is_still_rejected(string $windowReason, bool $cueAfterSermon): void
+    {
+        $structure = ServiceStructure::fromSections([
+            $this->section('bible_reading', 0.0, 137.28),
+            $this->section('sermon', 137.84, 300.302),
+        ]);
+
+        $result = $this->validator->validate($structure, $this->tapeThatRunsOut($windowReason, $cueAfterSermon));
+
+        $this->assertContains('sermon_duration_out_of_bounds', $result->failureCodes());
+    }
+
+    private function tapeThatRunsOut(string $windowReason, bool $cueAfterSermon): ValidationContext
+    {
+        $cues = [
+            ['start' => 0.5, 'end' => 137.0, 'text' => 'A reading from 2 Corinthians.'],
+            ['start' => 138.0, 'end' => 300.3, 'text' => 'This morning we turn to the passage we read.'],
+        ];
+
+        if ($cueAfterSermon) {
+            $cues[] = ['start' => 305.0, 'end' => 309.0, 'text' => 'Let us pray.'];
+        }
+
+        return new ValidationContext(
+            recordingDuration: 2198.47,
+            speechDuration: 300.0,
+            cues: $cues,
+            unobservableWindows: [['start' => $cueAfterSermon ? 310.6 : 300.302, 'end' => 2198.47, 'reason' => $windowReason]],
+        );
     }
 
     #[Test]
@@ -552,26 +629,56 @@ class ServiceStructureValidatorTest extends TestCase
         );
     }
 
+    /**
+     * Register S17: a service's slide decks and images are separate things (a notices loop,
+     * a talk, the sermon), not one authored block, so their printed order says nothing about
+     * the performed one. All 28 such inversions on 481 banked runs named the right item.
+     */
     #[Test]
-    public function same_raw_type_items_claimed_out_of_printed_order_are_flagged_not_failed(): void
+    #[DataProvider('separatelyAuthoredRawTypes')]
+    public function separately_authored_items_claimed_out_of_printed_order_receive_only_a_soft_flag(string $rawType): void
     {
-        // Two `presentations` items form a genuine same-type chain. Claiming the
-        // later-printed one first is still worth an operator's eye, but it no
-        // longer blocks the whole service.
         $structure = ServiceStructure::fromSections([
             $this->section('welcome', 0.0, 120.0, oosItemId: 1),
             $this->section('other', 120.0, 300.0, oosItemId: 9),
             $this->section('childrens_talk', 300.0, 800.0, oosItemId: 8),
             $this->section('sermon', 800.0, 2200.0, oosItemId: 4),
         ]);
+        $context = new ValidationContext(
+            recordingDuration: 2430.0,
+            speechDuration: 2300.0,
+            oosItemTypes: [
+                1 => ServiceSectionType::Welcome,
+                4 => ServiceSectionType::Sermon,
+                8 => ServiceSectionType::Other,
+                9 => ServiceSectionType::Other,
+            ],
+            oosItemPositions: [1 => 1, 8 => 3, 4 => 5, 9 => 7],
+            oosItemRawTypes: [8 => $rawType, 9 => $rawType],
+        );
 
-        $result = $this->validator->validate($structure, $this->contextWithSemanticOtherCollision());
+        $result = $this->validator->validate($structure, $context);
 
-        $this->assertNotContains('out_of_order_oos_items', $result->failureCodes());
-        $this->assertContains(
+        $this->assertNotContains(
             ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION,
             $result->structure->sections[2]->reviewFlags,
         );
+        $this->assertContains(
+            ServiceStructureValidator::FLAG_OOS_CROSS_TYPE_INVERSION,
+            $result->structure->sections[2]->reviewFlags,
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function separatelyAuthoredRawTypes(): array
+    {
+        return [
+            'slide decks' => ['presentations'],
+            'images' => ['images'],
+            'custom slides' => ['custom'],
+        ];
     }
 
     #[Test]

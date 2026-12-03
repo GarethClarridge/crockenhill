@@ -8,6 +8,8 @@ use App\Data\ThumbnailMetadata;
 use App\Data\ThumbnailMetadataCast;
 use App\Enums\MediaType;
 use App\Enums\PreacherSource;
+use App\Enums\ProcessingIntent;
+use App\Enums\RecordingAvailability;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonReferenceProvenance;
 use App\Enums\SermonService;
@@ -37,6 +39,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Spatie\Sitemap\Contracts\Sitemapable;
@@ -83,6 +86,8 @@ use Spatie\Sitemap\Tags\Url;
  * @property bool $show_summary
  * @property bool $show_points
  * @property bool $partial_recording
+ * @property RecordingAvailability|null $recording_availability
+ * @property array<string, mixed>|null $recording_metadata how the recording ends, and where `partial_recording` came from
  * @property ?string $transcript_file_path
  * @property ?string $thumbnail_file_path
  * @property ?Carbon $thumbnail_generated_at
@@ -102,6 +107,7 @@ use Spatie\Sitemap\Tags\Url;
  * @property ?string $notes
  * @property ?int $download_count
  * @property ?float $duration
+ * @property ?float $audio_duration the MP3's own measured length, where it was measured (null reads as `duration`)
  * @property ?float $audio_length
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
@@ -169,6 +175,8 @@ class Sermon extends Model implements Sitemapable
         'show_summary', // Toggle to show/hide AI-generated summary
         'show_points', // Toggle to show/hide AI-generated points
         'partial_recording', // Only part of the talk was recorded; the public page says so
+        'recording_metadata',
+        'recording_availability',
         'transcript_file_path', // Renamed from 'transcript_path' for consistency
         'thumbnail_file_path', // Renamed from 'thumbnail_path' for consistency
         'thumbnail_generated_at', // Timestamp when thumbnail was generated
@@ -183,6 +191,7 @@ class Sermon extends Model implements Sitemapable
         'segment_start_time', // Start time of sermon segment in livestream
         'segment_end_time', // End time of sermon segment in livestream
         'duration', // Duration of the sermon in seconds
+        'audio_duration', // The MP3's own measured length; a video run's MP3 can be shorter than its video
         'scripture_passage_id',
         'download_count',
     ];
@@ -211,6 +220,8 @@ class Sermon extends Model implements Sitemapable
             'show_summary' => 'boolean',
             'show_points' => 'boolean',
             'partial_recording' => 'boolean',
+            'recording_metadata' => 'array',
+            'recording_availability' => RecordingAvailability::class,
             'source_type' => SermonSourceType::class,
             'video_quality_status' => SermonVideoQualityStatus::class,
             'video_visibility_override' => SermonVideoVisibilityOverride::class,
@@ -222,6 +233,7 @@ class Sermon extends Model implements Sitemapable
             'preacher_id' => 'integer',
             'scripture_passage_id' => 'integer',
             'duration' => 'float',
+            'audio_duration' => 'float',
         ];
     }
 
@@ -303,6 +315,7 @@ class Sermon extends Model implements Sitemapable
             'scripture_passage_id' => ['nullable', 'integer', 'min:1', 'max:9223372036854775807', 'exists:scripture_passages,id'],
             'download_count' => ['nullable', 'integer', 'min:0', 'max:4294967295'],
             'duration' => ['nullable', 'numeric', 'min:0', 'max:9999999.999'],
+            'audio_duration' => ['nullable', 'numeric', 'min:0', 'max:9999999.999'],
             'summary' => ['nullable', 'string', 'max:1000'],
             'points' => ['nullable', 'array', 'max:100'],
             'points.*' => ['nullable', new SermonPointElement(255)],
@@ -326,7 +339,11 @@ class Sermon extends Model implements Sitemapable
                 'nullable',
                 'uuid',
                 Rule::exists('media_processing_logs', 'processing_id')
-                    ->where('processing_type', MediaType::Livestream->value),
+                    ->where(fn (QueryBuilder $run) => $run->where(fn (QueryBuilder $wholeService) => $wholeService
+                        ->where('processing_intent', ProcessingIntent::WholeService->value)
+                        ->orWhere(fn (QueryBuilder $legacy) => $legacy
+                            ->whereNull('processing_intent')
+                            ->where('processing_type', MediaType::Livestream->value)))),
             ],
         ];
     }
@@ -573,6 +590,48 @@ class Sermon extends Model implements Sitemapable
      *
      * @return bool True if video file exists
      */
+    /**
+     * The MP3's length in seconds: its own measurement where one was recorded, otherwise the sermon's
+     * duration, which is right for every sermon whose MP3 was cut whole with its video.
+     */
+    public function audioDurationSeconds(): ?float
+    {
+        return $this->audio_duration !== null && $this->audio_duration > 0.0 ? $this->audio_duration : $this->duration;
+    }
+
+    /** A confirmed sermon whose recording is lost or unusable: its record is kept, with no media. */
+    public function hasNoRecording(): bool
+    {
+        return $this->recording_availability === RecordingAvailability::NoRecording;
+    }
+
+    /**
+     * R2: what a sermon kept without a recording takes on when a verified recording is attached.
+     *
+     * It has a recording again, so the public page, the API and readiness must say so; the reason
+     * it had none is kept as provenance under `recovered_from_no_recording` (review finding 12).
+     *
+     * @return array{recording_availability?: RecordingAvailability, recording_metadata?: array<string, mixed>}
+     */
+    public function recordingRecoveredAttributes(): array
+    {
+        if (! $this->hasNoRecording()) {
+            return [];
+        }
+
+        $metadata = $this->recording_metadata ?? [];
+        $previous = is_array($metadata['no_recording'] ?? null) ? $metadata['no_recording'] : [];
+        unset($metadata['no_recording']);
+
+        return [
+            'recording_availability' => RecordingAvailability::Available,
+            'recording_metadata' => [
+                ...$metadata,
+                'recovered_from_no_recording' => [...$previous, 'recovered_at' => now()->toIso8601String()],
+            ],
+        ];
+    }
+
     public function hasVideo(): bool
     {
         return filled($this->video_file_path);
@@ -632,6 +691,21 @@ class Sermon extends Model implements Sitemapable
      * apply exactly the same rule; two copies could drift into disagreeing about
      * which titles are safe to replace.
      */
+    /**
+     * Whether this sermon was already recorded before the run now processing it
+     * began: a re-cut of an existing sermon rather than one the run created.
+     *
+     * Timestamps are whole seconds, so a row written in the second before the run
+     * is not taken as older; a sermon being re-cut is years old, and a run creates
+     * its own sermon well after it starts.
+     */
+    public function predatesRun(MediaProcessingLog $run): bool
+    {
+        return $this->created_at !== null
+            && $run->created_at !== null
+            && $this->created_at->lt($run->created_at->copy()->subSecond());
+    }
+
     public function titleMayBeReplacedByAnalysis(): bool
     {
         return match ($this->title_provenance) {

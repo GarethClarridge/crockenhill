@@ -31,6 +31,16 @@ class SermonDateFormatter
     }
 
     /**
+     * The ISO 8601 duration of the sermon's MP3, which can be shorter than its video (review finding 5).
+     */
+    public function audioDurationIso8601(Sermon $sermon): ?string
+    {
+        $seconds = $sermon->audioDurationSeconds();
+
+        return SermonContentFormatter::iso8601Duration($seconds === null ? null : (int) $seconds);
+    }
+
+    /**
      * Get various formatted date strings for the sermon.
      *
      * @return array{human: string, iso: string, short: string}

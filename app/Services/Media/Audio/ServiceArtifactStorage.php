@@ -32,6 +32,74 @@ final class ServiceArtifactStorage
     public const UNRESOLVED_DATE = 'unknown-date';
 
     /**
+     * Synthetic processing IDs standing for one part of a run recorded in parts.
+     *
+     * A service recorded in parts is transcribed one part at a time, each under its own ID so the
+     * transcriber's chunking and logging stay per part. Without this map the artifacts those calls
+     * write would look for a row that does not exist: unrecorded, under the unresolved date, and
+     * lost to the run. Scoped, they land beside the parent run's artifacts, recorded on its row
+     * under a part-prefixed kind (`part-1-raw`, `part-2-audio`) so no reader of the run's own
+     * `audio` or `raw` can take one part for the whole service.
+     *
+     * @var array<string, array{parent: string, ordinal: int, axis_offset_seconds: float}>
+     */
+    private static array $partScopes = [];
+
+    /**
+     * Record artifacts written under `$partProcessingId` on the parent run until {@see self::endPartScope()}.
+     */
+    public static function beginPartScope(string $partProcessingId, string $parentProcessingId, int $ordinal, float $axisOffsetSeconds): void
+    {
+        self::$partScopes[$partProcessingId] = [
+            'parent' => $parentProcessingId,
+            'ordinal' => $ordinal,
+            'axis_offset_seconds' => $axisOffsetSeconds,
+        ];
+    }
+
+    public static function endPartScope(string $partProcessingId): void
+    {
+        unset(self::$partScopes[$partProcessingId]);
+    }
+
+    /**
+     * The kind an artifact written under this ID is recorded as.
+     */
+    private function scopedKind(string $processingId, string $kind): string
+    {
+        $scope = self::$partScopes[$processingId] ?? null;
+
+        return $scope === null ? $kind : 'part-'.$scope['ordinal'].'-'.$kind;
+    }
+
+    /**
+     * The run whose row records an artifact written under this ID.
+     */
+    private function owningProcessingId(string $processingId): string
+    {
+        return self::$partScopes[$processingId]['parent'] ?? $processingId;
+    }
+
+    /**
+     * @param  array<string, mixed>  $context
+     * @return array<string, mixed>
+     */
+    private function scopedContext(string $processingId, array $context): array
+    {
+        $scope = self::$partScopes[$processingId] ?? null;
+
+        if ($scope === null) {
+            return $context;
+        }
+
+        return [
+            ...$context,
+            'part_ordinal' => $scope['ordinal'],
+            'axis_offset_seconds' => $scope['axis_offset_seconds'],
+        ];
+    }
+
+    /**
      * Repairs use hash-derived kinds and a locked run transaction. Reuse an orphan
      * left by an interrupted transaction, but never replace conflicting evidence.
      *
@@ -56,6 +124,35 @@ final class ServiceArtifactStorage
         $this->record($processingId, $kind, $this->artifactDisk(), $path, $context);
 
         return $path;
+    }
+
+    /**
+     * The kind to write a new artifact under so that no file already on the disk is replaced.
+     *
+     * {@see self::putJson()} replaces in place, which is right for a retry and wrong for text
+     * that must stay as the way back: a re-transcription that took the path of an older
+     * `normalized` file would destroy it. When the plain kind's path is free it is returned
+     * unchanged; otherwise the kind is suffixed with the time, then with a counter.
+     */
+    public function unusedKind(string $processingId, string $kind): string
+    {
+        $disk = Storage::disk($this->artifactDisk());
+
+        if (! $disk->exists($this->pathForKind($processingId, $kind, []))) {
+            return $kind;
+        }
+
+        $stamped = $kind.'-'.now()->utc()->format('Ymd-His');
+
+        for ($counter = 1; $counter < 1000; $counter++) {
+            $candidate = $counter === 1 ? $stamped : $stamped.'-'.$counter;
+
+            if (! $disk->exists($this->pathForKind($processingId, $candidate, []))) {
+                return $candidate;
+            }
+        }
+
+        throw new RuntimeException('No unused artifact path for kind '.$kind);
     }
 
     /**
@@ -98,11 +195,12 @@ final class ServiceArtifactStorage
             return $path;
         }
 
-        $log = MediaProcessingLog::query()->where('processing_id', $processingId)->first();
+        $log = MediaProcessingLog::query()->where('processing_id', $this->owningProcessingId($processingId))->first();
+        $recordedKind = $this->scopedKind($processingId, $kind);
         $conflicting = false;
 
         foreach ($this->recordedEntries($log) as $entry) {
-            if (($entry['kind'] ?? null) !== $kind) {
+            if (($entry['kind'] ?? null) !== $recordedKind) {
                 continue;
             }
 
@@ -139,7 +237,9 @@ final class ServiceArtifactStorage
      */
     public function archiveAudio(string $processingId, string $sourcePath, array $context = []): string
     {
-        $path = $this->audioLocation($processingId)['path'];
+        $path = self::isPartScoped($processingId)
+            ? str_replace('service-transcripts/', ServiceArtifactDisk::AUDIO_PREFIX, $this->basePath($processingId)).'.mp3'
+            : $this->audioLocation($processingId)['path'];
         $stream = fopen($sourcePath, 'rb');
 
         if (! is_resource($stream)) {
@@ -254,13 +354,20 @@ final class ServiceArtifactStorage
         return $artifacts;
     }
 
+    private static function isPartScoped(string $processingId): bool
+    {
+        return isset(self::$partScopes[$processingId]);
+    }
+
     private function basePath(string $processingId): string
     {
-        $log = MediaProcessingLog::query()->where('processing_id', $processingId)->first();
+        $owner = $this->owningProcessingId($processingId);
+        $log = MediaProcessingLog::query()->where('processing_id', $owner)->first();
         $date = $log?->extracted_date?->format('Y-m-d') ?? self::UNRESOLVED_DATE;
         $service = $log?->extracted_service->value ?? 'other';
+        $part = self::isPartScoped($processingId) ? '.part-'.self::$partScopes[$processingId]['ordinal'] : '';
 
-        return "service-transcripts/{$date}/{$service}-{$processingId}";
+        return "service-transcripts/{$date}/{$service}-{$owner}{$part}";
     }
 
     private function slug(string $kind): string
@@ -280,7 +387,9 @@ final class ServiceArtifactStorage
      */
     private function record(string $processingId, string $kind, string $disk, string $path, array $context = []): void
     {
-        $log = MediaProcessingLog::query()->where('processing_id', $processingId)->first();
+        $context = $this->scopedContext($processingId, $context);
+        $kind = $this->scopedKind($processingId, $kind);
+        $log = MediaProcessingLog::query()->where('processing_id', $this->owningProcessingId($processingId))->first();
 
         if ($log === null) {
             return;

@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Enums\HistoricImportArtifactKind;
 use App\Enums\SermonPublicationState;
+use App\Models\HistoricImportArtifact;
 use App\Models\HistoricImportOperation;
 use App\Models\HistoricImportReleaseAttempt;
 use App\Models\Sermon;
@@ -17,6 +18,7 @@ use App\Services\Import\HistoricSermonPublicationService;
 use App\Services\Import\HistoricSermonReleaseAuthorisation;
 use App\Support\CanonicalJson;
 use Illuminate\Console\Command;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -115,36 +117,29 @@ class ReleaseHistoricImportBatchCommand extends Command
                 $authorisation,
             );
             $remaining = $this->remainingQuarantine($operation);
-            $artifact = $artifacts->writeJson(
-                operation: $operation,
-                artifactKey: "release-batch-{$authorisation['batch_key']}",
-                kind: HistoricImportArtifactKind::AcceptanceReport,
-                relativePath: "release/{$authorisation['batch_key']}.json.enc",
-                payload: [
-                    'format' => 'crockenhill-historic-release-batch',
-                    'version' => 1,
-                    'operation_id' => $operation->operation_id,
-                    'target_fingerprint' => $operation->target_fingerprint,
-                    'authorisation_id' => $authorisation['authorisation_id'],
-                    'batch_key' => $authorisation['batch_key'],
-                    'roles' => $authorisation['roles'],
-                    'observation_ends_at' => $authorisation['observation_ends_at'],
-                    'released_sermon_ids' => array_map(static fn (Sermon $sermon): int => $sermon->id, $released['sermons']),
-                    'released_song_video_ids' => array_map(static fn (SongVideo $video): int => $video->id, $released['song_videos']),
-                    'released_song_usage_report_ids' => array_map(
-                        static fn (SongUsageReport $report): int => $report->id,
-                        $released['song_usage_reports'],
-                    ),
-                    /**
-                     * HIR7: which attempt owned this batch, and what it owns at
-                     * each destination. A later recovery exercise verifies its
-                     * object claims against this rather than against a count.
-                     */
-                    'release_ledger' => $this->releaseLedger($operation, $authorisation),
-                    'remaining_quarantined' => $remaining,
-                ],
-                redact: false,
-            );
+            $artifact = $this->releaseReport($artifacts, $operation, $authorisation['batch_key'], [
+                'format' => 'crockenhill-historic-release-batch',
+                'version' => 1,
+                'operation_id' => $operation->operation_id,
+                'target_fingerprint' => $operation->target_fingerprint,
+                'authorisation_id' => $authorisation['authorisation_id'],
+                'batch_key' => $authorisation['batch_key'],
+                'roles' => $authorisation['roles'],
+                'observation_ends_at' => $authorisation['observation_ends_at'],
+                'released_sermon_ids' => array_map(static fn (Sermon $sermon): int => $sermon->id, $released['sermons']),
+                'released_song_video_ids' => array_map(static fn (SongVideo $video): int => $video->id, $released['song_videos']),
+                'released_song_usage_report_ids' => array_map(
+                    static fn (SongUsageReport $report): int => $report->id,
+                    $released['song_usage_reports'],
+                ),
+                /**
+                 * HIR7: which attempt owned this batch, and what it owns at
+                 * each destination. A later recovery exercise verifies its
+                 * object claims against this rather than against a count.
+                 */
+                'release_ledger' => $this->releaseLedger($operation, $authorisation),
+                'remaining_quarantined' => $remaining,
+            ]);
             $journal->append($operation, 'release_batch_completed', [
                 'authorisation_id' => $authorisation['authorisation_id'],
                 'batch_key' => $authorisation['batch_key'],
@@ -170,6 +165,38 @@ class ReleaseHistoricImportBatchCommand extends Command
 
             return self::FAILURE;
         }
+    }
+
+    /** @param  array<string, mixed>  $payload */
+    private function releaseReport(
+        HistoricImportArtifactWriter $artifacts,
+        HistoricImportOperation $operation,
+        string $batchKey,
+        array $payload,
+    ): HistoricImportArtifact {
+        $key = "release-batch-{$batchKey}";
+        $existing = $operation->artifacts()->where('artifact_key', $key)->first();
+        if ($existing !== null) {
+            $recorded = json_decode($artifacts->read($existing), true, flags: JSON_THROW_ON_ERROR);
+            // Remaining quarantine describes the first release and can change as other batches complete.
+            $snapshot = ['remaining_quarantined' => true];
+            if ($existing->kind !== HistoricImportArtifactKind::AcceptanceReport
+                || ! is_array($recorded) || ! is_array($recorded['remaining_quarantined'] ?? null)
+                || CanonicalJson::hash(array_diff_key($recorded, $snapshot)) !== CanonicalJson::hash(array_diff_key($payload, $snapshot))) {
+                throw new RuntimeException('Historic release report differs from this batch and attempt.');
+            }
+
+            return $existing;
+        }
+
+        return $artifacts->writeJson(
+            operation: $operation,
+            artifactKey: $key,
+            kind: HistoricImportArtifactKind::AcceptanceReport,
+            relativePath: "release/{$batchKey}.json.enc",
+            payload: $payload,
+            redact: false,
+        );
     }
 
     /**

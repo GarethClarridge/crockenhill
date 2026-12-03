@@ -59,7 +59,6 @@ class InventoryHistoricVideoPilotCommandTest extends TestCase
         $manifestHash = str_repeat('a', 64);
         $operation = $this->createHistoricImportOperation(attributes: [
             'manifest_hashes' => ['historic_video' => $manifestHash],
-            'max_cost_minor_units' => 1_000,
         ]);
         $processingId = '11111111-1111-4111-8111-111111111111';
         $batchRoot = 'historic-batches/'.str_repeat('b', 64);

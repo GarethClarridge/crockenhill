@@ -7,11 +7,30 @@ they touch `.env.production` or production data rather than the repository.
 it begins with the speaker-identification items and should be added to as further
 deploy-time actions arise. Tick items off here when they are done, with the date.
 
-**2026-11-17:** none of these statuses has been checked since 10-16. The server visit
-(video plan §4.1f, work package W10) reconciles every item. Item 1 must be confirmed before any
-processing runs on production. Items 3 and 4 are settled before the production binding map is
-enumerated. The visit also records production's processing settings and capacity (transcription
-provider, `nproc`, memory, image contents), which this list has never covered.
+**2026-11-17 W10 reconciliation** against deployed image `589d2d5a6`. The visit was read-only.
+The dated dispositions below supersede the earlier counts and statuses where they differ.
+
+| Item | Disposition |
+|---|---|
+| 1 | **Open before processing.** The effective setting and `.env.production` both had speaker identification enabled. |
+| 2 | **Carried.** 21 of 25 active profiles have zero centroids. Deactivation is still pending. |
+| 3 | **Carried for confirmation.** One sermon currently has the exact fallback label and default source, production ID 764 (2026-01-25 morning). The earlier list of 53 needs reconciling against current sermon IDs and assignments before using its proposals. |
+| 4 | **Carried for listening.** The three probable voice mismatches still need identification and a disposition before enumerating bindings. |
+| 5 | **Effective behaviour verified.** Only sermons are public. Neither exposure variable is set explicitly, so the desired restricted default is in effect. |
+| 6 | **Carried for directory verification.** Both old RSS endpoints return 301 and both new feeds advertise their new URL. Apple Podcasts Connect and Spotify for Podcasters still need checking. |
+| 7 | **Public heading checked.** Page 58 is Talks, has attached media, and its rendered heading image returns 200. A separate Talks page card image remains unverified. |
+
+**2026-12-02/03 W10 refresh** on production image `55fc49797`. The visit was read-only.
+
+| Item | Current disposition |
+|---|---|
+| 1 | **Open before processing.** Effective configuration and `.env.production` both show speaker identification enabled in `enforce` mode. |
+| 2 | **Open.** 21 of 25 active profiles still have all-zero centroids. |
+| 3 | **One production fallback remains.** ID 764 (2026-01-25 morning) is the only exact default "Visiting Speaker" label. Hold its binding to local 960 pending confirmation. The historical 53 were a local worklist and are not a production patch. |
+| 4 | **Listening remains open.** The three voice discrepancies map to production IDs 26 (Andy Laws), 130/475/543 (Dave Manderscheid) and 92 (John Stevens). Keep these rows and labels as they stand and exclude the disputed recordings from any newly confirmed voice reference set until adjudicated. |
+| 5 | **Restricted default verified.** Only sermons are public. Neither exposure variable is explicitly set. |
+| 6 | **Public endpoints verified.** Both legacy feeds return 301 and the current feeds advertise the new canonical URLs. Directory-side confirmation remains open. |
+| 7 | **Page heading verified.** Page 58 has a heading media record and its publicly rendered image responds. A separate Talks page card was not found on the public home, Christ or Church pages. |
 
 ---
 
@@ -160,9 +179,72 @@ page in admin (or copy the files to `…/talks.webp`).
 
 ---
 
+## 8. Archive every production sermon media file before any re-cut (audio-only service plan Q3a)
+
+**Status:** not started · **Urgency:** before any re-cut of a public sermon is published
+
+Re-cutting replaces a sermon's published audio. The 2014–2020 recordings exist only on production, and
+production's copies of every other year are not proven to match the local archive. Take a listing of every
+sermon media object production serves (path, size, sha256), copy every object to storage outside production,
+and verify each copy against the listing. Nothing is deleted or changed on production. Also check that production
+holds the 35 2003–13 files that are local only and absent from the August archive copy (`reclaimed-20260826`),
+listed in the audio-only plan §2 and `storage/scratch/q6q7-20261118/hashes.json`. Done when the copy's
+manifest matches the listing exactly, with the manifest kept beside the copy. See
+`docs/plans/AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md` §7 Q3.
+
+---
+
+## 9. Turn on the new speaker naming in shadow (video plan §4.1f W12)
+
+**Status:** not started · **Urgency:** with or after the deploy that ships `b0c5d67aa` and later
+
+The W10 refresh found the two November 26 migrations and baked ECAPA weights already present
+on production. The restored snapshot has zero `speaker_embeddings` rows and 698 manually named
+sermons, including 28 "Mark Drury" labels dated 2025 onward. Review those labels before enrolling
+them. The effective setting is already `enforce` with speaker identification enabled.
+
+This replaces the profile matching that item 1 switches off. The weekly job now embeds the recording with
+ECAPA and applies the naming rule (register P9–P11). Until step 4 passes, `enforce` is not allowed.
+
+1. **Before the deploy:** make sure `.env.production` does not have both
+   `SPEAKER_IDENTIFICATION_ENABLED=true` and `SPEAKER_IDENTIFICATION_MODE=enforce`. The deployed setting was
+   enabled on 11-17 (item 1) and its mode was not recorded; with both, the new code names sermons at once.
+2. **Deploy.** The pipeline migrates before the container swap, which covers
+   `2026_11_26_090000_add_service_section_id_to_speaker_embeddings_table` and
+   `2026_11_26_150000_add_audible_share_to_speaker_embeddings_table`. The image bakes in the ECAPA
+   weights, so check its size fits the droplet.
+3. **Build the voice library on production.** `speaker_embeddings` starts empty there, and an empty library
+   names nobody. The library counts only sermons whose `preacher_source` is `id3` or `manual`, so first
+   count production's rows by `preacher_source`, and review any 2025-or-later "Mark Drury" labels in that
+   set (the operator doubts those: the old pipeline sometimes defaulted to Mark). Then preview
+   `php artisan speakers:embed`, and run it with `--apply` (about 9 s a recording on the development
+   machine; production capacity is unmeasured). Check with `php artisan speakers:name --measure`.
+4. **Enable in shadow:** `SPEAKER_IDENTIFICATION_ENABLED=true`, `SPEAKER_IDENTIFICATION_MODE=shadow`;
+   restart the app and queue containers. Shadow records each verdict on the run
+   (`processing_metadata.speaker_identification`) and in the talk's `predicted` entry, and names nothing.
+   Check the first weeks by ear, then decide on `enforce`.
+   **Decide it on the visitor false-name rate**, not the overall figure: unnamed weekly sermons are mostly
+   visitors, and the measurement has only 5 voice-named visitor recordings: 3 right, and the other 2 are
+   faults in the data, not in the voice (video plan §4.1f W12, 11-26). With an empty library the weekly job records `skipped_no_library` and flags nothing.
+
+**Known limit:** the weekly pipeline does not collect written names. `speakers:extract-names` is a command
+only, so on a new recording only the voice-alone bar can name; a speaker with fewer than ten confirmed
+recordings is proposed or waits.
+
+---
+
+## 10. Withdraw sermon audio that holds another sermon's recording
+
+After the release that adds the `wrong_recording` reason, and before item 9 step 3 so no copy enters the
+voice library. First: production's sermon of 2006-05-28 evening, "God's Soverign Favour To David", holds
+a copy of the 2006-05-14 "Ambition" recording (local row 284; operator listened 2026-11-26). The same applies to
+four more (local rows 205, 271, 283 and 526, copies of 78, 116, 279 and 525). Confirm each production file
+is the same copy, then run `php artisan sermons:record-without-recording <production id> wrong_recording
+--evidence="Copy of <date> <title>" --judged-sha256=<hash of that file>`. 194 and 291 are to be
+flagged, not unlinked (their audio is not the filed sermon; video plan §4.1f W12).
+
+---
+
 ## Not on this list
 
-Re-enabling speaker identification is **not** a pending action — it is a decision that
-depends on re-enrolling profiles from production's ~700 hand-assigned sermons, and
-possibly on adopting a different encoder. See §10.5, §11 and §12.7 of the root-cause
-record.
+The old Resemblyzer profiles are not re-enrolled: the ECAPA library (item 9) replaced them.

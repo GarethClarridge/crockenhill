@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\MailgunInboundWebhookController;
 use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\NoticesCalendarController;
 use App\Http\Controllers\Api\SermonApiController;
+use App\Http\Middleware\RedirectAbsorbedSermon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -25,7 +26,7 @@ Route::prefix('sermons')->name('api.sermons.')->group(function () {
         ->name('index');
 
     Route::get('{sermon}', [SermonApiController::class, 'show'])
-        ->middleware('throttle:api')
+        ->middleware(['throttle:api', RedirectAbsorbedSermon::class])
         ->name('show');
 });
 

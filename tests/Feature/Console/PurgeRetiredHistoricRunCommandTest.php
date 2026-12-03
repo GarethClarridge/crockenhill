@@ -134,6 +134,7 @@ class PurgeRetiredHistoricRunCommandTest extends TestCase
             'rms_log_path' => $rms,
             'audio_timeline_path' => $classes,
             'processing_metadata' => [
+                'created_sermon_ids' => [$sermon->id],
                 'historic_import' => [
                     'operation_id' => $this->operation->operation_id,
                     'manifest_item_key' => '2024-05-12-evening',

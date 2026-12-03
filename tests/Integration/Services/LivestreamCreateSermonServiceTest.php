@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Services;
 
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\Video\VideoStorageService;
@@ -73,6 +74,29 @@ class LivestreamCreateSermonServiceTest extends TestCase
         $this->assertSame(3600.0, $result['duration']);
     }
 
+    #[Test]
+    public function it_resumes_a_service_recorded_as_sound(): void
+    {
+        $log = MediaProcessingLog::factory()->audio()->manualReviewRequired()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'source_file_path' => 'uploads/service.mp3',
+        ]);
+        $segment = LivestreamSegment::factory()->forProcessingLog($log->id)->speech()->create([
+            'start_time' => 700,
+            'end_time' => 2500,
+            'duration' => 1800,
+        ]);
+
+        $this->mock(MediaProcessingRunTransitionService::class)
+            ->shouldReceive('confirmSermonSegment')->once();
+        $this->mock(ProcessingRunOrchestrator::class)
+            ->shouldReceive('resumeAfterManualReview')->once();
+        $this->mockStorageAllowsFile('uploads/service.mp3');
+        $this->app->forgetInstance(LivestreamCreateSermonService::class);
+
+        $this->assertSame($segment->id, $this->makeService()->resumeUsingLongestSpeechSegment($log->processing_id)['segment_id']);
+    }
+
     // ── Validation failures ───────────────────────────────────────────────────
 
     #[Test]
@@ -93,7 +117,7 @@ class LivestreamCreateSermonServiceTest extends TestCase
         ]);
 
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Only livestream runs');
+        $this->expectExceptionMessage('Only whole-service runs');
 
         $this->makeService()->resumeUsingLongestSpeechSegment($log->processing_id);
     }
@@ -124,7 +148,7 @@ class LivestreamCreateSermonServiceTest extends TestCase
         $this->app->forgetInstance(LivestreamCreateSermonService::class);
 
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('source video file is no longer available');
+        $this->expectExceptionMessage('source recording is no longer available');
 
         $this->makeService()->resumeUsingLongestSpeechSegment($log->processing_id);
     }
@@ -137,7 +161,7 @@ class LivestreamCreateSermonServiceTest extends TestCase
         ]);
 
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('No source video path recorded');
+        $this->expectExceptionMessage('No source recording path recorded');
 
         $this->makeService()->resumeUsingLongestSpeechSegment($log->processing_id);
     }

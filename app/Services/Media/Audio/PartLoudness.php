@@ -43,6 +43,12 @@ final readonly class PartLoudness
         return new self($duration, null, $reason, raw: $raw);
     }
 
+    /** This part with the pause margin of its original sound, where treatment settings did not measure one. */
+    public function withPauseRelative(?float $pauseRelative): self
+    {
+        return new self($this->duration, $this->measured, $this->untreatedReason, $this->workingGainDb, $this->raw, $this->denoise, $pauseRelative, $this->plainGainDb);
+    }
+
     public function isTreated(): bool
     {
         return $this->measured !== null;

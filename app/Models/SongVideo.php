@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
 use Database\Factories\SongVideoFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -19,7 +20,9 @@ use Illuminate\Validation\Rule;
  * @property int $song_id
  * @property int|null $service_section_id
  * @property int|null $church_service_id
- * @property string $video_file_path
+ * @property string $video_file_path the clip's one file, video or (for a service recorded as sound) MP3
+ * @property MediaOutputKind $media_kind
+ * @property string $mime_type
  * @property float|null $duration
  * @property Carbon|null $recorded_date
  * @property bool $is_featured
@@ -49,6 +52,16 @@ class SongVideo extends Model
     use HasFactory;
 
     /**
+     * Every clip is a video unless it is cut from a service recorded as sound only.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'media_kind' => 'video',
+        'mime_type' => 'video/mp4',
+    ];
+
+    /**
      * @var list<string>
      */
     protected $fillable = [
@@ -56,6 +69,8 @@ class SongVideo extends Model
         'service_section_id',
         'church_service_id',
         'video_file_path',
+        'media_kind',
+        'mime_type',
         'duration',
         'recorded_date',
         'is_featured',
@@ -76,6 +91,7 @@ class SongVideo extends Model
             'recorded_date' => 'date',
             'duration' => 'float',
             'publication_state' => SermonPublicationState::class,
+            'media_kind' => MediaOutputKind::class,
         ];
     }
 

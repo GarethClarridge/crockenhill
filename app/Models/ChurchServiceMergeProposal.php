@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
+ * @property list<string> $included_source_hashes
  * @property list<array<string, mixed>> $proposed_items
  * @property list<array<string, mixed>> $conflicts
  * @property ChurchServiceProposalStatus $status

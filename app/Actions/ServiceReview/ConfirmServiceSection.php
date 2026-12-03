@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\ServiceReview;
 
+use App\Actions\AcceptSermonRecutShortening;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
@@ -21,9 +22,15 @@ class ConfirmServiceSection
      */
     public function execute(ServiceSection $section, int $userId): void
     {
+        $flags = $section->metadata?->toArray()['review_flags'] ?? [];
+        $flags = is_array($flags) ? array_values(array_filter($flags, 'is_string')) : [];
+
         $this->apply($section, $userId);
 
         $section->save();
+
+        // Confirming a sermon held as a much shorter re-cut accepts the re-cut and resumes its run.
+        app(AcceptSermonRecutShortening::class)->execute($section, $flags, $userId);
     }
 
     /**

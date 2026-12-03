@@ -18,6 +18,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Queries\ReviewInboxQuery;
+use App\Queries\ServiceReviewDashboardQuery;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Song\SongLyricOcrService;
@@ -396,6 +397,91 @@ class MatchSongsFromTranscriptTest extends TestCase
 
         $this->assertSame(ServiceSectionSongMatchType::Confirmed, $section->song_match_type);
         $this->assertSame(['heard', 'planned'], $section->metadata['identity_sources']);
+    }
+
+    /**
+     * The model writes the title "as heard" with the order of service in its prompt, so inside a
+     * damaged block "heard" can echo "planned". The two are one source there.
+     */
+    #[Test]
+    public function a_planned_song_heard_in_a_suspect_transcript_block_stays_inferred(): void
+    {
+        $song = Song::factory()->create(['title' => 'Be Thou My Vision', 'canonical_key' => 'be thou my vision', 'lyrics_plain' => self::BE_THOU_MY_VISION]);
+
+        $log = $this->runWithSungTranscript('Thank you. Thank you.');
+        $log->putServiceTranscriptPath((string) $log->serviceTranscriptPath(), [], [
+            (new SuspectTranscriptBlock(0.0, 5000.0, SuspectTranscriptBlock::REASON_REPEATED_PHRASE, 96, 48.0))->toArray(),
+        ]);
+        $this->planSong($log, $song->id);
+        $section = $this->hintedSongSection($log, 'Be Thou My Vision');
+
+        $this->runSongMatching($log);
+        $section->refresh();
+
+        $this->assertSame(['heard', 'planned'], $section->metadata['identity_sources']);
+        $this->assertContains(SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT, $section->metadata['review_flags']);
+        $this->assertSame(ServiceSectionSongMatchType::Inferred, $section->song_match_type);
+    }
+
+    /**
+     * Register S13: a birthday song keeps its place in the order of service, but is never a
+     * song output or a question.
+     */
+    #[Test]
+    public function a_birthday_song_makes_no_match_and_asks_no_question(): void
+    {
+        $log = $this->runWithSungTranscript('Happy birthday to you, happy birthday to you.');
+        $section = $this->hintedSongSection($log, 'Happy birthday to you');
+        $section->forceFill(['title' => 'Happy Birthday', 'confidence' => 0.6])->save();
+
+        $this->runSongMatching($log);
+        $section->refresh();
+
+        $this->assertSame(ServiceSectionType::Song, $section->section_type);
+        $this->assertNull($section->song_match_type);
+        $this->assertFalse($section->needs_manual_review);
+        $this->assertSame([], $section->metadata->toArray()['review_flags'] ?? []);
+        $this->assertTrue($section->isBirthdaySong());
+        $this->assertSame([], app(ServiceReviewDashboardQuery::class)->reviewReasons($section));
+        $this->assertSame(0, app(ServiceReviewDashboardQuery::class)->reviewCandidateSectionCount());
+    }
+
+    /**
+     * Operator 11-26 (register S14): songs are sung out of printed order. The flag guards against
+     * the detector swapping two songs, which the section's own sung words rule out.
+     */
+    #[Test]
+    public function a_song_out_of_printed_order_the_singing_identifies_is_not_asked_about(): void
+    {
+        $song = Song::factory()->create(['title' => 'Be Thou My Vision', 'canonical_key' => 'be thou my vision', 'lyrics_plain' => self::BE_THOU_MY_VISION]);
+
+        $log = $this->runWithSungTranscript(self::BE_THOU_MY_VISION);
+        $this->planSong($log, $song->id);
+        $section = $this->hintedSongSection($log, 'Be Thou My Vision', ['unmatched_song_section', ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION]);
+
+        $this->runSongMatching($log);
+        $section->refresh();
+
+        $this->assertContains('sung', $section->metadata['identity_sources']);
+        $this->assertNotContains(ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION, $section->metadata['review_flags']);
+        $this->assertFalse($section->needs_manual_review);
+    }
+
+    /** A plan and an announcement name the song, but nothing heard or seen was performed there. */
+    #[Test]
+    public function a_song_out_of_printed_order_known_only_by_name_is_still_asked_about(): void
+    {
+        $song = Song::factory()->create(['title' => 'Be Thou My Vision', 'canonical_key' => 'be thou my vision', 'lyrics_plain' => self::BE_THOU_MY_VISION]);
+
+        $log = $this->runWithSungTranscript('Thank you. Thank you.');
+        $this->planSong($log, $song->id);
+        $section = $this->hintedSongSection($log, 'Be Thou My Vision', ['unmatched_song_section', ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION]);
+
+        $this->runSongMatching($log);
+        $section->refresh();
+
+        $this->assertContains(ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION, $section->metadata['review_flags']);
+        $this->assertTrue($section->needs_manual_review);
     }
 
     /**

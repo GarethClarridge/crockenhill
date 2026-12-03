@@ -12,6 +12,7 @@ use App\Enums\TalkType;
 use App\Enums\TitleGenerationStrategy;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\Processing\RequiredMediaOutputs;
 
 final readonly class SermonCreationOptions
 {
@@ -71,6 +72,9 @@ final readonly class SermonCreationOptions
 
         // The series an operator accepted in talk review; outranks ID3 and AI, never the curated series already on a talk
         public ?string $reviewedSeries = null,
+
+        // The MP3's own measured length, where it can differ from the video's (review finding 5)
+        public ?float $audioDuration = null,
     ) {}
 
     /**
@@ -186,6 +190,17 @@ final readonly class SermonCreationOptions
     }
 
     /**
+     * What a talk cut by the service pipeline came from: a service with picture,
+     * or one recorded as sound only.
+     */
+    public static function serviceSourceType(MediaProcessingLog $log): SermonSourceType
+    {
+        return app(RequiredMediaOutputs::class)->requiresMainVideo($log)
+            ? SermonSourceType::Livestream
+            : SermonSourceType::AudioService;
+    }
+
+    /**
      * Create options for livestream processing
      *
      * @param  array{
@@ -203,7 +218,7 @@ final readonly class SermonCreationOptions
         return new self(
             audioFilePath: self::requireAudioFilePath($log->audio_file_path, $log->processing_id),
             originalFilename: $metadata['original_filename'] ?? $log->original_filename,
-            sourceType: SermonSourceType::Livestream,
+            sourceType: self::serviceSourceType($log),
             videoFilePath: $metadata['video_file_path'] ?? null,
             livestreamProcessingId: $metadata['livestream_processing_id'] ?? $log->processing_id,
             segmentStartTime: $metadata['segment_start_time'] ?? null,
@@ -216,6 +231,7 @@ final readonly class SermonCreationOptions
             date: $log->extracted_date?->toDateString(),
             duration: $log->sermonDurationForRecord(),
             editorialFacts: $facts,
+            audioDuration: $log->sermonAudioDurationForRecord(),
         );
     }
 
@@ -239,7 +255,7 @@ final readonly class SermonCreationOptions
         return new self(
             audioFilePath: self::requireAudioFilePath($section->extracted_audio_path, $log->processing_id),
             originalFilename: $section->title ?: $log->original_filename,
-            sourceType: SermonSourceType::Livestream,
+            sourceType: self::serviceSourceType($log),
             videoFilePath: $section->extracted_video_path,
             livestreamProcessingId: $log->processing_id,
             segmentStartTime: $section->start_time,

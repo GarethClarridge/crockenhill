@@ -9,6 +9,9 @@ use App\Data\ServiceSectionMetadata;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\SectionPublication\UnrecordedSongReview;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Support\BirthdaySong;
 use App\Support\SectionReviewFlagPolicy;
 use App\Support\SongCatalogueTitlePolicy;
 use App\Support\SongPublicationReviewHold;
@@ -57,6 +60,18 @@ class SectionReviewFlagRecalculator
             ? array_values(array_filter($metadata['review_flags'], 'is_string'))
             : [];
 
+        $birthdayUpdates = BirthdaySong::updatesFor($section);
+
+        if ($birthdayUpdates !== []) {
+            return $birthdayUpdates;
+        }
+
+        $unrecordedUpdates = app(UnrecordedSongReview::class)->updatesFor($section);
+
+        if ($unrecordedUpdates !== []) {
+            return $unrecordedUpdates;
+        }
+
         // A `song` section the segmenter detected as speech that never matched a
         // song is a spoken announcement, not a sung item — retype it to `Other`
         // filler and drop the song-match review state so it stops asking to be
@@ -76,6 +91,33 @@ class SectionReviewFlagRecalculator
         }
 
         $updates = [];
+        $sources = is_array($metadata['identity_sources'] ?? null) ? $metadata['identity_sources'] : [];
+
+        if (in_array(SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT, $reviewFlags, true)
+            && ! SongCatalogueTitlePolicy::suspectTranscriptVetoStands($sources)) {
+            $reviewFlags = array_values(array_diff($reviewFlags, [SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT]));
+            $metadata['review_flags'] = $reviewFlags;
+
+            if (($metadata['review_reason'] ?? null) === SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT) {
+                unset($metadata['review_reason']);
+            }
+
+            $updates['metadata'] = ServiceSectionMetadata::fromArray($metadata);
+        }
+
+        if ($section->section_type === ServiceSectionType::Song
+            && $section->song_match_type === ServiceSectionSongMatchType::Confirmed
+            && in_array(ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION, $reviewFlags, true)
+            && SongCatalogueTitlePolicy::performanceExplainsOrder($sources)) {
+            $reviewFlags = array_values(array_diff($reviewFlags, [ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION]));
+            $metadata['review_flags'] = $reviewFlags;
+
+            if (($metadata['review_reason'] ?? null) === ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION) {
+                unset($metadata['review_reason']);
+            }
+
+            $updates['metadata'] = ServiceSectionMetadata::fromArray($metadata);
+        }
 
         // The flags are only one of the two sources of a song's hold; the
         // publication review's is not in them, and is not this pass's to clear.
@@ -99,7 +141,7 @@ class SectionReviewFlagRecalculator
             $section->section_type === ServiceSectionType::Song
             && $section->song_match_type === ServiceSectionSongMatchType::Inferred
             && is_numeric($matchConfidence)
-            && SongCatalogueTitlePolicy::writesCatalogueTitle((float) $matchConfidence, $reviewFlags)
+            && SongCatalogueTitlePolicy::writesCatalogueTitle((float) $matchConfidence, $reviewFlags, $sources)
         ) {
             $updates['song_match_type'] = ServiceSectionSongMatchType::Confirmed;
         }

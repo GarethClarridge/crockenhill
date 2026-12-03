@@ -4,20 +4,18 @@ declare(strict_types=1);
 
 namespace App\Services\Preacher;
 
+use App\Actions\EmbedSermonVoice;
 use App\Actions\HoldSectionForContentReview;
-use App\Contracts\SpeakerIdentificationInterface;
 use App\Data\ServiceSectionMetadata;
-use App\Data\SpeakerMatchResult;
+use App\Data\SpeakerNamingVerdict;
 use App\Enums\PreacherSource;
 use App\Enums\ServiceSectionType;
 use App\Models\Preacher;
 use App\Models\ServiceSection;
-use App\Models\SpeakerProfile;
+use App\Models\SpeakerEmbedding;
 use App\Support\MediaAssetPath;
 use App\Support\SectionReviewFlagPolicy;
-use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * Service for automating speaker identification for short-talk service sections.
@@ -49,7 +47,8 @@ class TalkSpeakerService
     private const REVIEW_OPENING_OUTCOMES = ['ambiguous', 'no_match', 'error'];
 
     public function __construct(
-        private readonly SpeakerIdentificationInterface $speakerService
+        private readonly EmbedSermonVoice $embedder,
+        private readonly SpeakerNaming $naming,
     ) {}
 
     /**
@@ -74,10 +73,21 @@ class TalkSpeakerService
 
         $metadata = $section->metadata?->toArray() ?? [];
         $speakerMetadata = $section->metadata?->talkSpeaker?->toArray() ?? [];
-        $profiles = $this->eligibleProfiles();
-        $prediction = $this->predictionPayload($section, $profiles);
+        $prediction = $this->predictionPayload($section);
 
         $speakerMetadata['predicted'] = $prediction;
+
+        if (! $this->verdictMayChangeReview((string) $prediction['outcome'])) {
+            $metadata['talk_speaker'] = $speakerMetadata;
+            $section->metadata = ServiceSectionMetadata::fromArray($metadata);
+
+            Log::info('Children\'s talk speaker proposal stored (shadow mode, not applied)', [
+                'service_section_id' => $section->id,
+                'outcome' => $prediction['outcome'],
+            ]);
+
+            return;
+        }
 
         if ($prediction['outcome'] === 'matched') {
             $speakerMetadata['reviewed'] = [
@@ -123,6 +133,25 @@ class TalkSpeakerService
             'review_required' => in_array((string) $prediction['outcome'], self::REVIEW_OPENING_OUTCOMES, true),
             'candidate_count' => is_array($prediction['candidates'] ?? null) ? count($prediction['candidates']) : 0,
         ]);
+    }
+
+    /**
+     * Whether this outcome may name the speaker or open/withdraw the speaker question.
+     *
+     * The model's verdicts — a match, an ambiguous pair, a decline — act only in `enforce`
+     * mode. In any other mode they are proposals: stored, but the speaker stays unnamed and
+     * the review state stays exactly as it was. Naming matters most, because a reviewed
+     * speaker is what lets a typed talk publish without approval (G14, P8). Outcomes that
+     * describe the inputs (missing or short audio, no profiles, disabled, error) keep their
+     * 09-03 disposition in every mode; no reading of the model is involved in them.
+     */
+    private function verdictMayChangeReview(string $outcome): bool
+    {
+        if (! in_array($outcome, ['matched', 'ambiguous', 'no_match'], true)) {
+            return true;
+        }
+
+        return config('media-processing.speaker_identification.mode', 'shadow') === 'enforce';
     }
 
     /**
@@ -245,24 +274,16 @@ class TalkSpeakerService
     }
 
     /**
-     * @param  EloquentCollection<int, SpeakerProfile>  $profiles
      * @return array<string, mixed>
      */
-    private function predictionPayload(ServiceSection $section, EloquentCollection $profiles): array
+    private function predictionPayload(ServiceSection $section): array
     {
         $audioPath = trim((string) ($section->extracted_audio_path ?? ''));
-        if ($audioPath === '') {
-            return $this->basePrediction(
-                outcome: 'missing_audio',
-                reason: 'Extracted section audio is not available yet.'
-            );
-        }
 
         if (! (bool) config('media-processing.speaker_identification.enabled', false)) {
-            return $this->basePrediction(
-                outcome: 'skipped',
-                reason: 'Speaker identification is disabled.'
-            );
+            return $audioPath === ''
+                ? $this->basePrediction(outcome: 'missing_audio', reason: 'Extracted section audio is not available yet.')
+                : $this->basePrediction(outcome: 'skipped', reason: 'Speaker identification is disabled.');
         }
 
         // The extractor resolves exactly this disk and no other, so an absent file here is
@@ -279,17 +300,10 @@ class TalkSpeakerService
         // dropped media volume would quietly retire open questions in bulk. That is exactly
         // what a detached CBC drive did on 2026-09-03. `error` keeps the question open and
         // a rerun once the mount is back gives the real answer.
-        if (! $this->mediaDiskIsReachable($mediaDisk)) {
+        if ($audioPath !== '' && ! $this->mediaDiskIsReachable($mediaDisk)) {
             return $this->basePrediction(
                 outcome: 'error',
                 reason: "Media disk '{$mediaDisk}' is not reachable; speaker identification was not attempted."
-            );
-        }
-
-        if (! Storage::disk($mediaDisk)->exists($audioPath)) {
-            return $this->basePrediction(
-                outcome: 'missing_audio',
-                reason: 'Extracted section audio is no longer present on the media disk.'
             );
         }
 
@@ -301,48 +315,75 @@ class TalkSpeakerService
             );
         }
 
-        if ($profiles->isEmpty()) {
+        // The section's own cut is made for publication and reaped after it; the run's whole-service
+        // audio is the durable copy, so a talk with no cut of its own is heard in its time window there.
+        $located = ($audioPath !== '' ? $this->embedder->locateSection($section) : null)
+            ?? $this->embedder->locateInRunAudio($section);
+
+        if ($located === null) {
             return $this->basePrediction(
-                outcome: 'no_profiles',
-                reason: $this->noProfilesReason()
+                outcome: 'missing_audio',
+                reason: 'Neither the extracted section audio nor its run\'s service audio is present.'
             );
         }
 
-        $result = $this->speakerService->identify($audioPath, $profiles);
+        $hash = $this->embedder->hashLocated($located);
+        $status = $this->embedder->isCurrent($section, $hash)
+            ? SpeakerEmbedding::STATUS_EMBEDDED
+            : $this->embedder->embed($section, $located, $hash);
 
-        if ($result->errored) {
+        if ($status === SpeakerEmbedding::STATUS_INSUFFICIENT_AUDIO) {
+            return $this->basePrediction(
+                outcome: 'short_audio',
+                reason: 'The section holds too little sound to measure a voice.'
+            );
+        }
+
+        if ($status === SpeakerEmbedding::STATUS_FAILED) {
             return $this->basePrediction(
                 outcome: 'error',
-                reason: $result->reason ?? 'Speaker identification failed.'
+                reason: 'The voice encoder failed on this audio.'
             );
         }
 
-        if ($result->matched) {
-            return array_merge($this->basePrediction(
-                outcome: 'matched',
-                reason: null
-            ), [
-                'preacher_id' => $result->matchedPreacherId,
-                'preacher_name' => $result->matchedPreacherName,
-                'confidence' => $result->topScore,
-                'second_confidence' => $result->secondScore,
-                'margin' => $result->margin,
-                'matched_profile_id' => $result->matchedProfileId,
-                'source' => PreacherSource::SpeakerModel->value,
-                'candidates' => $result->candidates,
-            ]);
+        return $this->predictionFromVerdict($this->naming->verdictForSection($section));
+    }
+
+    /**
+     * Express the naming rule's verdict in the stored prediction shape the review screen reads.
+     *
+     * A named speaker is `matched`. A proposal or a conflict leaves a question with its shortlist,
+     * so it is `ambiguous`; with nothing to propose it is `no_match`. Either opens a review.
+     *
+     * @return array<string, mixed>
+     */
+    private function predictionFromVerdict(SpeakerNamingVerdict $verdict): array
+    {
+        $names = Preacher::query()->whereIn('id', $verdict->proposals)->pluck('name', 'id');
+        $candidates = array_map(fn (int $id): array => [
+            'preacher_id' => $id,
+            'preacher_name' => $names[$id] ?? null,
+            'score' => $id === $verdict->proposals[0] ? $verdict->voiceSimilarity : null,
+        ], $verdict->proposals);
+
+        $outcome = match (true) {
+            $verdict->outcome === SpeakerNamingVerdict::NAMED => 'matched',
+            $verdict->proposals !== [] => 'ambiguous',
+            default => 'no_match',
+        };
+
+        $prediction = array_merge($this->basePrediction($outcome, $outcome === 'matched' ? null : $verdict->reason), [
+            'confidence' => $verdict->voiceSimilarity,
+            'candidates' => $candidates,
+            'naming' => $verdict->toArray(),
+        ]);
+
+        if ($outcome === 'matched') {
+            $prediction['preacher_id'] = $verdict->preacherId;
+            $prediction['preacher_name'] = $names[$verdict->preacherId] ?? Preacher::query()->whereKey($verdict->preacherId)->value('name');
         }
 
-        return array_merge($this->basePrediction(
-            outcome: $this->predictionOutcomeFromNoMatch($result),
-            reason: $result->reason ?? 'No speaker match found.'
-        ), [
-            'confidence' => $result->topScore,
-            'second_confidence' => $result->secondScore,
-            'margin' => $result->margin,
-            'source' => PreacherSource::SpeakerModel->value,
-            'candidates' => $result->candidates,
-        ]);
+        return $prediction;
     }
 
     /**
@@ -362,54 +403,6 @@ class TalkSpeakerService
         }
 
         return is_dir($root);
-    }
-
-    /**
-     * @return EloquentCollection<int, SpeakerProfile>
-     */
-    private function eligibleProfiles(): EloquentCollection
-    {
-        return SpeakerProfile::query()
-            ->configuredForSpeakerIdentification()
-            ->with('preacher')
-            ->get();
-    }
-
-    private function noProfilesReason(): string
-    {
-        $provider = (string) config('media-processing.speaker_identification.provider', 'null');
-        $modelVersion = (string) config('media-processing.speaker_identification.model_version', '');
-
-        if ($provider === '' || $provider === 'null') {
-            return 'No active speaker profiles are available.';
-        }
-
-        $reason = "No active speaker profiles are available for provider '{$provider}'";
-
-        if ($modelVersion !== '') {
-            $reason .= " and model version '{$modelVersion}'.";
-        } else {
-            $reason .= '.';
-        }
-
-        return $reason;
-    }
-
-    private function predictionOutcomeFromNoMatch(SpeakerMatchResult $result): string
-    {
-        $acceptThreshold = (float) config('media-processing.speaker_identification.accept_threshold', 0.75);
-        $marginThreshold = (float) config('media-processing.speaker_identification.margin_threshold', 0.10);
-
-        if (
-            $result->topScore !== null
-            && $result->topScore >= $acceptThreshold
-            && $result->margin !== null
-            && $result->margin < $marginThreshold
-        ) {
-            return 'ambiguous';
-        }
-
-        return 'no_match';
     }
 
     /**

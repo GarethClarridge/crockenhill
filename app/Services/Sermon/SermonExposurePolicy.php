@@ -36,6 +36,9 @@ class SermonExposurePolicy
         'publication_state',
         'video_visibility_override',
         'video_quality_status',
+        // A recording withdrawn or restored changes what listings, feeds and the sitemap offer.
+        'recording_availability',
+        'audio_file_path',
     ];
 
     /**
@@ -130,11 +133,7 @@ class SermonExposurePolicy
             return false;
         }
 
-        return match ($sermon->videoVisibilityOverride()) {
-            SermonVideoVisibilityOverride::ForceHide => false,
-            SermonVideoVisibilityOverride::ForceShow => true,
-            SermonVideoVisibilityOverride::Default => $this->automaticVideoVisibility($sermon),
-        };
+        return $this->videoVisibility($sermon);
     }
 
     /**
@@ -176,7 +175,21 @@ class SermonExposurePolicy
      */
     public function shouldGenerateVideoThumbnail(Sermon $sermon): bool
     {
-        return $this->shouldExposeVideo($sermon);
+        return $this->shouldExposeVideo($sermon) || $this->wouldExposeVideoOncePublished($sermon);
+    }
+
+    /**
+     * A weekly sermon is unpublished until the end of its chain (G18), and the frame thumbnail is
+     * grabbed before then. It is generated for the video it would show once published, so the gate
+     * does not leave weekly sermons without one. Historic thumbnails stay deferred until release (P2).
+     */
+    private function wouldExposeVideoOncePublished(Sermon $sermon): bool
+    {
+        if (! app(WeeklyPublicationGate::class)->awaits($sermon) || ! $sermon->hasVideo()) {
+            return false;
+        }
+
+        return $this->videoVisibility($sermon);
     }
 
     /**
@@ -216,6 +229,18 @@ class SermonExposurePolicy
             'month' => $sermon->date->format('m'),
             'sermon' => $sermon->slug,
         ]);
+    }
+
+    /**
+     * The video's own visibility: the operator's override, else the automated quality verdict.
+     */
+    private function videoVisibility(Sermon $sermon): bool
+    {
+        return match ($sermon->videoVisibilityOverride()) {
+            SermonVideoVisibilityOverride::ForceHide => false,
+            SermonVideoVisibilityOverride::ForceShow => true,
+            SermonVideoVisibilityOverride::Default => $this->automaticVideoVisibility($sermon),
+        };
     }
 
     private function automaticVideoVisibility(Sermon $sermon): bool

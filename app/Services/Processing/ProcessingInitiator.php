@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Processing;
 
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Models\MediaProcessingLog;
@@ -53,7 +54,8 @@ class ProcessingInitiator
      *     dedup_key?: string|null,
      *     file_size?: int,
      *     duration?: float|null,
-     *     processing_metadata?: array<string, mixed>
+     *     processing_metadata?: array<string, mixed>,
+     *     processing_intent?: ProcessingIntent
      * }  $additionalLogData  Extra columns to merge into the log record
      * @param  array{
      *     id3_metadata?: array{
@@ -89,6 +91,11 @@ class ProcessingInitiator
 
             if ($serviceDateOverride !== null) {
                 $baseMetadata['date_extraction_method'] = 'service_context';
+            } else {
+                $extractedIdentity['extracted_date'] = $this->metadataService
+                    ->extractDateFromVideo($file, $clientFileDate)
+                    ->toDateString();
+                $baseMetadata['date_extraction_method'] = 'video_metadata_or_filename';
             }
 
             if ($serviceOverride instanceof SermonService) {

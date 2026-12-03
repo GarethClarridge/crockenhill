@@ -35,7 +35,9 @@ class RecoverTranscriptRepetitionCommandTest extends TestCase
         Config::set('media-processing.storage.transcript_disk', 'local');
         $this->compressServiceAudioWithoutFfmpeg();
 
-        $this->app->bind(ServiceTranscriptionInterface::class, MockServiceTranscriptionService::class);
+        EdgeWordsTranscription::$words = [];
+        EdgeWordsTranscription::$segmentDecodes = 0;
+        $this->app->bind(ServiceTranscriptionInterface::class, EdgeWordsTranscription::class);
         $this->swap(ServiceAudioWindowExtractor::class, new class extends ServiceAudioWindowExtractor
         {
             public function extract(string $sourcePath, float $start, float $end, string $processingId): string
@@ -85,10 +87,7 @@ class RecoverTranscriptRepetitionCommandTest extends TestCase
         [$log, $section] = $this->loopingRun();
         $before = $log->serviceTranscriptPath();
 
-        MockServiceTranscriptionService::useTranscript(ChurchServiceTranscript::fromCues([
-            ['start' => 30.0, 'end' => 54.0, 'text' => 'Joshua and the campaigns in the south of the land.'],
-            ['start' => 54.0, 'end' => 78.0, 'text' => 'And the kings who came out against him there.'],
-        ], 108.0, ChurchServiceTranscript::SOURCE_MOCK));
+        EdgeWordsTranscription::$words = $this->spokenWords('Joshua and the campaigns in the south of the land', 40.0);
 
         $report = $this->report(['--run' => [$log->id], '--execute' => true]);
 
@@ -121,9 +120,7 @@ class RecoverTranscriptRepetitionCommandTest extends TestCase
 
         self::assertFalse($log->refresh()->sermonDerivationIsOwed());
 
-        MockServiceTranscriptionService::useTranscript(ChurchServiceTranscript::fromCues([
-            ['start' => 30.0, 'end' => 78.0, 'text' => 'Joshua and the campaigns in the south of the land.'],
-        ], 108.0, ChurchServiceTranscript::SOURCE_MOCK));
+        EdgeWordsTranscription::$words = $this->spokenWords('Joshua and the campaigns in the south of the land', 40.0);
 
         $this->report(['--run' => [$log->id], '--execute' => true]);
 
@@ -167,6 +164,42 @@ class RecoverTranscriptRepetitionCommandTest extends TestCase
 
         self::assertSame(1, $report['no_blocks']);
         self::assertSame(0, $report['attempted']);
+    }
+
+    #[Test]
+    public function it_installs_word_timed_text_and_never_a_segment_timed_decode(): void
+    {
+        [$log] = $this->loopingRun();
+        EdgeWordsTranscription::$words = $this->spokenWords('Joshua and the campaigns in the south of the land', 40.0);
+
+        $this->report(['--run' => [$log->id], '--execute' => true]);
+
+        $installed = app(ServiceTranscriptReader::class)->read($log->refresh());
+        $recovered = array_values(array_filter($installed->cues, static fn (array $cue): bool => str_contains($cue['text'], 'Joshua')));
+
+        self::assertSame(0, EdgeWordsTranscription::$segmentDecodes, 'a segment-timed decode was installed under the aligned artifact kind');
+        self::assertCount(1, $recovered);
+        self::assertSame('Joshua and the campaigns in the south of the land', $recovered[0]['text']);
+        // The window opens at 70; the first word ends 40 s into it, so the cue opens near 109, not at 70.
+        self::assertGreaterThan(109.0, $recovered[0]['start']);
+    }
+
+    /**
+     * Words with a leading space (whisper.cpp's format), each ending 0.5 s after the last.
+     *
+     * @return list<array{start: float, end: float, word: string, aligned_end: float}>
+     */
+    private function spokenWords(string $sentence, float $firstEnd): array
+    {
+        $words = [];
+        $end = $firstEnd;
+
+        foreach (explode(' ', $sentence) as $word) {
+            $words[] = ['start' => $end - 0.4, 'end' => $end, 'word' => ' '.$word, 'aligned_end' => $end];
+            $end += 0.5;
+        }
+
+        return $words;
     }
 
     /**
@@ -225,5 +258,26 @@ class RecoverTranscriptRepetitionCommandTest extends TestCase
         ]);
 
         return [$log->refresh(), $section];
+    }
+}
+
+/** The mock, with word-timed edge decodes a test sets and a count of segment-timed decodes made. */
+class EdgeWordsTranscription extends MockServiceTranscriptionService
+{
+    /** @var list<array{start: float, end: float, word: string, aligned_end?: float}> */
+    public static array $words = [];
+
+    public static int $segmentDecodes = 0;
+
+    public function transcribeEdgeWindow(string $audioPath, bool $aligned = false): array
+    {
+        return self::$words;
+    }
+
+    public function transcribeService(string $audioOrVideoPath, string $processingId, ?string $prompt = null): ChurchServiceTranscript
+    {
+        self::$segmentDecodes++;
+
+        return parent::transcribeService($audioOrVideoPath, $processingId, $prompt);
     }
 }

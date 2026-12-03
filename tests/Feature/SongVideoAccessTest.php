@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
 use App\Models\SongVideo;
 use App\Models\User;
@@ -65,6 +66,24 @@ class SongVideoAccessTest extends TestCase
         $this->get(url('/church/song-videos/'.$video->id), ['Range' => 'bytes=0-1'])
             ->assertStatus(206)
             ->assertHeader('Content-Range', 'bytes 0-1/5');
+    }
+
+    #[Test]
+    public function a_local_audio_clip_is_served_as_audio_to_members_only(): void
+    {
+        Storage::fake('local')->put('sermons/songs/1/local.mp3', 'audio');
+        $clip = SongVideo::factory()->create([
+            'asset_disk' => 'local', 'video_file_path' => 'sermons/songs/1/local.mp3',
+            'media_kind' => MediaOutputKind::Audio, 'mime_type' => 'audio/mpeg',
+        ]);
+
+        $this->get(url('/church/song-videos/'.$clip->id))->assertRedirect();
+
+        $this->actingAs(User::factory()->create())
+            ->get(url('/church/song-videos/'.$clip->id))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'audio/mpeg')
+            ->assertHeader('Cache-Control', 'no-store, private');
     }
 
     #[Test]

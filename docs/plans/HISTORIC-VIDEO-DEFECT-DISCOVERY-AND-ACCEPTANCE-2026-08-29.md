@@ -8,7 +8,29 @@ Weekly processing stays paused until historic completion (G5/R8, reaffirmed 11-0
 **The next round is meant to be the last corpus-wide one (operator 11-10, G13).** §4.1f is the
 checklist that makes that possible; nothing freezes until each of its rows is done or disposed of.
 **Weekly runs on production with the OpenAI Whisper API (operator 11-16, R13)**, so the checklist
-now also proves the rules on that backend before the freeze (rows 9–15).
+now also proves the rules on that backend (rows 9–15). Since 11-20 (R21) the production
+backend's measurement runs after the round, on whisper-1's replacement, before the weekly take-over.
+**OpenAI retires both production transcription models on 2027-02-26.** See
+[the production transcription migration](#production-transcription-migration-planned-2026-11-19) in §4.2.
+
+**State 11-29:** the one `MediaProcessingVersion` bump is made (17, `7c11c5e35`), which makes every banked edge
+decode stale, so the pre-freeze edge pass now covers all 450 round members. **Order before the freeze (11-29):**
+archive canary re-run (W18, stage C part 3) → edge pass on the 450 → replay and inventory → W13 → freeze. W8 is closed.
+
+**State 12-02:** stage C part 3 done (11-30); the edge pass on all 450 done (12-01, 0 failures); its replay traced and
+every listening page of 12-01 banked (last cut-changing commit `18c94eca2`). G7 findings A and B built 12-02 (audio
+plan, 11-30 G7 notes). W18 stage C part 5 (capacity) and the stage D held-out set were done 12-02 (audio plan §15.5).
+Still before the freeze: W18 part 4 (release rehearsal, on a clone moved to HEAD, because the export, release-hold
+and retirement code changed 12-02); W10's server visit (rows 6, 15, 16); then W13 on the candidate: push, CI green,
+the guarded replay again (it covers every cut-changing commit since the 12-01 replay at `4e5881ab3`, including
+12-02's `5c743c410` and Codex's `557683ee0` final-word guard, `eaff69c7b` reading boundaries and `818e0ed9e`
+short-sermon silence; for the last, check 514, 535 and 498), inventory, K21 recount, freeze record.
+
+**State 12-03:** W18 part 4 passed in the isolated audio rehearsal. W10's live capture and
+binding inventory are complete. After both source lanes, both video samples passed quarantined
+apply, exact audit and replay on the restored production copy. October required one verified song
+alias on both isolated copies. Catalogue parity and the combined evidence review remain open
+before the freeze. Details are under W10 below.
 
 **Start here (11-17):** [§4.1f "Work packages to the last round"](#work-packages-to-the-last-round-review-2026-11-17--follow-these-the-text-below-is-the-record)
 is the ordered list of everything left (W1–W17), with a done-when for each and the operator
@@ -1803,30 +1825,32 @@ address typed `sermon`. No data pass is in flight.
 against the code and database first. Failing test before a fix. No test or Dusk run during a data
 pass; tests only from the main checkout. Nothing here authorises a round, a production change
 or a release: those are the operator's (list at the end). Paid model and transcription calls are
-authorised only for W3, W4, W5 and W11, within R17's $12 ceiling in total; stop and ask before
+authorised only for W3, W5 and W11 (W4 moved after the round, R21), within R17's $12 ceiling in total; stop and ask before
 going past it. A build that moves a
 cut owes W13 again. Put evidence in `storage/scratch/<topic>-<date>-wpNN/report.md` and update
 the state column here in place; no diaries.
 
 | Row | State 11-17 | Package |
 |---|---|---|
-| 1 Edge evidence and complete replay | Passed on `9ec03a526` (11-14); owed on the candidate | W13 |
-| 2 Acceptance checks that mean reprocessing | Not started; the main risk of a second round | W9 |
-| 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16) | W5 |
-| 4 Stopped runs | 11-17: 954 corrected to 2 John 1:10-11 (curated); 844's Luke 1:26–56 confirmed from its analysis, X13 clean-up has run. Owed: operator review of 569 then re-extract; 945's review (`named-runs-20261117-wp08/report.md`) | W8 |
+| 1 Edge evidence and complete replay | Passed on `9ec03a526` (11-14); owed on the candidate. **11-29:** version 17 made all banked edge evidence stale; the pass covers all 450 members (`edge-pass-20261129/README.md`, four run lists) and runs after W18's re-run, before W13 | W13 |
+| 2 Acceptance checks that mean reprocessing | 11-27: measured on a 45-run sample. No new shared cut-changing cause shown; L1–L6 triaged with no listening needed; join argument integrity and song stage 2 remain unassessed until the round; evaluator fixed for deleted subjects (`w9-acceptance-20261127/report.md`, W9 note) | W9 |
+| 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16); **Closed 11-27:** remainder listed (W5 note); low-confidence question kept; hand setting left to the round | W5 |
+| 4 Stopped runs | 11-17: 954 corrected to 2 John 1:10-11 (curated); 844's Luke 1:26–56 confirmed from its analysis, X13 clean-up has run. Owed: operator review of 569 then re-extract; 945's review (`named-runs-20261117-wp08/report.md`). **11-29: no re-extract owed** (20934 typed the address `sermon`, sermon 1314 exists); 945's merge is moot under S18 (W8 note) | W8 |
 | 5 Bytes and tags | Done; 49 sermons and 6 songs re-encode in the round (`peak-1055-20261112/pns-manifest.json`) | W13 |
-| 6 Production census and rehearsal | Tooling built; server visit owed | W10 |
+| 6 Production census and rehearsal | 12-03: live census and binding inventory refreshed. Both sampled service rows were created by Email/OpenLP and passed quarantined apply, exact audit and replay on the copy. October required a verified catalogue alias. Across the candidate, 16 recording-only identities need rows and 41 services need catalogue parity. | W10 |
 | 7 Talk-type detection and confirmation | 11-17: proposals stored on 283 of 334 (255 by model, $0.31); 201 of 225 typed match the labels, no exposing error. Bar ruled (T12); automatic confirmation, T11 withholding and the approval change built (`31b5d9278`) and applied: 165 confirmed, 6 withheld, 163 of 334 still questions. **W11 done.** Talks still wait on a named speaker (P8, W12) (`talk-types-20261117-wp11/report.md`) | W11 |
 | 8 Repair route | Done 11-14 | — |
-| 9 Weekly backend | 11-17: W3 decided (R20): production song ends use whisper-1 word ends through the same rule (sample: speech left in 3 of 149, upper bound 5.8%, accepted as residue); built (`02f1c34bd`): an OpenAI-provider run banks all four song-end windows and plans cuts with none unavailable; local timing unchanged. **W3 done.** W4 not started | W4 |
+| 9 Weekly backend | 11-17: W3 decided (R20): production song ends use whisper-1 word ends through the same rule (sample: speech left in 3 of 149, upper bound 5.8%, accepted as residue); built (`02f1c34bd`): an OpenAI-provider run banks all four song-end windows and plans cuts with none unavailable; local timing unchanged. **W3 done.** 11-20: W4 moved out of the pre-freeze work to the transcription migration (R21) | — |
 | 10 Fresh-services trial | Moved after the round as the take-over validation (R16, 11-17) | W17 |
-| 11 CI-validated revision | 11-17: green again from `213a433cc` (W1 done: parallel-token disk roots in two tests, the song handler's audio rule); owed again on the candidate | W13 |
+| 11 CI-validated revision | 11-17: green again from `213a433cc` (W1 done: parallel-token disk roots in two tests, the song handler's audio rule); owed again on the candidate 11-29: `CodeRevision` no longer counts Finder's `.DS_Store`/`._*` (`56f392908`), which had made the clone differ from main and could have moved the frozen revision mid-round | W13 |
 | 12 Windows derived twice | Built (`c0e81c4d6`); evidence top-up not counted | W13 |
 | 13 Missing songs | 11-17: seven added locally (1163–1169; 1165's title and 4345 = "Welcome Home" confirmed by ear) and listed for OpenLP; they bind at W13's replay. **W7 done.** | W7 |
-| 14 Round measures | 11-17: redraw comparison built in `structure:ensemble-batch-report` (`ebd7b718f`); CPU (wall × width) and cost from logged tokens still to be wired into the canary | W6 |
-| 15 Pending production actions | Not reconciled since 10-16 | W10 |
-| 16 Production configuration and capacity (new) | Unknown: droplet size, `.env.production` values, image contents, time per service | W10 |
-| 17 Speaker naming (new; G15) | §4.1e not started; 455 local sermons await a name | W12 |
+| 14 Round measures | 11-17: redraw comparison built (`ebd7b718f`). 11-27: stage capacity (wall × width) and logged spend added to `video-pass-status --performance-report` (runbook §5.4). Built; **done when the round's canary shows them** | W6 |
+| 15 Pending production actions | 12-03: items 1–7 refreshed in the [register](PROD-ACTIONS-PENDING.md). Speaker identification is enabled in `enforce`; the settings change remains open before processing. | W10 |
+| 16 Production configuration and capacity | 12-03: effective config diff saved. One CPU, 1,968 MiB RAM, 30 GiB free. Torch, Demucs, classifier and ECAPA weights present. No processing benchmark was run during the read-only visit. | W10 |
+| 17 Speaker naming (new; G15) | 11-26: built and applied to local sermons (299 named, 48 waiting) and talks (260 named); production not deployed (W12 "Built and applied") | W12 |
+| 18 Archive canary (new; G17) | 11-20: canary runs on `../crockenhill-audio-canary`; 4 defects fixed; holds open on 511, 516, 518, 154, 128, 241, 540, 545 and 498; A3 ground truth and the export/import/release/rollback rehearsal not done. 11-28: held cases settled; checks, version bump and stage C parts 3–5 owed 11-29: bumped (17); clone on `56f392908`; part 3 prepared (`stagec-20261129/` on the clone: withdraw, dispatch, saved answers, ground-truth check with baseline), blocked on the Staging drive; runs **before** the edge pass | W18 |
+| 19 Wrong-recording checks (new 11-26) | 11-27: both checks built test first and running in `ProcessTranscriptWithAI`, committed (`6afa83802`, `1b6d1f174`); each raises a hold and withdraws nothing. Duplicate audio: 3 pairs held in 788,140 local pairs at the shipped 0.90 (62 at the brief's 0.75). Filed passage: 1 hold in 455 sermons with a banked analysis; 802 historic sermons unmeasured (no transcript). Evidence `storage/scratch/wrong-recording-20261127-wp19/report.md` | W19 |
 
 **W1 — Master green.** Three tests fail in CI only, all checking media inside a run's recorded
 staging context: `ExtractedSectionMediaCheckerTest::all_reuse_checks_…`,
@@ -1836,7 +1860,7 @@ Compare the CI test environment (`.github/workflows/deploy.yml`) with `.env.test
 fix. *Done when* the Deploy workflow is green on HEAD. A green push deploys; that is safe while
 production processing is paused.
 
-**W2 — Put the operator decisions to the operator, once.** W3, W4, W5, W11 and W12 wait on them.
+**W2 — Put the operator decisions to the operator, once.** W3, W5, W11 and W12 wait on them.
 Gather the "Operator decisions" list at the end of this block into one page or message: for each,
 the evidence in two or three sentences, the recommendation and the cost or risk (register Q11).
 Record each answer in the register with its date before the package that needs it starts.
@@ -1860,14 +1884,20 @@ figures then decide whether it fits. Whichever is chosen is one shared code path
 when* the choice is ruled in the register, built, and an OpenAI-provider run prepares edges and
 plans cuts with no refusal. A change that moves cuts owes W13.
 
-**W4 — Measure whisper-1 against the rulings (row 9c).** Every edge threshold was fitted on
-whisper.cpp tokens; whisper-1 has never been scored, and on production it also makes the
-full-service transcript that structure and song matching read. Declare a sample of 10 services
-and a seed. Cost at the 11-17 prices: a 70-minute full transcript is about $0.42, its edge
-windows about $0.15, and four structure draws on gpt-5.6-luna about $0.10, so about $7 for 10
-services, inside R17's $12 ceiling. Prepare edges and plan cuts with the OpenAI provider in a process of its own
-(evidence is namespaced by provider), read-only replay; compare with local cuts and banked
-rulings. *Done when* each difference class is fixed in shared code or named residue with a hold.
+**W4 — Moved after the round (11-20, register R21).** No longer pre-freeze. The round transcribes
+locally on whisper.cpp, the backend its thresholds were fitted on, and whisper-1 is retired on
+2027-02-26, so this measurement is now step 1 of the
+[production transcription migration](#production-transcription-migration-planned-2026-11-19), run on
+the replacement backend before W17. The original brief below is kept as the record.
+
+> *Original brief (11-17):* Every edge threshold was fitted on
+> whisper.cpp tokens; whisper-1 has never been scored, and on production it also makes the
+> full-service transcript that structure and song matching read. Declare a sample of 10 services
+> and a seed. Cost at the 11-17 prices: a 70-minute full transcript is about $0.42, its edge
+> windows about $0.15, and four structure draws on gpt-5.6-luna about $0.10, so about $7 for 10
+> services, inside R17's $12 ceiling. Prepare edges and plan cuts with the OpenAI provider in a process of its own
+> (evidence is namespaced by provider), read-only replay; compare with local cuts and banked
+> rulings. *Done when* each difference class is fixed in shared code or named residue with a hold.
 
 **W5 — Resolve the open review classes down to edge cases (row 3; register G16).** These are
 not residue yet. Keep building shared fixes until only edge cases are left.
@@ -1887,22 +1917,242 @@ RA5 sections also wait on talk type or speaker; do W11 and W12 first, then recou
 
 **Order, cheapest and largest first:**
 1. **48 song labels** where the catalogue song exists and only the label differs (Q6: "a title
-   variant is not a question").
+   variant is not a question"). **Corrected and part done 11-26:** the 46 sections were not label
+   differences; each was held by an evidence gate. Two gates contradicted S3 (any two sources) and
+   are fixed in `SongCatalogueTitlePolicy`: the 0.75 floor no longer applies when the slides and a
+   second source agree (13 sections; the stored slide text names the matched hymn in all 13), and
+   the suspect-transcript veto no longer applies when the order of service names the song (6).
+   Applied locally to those 19 (undo `review-classes-20261126-wp05/apply-undo.json`).
+   **Veto change withdrawn on review, 11-26:** the structure model writes the title "as heard" with the
+   planned titles in its prompt, so inside a damaged block `heard` can echo `planned`. The veto now lifts
+   only for `planned` with `projected`; the 6 are held again (undo
+   `codex-review-20261126/fixes/rehold-undo.json`). Left: 20
+   with a single source (S3; two are title variants the resolver misses, 1243 Thee/You and 163668
+   word order; 4345 binds to 1169 at W13's replay), 4 suspect with transcript sources only, 3
+   chapter-marker mismatches. Section titles and item songs are not rewritten by the stored-row
+   pass; song matching in W13 and the round writes them.
 2. **Other song identities:** 19 single-source, 10 from a suspect transcript, 4 title-marker
-   mismatches, 20 unidentifiable. 12 of the 20 are "Happy Birthday": ask the operator once whether
-   a birthday song makes a clip at all.
+   mismatches, 20 unidentifiable. 12 of the 20 are "Happy Birthday", which makes no clip and asks
+   no question (register S13). **Not built (checked 11-20):** an unaccompanied "Happy Birthday"
+   still reads as a song without music and goes to a reviewer (`SongSectionWithoutMusic`), and
+   §361 still carries `unmatched_song_section`. Build S13 in the shared song step, failing test
+   first: a birthday song keeps its order-of-service place, makes no clip and raises no question,
+   weekly and historic alike. Apply it to the 12 sections and recount.
+   **S13 BUILT AND APPLIED 11-26** (`App\Support\BirthdaySong`, used by song matching and the
+   stored-row pass; the section stays a song, marked `birthday_song`): all 12 cleared (undo
+   `review-classes-20261126-wp05/s13-undo.json`). The other identities in this item are open.
 3. **35 transcript-repetition suspects** (§4.1d RA4: tell legitimate repetition from decoder
-   loops before re-decoding).
+   loops before re-decoding). **Measured 11-26 (28 left):** 17 have no loop or gap in their run's
+   current transcript, and every such flag corpus-wide (23) is on a run RT4 re-transcribed
+   (R22). Their stored sermon text still comes from the old transcript (186 runs owe a re-slice,
+   68 more with unsettled spans), so nothing is cleared before the round re-detects and re-slices.
+   Cause fixed: `installServiceTranscript()` now screens the spoken sections again
+   (`RescreenTranscriptHolds`), so a replaced transcript moves both holds. Left, to recheck on the
+   round: sparse "Thank you" stretches (569, 1133, 1302's start, 3450, 4611, 335938) and repeated
+   phrases (1302, 1530, 1593, 1985, 2157, 2175), some rhetorical, some decoder loops. Counts of
+   text-derived review reasons before the round understate what is stale.
 4. **173 low-confidence structures** (103 flagged, 70 by score). Find why first: low confidence is
-   not cured by raising the score (§4.1d RA5).
+   not cured by raising the score (§4.1d RA5). **Measured 11-26, nothing built (D9 decision
+   owed):** 106 sections left; the score is each draw's own, the lowest kept, under 0.85. Over
+   2,733 ensemble sections, all four draws agree on type and both edges within 15 s less often
+   when the score is low (songs 33% against 52%; fewer than three draws support the section 25%
+   against 1%), so the score carries something. Proposed rule: no low-confidence question where
+   three of four draws agree on type and edges within 15 s: 62 of the 101 measurable meet it,
+   24 sections would leave processing review (14 on RT4 runs), the rest keep other reasons.
+   **Checked 11-26:** among the 62, no agreeing draw contradicts the section's song or reading
+   (readings differ by a verse or are more precise; talk *type* often differs and keeps its own
+   T12 step). Effect if applied: 14 song holds lift (still judged by the song publication
+   policy), 7 reading holds lift (no output change, K11), and 17 talks scored under 0.85 would
+   become eligible to publish once typed and named. **The score also gates outputs on its own**
+   (`TalkPublicationHandler::isEligible`, `DetectServiceStructure` sermon auto-extraction), so a
+   build needs one "confidence settled" test read by the question and both gates; removing only
+   the question would leave those talks neither asked about nor published. Draw agreement is not
+   truth, and none of the 62 has been heard. Build (if approved) in the ensemble composer so the
+   round applies it. Scripts and rows: `review-classes-20261126-wp05/{agree,identity,outputs}.*`.
+   **Heard 11-26, rule not approved:** the page cut at raw section times, not the planned cut, so it
+   did not test publication (talks 4 of 5 right, songs 1 of 7). Edge step then run on 983, 1219,
+   1239, 1244, 1296, 956, 1232 (`low-confidence-listen-20261126/{plan,words}.*`). By decoded words
+   and classifier the planned cuts' starts are clean; ends of 806, 2972 and 2694 still appear to
+   keep spoken words (the open "speech inside the section" class, unheard on the planned cut).
+   Talk 2857's end cuts its last 0.15 s of sound; a level scan finds the shape on 15 of 183
+   plannable talk ends (149 not plannable), unheard.
+   **Planned ends heard 11-26** (page WNEoAKkzUDCvzoPcYvBYjK, 8): faults confirmed on 806 §806
+   (cut 463.02, speech from about 456) and 1219 §2694 (cut 345.56, speech from about 341); both are
+   a leader quoting the **next** hymn's words as they introduce it, over or just after the music.
+   2972 §2972 ends right (the word decodes had suggested otherwise). Talks: 4 right; 1232 §2857
+   clips the last 0.1 s (stored end, no edge window: the next line is over 1 s away; the operator
+   suspects the source): a soft miss, left. The level scan is not a detector (4 flagged ends heard
+   right). Open, not measured: whether words from the next song's title or lyrics, absent from
+   this song's, separate such tails (E30 reopens only on new separating evidence).
+   **Measured 11-26, read-only, nothing built** (`next-song-words-20261126/`): 957 songs with a
+   next song (539 plannable, 418 judged at the stored end) give 31 hits. Words alone are not
+   safe: sung shared phrases (a doxology) would cut 2638 and 3753, ruled keep. Requiring the
+   classifier to hear speech (≥ 0.5) leaves 11 (5 planned), none against a ruling except 2694's
+   10-24 "ok" at 345.33, which today's answer reverses; 806 enters only if music < 0.2 also
+   counts, a condition fitted to it. Unheard: 939, 2500, 2718, 3192 (planned).
+   **Heard 11-26 (page 9qNrMADUXZrQ1uoGfCtuMT) and DROPPED:** the rule's cut was better on 939,
+   made no difference on 2718 and 3192, and on 2500 stopped before the singing finished (today's
+   cut there keeps speech, so 2500's true end lies between 962.2 and 968.19). 806, 2694, 939 and
+   2500 stay known "speech inside the section" misses, to recheck on the round's cuts. The
+   low-confidence rule above is dropped too (operator agreed 11-26). Not yet banked into the
+   ruled-endings regression set: the 11-26 answers on pages D5wL6sdaNpaka8V7gWzowG,
+   WNEoAKkzUDCvzoPcYvBYjK and 9qNrMADUXZrQ1uoGfCtuMT.
+   **Banked 11-26:** the two planned-cut pages are in `edge-rulings.json` (14 records); the raw-time
+   page D5wL… is deliberately left out. Of the 8 met by today's cuts, 4 are captured as tests (929,
+   1217, 1325, 1330). 1199, 1221, 1239 and 1256 capture but do not reproduce their live cut, so
+   they are not in the test set (cause not found). **Decided:** S15 (tail exemption not built), S16
+   (fade speech residue; re-hear §3666's new cut after the round).
 5. **Order-of-service mismatches:** 42 same-type inversions, 23 unresolved item types, 3 shared
-   items.
+   items. **11-26, part done:** all 23 unresolved types were a closing hymn announced as the
+   recording ends; 21 meet E26 (`UnrecordedSongAnnouncement`, in the song step and the stored-row
+   pass; applied, undo `review-classes-20261126-wp05/ann-undo.json`), §1872 and §174663 have the
+   hymn starting and stay held. **Song inversions (S14, operator 11-26):** all 21 were confirmed
+   matches; the 19 with sung or projected evidence are cleared (undo `inv-undo.json`), 2 named
+   only by plan and announcement are still asked.
+   Undiagnosed: 8 non-song inversions (sermon, notices, talk), measured against items since
+   replaced, so today's items can't judge them. Edge: 3 shared items (run 1299).
 6. **Talk shape:** 19 audio dropouts, 11 interrupted talks, 8 fragments, 14 micro-sections, 18
-   untranscribed speech before a section, 14 unowned speech beside a sermon.
+   untranscribed speech before a section, 14 unowned speech beside a sermon. **Reviewed 11-26:**
+   dropouts (16 left) are source limitations (edge cases; sermons and talks marked partial, P13);
+   interrupted talks (6, D15) and fragments (3) are questions by ruling. Micro-sections were mostly
+   songs: 14 song sections in review were never recorded, and now ask nothing about a clip
+   (`UnrecordedSongReview`, E26, applied, undo `review-classes-20261126-wp05/e26-undo.json`;
+   identity doubts stay). Untranscribed speech (16, 15 on RT4 runs) and unowned speech beside a
+   sermon (14, 11 on RT4 runs; a question by F07) were raised on transcripts since replaced:
+   recount after the round.
 7. **Cut items:** the lyric-ended tail exemption (`wp60/brief.md`); speech inside a fade
    (1293/3666, 1290/3628); 1233's start; the no-passage stretches on 1044, 1258, 960 and 1163;
    music under a prayer and speech missed inside a section (read from W13's replay); the
-   lyric-protection check on rendered clips (with W9).
+   lyric-protection check on rendered clips (with W9). **11-26:** the published-cut hold (R1) was
+   built 11-16. Not built: the lyric-ended tail exemption, which on the 11-09 measure releases 21
+   holds including 3 endings ruled cut short (1814, 3282, 3886) that nothing else would hold:
+   operator decision owed; class B (speech inside a fade end) residue also awaits confirmation.
+   The rest waits on W13's replay or W9.
+
+**Items 2 and 5 diagnosed and the closing list written 11-26** (read-only;
+`review-classes-20261126-wp05/rest/report.md`). 656 processing-review sections, 231 in RA4/RA5,
+each listed with its cause (a section can have two). 35 should clear at W13's replay or the round
+(stale identity or order evidence, W7's songs, split songs); 8 were one class, slide decks and
+images chained as one block in the same-type order check (28 of 39 inversions on 481 runs), now
+ruled and built (register S17; stored flags clear on re-detection); 54 are edge cases or source
+limitations; 9 are questions by ruling; 56 wait for a recount after the round.
+**Low confidence, 102, read from words 11-26** (`low-confidence-review-20261126/report.md`;
+nothing heard, no planned cut checked): 3 wrong (§3509 and §1044 readings start late; §128071 is
+a played promotional video typed as a talk), 7 doubtful or not judgeable, 26 listed under another
+cause, 66 where the words support type and identity but the edges are unheard. §1044 had all four
+draws agreeing, so the dropped agreement rule would have released it. **W5 is not done:** those
+edges are unheard, and the three faults have no fix.
+
+**Planned cuts of the plausible talks, 11-26** (edge step on 51 services; page
+QtQiE6PDNpd3kUbpbw4NK7, five answers): 18 of 24 clean on word timings (not heard); §3559 right;
+§4704, §4569 and §335949 opened on the prayer's Amen, the decoder having timed the talk's words in
+the quiet after it. **Built:** a start placed beside an Amen waits for the sound to resume (F4 by
+sound); the replay of 885 plannable spoken sections moves four starts, those three and §2697
+(same shape, unheard). Open: §1255 starts mid-sentence (a false full stop); §1987 loses its first
+15 s into the carol before it. Rulings not yet gathered into `edge-rulings.json`. Songs (30),
+readings (7) and sermons (5) are prepared and not yet triaged.
+
+**Song faults traced and worked, 11-27** (`storage/scratch/song-fault-trace-20261127/report.md`).
+Talk and song rulings of 11-26 were banked (`7a20e826a`); reading ends fixed or held
+(`02afe9c8c`, `2f5991cae`; held: §1626, §2796, §3269, §3772, §161848, §246169, §335858).
+**Built (`f9f82d83c`):** the split-line rule repeats while it moves, a further move needing a
+decode that timed the word (§3038 → 414.78); a transcript line whose timing cannot be right no
+longer blocks a song opening's full stop (§1240 → 1678.64, unheard). Replay of 835 plannable songs
+moved only those two; 547 of 1,391 lack edge word timings and were not tested. The first version of
+the split-line change broke §214775's ruled ending, caught by the suite and not the replay.
+**Rejected:** no sentence trim where the classifier hears no speech (three ruled edges worse); three
+versions of a sung-short-line guard for §1879 (spoken lines read as sung; four ruled endings move
+about 1 s; six saved ruled cases fail). A song-end rule also moves the next spoken item's start
+(`afterSongSound`), so a replay must cover spoken sections too.
+§3769 needs nothing (register S10).
+
+**For hand setting** (operator agreed 11-27; nothing set yet; Set edge on the service review
+screen; all are held for review, as low confidence and not for the edge fault, so clearing that
+review must set the edge first). Times other than §752's are read from evidence, unheard:
+
+| Section | Service | Edge | Set near |
+|---|---|---|---|
+| §1879 | 2025-03-16 morning (635) | end | 8:48 (527.96) |
+| §1288 | 2026-03-22 morning (735) | end | 1:21–1:23 |
+| §3680 | 2021-12-19 morning (453) | start | 3:50 |
+| §3680 | 2021-12-19 morning (453) | end | 5:27–5:29 |
+| §752 | 2025-02-09 morning (628) | start | 21:07 (ruled 10-24) |
+| §1255 | 2026-04-12 morning (1010) | start | 20:26 (1226.16, "Do please sit down. And I've asked Andrew…"; ruled `short`; speech after a song belongs to the next item) |
+| §3269 | 2022-09-18 morning (451) | end | 17:54 (about 1074.5: after "…and praise.", before "Let's continue singing") |
+| §3772 | 2021-12-12 morning (428) | end | 16:02 (about 962.4: after "…saviour Jesus is.", before "And we want to continue to sing") |
+
+§4370 (2020-12-13 morning) cannot be set this way, because Set edge covers sermons, short talks
+and songs only. It does not need to be: its dropped verse is now asked as sermon 1346's
+composition question (`e1eef7e25`).
+
+**Remaining held spoken ends and faults rechecked 11-27** (read-only,
+`storage/scratch/w5-readings-20261127/`). The seven ends held by `2f5991cae` were three readings,
+two talks and two sermons, not seven readings. An unresolved edge is enforced only where an output
+is planned (`PublicationPlanValidator`), so each was planned as the output that cuts it:
+- **Readings outside any sermon** (§1626, §2796): no output, so nothing asks, and nothing needs
+  to.
+- **§246169** (Luke 15, run 894): cut with its sermon, but its end meets the next part, so no cut
+  is made there. Nothing is lost.
+- **Sermons** (§161848, §335858): the sermon plans are not refused. They end on "So it's time
+  we added ours." and on the preacher's Amen, read from words.
+- **Talks** (§3269, §3772): held correctly. Both stop after the first word of the next song's
+  introduction ("Let's | continue singing", "we | want to continue to sing"). Two cases are too
+  few for a rule, so both are added to the hand-set table above.
+
+§1044 and §3509 (readings starting late) are not cut with their runs' sermons (981 cuts
+1051+1053, 1280 cuts 4785+4787), so neither reaches an output. Their remaining hold is
+`structure_untranscribed_speech_before_section`, owed a recount after the round.
+
+§1987's lost 15 s sit under a transcript "Thank" (994–1007.9 s) / "you" (1007.9–1016.2 s) laid
+over real speech. That is item 3's sparse "Thank you" class, which is rechecked on the round's
+transcript, not a fault in how talk starts are placed. §128071 is the only played video among the
+corpus's short talks: the talk-type step already answered "none of these", and it is held and
+unpublished.
+
+The dashboard's benediction exemption was deleted 11-27. The flag is only ever set on readings,
+and a reading's low confidence no longer asks.
+
+**W5 remainder, 11-27: every case left, with its cause and hold.** This is the list for W13.
+*Hand-set edge cases*, each with a cause no other section shares; held until set (table above):
+§1879, §1288, §3680 (start and end), §752, §1255, §3269, §3772.
+
+*Edge cases and source limitations, held:*
+- §128071: a played video typed as a talk; held by talk type.
+- 16 audio dropouts: P13 partial.
+- §1872 and §174663: a closing hymn that starts as the recording ends.
+- 3 shared items (run 1299).
+- §2857: last 0.1 s clipped; a soft miss, left.
+- §3666: fade speech; S16 residue.
+- The 54 edge cases or source limitations on the 11-26 closing list
+  (`review-classes-20261126-wp05/rest/report.md`).
+
+*Questions by ruling*, which stay:
+- 6 interrupted talks (D15) and 3 fragments.
+- 2 song inversions named only by plan and announcement (S14).
+- Unowned speech beside a sermon (F07).
+- The four sermon composition questions on low-confidence readings (999, 1235, 1346, 1352;
+  K11 amended).
+- The 9 questions by ruling on the closing list.
+
+*Low confidence on songs and talks*: **kept (operator 11-27).** The agreement rule was dropped
+11-26, and 5 of the 18 songs held only by low confidence were faulty, so the score still catches
+faults. The question stays as residue under E23, with its hold kept.
+
+**Hand setting withdrawn (operator 11-27).** The round re-detects and re-plans these sections, so
+an edge set now would be redone anyway. Each one stays held, so nothing wrong is published. If a
+fault recurs, the round asks about it again on the round's cut. The table above records where
+each edge was read to belong, for checking the round's cuts against.
+
+*Owed on the round's output* (cannot be judged on transcripts since replaced):
+- The 56 sections on replaced transcripts, including 16 cases of untranscribed speech before a
+  section, among them §1044 and §3509.
+- The sparse "Thank you" and repeated-phrase stretches, among them §1987.
+- 8 non-song order inversions.
+- The known speech-inside-section misses 806, 2694, 939 and 2500.
+- The lyric-ended tail exemption (S15).
+- 35 that should clear at W13's replay.
+
+**W5 closed 11-27 on this list.** The round's recounts are carried into W13, not done here.
 
 For each class report sections before and after, questions per service (Q15), what moved, and
 any paid calls (within R17). A fix that moves cuts owes W13; batch them so W13 runs once. *Done
@@ -1933,6 +2183,16 @@ residue (operator, 11-17).
 that X13's seeded-residue clean-up has run on it (844 is one of the three seeder rows). 945: open
 review. 1107 and 1143 stay held. *Done when* each is finished or listed held in the freeze record.
 
+**W8, 11-29 (read-only).** *20934:* the Psalm 77 address came back typed `sermon` (section 363194,
+181.0–941.3 s), and sermon 1314 (2024-05-12 evening, Psalms 77:1-20, 919.37 s, quarantined) was cut
+from it, so the handoff's retype and `sermons:re-extract` (needed only for a `short_talk` result) are
+not owed. What is left is the operator's listen, and the round re-cuts it on version 17 anyway.
+*945:* the open answer is the All People/doxology merge (§679/§680, `run-945-doxology-20261115-wp48/`).
+Both sections fall within §678–683, which S18 counts as played recordings, so after the round's
+`MarkPlayedRecordings` step they make no clip whatever their structure. The merge answer is not
+banked: the round's marking settles the output, and the three accepted edges (§671, §683, §687) are
+checked against the round's cuts instead. W8 closes with 1107 and 1143 held, 1019 named residue (X15).
+
 **W9 — Pre-freeze acceptance on the historic outputs (row 2).** The audit's "Before the freeze"
 lanes, agent-first, on a declared sample of historic services and the replay's planned cuts:
 source-first completeness, every assembled join, transcription gaps, detector evaluation, song
@@ -1941,13 +2201,153 @@ checked and unassessable counts and every finding is fixed and measured, held, o
 fresh-services trial is **not** here: it moved after the round as the take-over validation
 (register R16, W17).
 
+**W9 measured 11-27** (`storage/scratch/w9-acceptance-20261127/report.md`; 45 of the 452 replay
+runs, seed 20261127). Joins, transcription gaps and source-first structure were checked by
+instrument; whether each join keeps the whole argument needs reading or listening and was not
+assessed. Song stage 2 measured 55 of 143 services: 77 wait on open ensemble questions. Review
+minutes cannot be taken before there are answers. Listening questions L1–L6: triaged below.
+*Detector evaluation, corrected the same day:* the case book was not unscoreable as a whole (8 of
+205 cases named a run, section or sermon that had gone), but the evaluator would have scored a
+deleted section as `correctly_silent` or `missed`; it now scores `unassessable`, test first.
+Against the 09-24 evaluation, 29 of the 31 transcript cases that stopped being `contained` are on
+runs since re-transcribed that no longer record the block. **Limit:** section ids are reused by
+re-detection (§3368, recorded as the song "Your Word", is now a sermon), and the book records no
+type or window to catch it, so section cases give no regression verdict on current state and will
+give none after the round. Not built.
+
+**L1–L6 triaged 11-27 from words, classifier and levels: no listening page needed** (L5 was asked
+and answered, S18). L1: no sustained singing outside a song section during any of the six services,
+and no song section over six minutes. L2: unsectioned or `other` stretches are spoken material that
+no output takes (D25's to own); 18434's 218 s sermon introduction is in the replay's planned cut (K18).
+L3: the 1239 stretch is a prayer and its handover; the four skipped short talks are separate talks.
+L4: four of the five windows do have transcript lines; 1324 2035–2055 does not, one of 7 such
+stretches (15–25 s) inside sermons in 449 assessed runs (1154, 1205, 1242, 1288, 1324, 1368, 1370).
+`UntranscribedSpeechRecovery` decodes these when a run is re-detected; check the seven on the round's
+output. L6: 962 §842 takes in the rest of the music; 1040 §1507 and 1243 §3027 now stop before
+speech; 1326 §4134 stops where the feed drops to digital silence (595–605 s).
+
 **W10 — Server visit (rows 6, 15, 16).** Refresh `deploy-readiness-20261116-wp58/server-visit.md`
 for the deployed revision. Read-only on the server: revision, `migrate:status`, idle queues,
 `config:show media-processing` saved for a diff with local, the transcription provider (default
 is `mock`), speaker identification off (PROD-ACTIONS item 1, needed before any production run),
 `nproc` and memory, torch/demucs/classifier present in the image, the census export and a dump.
 Reconcile PROD-ACTIONS items 1–7, items 3 and 4 before the binding map. Then locally: compare,
-enumerate the binding map, rehearse one small era on a production copy.
+enumerate the binding map, rehearse one small era on a production copy. The dump's hand-entered
+preacher names feed W12 step 2, so W10 comes before W12's reference library.
+
+**2026-12-02/03 refresh.** Production image `55fc497976404e54911c028b602a9d3ad76b551f`
+had no pending deployed migrations and all ten queues were empty. The live snapshot contains
+5,399 rows, 804 hashed assets, 35 missing transcript paths and zero seed matches. The SQL dump
+restored and both candidate-only December 2 migrations ran on the isolated copy. The inventory
+disposes all 704 production sermons. In the video era it carries 82 enrich candidates, one
+explicit service correction (703), 63 leave-as-is dispositions and four holds (718, 720, 726 and
+764). It records 365 local create candidates and 1,361 clip relinks by canonical song key, with
+one clip missing its catalogue entry (local song 1162, "Rejoice").
+
+**Video rehearsal held.** The 2023-10-29 morning and 2023-12-03 evening bundles bound to
+production sermons 674 and 672. The 86 transferred assets and both incumbent MP3s passed SHA-256
+verification. The exact preflight first refused because the two church-service identities were
+absent from the production copy. Across the candidate inventory, 448 of 450 distinct date/slot
+identities have no production service row. Adding the two empty date/slot records on the copy let the pair
+reach convergence. Both services then held with zero applied, zero files in quarantine and no
+change to the incumbent recordings. Prospective evidence-set hashes match for both services.
+The computed pre-review projection hashes differ because the local canonical projection carries
+`livestream_projection.source_segment_ids` and the exported assertion carries
+`livestream_projection.source_segment_keys`. A portable representation is needed on both sides
+of the canonical comparison. Prove the service-row prerequisites and repeat quarantined apply,
+exact audit and no-op replay before freezing. Evidence is in
+`storage/scratch/deploy-readiness-20261116-wp58/w10-20261202/report.md`.
+
+**2026-12-03 follow-up.** Commit `9d0aa2cbc` makes segment provenance portable in the canonical
+hash (projection policy 7). The isolated audio canary's 19 services were re-finalised under G19.
+All 19 hashes changed and every item order was preserved. The four- and five-service rehearsal
+bundle pairs were exported again. The earlier convergence, audit and release evidence is for
+policy 6. On the two earlier video fixtures, both policy-7 machine-only hashes now reproduce on
+the destination. Re-finalising the already-reviewed fixture produced a review bound to the old
+Manual list, so it still held against the empty destination.
+
+The media exporter now checks automatic finalisation against the same projection, policy and audit
+as the convergence exporter. A separate recording-only fixture of the two samples passed
+quarantined apply and exact audit under policy 7. Apply created 92 quarantine assets and replay
+created zero. This exercised the automatic path on the production copy with fixture identities
+and refreshed review flags. The source-lane rehearsal below is still the W10 acceptance check.
+
+Use IC7's Email and OpenLP lanes before video. Stage the exact production-bound Email assertions
+and OpenLP manifest in the local review workflow before finalising video. Bind the review to the
+combined evidence and to the pre-video base the destination will actually have. Use the
+production-copy apply to verify both prerequisites, including the manual-review path where video
+adds a conflicting proposal. Empty service rows are only for own-run-only identities still absent
+after the source lanes. The August evidence comparison found 429 of the 448 missing identities
+covered by Email or OpenLP, including both rehearsal services. Its estimate of 221 conflicting
+projections across the 450 services is provisional until the current source lanes have run.
+The `service-tracking:prepare-historic-service-identities` dry run and apply are bound to Bundle A.
+They prove recording-only membership with the exact evidence-set hash and leave missing source-lane
+prerequisites visible. Four isolated recording-only identities were created and replayed.
+
+The current Email bundle was rebuilt from all 553 approved entries with reusable parses and no
+paid calls. It staged 658 revisions across 632 identities on each isolated copy and created both
+sampled production-copy service rows. On the 450 video identities, the Email-only checkpoint gave
+409 matching evidence sets and 41 mismatches. The 41 all have a song-catalogue assertion difference
+(46 assertions in total). A shared catalogue and matching normalized evidence are therefore
+prerequisites alongside identical files. Reconcile the song catalogue on both sides before either
+source import, then compare active revision hashes before recording reviews. The 614-archive
+OpenLP manifest passed the current preflight and all 614 archives imported on each copy without
+failure. After both lanes, 434 of the 450 video identities carry planned evidence and 16 identities
+still need a recording-only row. The 41 evidence mismatches remain. The current source projection
+found 215 conflicting services, 235 with complete audits and 431 changed item lists.
+
+Both sample service rows were created by the real source lanes. The combined evidence and
+prospective projection hashes match across the copies for both. December 3 evening has ten
+projected items and no conflict. On the isolated source copy, reprojection replaced the
+compatibility-era item list and its superseded proposal was marked stale. The resulting automatic
+bundle pair applied to the restored copy, created 49 quarantine assets, passed the exact audit and
+created zero assets on replay. October 29 morning initially had twenty projected items and two
+song membership and order disagreements. Both trace to the same song. The Email calls it “What a
+Faithful God Have I”, the chorus of catalogue song 587, “Lord I Come Before Your Throne Of Grace”.
+After adding the alias to both isolated catalogues and replaying the approved Email entry, the
+19-item automatic projection matched on both sides. Quarantined apply created 43 assets, exact
+audit passed and core database and file hashes stayed equal on replay. The shared catalogue still
+needs the alias. See `storage/scratch/deploy-readiness-20261116-wp58/w10-20261202/` for the private
+evidence, including the exact 16 identities and the pre-alias census of 215 conflicts.
+
+The latest SQLite found in scratch, `song-catalogue-transfer-20261002.sqlite`, contains 1,160 songs
+and predates all eight local-only entries 1162–1169. W7 wrote 1163–1169 to the local Laravel
+`songs` table and catalogued them as additions for OpenLP. Song 1162 was added there on October 21.
+Use a catalogue input that includes the later changes when resolving the lane hash mismatches.
+
+**2026-11-17 visit record.** Production ran image `589d2d5a6` with no pending migrations.
+All ten queues were empty at the observation, with Horizon and the scheduler running and
+import ingress open. Production has one CPU and 1,968 MiB RAM. Torch, Demucs and the pinned
+audio classifier weights are present. Effective transcription is OpenAI and speaker
+identification is enabled. The private return under
+`storage/scratch/deploy-readiness-20261116-wp58/w10-20261117/` includes the redacted config
+diff, checked SQL dump, and a complete 5,399-row census. The census verified 804 asset hashes
+and reported 35 missing transcript paths. Its seed gate stopped acceptance on one alias,
+ID 19 (`guest speaker`), whose parent is `Guest Speaker` and is referenced by a manually
+assigned sermon. The other four seed checks were clear. The alias needs a disposition before
+using this census for binding. Production actions are reconciled in the
+[pending actions register](PROD-ACTIONS-PENDING.md). The binding map and production-copy
+rehearsal remain open pending census acceptance and the preacher review in items 3 and 4.
+
+**Seed-gate disposition (11-17): alias 19 is not residue; census accepted.** All 54 production
+aliases are their own preacher's lower-cased name (one batch, 2026-02-18), so `guest speaker` →
+preacher 19 "Guest Speaker" is that preacher's name. The seeder's alias is the same text pointed
+at Visiting Speaker. The signature compared the text alone; it now also needs an owner named
+otherwise, in the census, bundle refusal and `sermons:clear-seeded-residue` (which would have
+deleted production's real alias). Re-applied to the captured rows bound by hash, every kind is
+zero (`census-seed-reevaluation.json`). Nothing on production was changed.
+
+**Binding map enumerated (11-17, local, read-only).** The visit's local census was cut short by a
+full disk; the local graph was regenerated from the database (sermons and songs as before; clips =
+every `song_videos` row per song). Of 150 production sermons in 2020-03-22…2026-08-23: 83 have a
+unique local date/service/type candidate, 3 are operator holds (718, 720, 726), 6 are duplicate
+production rows, and 58 have no local candidate — all 2022–23 evening sermons, production-only.
+The duplicates: 624/625 (2022-07-03 evening) and 627/628 (2022-07-24 evening) have no local
+candidate; **702 and 703 (2024-03-03 morning) both match local 896 and need one chosen.** Songs:
+production and local numbering never coincide, so all 319 songs with clips (1,361 clips) need a
+relink by canonical key; one, local 1162 "Rejoice" (S12), is absent from production. Files:
+`sermon-identity-candidates.json`, `clip-song-candidates.json`. The production-copy rehearsal
+still waits on items 3 and 4, which W12's voice library now feeds.
 
 **W11 — Talk types, confirmed automatically (row 7; register G15).** The proposal step is built
 (rules first, then the model) but has never run on real sections, and every talk still needs a
@@ -1975,46 +2375,357 @@ service's structure, and so its cuts: run 944's Psalm 77 address was one.
 *Done when* the bar is ruled, steps 3–4 are built with tests, the pass is applied, and the
 remaining talk questions are counted. The series field on the review form can follow the round.
 
-**W12 — Speaker named automatically (new row 17; register G15).** §4.1e has had a go since 11-09,
-dependency changes included, but nothing is built: there is no ECAPA code (checked 11-17).
-Locally 444 sermons carry the placeholder preacher (`preacher_source=default`) and 11 a model
-guess, all awaiting review; 807 carry an ID3 name. Follow §4.1e steps 1–4: make proposal mode safe
-(it must never overwrite a confirmed or ID3 name), add ECAPA to the image beside the torch already
-there, build the reference library from confirmed names (local ID3 plus production's hand-assigned
-sermons from W10's dump; never the historic-video sermons' current names, which the operator
-treats as all wrong, 10-23), and validate on held-out recordings, reporting infrequent and absent
-speakers separately.
+**W12 — Speaker named automatically (new row 17; register G15, P9).** §4.1e has had a go since
+11-09, dependency changes included, but nothing is built: there is no ECAPA code (checked 11-17).
+Locally 444 sermons carry the placeholder preacher (`preacher_source=default`), all from 2020–26
+but one, and 11 a model guess, all awaiting review; 807 carry an ID3 name (2003–13).
 
-Voice cannot name a preacher it has never heard. The **order of service** is the other source
-(operator, 11-17): the email or text often names the preacher, and especially a visitor. Read
-11-17: 68 of 656 local emails mention preaching or a speaker, for example "Andrew Wilson is our
-preacher this morning", "Morning speaker - former pastor Malcolm Jones", "Jason Roach (LCM) will
-be the speaker", "Ralph preaching". The parser does not extract it today (no preacher field in the
-`Oos*` code). Add a narrow preacher annotation to the shared semantic parser, so weekly emails
-and the historic sources both get it. Bind it to the right service: "Next Sunday … Andrew W
-preaching" names the next service, not this one. Resolve first names and abbreviations against
-`preachers` and `preacher_aliases`, and record a name that resolves to no preacher as itself,
-never as a guess. Measure the extraction on the historic emails before trusting it. The Google
-calendar's `speaker` field is a third possible source; it holds 3 local events, so check
-production's in W10 before building anything on it.
+**Revised 11-17 (P9): written evidence names; the voice groups, confirms and carries.** Voice
+cannot name a preacher it has never heard, and visitors are both its weakest population (76.6%
+nearest-recording accuracy without the three dominant speakers) and the people most often named in
+writing or aloud. The regular preacher is the reverse: rarely written down, near-certain by voice.
+Sources, read 11-17 (read-only):
 
-Then build automatic naming in the shared `IdentifySpeaker` step. A name is assigned when the
-order of service names the preacher and the voice does not contradict it, or when the voice
-margin alone meets the operator's bar. **Ruled 11-17 (P8): a talk with no name from either source
-is not published;** it waits for the operator. Visiting preachers are infrequent, so this is a
-small queue. In the same build, change the runbook's speaker-off preflight and watcher stop
-(§5.1, §6 step 4) and amend P3. Run the bounded pass over every finished sermon and talk before
-W13; it moves no cut. *Done when* the bar is ruled, naming is built and tested, the pass is
-applied, and every placeholder preacher is either named or waiting as a counted question.
-PROD-ACTIONS item 1 (off on production) stands until this is deployed.
+| Source | Gives | Measured 11-17 |
+|---|---|---|
+| Production's hand-entered names | A direct name for the matched local sermon (P7 keeps it), and reference audio | April 2025 dump: 128 sermons 2020–24 named (117 Mark Drury); ~380 from 2014–19 bridge the ID3 archive's 2013 end. W10's dump adds 2025–26 |
+| Spoken introduction in the service transcript | Mostly visitors: "we have a visitor today, Brian Hassler, who's going to preach", "Terry Bear from Cold Harbour Evangelical Church will be our preacher" | A crude pattern matched 85 of 457 stored service transcripts, with false hits; already transcribed |
+| Order-of-service email or text | As above, less often | 45 of ~470 emails from 2020–26 mention preaching or a speaker; none in 2022–23 |
+| Preaching/leading rota | Every service, visitors included | One in Drive (July–September 2016). The operator may obtain 2020–26 later; **build without it** |
+| Google calendar `speaker` | Unknown | 3 local events; W10 checks production's |
+| Video | No names: a fixed front camera, no captions or name slides | Face recognition rejected: same never-seen limit as voice, video only where the audio is already good, a new model dependency, and children's faces in children's talks |
 
-**W13 — Candidate revision (rows 1, 11, 12).** After the last cut-changing commit: full gates and
+Steps, in order:
+
+1. **Proposal mode safe (§4.1e step 1), unchanged.** Failing tests first: a proposal never
+   overwrites a confirmed, manual or ID3 name; `TalkSpeakerService` honours the mode.
+   **Built 11-17 (red → green, suite 11,795 green).** `IdentifySpeaker` skips a manual name
+   (`skipped_confirmed`), re-reads the source under a row lock before writing and records `stale`
+   when a name was confirmed mid-run, and in any mode but `enforce` writes nothing to the sermon.
+   `TalkSpeakerService` stores a non-enforce verdict as `predicted` only. This mattered more after
+   W11: a shadow match written as `reviewed` would have let a typed talk publish without approval.
+   Nine existing tests had relied on the default `shadow` naming speakers; they now set `enforce`.
+2. **W10's dump before the library.** Production's hand-entered names bind to the matched local
+   sermons as names (P7), and their audio joins the reference library as confirmed identities.
+3. **One named-speaker evidence step** over finished sections, the same shape as W11's talk-type
+   step and needing no round, shared by weekly and historic. It reads the service transcript's
+   spoken introductions (welcome, notices, the lead-in to the talk) and the order of service, and
+   returns names with verbatim quotes. Bind each name to the right service: "next Sunday … Andrew
+   will be preaching" names the next service, not this one. Resolve first names, roles ("the
+   pastor") and abbreviations against `preachers` and `preacher_aliases` as at the service date;
+   record a name that resolves to no preacher as itself, never as a guess. Measure the extraction
+   on held-out services before trusting it. No new dependency.
+   **Built 11-17, not yet run:** `speakers:extract-names` (free preview by default; `--apply`
+   makes the calls) stores `speaker_name_extractions` and `speaker_name_mentions`. A mention is
+   kept only if its quote is verbatim in the passage it cites and contains the name. Resolution is
+   read-only (`alias`, `full_name`, `first_name`, `ambiguous` with candidates, `unresolved`) and
+   never creates a preacher. The OoS semantic parser is untouched (its fingerprints feed
+   structure). The weekly pipeline phase waits for the measurement. Measure against production's
+   hand-entered names (April 2025 dump: 128 sermons 2020–24) before any use.
+   **Run 11-17 ($0.31 + $0.25 re-run, flex; 1,109 documents, 0 failed)**
+   (`storage/scratch/speaker-names-20261117-w12s3/report.md`). The pilot changed the prompt (exclude
+   people preaching at other churches; "last Sunday" binds back), and a missed introduction in an
+   8-second gap between sections changed the lead-in to the 4 minutes before each talk. Results:
+   - Coverage: 88 of the 444 unnamed local sermons have a preaching mention at their exact service
+     (96 with date-only mentions), 48 resolved to a preacher record. 184 of 334 talks have a talk
+     mention.
+   - Against production (124 services; 114 are the pastor, rarely named): 8 agree (5 full, 3 first
+     name), 2 conflict, 3 date-only. Both conflicts are wrong-date bindings, not misread names. A
+     forwarded email's "Laurie is preaching this Sunday" meant the week before. "In a few weeks
+     time … Ralph is going to be speaking" was bound to that evening.
+   - Two truth visitors (Joshua Bell 2023-11-19, Malcolm Jones 2024-05-12) are named nowhere in
+     their transcripts. Only the voice can reach them.
+   - **Conclusion:** text alone is not an automatic-naming source (2 wrong dates in 10 checked).
+     It is a name source that needs the voice to agree, as P9 already says.
+4. **ECAPA (§4.1e steps 2–3).** Five averaged windows over the section's own audio, beside the
+   torch already in the image; pinned weights baked in. Reference library from confirmed names only
+   (ID3, production hand-entered, operator-confirmed; never the historic-video sermons' current
+   names, which the operator treats as all wrong, 10-23). Group recordings by voice (average
+   linkage, deliberately over-clustered); same-day morning/evening pairs are a strong extra link.
+   **Encoder built 11-17:** provider `ecapa`
+   (`EcapaSpeakerIdentificationService`, `scripts/extract_ecapa_embedding.py`), version
+   `spkrec-ecapa-voxceleb@0f99f2d0/5x60-centred-v1`. Both Dockerfiles pin torch 2.15.0, torchaudio
+   2.11.1 and speechbrain 1.1.2, and bake the model at revision `0f99f2d0`, load-tested offline at
+   build. Re-embedding six of September's recordings matched their stored vectors at cosine
+   0.9996–0.99999; ~9 s per recording on local CPU. Recordings under 200 s get the same centres
+   clamped inside the clip (a 90 s talk gets 3 windows) instead of September's skip under 300 s;
+   that population is unmeasured. Under 15 s of audio is its own outcome, not a failure. The ECAPA
+   layers were verified in throwaway Ubuntu 24.04 / Python 3.12 and bookworm / Python 3.11 images,
+   and the rebuilt Sail image embeds offline as a non-root user with no network (after two
+   Launchpad PPA 503 failures). Embeddings are stored per sermon and audio hash
+   (`speaker_embeddings`, `speakers:embed`); the library, grouping and held-out measurement
+   follow the corpus pass.
+
+   **Measured 11-17** (evidence `storage/scratch/speaker-library-20261117-w12s4/`,
+   `measurement.json`). Corpus pass: 1,227 of 1,263 sermons embedded, all with 5 windows, 0 failed,
+   0 too short; 36 have no audio on any disk. Library = 824 recordings, 88 speakers (748 ID3,
+   76 production-named via the W10 map's unique candidates; ID3 and production never disagree).
+   Leave-one-out nearest named recording, same-date neighbours excluded:
+   - closed set 715/763 = **93.7%** (CI 91.8–95.2); dominant three 98.0%; **everyone else 78.9%**
+     (CI 72–84); 2003–13 93.2%; production-named 2020–26 72/73.
+   - by similarity: ≥ 0.90 → 98.3% (605); 0.85–0.90 → 90%; 0.80–0.85 → 93%; below 0.80 → ~52%.
+   - open set (own speaker removed): 62/824 still named at ≥ 0.90, but **52 of those are one
+     recording**, sermon 291 ("Trevor Baker", 2006-06-25), which sits at 0.97 to Bryan Martin.
+     Without it: 9/823 at 0.90, 20/823 at 0.85. The rest at ≥ 0.93 are four cross-date pairs at
+     0.99 with different hashes and different ID3 names (78/205, 139/194, 279/283, 280/284): a
+     re-encoded duplicate or a wrong tag, i.e. library noise, not encoder error. A margin does not
+     help in the open set (the impostor is one confident neighbour).
+   - text vs voice (232 preaching mentions bound to a service): 64 agree, 18 disagree, 11 voice
+     picks one of the text's candidates, 6 outside them, 72 name no preacher record.
+   - grouping (average linkage): 341/378 unnamed 2020–26 recordings fall in a single-name group at
+     every cut 0.25–0.35; mixed labelled groups rise 11 → 17 as the cut widens, so cut fine (0.25).
+   - short talks: **unmeasured**; only sermons are embedded.
+
+   Reading: above ~0.90 the limit is the library's labels, not the encoder. Before step 5 adopts a
+   threshold, the library needs a listening pass on its outliers (291, the four 0.99 pairs, and
+   the closed-set errors outside the dominant three: Laurie Everest / Brian West / David Williams,
+   John Carrick / Bryan Martin). That listening is the same work PROD-ACTIONS items 3–4 ask for.
+
+   **Listened 11-17** (page `NMgUVB5UCihQ6pW76omrdu`, answers in
+   `storage/scratch/speaker-listen-20261117/answers/`; 49 recordings the voice disputed, each against
+   reference clips). Tag wrong on 6: 291 → Bryan Martin, 283 → Peter Clarridge, 194 → Oliver Gay,
+   205 → John Carrick, 976 → Gareth Clarridge; 108 is a partner update, not a sermon. Tag confirmed
+   on 17 (incl. 78, 79, 270, 298, 314: the voice was wrong). **13 had no preaching at their
+   midpoint** (9 songs, 3 noise/static, 3 Bible readings, two read by Dave Manderscheid), so the
+   fixed windows embedded songs and other voices; the rest could not be told by ear. No record was
+   changed; the corrections are `overrides-listening-20261117.json`, applied in the measurement only.
+   Re-measured with the relabels (selection-biased upward: the voice chose which tags were heard):
+   closed set 95.0% (everyone else 81.4%); ≥ 0.90 → 606/608; **open set 2/823 named at 0.90,
+   9/823 at 0.85** (was 62 and 142); text vs voice 76 agree / 6 disagree. Also dropping the 13
+   no-preaching recordings: 96.8%, everyone else 86.7%, 2/810 at 0.85. Next: windows from speech
+   only. The corpus is being classified (music/speech, the pipeline's own classifier) to choose
+   them and to count how many old "sermons" hold songs, i.e. are partial services (operator
+   suggestion, 11-17: put the older recordings through the whole pipeline, and improve their audio).
+   **Speech-only windows 11-18** (`embed_speech.py` → `embeddings-speech-*.jsonl`; outputs `-speech`): same
+   five centres, each 60 s built from the 12 nearest 5 s windows the classifier calls speech (speech ≥ 0.5,
+   music and singing < 0.3); 1,064 recordings re-embedded, 163 newest unclassified at the time kept fixed
+   windows. With the relabels and the 13 dropped: **no gain** — closed set 96.8% → 96.7%, 2 wrong at
+   ≥ 0.90 either way, coverage at strict thresholds +2 to +10, false names at loose thresholds up (at
+   0.80, 51 → 62 of 810), pure labelled groups slightly fewer. The fixed windows were already mostly in
+   speech; the songs and silence only spoiled the handful heard (and the silence-padded 498, 516, 518,
+   535, now < 36 speech windows). **Keep the fixed-window policy**; speech selection does not earn a
+   change. Chatter and other voices are untouched by either (a reading is speech).
+   **Built and applied 11-25/26** (the rule is `SpeakerNamingRule`; bars in register P10, P11). It
+   supersedes the design in steps 5 and 6 below where they differ.
+   - **Library and data (local only):** 21 track-code "preachers" moved to the placeholder, duplicate
+     preacher records merged, 5 listened tags corrected, production's hand-entered names applied as
+     `manual` except unsupported 2025+ "Mark Drury" labels; first-name variants resolved at read time.
+   - **Sermons:** `speakers:name --apply` named 299 of 347 unnamed sermons as `speaker_model`
+     (automatic, never joins the library). 48 stayed unnamed (35 written names the voice does not
+     back, 12 no evidence, 1 conflict). Undo files in `storage/scratch/speaker-naming-20261125/`.
+   - **Weekly:** `IdentifySpeaker` embeds the sermon and applies the rule; `enforce` writes a named
+     verdict, `shadow` only records it. Talks go through `TalkSpeakerService` to the same rule, with
+     embeddings on `speaker_embeddings.service_section_id`.
+   - **Written names are not collected weekly:** `speakers:extract-names` is still a command only.
+   - **Talks:** a section with no cut of its own is heard in its time window of the run's service
+     audio (`e7faae50d`; 14 of 14 sections with both picked the same closest speaker). Local: 331 of
+     334 talk sections embedded. Listening on the run-audio group, 11-26
+     (https://claude.ai/artifact/UzoYtMWszsEYcpZZ15rkbf, answers in
+     `storage/scratch/talk-voice-check3-20261126/`): 16 of 16 audible clips matched the rule,
+     including sermon 1182 (Laurie Everest, now `manual`). Section 4775's clip held no sound.
+   - **Applied to local talks 11-26:** 245 named by rule, 15 from the listening answers
+     (`manual`), 38 no match, 31 shortlists, 3 short or without audio. 4775 and 4611 were left
+     unasked. Undo snapshot: `apply-undo.json` in the same folder.
+   - **Measurement corrected on review, 11-26.** `--measure` now scores the bars through the naming rule
+     itself (0.15 lead, silence filter, 10-recording bar, subject not counted). At the ruled 0.80: voice
+     alone names 573, wrong 2 (the earlier table said 697 and 11); open set 3 of 168 (was 6). The whole
+     rule over 883 confirmed sermons: 574 named, 2 wrong. **By cohort:** dominant 509 named, 0 wrong;
+     regular 60, 0 wrong; **visitor 5 named, 3 right, 2 wrong** (sermons 280 and 439, listened below). Talks confirmed by hand: 15 named right,
+     0 wrong, and 0 of 15 named as someone else with their speaker taken out of the library. All 15 come
+     from listening answers, so this bounds the talk false-name rate only loosely (about 20% at 95%).
+   - **The two visitor "errors" listened 11-26** (https://claude.ai/artifact/HDZQdBKeCyr1Ce2Jhcjm74,
+     answers in `codex-review-20261126/listen/answers/`). Neither is shown to be a naming fault.
+     439 is a whole fellowship service tagged "Steve Marchant And Others", so no single name scores it.
+     280: operator, "definitely not Bryan … an English accent". Its 0.99 match is sermon 284 (tagged
+     Bryan Martin, "God's Soverign Favour To David"), which **holds a copy of 280's audio** (envelopes
+     line up at about 4 s; both transcribe as "Ambition", Luke 18). The encoder was right and 284's file
+     is wrong. 284 matches nothing else at 0.75, so it has misnamed nothing.
+   - **Duplicated audio (11-26).** Of 184 voice pairs at 0.975 or higher, four hold the same audio:
+     78/205 (both John Carrick), 116/271 (both Bryan Martin; the audio is 116's), 280/284 (the audio is
+     280's) and 525/526 (both Steve Marchant). The check searched ±60 s at the same position, at 0.975
+     and above only, so it is a lower bound.
+   - **Sermon 284 withdrawn 11-26** (operator: "We should also unlink the audio. This sermon apparently
+     doesn't have an available recording"), locally through
+     `sermons:record-without-recording 284 wrong_recording` (new reason). Its voice embedding is deleted,
+     so it has left the library (undo `codex-review-20261126/fixes/sermon284-undo.json`). The operator
+     then asked for the other duplicates to be fixed too ("We should fix those as well").
+   - **Four more wrong files withdrawn 11-26** (a whole-file check over 7,917 pairs at 0.95 or higher):
+     205 (copy of 78), 271 (of 116), 526 (of 525) and 283 (of 279), each filed under a passage the audio
+     does not preach. 205 and 283 are back to their original preacher, Bryan Martin: the 11-17 relabel
+     heard the copy, not their sermon (undo `codex-review-20261126/fixes/pairs-undo.json`). Re-measured at
+     0.80: voice alone names 570, wrong 1 (439).
+   - **Open for the operator:** 194 (filed Ephesians 4, preaches Matthew 14) and 291 (filed 2 Corinthians
+     12, preaches 1 Samuel 22) have no copy elsewhere, but their audio is not their sermon either; both
+     were also relabelled on 11-17. 1167 and 1168 are one recording entered twice (12-10 and 12-11-2022).
+     **Ruled and worked out 11-26:** operator, "194 and 291 should be flagged". Both are marked for review
+     locally with `recording_metadata.suspect_recording`; audio and preacher unchanged (undo
+     `codex-review-20261126/fixes/flag-undo.json`). The only visible marker is the preacher-review one,
+     which does not show the reason (a W19 hold needs its own). The right date for 1167/1168 is Sunday
+     11 December (1167): both source files say "Sunday 10th December 2022", a Saturday. 1168 is left over
+     from backup run 1249, superseded by 1248 on 09-10; both are quarantined.
+     **1168 removed 11-26** (operator: "Yes") by `historic-import:retire-run` on run 1249: its three files
+     moved under `superseded/` on `historic_quarantine` (rows in
+     `codex-review-20261126/fixes/sermon1168-undo.json`). Retirement makes the `2022-12-10-morning`
+     identity dispatchable again, so **W13's membership must leave the backup source out**.
+     A wrong file with no near-identical voice pair would not be found this way.
+   - **Silence guard, built and applied 11-26** (register P12). Silence embeds to a fixed vector:
+     4775's silent stretches matched Steve Marchant at 0.80 (its 25 s of speech matched Laurie
+     Everest at 0.85) because five of his 2009 references are wholly silent where the encoder
+     listens. The encoder now stores `audible_share`; all 1,227 sermon and 331 talk vectors were
+     re-made. Below 0.70: 12 references (11 Steve Marchant, 1 Jez Heath) and talks 4775 and 4611.
+     Measured on confirmed names: named wrong 2 before and after; named 589 → 582 (the silent
+     recordings); the one real loss is Jez Heath, whose two recordings can no longer match each
+     other. No applied talk name changed. Some fully audible 2003–05 recordings also sit near the
+     silence vector (0.30–0.63); not investigated.
+   - **Partial recordings (register P13):** a sermon or talk whose own section carries
+     `structure_talk_audio_dropout` is marked `partial_recording` by sermon creation. Applied to
+     sermons 894, 924, 979, 1015, 1027, 1218, 1247 and 1263; the flagged talks have no record yet.
+   - **Owed:** sermon 914 still holds an old model guess (Laurie Everest) that the rule does not
+     back (written "Jeff Laws", closest voice Geoff Laws 0.77); the unnamed sermons and talks;
+     production (PROD-ACTIONS item 9). P3 and the runbook's speaker-off stop are unchanged for rounds.
+
+5. **Naming rule.** A written name and the voice agreeing (the voice's nearest confirmed speaker or
+   group) names automatically. Either alone is a ranked proposal, unless the voice alone meets the
+   operator's measured bar. They disagreeing is a question. Neither: P8, the talk waits. A group
+   membership never propagates an unreviewed name as fact.
+6. **Validate (§4.1e step 4)** on held-out recordings, reported for the pastor, regular local
+   preachers and visitors separately, with denominators. The operator rules the bar.
+
+In the same build, change the runbook's speaker-off preflight and watcher stop (§5.1, §6 step 4)
+and amend P3. Run the bounded pass over every finished sermon and talk before W13; it moves no
+cut. *Done when* the bar is ruled, naming is built and tested, the pass is applied, and every
+placeholder preacher is either named or waiting as a counted question. PROD-ACTIONS item 1 (off on
+production) stands until this is deployed. A rota found later is one more written source in step 3.
+
+**W18 — Archive canary passes on the candidate (row 18; register G17).** The 2003–13 audio-only
+archive runs on the same frozen revision as the round, so its canary must pass before the freeze:
+[audio-only plan](AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md) §8 stage C's content, publication and effort
+bar, A3's written ground truth, the open holds settled, and the capacity figures (§8) that size the
+archive dispatch. A defect it finds is a commit before W13, like any other.
+*11-28:* the held cases are settled (audio plan, notes at the end); still owed are §15.3 item 1's remaining checks,
+the processing-version bump, and stage C parts 3–5. *11-29:* bump made (`7c11c5e35`); part 3 prepared and runs
+first of the remaining pre-freeze work, before row 1's edge pass, so a defect it finds lands before that pass
+(audio plan §15.3 item 1, note 11-29). *Done when* stage C's
+pass is recorded and the held-out recordings for stage D are named.
+
+**W19 — Catch a wrong recording (row 19; planned 11-26, built 11-27).** Operator, asked whether the
+pipeline checks for this: "There should be". It does not. The upload hash stops only byte-identical
+files, and `FlagPublishedReferenceContradictsSermon` needs a sermon section from structure detection,
+which audio and direct video uploads never run; where analysis wrote the published reference, both its
+sides come from the same audio. Six wrong 2003–13 files were found on 11-26 by hand (284, 205, 271,
+283, 526 withdrawn; 194 and 291 open; W12's record). Two checks, each for weekly and historic uploads
+alike, each **raising a hold for the operator and withdrawing nothing**:
+
+1. **The same audio as another sermon (build first).** Keep a compact loudness fingerprint per sermon,
+   compare every new recording with the others at any offset, and hold both when they share audio.
+   Measured basis (`codex-review-20261126/fixes/dups2.py`): 100 ms loudness envelopes, duplicate when
+   two of three 20 s probes correlate at 0.75 or higher at one offset; over 7,917 pairs it flagged five,
+   all the same audio (four wrong files and 1167/1168, one recording entered twice). Unrelated 20 s
+   probes reached 0.62 in one control, so the margin is not wide. That run compared only pairs whose
+   voices were already 0.95 alike; the build must compare without that filter and report its false
+   holds over the whole catalogue before the rule is fixed. It cannot catch a wrong file with no twin
+   (194, 291).
+2. **Audio that does not match what is filed.** Where a person or a tag filed the passage, compare it
+   with the passage read or preached in the transcript, on every pipeline. The heard side must be
+   derived without sight of the filed one (check first what the analysis prompt is given; riding on that
+   call is the intention, not verified). A different opening reading is legitimate (899's carols), so a
+   hold needs no heard passage to overlap the filed one, and the false-hold rate is measured before
+   it is switched on. It cannot judge a recording with no filed passage.
+
+**Order.** Both change processing code, and stage D (G17) runs on the round's frozen revision, so they
+are committed before W13. Neither moves a cut. They also belong before the production voice library is
+built (PROD-ACTIONS item 9 step 3), so no copy becomes a reference. *Done when* both are built test
+first, each has its measured false-hold rate on the local catalogue, and 284's and 194's cases are
+regression tests. The one-off sweep of the existing catalogue is separate and not scheduled (operator,
+11-26: "We don't need to do it now").
+
+**Owed after W19 (11-27, register G18; built 11-27, see the register):** weekly sermons are published at creation, before W19's checks run, so a hold there only flags. G18 makes weekly start unpublished and publish at the end of the chain when nothing holds it. The archive and historic release already refuses an unreviewed W19 hold (`1b6d1f174`). Build G18 before W13.
+
+**W19 built 11-27** (evidence: `storage/scratch/wrong-recording-20261127-wp19/report.md`). Both checks run
+from `ProcessTranscriptWithAI` on every pipeline, wrapped so a failed check is logged and never fails the run.
+Each writes the hold already used for 194 and 291, `recording_metadata.suspect_recording`, as an entry under
+`checks` with `needs_preacher_review` set (`SuspectRecordingHold`); neither touches audio, preacher, publication
+or a cut. A hold is derived: it is withdrawn when the evidence goes, and the same evidence is not raised again
+after the operator saves the sermon.
+1. *Same audio* (`HoldSermonsSharingAudio`, `SharedAudioMatcher`, `LoudnessEnvelope`, table
+   `sermon_audio_fingerprints`): one byte per 100 ms of RMS level, kept per sermon and re-measured only when the
+   file's sha256 changes. **The threshold shipped is 0.90, not the brief's 0.75 (operator agreed 11-27; the
+   three matching pairs go to a listening page; measuring check 2 on 2003–13 is "not yet").** **11-27 later:** the
+   transcripts settled the three pairs without listening (`duplicate-pairs-20261127/report.md`). 214 and 369 were
+   withdrawn as `wrong_recording`. 347 is a Good Friday address recorded over 201's tape; its usable first 16:12
+   is owed. The matcher probed from one side only, so it missed 347 against 201. It now probes from each side in
+   turn (regression test), and the 0.90 count is unchanged because 201→347 was the only one-way match. The table
+   was filled for 1,253 existing sermons from W19's envelopes at no cost, and the check on 347 holds 347 and 201.
+   Measured with no voice filter
+   over all 788,140 unordered pairs of the 1,256 local sermons whose file was found (1,576,280 ordered; sermon 843's
+   file was not found): 0.75 matches 62 pairs, nearly all spurious (a few recordings, 38/214 among them,
+   correlate at 0.75 to 0.87 with many others); 0.80 matches 22, 0.85 matches 5, 0.90 and 0.95 match 3. The 3
+   (38/214, 201/347, 292/369) each have at least two probes at 0.91 or more at one offset, are not listened to, and
+   are not yet held locally. The highest second-best probe among all other pairs is 0.863, so the margin at 0.90 is
+   narrow. The five withdrawn copies and 1168 have no audio left, so the catalogue no longer holds the earlier
+   six; the earlier measurements had two of three probes at 0.93 or more for each. The numpy measurement and the PHP matcher
+   agreed on 465 pairs (65 matches). Cost: about 13 s of ffmpeg per recording to fingerprint, and about 50 ms per
+   pair compared, so about a minute against the whole catalogue.
+2. *Filed passage not heard* (`HoldSermonFiledUnderAPassageNotHeard`): the filed passage is the sermon's
+   reference unless its provenance is `ai_analysis` or `generated`; the heard passage is the analysis's reference.
+   The analysis prompt is given the transcript and the list of existing series names only, never the sermon's
+   reference, title, preacher or date, so the heard side is derived without sight of the filed one. (The
+   structure model is given the planned order of service, so a section's `sermon_reference` is not used.) A
+   sermon is held only when no heard passage overlaps the filed one **and** the transcript never names the filed
+   book and chapter, which is what clears 899's carol case. Measured over the 455 local sermons that have a banked
+   analysis and a transcript (454 from 2020 to 2026, one from 2003): 1 hold, sermon 899 (filed Matthew 2:1-12, heard 2 Corinthians
+   9:15; its recording is right and its reference is the known wrong one), 3 make no claim (analysis found no
+   passage), 451 clear. Without the transcript leg there would have been 5 holds (876, 917, 945, 998 as well). The
+   other 802 sermons (all 2003-13) have no transcript and no analysis locally, so the check is unmeasured on the
+   archive; measuring it needs a local Whisper pass over 491 hours and about 800 analysis calls, estimated at
+   US$20 at the list price in `openai-price-snapshot-20260928.json` (gpt-5.6-terra, 2.00 input and 12.00 output
+   per million tokens), and was not spent.
+Regression tests: 284's case (`HoldSermonsSharingAudioTest`, a copy of 280's audio starting a few seconds
+differently, both held, nothing withdrawn) and 194's and 291's (`HoldSermonFiledUnderAPassageNotHeardTest`, plus
+the job test). The existing catalogue was not swept.
+
+**S18 detection built 11-27** (register S18; evidence `storage/scratch/s18-recorded-songs-20261127/report.md`).
+A new step, `MarkPlayedRecordings`, runs after the refining projection, so it is inside the detection round and
+before any clip is cut; a failed check is logged and never fails the run. Each song section keeps a loudness
+fingerprint read from its run's RMS log (`LoudnessEnvelope::fromRmsLog`, table
+`service_section_audio_fingerprints`; no new ffmpeg pass). It is compared with every other song section
+(`PlayedRecordingMatcher`: three 20 s probes at 25/50/75%, coarse then fine, two at 0.90 or more within 1 s, both
+sides probed, sections under 40 s not probed). Both sections of a match are marked `played_recording`. A marked
+section keeps its title and identity questions but makes no clip (`SongPublicationHandler::isEligible`), and its
+clip questions are settled as for an unrecorded song (`UnrecordedSongReview`, dashboard low confidence). Two runs of one church
+service, and a superseded run, are never partners; two sections of one run are, when they do not overlap. The
+mark is derived and lifted when the match goes.
+- Measured over 826,255 pairs of 1,355 song sections (RMS logs missing for 52 sections, which the round
+  regenerates): 111 pairs at 0.90, 110 sections (67 published locally). 26 of the 29 known leads; missed 2641
+  and 3353 (19 s) and 3350 (played once). 680 and 3351, which have no clip, are found. All 111 pairs are one song except
+  for differently titled copies ("Opening hymn" 4458; the doxology 680 split from All People; 10,000 Reasons spelled
+  two ways) and **one open pair, 1107/1187 (2026, Glory Be / How Sure the Scriptures, both 138 s, probes 0.93 to
+  0.95): owed one listen** (same recording, or the same tune sung live). The full 100 ms search finds 118 pairs; the shipped coarse step
+  misses 8 (one-off pairs inside clusters already marked) and adds only 1107/1187.
+- Not found, by design (operator 11-27: "I don't mind those songs producing clips, I just don't need them to"):
+  a recording played once. 72 of 139 probed singing-ban songs match nothing; loudness statistics do not separate
+  recordings from live singing.
+- Applies at the round. Nothing is marked locally yet (the table needs `artisan migrate`).
+
+**W13 — Candidate revision (rows 1, 11, 12, 18).** *11-29:* W18's re-run, then the edge pass on all 450 members
+(row 1), come first. After the last cut-changing commit: full gates and
 CI green; evidence top-up for moved windows; the guarded replay (harness in
 `final-replay-20261114/`) with post-flight PASS; inventory and routes; moved ends reconciled
 against rulings (words and levels first, a page only for what needs the ear); K21 recount; then
-the freeze record: membership, routes, held list, named residue.
+the freeze record: membership, routes, held list, named residue, for both the video corpus and the
+audio-only archive (G17). The 251 runs re-transcribed on 11-23/24 (audio-only plan §14.5c RT4; register
+R22) still carry sections detected from their old text, so their route is re-detect, never recompose;
+none has banked draws that fit its new transcript (checked 11-24), so `rerun-redetect` takes them
+even unnamed.
 
-**W14 — The round.** Runbook §§3–8, on the operator's dispatch authority. **W15 — After it**,
+Carry forward W10's exact Email and OpenLP inputs and the resulting local combined-evidence
+proposal census. Finalise what the evidence settles and record consequential unresolved cases in
+the held list. Before freeze, prove the sampled production-copy apply, exact audit and no-op replay
+with the same source-lane inputs.
+
+**W14 — The round.** Runbook §§3–8, on the operator's dispatch authority. Two operations on the one
+frozen revision (G17): the video round first, then the audio-only archive (stage D), each with its
+own membership, holds, measurements and rollback, and never running at once. **W15 — After it**,
 single-run routes only: R15's backfill and demotion, `verify-output-generations --hash`, held
 releases, audit §7, thumbnails (regenerated after W12's names), AM15. A class defect found later is a commit plus the single-run routes
 over the named runs, never another corpus-wide dispatch. **W16** production convergence
@@ -2031,11 +2742,10 @@ settle (an unnamed speaker among it, P8), and the release decisions reserved to 
 Count what is left per service in W9, on the round, and in W17 (Q15).
 
 **Operator decisions, to put together:** the song-end timing route after W3's measurement; the
-bars for automatic talk types and speaker names, once measured (W11, W12); whether a birthday song
-makes a clip (W5); the edge cases left after W5, once, at W13; review of service 569 (W8); the
+bars for automatic talk types and speaker names, once measured (W11, W12); the edge cases left after W5, once, at W13; review of service 569 (W8); the
 server visit (W10); dispatch authority (W14); where the originals from 2026-08-30 are (W17).
 Decided 11-17: the $12 ceiling for paid measurement calls (R17); classes are resolved, not
-parked (G16); the three converted batch-only tests from `wp74` are kept; 1019 stays held into
+parked (G16); the three converted batch-only tests from `wp74` are kept; a birthday song makes no clip (S13); 1019 stays held into
 the round as named residue (X15).
 
 **Status: planned 11-10 from a review the operator asked for; nothing built, run or decided by
@@ -2383,6 +3093,39 @@ for that unreproduced case. Direct-mode timed transcription/repetition work is t
 transcript follow-up in programme §6 (after historic completion and weekly take-over), not a blocker
 for this livestream round. Another backend needs its own verification before use.
 
+#### Production transcription migration (planned 2026-11-19)
+
+Replace `whisper-1` for weekly services and `gpt-4o-transcribe` for standalone sermon uploads
+**before 2027-02-26**, when OpenAI shuts down both models. The weekly backend in R13/R20 is the
+baseline for the existing take-over work. If take-over lands after the shutdown, verify the chosen
+replacement on production for W17. This assessment uses the recorded weekly setup and checked-in
+code. Confirm the live model settings and deployed revision at the server visit.
+[OpenAI deprecation schedule](https://developers.openai.com/api/docs/deprecations)
+
+| Path | Current model | Proposed next step |
+|---|---|---|
+| Weekly full-service transcription and output edges | `whisper-1`, $0.36/audio hour. The full-service pass supplies timed cues for structure, song matching and sermon slicing. Edge decodes supply word ends for cuts. | Trial **ElevenLabs Scribe v3** first ($0.20/audio hour on self-serve batch plans, released 11-09) and **Microsoft MAI-Transcribe-2** as the price challenger ($0.10/audio hour through the end of 2026, Azure preview). Both return word timings. Recheck Microsoft’s ongoing rate and availability before choosing. A 90-minute service costs $0.54 today, about $0.30 with Scribe or $0.15 at Microsoft’s introductory rate, before edge calls and plan fees. [Scribe models](https://elevenlabs.io/docs/overview/models) · [ElevenLabs pricing](https://elevenlabs.io/docs/changelog/2026/11/17) · [Microsoft launch pricing](https://microsoft.ai/news/mai-transcribe-2-is-the-fastest-most-accurate-and-cheapest-speech-recognition-model-in-the-world/) · [Azure word timings](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe) |
+| Standalone sermon uploads | `gpt-4o-transcribe`, about $0.36/audio hour. The caller consumes transcript text. | Migrate to **`gpt-transcribe`**, released in July 2026, at $0.27/audio hour. Use the existing file endpoint and read `text` from the JSON response. Verify a standalone upload through transcript storage and analysis. OpenAI documents word and segment timestamps only for `whisper-1`, so the weekly path needs a provider that supplies them. [OpenAI pricing](https://developers.openai.com/api/docs/pricing) · [File migration](https://developers.openai.com/cookbook/examples/migrating_from_whisper_to_gpt_transcribe) · [Timestamp support](https://developers.openai.com/api/docs/guides/speech-to-text) |
+| Local Mac and historic processing | whisper.cpp `large-v3-turbo`, plus the second server running the same model with DTW for aligned edges. No per-minute API charge. | Keep both local servers as the baseline. Trial **Parakeet TDT 0.6B v2 via Core ML** if transcription throughput becomes a bottleneck. Measure wall-clock time and replay the cut checks before adopting it. [NVIDIA model card](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) · [FluidAudio](https://github.com/FluidInference/FluidAudio) |
+
+**Selection evidence.** The public benchmark gives word error rates of 1.9% for Scribe v3, 2.0% for
+MAI-Transcribe-2, 3.3% for `gpt-transcribe` and 4.0% for `gpt-4o-transcribe`. Score Crockenhill's own
+audio before selecting the weekly backend. Compare exact Bible references and names, missing speech
+over outros, and invented words over music or silence. For cut quality, listen to consequential
+changes in the resulting clips. [Artificial Analysis benchmark](https://artificialanalysis.ai/speech-to-text/non-streaming/)
+
+1. **Carries W4 (register R21, 11-20); after the round, before W17.** Run both weekly candidates on
+   a declared sample of 10 services with a seed, and on a few complete services with varied audio, and replay the existing
+   song-end sample through the same cut rules. Reuse the banked R20 decodes. Against the local DTW
+   baseline, `whisper-1` matched 140 of 149 ends and left audible speech in 3 of 149. Record changes
+   against the heard rulings as well as the baseline, including speech left in or singing cut early.
+   Record latency, billed audio and the cost of edge calls. [Decision register, R20](HISTORIC-IMPORT-DECISIONS-2026-09-03.md)
+2. Check the chosen provider's timed cues through service structure and sermon transcript slicing,
+   then check its word ends through the song-end agreement rule. Record the provider, model and
+   timing method in the stored evidence so replay uses the right baseline.
+3. Verify both production upload paths on the deployed revision before the shutdown date. Reuse the
+   weekly take-over evidence where it covers that model and revision.
+
 ### 4.3 Acceptance evidence still owed
 
 The [audit](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md) owns the complete checklist, agent-first procedure, sampling and stopping rule;
@@ -2440,7 +3183,7 @@ It includes production-only sermons and starts after historic completion and wee
 
 | Decision | Recorded status / next evidence |
 |---|---|
-| Last-round readiness | **11-17: no freeze yet.** Work packages W1–W13 in §4.1f stand between here and the freeze; the row table there gives each row's state. HEAD is red in CI (W1); production aligned timing (W3), the whisper-1 measurement (W4), the pre-freeze acceptance and fresh trial (W9) and the server visit (W10) have not started. Earlier record: §4.1f, added 11-10: eight rows open. Reconciled against the code 11-11/12: rows 7 and 8 have their decisions (T8, T9, C7); row 5 is ruled (A5, P6) with two small builds owed; row 3's answer preservation and operator-end guard are built and committed (`a6abce118`, `8f523439f`). **The operator authorised the edge evidence pass on 11-12 if it takes under eight hours.** Most of the rest of row 3 waits on it. No freeze until each is done or disposed of. **11-16:** rows 4, 5 and 8 are done apart from named runs (944's replacement, 954, 1019, 1380, 945's review); row 1's replay passed on `9ec03a526` and is owed again on the candidate; row 2 has not started; row 3 still owes RA3's hold check and a disposition for RA4 and RA5; row 6 waits on the push and the server visit. Rows 9–15 were added 11-16 (weekly backend under R13, fresh-services trial under R14, CI-validated revision, twice-derived windows, missing songs, round measurements, pending production actions). |
+| Last-round readiness | **11-29: no freeze yet.** Version 17 bumped; W8 closed; order W18 re-run → edge pass (450) → replay/inventory → W13 → freeze; both runs prepared, blocked on the Staging drive. **11-17:** Work packages W1–W13 in §4.1f stand between here and the freeze; the row table there gives each row's state. HEAD is red in CI (W1); production aligned timing (W3), the whisper-1 measurement (W4), and the pre-freeze acceptance and fresh trial (W9) have not started. The W10 server visit captured the census and dump, with acceptance held at the seed gate. Earlier record: §4.1f, added 11-10: eight rows open. Reconciled against the code 11-11/12: rows 7 and 8 have their decisions (T8, T9, C7); row 5 is ruled (A5, P6) with two small builds owed; row 3's answer preservation and operator-end guard are built and committed (`a6abce118`, `8f523439f`). **The operator authorised the edge evidence pass on 11-12 if it takes under eight hours.** Most of the rest of row 3 waits on it. No freeze until each is done or disposed of. **11-16:** rows 4, 5 and 8 are done apart from named runs (944's replacement, 954, 1019, 1380, 945's review); row 1's replay passed on `9ec03a526` and is owed again on the candidate; row 2 has not started; row 3 still owes RA3's hold check and a disposition for RA4 and RA5; row 6 waits on the push and the server visit. Rows 9–15 were added 11-16 (weekly backend under R13, fresh-services trial under R14, CI-validated revision, twice-derived windows, missing songs, round measurements, pending production actions). |
 | Processing | November round and named repairs closed. K19 reach-back built and ruled 11-06, not yet applied; it and the other later built fixes need the measured routes and output checks above. No new dispatch authority. |
 | Content acceptance | Incomplete. Ten stale main generations require verified recovery; other coverage, content and editorial obligations are in the audit ledger. The old 21-container-path incident is resolved, not an outstanding loss. |
 | Production convergence and delivery | Fresh programme census, rehearsal and destination verification still required. |

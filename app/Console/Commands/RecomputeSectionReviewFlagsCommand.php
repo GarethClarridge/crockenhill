@@ -130,8 +130,10 @@ class RecomputeSectionReviewFlagsCommand extends Command
 
     /**
      * Rows whose stored review state can still be stale: a manual-review flag
-     * that may clear, an inferred song match that may confirm, or a section
-     * retyped away from `song` still carrying song-alignment flags.
+     * that may clear, an inferred song match that may confirm, a song
+     * publication review (asked on the dashboard whether or not the row is
+     * held), or a section retyped away from `song` still carrying
+     * song-alignment flags.
      *
      * The first two arms only ever look at rows already asking for attention,
      * so on their own this pass can withdraw review but never notice residue on
@@ -147,6 +149,7 @@ class RecomputeSectionReviewFlagsCommand extends Command
             ->where(function (Builder $query): void {
                 $query->where('needs_manual_review', true)
                     ->orWhere('song_match_type', ServiceSectionSongMatchType::Inferred->value)
+                    ->orWhereJsonLength('metadata->song_publication_review->reasons', '>', 0)
                     // Third arm: a section retyped away from `song` that still
                     // carries song-alignment flags is stale in a direction the
                     // first two arms cannot see — its review boolean is already

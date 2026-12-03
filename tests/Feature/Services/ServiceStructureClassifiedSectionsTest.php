@@ -246,6 +246,10 @@ class ServiceStructureClassifiedSectionsTest extends TestCase
             }
         }
 
+        // Operator 2026-11-27: a reading makes no clip, so its low confidence alone asks nothing; a
+        // sermon that cuts it asks instead (`sermon_reading_bounds_unconfirmed`).
+        $cases['bible_reading structure_low_confidence'] = ['bible_reading', 'structure_low_confidence', false];
+
         foreach (array_merge($actionableTypes, $fillerTypes) as $type) {
             $cases["{$type} inversion"] = [$type, 'structure_oos_cross_type_inversion', false];
         }

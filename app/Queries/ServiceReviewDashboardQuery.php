@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Queries;
 
+use App\Actions\FlagSermonRecutShortening;
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -15,7 +17,9 @@ use App\Models\ServiceSection;
 use App\Models\SpeakerProfile;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Processing\MediaProcessingIdentityResolver;
+use App\Support\BirthdaySong;
 use App\Support\ChurchServiceRunMatcher;
+use App\Support\SectionReviewFlagPolicy;
 use App\Support\ServiceSectionConfidence;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -402,15 +406,17 @@ class ServiceReviewDashboardQuery
         }
 
         if (
-            $section->section_type->requiresStructuralUncertaintyReview()
+            SectionReviewFlagPolicy::lowConfidenceAsks($section->section_type)
             && $section->confidence !== null
             && $section->confidence < ServiceSectionConfidence::HIGH_THRESHOLD
             && ! $this->hasManualConfirmation($section)
-            && ! $this->isSuspectedBenediction($section)
             // A confirmed song match has already cleared the transcript-match
             // confidence bar, so the low structural-placement score is not, on
             // its own, a review trigger (mirrors the base query below).
             && ! $section->hasConfirmedSongMatch()
+            && ! $section->isBirthdaySong()
+            // A played recording makes no clip (S18), so where it was placed asks nothing.
+            && ! $section->isPlayedRecording()
         ) {
             $reasons[] = [
                 'key' => 'low_confidence',
@@ -567,6 +573,11 @@ class ServiceReviewDashboardQuery
             return 'sermon composition review required';
         }
 
+        // Accepting a much shorter re-cut publishes it over the recording visitors hear: one at a time.
+        if (in_array(FlagSermonRecutShortening::FLAG, (array) ($section->metadata?->raw['review_flags'] ?? []), true)) {
+            return 'recut comparison required';
+        }
+
         $reviewReasons = collect($this->reviewReasons($section));
 
         if ($reviewReasons->isEmpty() || $reviewReasons->every(
@@ -662,7 +673,7 @@ class ServiceReviewDashboardQuery
                             static fn (ServiceSectionType $type): string => $type->value,
                             array_filter(
                                 ServiceSectionType::cases(),
-                                static fn (ServiceSectionType $type): bool => $type->requiresStructuralUncertaintyReview(),
+                                static fn (ServiceSectionType $type): bool => SectionReviewFlagPolicy::lowConfidenceAsks($type),
                             ),
                         ))->where('confidence', '<', ServiceSectionConfidence::HIGH_THRESHOLD)
                             // A confirmed song match is exempt: identity is settled,
@@ -672,20 +683,11 @@ class ServiceReviewDashboardQuery
                                 $query->whereNull('song_match_type')
                                     ->orWhere('song_match_type', '!=', ServiceSectionSongMatchType::Confirmed->value);
                             })
+                            ->whereNull('metadata->'.BirthdaySong::METADATA_KEY)
+                            ->whereNull('metadata->'.MarkPlayedRecordingSongs::METADATA_KEY)
                             ->where(function (Builder $query): void {
                                 $query->whereNull('metadata->manual_review->confirmed_at')
                                     ->orWhere('metadata->manual_review->confirmed_at', '');
-                            })
-                            // A suspected closing benediction is exempt from the
-                            // low-confidence path (mirrors reviewReasons()). The
-                            // whereNull guard keeps readings with no review_flags
-                            // in review rather than excluding them on a null match.
-                            ->where(function (Builder $query): void {
-                                $query->whereNull('metadata->review_flags')
-                                    ->orWhereJsonDoesntContain(
-                                        'metadata->review_flags',
-                                        ServiceStructureValidator::FLAG_BENEDICTION_SUSPECT,
-                                    );
                             });
                     })
                     ->orWhereJsonLength('metadata->song_publication_review->reasons', '>', 0)
@@ -716,6 +718,7 @@ class ServiceReviewDashboardQuery
                     ->orWhere(function (Builder $query): void {
                         // Legacy/fallback song match checks
                         $query->where('section_type', ServiceSectionType::Song->value)
+                            ->whereNull('metadata->'.BirthdaySong::METADATA_KEY)
                             // A confirmed match is a settled identity, not an
                             // unmatched/unreviewed song, so it is exempt here too.
                             ->where(function (Builder $query): void {
@@ -749,14 +752,6 @@ class ServiceReviewDashboardQuery
     private function hasManualConfirmation(ServiceSection $section): bool
     {
         return filled(data_get($section->metadata?->toArray() ?? [], 'manual_review.confirmed_at'));
-    }
-
-    private function isSuspectedBenediction(ServiceSection $section): bool
-    {
-        $flags = $section->metadata['review_flags'] ?? [];
-
-        return is_array($flags)
-            && in_array(ServiceStructureValidator::FLAG_BENEDICTION_SUSPECT, $flags, true);
     }
 
     private function hasSongMatchReview(ServiceSection $section): bool

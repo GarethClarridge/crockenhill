@@ -33,6 +33,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Testing\Fakes\BatchFake;
 use Illuminate\Support\Testing\Fakes\PendingBatchFake;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\Support\AudioTimelineFixture;
@@ -460,6 +461,64 @@ class RetranscribeForCorpusRerunCommandTest extends TestCase
     }
 
     /**
+     * Plan §14.5c RT1: decodes made before the 09-17 13:28 UTC context fix invent repeats at about
+     * three times the rate of later ones, so a run with no full-run decode recorded since it is
+     * re-transcribed whatever else is said about its text.
+     */
+    #[Test]
+    public function it_accepts_a_run_with_no_full_run_decode_recorded_since_the_context_fix(): void
+    {
+        Bus::fake();
+        $run = $this->completedRun(withDecodeSinceFix: false);
+        $this->snapshot([$run->id]);
+
+        $this->artisan('historic-import:rerun-retranscribe', ['snapshot' => $this->snapshotPath(), '--all' => true])
+            ->expectsOutputToContain('ready for re-transcription (no full-run decode recorded since the 09-17 context fix)')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    public function it_accepts_a_run_whose_only_recorded_decode_came_before_the_context_fix(): void
+    {
+        Bus::fake();
+        $run = $this->completedRun(withDecodeSinceFix: false);
+        $this->recordRawDecode($run, '2026-09-17T13:27:59+00:00');
+        $this->snapshot([$run->id]);
+
+        $this->artisan('historic-import:rerun-retranscribe', ['snapshot' => $this->snapshotPath(), '--all' => true])
+            ->expectsOutputToContain('no full-run decode recorded since the 09-17 context fix')
+            ->assertSuccessful();
+    }
+
+    #[Test]
+    #[DataProvider('decodeKindsSinceTheContextFix')]
+    public function a_part_scoped_or_chunked_decode_since_the_context_fix_is_no_grounds(string $kind): void
+    {
+        $run = $this->completedRun(withDecodeSinceFix: false);
+        $entry = ['kind' => $kind, 'disk' => 'local', 'path' => "service-transcripts/{$kind}.json", 'recorded_at' => '2026-10-01T09:00:00+00:00'];
+        $run->forceFill(['processing_metadata' => [...($run->processing_metadata?->toArray() ?? []), 'service_artifacts' => [$entry]]])->save();
+
+        $this->assertRefused($run, 'no live transcript-loss hold');
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function decodeKindsSinceTheContextFix(): array
+    {
+        return ['part-scoped' => ['part-2-raw'], 'chunked' => ['raw-chunk-3']];
+    }
+
+    #[Test]
+    public function a_decode_recorded_at_the_context_fix_is_no_grounds(): void
+    {
+        $run = $this->completedRun(withDecodeSinceFix: false);
+        $this->recordRawDecode($run, '2026-09-17T13:28:00+00:00');
+
+        $this->assertRefused($run, 'no live transcript-loss hold');
+    }
+
+    /**
      * Tier A is for text known to be wrong where the audio is not. A hold on a boundary, the
      * source or a song's identity is not changed by transcribing again.
      */
@@ -638,7 +697,7 @@ class RetranscribeForCorpusRerunCommandTest extends TestCase
      * @param  array<string, mixed>  $attributes
      * @param  array<string, mixed>  $metadata
      */
-    private function completedRun(array $attributes = [], array $metadata = []): MediaProcessingLog
+    private function completedRun(array $attributes = [], array $metadata = [], bool $withDecodeSinceFix = true): MediaProcessingLog
     {
         $operation = $this->createHistoricImportOperation();
 
@@ -661,10 +720,26 @@ class RetranscribeForCorpusRerunCommandTest extends TestCase
                 ],
                 'sermon_extraction_plan' => ['segments' => [['start_time' => 600.0, 'end_time' => 2400.0]]],
                 'service_structure' => ['sections' => []],
+                ...($withDecodeSinceFix ? ['service_artifacts' => [$this->rawDecodeEntry(now()->toIso8601String())]] : []),
                 ...$metadata,
             ],
             ...$attributes,
         ]);
+    }
+
+    /**
+     * @return array{kind: string, disk: string, path: string, recorded_at: string}
+     */
+    private function rawDecodeEntry(string $recordedAt): array
+    {
+        return ['kind' => 'raw', 'disk' => 'local', 'path' => 'service-transcripts/raw-'.$recordedAt.'.json', 'recorded_at' => $recordedAt];
+    }
+
+    private function recordRawDecode(MediaProcessingLog $run, string $recordedAt): void
+    {
+        $metadata = $run->processing_metadata?->toArray() ?? [];
+        $metadata['service_artifacts'][] = $this->rawDecodeEntry($recordedAt);
+        $run->forceFill(['processing_metadata' => $metadata])->save();
     }
 
     private function stagingContext(): HistoricStagingContext

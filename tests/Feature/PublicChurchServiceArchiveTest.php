@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -199,6 +200,29 @@ class PublicChurchServiceArchiveTest extends TestCase
         $this->get($this->showUrl($service))
             ->assertOk()
             ->assertDontSee($unconfirmed->title);
+    }
+
+    /**
+     * A whole service recorded as sound settles which songs were sung exactly as a livestream does.
+     */
+    #[Test]
+    public function a_completed_service_recorded_as_sound_withholds_an_unconfirmed_song_too(): void
+    {
+        [$service] = $this->processedService();
+        MediaProcessingLog::query()->where('church_service_id', $service->id)->update([
+            'processing_type' => MediaType::Audio->value,
+            'processing_intent' => ProcessingIntent::WholeService->value,
+        ]);
+
+        $unconfirmed = Song::factory()->create(['title' => 'Unconfirmed Hymn', 'slug' => 'unconfirmed-hymn']);
+        ChurchServiceItem::factory()->song()->create([
+            'church_service_id' => $service->id,
+            'position' => 20,
+            'title' => $unconfirmed->title,
+            'song_id' => $unconfirmed->id,
+        ]);
+
+        $this->assertCount(0, app(PublicSongUsageService::class)->usageHistoryForSong($unconfirmed));
     }
 
     #[Test]

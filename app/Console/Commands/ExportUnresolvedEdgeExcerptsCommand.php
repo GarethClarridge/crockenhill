@@ -6,11 +6,11 @@ namespace App\Console\Commands;
 
 use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
-use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\Media\Audio\ServiceArtifactStorage;
+use App\Services\Sermon\SermonExtractionPlanResolver;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
@@ -75,7 +75,7 @@ class ExportUnresolvedEdgeExcerptsCommand extends Command
 
                 foreach (CueSafeExtractionPlan::unresolvedEdges($planned['cue_edge_widening']) as $edge) {
                     $audit = collect($planned['cue_edge_widening'])->first(static fn (array $entry): bool => $entry['span_index'] === $edge['span_index'] && $entry['edge'] === $edge['edge']
-                        && in_array($entry['reason'] ?? null, [CueSafeExtractionPlan::AMBIGUOUS_CUE_ANCHOR, CueSafeExtractionPlan::SONG_END_UNRESOLVED, CueSafeExtractionPlan::SPOKEN_END_UNRESOLVED], true));
+                        && in_array($entry['reason'] ?? null, [CueSafeExtractionPlan::AMBIGUOUS_CUE_ANCHOR, CueSafeExtractionPlan::SONG_END_UNRESOLVED, CueSafeExtractionPlan::SPOKEN_END_UNRESOLVED, CueSafeExtractionPlan::SPOKEN_START_UNRESOLVED], true));
                     $entries[] = $this->decision($log, $label, $edge['edge'], (float) ($audit['time'] ?? $edge['original_time']), (array) $audit, $evidence->cues($log));
                 }
             }
@@ -99,7 +99,7 @@ class ExportUnresolvedEdgeExcerptsCommand extends Command
      * Each output the run's plans cut: every section cut as a clip of its own (songs, short talks)
      * and its sermon, as the extraction steps plan them.
      *
-     * @return list<array{0: string, 1: \Closure(): array{segments: list<array{start_time: float, end_time: float}>, cue_edge_widening: list<array<string, mixed>>}}>
+     * @return list<array{0: string, 1: \Closure(): array{cue_edge_widening: list<array<string, mixed>>}}>
      */
     private function outputs(MediaProcessingLog $log): array
     {
@@ -113,12 +113,8 @@ class ExportUnresolvedEdgeExcerptsCommand extends Command
             }
         }
 
-        $selected = $log->processing_metadata?->raw['sermon_composition']['selected_section_ids'] ?? [];
-        $spans = array_values($log->serviceSections()->whereIn('id', is_array($selected) ? $selected : [])->orderBy('start_time')->get()
-            ->map(static fn (ServiceSection $section): array => ['start_time' => (float) $section->start_time, 'end_time' => (float) $section->end_time])->all());
-
-        if ($spans !== []) {
-            $outputs[] = ['sermon', static fn (): array => $plans->forSpans($log, $spans, sermonEnd: true)];
+        if (($log->processing_metadata?->raw['sermon_composition']['selected_section_ids'] ?? []) !== []) {
+            $outputs[] = ['sermon', static fn (): array => ['cue_edge_widening' => app(SermonExtractionPlanResolver::class)->previewEdgeAudit($log)]];
         }
 
         return $outputs;

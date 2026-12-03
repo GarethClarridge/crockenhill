@@ -25,10 +25,15 @@ final readonly class TranscriptRepetitionRecoveryResult
         public int $stillLooping,
         public int $loopedWordsRemoved,
         public int $wordsRecovered,
+        public int $emptied = 0,
     ) {}
 
+    /**
+     * A retry that heard nothing changes the transcript too: the loop is removed and its span banked
+     * unobservable. Leaving it out kept the loop, and every later pass decoded it again.
+     */
     public function changedAnything(): bool
     {
-        return $this->recovered > 0 || $this->stillLooping > 0;
+        return $this->recovered > 0 || $this->stillLooping > 0 || $this->emptied > 0;
     }
 }

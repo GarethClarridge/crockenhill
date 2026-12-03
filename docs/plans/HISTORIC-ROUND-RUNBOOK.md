@@ -253,7 +253,10 @@ Every dispatch is a dry run without `--execute` and is bounded by `--max`.
   revision after the last edge-moving change, rerun the replay and the inventory, and freeze only when no sermon
   end is unassessable for missing evidence. If a later commit changes the processing signature, the affected
   windows are decoded again before the freeze. Inside the round the step is then a recount that should find
-  nothing to do. The rest of this entry is the 11-07 record and the timings. The 11-07 final-code
+  nothing to do. **11-29:** version 17 made every member's banked evidence stale, so the pass covers all 450
+  members (`storage/scratch/edge-pass-20261129/`), and it runs after the archive canary's re-run (video plan W18),
+  which shares the host Whisper and classifier and may still produce an edge-moving commit. The rest of this entry is
+  the 11-07 record and the timings. The 11-07 final-code
   replay could not assess 430 sermon ends: their K16 answers and sentence checks were never asked under the
   current processing signature (version 16), though most of their word decodes were already banked. Only the 42 runs whose cuts the replay changed were prepared before
   the freeze (`storage/scratch/edge-step-20261107/`). After the freeze, before any recompose or cut, run
@@ -387,6 +390,26 @@ Start autotick with `ROUND_SNAPSHOT=<snapshot>` and an explicit run list (for ex
 - Every edge a round moves by ≥ 1 s goes on the page, with the cut plus 12 s of the recording around
   it.
 
+### 5.4 Measures (video plan §4.1f W6)
+
+At each stage's end, in `round-tools`:
+
+```
+historic-import:video-pass-status --operation=<id> --only=<keys> --performance \
+  --since=<stage start, ISO 8601> --usage-log=storage/logs/laravel.log \
+  --price-snapshot=<snapshot.json> --performance-report=<new absolute path>
+structure:ensemble-batch-report --since=<stage start>
+```
+
+- `--since` is required for a re-run: steps are overwritten in place and a run keeps its id, so without it
+  earlier work is counted. Worker widths are then the ones configured now.
+- `stage_capacity` is wall time with a step running times the width. It is capacity held, not CPU measured.
+- Cost is the logged chat calls only; the report names what the log never sees. Take a price snapshot from
+  OpenAI's pricing page before the round and give it `service_tier_multipliers` (e.g. `{"flex": 0.5}`,
+  checked on that page): without it every flex call is listed as unpriced and left out of the total. Name
+  every log file the round's containers write to.
+- Redraw changes come from the batch report; questions per service from the audit's lanes.
+
 ## 6. Preflight for every dispatch
 
 For the next round, first complete the [video plan §4.1a](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#41a-before-the-next-round-regression-coverage-and-combined-verification-2026-10-29).
@@ -429,7 +452,12 @@ change frozen membership mid-pass. State the round's purpose and stopping condit
 4. Also check live:
    - the Staging drive's port and link speed: USB 3, about 158 MB/s; on USB 2 a cut's timing check
      read at 36 MB/s;
-   - `SPEAKER_IDENTIFICATION_ENABLED=false`;
+   - `SPEAKER_IDENTIFICATION_ENABLED=false` (still required with the ECAPA naming rule: a round names
+     nobody; naming is its own pass over finished recordings, `speakers:embed`, then `speakers:name`
+     with `--apply --undo=` for sermons and `services:redetect-talk-speakers` for talks, never while a
+     round's queues are working. The talk command needs the flag on and `enforce` for that process to
+     name anyone, and without `--section` it re-asks only sections never asked or holding
+     `no_profiles`, `skipped`, `short_audio` or `missing_audio`);
    - `git status` clean on the round commit;
    - free space on Staging, the internal disk (≥ 10 GB) and Sonnics;
    - the two causes of the 10-16 round's overnight stops (added 11-02; tool and first results in the video

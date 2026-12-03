@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Enums\MediaType;
 use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricProcessingThroughput;
@@ -40,7 +39,7 @@ class ReconcileServiceSections implements ShouldBeUnique, ShouldQueue
         }
 
         // Superseded while queued: the service now belongs to a later run.
-        if ($processingLog->processing_type !== MediaType::Livestream || ! $processingLog->isComplete() || $processingLog->isRetired()) {
+        if (! $processingLog->isWholeServiceRun() || ! $processingLog->isComplete() || $processingLog->isRetired()) {
             return;
         }
 

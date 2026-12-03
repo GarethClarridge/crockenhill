@@ -10,6 +10,7 @@ use App\Data\SuspectTranscriptBlock;
 use App\Enums\ProcessingStep;
 use App\Enums\ServiceStructureMode;
 use App\Models\MediaProcessingLog;
+use App\Services\Media\Audio\JoinAwareServiceTranscription;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Audio\ServiceTranscriptReader;
 use App\Services\Media\Audio\ServiceTranscriptRecovery;
@@ -154,10 +155,13 @@ class TranscribeFullService extends ProcessingJob implements ShouldQueue
         $supersededTranscript = app(ServiceTranscriptReader::class)->tryRead($this->processingLog);
 
         try {
-            $transcript = $transcriptionService->transcribeService(
-                $localSourcePath,
-                $this->processingLog->processing_id
-            );
+            $sourceMap = $this->processingLog->serviceSourceMap();
+            $transcript = $sourceMap !== null
+                ? (new JoinAwareServiceTranscription($transcriptionService))->transcribe($localSourcePath, $this->processingLog->processing_id, $sourceMap)
+                : $transcriptionService->transcribeService(
+                    $localSourcePath,
+                    $this->processingLog->processing_id
+                );
 
             $filteredTranscript = $this->filterTranscript($transcript, $promptEchoDetector);
             $recoveredTranscript = $transcriptRecovery->recover(
@@ -168,9 +172,10 @@ class TranscribeFullService extends ProcessingJob implements ShouldQueue
                 $supersededTranscript,
             );
 
-            $transcriptPath = app(ServiceArtifactStorage::class)->putJson(
+            $artifacts = app(ServiceArtifactStorage::class);
+            $transcriptPath = $artifacts->putJson(
                 $this->processingLog->processing_id,
-                'normalized',
+                $artifacts->unusedKind($this->processingLog->processing_id, 'normalized'),
                 $recoveredTranscript->toArray(),
             );
 

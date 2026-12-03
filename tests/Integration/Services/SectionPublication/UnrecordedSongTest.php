@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services\SectionPublication;
 
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
+use App\Jobs\MatchSongsFromTranscript;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
@@ -13,6 +15,8 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\SectionPublication\SongPublicationHandler;
 use App\Services\ChurchService\SectionPublication\UnrecordedSong;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Support\SongCatalogueTitlePolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
@@ -93,6 +97,172 @@ class UnrecordedSongTest extends TestCase
 
         $this->assertNull(app(UnrecordedSong::class)->observe($section));
         $this->assertTrue(app(SongPublicationHandler::class)->isEligible($section));
+    }
+
+    /**
+     * 1029 §1404: the sermon, "Introduction to a hymn", and the recording ends. The detector
+     * typed the announcement as filler over the hymn's own item and asked whether it was a song.
+     */
+    #[Test]
+    public function the_announcement_of_a_song_never_recorded_is_not_asked_about(): void
+    {
+        $section = $this->announcement(recordingEnd: 1741.8, music: 0.02);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame([], $section->metadata->toArray()['review_flags'] ?? []);
+        $this->assertFalse($section->needs_manual_review);
+        $this->assertSame(ServiceSectionType::Other, $section->section_type);
+    }
+
+    /** A fresh run settles it in the song step, after structure detection. */
+    #[Test]
+    public function song_matching_settles_the_announcement_on_a_fresh_run(): void
+    {
+        $section = $this->announcement(recordingEnd: 1741.8, music: 0.02);
+
+        app()->call([new MatchSongsFromTranscript($section->processingLog), 'handle']);
+
+        $this->assertFalse($section->refresh()->needs_manual_review);
+        $this->assertSame([], $section->metadata->toArray()['review_flags'] ?? []);
+    }
+
+    #[Test]
+    public function an_announcement_the_service_continues_after_is_still_asked_about(): void
+    {
+        $section = $this->announcement(recordingEnd: 4000.0, music: 0.02);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $this->assertTrue($section->refresh()->needs_manual_review);
+    }
+
+    #[Test]
+    public function an_announcement_with_music_in_it_is_still_asked_about(): void
+    {
+        $section = $this->announcement(recordingEnd: 1741.8, music: 0.8);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $this->assertTrue($section->refresh()->needs_manual_review);
+    }
+
+    /**
+     * E26: no clip, so nothing about a clip is a question. Which song it was still counts in
+     * the service record, so an identity doubt stays.
+     */
+    #[Test]
+    public function a_song_never_recorded_asks_nothing_about_a_clip(): void
+    {
+        $section = $this->song(start: 1711.0, end: 1739.7, recordingEnd: 1741.8, music: 0.02);
+        $section->forceFill(['needs_manual_review' => true, 'metadata' => [
+            'review_flags' => [ServiceStructureValidator::FLAG_MICRO_SECTION, ServiceStructureValidator::FLAG_LOW_CONFIDENCE],
+            'song_publication_review' => ['reasons' => [['kind' => 'short_song_clip', 'detail' => 'Short.']], 'decided_at' => '2026-11-01T00:00:00Z'],
+        ]])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame([], $section->metadata->toArray()['review_flags'] ?? []);
+        $this->assertArrayNotHasKey('song_publication_review', $section->metadata->toArray());
+        $this->assertFalse($section->needs_manual_review);
+    }
+
+    /** A publication-review reason is asked on the dashboard whether or not the section is held. */
+    #[Test]
+    public function the_stored_pass_reaches_a_publication_review_on_an_unheld_section(): void
+    {
+        $section = $this->song(start: 1711.0, end: 1739.7, recordingEnd: 1741.8, music: 0.02);
+        $section->forceFill(['needs_manual_review' => false, 'metadata' => [
+            'song_publication_review' => ['reasons' => [['kind' => 'short_song_clip', 'detail' => 'Short.']], 'decided_at' => '2026-11-01T00:00:00Z'],
+        ]])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $this->assertArrayNotHasKey('song_publication_review', $section->refresh()->metadata->toArray());
+    }
+
+    #[Test]
+    public function an_identity_doubt_stays_on_a_song_never_recorded(): void
+    {
+        $section = $this->song(start: 1711.0, end: 1739.7, recordingEnd: 1741.8, music: 0.02);
+        $flags = [ServiceStructureValidator::FLAG_MICRO_SECTION, SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE];
+        $section->forceFill(['needs_manual_review' => true, 'song_match_type' => ServiceSectionSongMatchType::Inferred, 'metadata' => ['review_flags' => $flags]])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame([SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE], $section->metadata->toArray()['review_flags']);
+        $this->assertTrue($section->needs_manual_review);
+    }
+
+    /** Which song it was still counts, so the inferred-match question outlives the clip. */
+    #[Test]
+    public function an_inferred_match_question_stays_on_a_song_never_recorded(): void
+    {
+        $section = $this->song(start: 1711.0, end: 1739.7, recordingEnd: 1741.8, music: 0.02);
+        $section->forceFill(['needs_manual_review' => true, 'song_match_type' => ServiceSectionSongMatchType::Inferred, 'metadata' => [
+            'review_flags' => [ServiceStructureValidator::FLAG_MICRO_SECTION],
+            'song_publication_review' => ['reasons' => [
+                ['kind' => 'inferred_song_match', 'detail' => 'Inferred.'],
+                ['kind' => 'short_song_clip', 'detail' => 'Short.'],
+            ], 'decided_at' => '2026-11-01T00:00:00Z'],
+        ]])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame(['inferred_song_match'], array_column($section->metadata->toArray()['song_publication_review']['reasons'], 'kind'));
+        $this->assertSame([], $section->metadata->toArray()['review_flags']);
+        $this->assertTrue($section->needs_manual_review);
+    }
+
+    /**
+     * Register S18: a played recording makes no clip either, so its clip questions go the same way,
+     * while which song it was still counts.
+     */
+    #[Test]
+    public function a_played_recording_asks_nothing_about_a_clip_but_keeps_its_identity_doubt(): void
+    {
+        $section = $this->song(start: 285.7, end: 316.0, recordingEnd: 4000.0, music: 0.9);
+        $section->forceFill(['needs_manual_review' => true, 'metadata' => [
+            MarkPlayedRecordingSongs::METADATA_KEY => ['partners' => [3345]],
+            'review_flags' => [ServiceStructureValidator::FLAG_MICRO_SECTION, SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE],
+            'song_publication_review' => ['reasons' => [['kind' => 'short_song_clip', 'detail' => 'Short.']], 'decided_at' => '2026-11-01T00:00:00Z'],
+        ]])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame([SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE], $section->metadata->toArray()['review_flags']);
+        $this->assertArrayNotHasKey('song_publication_review', $section->metadata->toArray());
+    }
+
+    #[Test]
+    public function a_recorded_short_song_keeps_its_questions(): void
+    {
+        $section = $this->song(start: 285.7, end: 316.0, recordingEnd: 4000.0, music: 0.02);
+        $section->forceFill(['needs_manual_review' => true, 'metadata' => ['review_flags' => [ServiceStructureValidator::FLAG_MICRO_SECTION]]])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $this->assertSame([ServiceStructureValidator::FLAG_MICRO_SECTION], $section->refresh()->metadata->toArray()['review_flags']);
+        $this->assertTrue($section->needs_manual_review);
+    }
+
+    private function announcement(float $recordingEnd, float $music): ServiceSection
+    {
+        $section = $this->song(start: 1711.0, end: 1739.7, recordingEnd: $recordingEnd, music: $music);
+        $section->churchServiceItem->forceFill(['type' => 'songs'])->save();
+        $section->forceFill([
+            'section_type' => ServiceSectionType::Other,
+            'song_match_type' => null,
+            'needs_manual_review' => true,
+            'metadata' => ['review_flags' => [ServiceStructureValidator::FLAG_OOS_TYPE_UNRESOLVED]],
+        ])->save();
+
+        return $section->fresh();
     }
 
     /**

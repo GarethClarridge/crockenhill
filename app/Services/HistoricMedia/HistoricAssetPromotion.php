@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\HistoricMedia;
 
 use App\Data\ServiceSectionMetadata;
+use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Models\MediaProcessingLog;
@@ -838,7 +839,9 @@ final class HistoricAssetPromotion
                     throw new RuntimeException("Service section {$section->getKey()} is already owned by disk {$section->asset_disk}.");
                 }
 
-                $section->forceFill(['asset_disk' => $quarantine, 'extracted_video_path' => $locked->video_file_path])->save();
+                // The clip's one file is the section's video, or for a service recorded as sound, its MP3.
+                $clipColumn = $section->outputMediaKind() === MediaOutputKind::Audio ? 'extracted_audio_path' : 'extracted_video_path';
+                $section->forceFill(['asset_disk' => $quarantine, $clipColumn => $locked->video_file_path])->save();
             }
         });
 

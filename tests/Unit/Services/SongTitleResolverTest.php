@@ -313,4 +313,34 @@ class SongTitleResolverTest extends TestCase
         $this->assertNull($resolver->catalogueTitle(1));
         $this->assertNull($resolver->catalogueTitle(999));
     }
+
+    /**
+     * The old website's catalogue rows keep a placeholder key and no lyrics. One beside the
+     * catalogued song must neither win the match nor make the line ambiguous.
+     */
+    #[Test]
+    public function a_current_song_is_preferred_to_a_legacy_placeholder_row(): void
+    {
+        $resolver = SongTitleResolver::fromRows([
+            ['id' => 1, 'canonical_key' => 'o for a thousand tongues 324', 'title' => 'O For A Thousand Tongues #324', 'praise_number' => '324'],
+            ['id' => 2, 'canonical_key' => 'legacy-song-347', 'title' => 'O for a thousand tongues to sing'],
+            ['id' => 3, 'canonical_key' => 'gods people', 'title' => "God's People"],
+            ['id' => 4, 'canonical_key' => 'legacy-song-9', 'title' => "God's People"],
+        ]);
+
+        $this->assertSame(1, $resolver->resolve('O for a thousand tongues to sing')?->songId);
+        $this->assertSame(3, $resolver->resolve("God's people")?->songId);
+    }
+
+    #[Test]
+    public function a_song_only_a_legacy_row_holds_is_still_found(): void
+    {
+        $resolver = SongTitleResolver::fromRows([
+            ['id' => 1, 'canonical_key' => 'speak o lord', 'title' => 'Speak O Lord'],
+            ['id' => 2, 'canonical_key' => 'legacy-song-12', 'title' => 'Awake, my soul, and rise'],
+        ]);
+
+        $this->assertSame(2, $resolver->resolve('Awake my soul and rise')?->songId);
+        $this->assertSame('Awake, my soul, and rise', $resolver->catalogueTitle(2));
+    }
 }

@@ -1819,6 +1819,85 @@ class SongEndEdgesTest extends TestCase
         $this->assertNull($plan['audio_voice_removal'] ?? null);
     }
 
+    /**
+     * 1304 §3875 (heard 12-01, "either"): the leader's "Do you please sit down?" is the song section's
+     * own last transcript line, said over the final chord. The end was placed from the speech after
+     * it ("Well, it wasn't that long ago"), and the outro's silence put the cut at 1321.77, inside
+     * "please". The line rule (WP19 R4, E32) holds for such an end too: two tail decodes hear "Do" at
+     * 1320.4 and 1320.6, so the song ends before it, fading over its last 1.5 s. The decodes, stems,
+     * levels and classifier windows are 1304's own.
+     */
+    #[Test]
+    public function an_agreed_speech_end_does_not_split_a_spoken_line_inside_the_song_section(): void
+    {
+        $section = $this->leaderLineOverTheLastChord();
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section);
+
+        $edge = $this->endEdge($plan);
+        $this->assertSame(SongEndSpeechOnset::REASON, $edge['reason']);
+        $this->assertSame('Do you please sit down?', $edge['split_line']['line'] ?? null, json_encode($edge, JSON_THROW_ON_ERROR));
+        $this->assertEqualsWithDelta(1320.4 - SongEndSpeechOnset::LEAD, $plan['segments'][0]['end_time'], 0.001);
+        $this->assertEqualsWithDelta(1.5, $plan['audio_fade_out'], 0.001);
+        $this->assertNull($plan['audio_voice_removal'] ?? null);
+    }
+
+    /** Without the song's lyrics a sung line cannot be told from a spoken one, so the outro's end stands. */
+    #[Test]
+    public function an_agreed_speech_end_inside_a_line_stands_without_lyrics(): void
+    {
+        $section = $this->leaderLineOverTheLastChord(withLyrics: false);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section);
+
+        $this->assertArrayNotHasKey('split_line', $this->endEdge($plan));
+        $this->assertGreaterThan(1321.25, $plan['segments'][0]['end_time']);
+    }
+
+    /** 1304 §3875's last lines, levels, classifier windows, cut and tail decodes, and the cut's separation. */
+    private function leaderLineOverTheLastChord(bool $withLyrics = true): ServiceSection
+    {
+        $section = $this->song(1200.0, 1322.4, [
+            ['start' => 1311.86, 'end' => 1317.84, 'text' => 'But since our baby is mercy is born'],
+            ['start' => 1317.84, 'end' => 1322.4, 'text' => 'Do you please sit down?'],
+            ['start' => 1324.58, 'end' => 1326.48, 'text' => "Well, it wasn't that long ago"],
+            ['start' => 1326.48, 'end' => 1329.82, 'text' => 'that Roy was doing one-to-one Bible studies'],
+        ], [[1190, 1321.6, -31.0], [1321.6, 1322.0, -53.0], [1322.0, 1322.45, -34.0], [1322.45, 1325.1, -57.0], [1325.1, 1340, -30.0]],
+            timeline: [[1100, 1320, 0.8594, 0.0075], [1320, 1325, 0.5853, 0.6973], [1325, 1340, 0.0136, 0.7373]]);
+        if ($withLyrics) {
+            $this->bindSong($section, Song::factory()->create(['lyrics_plain' => "What love could remember no wrongs we have done\nOmniscient, all knowing, He counts not their sum\nThough sorrows befall us and Satan oppose\nStronger than our foes\nHere in the world\nBut sin cannot measure what grace can afford\nSince our redemption His mercy is born"]));
+        }
+        $this->bank($section, 1322.4, [
+            ['start' => 1316.98, 'end' => 1321.25, 'word' => ' Do'],
+            ['start' => 1321.25, 'end' => 1322.27, 'word' => ' please'],
+            ['start' => 1322.27, 'end' => 1322.48, 'word' => ' sit'],
+            ['start' => 1322.70, 'end' => 1323.39, 'word' => ' down.'],
+        ]);
+        $this->bank($section, 1324.58, $this->spokenWords(1324.58, ['Well,', 'it', "wasn't", 'that', 'long', 'ago']));
+        $this->bankCut($section, 1322.27, [
+            ['start' => 1320.77, 'end' => 1321.27, 'word' => ' Do'],
+            ['start' => 1321.27, 'end' => 1321.67, 'word' => ' please'],
+            ['start' => 1321.67, 'end' => 1321.88, 'word' => ' sit'],
+            ['start' => 1321.88, 'end' => 1322.39, 'word' => ' down.'],
+            ...$this->spokenWords(1324.77, ['Well,', 'it', "wasn't", 'that', 'long', 'ago', 'that', 'Roy']),
+        ]);
+        $this->bankStems($section, 1322.27, voice: [[-8, -2.4, -30.0], [-2.4, -1.1, -66.0], [-1.1, 0.2, -36.0], [0.2, 2.8, -57.0], [2.8, 16, -30.0]],
+            instruments: [[-8, -3.8, -19.0], [-3.8, -0.9, -33.0], [-0.9, -0.5, -50.0], [-0.5, 16, -62.0]]);
+        $this->bankTailWindows($section, 1322.4, [
+            'slide-13' => [['Amen', 1320.5, 1320.5], ['.', 1320.65, 1321.4]],
+            'slide-10' => [['down', 1318.5, 1320.71], ['.', 1320.71, 1322.39]],
+            'slide-7' => [['Do', 1320.6, 1320.6], ['please', 1320.76, 1321.68], ['sit', 1321.68, 1321.89], ['down', 1321.89, 1322.17], ['.', 1322.17, 1322.4],
+                ['Well', 1324.58, 1324.58], [',', 1324.6, 1324.6], ['it', 1324.74, 1325.33]],
+            'slide-4' => [['Do', 1318.53, 1318.84], ['please', 1318.84, 1320.17], ['sit', 1320.17, 1320.83], ['down', 1320.83, 1321.66], ['.', 1321.71, 1322.4],
+                ['Well', 1324.6, 1324.6], [',', 1324.6, 1324.6], ['it', 1324.6, 1324.6], ['wasn', 1324.6, 1324.6], ["'t", 1324.66, 1324.66], ['that', 1324.73, 1325.31]],
+            'before' => [['Do', 1320.4, 1320.4], ['please', 1320.4, 1320.4], ['sit', 1320.54, 1320.82], ['down', 1320.82, 1321.7], ['.', 1321.7, 1322.38],
+                ['Well', 1324.34, 1324.34], [',', 1324.34, 1324.34], ['it', 1324.34, 1324.34], ['wasn', 1324.34, 1324.34], ["'t", 1324.34, 1324.34],
+                ['that', 1324.48, 1324.75], ['long', 1324.75, 1325.28]],
+        ]);
+
+        return $section;
+    }
+
     /** 1314 (11-08): where the recording itself cuts out of the music, the song fades over 3 s into the cut. */
     #[Test]
     public function a_song_whose_recording_cuts_out_fades_into_the_cut(): void

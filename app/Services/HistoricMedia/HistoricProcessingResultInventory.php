@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\HistoricMedia;
 
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Enums\SermonSourceType;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
@@ -14,6 +15,8 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\SongVideo;
 use App\Support\CanonicalJson;
+use App\Support\PlayedRecordingPartners;
+use App\Support\PublicationCandidate;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;
@@ -179,6 +182,7 @@ class HistoricProcessingResultInventory
         return [
             'processing_id' => $log->processing_id,
             'processing_type' => $log->processing_type->value,
+            'processing_intent' => $log->processing_intent?->value,
             'status' => $log->status->value,
             'current_step' => $log->current_step,
             'error_message' => $log->error_message,
@@ -246,6 +250,7 @@ class HistoricProcessingResultInventory
             'publication_status' => $section->publication_status->value,
             'extracted_video_path' => $section->extracted_video_path,
             'extracted_audio_path' => $section->extracted_audio_path,
+            'output_media_kind' => $section->output_media_kind?->value,
             'extracted_at' => $section->extracted_at?->toISOString(),
             'published_at' => $section->published_at?->toISOString(),
             'unpublished_expires_at' => $section->unpublished_expires_at?->toISOString(),
@@ -322,7 +327,10 @@ class HistoricProcessingResultInventory
             'show_summary' => $sermon->show_summary,
             'show_points' => $sermon->show_points,
             'partial_recording' => $sermon->partial_recording,
+            'recording_metadata' => $sermon->recording_metadata,
+            'recording_availability' => $sermon->recording_availability?->value,
             'duration' => $sermon->duration,
+            'audio_duration' => $sermon->audio_duration,
             'segment_start_time' => $sermon->segment_start_time,
             'segment_end_time' => $sermon->segment_end_time,
             'preacher_source' => $sermon->preacher_source?->value,
@@ -423,6 +431,8 @@ class HistoricProcessingResultInventory
                 'song_canonical_key' => $video->song->canonical_key,
                 'church_service_identity' => $this->churchServiceIdentity($video->churchService),
                 'video_file_path' => $video->video_file_path,
+                'media_kind' => $video->media_kind->value,
+                'mime_type' => $video->mime_type,
                 'duration' => $video->duration,
                 'recorded_date' => $video->recorded_date?->toDateString(),
                 'is_featured' => $video->is_featured,
@@ -471,6 +481,20 @@ class HistoricProcessingResultInventory
         }
 
         $metadata = $this->withoutLocalSectionState($metadata);
+        if (isset($metadata[MarkPlayedRecordingSongs::METADATA_KEY])) {
+            $keys = array_values(array_unique([
+                ...$section->playedRecordingPartnerKeys(),
+                ...array_keys(PlayedRecordingPartners::byLocalIds($section->legacyPlayedRecordingPartnerIds())),
+            ]));
+            sort($keys);
+
+            if ($keys === []) {
+                unset($metadata[MarkPlayedRecordingSongs::METADATA_KEY]);
+            } else {
+                $metadata[MarkPlayedRecordingSongs::METADATA_KEY] = ['partner_keys' => $keys];
+            }
+        }
+
         $boundaryInputs = [];
 
         foreach ($metadata as $key => $value) {
@@ -603,7 +627,7 @@ class HistoricProcessingResultInventory
         $portable = [];
 
         foreach ($metadata as $key => $value) {
-            if (str_ends_with($key, '_user_id')) {
+            if ($key === 'user_id' || str_ends_with($key, '_user_id')) {
                 continue;
             }
 
@@ -614,6 +638,32 @@ class HistoricProcessingResultInventory
              * meaning at the destination and is dropped.
              */
             if ($key === 'matched_profile_id') {
+                continue;
+            }
+
+            /**
+             * What a talk-type proposal read: local run, item, outline-section and service rows and
+             * the artifact path of the transcript. Its `input_hash` travels and stands for it.
+             */
+            if ($key === 'input_provenance') {
+                continue;
+            }
+
+            /** A talk-type rule's name, or null when no rule decided: a label, not a row. */
+            if ($key === 'rule_id' && ($value === null || (is_string($value) && ! is_numeric($value)))) {
+                $portable[$key] = $value;
+
+                continue;
+            }
+
+            /**
+             * The size and sha256 of each file a publication candidate was cut to, keyed by the
+             * file's role. Promotion checks the imported bytes against them, so they travel; each
+             * entry is exactly a size and a hash, or the export fails.
+             */
+            if ($key === PublicationCandidate::DIGESTS_KEY) {
+                $portable[$key] = $this->portableDigests($value);
+
                 continue;
             }
 
@@ -758,6 +808,29 @@ class HistoricProcessingResultInventory
         }
 
         return $portable;
+    }
+
+    /** @return array<string, array{size: int, sha256: string}> */
+    private function portableDigests(mixed $digests): array
+    {
+        if (! is_array($digests)) {
+            throw new RuntimeException('Historic durable metadata has a candidate digest record that is not a map.');
+        }
+
+        foreach ($digests as $role => $digest) {
+            if (! is_string($role)
+                || ! HistoricProcessingResultFieldClassifier::isPathKey($role)
+                || ! is_array($digest)
+                || array_keys($digest) !== ['size', 'sha256'] && array_keys($digest) !== ['sha256', 'size']
+                || ! is_int($digest['size'])
+                || ! is_string($digest['sha256'])
+                || preg_match('/\A[0-9a-f]{64}\z/', $digest['sha256']) !== 1) {
+                throw new RuntimeException('Historic durable metadata has a candidate digest that is not a role with a size and sha256.');
+            }
+        }
+
+        /** @var array<string, array{size: int, sha256: string}> $digests */
+        return $digests;
     }
 
     private function sectionReference(mixed $id): ?string

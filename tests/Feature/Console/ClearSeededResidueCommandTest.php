@@ -111,6 +111,19 @@ class ClearSeededResidueCommandTest extends TestCase
     }
 
     #[Test]
+    public function a_real_guest_speaker_keeps_its_own_name_alias(): void
+    {
+        PreacherAlias::query()->where('alias', SeedSignature::ALIAS)->delete();
+        $guest = Preacher::factory()->create(['name' => 'Guest Speaker', 'slug' => 'guest-speaker']);
+        PreacherAlias::query()->create(['preacher_id' => $guest->id, 'alias' => SeedSignature::ALIAS]);
+
+        $this->assertSame(0, $this->clear(true), $this->printed);
+
+        $this->assertDatabaseMissing('media_processing_logs', ['processing_id' => SeedSignature::PROCESSING_ID]);
+        $this->assertDatabaseHas('preacher_aliases', ['alias' => SeedSignature::ALIAS, 'preacher_id' => $guest->id]);
+    }
+
+    #[Test]
     public function a_seeded_preacher_used_by_a_real_sermon_refuses_everything(): void
     {
         $paul = Preacher::query()->where('name', 'Paul Wilson')->firstOrFail();

@@ -28,14 +28,20 @@
                     <div class="space-y-6">
                         @foreach($videos as $video)
                             <div wire:key="song-video-{{ $video['id'] }}" class="rounded-lg border border-gray-200 overflow-hidden">
-                                <video
-                                    src="{{ $video['url'] }}"
-                                    class="w-full rounded-t-lg bg-black"
-                                    controls
-                                    preload="none"
-                                >
-                                    Your browser does not support the video element.
-                                </video>
+                                @if($video['is_audio'])
+                                    <audio src="{{ $video['url'] }}" class="w-full p-3" controls preload="none">
+                                        Your browser does not support the audio element.
+                                    </audio>
+                                @else
+                                    <video
+                                        src="{{ $video['url'] }}"
+                                        class="w-full rounded-t-lg bg-black"
+                                        controls
+                                        preload="none"
+                                    >
+                                        Your browser does not support the video element.
+                                    </video>
+                                @endif
                                 <div class="flex items-center justify-between px-4 py-3 bg-gray-50">
                                     <div class="flex items-center gap-3 text-sm">
                                         <span class="font-medium text-gray-900">{{ $video['recorded_date'] ?? '—' }}</span>

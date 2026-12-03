@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Public;
 
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionSongMatchType;
@@ -200,7 +201,15 @@ class PublicServiceContentEligibility
         return $query->selectRaw('1')
             ->from('media_processing_logs')
             ->whereColumn('media_processing_logs.church_service_id', 'church_services.id')
-            ->where('media_processing_logs.processing_type', MediaType::Livestream->value)
+            ->where(function (QueryBuilder $wholeService): void {
+                // A whole-service run, whatever its medium: the SQL mirror of isWholeServiceRun().
+                $wholeService
+                    ->where('media_processing_logs.processing_intent', ProcessingIntent::WholeService->value)
+                    ->orWhere(function (QueryBuilder $legacy): void {
+                        $legacy->whereNull('media_processing_logs.processing_intent')
+                            ->where('media_processing_logs.processing_type', MediaType::Livestream->value);
+                    });
+            })
             ->where('media_processing_logs.status', ProcessingStatus::Completed->value);
     }
 }

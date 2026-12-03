@@ -8,6 +8,7 @@ use App\Enums\HistoricImportCheckpointState;
 use App\Enums\HistoricImportDisposition;
 use App\Enums\HistoricImportItemExpectation;
 use App\Enums\HistoricImportOperationState;
+use App\Models\HistoricImportOperation;
 use App\Services\Import\HistoricImportCheckpointPlanner;
 use App\Services\Import\HistoricImportCheckpointRuntime;
 use App\Services\Import\HistoricImportJournal;
@@ -154,6 +155,20 @@ class HistoricImportCheckpointRuntimeTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('failed its hash check');
         app(HistoricImportJournal::class)->verify($operation->fresh());
+    }
+
+    /**
+     * The operation's spend ceiling was never enforced and nothing records per-operation spend, so it was
+     * dropped on 11-25 rather than built (audio-only plan §15.3 item 3): a field that reads as a limit but
+     * stops nothing is worse than none. Its column goes in a later release (expand/contract).
+     */
+    #[Test]
+    public function an_operation_carries_no_spend_ceiling(): void
+    {
+        $operation = new HistoricImportOperation;
+
+        $this->assertNotContains('max_cost_minor_units', $operation->getFillable());
+        $this->assertArrayNotHasKey('max_cost_minor_units', $operation->getCasts());
     }
 
     #[Test]

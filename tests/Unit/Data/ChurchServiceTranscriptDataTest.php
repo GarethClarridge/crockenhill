@@ -241,4 +241,26 @@ class ChurchServiceTranscriptDataTest extends TestCase
 
         $this->assertSame(25.5, $transcript->speechDuration());
     }
+
+    /**
+     * §14.5c L2: a loop the repair could not decode again is not the words spoken there. Its cues
+     * leave the text and its span reads as unobservable, so a draw cannot take "Oh, for grace to
+     * trust him" ×18 for the start of the prayer (1323).
+     */
+    #[Test]
+    public function a_suspect_block_reads_as_unobservable_rather_than_as_words(): void
+    {
+        $transcript = ChurchServiceTranscript::fromCues([
+            ['start' => 0.0, 'end' => 9.0, 'text' => 'Before the loop.'],
+            ...array_map(static fn (int $i): array => ['start' => 20.0 + $i, 'end' => 21.0 + $i, 'text' => 'Oh, for grace to trust him.'], range(0, 9)),
+            ['start' => 29.5, 'end' => 34.0, 'text' => 'Lord, we thank you for your grace.'],
+        ], 60.0, ChurchServiceTranscript::SOURCE_LOCAL_WHISPER);
+
+        $masked = $transcript->withSuspectBlocksUnobservable([['start' => 20.0, 'end' => 30.0, 'reason' => 'repeated_phrase_loop']]);
+
+        $this->assertSame(['Before the loop.', 'Lord, we thank you for your grace.'], array_column($masked->cues, 'text'));
+        $this->assertSame([['start' => 20.0, 'end' => 30.0, 'reason' => 'repetition_suspect']], $masked->unobservableWindows);
+        $this->assertStringContainsString('[20-30] TRANSCRIPT UNOBSERVABLE', $masked->toPromptText());
+        $this->assertSame($transcript, $transcript->withSuspectBlocksUnobservable([]));
+    }
 }

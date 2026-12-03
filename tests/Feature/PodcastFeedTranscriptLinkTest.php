@@ -8,6 +8,7 @@ use App\Enums\SermonService;
 use App\Models\Sermon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -24,6 +25,9 @@ class PodcastFeedTranscriptLinkTest extends TestCase
             'transcript_file_path' => 'transcripts/test-sermon.txt',
             'audio_file_path' => 'sermons/test-sermon.mp3',
         ]);
+        // The feed carries only episodes whose audio has bytes.
+        Storage::fake((string) config('media-processing.storage.sermon_disk'));
+        Storage::disk((string) config('media-processing.storage.sermon_disk'))->put('sermons/test-sermon.mp3', 'audio');
 
         // 2. Fetch the morning podcast feed
         $response = $this->get('/christ/talks/morning/feed');

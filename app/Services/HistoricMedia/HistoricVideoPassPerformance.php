@@ -30,12 +30,15 @@ final class HistoricVideoPassPerformance
      * `clean_first_attempt` aggregate counted runs that banked empty analysis, which is how the
      * 2026-09-02 pass reported six hollow sermons inside its clean throughput.
      *
+     * Version 4 adds `stage_capacity` (video plan §4.1f W6): wall time with a step running, and that
+     * time multiplied by the stage's worker width. It is capacity reserved, not CPU measured.
+     *
      * Version 3 removes the `usage` key entirely (P1-4, 2026-09-02): the internal cost ledger it
      * read from is deleted, and its `api_response_time_summary_ms` sub-key was always empty because
      * nothing ever wrote `api_response_times_ms` to run metadata. Ordinary provider usage telemetry
      * survives in the application log via `OpenAiUsageLogger`; only this inert reporting surface goes.
      */
-    private const VERSION = 3;
+    private const VERSION = 4;
 
     /**
      * These are the high-cost steps whose absence is itself useful evidence.
@@ -55,9 +58,10 @@ final class HistoricVideoPassPerformance
 
     /**
      * @param  list<string>  $itemKeys
+     * @param  Carbon|null  $since  Count only steps started from here, for a re-run of existing runs.
      * @return array<string, mixed>
      */
-    public function report(HistoricImportOperation $operation, array $itemKeys): array
+    public function report(HistoricImportOperation $operation, array $itemKeys, ?Carbon $since = null): array
     {
         $itemKeys = $this->normaliseItemKeys($itemKeys);
         $runs = MediaProcessingLog::query()
@@ -71,7 +75,7 @@ final class HistoricVideoPassPerformance
         $runReports = [];
 
         foreach ($runs as $run) {
-            $runReports[] = $this->runReport($run);
+            $runReports[] = $this->runReport($run, $since);
         }
 
         $stepSummaries = $this->stepSummaries($runReports);
@@ -109,11 +113,13 @@ final class HistoricVideoPassPerformance
             ],
             'observed_worker_widths' => $observedWorkerWidths,
             'current_configured_worker_widths' => $configuredWorkerWidths,
+            'stage_capacity' => $this->stageCapacity($runReports, $since, $observedWorkerWidths, $configuredWorkerWidths),
             'all_runs' => $allRuns,
             'clean_first_attempt' => $cleanFirstAttempt,
             'measurement' => [
                 'run_source' => 'media_processing_logs',
                 'step_source' => 'sermon_processing_steps',
+                'steps_started_since' => $since?->toISOString(),
                 'attempt_history' => false,
                 'retry_semantics' => 'A retry replaces canonical step timestamps; this is not an attempt-history ledger.',
                 'missing_step_coverage' => $this->missingStepCoverage($stepSummaries),
@@ -177,7 +183,7 @@ final class HistoricVideoPassPerformance
     /**
      * @return array<string, mixed>
      */
-    private function runReport(MediaProcessingLog $run): array
+    private function runReport(MediaProcessingLog $run, ?Carbon $since): array
     {
         $metadata = $run->processing_metadata?->toArray() ?? [];
         $terminal = $this->isTerminal($run->status);
@@ -227,7 +233,7 @@ final class HistoricVideoPassPerformance
                 $mountFailed,
                 $degraded,
             ),
-            'steps' => $this->stepTimings($run->processingSteps),
+            'steps' => $this->stepTimings($run->processingSteps, $since),
         ];
     }
 
@@ -443,7 +449,7 @@ final class HistoricVideoPassPerformance
      * @param  EloquentCollection<int, SermonProcessingStep>  $steps
      * @return list<array<string, mixed>>
      */
-    private function stepTimings(EloquentCollection $steps): array
+    private function stepTimings(EloquentCollection $steps, ?Carbon $since): array
     {
         $rows = [];
 
@@ -451,6 +457,10 @@ final class HistoricVideoPassPerformance
             $rawStep = $step->step;
             $canonicalStep = ProcessingStep::canonicalize($rawStep) ?? $rawStep;
             $startedAt = $step->started_at;
+            if ($since !== null && ($startedAt === null || $startedAt->lt($since))) {
+                continue;
+            }
+
             $completedAt = $this->isTerminal($step->status) ? $step->completed_at : null;
 
             $rows[] = [
@@ -507,6 +517,62 @@ final class HistoricVideoPassPerformance
         }
 
         return $rows;
+    }
+
+    /**
+     * Per stage: how long any step was running (overlaps counted once), the steps' summed time, and
+     * the wall time multiplied by the worker width. A re-run records no widths of its own, so from a
+     * start time the width is the one configured now; either way an unknown width gives no figure.
+     *
+     * @param  list<array<string, mixed>>  $runs
+     * @param  array<string, array<string, mixed>>  $observed
+     * @param  array<string, int>  $configured
+     * @return array<string, array{steps: int, wall_seconds: float, busy_seconds: float, worker_width: int|null, width_basis: string, reserved_worker_seconds: float|null}>
+     */
+    private function stageCapacity(array $runs, ?Carbon $since, array $observed, array $configured): array
+    {
+        $intervals = [];
+
+        foreach ($runs as $run) {
+            foreach ($run['steps'] as $step) {
+                $startedAt = $this->timestamp($step['started_at'] ?? null);
+                $completedAt = $this->timestamp($step['completed_at'] ?? null);
+
+                if ($startedAt === null || $completedAt === null || $completedAt <= $startedAt) {
+                    continue;
+                }
+
+                $intervals[(string) $step['stage']][] = [$startedAt, $completedAt];
+            }
+        }
+
+        ksort($intervals);
+        $capacity = [];
+
+        foreach ($intervals as $stage => $spans) {
+            usort($spans, static fn (array $left, array $right): int => $left[0] <=> $right[0]);
+            $wall = 0.0;
+            $busy = 0.0;
+            $coveredTo = null;
+
+            foreach ($spans as [$start, $end]) {
+                $busy += $end - $start;
+                $wall += max(0.0, $end - max($start, $coveredTo ?? $start));
+                $coveredTo = max($coveredTo ?? $end, $end);
+            }
+
+            $width = $since === null ? $observed[$stage]['value'] ?? null : $configured[$stage] ?? null;
+            $capacity[$stage] = [
+                'steps' => count($spans),
+                'wall_seconds' => round($wall, 6),
+                'busy_seconds' => round($busy, 6),
+                'worker_width' => $width,
+                'width_basis' => $since === null ? 'recorded_on_runs' : 'configured_now',
+                'reserved_worker_seconds' => $width === null ? null : round($wall * $width, 6),
+            ];
+        }
+
+        return $capacity;
     }
 
     /**

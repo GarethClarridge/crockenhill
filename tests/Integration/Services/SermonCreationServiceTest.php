@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Actions\SaveSermonDetails;
 use App\Data\SermonCreationOptions;
 use App\Enums\PreacherSource;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\SermonSourceType;
 use App\Enums\SermonTitleProvenance;
 use App\Enums\ServiceSectionPublicationStatus;
+use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
 use App\Enums\TitleGenerationStrategy;
 use App\Exceptions\SermonRichnessDowngradeException;
@@ -18,16 +21,20 @@ use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
+use App\Models\User;
 use App\Services\Sermon\SermonCreationService;
+use App\Services\Sermon\WeeklyPublicationGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
+use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
 
 class SermonCreationServiceTest extends TestCase
 {
+    use CreatesHistoricImportOperations;
     use RefreshDatabase;
 
     private SermonCreationService $service;
@@ -86,6 +93,75 @@ class SermonCreationServiceTest extends TestCase
     }
 
     #[Test]
+    #[TestWith(['Ephesians 2', true, 'Ephesians 2'])]
+    #[TestWith(['Ephesians 2', false, 'Ephesians 2:1-22'])]
+    #[TestWith([null, true, 'Ephesians 2:1-22'])]
+    public function a_bound_archive_rows_provided_reference_is_kept_and_a_blank_one_is_filled(?string $reference, bool $bound, string $expected): void
+    {
+        $existing = Sermon::factory()->create([
+            'date' => '2009-07-19', 'service' => SermonService::Morning,
+            'content_type' => TalkType::Sermon, 'source_type' => SermonSourceType::AudioUpload,
+            'audio_file_path' => 'audio/old.mp3', 'video_file_path' => null,
+            'livestream_processing_id' => null, 'reference' => $reference,
+            'reference_provenance' => null,
+        ]);
+        $log = MediaProcessingLog::factory()->audio()->create([
+            'processing_metadata' => $bound ? ['sermon_binding' => ['main_sermon_id' => $existing->id]] : [],
+        ]);
+
+        $result = $this->service->createSermon($log, new SermonCreationOptions(
+            audioFilePath: 'audio/new.mp3', originalFilename: 'replacement.mp3',
+            sourceType: SermonSourceType::AudioUpload,
+            date: '2009-07-19', service: SermonService::Morning,
+            aiAnalysis: ['reference' => 'Ephesians 2:1-22'],
+        ));
+
+        $this->assertSame($existing->id, $result->id);
+        $this->assertSame($expected, $result->reference);
+    }
+
+    /**
+     * A historic run re-cutting an archive row wrote its staging paths onto the row while leaving it
+     * published on the public disk, so until promotion (and for good when the run failed: 37, 540, 545
+     * on 11-20, 235 on 11-29) the public row named files that were not there. The row takes the run's
+     * custody in the same write, as a row the run creates does.
+     */
+    #[Test]
+    #[TestWith([false], 'replaced')]
+    #[TestWith([true], 'enriched')]
+    public function a_historic_run_takes_custody_of_an_archive_row_in_the_write_that_gives_it_new_media(bool $enriched): void
+    {
+        config(['media-processing.storage.sermon_disk' => 'historic_staging', 'media-processing.storage.historic_staging_disk' => 'historic_staging']);
+        $operation = $this->createHistoricImportOperation();
+        $existing = Sermon::factory()->create([
+            'date' => '2005-11-20', 'service' => SermonService::Evening, 'content_type' => TalkType::Sermon,
+            'source_type' => $enriched ? SermonSourceType::AudioUpload : SermonSourceType::AudioService,
+            'publication_state' => SermonPublicationState::Published, 'asset_disk' => null,
+            'audio_file_path' => 'sermons/audio/2005/11/incumbent.mp3', 'video_file_path' => null,
+            'livestream_processing_id' => null,
+        ]);
+        $log = MediaProcessingLog::factory()->audio()->create([
+            'historic_import_operation_id' => $operation->id,
+        ]);
+
+        $result = $this->service->createSermon($log, new SermonCreationOptions(
+            audioFilePath: 'sermons/audio/run_sermon.mp3', originalFilename: 'service.mp3',
+            sourceType: SermonSourceType::AudioService,
+            date: '2005-11-20', service: SermonService::Evening,
+        ))->refresh();
+
+        $this->assertSame($existing->id, $result->id);
+        $this->assertSame('sermons/audio/run_sermon.mp3', $result->audio_file_path);
+        $this->assertSame(SermonPublicationState::Quarantined, $result->publication_state);
+        $this->assertSame('historic_staging', $result->asset_disk);
+        $this->assertSame($operation->id, $result->historic_import_operation_id);
+        $snapshot = $log->fresh()->processing_metadata->toArray()['bound_rows_before_run'][0] ?? null;
+        $this->assertSame($existing->id, $snapshot['sermon_id'] ?? null);
+        $this->assertSame('sermons/audio/2005/11/incumbent.mp3', $snapshot['attributes']['audio_file_path'] ?? null);
+        $this->assertSame('published', $snapshot['attributes']['publication_state'] ?? null);
+    }
+
+    #[Test]
     public function it_refuses_to_replace_media_owned_by_another_storage_custody(): void
     {
         config(['media-processing.storage.sermon_disk' => 'historic_staging']);
@@ -131,6 +207,77 @@ class SermonCreationServiceTest extends TestCase
         $this->assertSame(SermonPublicationState::Quarantined, $sermon->publication_state);
         $this->assertSame('historic_staging', $sermon->asset_disk);
         $this->assertNull($sermon->historic_import_operation_id);
+    }
+
+    /** G18: a weekly sermon starts unpublished and waits for the gate at the end of its chain. */
+    #[Test]
+    public function a_weekly_run_creates_its_sermon_unpublished_for_the_publish_gate(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create([
+            'extracted_date' => '2026-11-22',
+            'extracted_service' => SermonService::Morning,
+            'audio_file_path' => 'sermons/audio/weekly.mp3',
+        ]);
+
+        $sermon = $this->service->createSermon($log, SermonCreationOptions::fromLivestream($log, []))->refresh();
+
+        $this->assertSame(SermonPublicationState::Quarantined, $sermon->publication_state);
+        $this->assertNull($sermon->asset_disk);
+        $this->assertSame(WeeklyPublicationGate::AWAITING, $sermon->recording_metadata[WeeklyPublicationGate::KEY]['state']);
+        $this->assertSame($log->processing_id, $sermon->recording_metadata[WeeklyPublicationGate::KEY]['processing_id']);
+        $this->assertTrue(app(WeeklyPublicationGate::class)->awaits($sermon));
+    }
+
+    /** G18: a talk is created when its section is approved for publication, which is its own gate. */
+    #[Test]
+    public function a_talk_published_from_an_approved_section_is_not_held_by_the_weekly_gate(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create();
+        $preacher = Preacher::factory()->create(['name' => 'Mary Helper']);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'title' => "Children's Talk",
+            'extracted_audio_path' => 'sermons/audio/section-55.mp3',
+            'start_time' => 120.0, 'end_time' => 480.0, 'duration' => 360.0,
+            'metadata' => [
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
+                'talk_speaker' => ['reviewed' => [
+                    'preacher_id' => $preacher->id, 'preacher_name' => $preacher->name,
+                    'source' => PreacherSource::Manual->value, 'confidence' => null,
+                ]],
+            ],
+        ]);
+
+        $talk = $this->service->createSermon(
+            $log,
+            SermonCreationOptions::fromServiceSection($section, $log, date: '2026-11-22', service: SermonService::Morning),
+        )->refresh();
+
+        $this->assertSame(TalkType::ChildrensTalk, $talk->content_type);
+        $this->assertSame(SermonPublicationState::Published, $talk->publication_state);
+        $this->assertFalse(app(WeeklyPublicationGate::class)->awaits($talk));
+    }
+
+    /** G18: a sermon the run updates keeps the publication it already had. */
+    #[Test]
+    public function a_weekly_run_leaves_an_existing_published_sermon_published(): void
+    {
+        $existing = Sermon::factory()->create([
+            'date' => '2026-11-22', 'service' => SermonService::Morning, 'content_type' => TalkType::Sermon,
+            'audio_file_path' => null, 'video_file_path' => null, 'livestream_processing_id' => null,
+        ]);
+        $log = MediaProcessingLog::factory()->livestream()->create([
+            'extracted_date' => '2026-11-22',
+            'extracted_service' => SermonService::Morning,
+            'audio_file_path' => 'sermons/audio/weekly.mp3',
+        ]);
+
+        $sermon = $this->service->createSermon($log, SermonCreationOptions::fromLivestream($log, []))->refresh();
+
+        $this->assertSame($existing->id, $sermon->id);
+        $this->assertSame(SermonPublicationState::Published, $sermon->publication_state);
+        $this->assertFalse(app(WeeklyPublicationGate::class)->awaits($sermon));
     }
 
     #[Test]
@@ -650,7 +797,9 @@ class SermonCreationServiceTest extends TestCase
         $this->assertEquals(SermonService::Evening, $sermon->service);
         $this->assertSame(SermonTitleProvenance::Generated, $sermon->title_provenance);
         $sermon->refresh();
-        $this->assertSame(SermonPublicationState::Published, $sermon->publication_state);
+        // G18: unpublished until the chain's publish gate; not on a historic disk.
+        $this->assertSame(SermonPublicationState::Quarantined, $sermon->publication_state);
+        $this->assertTrue(app(WeeklyPublicationGate::class)->awaits($sermon));
         $this->assertNull($sermon->asset_disk);
         $this->assertNull($sermon->historic_import_operation_id);
 
@@ -660,6 +809,27 @@ class SermonCreationServiceTest extends TestCase
          * factory passes boundaries and no duration, so the span supplies it.
          */
         $this->assertEquals(3479.5, $sermon->duration);
+    }
+
+    #[Test]
+    public function a_created_sermon_records_the_mp3s_own_duration_beside_the_videos(): void
+    {
+        $sermon = app(SermonCreationService::class)->createSermon(
+            MediaProcessingLog::factory()->livestream()->create(),
+            new SermonCreationOptions(
+                audioFilePath: 'audio/test.mp3',
+                originalFilename: '2024-03-10-morning.mp4',
+                sourceType: SermonSourceType::Livestream,
+                titleStrategy: TitleGenerationStrategy::FilenameOnly,
+                service: SermonService::Morning,
+                date: '2024-03-10',
+                duration: 1800.0,
+                audioDuration: 1771.5,
+            ),
+        );
+
+        $this->assertSame(1800.0, (float) $sermon->fresh()->duration);
+        $this->assertSame(1771.5, (float) $sermon->fresh()->audio_duration);
     }
 
     #[Test]
@@ -894,7 +1064,10 @@ class SermonCreationServiceTest extends TestCase
         $this->assertSame($existing->id, $sermon->id);
         $this->assertSame($originalSlug, $sermon->slug);
         $this->assertSame($originalTitle, $sermon->title);
-        $this->assertSame('audio/legacy.mp3', $sermon->audio_file_path);
+        // The re-cut's MP3 and length replace the old ones (audio-only plan §4.2): an
+        // enrichment that kept the old MP3 published left the old cut live beside the new video.
+        $this->assertSame('sermons/audio/livestream.mp3', $sermon->audio_file_path);
+        $this->assertSame(2600.0, (float) $sermon->duration);
         $this->assertSame('sermons/video/livestream.mp4', $sermon->video_file_path);
         $this->assertSame($log->processing_id, $sermon->livestream_processing_id);
         $this->assertSame('Romans', $sermon->series);
@@ -903,6 +1076,246 @@ class SermonCreationServiceTest extends TestCase
         $this->assertSame('Pastor Verified', $sermon->preacher);
         $this->assertSame(PreacherSource::Id3, $sermon->preacher_source);
         $this->assertSame(1, Sermon::query()->where('date', '2023-05-21')->where('service', SermonService::Morning->value)->where('content_type', TalkType::Sermon->value)->count());
+    }
+
+    #[Test]
+    public function a_whole_service_cut_as_audio_enriches_a_plain_audio_sermon_and_replaces_its_mp3(): void
+    {
+        $existing = Sermon::factory()->create([
+            'date' => '2005-06-12', 'service' => SermonService::Evening, 'content_type' => TalkType::Sermon,
+            'audio_file_path' => 'sermons/audio/2005/06/old.mp3', 'video_file_path' => null, 'livestream_processing_id' => null,
+            'source_type' => SermonSourceType::AudioUpload, 'duration' => 2810.0, 'series' => 'Ephesians',
+            'preacher' => 'Pastor Tagged', 'preacher_source' => PreacherSource::Id3, 'needs_preacher_review' => false,
+        ]);
+        $log = MediaProcessingLog::factory()->audio()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'extracted_date' => '2005-06-12', 'extracted_service' => SermonService::Evening, 'processing_metadata' => [],
+        ]);
+
+        $sermon = $this->service->createSermon($log, new SermonCreationOptions(
+            audioFilePath: 'sermons/audio/2005/06/recut.mp3', originalFilename: 'service.mp3',
+            sourceType: SermonCreationOptions::serviceSourceType($log),
+            livestreamProcessingId: $log->processing_id, segmentStartTime: 412.0, segmentEndTime: 2902.5,
+            service: SermonService::Evening, date: '2005-06-12',
+        ));
+
+        $this->assertSame($existing->id, $sermon->id);
+        $this->assertSame($existing->slug, $sermon->slug);
+        $this->assertSame(SermonSourceType::AudioService, $sermon->source_type);
+        $this->assertSame('sermons/audio/2005/06/recut.mp3', $sermon->audio_file_path);
+        $this->assertNull($sermon->video_file_path);
+        $this->assertSame(2490.5, (float) $sermon->duration);
+        $this->assertSame('Ephesians', $sermon->series);
+        $this->assertSame('Pastor Tagged', $sermon->preacher);
+        $this->assertSame(PreacherSource::Id3, $sermon->preacher_source);
+    }
+
+    #[Test]
+    public function a_second_audio_service_cut_keeps_the_points_and_the_named_preacher_it_already_has(): void
+    {
+        $log = MediaProcessingLog::factory()->audio()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'extracted_date' => '2005-06-12', 'extracted_service' => SermonService::Evening, 'processing_metadata' => [],
+        ]);
+        $earlierRun = MediaProcessingLog::factory()->audio()->create(['processing_intent' => ProcessingIntent::WholeService]);
+        $existing = Sermon::factory()->create([
+            'date' => '2005-06-12', 'service' => SermonService::Evening, 'content_type' => TalkType::Sermon,
+            'audio_file_path' => 'sermons/audio/2005/06/first-recut.mp3', 'video_file_path' => null,
+            'livestream_processing_id' => $earlierRun->processing_id, 'source_type' => SermonSourceType::AudioService,
+            'points' => ['Kept point'], 'preacher' => 'Pastor Tagged', 'preacher_source' => PreacherSource::Id3,
+        ]);
+
+        $sermon = $this->service->createSermon($log, new SermonCreationOptions(
+            audioFilePath: 'sermons/audio/2005/06/second-recut.mp3', originalFilename: 'service.mp3',
+            sourceType: SermonSourceType::AudioService, aiAnalysis: ['points' => ['New point']],
+            livestreamProcessingId: $log->processing_id, service: SermonService::Evening, date: '2005-06-12',
+            segmentStartTime: 612.5, segmentEndTime: 2410.0,
+        ));
+
+        $this->assertSame($existing->id, $sermon->id);
+        $this->assertSame('sermons/audio/2005/06/second-recut.mp3', $sermon->audio_file_path);
+        $this->assertSame(['Kept point'], $sermon->points);
+        $this->assertSame('Pastor Tagged', $sermon->preacher);
+        $this->assertSame(PreacherSource::Id3, $sermon->preacher_source);
+        $this->assertSame($log->processing_id, $sermon->livestream_processing_id, 'The sermon now names the run it was re-cut from.');
+        $this->assertEqualsWithDelta(612.5, (float) $sermon->segment_start_time, 0.001);
+        $this->assertEqualsWithDelta(2410.0, (float) $sermon->segment_end_time, 0.001);
+    }
+
+    #[Test]
+    public function a_sermon_that_lost_its_ending_to_the_recording_is_marked_partial(): void
+    {
+        $sermon = $this->service->createSermon($this->runWithTail('lost_ending', true, '2009-03-01'), $this->tailOptions('2009-03-01'));
+
+        $this->assertTrue($sermon->fresh()->partial_recording);
+        $this->assertSame('pipeline', $sermon->fresh()->recording_metadata['partial_recording_source']);
+        $this->assertSame('lost_ending', $sermon->fresh()->recording_metadata['decision']);
+    }
+
+    #[Test]
+    public function a_hand_set_partial_flag_survives_a_recut_that_finds_the_ending_complete(): void
+    {
+        Sermon::factory()->create([
+            'date' => '2009-03-08', 'service' => SermonService::Morning, 'content_type' => TalkType::Sermon,
+            'partial_recording' => true, 'recording_metadata' => null, 'audio_file_path' => 'sermons/a.mp3', 'video_file_path' => null,
+        ]);
+
+        $sermon = $this->service->createSermon($this->runWithTail('complete_padded', false, '2009-03-08'), $this->tailOptions('2009-03-08'));
+
+        $this->assertTrue($sermon->fresh()->partial_recording);
+        $this->assertSame('complete_padded', $sermon->fresh()->recording_metadata['decision']);
+    }
+
+    /**
+     * Review finding 11: the operator clears a pipeline-set partial flag; a retry of the same run's
+     * assessment used to set it again, since the save did not say who cleared it.
+     */
+    #[Test]
+    public function an_operators_clear_of_a_pipeline_partial_flag_survives_a_retry(): void
+    {
+        $run = $this->runWithTail('lost_ending', true, '2009-03-22');
+        $sermon = $this->service->createSermon($run, $this->tailOptions('2009-03-22'));
+        $this->assertTrue($sermon->fresh()->partial_recording);
+
+        $this->actingAs(User::factory()->create());
+        app(SaveSermonDetails::class)->correctReference($sermon->fresh(), $sermon->reference, false);
+        $this->assertSame('manual', $sermon->fresh()->recording_metadata['partial_recording_source']);
+
+        $retried = $this->service->createSermon($run->fresh(), $this->tailOptions('2009-03-22'));
+
+        $this->assertSame($sermon->id, $retried->id);
+        $this->assertFalse($retried->fresh()->partial_recording, 'The manual clear survives the retried assessment.');
+        $this->assertSame('manual', $retried->fresh()->recording_metadata['partial_recording_source']);
+        $this->assertSame('lost_ending', $retried->fresh()->recording_metadata['decision'], 'The assessment is still recorded beside it.');
+    }
+
+    #[Test]
+    public function an_ambiguous_ending_changes_no_flag(): void
+    {
+        $sermon = $this->service->createSermon($this->runWithTail('ambiguous_ending', null, '2009-03-15'), $this->tailOptions('2009-03-15'));
+
+        $this->assertFalse($sermon->fresh()->partial_recording);
+        $this->assertSame('ambiguous_ending', $sermon->fresh()->recording_metadata['decision']);
+    }
+
+    #[Test]
+    #[TestWith([null])]
+    #[TestWith(['complete_padded'])]
+    #[TestWith(['ambiguous_ending'])]
+    public function a_sermon_with_a_dead_feed_inside_it_is_marked_partial_whatever_its_ending(?string $decision): void
+    {
+        $run = $decision === null
+            ? MediaProcessingLog::factory()->audio()->create(['processing_intent' => ProcessingIntent::WholeService, 'processing_metadata' => []])
+            : $this->runWithTail($decision, $decision === 'complete_padded' ? false : null, '2009-04-05');
+        $this->sectionWithDropout($run, ServiceSectionType::Sermon);
+
+        $sermon = $this->service->createSermon($run, $this->tailOptions('2009-04-05'));
+
+        $this->assertTrue($sermon->fresh()->partial_recording);
+        $this->assertSame('pipeline', $sermon->fresh()->recording_metadata['partial_recording_source']);
+        $this->assertTrue($sermon->fresh()->recording_metadata['dead_feed_inside']);
+    }
+
+    #[Test]
+    public function a_talk_with_a_dead_feed_inside_it_is_marked_partial(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create();
+        $section = $this->sectionWithDropout($log, ServiceSectionType::ShortTalk);
+
+        $talk = $this->service->createSermon($log, $this->optionsForTestimony($log, $section, 'sermons/audio/talk.mp3'));
+
+        $this->assertTrue($talk->fresh()->partial_recording);
+        $this->assertSame('pipeline', $talk->fresh()->recording_metadata['partial_recording_source']);
+    }
+
+    #[Test]
+    public function a_dead_feed_inside_a_talk_does_not_mark_the_runs_sermon(): void
+    {
+        $run = $this->runWithTail('complete_padded', false, '2009-04-12');
+        $this->sectionWithDropout($run, ServiceSectionType::ShortTalk);
+
+        $sermon = $this->service->createSermon($run, $this->tailOptions('2009-04-12'));
+
+        $this->assertFalse($sermon->fresh()->partial_recording);
+    }
+
+    #[Test]
+    public function an_operators_clear_of_a_dead_feed_partial_flag_survives_a_retry(): void
+    {
+        $run = $this->runWithTail('complete_padded', false, '2009-04-19');
+        $this->sectionWithDropout($run, ServiceSectionType::Sermon);
+        $sermon = $this->service->createSermon($run, $this->tailOptions('2009-04-19'));
+
+        $this->actingAs(User::factory()->create());
+        app(SaveSermonDetails::class)->correctReference($sermon->fresh(), $sermon->reference, false);
+        $retried = $this->service->createSermon($run->fresh(), $this->tailOptions('2009-04-19'));
+
+        $this->assertFalse($retried->fresh()->partial_recording);
+        $this->assertSame('manual', $retried->fresh()->recording_metadata['partial_recording_source']);
+    }
+
+    #[Test]
+    public function a_pipeline_flag_is_cleared_once_the_dead_feed_is_no_longer_found(): void
+    {
+        $run = MediaProcessingLog::factory()->audio()->create(['processing_intent' => ProcessingIntent::WholeService, 'processing_metadata' => []]);
+        $section = $this->sectionWithDropout($run, ServiceSectionType::Sermon);
+        $this->service->createSermon($run, $this->tailOptions('2009-04-26'));
+        $section->delete();
+
+        $retried = $this->service->createSermon($run->fresh(), $this->tailOptions('2009-04-26'));
+
+        $this->assertFalse($retried->fresh()->partial_recording);
+    }
+
+    private function sectionWithDropout(MediaProcessingLog $run, ServiceSectionType $type): ServiceSection
+    {
+        return ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => $type,
+            'metadata' => ['review_flags' => ['structure_talk_audio_dropout']],
+        ]);
+    }
+
+    private function runWithTail(string $decision, ?bool $partial, string $date): MediaProcessingLog
+    {
+        return MediaProcessingLog::factory()->audio()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'extracted_date' => $date, 'extracted_service' => SermonService::Morning,
+            'processing_metadata' => ['recording_tail' => [
+                'decision' => $decision, 'partial_recording' => $partial, 'last_words' => 'words',
+                'tail' => ['padded' => true, 'padded_seconds' => 300.0],
+            ]],
+        ]);
+    }
+
+    private function tailOptions(string $date): SermonCreationOptions
+    {
+        return new SermonCreationOptions(
+            audioFilePath: "sermons/audio/{$date}.mp3", originalFilename: 'service.mp3',
+            sourceType: SermonSourceType::AudioService, service: SermonService::Morning, date: $date,
+        );
+    }
+
+    #[Test]
+    public function an_audio_service_cut_does_not_displace_a_sermon_with_video(): void
+    {
+        $videoLog = MediaProcessingLog::factory()->livestream()->create();
+        Sermon::factory()->create([
+            'date' => '2024-05-12', 'service' => SermonService::Morning, 'content_type' => TalkType::Sermon,
+            'audio_file_path' => 'audio/from-livestream.mp3', 'video_file_path' => 'video/from-livestream.mp4',
+            'livestream_processing_id' => $videoLog->processing_id, 'source_type' => SermonSourceType::Livestream,
+        ]);
+        $log = MediaProcessingLog::factory()->audio()->create([
+            'processing_intent' => ProcessingIntent::WholeService, 'processing_metadata' => [],
+        ]);
+
+        $this->expectException(SermonRichnessDowngradeException::class);
+
+        $this->service->createSermon($log, new SermonCreationOptions(
+            audioFilePath: 'audio/service.mp3', originalFilename: 'service.mp3',
+            sourceType: SermonSourceType::AudioService, livestreamProcessingId: $log->processing_id,
+            service: SermonService::Morning, date: '2024-05-12',
+        ));
     }
 
     #[Test]

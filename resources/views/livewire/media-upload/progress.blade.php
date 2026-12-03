@@ -1,4 +1,5 @@
-<div data-upload-progress hidden>
+{{-- The upload controller shows and hides this panel in JS; wire:ignore.self stops a progress re-render from morphing `hidden` back on mid-upload. --}}
+<div data-upload-progress hidden wire:ignore.self>
         <div class="mb-6 rounded-lg border border-blue-200 bg-blue-50 p-4">
             <div class="mb-3 flex items-center justify-between">
                 <h3 class="text-sm font-semibold text-blue-900">

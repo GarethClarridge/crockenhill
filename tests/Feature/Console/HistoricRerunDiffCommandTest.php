@@ -532,6 +532,46 @@ class HistoricRerunDiffCommandTest extends TestCase
     }
 
     /**
+     * Review finding 16 (2026-11-23): the plan kept only the main spans, so a 26 s change to the MP3 alone (J4b) read
+     * as no plan difference and the re-cut decision missed it.
+     */
+    #[Test]
+    public function a_change_to_the_mp3s_spans_alone_is_a_plan_change(): void
+    {
+        $run = $this->processingRun();
+        $video = [['start_time' => 600.0, 'end_time' => 1500.0], ['start_time' => 1500.0, 'end_time' => 2400.0]];
+        $run->update(['processing_metadata' => ['sermon_extraction_plan' => ['mode' => 'concat_spans', 'segments' => $video]]]);
+        $this->snapshot([$run->id]);
+
+        $this->deferMedia($run, ['mode' => 'concat_spans', 'segments' => $video,
+            'audio_segments' => [['start_time' => 600.0, 'end_time' => 1487.0], ['start_time' => 1513.0, 'end_time' => 2400.0]]]);
+
+        $this->artisan('historic-import:rerun-diff', ['snapshot' => $this->path('before.json'), '--output' => $this->path('diff.json')])
+            ->assertSuccessful();
+
+        $kinds = array_column($this->report()['runs'][(string) $run->id]['changes'], 'kind');
+        self::assertContains('run_extraction_plan_changed', $kinds);
+        self::assertNotContains('sermon_span_moved', $kinds, 'the outer span is unchanged');
+    }
+
+    /** An older MP3, cut before J4b, shares its video's spans: that is no change. */
+    #[Test]
+    public function an_mp3_with_no_spans_of_its_own_shares_its_videos(): void
+    {
+        $run = $this->processingRun();
+        $video = [['start_time' => 600.0, 'end_time' => 2400.0]];
+        $run->update(['processing_metadata' => ['sermon_extraction_plan' => ['mode' => 'single_span', 'segments' => $video]]]);
+        $this->snapshot([$run->id]);
+
+        $this->deferMedia($run, ['mode' => 'single_span', 'segments' => $video, 'audio_segments' => null]);
+
+        $this->artisan('historic-import:rerun-diff', ['snapshot' => $this->path('before.json'), '--output' => $this->path('diff.json')])
+            ->assertSuccessful();
+
+        self::assertNotContains('run_extraction_plan_changed', array_column($this->report()['runs'][(string) $run->id]['changes'], 'kind'));
+    }
+
+    /**
      * A round never runs publication, so a section that became published during one is not
      * pending anything: it is a real change of custody.
      */

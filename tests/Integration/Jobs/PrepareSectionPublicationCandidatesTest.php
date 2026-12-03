@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Tests\Integration\Jobs;
 
 use App\Actions\HoldSectionForContentReview;
-use App\Contracts\SpeakerIdentificationInterface;
 use App\Data\ChurchServiceTranscript;
 use App\Data\HistoricStagingContext;
 use App\Data\ServiceSectionMetadata;
-use App\Data\SpeakerMatchResult;
 use App\Enums\AudioProfile;
+use App\Enums\MediaOutputKind;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -30,7 +30,6 @@ use App\Models\Preacher;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\SongVideo;
-use App\Models\SpeakerProfile;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\ChurchService\SectionPublication\SongPublicationHandler;
@@ -49,6 +48,7 @@ use App\Services\Processing\StorageAdapterHelper;
 use App\Support\ChurchServiceProcessingTimeline;
 use App\Support\MediaAssetPath;
 use App\Support\MediaProcessingVersion;
+use App\Support\PublicationCandidate;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
@@ -59,6 +59,7 @@ use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
+use Tests\Concerns\SeedsSpeakerVoices;
 use Tests\Support\BanksNoWordOutputEdges;
 use Tests\Support\PublicationCandidateFixture;
 use Tests\TestCase;
@@ -68,6 +69,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
     use BanksNoWordOutputEdges;
     use CreatesHistoricImportOperations;
     use DatabaseTransactions;
+    use SeedsSpeakerVoices;
 
     protected function setUp(): void
     {
@@ -211,6 +213,67 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $this->assertSame([$talk->id], $section->metadata->raw['publication_candidate_extraction_blocked']['crossed_held_section_ids']);
         Bus::assertNotDispatched(AutoPublishServiceSection::class, fn ($job): bool => $job->serviceSectionId === $section->id);
         $this->assertNotNull($other->fresh()->extracted_video_path);
+    }
+
+    #[Test]
+    public function a_song_from_a_service_recorded_as_sound_is_prepared_as_its_mp3_alone(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        Bus::fake([AutoPublishServiceSection::class]);
+        config([
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => ['song' => SongPublicationHandler::class],
+        ]);
+        $item = ChurchServiceItem::factory()->create(['song_id' => Song::factory()->create()->id]);
+        $processingLog = MediaProcessingLog::factory()->audio()->processing()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'source_file_path' => 'livestreams/service.mp3',
+        ]);
+        Storage::disk('local')->put('livestreams/service.mp3', 'source-audio');
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id, 'church_service_item_id' => $item->id,
+            'section_type' => ServiceSectionType::Song, 'status' => ServiceSectionStatus::Identified,
+            'start_time' => 100.0, 'end_time' => 300.0, 'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
+            'song_match_type' => ServiceSectionSongMatchType::Confirmed, 'metadata' => ['confidence_level' => 'high'],
+        ]);
+        $this->bankNoWordOutputEdges($processingLog);
+
+        $videoExtractor = $this->createMock(VideoExtractionService::class);
+        $videoExtractor->expects($this->once())
+            ->method('extractMedia')
+            ->with(
+                $this->anything(), $this->anything(), AudioProfile::Music, $this->anything(), $this->anything(),
+                $this->anything(), true, $this->anything(), false, $this->anything(),
+            )
+            ->willReturnCallback(function (): ExtractedMedia {
+                Storage::disk('local')->put('temp/section-audio.mp3', 'section-audio');
+
+                return new ExtractedMedia(null, 'temp/section-audio.mp3');
+            });
+        $videoExtractor->expects($this->once())
+            ->method('storePublicAudio')
+            ->willReturnCallback(function (string $temp, string $name, ?string $disk, ?string $dir): array {
+                Storage::disk((string) $disk)->put($dir.'/'.$name, 'section-audio');
+
+                return ['audio_path' => $dir.'/'.$name, 'full_path' => $dir.'/'.$name, 'size' => 13];
+            });
+
+        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+            $videoExtractor,
+            app(StorageAdapterHelper::class),
+            app(SectionPublicationHandlerFactory::class),
+            app(ServiceSectionPublicationTransitionService::class)
+        );
+
+        $section->refresh();
+        $this->assertSame(MediaOutputKind::Audio, $section->output_media_kind);
+        $this->assertNull($section->extracted_video_path);
+        $this->assertNotNull($section->extracted_audio_path);
+        $this->assertNotNull($section->extracted_at);
     }
 
     /**
@@ -454,6 +517,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
             'media-processing.section_publishing.retain_unpublished_hours' => 48,
             'media-processing.speaker_identification.enabled' => true,
+            'media-processing.speaker_identification.mode' => 'enforce',
         ]);
 
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
@@ -465,18 +529,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         Storage::disk('public')->put('sermons/audio/section.mp3', 'section-audio');
 
         $preacher = Preacher::factory()->create(['name' => 'Alice Speaker']);
-        $profile = SpeakerProfile::factory()->create(['preacher_id' => $preacher->id, 'is_active' => true]);
-
-        $speakerService = $this->createMock(SpeakerIdentificationInterface::class);
-        $speakerService->expects($this->once())
-            ->method('identify')
-            ->willReturn(SpeakerMatchResult::matched(
-                $profile->load('preacher'),
-                0.91,
-                0.66,
-                [$profile->id => 0.91]
-            ));
-        $this->instance(SpeakerIdentificationInterface::class, $speakerService);
+        $this->commonSpeaker($preacher);
+        $this->sectionVoice([0.99, 0.141]);
 
         $section = ServiceSection::factory()->create([
             'media_processing_log_id' => $processingLog->id,
@@ -688,6 +742,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'media-processing.section_publishing.enabled' => true,
             'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
             'media-processing.speaker_identification.enabled' => true,
+            'media-processing.speaker_identification.mode' => 'enforce',
         ]);
 
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
@@ -699,18 +754,9 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         Storage::disk('public')->put('sermons/audio/section.mp3', 'section-audio');
 
         $preacher = Preacher::factory()->create(['name' => 'Alice Speaker']);
-        $profile = SpeakerProfile::factory()->create(['preacher_id' => $preacher->id, 'is_active' => true]);
-
-        $speakerService = $this->createMock(SpeakerIdentificationInterface::class);
-        $speakerService->expects($this->once())
-            ->method('identify')
-            ->willReturn(SpeakerMatchResult::noMatch(
-                0.88,
-                0.84,
-                [$profile->id => 0.88],
-                'Margin below threshold'
-            ));
-        $this->instance(SpeakerIdentificationInterface::class, $speakerService);
+        // Heard on too few recordings for the voice alone to name them: a shortlist, not a name.
+        $this->commonSpeaker($preacher, [1.0, 0.0], recordings: 3);
+        $this->sectionVoice([0.99, 0.141]);
 
         $section = ServiceSection::factory()->create([
             'media_processing_log_id' => $processingLog->id,
@@ -773,6 +819,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
             'media-processing.section_publishing.retain_unpublished_hours' => 48,
             'media-processing.speaker_identification.enabled' => true,
+            'media-processing.speaker_identification.mode' => 'enforce',
         ]);
 
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
@@ -784,18 +831,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         Storage::disk('public')->put('sermons/audio/section.mp3', 'section-audio');
 
         $preacher = Preacher::factory()->create(['name' => 'Bob Preacher']);
-        $profile = SpeakerProfile::factory()->create(['preacher_id' => $preacher->id, 'is_active' => true]);
-
-        $speakerService = $this->createMock(SpeakerIdentificationInterface::class);
-        $speakerService->expects($this->once())
-            ->method('identify')
-            ->willReturn(SpeakerMatchResult::matched(
-                $profile->load('preacher'),
-                0.93,
-                0.68,
-                [$profile->id => 0.93]
-            ));
-        $this->instance(SpeakerIdentificationInterface::class, $speakerService);
+        $this->commonSpeaker($preacher);
+        $this->sectionVoice([0.99, 0.141]);
 
         $section = ServiceSection::factory()->create([
             'media_processing_log_id' => $processingLog->id,
@@ -1075,6 +1112,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'talk_type' => ['proposed' => 'childrens_talk', 'reviewed' => ['value' => 'testimony', 'user_id' => 1, 'at' => now()->toIso8601String()]],
         ]);
         $section->save();
+        PublicationCandidateFixture::recordDigests($section);
 
         $videoExtractor = $this->createMock(VideoExtractionService::class);
         $videoExtractor->expects($this->never())->method('extractMedia');
@@ -1088,6 +1126,39 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         );
 
         $this->assertSame('sermons/sections/kept/video.mp4', $section->refresh()->extracted_video_path);
+    }
+
+    /**
+     * Review finding 9: a candidate is reused only while its files are the bytes it was cut to;
+     * one whose file changed at the same key is cut again.
+     */
+    #[Test]
+    public function a_candidate_whose_file_changed_under_its_key_is_cut_again(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        config([
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
+        ]);
+        $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create(['source_file_path' => 'livestreams/source.mp4']);
+        Storage::disk('public')->put('sermons/sections/kept/video.mp4', 'kept-video');
+        Storage::disk('public')->put('sermons/sections/kept/audio.mp3', 'kept-audio');
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id, 'section_type' => ServiceSectionType::ShortTalk->value,
+            'asset_disk' => 'public', 'extracted_video_path' => 'sermons/sections/kept/video.mp4', 'extracted_audio_path' => 'sermons/sections/kept/audio.mp3',
+        ]);
+        $section->metadata = ServiceSectionMetadata::fromArray([
+            'publication_candidate_extraction' => ['processing_id' => $processingLog->processing_id, 'media_signature' => $section->mediaSignature(), ...$this->cutUnderCurrentProcessing()],
+        ]);
+        $section->save();
+        $section = PublicationCandidateFixture::recordDigests($section);
+
+        $this->assertTrue(PublicationCandidate::bytesMatch($section));
+        Storage::disk('public')->put('sermons/sections/kept/audio.mp3', 'other-audio-of-the-same-length');
+        $this->assertFalse(PublicationCandidate::bytesMatch($section->fresh()));
     }
 
     /**

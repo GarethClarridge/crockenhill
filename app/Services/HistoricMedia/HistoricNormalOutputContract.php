@@ -66,6 +66,7 @@ class HistoricNormalOutputContract
                     'fields' => [
                         'processing_id' => $this->field('required', 'portable', 'none'),
                         'processing_type' => $this->field('required', 'portable', 'none'),
+                        'processing_intent' => $this->field('nullable', 'portable', 'none'),
                         'status' => $this->field('required', 'portable', 'none'),
                         'current_step' => $this->field('nullable', 'portable', 'none'),
                         'error_message' => $this->field('nullable', 'portable', 'none'),
@@ -137,6 +138,7 @@ class HistoricNormalOutputContract
                         'publication_status' => $this->field('required', 'portable', 'none'),
                         'extracted_video_path' => $this->field('nullable', 'portable', 'asset_path'),
                         'extracted_audio_path' => $this->field('nullable', 'portable', 'asset_path'),
+                        'output_media_kind' => $this->field('nullable', 'portable', 'none'),
                         'extracted_at' => $this->field('nullable', 'portable', 'none'),
                         'published_at' => $this->field('nullable', 'portable', 'none'),
                         'unpublished_expires_at' => $this->field('nullable', 'portable', 'none'),
@@ -161,7 +163,10 @@ class HistoricNormalOutputContract
                         'show_summary' => $this->field('required', 'portable', 'none'),
                         'show_points' => $this->field('required', 'portable', 'none'),
                         'partial_recording' => $this->field('nullable', 'portable', 'none'),
+                        'recording_metadata' => $this->field('nullable', 'portable', 'none'),
+                        'recording_availability' => $this->field('nullable', 'portable', 'none'),
                         'duration' => $this->field('nullable', 'portable', 'none'),
+                        'audio_duration' => $this->field('nullable', 'portable', 'none'),
                         'segment_start_time' => $this->field('nullable', 'portable', 'none'),
                         'segment_end_time' => $this->field('nullable', 'portable', 'none'),
                         'preacher_display_name' => $this->field('required', 'portable', 'none'),
@@ -213,6 +218,8 @@ class HistoricNormalOutputContract
                         'song_canonical_key' => $this->field('required', 'portable', 'natural_key'),
                         'church_service_identity' => $this->field('nullable', 'portable', 'natural_key'),
                         'video_file_path' => $this->field('required', 'portable', 'asset_path'),
+                        'media_kind' => $this->field('required', 'portable', 'none'),
+                        'mime_type' => $this->field('required', 'portable', 'none'),
                         'duration' => $this->field('nullable', 'portable', 'none'),
                         'recorded_date' => $this->field('nullable', 'portable', 'none'),
                         'is_featured' => $this->field('required', 'portable', 'none'),
@@ -507,7 +514,8 @@ class HistoricNormalOutputContract
                     'video_quality_assessed_at', 'segment_start_time', 'segment_end_time', 'duration',
                     'reference', 'series', 'points', 'transcript_file_path', 'thumbnail_file_path',
                     'thumbnail_generated_at', 'thumbnail_metadata', 'summary', 'meta_description',
-                    'preacher_source', 'preacher_confidence', 'partial_recording',
+                    'preacher_source', 'preacher_confidence', 'partial_recording', 'recording_metadata',
+                    'recording_availability', 'audio_duration',
                 ],
                 overrides: [
                     'livestream_processing_id' => $this->field('nullable', 'portable', 'natural_key'),
@@ -536,6 +544,7 @@ class HistoricNormalOutputContract
             'media_processing_logs' => $this->table(
                 required: ['processing_id', 'processing_type', 'status', 'original_filename', 'is_degraded_completion'],
                 nullable: [
+                    'processing_intent',
                     'current_step', 'error_message', 'file_hash', 'file_size', 'duration', 'extracted_date',
                     'extracted_service', 'audio_file_path', 'video_file_path', 'transcript_file_path',
                     'rms_log_path', 'audio_timeline_path', 'sermon_start_time', 'sermon_end_time', 'processing_metadata',
@@ -594,7 +603,7 @@ class HistoricNormalOutputContract
                 ],
                 nullable: [
                     'title', 'summary', 'metadata', 'song_match_type', 'confidence', 'published_at',
-                    'extracted_video_path', 'extracted_audio_path', 'extracted_at', 'unpublished_expires_at',
+                    'extracted_video_path', 'extracted_audio_path', 'output_media_kind', 'extracted_at', 'unpublished_expires_at',
                 ],
                 overrides: [
                     'media_processing_log_id' => $this->field('required', 'deterministically_rebuilt', 'local_foreign_key'),
@@ -615,7 +624,7 @@ class HistoricNormalOutputContract
                 excluded: ['id', 'created_at', 'updated_at', 'asset_disk'],
             ),
             'song_videos' => $this->table(
-                required: ['video_file_path', 'is_featured'],
+                required: ['video_file_path', 'is_featured', 'media_kind', 'mime_type'],
                 nullable: ['service_section_id', 'church_service_id', 'duration', 'recorded_date', 'quiet_recording'],
                 overrides: [
                     'song_id' => $this->field('required', 'deterministically_rebuilt', 'natural_key'),
@@ -697,6 +706,8 @@ class HistoricNormalOutputContract
                 'show_summary' => 'media_graph.publications[].show_summary',
                 'show_points' => 'media_graph.publications[].show_points',
                 'partial_recording' => 'media_graph.publications[].partial_recording',
+                'recording_metadata' => 'media_graph.publications[].recording_metadata',
+                'recording_availability' => 'media_graph.publications[].recording_availability',
                 'transcript_file_path' => 'media_graph.publications[].transcript_file_path',
                 'thumbnail_file_path' => 'media_graph.publications[].thumbnail_file_path',
                 'thumbnail_generated_at' => 'media_graph.publications[].thumbnail_generated_at',
@@ -711,10 +722,12 @@ class HistoricNormalOutputContract
                 'segment_start_time' => 'media_graph.publications[].segment_start_time',
                 'segment_end_time' => 'media_graph.publications[].segment_end_time',
                 'duration' => 'media_graph.publications[].duration',
+                'audio_duration' => 'media_graph.publications[].audio_duration',
             ],
             'media_processing_logs' => [
                 'processing_id' => 'media_graph.processing_key',
                 'processing_type' => 'media_graph.run.processing_type',
+                'processing_intent' => 'media_graph.run.processing_intent',
                 'status' => 'media_graph.run.status',
                 'current_step' => 'media_graph.run.current_step',
                 'error_message' => 'media_graph.run.error_message',
@@ -789,6 +802,7 @@ class HistoricNormalOutputContract
                 'published_sermon_id' => 'media_graph.sections[].published_publication_key',
                 'extracted_video_path' => 'media_graph.sections[].extracted_video_path',
                 'extracted_audio_path' => 'media_graph.sections[].extracted_audio_path',
+                'output_media_kind' => 'media_graph.sections[].output_media_kind',
                 'published_at' => 'media_graph.sections[].published_at',
                 'extracted_at' => 'media_graph.sections[].extracted_at',
                 'unpublished_expires_at' => 'media_graph.sections[].unpublished_expires_at',
@@ -802,6 +816,8 @@ class HistoricNormalOutputContract
                 'recorded_date' => 'media_graph.song_videos[].recorded_date',
                 'is_featured' => 'media_graph.song_videos[].is_featured',
                 'quiet_recording' => 'media_graph.song_videos[].quiet_recording',
+                'media_kind' => 'media_graph.song_videos[].media_kind',
+                'mime_type' => 'media_graph.song_videos[].mime_type',
             ],
         ];
     }

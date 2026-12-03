@@ -30,6 +30,18 @@
                 @endif
             </div>
 
+            @if(($question['uncovered_speech'] ?? []) !== [])
+                <div class="space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="note">
+                    <p class="font-medium">Speech no section covers</p>
+                    <p class="text-xs">Leaving this claim out would not give the words below a place. Say what they are with "Correct it myself", or choose the version that includes them.</p>
+                    <ul class="space-y-1">
+                        @foreach($question['uncovered_speech'] as $stretch)
+                            <li><span class="font-mono text-xs">{{ \App\Support\ServiceTimestamp::format($stretch['start']) }}–{{ \App\Support\ServiceTimestamp::format($stretch['end']) }}</span> {{ $stretch['text'] !== '' ? $stretch['text'] : 'Speech with no transcript' }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
+
             @if(($question['context'] ?? []) !== [])
                 <details class="text-sm">
                     <summary class="min-h-11 cursor-pointer text-cbc-teal-dark underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal">Transcript around this question</summary>

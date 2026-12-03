@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Services\HistoricMedia;
 
 use App\Data\HistoricProcessingResultReadiness;
+use App\Enums\MediaOutputKind;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
+use App\Jobs\AnalyzeSegments;
 use App\Jobs\StoreSermonVideo;
 use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;
@@ -16,6 +18,7 @@ use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SongVideo;
 use App\Services\Media\Audio\ServiceArtifactStorage;
+use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Sermon\SermonExposurePolicy;
 use Illuminate\Support\Facades\Bus;
 use Throwable;
@@ -28,10 +31,12 @@ class HistoricProcessingResultReadinessService
 
     public function audit(MediaProcessingLog $processingLog, ?string $expectedLogicalHash = null): HistoricProcessingResultReadiness
     {
-        $processingLog->loadMissing(['sermon', 'processingSteps', 'serviceSections']);
+        $processingLog->loadMissing(['sermon', 'processingSteps', 'serviceSections.publishedSermon']);
 
         // An excluded run (a rehearsal, a private occasion) is never exported, so nothing else about it is asked.
-        if ($processingLog->isExcluded()) {
+        // R2: a silent run that keeps a confirmed sermon without a recording exports that record, and is
+        // audited like any other; an unconfirmed silent source stays excluded.
+        if ($processingLog->isExcluded() && ! $this->keepsConfirmedSilentSermon($processingLog)) {
             $reason = $processingLog->processing_metadata?->toArray()['exclusion']['reason'] ?? 'no reason recorded';
 
             return new HistoricProcessingResultReadiness(
@@ -81,18 +86,11 @@ class HistoricProcessingResultReadinessService
 
         if ($sermon === null) {
             // A run that adopted a better recording's sermon publishes none; the holder's run does.
-            if (! $processingLog->adoptedSermon() instanceof Sermon) {
+            if (! $processingLog->adoptedSermon() instanceof Sermon && ! $this->hasPublishedRecordedTalk($processingLog)) {
                 $reasons[] = 'Main sermon publication is missing.';
             }
         } else {
-            // A thumbnail waits for release (ruling P2): GenerateThumbnail skips a sermon whose video
-            // may not be shown, so its absence is the deferral, not missing work.
-            $thumbnailDeferred = $sermon->hasVideo() && ! app(SermonExposurePolicy::class)->shouldGenerateVideoThumbnail($sermon);
-            $required = $thumbnailDeferred
-                ? ['video_file_path', 'transcript_file_path']
-                : ['video_file_path', 'transcript_file_path', 'thumbnail_file_path'];
-
-            foreach ($required as $attribute) {
+            foreach ($this->requiredMainSermonAttributes($processingLog, $sermon) as $attribute) {
                 if (blank($sermon->getAttribute($attribute))) {
                     $reasons[] = "Main sermon {$attribute} is missing.";
                 }
@@ -130,6 +128,62 @@ class HistoricProcessingResultReadinessService
             reasons: array_values(array_unique($reasons)),
             logicalHash: $logicalHash,
         );
+    }
+
+    private function hasPublishedRecordedTalk(MediaProcessingLog $run): bool
+    {
+        return $run->serviceSections->contains(function (ServiceSection $section): bool {
+            $talk = $section->publishedSermon;
+
+            return $section->section_type === ServiceSectionType::ShortTalk
+                && $section->publication_status === ServiceSectionPublicationStatus::Published
+                && ! $section->needs_manual_review
+                && $talk instanceof Sermon
+                && ! $talk->content_type->isSermon()
+                && $section->publicationTalkType() === $talk->content_type
+                && (filled($talk->audio_file_path) || filled($talk->video_file_path));
+        });
+    }
+
+    /**
+     * Whether a run excluded for exact silence still carries the confirmed sermon it recorded
+     * without a recording ({@see AnalyzeSegments::keepConfirmedSermonRecord()}).
+     */
+    private function keepsConfirmedSilentSermon(MediaProcessingLog $processingLog): bool
+    {
+        return $processingLog->isExcludedSilentAudio()
+            && $processingLog->sermon instanceof Sermon
+            && $processingLog->sermon->hasNoRecording();
+    }
+
+    /**
+     * The main sermon's required outputs, from the kind it was cut as.
+     *
+     * Every cut has its MP3 and transcript. A video cut also has its video and, unless it
+     * waits for release (ruling P2: GenerateThumbnail skips a sermon whose video may not be
+     * shown, so its absence is the deferral, not missing work), its frame thumbnail. A sermon
+     * cut as audio has no frame to grab and takes the presentation fallback.
+     *
+     * @return list<string>
+     */
+    private function requiredMainSermonAttributes(MediaProcessingLog $processingLog, Sermon $sermon): array
+    {
+        // R2: a confirmed sermon kept without a usable recording owes no media at all.
+        if ($sermon->hasNoRecording()) {
+            return [];
+        }
+
+        $outputs = app(RequiredMediaOutputs::class);
+
+        if (! $outputs->mainOutputKind($processingLog)->hasVideo()) {
+            return ['audio_file_path', 'transcript_file_path'];
+        }
+
+        $thumbnailDeferred = $sermon->hasVideo() && ! app(SermonExposurePolicy::class)->shouldGenerateVideoThumbnail($sermon);
+
+        return $thumbnailDeferred
+            ? ['video_file_path', 'audio_file_path', 'transcript_file_path']
+            : ['video_file_path', 'audio_file_path', 'transcript_file_path', 'thumbnail_file_path'];
     }
 
     /**
@@ -223,9 +277,14 @@ class HistoricProcessingResultReadinessService
         if (
             $section->section_type === ServiceSectionType::Song
             && $section->publication_status === ServiceSectionPublicationStatus::Published
-            && ! SongVideo::query()->where('service_section_id', $section->id)->exists()
+            && ! SongVideo::query()
+                ->where('service_section_id', $section->id)
+                ->where('media_kind', $section->outputMediaKind()->value)
+                ->exists()
         ) {
-            $reasons[] = "Song section {$section->section_order} is published without a song video.";
+            $reasons[] = $section->outputMediaKind() === MediaOutputKind::Audio
+                ? "Song section {$section->section_order} is published without its audio clip."
+                : "Song section {$section->section_order} is published without a song video.";
         }
     }
 

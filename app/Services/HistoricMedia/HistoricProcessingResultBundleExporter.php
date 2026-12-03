@@ -5,9 +5,18 @@ declare(strict_types=1);
 namespace App\Services\HistoricMedia;
 
 use App\Data\HistoricStagingContext;
+use App\Data\PortableChurchServiceSourceRevision;
+use App\Enums\ChurchServiceCanonicalFinalization;
 use App\Enums\ChurchServiceSource;
+use App\Enums\MediaOutputKind;
+use App\Models\ChurchService;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
+use App\Models\ServiceSection;
+use App\Models\SongVideo;
+use App\Services\ChurchService\ChurchServiceConvergenceBundleExporter;
+use App\Services\ChurchService\ChurchServiceEvidenceSet;
 use App\Support\CanonicalJson;
 use App\Support\MediaAssetPath;
 use App\Support\SeedSignature;
@@ -26,6 +35,8 @@ class HistoricProcessingResultBundleExporter
         private readonly HistoricStagingGuard $stagingGuard,
         private readonly HistoricStagingContextRegistry $stagingContextRegistry,
         private readonly HistoricProcessingFingerprint $fingerprints,
+        private readonly ChurchServiceEvidenceSet $evidenceSet,
+        private readonly ChurchServiceConvergenceBundleExporter $convergenceExporter,
     ) {}
 
     /**
@@ -87,9 +98,16 @@ class HistoricProcessingResultBundleExporter
          */
         $built = [];
 
+        /**
+         * Ids first, then the rows by key. Looking runs up by `processing_id` and ordering whole rows
+         * by id made MySQL sort 100–425 KB of metadata per run, which ran out of the default 256 KB
+         * sort buffer on 20 canary runs (stage C part 4, 12-02); a key range needs no sort.
+         */
+        $runIds = MediaProcessingLog::query()->whereIn('processing_id', $processingIds)->pluck('id')->all();
+
         MediaProcessingLog::query()
-            ->with(['churchService.reviewSessions', 'churchService.sourceRecords.assertions'])
-            ->whereIn('processing_id', $processingIds)
+            ->with(['churchService.mergeProposals:id,church_service_id,status', 'churchService.reviewSessions', 'churchService.sourceRecords.assertions.sourceRecord'])
+            ->whereKey($runIds)
             ->lazyById()
             ->each(function (MediaProcessingLog $run) use (&$built): void {
                 $built[$run->processing_id] = $this->service($run);
@@ -229,7 +247,43 @@ class HistoricProcessingResultBundleExporter
 
         $service = $run->churchService;
 
-        if ($service === null || $service->reviewed_canonical_revision === null) {
+        if ($service === null) {
+            throw new RuntimeException("Processing run {$run->processing_id} has no finally reviewed church service.");
+        }
+
+        $preReviewHash = $service->canonical_finalization === ChurchServiceCanonicalFinalization::Automatic
+            ? $this->convergenceExporter->automaticPreReviewHash($service)
+            : $this->manualPreReviewHash($run, $service);
+
+        $livestream = $service->sourceRecords
+            ->where('source', ChurchServiceSource::Livestream)
+            ->sortByDesc('captured_at')
+            ->first();
+
+        if (! $livestream instanceof ChurchServiceSourceRecord || ! $livestream->payload_complete) {
+            throw new RuntimeException("Processing run {$run->processing_id} has no complete Livestream source revision.");
+        }
+
+        $mediaGraph = $this->inventory->build($run);
+        SeedSignature::assertMediaGraphClean($mediaGraph, 'Historic result export');
+
+        return [
+            'date' => $service->date->toDateString(),
+            'service' => $service->service->value,
+            'source_manifest_hash' => CanonicalJson::hash(
+                data_get($mediaGraph, 'metadata.historic_import.sources', []),
+            ),
+            'evidence_set_hash' => $this->evidenceSet->hash($service->sourceRecords),
+            'pre_review_hash' => $preReviewHash,
+            'media_graph' => $mediaGraph,
+            'livestream_source_revision' => $this->sourceRevision($livestream, $run, $mediaGraph),
+            'assets' => $this->assets($mediaGraph, $run),
+        ];
+    }
+
+    private function manualPreReviewHash(MediaProcessingLog $run, ChurchService $service): string
+    {
+        if ($service->reviewed_canonical_revision === null) {
             throw new RuntimeException("Processing run {$run->processing_id} has no finally reviewed church service.");
         }
 
@@ -242,39 +296,7 @@ class HistoricProcessingResultBundleExporter
             throw new RuntimeException("Processing run {$run->processing_id} has no completed canonical review base.");
         }
 
-        $livestream = $service->sourceRecords
-            ->where('source', ChurchServiceSource::Livestream)
-            ->sortByDesc('captured_at')
-            ->first();
-
-        if (! $livestream instanceof ChurchServiceSourceRecord || ! $livestream->payload_complete) {
-            throw new RuntimeException("Processing run {$run->processing_id} has no complete Livestream source revision.");
-        }
-
-        $machineRecords = $service->sourceRecords
-            ->where('source', '!=', ChurchServiceSource::Manual)
-            ->sortBy('revision_hash')
-            ->values();
-        $mediaGraph = $this->inventory->build($run);
-        SeedSignature::assertMediaGraphClean($mediaGraph, 'Historic result export');
-
-        return [
-            'date' => $service->date->toDateString(),
-            'service' => $service->service->value,
-            'source_manifest_hash' => CanonicalJson::hash(
-                data_get($mediaGraph, 'metadata.historic_import.sources', []),
-            ),
-            'evidence_set_hash' => CanonicalJson::hash($machineRecords->map(fn (ChurchServiceSourceRecord $record): array => [
-                'source' => $record->source->value,
-                'source_key' => $record->source_key,
-                'revision_hash' => $record->revision_hash,
-                'processing_fingerprint' => $record->processing_fingerprint,
-            ])->all()),
-            'pre_review_hash' => $review->base_canonical_hash,
-            'media_graph' => $mediaGraph,
-            'livestream_source_revision' => $this->sourceRevision($livestream, $run, $mediaGraph),
-            'assets' => $this->assets($mediaGraph),
-        ];
+        return $review->base_canonical_hash;
     }
 
     /**
@@ -286,7 +308,7 @@ class HistoricProcessingResultBundleExporter
         MediaProcessingLog $run,
         array $mediaGraph,
     ): array {
-        return [
+        return PortableChurchServiceSourceRevision::seal(ChurchServiceSource::Livestream, [
             'source_key' => $record->source_key,
             'revision_hash' => $record->revision_hash,
             'input_hash' => $record->input_hash,
@@ -298,7 +320,11 @@ class HistoricProcessingResultBundleExporter
             'assertions' => $record->assertions->sortBy('assertion_key')->map(function ($assertion) use ($run, $mediaGraph): array {
                 $metadata = $assertion->metadata ?? [];
                 $localSectionId = $metadata['livestream_service_section_id'] ?? null;
-                unset($metadata['livestream_service_section_id'], $metadata['oos_item_id']);
+                $processingKey = $metadata['livestream_processing_id'] ?? null;
+                unset($metadata['livestream_service_section_id'], $metadata['oos_item_id'], $metadata['livestream_processing_id']);
+                if (is_string($processingKey)) {
+                    $metadata['livestream_processing_key'] = $processingKey;
+                }
 
                 if (is_numeric($localSectionId)) {
                     $section = $run->serviceSections->firstWhere('id', (int) $localSectionId);
@@ -323,6 +349,23 @@ class HistoricProcessingResultBundleExporter
                     $metadata['livestream_service_section_key'] = $portableSection['section_key'];
                 }
 
+                /**
+                 * The segments an assertion came from, by local row id; they travel as the graph's segment
+                 * keys (stage C part 4, 12-02). A segment outside the run fails the export.
+                 */
+                if (is_array($metadata['livestream_projection']['source_segment_ids'] ?? null)) {
+                    $metadata['livestream_projection']['source_segment_keys'] = array_map(function (mixed $segmentId) use ($assertion, $run): string {
+                        $segment = $run->segments->firstWhere('id', is_numeric($segmentId) ? (int) $segmentId : null);
+
+                        if ($segment === null) {
+                            throw new RuntimeException("Livestream assertion {$assertion->assertion_key} references a segment outside its run.");
+                        }
+
+                        return "{$run->processing_id}:segment:{$segment->segment_index}";
+                    }, array_values($metadata['livestream_projection']['source_segment_ids']));
+                    unset($metadata['livestream_projection']['source_segment_ids']);
+                }
+
                 return [
                     'assertion_key' => $assertion->assertion_key,
                     'source_position' => $assertion->source_position,
@@ -341,15 +384,18 @@ class HistoricProcessingResultBundleExporter
                     'metadata' => $metadata === [] ? null : $metadata,
                 ];
             })->values()->all(),
-        ];
+        ]);
     }
 
     /**
      * @param  array<string, mixed>  $graph
      * @return list<array{path: string, size: int, sha256: string, kind: string, roles: list<string>}>
      */
-    private function assets(array $graph): array
+    private function assets(array $graph, MediaProcessingLog $run): array
     {
+        $quarantined = $this->quarantinedPaths($run);
+        $quarantineDisk = (string) config('media-processing.storage.historic_quarantine_disk');
+        $mediaDisk = static fn (string $path): string => isset($quarantined[$path]) ? $quarantineDisk : MediaAssetPath::disk();
         $references = [];
         $roleSources = [];
 
@@ -386,7 +432,7 @@ class HistoricProcessingResultBundleExporter
                 $addReference(
                     HistoricProcessingResultAssetRole::run($field),
                     $path,
-                    in_array($field, ['rms_log_path', 'audio_timeline_path'], true) ? ServiceArtifactDisk::for($path) : MediaAssetPath::disk(),
+                    in_array($field, ['rms_log_path', 'audio_timeline_path'], true) ? ServiceArtifactDisk::for($path) : $mediaDisk($path),
                     $this->assetKind($field),
                 );
             }
@@ -417,7 +463,7 @@ class HistoricProcessingResultBundleExporter
                     $addReference(
                         HistoricProcessingResultAssetRole::publicationField($publicationKey, $field),
                         $path,
-                        MediaAssetPath::disk(),
+                        $mediaDisk($path),
                         $this->assetKind($field),
                     );
                 }
@@ -433,7 +479,7 @@ class HistoricProcessingResultBundleExporter
                         $addReference(
                             HistoricProcessingResultAssetRole::publicationThumbnailMetadata($publicationKey, $field),
                             $path,
-                            MediaAssetPath::disk(),
+                            $mediaDisk($path),
                             'thumbnail',
                         );
                     }
@@ -455,7 +501,7 @@ class HistoricProcessingResultBundleExporter
                                     $field,
                                 ),
                                 $path,
-                                MediaAssetPath::disk(),
+                                $mediaDisk($path),
                                 'thumbnail',
                             );
                         }
@@ -476,7 +522,7 @@ class HistoricProcessingResultBundleExporter
                     $addReference(
                         HistoricProcessingResultAssetRole::section($section['section_key'], $field),
                         $path,
-                        MediaAssetPath::disk(),
+                        $mediaDisk($path),
                         $this->assetKind($field),
                     );
                 }
@@ -494,14 +540,15 @@ class HistoricProcessingResultBundleExporter
                 $addReference(
                     HistoricProcessingResultAssetRole::songVideo($songVideo['section_key']),
                     $path,
-                    MediaAssetPath::disk(),
-                    'video',
+                    $mediaDisk($path),
+                    ($songVideo['media_kind'] ?? null) === MediaOutputKind::Audio->value ? 'audio' : 'video',
                 );
             }
         }
 
         $this->stagingGuard->assertExportSourcesAreStaged(
             array_values(array_unique(array_column($references, 'disk'))),
+            allowQuarantine: $quarantined !== [],
         );
 
         uasort($references, fn (array $left, array $right): int => [$left['path'], $left['disk']] <=> [$right['path'], $right['disk']]);
@@ -592,5 +639,54 @@ class HistoricProcessingResultBundleExporter
         } finally {
             fclose($stream);
         }
+    }
+
+    /**
+     * The paths this run's own rows record on the historic quarantine disk. Promotion moves a run's
+     * sermon, section and song files there and records it on each row (`asset_disk`), so after
+     * promotion nothing is left in staging; the export reads exactly these paths from quarantine and
+     * every other path from staging, so quarantine is never a second place to look (stage C part 4).
+     *
+     * @return array<string, true>
+     */
+    private function quarantinedPaths(MediaProcessingLog $run): array
+    {
+        $disk = config('media-processing.storage.historic_quarantine_disk');
+
+        if (! is_string($disk) || $disk === '') {
+            return [];
+        }
+
+        $sectionIds = ServiceSection::query()->where('media_processing_log_id', $run->id)->pluck('id');
+        $sermonIds = ServiceSection::query()->whereKey($sectionIds)->whereNotNull('published_sermon_id')->pluck('published_sermon_id')
+            ->push($run->sermon_id)->filter()->unique();
+        $paths = [];
+        $collect = static function (mixed $value) use (&$collect, &$paths): void {
+            if (is_string($value) && $value !== '') {
+                $paths[$value] = true;
+            } elseif (is_array($value)) {
+                array_walk($value, $collect);
+            }
+        };
+
+        foreach (Sermon::query()->whereKey($sermonIds)->where('asset_disk', $disk)->get() as $sermon) {
+            foreach (HistoricProcessingResultAssetRole::PUBLICATION_FIELDS as $field) {
+                $collect($sermon->getAttribute($field));
+            }
+
+            $collect($sermon->thumbnail_metadata?->toArray());
+        }
+
+        foreach (ServiceSection::query()->whereKey($sectionIds)->where('asset_disk', $disk)->get() as $section) {
+            foreach (HistoricProcessingResultAssetRole::SECTION_FIELDS as $field) {
+                $collect($section->getAttribute($field));
+            }
+        }
+
+        foreach (SongVideo::query()->whereIn('service_section_id', $sectionIds)->where('asset_disk', $disk)->get() as $songVideo) {
+            $collect($songVideo->getAttribute(HistoricProcessingResultAssetRole::SONG_VIDEO_FIELD));
+        }
+
+        return $paths;
     }
 }

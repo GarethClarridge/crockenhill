@@ -26,7 +26,6 @@ class ReportHistoricVideoRoundMembershipCommandTest extends TestCase
             'target_fingerprint' => str_repeat('d', 64),
             'runtime_fingerprint' => str_repeat('e', 64),
             'notification_mode' => 'external_disabled',
-            'max_cost_minor_units' => 100,
             'state' => HistoricImportOperationState::Planned,
             'accepted_deadline' => now()->addDay(),
         ]);

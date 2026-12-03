@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Tests\Integration\Jobs;
 
 use App\Actions\FlagPublishedReferenceContradictsSermon;
+use App\Actions\HoldSermonsSharingAudio;
 use App\Contracts\SermonAnalysisInterface;
 use App\Data\SermonAnalysis;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonTitleProvenance;
 use App\Enums\ServiceSectionType;
 use App\Jobs\ProcessTranscriptWithAI;
@@ -65,6 +67,49 @@ class ProcessTranscriptWithAITest extends TestCase
         (new ProcessTranscriptWithAI($log))->handle($analysis, app(SermonRepository::class));
         $this->assertSame($reference, $sermon->fresh()->reference);
         $this->assertSame('curated', $sermon->fresh()->reference_provenance?->value);
+    }
+
+    #[Test]
+    public function a_recut_of_a_sermon_that_was_already_public_keeps_its_url_summary_and_points(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/recut.txt', $this->sampleTranscript);
+        $sermon = Sermon::factory()->create([
+            'title' => 'Evening Sermon - June 12, 2005', 'title_provenance' => null,
+            'slug' => 'evening-sermon-june-12-2005', 'summary' => 'The summary visitors have read.',
+            'points' => ['The point visitors have read'], 'created_at' => now()->subYears(3),
+        ]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_id' => $sermon->id, 'transcript_file_path' => 'transcripts/recut.txt',
+        ]);
+        $analysis = $this->createMock(SermonAnalysisInterface::class);
+        $analysis->expects($this->once())->method('analyzeSermon')->willReturn($this->createAnalysis('The Good Shepherd'));
+
+        (new ProcessTranscriptWithAI($log))->handle($analysis, app(SermonRepository::class));
+
+        $fresh = $sermon->fresh();
+        $this->assertSame('evening-sermon-june-12-2005', $fresh->slug);
+        $this->assertSame('The summary visitors have read.', $fresh->summary);
+        $this->assertSame(['The point visitors have read'], $fresh->points);
+    }
+
+    #[Test]
+    public function a_recut_fills_analysis_the_sermon_never_had(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/recut-empty.txt', $this->sampleTranscript);
+        $sermon = Sermon::factory()->create(['summary' => null, 'points' => null, 'created_at' => now()->subYears(3)]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'sermon_id' => $sermon->id, 'transcript_file_path' => 'transcripts/recut-empty.txt',
+        ]);
+        $analysis = $this->createMock(SermonAnalysisInterface::class);
+        $analysis->expects($this->once())->method('analyzeSermon')->willReturn($this->createAnalysis());
+
+        (new ProcessTranscriptWithAI($log))->handle($analysis, app(SermonRepository::class));
+
+        $this->assertSame('A sermon about Jesus as the Good Shepherd.', $sermon->fresh()->summary);
+        $this->assertSame(['Jesus is the Good Shepherd', 'He knows His sheep'], $sermon->fresh()->points);
     }
 
     #[Test]
@@ -151,6 +196,58 @@ class ProcessTranscriptWithAITest extends TestCase
         $section->refresh();
         $this->assertContains(FlagPublishedReferenceContradictsSermon::FLAG, $section->metadata?->toArray()['review_flags'] ?? []);
         $this->assertTrue($section->needs_manual_review);
+    }
+
+    /**
+     * 194's shape (W19, check 2): filed as another passage than the one the analysis heard, with the
+     * filed passage never named. The analysis is never shown the filed reference.
+     */
+    #[Test]
+    public function it_holds_a_sermon_filed_under_a_passage_the_audio_does_not_preach(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/1/transcript.txt', $this->sampleTranscript);
+
+        $sermon = Sermon::factory()->create(['reference' => 'Ephesians 4:7-16', 'reference_provenance' => null, 'needs_preacher_review' => false, 'recording_metadata' => null]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'sermon_id' => $sermon->id,
+            'transcript_file_path' => 'transcripts/1/transcript.txt',
+        ]);
+
+        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService->method('analyzeSermon')->willReturn($this->createAnalysis());
+
+        (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
+
+        $sermon->refresh();
+        $this->assertSame('Ephesians 4:7-16', $sermon->reference, 'The filed passage is not replaced.');
+        $this->assertTrue($sermon->needs_preacher_review);
+        $this->assertSame('John 10:1-18', $sermon->recording_metadata['suspect_recording']['checks']['filed_passage_not_heard']['heard']);
+    }
+
+    /**
+     * A check that cannot be made never fails the run.
+     */
+    #[Test]
+    public function a_failing_recording_check_does_not_fail_the_analysis(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/1/transcript.txt', $this->sampleTranscript);
+        $this->app->bind(HoldSermonsSharingAudio::class, fn () => throw new \RuntimeException('catalogue unreadable'));
+
+        $sermon = Sermon::factory()->create(['title' => 'Untitled Sermon', 'reference' => null]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'sermon_id' => $sermon->id,
+            'transcript_file_path' => 'transcripts/1/transcript.txt',
+        ]);
+
+        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService->method('analyzeSermon')->willReturn($this->createAnalysis());
+
+        (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
+
+        $this->assertFalse($log->fresh()->is_degraded_completion);
+        $this->assertSame('The Good Shepherd', $sermon->fresh()->title);
     }
 
     /**

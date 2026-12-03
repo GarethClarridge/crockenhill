@@ -6,6 +6,7 @@ namespace Tests\Integration\Services\ChurchService;
 
 use App\Actions\IngestChurchServiceSourceRevision;
 use App\Data\ChurchServiceSourceRevision;
+use App\Data\PortableChurchServiceSourceRevision;
 use App\Enums\ChurchServiceEvidenceKind;
 use App\Enums\ChurchServiceSource;
 use App\Jobs\ReconcileServiceSections;
@@ -19,6 +20,7 @@ use App\Models\ServiceSection;
 use App\Models\User;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Services\ChurchService\ChurchServiceConvergenceAuditor;
+use App\Services\ChurchService\ChurchServiceConvergenceBundle;
 use App\Services\ChurchService\ChurchServiceConvergenceBundleExporter;
 use App\Services\ChurchService\ChurchServiceEvidenceSet;
 use App\Services\ChurchService\ChurchServiceProjectionPersister;
@@ -217,13 +219,45 @@ class ConvergeHistoricChurchServiceApplyTest extends TestCase
         $this->assertSame('already_present', $summary['media_classification']);
         $this->assertSame('already_present', $summary['convergence_classification']);
 
-        $converge->execute($mediaBundle, $convergenceBundle, 0, 0, $rerun->planHash, $rerun);
+        DB::enableQueryLog();
+        try {
+            $converge->execute($mediaBundle, $convergenceBundle, 0, 0, $rerun->planHash, $rerun);
+            $updates = collect(DB::getQueryLog())->pluck('query')->filter(
+                static fn (string $query): bool => preg_match('/^update [`"]?(service_sections|song_videos)\b/i', $query) === 1,
+            )->values()->all();
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+        $this->assertSame([], $updates);
 
         $this->assertSame(1, MediaProcessingLog::query()->where('processing_id', 'imported-run')->count());
         $this->assertSame(
             $convergenceBundle['services'][0]['resulting_canonical_hash'],
             ChurchService::query()->sole()->canonical_hash,
         );
+    }
+
+    #[Test]
+    public function a_portable_receipt_keeps_the_original_livestream_revision_hash_through_apply(): void
+    {
+        [$media, $convergence] = $this->corpus();
+        $service = $media['services'][0];
+        $revision = $service['livestream_source_revision'];
+        $originalHash = $revision['revision_hash'];
+        $revision['assertions'][0]['confidence'] = 0.8123;
+        $service['livestream_source_revision'] = PortableChurchServiceSourceRevision::seal(ChurchServiceSource::Livestream, $revision);
+        $media = app(HistoricProcessingResultBundle::class)->make($media['batch_hash'], $media['processing_fingerprint'], [$service]);
+        $convergence = app(ChurchServiceConvergenceBundle::class)->make(
+            $convergence['batch_hash'], $media['bundle_hash'], $convergence['processing_fingerprint'], $convergence['services'],
+        );
+        $converge = app(ConvergeHistoricChurchService::class);
+        $plan = $converge->prepare($media, $convergence);
+        $result = $converge->execute($media, $convergence, 0, 0, $plan->planHash, $plan);
+        $record = $result['church_service']->sourceRecords()->where('source', ChurchServiceSource::Livestream->value)->sole();
+
+        $this->assertSame($originalHash, $record->revision_hash);
+        $this->assertSame(0.8123, (float) $record->assertions()->sole()->confidence);
     }
 
     #[Test]

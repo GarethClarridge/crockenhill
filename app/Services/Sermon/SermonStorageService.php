@@ -626,7 +626,7 @@ class SermonStorageService
             && HistoricStagingUrlGuard::isStagingDisk($disk);
     }
 
-    private function assetDisk(Sermon $sermon, string $fallback): string
+    public function assetDisk(Sermon $sermon, string $fallback): string
     {
         return $sermon->assetDisk($fallback);
     }

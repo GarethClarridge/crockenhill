@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
+use App\Data\PortableChurchServiceSourceRevision;
+use App\Enums\ChurchServiceSource;
 use App\Support\CanonicalJson;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 class ChurchServiceConvergenceBundle
@@ -122,6 +125,13 @@ class ChurchServiceConvergenceBundle
             }
 
             if ($finalization === 'manual') {
+                $receipt = PortableChurchServiceSourceRevision::verify(ChurchServiceSource::Manual, $service['manual_revision']);
+                if (array_key_exists('source_resulting_canonical_hash', $service)) {
+                    $this->requireHash($service['source_resulting_canonical_hash'], "services.{$index}.source_resulting_canonical_hash");
+                    if ($receipt === null) {
+                        throw new RuntimeException("Manual convergence service {$index} requires portable verification.");
+                    }
+                }
                 $this->validateReview($service['review'], $index);
             }
         }
@@ -184,6 +194,17 @@ class ChurchServiceConvergenceBundle
 
             if (isset($identities[$disposition['proposal_identity']])) {
                 throw new RuntimeException("Manual convergence service {$serviceIndex} repeats a proposal disposition.");
+            }
+
+            if (array_key_exists('source_proposal_identity', $disposition)) {
+                $source = $disposition['source_proposal_identity'];
+                $portable = $disposition['proposal_identity'];
+                if (! is_string($source) || $source === $portable
+                    || Str::beforeLast($source, '|') !== Str::beforeLast($portable, '|')) {
+                    throw new RuntimeException("Manual convergence service {$serviceIndex} has mismatched proposal lineage.");
+                }
+                $this->requireHash(Str::afterLast($source, '|'), 'source_proposal_identity');
+                $this->requireHash(Str::afterLast($portable, '|'), 'proposal_identity');
             }
 
             $identities[$disposition['proposal_identity']] = true;

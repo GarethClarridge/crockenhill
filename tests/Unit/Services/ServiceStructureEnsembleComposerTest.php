@@ -99,6 +99,89 @@ class ServiceStructureEnsembleComposerTest extends TestCase
     }
 
     /**
+     * G7 finding A (canary 11-30): drafts that agree on a section and differ only in whether they
+     * cite it make no competing claim, because a missing reference pairs no reading. The stated
+     * reference is kept, and extraction still checks the membership it gives. Shapes of 537
+     * (sermon "Ephesians 2:1-6" or none), 540 (reading "Exodus 10:23-26" or none) and 241; the
+     * operator chose the stated reference in all three. 128's "John 14:1-6" against "John 14"
+     * still asks: only the first lies inside the reading John 13:36-14:10 (F08).
+     */
+    #[Test]
+    public function a_missing_reference_does_not_dispute_a_stated_one(): void
+    {
+        $sermonDraw = fn (string $reading, ?string $sermonReference): ServiceStructure => $this->structure(
+            $this->section(ServiceSectionType::BibleReading, 1, 259, $reading),
+            new ServiceStructureSection(ServiceSectionType::Sermon, null, 263.0, 2080.0, 0.9, null, null, null, $sermonReference),
+        );
+        $readingDraw = fn (?string $readingReference): ServiceStructure => $this->structure(
+            $this->section(ServiceSectionType::BibleReading, 60, 89, $readingReference),
+            new ServiceStructureSection(ServiceSectionType::Sermon, null, 196.0, 2209.0, 0.9, null, null, null, 'Exodus 10'),
+        );
+        $composer = app(ServiceStructureEnsembleComposer::class);
+
+        // The drafts without a reference hold the lower slots, so the representative is one of them.
+        $sermon = $composer->compose([
+            0 => $this->vote($sermonDraw('Ephesians 2', null)),
+            1 => $this->vote($sermonDraw('Ephesians 2', null)),
+            2 => $this->vote($sermonDraw('Ephesians 2', 'Ephesians 2:1-6')),
+            3 => $this->vote($sermonDraw('Ephesians 2', 'Ephesians 2:1-6')),
+        ]);
+        $reading = $composer->compose([
+            0 => $this->vote($readingDraw('Exodus 10:23-26')),
+            1 => $this->vote($readingDraw(null)),
+            2 => $this->vote($readingDraw(null)),
+            3 => $this->vote($readingDraw('Exodus 10:23-26')),
+        ]);
+        $differentMembership = $composer->compose([
+            0 => $this->vote($sermonDraw('John 13:36-14:10', 'John 14:1-6')),
+            1 => $this->vote($sermonDraw('John 13:36-14:10', 'John 14:1-6')),
+            2 => $this->vote($sermonDraw('John 13:36-14:10', 'John 14')),
+            3 => $this->vote($sermonDraw('John 13:36-14:10', 'John 14')),
+        ]);
+
+        $this->assertSame([], $sermon->disputes);
+        $this->assertSame('Ephesians 2:1-6', $sermon->structure->sectionsOfType(ServiceSectionType::Sermon)[0]->sermonReference);
+        $this->assertSame([], $reading->disputes);
+        $this->assertSame('Exodus 10:23-26', $reading->structure->sectionsOfType(ServiceSectionType::BibleReading)[0]->readingReference);
+        $this->assertSame(['sermon'], array_column($differentMembership->disputes, 'type'));
+
+        // Two cited passages: the uncited drafts side with neither, and the question stands.
+        $twoPassages = $composer->compose([
+            0 => $this->vote($sermonDraw('Ephesians 2', null)),
+            1 => $this->vote($sermonDraw('Ephesians 2', null)),
+            2 => $this->vote($sermonDraw('Ephesians 2', 'Ephesians 2:1-6')),
+            3 => $this->vote($sermonDraw('Ephesians 2', 'Romans 5:1-11')),
+        ]);
+        $this->assertSame(['sermon'], array_column($twoPassages->disputes, 'type'));
+        $this->assertCount(3, $twoPassages->disputes[0]['alternatives']);
+    }
+
+    /**
+     * The merge adds votes and a citation, never edges (1268's replay, 2026-12-02: the merged
+     * draws' widest sermon moved §4736's ruled end 2.6 s). The section keeps the shape of the
+     * variant that would have won alone: here the uncited pair, which holds slot 0.
+     */
+    #[Test]
+    public function merging_uncited_drafts_keeps_the_edges_the_unmerged_winner_had(): void
+    {
+        $draw = fn (int $end, ?string $sermonReference): ServiceStructure => $this->structure(
+            $this->section(ServiceSectionType::BibleReading, 1, 259, 'Ephesians 2'),
+            new ServiceStructureSection(ServiceSectionType::Sermon, null, 263.0, (float) $end, 0.9, null, null, null, $sermonReference),
+        );
+
+        $result = app(ServiceStructureEnsembleComposer::class)->compose([
+            0 => $this->vote($draw(2000, null)),
+            1 => $this->vote($draw(2000, null)),
+            2 => $this->vote($draw(2010, 'Ephesians 2:1-6')),
+            3 => $this->vote($draw(2010, 'Ephesians 2:1-6')),
+        ]);
+        $sermon = $result->structure->sectionsOfType(ServiceSectionType::Sermon)[0];
+
+        $this->assertSame(2000.0, $sermon->endTime);
+        $this->assertSame('Ephesians 2:1-6', $sermon->sermonReference);
+    }
+
+    /**
      * F02: extraction pairs a matching reading however long before the sermon it ends, so the
      * composer holds that reading to its edges too; a reading's lost verse is a question.
      */
@@ -580,6 +663,29 @@ class ServiceStructureEnsembleComposerTest extends TestCase
         $this->assertSame([], $unnamed->disputes);
         $this->assertSame(2226.0, $unnamed->structure->sectionsOfType(ServiceSectionType::BibleReading)[0]->startTime);
         $this->assertContains('bible_reading', array_column($unheard->disputes, 'type'));
+    }
+
+    #[Test]
+    public function deciding_where_the_reading_begins_keeps_the_supported_reference(): void
+    {
+        $draw = fn (int $start, ?string $reference): ServiceStructure => $this->structure(
+            $this->section(ServiceSectionType::BibleReading, $start, 2447, $reference),
+            $this->section(ServiceSectionType::Sermon, 2500, 4600),
+        );
+        $result = app(ServiceStructureEnsembleComposer::class)->compose([
+            0 => $this->vote($draw(2209, null)),
+            1 => $this->vote($draw(2209, null)),
+            2 => $this->vote($draw(2226, null)),
+            3 => $this->vote($draw(2226, 'John 19')),
+        ], ChurchServiceTranscript::fromCues([
+            ['start' => 2209.0, 'end' => 2225.0, 'text' => 'Our reading is from John chapter nineteen.'],
+            ['start' => 2226.0, 'end' => 2447.0, 'text' => 'Then Pilate took Jesus and had him flogged.'],
+        ], 4700.0, ChurchServiceTranscript::SOURCE_MOCK));
+
+        $this->assertSame([], $result->disputes);
+        $reading = $result->structure->sectionsOfType(ServiceSectionType::BibleReading)[0];
+        $this->assertSame('John 19', $reading->readingReference);
+        $this->assertSame(2209.0, $reading->startTime);
     }
 
     #[Test]

@@ -17,6 +17,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\User;
+use App\Services\ChurchService\ChurchServiceEvidenceSet;
 use App\Services\ChurchService\ChurchServiceItemSyncService;
 use App\Services\ChurchService\ChurchServiceProjector;
 use App\Services\ChurchService\LivestreamChurchServiceProjectionService;
@@ -223,6 +224,41 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
 
         $linkedItemIds = collect($sections)->map(fn ($s) => $s->fresh()->church_service_item_id)->unique()->values();
         $this->assertCount(2, $linkedItemIds, 'Each section should be linked to a distinct item');
+    }
+
+    /**
+     * 1130 (2026-12-02): a run retired before its replacement reported kept its evidence, so the
+     * replacement's projection stood beside it and the service kept the retired run's sermon too. The
+     * replacing run's projection withdraws every retired run's evidence on the service.
+     */
+    #[Test]
+    public function test_a_replacing_run_withdraws_a_retired_runs_evidence(): void
+    {
+        $retired = $this->createProcessingLog('2005-11-20', SermonService::Evening);
+        $this->createSections($retired, [
+            ['type' => ServiceSectionType::Sermon, 'title' => 'Divine Reversals', 'confidence' => 0.9],
+            ['type' => ServiceSectionType::BibleReading, 'title' => 'Ephesians chapter 2', 'confidence' => 0.9],
+        ]);
+        $churchServiceId = $this->service->project($retired)['church_service_id'];
+        $retired->putRetirement(['recorded_by' => 'operator', 'note' => 'Re-imported from a better source.', 'lane' => 'historic']);
+        $retired->forceFill(['superseded_at' => now()])->save();
+
+        $replacement = $this->createProcessingLog('2005-11-20', SermonService::Evening);
+        $this->createSections($replacement, [
+            ['type' => ServiceSectionType::BibleReading, 'title' => 'Ephesians chapter 2', 'confidence' => 0.9],
+            ['type' => ServiceSectionType::Sermon, 'title' => 'But God: Divine Reversals', 'confidence' => 0.9],
+        ]);
+        $this->assertSame($churchServiceId, $this->service->project($replacement)['church_service_id']);
+
+        $churchService = ChurchService::query()->findOrFail($churchServiceId);
+        $this->assertSame(
+            [$replacement->processing_id.'|v1'],
+            app(ChurchServiceEvidenceSet::class)->records($churchService->sourceRecords)->pluck('source_key')->all(),
+        );
+        $this->assertSame(
+            ['Ephesians chapter 2', 'But God: Divine Reversals'],
+            $churchService->items()->orderBy('position')->pluck('title')->all(),
+        );
     }
 
     #[Test]

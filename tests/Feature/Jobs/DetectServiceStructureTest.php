@@ -12,6 +12,7 @@ use App\Data\ServiceStructure;
 use App\Data\ServiceStructureSection;
 use App\Enums\ContentHoldCheck;
 use App\Enums\ProcessingStatus;
+use App\Enums\SermonService;
 use App\Enums\ServiceSectionType;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\ClassifyServiceAudio;
@@ -38,6 +39,7 @@ use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\SilenceSnapService;
 use App\Services\Media\Audio\AudioTimeline;
+use App\Services\Media\Audio\TranscriptRepetitionRepair;
 use App\Services\Media\Audio\UntranscribedSpeechRecovery;
 use App\Services\Processing\ProcessingPipelineBuilder;
 use App\Services\Sermon\SermonCandidateConfidenceService;
@@ -338,6 +340,31 @@ class DetectServiceStructureTest extends TestCase
         $this->assertIsArray($shadow);
         $this->assertStringContainsString('transcript', $shadow['error']);
         $this->assertNotSame(ProcessingStatus::Failed, $log->status, 'A shadow failure never fails the run.');
+    }
+
+    /** Review finding 14: a weekly upload with no church service beforehand must get its identity before the snapshot, as an archive run does. */
+    #[Test]
+    public function detection_gives_a_run_with_no_church_service_row_its_identity_before_it_snapshots_the_evidence(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        ChurchService::query()->delete();
+
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create([
+            'extracted_date' => '2026-05-03', 'extracted_service' => SermonService::Morning->value, 'church_service_id' => null,
+        ]);
+        $this->storeTranscript($log);
+        $this->coveringSegments($log);
+        MockServiceStructureService::useStructure(ServiceStructure::fromSections([
+            $this->section('welcome', 0.0, 120.0),
+            $this->section('sermon', 600.0, 2200.0),
+        ], ['Fixture structure.'], 'mock'));
+
+        $this->runJob($log);
+
+        $service = ChurchService::query()->where('date', '2026-05-03')->where('service', SermonService::Morning->value)->first();
+        $this->assertNotNull($service, 'detection left the occasion without a church service');
+        $this->assertSame($service->id, $log->refresh()->church_service_id);
+        $this->assertSame(1, ChurchService::query()->where('date', '2026-05-03')->where('service', SermonService::Morning->value)->count());
     }
 
     #[Test]
@@ -1105,6 +1132,99 @@ class DetectServiceStructureTest extends TestCase
         $this->assertSame([true, true], $talkFlags());
     }
 
+    /** D25 A1: "leave it out" must not turn a stretch someone speaks over into a gap. */
+    #[Test]
+    public function an_answer_that_would_newly_uncover_speech_is_refused_and_banks_nothing(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$log, $admin, $songQuestion] = $this->songDisputeRun(speechAt: [[595, 700, 0.05, 0.9]]);
+
+        try {
+            app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $songQuestion['question_id'], 'remove', $admin);
+            $this->fail('The answer should have been refused.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertStringContainsString('uncover', $exception->getMessage());
+        }
+
+        $this->assertSame([], $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble_rulings'] ?? []);
+    }
+
+    /** D25 A1: the same answer over a stretch with no speech is the ordinary removal of a false item. */
+    #[Test]
+    public function an_answer_that_uncovers_only_silence_is_accepted(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$log, $admin, $songQuestion] = $this->songDisputeRun(speechAt: []);
+
+        $result = app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $songQuestion['question_id'], 'remove', $admin);
+
+        $this->assertTrue($result['sections_synced']);
+    }
+
+    /** D25 A1 second check: speech already uncovered inside a question's span is shown with the question. */
+    #[Test]
+    public function a_question_shows_the_speech_in_its_span_that_no_section_covers(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$log, $admin, $song] = $this->songDisputeRun(speechAt: [[595, 700, 0.05, 0.9]]);
+        $metadata = $log->processing_metadata->toArray();
+        $bank = $metadata['service_structure_ensemble'];
+        $sections = $bank[0]['composition']['structure']['sections'];
+        $bank[0]['composition']['structure']['sections'] = array_values(array_filter($sections, static fn (array $section): bool => (float) $section['start_time'] !== 595.0));
+        $metadata['service_structure_ensemble'] = $bank;
+        $log->forceFill(['processing_metadata' => $metadata])->save();
+
+        Livewire::actingAs($admin)->test(ShowChurchService::class, ['churchService' => $log->churchService])
+            ->assertSee('Speech no section covers')
+            ->assertSee('Correct it myself');
+    }
+
+    /** D25 A1 second check: a question over silence is not annotated. */
+    #[Test]
+    public function a_question_over_silence_shows_no_uncovered_speech_note(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$log, $admin] = $this->songDisputeRun(speechAt: []);
+
+        Livewire::actingAs($admin)->test(ShowChurchService::class, ['churchService' => $log->churchService])
+            ->assertDontSee('Speech no section covers');
+    }
+
+    /**
+     * @param  list<array{0: int, 1: int, 2: float, 3: float}>  $speechAt
+     * @return array{0: MediaProcessingLog, 1: User, 2: array<string, mixed>}
+     */
+    private function songDisputeRun(array $speechAt): array
+    {
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create(['church_service_id' => ChurchService::factory()->create()->id]);
+        $this->storeTranscript($log);
+        $this->storeAudioTimeline($log, $speechAt);
+        $this->coveringSegments($log);
+        $talkFirst = ServiceStructure::fromSections([
+            $this->section('welcome', 0.0, 120.0),
+            $this->section('short_talk', 125.0, 415.0),
+            $this->referencedSection('bible_reading', 420.0, 590.0, readingReference: 'Psalm 23'),
+            $this->section('song', 595.0, 700.0),
+            $this->referencedSection('sermon', 710.0, 2200.0, sermonReference: 'Luke 15:1-10'),
+            $this->section('song', 2210.0, 2400.0),
+        ], model: 'mock');
+        $talkAfter = ServiceStructure::fromSections([
+            $this->section('welcome', 0.0, 120.0),
+            $this->section('prayer', 125.0, 415.0),
+            $this->referencedSection('bible_reading', 420.0, 590.0, readingReference: 'Psalm 23'),
+            $this->section('short_talk', 595.0, 700.0),
+            $this->referencedSection('sermon', 710.0, 2200.0, sermonReference: 'Luke 15:1-10'),
+            $this->section('song', 2210.0, 2400.0),
+        ], model: 'mock');
+        MockServiceStructureService::useStructureSequence($talkFirst, $talkAfter, $talkFirst, $talkAfter);
+        $this->runJob($log);
+        $disputes = $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'][0]['composition']['disputes'] ?? [];
+        $song = collect($disputes)->firstWhere('type', 'song');
+        $this->assertIsArray($song);
+
+        return [$log->fresh(), User::factory()->admin()->create(), $song];
+    }
+
     /** F01: fresh draws agreeing on the wrong reference at the answered times raise no question. */
     #[Test]
     public function an_answered_reference_outranks_fresh_draws_that_agree_on_another(): void
@@ -1174,6 +1294,97 @@ class DetectServiceStructureTest extends TestCase
         $this->runJob($log);
 
         $this->assertNotSame(ProcessingStatus::Failed, $log->refresh()->status);
+    }
+
+    /**
+     * A looping stretch is decoded again before a fresh draw, after untranscribed speech, whose
+     * splice can itself carry a loop (§14.5c L1: 1197 and 1323 were drawn on their loops).
+     */
+    #[Test]
+    public function a_fresh_draw_repairs_looping_transcript_stretches_after_recovering_speech(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
+        $this->storeTranscript($log);
+        $this->coveringSegments($log);
+        MockServiceStructureService::useStructure($this->validStructure());
+        $order = [];
+        $this->mock(UntranscribedSpeechRecovery::class, function (MockInterface $mock) use (&$order): void {
+            $mock->shouldReceive('recover')->once()->andReturnUsing(static function () use (&$order): array {
+                $order[] = 'speech';
+
+                return ['stretches' => 0, 'recovered' => 0];
+            });
+        });
+        $this->mock(TranscriptRepetitionRepair::class, function (MockInterface $mock) use ($log, &$order): void {
+            $mock->shouldReceive('repair')->once()->withArgs(static fn (MediaProcessingLog $run): bool => $run->is($log))
+                ->andReturnUsing(static function () use (&$order): array {
+                    $order[] = 'repetition';
+
+                    return ['blocks' => 0, 'recovered' => 0, 'unavailable' => 0, 'still_looping' => 0];
+                });
+        });
+
+        $this->runJob($log);
+
+        $this->assertSame(['speech', 'repetition'], $order);
+        $this->assertNotSame(ProcessingStatus::Failed, $log->refresh()->status);
+    }
+
+    /** §14.5c L2: a loop still recorded on the run reaches the detector as unobservable, not as words. */
+    #[Test]
+    public function the_detector_reads_a_recorded_loop_as_unobservable(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
+        $this->storeTranscript($log);
+        $log->writeProcessingMetadata(static function (array $metadata): array {
+            $metadata['service_transcript_suspect_blocks'] = [['start' => 2200.0, 'end' => 2410.0, 'reason' => 'repeated_phrase_loop']];
+
+            return $metadata;
+        });
+        $this->coveringSegments($log);
+        MockServiceStructureService::useStructure($this->validStructure());
+        $seen = [];
+        $this->app->extend(ServiceStructureInterface::class, static function (ServiceStructureInterface $inner) use (&$seen): ServiceStructureInterface {
+            return new class($inner, $seen) implements ServiceStructureInterface
+            {
+                /** @param list<ChurchServiceTranscript> $seen */
+                public function __construct(private readonly ServiceStructureInterface $inner, private array &$seen) {}
+
+                public function detect(ChurchServiceTranscript $transcript, array $oosItems, ?string $processingId = null, array $feedback = [], ?AudioTimeline $audioTimeline = null, ?string $model = null): ServiceStructure
+                {
+                    $this->seen[] = $transcript;
+
+                    return $this->inner->detect($transcript, $oosItems, $processingId, $feedback, $audioTimeline, $model);
+                }
+            };
+        });
+
+        $this->runJob($log->fresh());
+
+        $this->assertNotSame([], $seen);
+        foreach ($seen as $transcript) {
+            $this->assertNotContains('Praise my soul the King of heaven.', array_column($transcript->cues, 'text'));
+            $this->assertStringContainsString('[2200-2410] TRANSCRIPT UNOBSERVABLE', $transcript->toPromptText());
+        }
+    }
+
+    /** A recompose makes no draw: its banked draws must keep reading the text they were drawn on. */
+    #[Test]
+    public function a_recompose_does_not_repair_looping_transcript_stretches(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [, $log, $dispute, $admin] = $this->disputedReadingRun();
+        app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
+        $this->requestRecompose($log, $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'][0]['attempt_id']);
+        $this->mock(TranscriptRepetitionRepair::class, function (MockInterface $mock): void {
+            $mock->shouldNotReceive('repair');
+        });
+
+        $this->runJob($log->fresh());
+
+        $this->assertArrayNotHasKey(DetectServiceStructure::RECOMPOSE_KEY, $log->fresh()?->processing_metadata?->toArray() ?? []);
     }
 
     /** A recompose makes no draw: its banked draws must keep reading the text they were drawn on. */

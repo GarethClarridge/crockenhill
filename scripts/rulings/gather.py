@@ -1106,6 +1106,128 @@ for question_id, ruling in answers.items():
     else:
         raise ValueError((question_id, choice))
 
+# 11-26: two listening pages from the review-automation work, both playing planned cuts. Section ids are current, so
+# they post-date rebinding. A third page that day ("Agreed Section Edges") is deliberately left out: it played raw
+# section times, not cuts, so banking it would supersede rulings made on real cuts with times no cut was meant to hit.
+# "Planned Endings Check": the planned cut with its fade.
+source = 'planned-ends-listening-20261126'
+sections = {row['id']: row for row in load('planned-ends-listen-20261126/sample.json')}
+for question_id, ruling in saved('planned-ends-listen-20261126/answers/rulings').items():
+    row = sections[int(question_id.split('-')[1])]
+    add(source, ruling, run=row['run'], edge='end', heard=row['end'], output='section', section_id=row['id'],
+        section_type=row['type'], expect={'right': 'keep', 'extra': 'inward', 'short': 'outward'}[ruling['choice']])
+
+# "Next Song Endings": a = the planned cut, b = before the line using the next song's words.
+source = 'next-song-endings-listening-20261126'
+sections = {row['id']: row for row in load('next-song-endings-listen-20261126/sample.json')}
+for question_id, ruling in saved('next-song-endings-listen-20261126/answers/rulings').items():
+    row = sections[int(question_id.split('-')[1])]
+    target = dict(run=row['run'], edge='end', output='section', section_id=row['id'], section_type='song')
+    heard = {'a': row['end'], 'b': row['new_end']}
+    choice = ruling['choice']
+    if choice == 'either':
+        add(source, ruling, heard=heard['a'], heard_range=list(heard.values()), **target)
+    elif choice in ('b', 'neither'):
+        # b chosen: a takes in too much. neither (2500): a keeps speech and b stops before the singing ends.
+        for letter, expect in (('a', 'inward'), ('b', 'keep' if choice == 'b' else 'outward')):
+            add(source, {**ruling, 'question_id': f'{question_id}-{letter}'}, heard=heard[letter], expect=expect, **target)
+    else:
+        raise ValueError((question_id, choice))
+
+# 11-26, the W5 low-confidence review: three pages playing the planned cut at one edge each.
+for source, page, section_type in (
+    ('low-confidence-talk-edges-20261126', 'page', 'short_talk'),
+    ('low-confidence-song-edges-20261126', 'page2', 'song'),
+    ('low-confidence-song-ending-20261126', 'page3', 'song'),
+):
+    directory = f'low-confidence-review-20261126/{page}'
+    rows = {f"{row['edge']}-{row['id']}": row for row in load(f'{directory}/sample.json')}
+    answers = saved(f'{directory}/answers/rulings')
+    if set(answers) != set(rows):
+        sys.exit(f'{source}: answers do not match the listening page')
+    for question_id, ruling in answers.items():
+        row = rows[question_id]
+        add(source, ruling, run=row['run'], edge=row['edge'], heard=row['cut'], output='section',
+            section_id=row['id'], section_type=section_type,
+            expect={'right': 'keep', 'extra': 'inward', 'short': 'outward'}[ruling['choice']])
+
+
+# 12-01, after the 450-run edge pass: six October sermon rulings today's cut no longer met, heard as cut A (the
+# October cut) against cut B (today's). "Either" keeps both cuts; A keeps the October one.
+EDGE_PASS_CUTS = {'e1063-end': (1063, 'end', 1625.77, 1565.36), 'e1323-end': (1323, 'end', 3367.86, 3390.31),
+                  'e1001-end': (1001, 'end', 1939.2, 1932.11), 'e1044-end': (1044, 'end', 1321.0, 1283.17),
+                  's1101-start': (1101, 'start', 20.99, 0.0), 's1053-start': (1053, 'start', 72.81, 0.0)}
+answers = saved('edge-pass-20261129/listening-20261201/answers/rulings')
+if set(answers) != set(EDGE_PASS_CUTS):
+    sys.exit('edge-pass-listening-20261201: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    run, edge, cut_a, cut_b = EDGE_PASS_CUTS[question_id]
+    choice = ruling['choice']
+    if choice == 'either':
+        add('edge-pass-listening-20261201', ruling, run=run, edge=edge, heard=cut_a, output='sermon', heard_range=[cut_a, cut_b])
+    elif choice in ('a', 'b'):
+        add('edge-pass-listening-20261201', ruling, run=run, edge=edge, heard=cut_a if choice == 'a' else cut_b, output='sermon', expect='keep')
+    else:
+        raise ValueError((question_id, choice))
+
+# 12-01, the edges the newer rules (J2/J3, song-end onset) moved: cut A the earlier ruling, cut B today's. A "neither"
+# whose note gives a direction is banked as one (1304's end "still a little late"; 939's start "should have jumped the
+# other way"); 1364's (both mid-sentence) gives none.
+NEITHER_DIRECTION = {'e1304-section3875': ('b', 'inward'), 's939-sermon': ('a', 'inward')}
+edges = {f"{'s' if row['edge'] == 'start' else 'e'}{row['run']}-{row['output'].replace(':', '')}": row
+         for row in load('edge-pass-20261129/listening-j2-20261201/edges.json')}
+answers = saved('edge-pass-20261129/listening-j2-20261201/answers/rulings')
+if set(answers) != set(edges):
+    sys.exit('moved-edges-listening-20261201: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    row = edges[question_id]
+    output = 'sermon' if row['output'] == 'sermon' else 'section'
+    section_id = None if output == 'sermon' else int(row['output'].split(':')[1])
+    section_type = None if row['section'] is None else row['section'][0]
+    where = {'run': row['run'], 'edge': row['edge'], 'output': output, 'section_id': section_id, 'section_type': section_type}
+    choice = ruling['choice']
+    if choice == 'either':
+        add('moved-edges-listening-20261201', ruling, heard=row['heard'], heard_range=[row['heard'], row['today']], **where)
+    elif choice in ('a', 'b'):
+        add('moved-edges-listening-20261201', ruling, heard=row['heard'] if choice == 'a' else row['today'], expect='keep', **where)
+    elif choice == 'neither' and question_id in NEITHER_DIRECTION:
+        cut, direction = NEITHER_DIRECTION[question_id]
+        add('moved-edges-listening-20261201', ruling, heard=row['heard'] if cut == 'a' else row['today'], expect=direction, **where)
+    elif choice != 'neither':
+        raise ValueError((question_id, choice))
+
+# 12-01, the two "neither" edges heard again: 1364's talk opening is not audible, so its first cut stands; 1304's song
+# ends either before the leader's "Do" with a 1 s fade or at today's cut with a 1.5 s fade (the fade, not the time, was short).
+answers = saved('edge-pass-20261129/listening-two-20261201/answers/rulings')
+if set(answers) != {'s1364-opening', 'e1304-end'}:
+    sys.exit('open-edges-listening-20261201: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    if question_id == 's1364-opening' and ruling['choice'] == 'lost':
+        add('open-edges-listening-20261201', ruling, run=1364, edge='start', heard=507.11, output='section', section_id=4548,
+            section_type='short_talk', expect='keep')
+    elif question_id == 'e1304-end' and ruling['choice'] == 'either':
+        add('open-edges-listening-20261201', ruling, run=1304, edge='end', heard=1321.77, output='section', section_id=3875,
+            section_type='song', heard_range=[1320.8, 1321.77])
+    else:
+        raise ValueError((question_id, ruling['choice']))
+
+# 12-01, the song-end line rule: each song end as planned before the change (A) and with WP19 R4 run on ends the tail
+# onset did not place (B), from plan-before.json / plan-after.json.
+plans = {'a': load('song-end-guard-20261201/listening/plan-before.json'), 'b': load('song-end-guard-20261201/listening/plan-after.json')}
+answers = saved('song-end-guard-20261201/listening/answers/rulings')
+if set(answers) != {f's{section}-end' for section in plans['a']}:
+    sys.exit('song-end-line-listening-20261201: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    section = question_id[1:-4]
+    a, b = plans['a'][section]['end'], plans['b'][section]['end']
+    where = {'run': plans['a'][section]['run'], 'edge': 'end', 'output': 'section', 'section_id': int(section), 'section_type': 'song'}
+    if ruling['choice'] == 'either':
+        add('song-end-line-listening-20261201', ruling, heard=b, heard_range=[b, a], **where)
+    elif ruling['choice'] in ('a', 'b'):
+        add('song-end-line-listening-20261201', ruling, heard=a if ruling['choice'] == 'a' else b, expect='keep', **where)
+    else:
+        raise ValueError((question_id, ruling['choice']))
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'

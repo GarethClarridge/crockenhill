@@ -22,6 +22,35 @@
     </x-slot:actions>
 
     {{-- Main content (default slot = lg:col-span-2) --}}
+    @if($awaitingPublication || $publicationHolds !== [])
+        <x-alert type="warning" :title="$awaitingPublication ? 'Not published' : 'Recording review required'">
+            @if($awaitingPublication && !$heldForPublicationReview)
+                <p>This {{ strtolower($contentTypeLabel) }} is awaiting its publication checks.</p>
+            @elseif($heldForPublicationReview && $publicationHolds === [])
+                <p>The publication hold has been reviewed. You can publish this {{ strtolower($contentTypeLabel) }} now.</p>
+            @endif
+            @if($publicationHolds !== [])
+                <ul class="mt-2 list-disc pl-5">
+                    @foreach($publicationHolds as $hold)
+                        <li>{{ $hold }}</li>
+                    @endforeach
+                </ul>
+                <div class="mt-4">
+                    <x-form-button type="button" variant="secondary" size="sm" wire:click="confirmRecordingReview" loading-label="Confirming...">
+                        Confirm recording reviewed
+                    </x-form-button>
+                </div>
+            @endif
+            @if($heldForPublicationReview)
+                <div class="mt-4">
+                    <x-form-button type="button" variant="secondary" size="sm" icon="cloud-arrow-up" wire:click="publish" :disabled="$publicationHolds !== []" loading-label="Publishing...">
+                        Publish {{ strtolower($contentTypeLabel) }}
+                    </x-form-button>
+                </div>
+            @endif
+        </x-alert>
+    @endif
+
     <x-card heading="{{ $contentTypeLabel }} details">
         <div class="space-y-4">
             <x-input label="Title" wire:model.live.debounce="form.title" required maxlength="255" autofocus />

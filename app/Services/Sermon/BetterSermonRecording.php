@@ -88,11 +88,21 @@ class BetterSermonRecording
     /**
      * The recording's picture, compared height first, then bitrate.
      *
+     * A recording its probe found has no moving picture (a service recorded as sound) ranks as
+     * height 0, below every recording with one; cover art in an MP3 is no picture, and without
+     * this an audio run read as unrankable and missed the video sermon it should adopt.
+     *
      * @return array{int, int}|null
      */
     public static function quality(MediaProcessingLog $run): ?array
     {
         $format = data_get($run->processing_metadata?->toArray() ?? [], 'format_details');
+        $capabilities = $run->sourceCapabilities();
+
+        if ($capabilities !== null && ! $capabilities->hasMovingPicture()) {
+            return [0, (int) data_get($format, 'bit_rate', 0)];
+        }
+
         $height = data_get($format, 'height');
 
         if (! is_numeric($height)) {

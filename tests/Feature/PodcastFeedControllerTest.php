@@ -8,6 +8,7 @@ use App\Enums\SermonService;
 use App\Enums\TalkType;
 use App\Models\Sermon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -43,6 +44,9 @@ class PodcastFeedControllerTest extends TestCase
             'service' => SermonService::Morning,
             'content_type' => TalkType::Sermon,
         ]);
+        // The feed carries only episodes whose audio has bytes.
+        Storage::fake((string) config('media-processing.storage.sermon_disk'));
+        Storage::disk((string) config('media-processing.storage.sermon_disk'))->put((string) $sermon->audio_file_path, 'audio');
 
         $response = $this->get('/christ/talks/morning/feed');
 

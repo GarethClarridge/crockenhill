@@ -52,12 +52,6 @@ class UntranscribedSpeechRecovery
     /** Audio decoded beyond each end of the stretch, so its first and last words are whole. */
     private const DECODE_MARGIN_SECONDS = 1.0;
 
-    /** A pause between recovered words this long starts a new cue. */
-    private const CUE_BREAK_SECONDS = 1.0;
-
-    /** A recovered cue is closed after this long, as a transcript line would be. */
-    private const LONGEST_CUE_SECONDS = 10.0;
-
     /** Fewer distinct words than this share of four or more is a decoding loop, not speech. */
     private const MINIMUM_DISTINCT_SHARE = 0.5;
 
@@ -110,7 +104,7 @@ class UntranscribedSpeechRecovery
         try {
             foreach ($stretches as [$start, $end]) {
                 $words = $this->decode($log, $local, $start, $end, $transcript->duration);
-                $cues = $this->cues($words);
+                $cues = WordTimedCues::cues($words);
                 $recoveredCues = [...$recoveredCues, ...$cues];
 
                 if ($cues !== []) {
@@ -223,10 +217,10 @@ class UntranscribedSpeechRecovery
                 continue;
             }
 
-            $last = count($runs) - 1;
+            $last = array_key_last($runs);
 
-            if ($last >= 0 && abs($runs[$last][1] - $window['start']) < 0.01) {
-                $runs[$last][1] = $window['end'];
+            if ($last !== null && abs($runs[$last][1] - $window['start']) < 0.01) {
+                $runs[$last] = [$runs[$last][0], $window['end']];
             } else {
                 $runs[] = [$window['start'], $window['end']];
             }
@@ -319,32 +313,5 @@ class UntranscribedSpeechRecovery
         }
 
         return $heard;
-    }
-
-    /**
-     * @param  list<array{start: float, end: float, word: string}>  $words
-     * @return list<array{start: float, end: float, text: string}>
-     */
-    private function cues(array $words): array
-    {
-        $cues = [];
-        $current = null;
-
-        foreach ($words as $word) {
-            if ($current !== null && ($word['start'] - $current['end'] > self::CUE_BREAK_SECONDS || $word['end'] - $current['start'] > self::LONGEST_CUE_SECONDS)) {
-                $cues[] = ['start' => $current['start'], 'end' => $current['end'], 'text' => trim($current['text'])];
-                $current = null;
-            }
-
-            $current = $current === null
-                ? ['start' => $word['start'], 'end' => $word['end'], 'text' => $word['word']]
-                : ['start' => $current['start'], 'end' => $word['end'], 'text' => $current['text'].$word['word']];
-        }
-
-        if ($current !== null) {
-            $cues[] = ['start' => $current['start'], 'end' => $current['end'], 'text' => trim($current['text'])];
-        }
-
-        return $cues;
     }
 }

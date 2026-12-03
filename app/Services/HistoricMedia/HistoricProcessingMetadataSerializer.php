@@ -20,6 +20,126 @@ class HistoricProcessingMetadataSerializer
         'raw_service_transcript_path',
         'compressed_service_audio_path',
         'processing_fingerprint',
+        'service_source',
+        'source_capabilities',
+        'incumbent_recording',
+        'audio_treatment',
+        // Each output's spans and duration; the destination reads them back (MediaProcessingLog).
+        'trim',
+        'sermon_extraction_plan',
+        // Evidence for the cut: what J4 read to split a join, and why a span's opening moved.
+        'join_check',
+        'leading_quiet',
+        'leading_quiet_spans',
+        // As counts and its rule only; see portableSermonBinding().
+        'sermon_binding',
+    ];
+
+    /** The fields of `trim` that describe the files: their spans, durations and how they were planned. */
+    private const TRIM_FIELDS = [
+        'original_duration',
+        'final_duration',
+        'observed_duration',
+        'audio_duration',
+        'trim_start',
+        'trim_end',
+        'segments',
+        'audio_segments',
+        'source',
+        'strategy',
+        'mode',
+    ];
+
+    /**
+     * The fields of `sermon_extraction_plan` that travel. Its `sermon_boundary` and
+     * `selected_section_ids` name local section rows, and `cue_edge_widening` is the edge audit,
+     * which stays with the local review evidence; the sections the export carries are their result.
+     */
+    private const EXTRACTION_PLAN_FIELDS = [
+        'source',
+        'mode',
+        'strategy',
+        'reason',
+        'segments',
+        'audio_segments',
+        'media_processing',
+        'resolved_at',
+    ];
+
+    /**
+     * Blocks that stay with this machine: local review history, replay and repair records,
+     * runtime caches, and evidence the exported rows already carry in their own columns.
+     *
+     * Each was dropped without a decision before the list existed (2026-11-19, audio-only
+     * plan B13). Listing them made the decision explicit, so a block nobody has classified
+     * fails the export instead of vanishing from it.
+     */
+    private const LOCAL_ONLY_KEYS = [
+        'analysed_transcript',
+        'audio_compression',
+        // Each bound row's columns before the run, by local sermon id, so retiring the run here restores
+        // them (HistoricRunRetirement). At the destination the production mapping names the rows.
+        'bound_rows_before_run',
+        'cached_local_video_path',
+        'concatenated_source_restage',
+        'corpus_rerun',
+        // Retiring the source run uses these local IDs to remove rows it created.
+        'created_sermon_ids',
+        'date_extraction_method',
+        'embedded_id3_metadata',
+        'exclusion',
+        'file_format',
+        'final_video_path',
+        'format_details',
+        'held_sermon_span',
+        'historic_failed_transcript_repairs',
+        'historic_tail_recovery',
+        'id3_metadata',
+        'identity_correction',
+        // The operator's D25 audit of uncovered speech: local review evidence, read by nothing in the pipeline.
+        'interior_speech_audit',
+        'manual_review',
+        'media_outputs',
+        'metadata_conflicts',
+        'mime_type',
+        'public_audio',
+        'purge',
+        're_extraction',
+        // The decision travels on the sermon's own `recording_metadata`.
+        'recording_tail',
+        'reconciliation_triggers',
+        // The shortening comparison and the operator's acceptance of it judge this machine's incumbent.
+        'recut_shortening',
+        'recut_shortening_acceptance',
+        'rescinded_exclusions',
+        'retirement',
+        'sermon_adopted',
+        'sermon_bounds',
+        'sermon_composition',
+        'sermon_composition_review',
+        'sermon_creation_completed_at',
+        'sermon_derived_from_service_transcript',
+        'sermon_series_suggestion',
+        'service_extraction_method',
+        'service_structure_ensemble_ruling_corrections',
+        'service_structure_projection',
+        'service_structure_reading_recheck',
+        'service_transcript_content',
+        'service_transcript_suspect_blocks',
+        'speaker_identification',
+        'stored_video',
+        'superseded_transcript_recovery_replays',
+        'transcript_content',
+        'transcript_recovery_replay',
+        // A record of each repair attempt; the repaired transcript and its unobservable windows travel.
+        'transcript_repetition_repair',
+        'transcript_span_repair',
+        'unplaced_content_hold_records',
+        'unresolved_edge_answers',
+        'untranscribed_speech_recovery',
+        'upload_time',
+        'video_quality',
+        'visual_analysis_progress',
     ];
 
     /**
@@ -78,14 +198,22 @@ class HistoricProcessingMetadataSerializer
         $portable = [];
 
         foreach ($metadata as $key => $value) {
-            if (in_array($key, self::RUNTIME_KEYS, true)) {
+            if (in_array($key, self::RUNTIME_KEYS, true) || in_array($key, self::LOCAL_ONLY_KEYS, true)) {
                 continue;
             }
 
             if (! in_array($key, self::PORTABLE_KEYS, true)) {
                 $this->guardUnknownKey($key, $value);
 
-                continue;
+                throw new RuntimeException("Unclassified processing metadata: {$key}.");
+            }
+
+            if ($key === 'service_source' && is_array($value)) {
+                $value = $this->portableServiceSource($value);
+            }
+
+            if ($key === 'incumbent_recording' && is_array($value)) {
+                unset($value['sermon_id'], $value['audio_file_path']);
             }
 
             if ($key === 'historic_import' && is_array($value)) {
@@ -94,6 +222,18 @@ class HistoricProcessingMetadataSerializer
 
             if ($key === 'service_structure' && is_array($value)) {
                 $value = $this->portableServiceStructure($value);
+            }
+
+            if ($key === 'sermon_binding' && is_array($value)) {
+                $value = $this->portableSermonBinding($value);
+            }
+
+            if ($key === 'trim' && is_array($value)) {
+                $value = $this->portableCut($key, $value, self::TRIM_FIELDS);
+            }
+
+            if ($key === 'sermon_extraction_plan' && is_array($value)) {
+                $value = $this->portableCut($key, $value, self::EXTRACTION_PLAN_FIELDS);
             }
 
             if ($key === 'service_artifacts' && is_array($value)) {
@@ -111,6 +251,77 @@ class HistoricProcessingMetadataSerializer
         ksort($portable);
 
         return $portable;
+    }
+
+    /**
+     * The sermon rows a run re-cuts are local ids, which mean nothing at the destination; there the
+     * production mapping names the rows (ProductionSermonBinding). What must travel is how many
+     * published parts the run absorbed and how many sections it linked, so a mapping that leaves an
+     * absorbed row out is refused (review blocker 2, 2026-11-23). The block is idempotent: a block
+     * already in this form is carried as it is.
+     *
+     * @param  array<string, mixed>  $binding
+     * @return array{absorbed_parts: int, linked_sections: int, rule: string}
+     */
+    private function portableSermonBinding(array $binding): array
+    {
+        $count = static fn (string $ids, string $carried): int => is_array($binding[$ids] ?? null)
+            ? count($binding[$ids])
+            : (is_int($binding[$carried] ?? null) ? $binding[$carried] : 0);
+
+        return [
+            'absorbed_parts' => $count('absorbed_sermon_ids', 'absorbed_parts'),
+            'linked_sections' => $count('linked_section_sermon_ids', 'linked_sections'),
+            'rule' => (string) ($binding['rule'] ?? ''),
+        ];
+    }
+
+    /**
+     * A cut's record, kept to the listed fields. Its span lists carry only their two times, so a
+     * span that names anything else (a section row, say) fails the export rather than travelling.
+     *
+     * @param  array<string, mixed>  $cut
+     * @param  list<string>  $fields
+     * @return array<string, mixed>
+     */
+    private function portableCut(string $key, array $cut, array $fields): array
+    {
+        $portable = array_intersect_key($cut, array_flip($fields));
+
+        foreach (['segments', 'audio_segments'] as $spansKey) {
+            foreach ((array) ($portable[$spansKey] ?? []) as $span) {
+                if (! is_array($span) || array_diff(array_keys($span), ['start_time', 'end_time']) !== []) {
+                    throw new RuntimeException("Portable processing metadata has a span with unexpected fields in {$key}.{$spansKey}.");
+                }
+            }
+        }
+
+        return $portable;
+    }
+
+    /**
+     * A part's `source_key` names where its file sat on this machine. The part is bound by its
+     * sha256 and size, which the map's own hash covers, so the local key is blanked rather than
+     * carried; the map still verifies at the destination.
+     *
+     * @param  array<string, mixed>  $source
+     * @return array<string, mixed>
+     */
+    private function portableServiceSource(array $source): array
+    {
+        if (! is_array($source['parts'] ?? null)) {
+            return $source;
+        }
+
+        $source['parts'] = array_map(static function (mixed $part): mixed {
+            if (is_array($part) && array_key_exists('source_key', $part)) {
+                $part['source_key'] = '';
+            }
+
+            return $part;
+        }, $source['parts']);
+
+        return $source;
     }
 
     /**

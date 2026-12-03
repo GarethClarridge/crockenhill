@@ -13,6 +13,7 @@ use App\Models\Page;
 use App\Models\Sermon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -61,6 +62,7 @@ class PublicExposureCacheEvictionTest extends TestCase
         $sermon = Sermon::factory()->withAudio()->create([
             'service' => SermonService::Morning,
         ]);
+        $this->storeAudioFor($sermon);
 
         $warmResponse = $this->get(route('podcast.feed', ['service' => 'morning']));
         $warmResponse->assertOk();
@@ -91,6 +93,7 @@ class PublicExposureCacheEvictionTest extends TestCase
         $sermon = Sermon::factory()->withAudio()->create([
             'service' => SermonService::Morning,
         ]);
+        $this->storeAudioFor($sermon);
 
         $this->get(route('podcast.feed', ['service' => 'morning']))
             ->assertOk()
@@ -157,5 +160,13 @@ class PublicExposureCacheEvictionTest extends TestCase
             (string) $afterResponse->getContent(),
             'expected the deleted page body to disappear from the meeting read model immediately',
         );
+    }
+
+    /** The feed carries only episodes whose audio has bytes. */
+    private function storeAudioFor(Sermon $sermon): void
+    {
+        $disk = (string) config('media-processing.storage.sermon_disk');
+        Storage::fake($disk);
+        Storage::disk($disk)->put((string) $sermon->audio_file_path, 'audio');
     }
 }

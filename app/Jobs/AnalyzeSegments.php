@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Actions\RecordSermonWithoutRecording;
 use App\Data\LivestreamSegment;
+use App\Enums\NoRecordingReason;
 use App\Enums\ProcessingStep;
+use App\Enums\TalkType;
 use App\Models\LivestreamSegment as LivestreamSegmentModel;
 use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
 use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\Media\Video\VideoSegmentationService;
 use App\Services\Processing\MediaProcessingRunTransitionService;
@@ -162,6 +166,67 @@ class AnalyzeSegments implements ShouldQueue
     }
 
     /**
+     * R2 (audio-only plan §4.8): a silent recording never leaves a confirmed sermon without its
+     * record. A sermon is confirmed by its curated editorial facts or by a sermon already recorded
+     * for the date and service; with neither, a silent capture may be no sermon at all, so nothing
+     * is made. A sermon with playable media elsewhere keeps it.
+     */
+    private function keepConfirmedSermonRecord(): void
+    {
+        $date = $this->processingLog->extracted_date;
+        $service = $this->processingLog->extracted_service;
+
+        if ($date === null || $service === null) {
+            return;
+        }
+
+        $editorial = data_get($this->processingLog->processing_metadata?->toArray(), 'historic_import.editorial_facts');
+        $facts = [];
+
+        foreach (RecordSermonWithoutRecording::FACTS as $field) {
+            $value = is_array($editorial) ? ($editorial[$field] ?? null) : null;
+
+            if (is_string($value) && $value !== '') {
+                $facts[$field] = ['value' => $value, 'source' => 'editorial_facts'];
+            }
+        }
+
+        $confirmed = isset($facts['title']) || isset($facts['speaker']) || Sermon::query()
+            ->whereDate('date', $date->toDateString())
+            ->where('service', $service)
+            ->where('content_type', TalkType::Sermon)
+            ->exists();
+
+        if (! $confirmed) {
+            return;
+        }
+
+        // The run's own sermon, or the survivor its identity binding names; a paired tape's two rows are never guessed between.
+        $bound = data_get($this->processingLog->processing_metadata?->toArray(), 'sermon_binding.main_sermon_id');
+
+        try {
+            $sermon = app(RecordSermonWithoutRecording::class)(
+                $date,
+                $service,
+                NoRecordingReason::ExactSilence,
+                $facts,
+                $this->processingLog->historic_import_operation_id,
+                sermonId: $this->processingLog->sermon_id ?? (is_int($bound) ? $bound : null),
+            );
+        } catch (\RuntimeException $refusal) {
+            Log::warning('A silent recording\'s sermon record was not kept', ['processing_id' => $this->processingLog->processing_id, 'reason' => $refusal->getMessage()]);
+            $this->processingLog->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata,
+                'no_recording_record' => ['skipped' => $refusal->getMessage(), 'at' => now()->toIso8601String()]]);
+
+            return;
+        }
+
+        if ($sermon instanceof Sermon && $this->processingLog->sermon_id === null) {
+            $this->processingLog->forceFill(['sermon_id' => $sermon->id])->save();
+        }
+    }
+
+    /**
      * The recording has no usable audio at all — every RMS sample is digital
      * silence. This is a first-class terminal outcome, not a failure: record
      * the evidence, complete the analyzing_segments step, and send the run
@@ -185,12 +250,22 @@ class AnalyzeSegments implements ShouldQueue
         $sources = data_get($this->processingLog->processing_metadata?->toArray(), 'historic_import.sources');
         $firstSource = is_array($sources) ? ($sources[0] ?? null) : null;
 
+        $sourceMap = $this->processingLog->serviceSourceMap();
         $evidence = $silenceEvidence + [
             'source_path' => is_array($firstSource) ? ($firstSource['path'] ?? null) : null,
             'source_sha256' => is_array($firstSource) ? ($firstSource['sha256'] ?? null) : null,
-        ];
+        ] + ($sourceMap === null ? [] : [
+            // A recording in parts is silent only when every part is: name them all.
+            'source_map_sha256' => $sourceMap->sha256(),
+            'source_parts' => array_map(static fn (array $part): array => [
+                'ordinal' => $part['ordinal'],
+                'source_key' => $part['source_key'],
+                'sha256' => $part['sha256'],
+            ], $sourceMap->parts),
+        ]);
 
         $this->processingLog->putSilentAudioExclusion($evidence);
+        $this->keepConfirmedSermonRecord();
 
         app(ProcessingNotificationRouter::class)->suppressIfHistoric(
             $this->processingLog,

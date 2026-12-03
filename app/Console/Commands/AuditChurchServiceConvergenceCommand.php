@@ -48,7 +48,7 @@ class AuditChurchServiceConvergenceCommand extends Command
             $binding = null;
 
             if ($this->option('verify-closeout')) {
-                if ($operationId === null || $mediaBundle === null || $reportPath === null) {
+                if ($operationId === null) {
                     throw new RuntimeException('--verify-closeout requires --operation-id.');
                 }
 
@@ -76,7 +76,7 @@ class AuditChurchServiceConvergenceCommand extends Command
                     'report_digest' => $event['report_digest'],
                 ]);
                 $this->info('Recorded exact closeout report and operation binding verified.');
-            } elseif ($operationId !== null && $mediaBundle !== null) {
+            } elseif ($operationId !== null) {
                 $binding = $closeout->binding($operationId, $mediaBundle, $bundle);
             }
 
@@ -93,7 +93,7 @@ class AuditChurchServiceConvergenceCommand extends Command
                 $digest = $this->writeReport($reportPath, $json, $operationId !== null);
                 $this->line("Audit report: {$reportPath}");
 
-                if ($operationId !== null && $report['passed'] === true && $binding !== null) {
+                if ($operationId !== null && $report['passed'] === true) {
                     $ledger->recordExactAuditPassed(
                         $operationId,
                         round((hrtime(true) - $auditStartedAt) / 1_000_000_000, 6),

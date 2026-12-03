@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Enums\SermonPublicationState;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingNotificationRouter;
+use App\Services\Sermon\WeeklyPublicationGate;
 use App\Traits\ChecksCancellation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -150,7 +152,9 @@ class SendCompletionNotification implements ShouldQueue
      */
     private function prepareNotificationData(?Sermon $sermon, MediaProcessingLog $processingLog): array
     {
-        $sermonUrl = $sermon ? route('sermons.show', ['sermon' => $sermon->slug]) : null;
+        $sermonUrl = $sermon?->publication_state === SermonPublicationState::Published
+            ? route('sermons.show', ['sermon' => $sermon->slug])
+            : null;
         $adminUrl = $sermon ? route('admin.sermons.edit', ['sermon' => $sermon->slug]) : null;
 
         $endTime = $processingLog->updated_at ?? now();
@@ -158,7 +162,7 @@ class SendCompletionNotification implements ShouldQueue
         $processingDuration = $startTime->diffForHumans($endTime);
 
         $hasErrors = ! empty($processingLog->error_message);
-        $requiresReview = $hasErrors ||
+        $requiresReview = $hasErrors || ($sermon !== null && $sermonUrl === null) ||
           ($sermon && (empty($sermon->series) ||
           empty($sermon->reference) ||
           str_contains(strtolower($sermon->title), 'untitled')));
@@ -203,6 +207,12 @@ class SendCompletionNotification implements ShouldQueue
     private function getReviewItems(Sermon $sermon, MediaProcessingLog $processingLog): array
     {
         $reviewItems = [];
+        $gate = app(WeeklyPublicationGate::class);
+
+        if ($gate->awaits($sermon)) {
+            $reviewItems[] = 'The sermon is unpublished. Open the admin panel to review its publication status.';
+            $reviewItems = [...$reviewItems, ...$gate->holds($sermon)];
+        }
 
         if (! empty($processingLog->error_message)) {
             $reviewItems[] = 'Processing errors occurred: '.$processingLog->error_message;
@@ -325,7 +335,9 @@ class SendCompletionNotification implements ShouldQueue
         }
 
         $message .= "LINKS:\n";
-        $message .= "View Sermon: {$sermon['url']}\n";
+        if ($sermon['url'] !== null) {
+            $message .= "View Sermon: {$sermon['url']}\n";
+        }
         $message .= "Admin Panel: {$sermon['admin_url']}\n\n";
 
         if ($processing['has_errors']) {

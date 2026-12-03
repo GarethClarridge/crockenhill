@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Actions\AcceptSermonRecutShortening;
 use App\Actions\FlagSermonAudioLengthMismatch;
 use App\Actions\FlagSermonAudioLoudnessMissed;
 use App\Actions\FlagSermonAudioPartUntreated;
 use App\Actions\FlagSermonAudioSpeechNearNoise;
+use App\Actions\FlagSermonRecutShortening;
+use App\Actions\FlagSermonRunsIntoRecordingEnd;
+use App\Actions\TrimSermonLeadingQuiet;
 use App\Data\ServiceSectionMetadata;
 use App\Data\ServiceSermonAbsence;
 use App\Data\ServiceStructure;
@@ -15,6 +19,8 @@ use App\Enums\AudioProfile;
 use App\Mail\ManualReviewRequired;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\AudioSpanPair;
+use App\Services\ChurchService\PrepareOutputEdgeEvidence;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Media\Audio\AudioTreatmentSettings;
@@ -23,6 +29,7 @@ use App\Services\Media\Video\VideoExtractionService;
 use App\Services\Media\Video\VideoStorageService;
 use App\Services\Processing\ProcessingNotificationRouter;
 use App\Services\Processing\ProcessingRunOrchestrator;
+use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Processing\SermonMetadataIntegrationService;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\BetterSermonRecording;
@@ -37,6 +44,7 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class ExtractSermon extends ProcessingJob implements ShouldQueue
 {
@@ -87,6 +95,9 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             // Update status to show sermon extraction is starting
             $this->markProcessingRunAsProcessing($this->processingLog, 'extraction');
 
+            app(PrepareOutputEdgeEvidence::class)->renewJoinCheck($this->processingLog);
+            $this->processingLog->refresh();
+
             $extractionPlan = $planResolver->resolve($this->processingLog);
             if (app(EnsembleReviewGate::class)->requiresReview($this->processingLog, $extractionPlan['segments'])) {
                 $reason = 'Service structure ensemble evidence needs review before any sermon extraction or no-sermon conclusion.';
@@ -111,6 +122,35 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 return;
             }
 
+            // The video's spans before the late edge edits below, so the MP3's list can follow each one (J4b).
+            $plannedSegments = $extractionPlan['segments'];
+
+            // R1: a sermon running into digital padding is cut at its last sound, and its ending judged.
+            $endsAtLastSound = app(FlagSermonRunsIntoRecordingEnd::class)($this->processingLog, $extractionPlan['segments']);
+
+            if ($endsAtLastSound !== null) {
+                $lastSpan = count($extractionPlan['segments']) - 1;
+                $extractionPlan['segments'] = array_map(
+                    static fn (array $span, int $index): array => $index === $lastSpan
+                        ? ['start_time' => $span['start_time'], 'end_time' => $endsAtLastSound]
+                        : $span,
+                    $extractionPlan['segments'],
+                    array_keys($extractionPlan['segments']),
+                );
+            }
+
+            // A service with no moving picture is cut as its MP3 alone (decided from the
+            // source's probed capabilities); a recording in parts is cut at its joins.
+            $withVideo = app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog);
+
+            // A cut that opens on many near-silent seconds starts just ahead of the voice; on video a seam stays whole.
+            foreach (app(TrimSermonLeadingQuiet::class)->forSpans($this->processingLog, $extractionPlan['segments'], keepTouchingStarts: $withVideo) as $index => $startsAtVoice) {
+                $extractionPlan['segments'][$index] = ['start_time' => $startsAtVoice, 'end_time' => $extractionPlan['segments'][$index]['end_time']];
+            }
+
+            // J4b: a video run's MP3 may take out a long no-voice gap between parts the video keeps whole.
+            $audioSegments = $this->audioSegmentsFor($extractionPlan, $plannedSegments);
+
             $firstSegment = $extractionPlan['segments'][0] ?? null;
             if (! is_array($firstSegment)) {
                 throw new \Exception('Invalid sermon extraction plan: no extraction segments were resolved');
@@ -131,6 +171,9 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 'mode' => $extractionPlan['mode'],
                 'segment_count' => count($extractionPlan['segments']),
             ]);
+
+            // Measured before anything is written: a re-cut must never be compared with itself.
+            $incumbentRecording = app(FlagSermonRecutShortening::class)->measureIncumbent($this->processingLog);
 
             $tempDisk = (string) config('media-processing.storage.temp_disk', 'local');
             $isS3TempDisk = $this->isS3Disk($tempDisk);
@@ -176,6 +219,9 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                  * AAC. It is the video's whole audio track by construction: the MP3 used
                  * to be cut again, and 12 historic sermons lost their closing words.
                  */
+                // Where the MP3's spans differ from the video's, the video is cut without its MP3 and the MP3 is
+                // made in a second, audio-only call: the path audio-only runs already use.
+                $splitMp3 = $withVideo && $audioSegments !== null;
                 $media = $videoExtractor->extractMedia(
                     $videoPath,
                     $extractionPlan['mode'] === 'concat_spans'
@@ -184,16 +230,36 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                     AudioProfile::Speech,
                     $this->processingLog->processing_id.'_sermon.mp4',
                     treatmentOverrides: AudioTreatmentSettings::overridesFor($this->processingLog, AudioProfile::Speech),
-                    withPublicAudio: true,
+                    withPublicAudio: ! $splitMp3,
+                    withVideo: $withVideo,
+                    sourceMap: $this->processingLog->serviceSourceMap(),
+                    speechRun: $this->processingLog,
                 );
-                $sermonVideoPath = $media->videoPath;
+                $audioMedia = $splitMp3
+                    ? $videoExtractor->extractMedia(
+                        $videoPath,
+                        $audioSegments,
+                        AudioProfile::Speech,
+                        $this->processingLog->processing_id.'_sermon.mp4',
+                        treatmentOverrides: AudioTreatmentSettings::overridesFor($this->processingLog, AudioProfile::Speech),
+                        withPublicAudio: true,
+                        withVideo: false,
+                        sourceMap: $this->processingLog->serviceSourceMap(),
+                        speechRun: $this->processingLog,
+                    )
+                    : $media;
 
-                $sermonVideoAbsolutePath = Storage::disk($tempDisk)->path($sermonVideoPath);
-                $observedDuration = $durationProbe->durationOf($sermonVideoAbsolutePath);
+                if ($withVideo) {
+                    $sermonVideoPath = $media->requireVideoPath();
+                    $observedDuration = $durationProbe->durationOf(Storage::disk($tempDisk)->path($sermonVideoPath));
+                } else {
+                    $sermonVideoPath = null;
+                    $observedDuration = $media->audioOnlySeconds();
+                }
 
                 $audioExtractionResult = $videoExtractor->storePublicAudio(
-                    (string) $media->audioPath,
-                    $this->processingLog->processing_id.'_sermon.mp3',
+                    (string) $audioMedia->audioPath,
+                    self::publicAudioFilename($this->processingLog->processing_id, $incumbentRecording),
                 );
 
                 $sermonAudioPath = $audioExtractionResult['audio_path'];
@@ -221,10 +287,13 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             ]);
 
             $audioDuration = $this->measuredAudioDuration($durationProbe, $audioFullPath);
-            (new FlagSermonAudioLengthMismatch)($this->processingLog, $observedDuration, $audioDuration);
-            (new FlagSermonAudioPartUntreated)($this->processingLog, $media);
-            (new FlagSermonAudioLoudnessMissed)($this->processingLog, $media);
-            (new FlagSermonAudioSpeechNearNoise)($this->processingLog, $media);
+            // Each file against its own planned length: the MP3 is the video's less the gap J4b took out.
+            $removedForMp3 = $audioSegments === null ? 0.0 : $plannedDuration - $this->totalPlannedDuration($audioSegments);
+            (new FlagSermonAudioLengthMismatch)($this->processingLog, $observedDuration - $removedForMp3, $audioDuration);
+            (new FlagSermonAudioPartUntreated)($this->processingLog, $audioMedia);
+            (new FlagSermonAudioLoudnessMissed)($this->processingLog, $audioMedia);
+            (new FlagSermonAudioSpeechNearNoise)($this->processingLog, $audioMedia);
+            $shortening = app(FlagSermonRecutShortening::class)($this->processingLog, $audioDuration ?? $observedDuration, $incumbentRecording, $audioSegments ?? $extractionPlan['segments']);
 
             /**
              * Read before the update: the trim block about to be overwritten is
@@ -238,8 +307,11 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 'video_file_path' => $sermonVideoPath,
                 'audio_file_path' => $sermonAudioPath,
                 'current_step' => 'extraction_complete',
+                // Merged into the stored row, not this job's copy: the speech checks banked while the cut was
+                // made register through a model of their own, and an older copy written back would drop them.
                 'processing_metadata' => array_merge(
-                    $this->processingLog->processing_metadata?->toArray() ?? [],
+                    MediaProcessingLog::query()->whereKey($this->processingLog->getKey())->first()?->processing_metadata?->toArray()
+                        ?? $this->processingLog->processing_metadata?->toArray() ?? [],
                     [
                         'extracted_segment_path' => $sermonVideoPath,
                         'extracted_audio_path' => $sermonAudioPath,
@@ -251,6 +323,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                             'trim_start' => (float) $extractionPlan['segments'][0]['start_time'],
                             'trim_end' => (float) $extractionPlan['segments'][count($extractionPlan['segments']) - 1]['end_time'],
                             'segments' => $extractionPlan['segments'],
+                            'audio_segments' => $audioSegments,
                             'source' => $extractionPlan['source'],
                             'strategy' => $extractionPlan['metadata']['strategy'] ?? null,
                             'mode' => $extractionPlan['mode'],
@@ -260,7 +333,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                             'sample_rate' => (int) config('media-processing.audio_treatment.public_mp3.sample_rate'),
                             'bitrate_kbps' => (int) config('media-processing.audio_treatment.public_mp3.bitrate_kbps'),
                         ],
-                        'audio_treatment' => $media->audio,
+                        'audio_treatment' => $audioMedia->audio,
                     ]
                 ),
             ]);
@@ -279,9 +352,9 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 'observed_duration' => $observedDuration,
                 'audio_full_path' => $audioExtractionResult['full_path'],
                 'audio_size_mb' => round($audioExtractionResult['size'] / 1024 / 1024, 1),
-                'untreated_audio_parts' => $media->untreatedParts(),
-                'loudness_misses' => $media->loudnessMisses(),
-                'speech_near_noise' => $media->speechNearNoise(FlagSermonAudioSpeechNearNoise::MARGIN_DB),
+                'untreated_audio_parts' => $audioMedia->untreatedParts(),
+                'loudness_misses' => $audioMedia->loudnessMisses(),
+                'speech_near_noise' => $audioMedia->speechNearNoise(FlagSermonAudioSpeechNearNoise::MARGIN_DB),
                 'file_exists_check' => $audioFileExists,
             ]);
 
@@ -289,6 +362,10 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
                 ChurchServiceProcessingTimeline::EXTRACT_SERMON,
                 sprintf('Extracted sermon media using %s plan', $extractionPlan['mode'])
             );
+
+            if (($shortening['held'] ?? false) === true) {
+                $this->parkForRecutShortening($shortening);
+            }
 
             // Job chain will automatically proceed to next job
 
@@ -507,6 +584,38 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
     }
 
     /**
+     * The MP3's spans when they differ from the video's (J4b), after the same late edits the video's list took.
+     *
+     * Every MP3 edge that was the video's edge as planned follows that edge wherever R1 or the quiet trim moved it; an
+     * edge J4 split stays where it was placed. Copying only the two outer edges left a moved inner start behind
+     * (review finding 5, 2026-11-23). A pair that is not the video's list less gaps between parts that meet is refused.
+     *
+     * @param  array{segments: list<array{start_time: float, end_time: float}>, audio_segments?: list<array{start_time: float, end_time: float}>|null}  $extractionPlan
+     * @param  list<array{start_time: float, end_time: float}>  $plannedSegments  the video's spans before the late edits
+     * @return list<array{start_time: float, end_time: float}>|null
+     *
+     * @throws \InvalidArgumentException
+     */
+    private function audioSegmentsFor(array $extractionPlan, array $plannedSegments): ?array
+    {
+        $audio = $extractionPlan['audio_segments'] ?? null;
+        if ($audio === null || $audio === []) {
+            return null;
+        }
+        $video = $extractionPlan['segments'];
+        $follow = static fn (float $edge, string $key, int $index): float => isset($plannedSegments[$index], $video[$index])
+            && abs($edge - (float) $plannedSegments[$index][$key]) < 0.001 ? (float) $video[$index][$key] : $edge;
+        $audio = array_map(static fn (array $span, int $index): array => [
+            'start_time' => $follow((float) $span['start_time'], 'start_time', $index),
+            'end_time' => $follow((float) $span['end_time'], 'end_time', $index),
+        ], $audio, array_keys($audio));
+
+        $audio = AudioSpanPair::guarded($video, $audio);
+
+        return AudioSpanPair::differs($video, $audio) ? $audio : null;
+    }
+
+    /**
      * @param  list<array{start_time: float, end_time: float}>  $segments
      */
     private function totalPlannedDuration(array $segments): float
@@ -529,12 +638,14 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
      *     mode: 'single_span'|'concat_spans',
      *     source: 'service_sections',
      *     segments: list<array{start_time: float, end_time: float}>,
+     *     audio_segments?: list<array{start_time: float, end_time: float}>|null,
      *     metadata: array<string, mixed>
      * }  $extractionPlan
      * @return array{
      *     mode: 'single_span'|'concat_spans',
      *     source: 'service_sections',
      *     segments: list<array{start_time: float, end_time: float}>,
+     *     audio_segments?: list<array{start_time: float, end_time: float}>|null,
      *     metadata: array<string, mixed>
      * }|null
      */
@@ -659,6 +770,55 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             ->first();
     }
 
+    /**
+     * Where the cut's public MP3 is written.
+     *
+     * With a published recording in place the cut is staged at a key of its own, named for the
+     * incumbent's bytes so a retry of the same comparison rewrites the same staged file: the
+     * published key keeps serving the original until submission switches the sermon to the cut.
+     *
+     * @param  array{sermon_id: int, audio_file_path: string, duration_seconds: float|null, basis: string, sha256: string|null}|null  $incumbentRecording
+     */
+    public static function publicAudioFilename(string $processingId, ?array $incumbentRecording): string
+    {
+        $default = $processingId.'_sermon.mp3';
+
+        if ($incumbentRecording === null) {
+            return $default;
+        }
+
+        $staged = $processingId.'_sermon_'.substr($incumbentRecording['sha256'] ?? hash('sha256', $incumbentRecording['audio_file_path']), 0, 12).'.mp3';
+
+        return $staged === basename($incumbentRecording['audio_file_path'])
+            ? $processingId.'_sermon_'.Str::lower(Str::random(12)).'.mp3'
+            : $staged;
+    }
+
+    /**
+     * Stop before submission while a re-cut much shorter than the published recording awaits the
+     * operator: the cut is staged, the sermon keeps its file, and only song candidates go on.
+     *
+     * Confirming the sermon section accepts this comparison ({@see AcceptSermonRecutShortening})
+     * and resumes the run, whose re-extraction then passes the check and submits the cut.
+     *
+     * @param  array<string, mixed>  $shortening
+     */
+    private function parkForRecutShortening(array $shortening): void
+    {
+        $reasonMessage = $shortening['old_duration_seconds'] === null
+            ? 'The published recording could not be measured, so the re-cut is held before it replaces it. Compare the two, then confirm the sermon section to publish the re-cut.'
+            : sprintf(
+                'The re-cut is %.0f s shorter than the published recording (%.0f s), so it is held before it replaces it. Compare the two, then confirm the sermon section to publish the re-cut.',
+                (float) $shortening['lost_seconds'],
+                (float) $shortening['old_duration_seconds'],
+            );
+
+        $this->markProcessingRunForManualReview($this->processingLog, FlagSermonRecutShortening::FLAG, $reasonMessage);
+        $this->processingLog->refresh();
+        $this->notifyManualReviewRequired($reasonMessage, []);
+        $this->keepSectionCandidatePreparation();
+    }
+
     private function keepSectionCandidatePreparation(): void
     {
         // A parked sermon does not park unrelated clips or run sermon-only jobs without media.
@@ -735,7 +895,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
      * through MediaProcessingLog::extractedSermonMediaDuration(); the emitted
      * video's FFprobe result is stored separately as observed duration.
      *
-     * @param  array{mode: string, source: string, segments: list<array{start_time: float, end_time: float}>, metadata: array<string, mixed>}  $extractionPlan
+     * @param  array{mode: string, source: string, segments: list<array{start_time: float, end_time: float}>, audio_segments?: list<array{start_time: float, end_time: float}>|null, metadata: array<string, mixed>}  $extractionPlan
      */
     private function recordExtractionPlanAudit(array $extractionPlan): void
     {
@@ -747,6 +907,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             'reason' => $extractionPlan['metadata']['reason'] ?? null,
             'sermon_boundary' => $extractionPlan['metadata']['sermon_boundary'] ?? null,
             'segments' => $extractionPlan['segments'],
+            'audio_segments' => $extractionPlan['audio_segments'] ?? null,
             'cue_edge_widening' => $extractionPlan['metadata']['cue_edge_widening'] ?? [],
             'selected_section_ids' => $extractionPlan['metadata']['selected_section_ids'] ?? [],
             'media_processing' => MediaProcessingVersion::signature(),

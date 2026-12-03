@@ -10,6 +10,7 @@ use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SongVideo;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Services\Sermon\SuspectRecordingHold;
 
 /**
  * Whether the records a release batch names are still under content review.
@@ -95,10 +96,42 @@ class HistoricReleaseReviewHolds
     {
         return [
             ...$this->sermonExclusions($sermons),
+            ...$this->wrongRecordingHolds($sermons),
             ...$this->songVideoExclusions($songVideos),
             ...$this->sermonHolds($sermons),
             ...$this->songVideoHolds($songVideos),
         ];
+    }
+
+    /**
+     * A wrong-recording check (video plan W19) holds a sermon whose audio another sermon shares, or whose
+     * filed passage its transcript never preaches. The hold stands until the operator reviews the sermon:
+     * confirming the recording review in the admin acknowledges the displayed evidence for each check.
+     * Without this the hold refused nothing (11-27): 347, recorded over 201's tape, would have been released.
+     *
+     * @param  list<Sermon>  $sermons
+     * @return list<string>
+     */
+    private function wrongRecordingHolds(array $sermons): array
+    {
+        $holds = [];
+        $hold = app(SuspectRecordingHold::class);
+
+        foreach ($sermons as $sermon) {
+            $checks = $hold->unreviewedChecks($sermon);
+
+            if ($checks === []) {
+                continue;
+            }
+
+            $holds[] = sprintf(
+                'Sermon %d may hold the wrong recording (%s) and has not been reviewed.',
+                $sermon->id,
+                implode(', ', $checks),
+            );
+        }
+
+        return $holds;
     }
 
     /**
@@ -195,42 +228,35 @@ class HistoricReleaseReviewHolds
 
         $sermonIds = array_map(static fn (Sermon $sermon): int => $sermon->id, $sermons);
 
-        /**
-         * A quarantined sermon has no `published_service_section` yet — that
-         * link is written *at* publication — so the obvious relation reads as
-         * "no sections held" for every record a release could ever name. The
-         * run is the only join that exists before release.
-         *
-         * @var array<int, int> $sermonIdByLog
-         */
-        $sermonIdByLog = MediaProcessingLog::query()
+        $targetsByRun = [];
+        $mainTargets = MediaProcessingLog::query()
             ->whereIn('sermon_id', $sermonIds)
-            ->pluck('sermon_id', 'id')
-            ->all();
-
-        if ($sermonIdByLog === []) {
-            return array_map(
-                static fn (int $id): string => "Sermon {$id} has no processing run, so its review state cannot be established.",
-                $sermonIds,
-            );
+            ->pluck('sermon_id', 'id');
+        foreach ($mainTargets as $runId => $sermonId) {
+            $targetsByRun[$runId][$sermonId] = $sermonId;
         }
 
-        $holds = [];
+        $sectionTargets = ServiceSection::query()
+            ->whereIn('published_sermon_id', $sermonIds)
+            ->get(['media_processing_log_id', 'published_sermon_id']);
+        foreach ($sectionTargets as $section) {
+            $targetsByRun[$section->media_processing_log_id][$section->published_sermon_id] = $section->published_sermon_id;
+        }
+
+        $covered = array_merge([], ...array_values($targetsByRun));
+        $holds = array_values(array_map(
+            static fn (int $id): string => "Sermon {$id} has no processing run, so its review state cannot be established.",
+            array_diff($sermonIds, $covered),
+        ));
 
         $sectionsByLog = ServiceSection::query()
-            ->whereIn('media_processing_log_id', array_keys($sermonIdByLog))
+            ->whereIn('media_processing_log_id', array_keys($targetsByRun))
             ->orderBy('media_processing_log_id')
             ->orderBy('start_time')
             ->get()
             ->groupBy('media_processing_log_id');
 
         foreach ($sectionsByLog as $logId => $runSections) {
-            $sermonId = $sermonIdByLog[$logId] ?? null;
-
-            if ($sermonId === null) {
-                continue;
-            }
-
             foreach ($runSections->where('needs_manual_review', true) as $section) {
                 $reason = $this->sermonHoldReason($section, array_values($runSections->all()));
 
@@ -238,7 +264,9 @@ class HistoricReleaseReviewHolds
                     continue;
                 }
 
-                $holds[] = "Sermon {$sermonId} is held for review: {$reason}.";
+                foreach ($targetsByRun[$logId] as $sermonId) {
+                    $holds[] = "Sermon {$sermonId} is held for review: {$reason}.";
+                }
             }
         }
 
@@ -334,20 +362,21 @@ class HistoricReleaseReviewHolds
             return [];
         }
 
-        $held = ServiceSection::query()
-            ->whereIn('id', $sectionIds)
-            ->where('needs_manual_review', true)
-            ->pluck('id')
-            ->all();
+        $sections = ServiceSection::query()->whereIn('id', $sectionIds)->get()->keyBy('id');
 
         $holds = [];
 
         foreach ($songVideos as $video) {
-            if (! in_array($video->service_section_id, $held, true)) {
+            $section = $sections->get($video->service_section_id);
+            if (! $section instanceof ServiceSection) {
                 continue;
             }
 
-            $holds[] = "Song video {$video->id} is held for review: section {$video->service_section_id} awaits manual review.";
+            if ($section->isPlayedRecording()) {
+                $holds[] = "Song video {$video->id} is held for review: section {$section->id} is a played recording.";
+            } elseif ($section->needs_manual_review) {
+                $holds[] = "Song video {$video->id} is held for review: section {$section->id} awaits manual review.";
+            }
         }
 
         return $holds;

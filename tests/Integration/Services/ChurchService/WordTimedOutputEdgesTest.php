@@ -31,6 +31,7 @@ use OpenAI\Laravel\Facades\OpenAI;
 use OpenAI\Responses\Audio\TranscriptionResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\AudioTimelineFixture;
 use Tests\TestCase;
 
@@ -48,6 +49,45 @@ class WordTimedOutputEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [$span]);
         $this->assertEqualsWithDelta($expected, $plan['segments'][0][$edge.'_time'], 0.001);
         $this->assertSame($original, $plan['cue_edge_widening'][0]['original_time']);
+    }
+
+    /**
+     * Canary 163 (operator 11-30, "only in cut B"): the decoder wrote its "*sad music*" over the closing
+     * Amen. Read as the words "sad" and "music*", it left no pause after the Amen and the end was cut
+     * before it. A decoder's own sound description is not speech, so it is no edge word.
+     */
+    #[Test]
+    public function a_decoders_sound_description_is_not_an_edge_word(): void
+    {
+        $cue = ['start' => 3456.83, 'end' => 3456.95, 'text' => 'Amen.'];
+        $log = $this->log($cue);
+        $this->bank($log, $cue, [
+            ['start' => 3455.98, 'end' => 3456.04, 'word' => ' *'],
+            ['start' => 3456.04, 'end' => 3456.24, 'word' => 's'],
+            ['start' => 3456.24, 'end' => 3456.67, 'word' => 'ad'],
+            ['start' => 3456.67, 'end' => 3457.73, 'word' => ' music'],
+            ['start' => 3457.73, 'end' => 3457.94, 'word' => '*'],
+        ]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 10.0, 'end_time' => $cue['end']]]);
+
+        $this->assertGreaterThanOrEqual($cue['end'], $plan['segments'][0]['end_time']);
+        $this->assertSame([], app(OutputEdgeWordTimings::class)->read($log->fresh(), $plan['cue_edge_widening'][0]['window'])['spoken_words']);
+    }
+
+    #[Test]
+    public function a_sound_description_cannot_shorten_the_tail_of_the_final_spoken_word(): void
+    {
+        $cue = ['start' => 100.0, 'end' => 101.0, 'text' => 'Amen.'];
+        $log = $this->log($cue);
+        $this->bank($log, $cue, [
+            ['start' => 100.0, 'end' => 101.0, 'word' => 'Amen.'],
+            ['start' => 101.08, 'end' => 101.19, 'word' => '*music*'],
+        ]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 10.0, 'end_time' => 101.0]]);
+
+        $this->assertEqualsWithDelta(101.3, $plan['segments'][0]['end_time'], 0.001);
     }
 
     public static function edgeCases(): array
@@ -711,6 +751,77 @@ class WordTimedOutputEdgesTest extends TestCase
                 ['start' => 1291.75, 'end' => 1291.88, 'word' => ' Lisa'],
                 ['start' => 1291.88, 'end' => 1292.00, 'word' => '.'],
             ], 1290.64, 1292.0],
+            '1101 reading skips the leader\'s sentence the recording opens inside' => [[
+                ['start' => 0.0, 'end' => 21.3, 'text' => "here, Hosea and chapter 8. Hosea chapter 8, and we're going"],
+            ], [
+                ['start' => 0.00, 'end' => 0.10, 'word' => ' here'],
+                ['start' => 0.10, 'end' => 0.12, 'word' => '.'],
+                ['start' => 4.10, 'end' => 4.12, 'word' => ' H'],
+                ['start' => 4.12, 'end' => 4.30, 'word' => 'ose'],
+                ['start' => 4.30, 'end' => 4.60, 'word' => 'a'],
+                ['start' => 5.30, 'end' => 5.50, 'word' => ' and'],
+                ['start' => 5.80, 'end' => 6.20, 'word' => ' chapter'],
+                ['start' => 6.30, 'end' => 6.55, 'word' => ' 8'],
+                ['start' => 6.60, 'end' => 6.62, 'word' => '.'],
+                ['start' => 20.50, 'end' => 20.52, 'word' => ' H'],
+                ['start' => 20.52, 'end' => 20.80, 'word' => 'ose'],
+                ['start' => 20.80, 'end' => 21.10, 'word' => 'a'],
+                ['start' => 21.70, 'end' => 22.10, 'word' => ' chapter'],
+            ], 0.0, 20.0],
+            '999 keeps the only announcement of its reading, though the recording opens inside it' => [[
+                ['start' => 0.0, 'end' => 7.1, 'text' => 'to 1 Timothy chapter 1. Last week we looked at verses 3 to'],
+                ['start' => 7.1, 'end' => 8.0, 'text' => '11.'],
+            ], [
+                ['start' => 0.00, 'end' => 0.20, 'word' => ' to'],
+                ['start' => 0.30, 'end' => 0.50, 'word' => ' 1'],
+                ['start' => 0.50, 'end' => 0.90, 'word' => ' Timothy'],
+                ['start' => 0.90, 'end' => 1.30, 'word' => ' chapter'],
+                ['start' => 1.30, 'end' => 1.60, 'word' => ' 1.'],
+                ['start' => 2.60, 'end' => 2.90, 'word' => ' Last'],
+                ['start' => 2.90, 'end' => 3.20, 'word' => ' week'],
+                ['start' => 3.20, 'end' => 3.40, 'word' => ' we'],
+                ['start' => 3.40, 'end' => 3.80, 'word' => ' looked'],
+            ], 0.0, 0.0],
+            '1105 skips the opening announcement the next sentence names again' => [[
+                ['start' => 0.0, 'end' => 7.15, 'text' => "your Bibles open at Hosea and chapter 5. We're taking our"],
+                ['start' => 7.7, 'end' => 9.0, 'text' => 'way through the book of Hosea.'],
+            ], [
+                ['start' => 0.00, 'end' => 0.33, 'word' => ' your'],
+                ['start' => 0.41, 'end' => 0.83, 'word' => ' Bibles'],
+                ['start' => 0.83, 'end' => 1.18, 'word' => ' open'],
+                ['start' => 1.18, 'end' => 1.41, 'word' => ' at'],
+                ['start' => 2.08, 'end' => 3.29, 'word' => ' Hosea'],
+                ['start' => 3.29, 'end' => 4.22, 'word' => ' and'],
+                ['start' => 4.22, 'end' => 4.82, 'word' => ' chapter'],
+                ['start' => 5.18, 'end' => 5.26, 'word' => ' 5'],
+                ['start' => 5.26, 'end' => 5.55, 'word' => '.'],
+                ['start' => 6.15, 'end' => 6.46, 'word' => " We're"],
+                ['start' => 6.46, 'end' => 6.66, 'word' => ' taking'],
+            ], 0.0, 5.65],
+            '1166 skips the whole opening sentence that says its closing words twice' => [[
+                ['start' => 0.0, 'end' => 4.1, 'text' => 'to Psalm 85, Psalm 85.'],
+                ['start' => 21.8, 'end' => 26.3, 'text' => 'Psalm 85, you, Lord, showed favour to your land,'],
+            ], [
+                ['start' => 0.00, 'end' => 0.20, 'word' => ' to'],
+                ['start' => 0.30, 'end' => 0.80, 'word' => ' Psalm'],
+                ['start' => 1.03, 'end' => 1.82, 'word' => ' 85,'],
+                ['start' => 2.88, 'end' => 3.30, 'word' => ' Psalm'],
+                ['start' => 3.40, 'end' => 3.90, 'word' => ' 85.'],
+            ], 0.0, 21.3],
+            '1157 opens its only, clipped announcement on the reference it closes with' => [[
+                ['start' => 0.0, 'end' => 6.5, 'text' => "to 2 Chronicles, 2 Chronicles chapter 30. I'm not going to"],
+                ['start' => 6.5, 'end' => 9.0, 'text' => "read at this point. We're going to"],
+            ], [
+                ['start' => 0.00, 'end' => 0.20, 'word' => ' to'],
+                ['start' => 0.30, 'end' => 0.50, 'word' => ' 2'],
+                ['start' => 0.50, 'end' => 1.10, 'word' => ' Chronicles,'],
+                ['start' => 1.60, 'end' => 1.80, 'word' => ' 2'],
+                ['start' => 1.80, 'end' => 2.40, 'word' => ' Chronicles'],
+                ['start' => 2.50, 'end' => 2.90, 'word' => ' chapter'],
+                ['start' => 3.00, 'end' => 3.40, 'word' => ' 30.'],
+                ['start' => 4.00, 'end' => 4.20, 'word' => " I'm"],
+                ['start' => 4.20, 'end' => 4.40, 'word' => ' not'],
+            ], 0.0, 1.1],
         ];
     }
 
@@ -956,6 +1067,63 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001);
     }
 
+    /**
+     * F4 where the words are badly timed: the decoder places the next item's first words in the quiet after the Amen,
+     * so the start by words still opens on it. The sound shows the quiet, and the part begins as it ends (operator
+     * listening, "Talk Edges Check", 11-26: all three ruled as opening with the prayer's end).
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  list<array{0: float, 1: float, 2: float|null}>  $quiet
+     */
+    #[Test]
+    #[DataProvider('startsAfterAnAmenAndQuiet')]
+    public function a_spoken_start_waits_for_the_sound_to_resume_after_a_closing_amen(array $cues, array $words, array $quiet, float $original, float $expected): void
+    {
+        $log = $this->logWithCues($cues);
+        $this->withLevels($log, $quiet);
+        $this->bankStart($log, $original, $words);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => $original, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.11);
+    }
+
+    public static function startsAfterAnAmenAndQuiet(): array
+    {
+        return [
+            '1362 §4704: the talk\'s words decoded into 3.5 s of quiet after the Amen' => [
+                [['start' => 2467.0, 'end' => 2469.48, 'text' => 'And we pray these things in Jesus\' name and for his sake'], ['start' => 2469.48, 'end' => 2471.44, 'text' => 'and glory. Amen.'], ['start' => 2471.44, 'end' => 2471.66, 'text' => 'Amen.'], ['start' => 2476.24, 'end' => 2481.5, 'text' => 'Well, as a family, we\'ve been on holiday recently,']],
+                [['start' => 2469.93, 'end' => 2470.1, 'word' => ' and'], ['start' => 2470.1, 'end' => 2470.89, 'word' => ' glory.'], ['start' => 2470.89, 'end' => 2471.6, 'word' => ' Amen.'], ['start' => 2471.6, 'end' => 2472.32, 'word' => ' Well'], ['start' => 2472.88, 'end' => 2472.98, 'word' => ' as'], ['start' => 2472.98, 'end' => 2473.21, 'word' => ' a'], ['start' => 2473.21, 'end' => 2474.51, 'word' => ' family'], ['start' => 2474.55, 'end' => 2475.75, 'word' => ' we\'ve'], ['start' => 2475.75, 'end' => 2476.67, 'word' => ' been']],
+                [[2470.4, 2471.1, null], [2471.8, 2475.3, null]], 2476.239, 2474.8,
+            ],
+            '1366 §4569: a start already before "Well" carried back into the Amen' => [
+                [['start' => 2539.86, 'end' => 2543.0, 'text' => 'And we ask these things in Jesus\' name and for his sake.'], ['start' => 2543.7, 'end' => 2544.12, 'text' => 'Amen.'], ['start' => 2546.98, 'end' => 2551.66, 'text' => 'Well, what is the church likened to in the Bible?']],
+                [['start' => 2542.97, 'end' => 2543.05, 'word' => ' his'], ['start' => 2543.05, 'end' => 2543.6, 'word' => ' sake.'], ['start' => 2543.6, 'end' => 2544.26, 'word' => ' Amen.'], ['start' => 2544.26, 'end' => 2544.98, 'word' => ' Well'], ['start' => 2545.24, 'end' => 2545.7, 'word' => ' what'], ['start' => 2545.7, 'end' => 2546.06, 'word' => ' is'], ['start' => 2546.06, 'end' => 2546.6, 'word' => ' the'], ['start' => 2546.6, 'end' => 2547.62, 'word' => ' church']],
+                [[2544.4, 2546.2, null]], 2546.98, 2545.7,
+            ],
+            '18424 §335949: the prayer\'s "amen" read as the talk\'s first word' => [
+                [['start' => 2883.66, 'end' => 2885.64, 'text' => 'We ask these things in his name.'], ['start' => 2886.54, 'end' => 2886.96, 'text' => 'Amen.'], ['start' => 2887.98, 'end' => 2888.46, 'text' => 'Amen.'], ['start' => 2889.14, 'end' => 2892.4, 'text' => 'Can we have the first slide, please, up on the screen?']],
+                [['start' => 2884.89, 'end' => 2885.19, 'word' => ' his'], ['start' => 2885.19, 'end' => 2885.27, 'word' => ' name'], ['start' => 2885.78, 'end' => 2887.01, 'word' => ' amen'], ['start' => 2887.01, 'end' => 2888.52, 'word' => ' amen'], ['start' => 2888.52, 'end' => 2888.78, 'word' => ' can'], ['start' => 2888.78, 'end' => 2888.95, 'word' => ' we'], ['start' => 2888.95, 'end' => 2889.3, 'word' => ' have'], ['start' => 2889.3, 'end' => 2889.56, 'word' => ' the']],
+                [[2886.9, 2889.2, null]], 2889.14, 2888.7,
+            ],
+        ];
+    }
+
+    /** The quiet is waited out only after an Amen: after any other sentence a speaker's pause may be inside their opening. */
+    #[Test]
+    public function a_spoken_start_keeps_its_sentence_across_a_pause_that_follows_no_amen(): void
+    {
+        $log = $this->logWithCues([['start' => 2540.0, 'end' => 2543.6, 'text' => 'Right, okay.'], ['start' => 2546.98, 'end' => 2551.66, 'text' => 'Matthew 9, verse 35.']]);
+        $this->withLevels($log, [[2544.4, 2546.2, null]]);
+        $this->bankStart($log, 2546.98, [['start' => 2543.05, 'end' => 2543.6, 'word' => ' Right,'], ['start' => 2543.6, 'end' => 2544.26, 'word' => ' okay.'],
+            ['start' => 2544.26, 'end' => 2544.98, 'word' => ' Matthew'], ['start' => 2546.6, 'end' => 2547.62, 'word' => ' nine']]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2546.98, 'end_time' => 4200.0]]);
+
+        $this->assertLessThan(2544.4, $plan['segments'][0]['start_time']);
+    }
+
     /** A song's introduction can play in under the congregation's Amen: 1282 §3533's start was heard right before it. */
     #[Test]
     public function a_song_start_may_open_on_the_amen_its_introduction_plays_under(): void
@@ -1051,6 +1219,35 @@ class WordTimedOutputEdgesTest extends TestCase
             'the word is quiet at its decoded end' => [[[3101.5, 3103.0, -60.0]], 3101.5],
             'sound runs on past a second: the band has started' => [[[3102.7, 3103.0, -60.0]], 3101.5],
         ];
+    }
+
+    /**
+     * 1005 §1240 (11-26): "I'm going to listen.", 30 s invented over the introduction, ran past the
+     * decode and made the stop after "…the message to us." look like a cut-off sentence, so the song
+     * opened mid-sentence. A line that could not have been said where it is timed casts no doubt; an
+     * ordinary line running past the decode still does.
+     */
+    #[Test]
+    #[TestWith([30.0, true])]
+    #[TestWith([3.0, false])]
+    public function only_a_believable_line_past_the_decode_makes_a_song_openings_stop_uncertain(float $lineSeconds, bool $trimmed): void
+    {
+        $words = [['start' => 3099.0, 'end' => 3100.0, 'word' => ' Right']];
+        foreach (['So', 'we', 'sing', 'this', 'hymn', 'and', 'then', 'Peter', 'will', 'bring', 'the', 'message', 'to', 'us.'] as $index => $text) {
+            $words[] = ['start' => 3100.1 + $index * 0.7, 'end' => 3100.7 + $index * 0.7, 'word' => " {$text}"];
+        }
+        $cue = ['start' => 3100.0, 'end' => 3109.2, 'text' => 'So we sing this hymn and then Peter will bring'];
+        $log = $this->logWithCues([$cue, ['start' => 3109.2, 'end' => 3109.2 + $lineSeconds, 'text' => "I'm going to listen."]]);
+        $log->update(['audio_timeline_path' => 'service-transcripts/edge-test.classes.json']);
+        Storage::disk('local')->put('service-transcripts/edge-test.classes.json', AudioTimelineFixture::json([[3090, 3150, 0.8, 0.1]], 5000.0));
+        $this->withLevels($log, [[3109.8, 3112.0, -60.0]]);
+        $this->bank($log, $cue, $words);
+        $this->bankWindow($log, 3101.0, $words);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3101.0, 'end_time' => 4200.0]], songEnds: true);
+
+        $start = $plan['segments'][0]['start_time'];
+        $trimmed ? $this->assertGreaterThan(3109.7, $start) : $this->assertLessThan(3102.0, $start);
     }
 
     #[Test]
@@ -1715,6 +1912,20 @@ class WordTimedOutputEdgesTest extends TestCase
         Storage::disk('local')->put('temp/edge-test.json', json_encode(ChurchServiceTranscript::fromCues($cues, 5000, ChurchServiceTranscript::SOURCE_MOCK)->toArray(), JSON_THROW_ON_ERROR));
 
         return $log;
+    }
+
+    /**
+     * The two decodes a spoken start reads: the words around its cue edge and the lead-in before it.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     */
+    private function bankStart(MediaProcessingLog $log, float $start, array $words): void
+    {
+        $evidence = app(OutputEdgeWordTimings::class);
+        foreach ([$evidence->timingWindow($evidence->cues($log), $start, 5000.0), $evidence->leadInWindow($evidence->cues($log), $start, 5000.0)] as $window) {
+            $identity = $evidence->identity($log, $window);
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => $words, 'compute_seconds' => 1.0]);
+        }
     }
 
     /** @param list<array{start: float, end: float, word: string}> $words */

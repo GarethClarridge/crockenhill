@@ -9,6 +9,7 @@ use App\Actions\GetMediaProcessingStatus;
 use App\Contracts\ProvidesSafeMessage;
 use App\Data\VideoProcessingOptions;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Exceptions\InvalidFileException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CancelMediaProcessingRequest;
@@ -58,6 +59,20 @@ class MediaController extends Controller
         $validated = $request->validated();
 
         try {
+            $parts = $request->file('parts');
+
+            if (is_array($parts)) {
+                Log::info('Service upload in parts initiated', $this->sanitizeArrayForLog([
+                    'type' => $type,
+                    'user_id' => $request->user()?->id,
+                    'parts' => array_map(static fn ($part): string => $part->getClientOriginalName(), $parts),
+                ]));
+
+                $result = $this->mediaProcessor->processServiceParts(array_values($parts));
+
+                return response()->json($result->toArray(), $result->success ? 202 : 422);
+            }
+
             $file = $request->file('file');
 
             Log::info('Media upload initiated', $this->sanitizeArrayForLog([
@@ -287,13 +302,19 @@ class MediaController extends Controller
      */
     private function processingOptions(string $type, array $validated): array
     {
-        return VideoProcessingOptions::forMediaType(
+        $options = VideoProcessingOptions::forMediaType(
             $type,
             (bool) ($validated['auto_trim'] ?? false),
             isset($validated['video_processing_mode']) && is_string($validated['video_processing_mode'])
                 ? $validated['video_processing_mode']
                 : null
         );
+
+        if (($validated['processing_intent'] ?? null) === ProcessingIntent::WholeService->value) {
+            $options['processing_intent'] = ProcessingIntent::WholeService->value;
+        }
+
+        return $options;
     }
 
     /**

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Queries;
 
+use App\Actions\MarkPlayedRecordingSongs;
+use App\Enums\MediaOutputKind;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
@@ -302,6 +305,33 @@ class ServiceReviewDashboardQueryTest extends TestCase
         );
     }
 
+    /** The review panel plays the file that will be served: for a song cut as audio, its MP3. */
+    #[Test]
+    public function an_audio_song_candidate_previews_its_own_mp3_and_no_video(): void
+    {
+        Storage::fake('local');
+
+        $run = MediaProcessingLog::factory()->audio()->completed()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'extracted_date' => '2008-05-25',
+            'extracted_service' => SermonService::Morning->value,
+        ]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Song,
+            'output_media_kind' => MediaOutputKind::Audio,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
+            'extracted_audio_path' => 'section-publications/503/song.mp3',
+            'extracted_video_path' => null,
+        ]);
+
+        $entry = $this->query->reviewGroups()[0]['sections'][0];
+
+        $this->assertSame($section->songClipPath(), $section->extracted_audio_path);
+        $this->assertSame(route('admin.services.section-publications.preview-audio', $section), $entry['audio_url']);
+        $this->assertNull($entry['video_url']);
+    }
+
     #[Test]
     public function review_groups_do_not_generate_candidate_preview_urls_for_published_sections(): void
     {
@@ -420,6 +450,29 @@ class ServiceReviewDashboardQueryTest extends TestCase
         $this->assertContains('low_confidence', $keys);
     }
 
+    /**
+     * Operator 2026-11-27: a reading makes no clip, so its low confidence alone asks nothing (a
+     * reading the sermon cuts is asked through the sermon's composition review). This replaced the
+     * dashboard's own benediction exemption: the benediction flag is only ever set on readings.
+     */
+    #[Test]
+    public function a_low_confidence_reading_is_not_a_review_candidate(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->create();
+        $reading = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::BibleReading,
+            'needs_manual_review' => false,
+            'confidence' => ServiceSectionConfidence::HIGH_THRESHOLD - 0.05,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => ['review_flags' => [ServiceStructureValidator::FLAG_LOW_CONFIDENCE]],
+        ]);
+
+        $this->assertNotContains('low_confidence', array_column($this->query->reviewReasons($reading), 'key'));
+        $this->assertFalse($this->query->isReviewCandidate($reading));
+        $this->assertSame(0, $this->query->reviewCandidateSectionCount());
+    }
+
     #[Test]
     public function a_suspected_closing_benediction_is_exempt_from_low_confidence_review(): void
     {
@@ -442,13 +495,58 @@ class ServiceReviewDashboardQueryTest extends TestCase
             'metadata' => ['review_flags' => []],
         ]);
 
-        // The suspected benediction drops out of both the live PHP reasons and
-        // the SQL candidate set; an identical reading without the flag stays
-        // flagged. reviewCandidateSectionCount() exercises the base query, and
-        // with RefreshDatabase only these two sections exist.
+        // A suspected benediction is a reading, so it stays out of both the live
+        // PHP reasons and the SQL candidate set with or without the flag: a
+        // reading's low confidence alone asks nothing (it is asked through the
+        // sermon composition that cuts it), so the dashboard needs no exemption.
+        // reviewCandidateSectionCount() exercises the base query, and with
+        // RefreshDatabase only these two sections exist.
         $this->assertFalse($this->query->isReviewCandidate($benediction));
-        $this->assertTrue($this->query->isReviewCandidate($plainReading));
-        $this->assertSame(1, $this->query->reviewCandidateSectionCount());
+        $this->assertFalse($this->query->isReviewCandidate($plainReading));
+        $this->assertSame(0, $this->query->reviewCandidateSectionCount());
+    }
+
+    /**
+     * Register S18: a played recording makes no clip, so its placement score is no question; which
+     * song it was still is.
+     */
+    #[Test]
+    public function a_played_recording_is_exempt_from_low_confidence_review_but_keeps_its_identity_question(): void
+    {
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
+            'section_type' => ServiceSectionType::Song,
+            'needs_manual_review' => false,
+            'confidence' => ServiceSectionConfidence::HIGH_THRESHOLD - 0.05,
+            'song_match_type' => ServiceSectionSongMatchType::Inferred->value,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => [MarkPlayedRecordingSongs::METADATA_KEY => ['partners' => [3345]]],
+        ]);
+
+        $keys = array_column($this->query->reviewReasons($section), 'key');
+
+        $this->assertNotContains('low_confidence', $keys);
+        $this->assertContains('inferred_song_label', $keys);
+    }
+
+    /** The base query's low-confidence branch exempts a played recording as the PHP reasons do. */
+    #[Test]
+    public function a_reviewed_played_recording_is_not_a_low_confidence_review_candidate(): void
+    {
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
+            'section_type' => ServiceSectionType::Song,
+            'needs_manual_review' => false,
+            'confidence' => ServiceSectionConfidence::HIGH_THRESHOLD - 0.05,
+            'song_match_type' => ServiceSectionSongMatchType::Unmatched->value,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => [
+                MarkPlayedRecordingSongs::METADATA_KEY => ['partners' => [3345]],
+                'manual_review' => ['song_match_reviewed_at' => '2026-11-27T00:00:00Z'],
+            ],
+        ]);
+
+        $this->assertSame(0, $this->query->reviewCandidateSectionCount());
     }
 
     #[Test]

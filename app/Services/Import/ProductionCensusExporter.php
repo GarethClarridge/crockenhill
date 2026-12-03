@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Import;
 
+use App\Support\CanonicalJson;
 use App\Support\CodeRevision;
 use App\Support\SeedSignature;
 use Illuminate\Database\Connection;
@@ -33,6 +34,14 @@ class ProductionCensusExporter
 
     /** @var array<string, array{count: int, ids: list<int|string>}> */
     private array $seedMatches = [];
+
+    /**
+     * Preacher names by id, remembered as `preachers` streams so each alias is judged
+     * against its owner (`TABLES` lists preachers before preacher_aliases).
+     *
+     * @var array<int, string>
+     */
+    private array $preacherNames = [];
 
     /**
      * Seed-signature matches found by the last export, per kind. Expected to be
@@ -93,6 +102,7 @@ class ProductionCensusExporter
             $written = array_fill_keys(self::TABLES, 0);
             $this->seedMatches = array_fill_keys(['sermons', 'preachers', 'preacher_aliases', 'media_processing_logs', 'church_service_items'], ['count' => 0, 'ids' => []]);
             $serviceKeys = [];
+            $this->preacherNames = [];
             foreach (self::TABLES as $table) {
                 if (! isset($schema[$table])) {
                     continue;
@@ -147,8 +157,11 @@ class ProductionCensusExporter
                 (string) ($row['content_type'] ?? ''),
                 $row,
             ) !== [],
-            'preachers' => SeedSignature::isSeededPreacherName($row['name'] ?? null),
-            'preacher_aliases' => SeedSignature::isSeededAlias($row['alias'] ?? null),
+            'preachers' => $this->rememberPreacher($row),
+            'preacher_aliases' => SeedSignature::isSeededAlias(
+                $row['alias'] ?? null,
+                $this->preacherNames[$row['preacher_id'] ?? 0] ?? null,
+            ),
             'media_processing_logs' => SeedSignature::isSeededProcessingId($row['processing_id'] ?? null),
             'church_service_items' => isset($serviceKeys[$row['church_service_id'] ?? 0])
                 && SeedSignature::isSeededServiceItem(
@@ -178,6 +191,20 @@ class ProductionCensusExporter
         }
 
         return false;
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function rememberPreacher(array $row): bool
+    {
+        $name = $row['name'] ?? null;
+
+        if (is_int($row['id'] ?? null) && is_string($name)) {
+            $this->preacherNames[$row['id']] = $name;
+        }
+
+        return SeedSignature::isSeededPreacherName(is_string($name) ? $name : null);
     }
 
     private function startSnapshot(Connection $connection, PDO $pdo, bool &$ownsSnapshot): string
@@ -360,9 +387,14 @@ class ProductionCensusExporter
         return $result;
     }
 
+    /**
+     * Zero fractions are kept, as {@see CanonicalJson::encodeReadable()} records why: a row's hash is
+     * taken again over the live row at binding and import, where a whole-second `duration` is the float
+     * `1500.0`. Written as `1500` it re-read as an integer, and every such target was refused as changed.
+     */
     private function json(mixed $value): string
     {
-        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
     }
 
     /**

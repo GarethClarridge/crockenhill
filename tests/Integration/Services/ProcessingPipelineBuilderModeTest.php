@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Services;
 
 use App\Jobs\DetectServiceStructure;
+use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\ProjectLivestreamServiceStructure;
 use App\Jobs\ProposeSectionTalkTypes;
 use App\Jobs\TranscribeFullService;
@@ -86,7 +87,9 @@ class ProcessingPipelineBuilderModeTest extends TestCase
                 $this->assertIsInt($index);
                 $this->assertSame(1, count(array_filter($classes, fn (string $class): bool => $class === ProposeSectionTalkTypes::class)));
                 if ($index > 0) {
-                    $this->assertContains($classes[$index - 1], [ProjectLivestreamServiceStructure::class, DetectServiceStructure::class]);
+                    // The played-recording mark (S18) sits between the refining projection and the proposals.
+                    $previous = $classes[$index - 1] === MarkPlayedRecordings::class ? $classes[$index - 2] : $classes[$index - 1];
+                    $this->assertContains($previous, [ProjectLivestreamServiceStructure::class, DetectServiceStructure::class]);
                 }
                 if (in_array(TranscribeOutputEdges::class, $classes, true)) {
                     $this->assertSame(TranscribeOutputEdges::class, $classes[$index + 1]);

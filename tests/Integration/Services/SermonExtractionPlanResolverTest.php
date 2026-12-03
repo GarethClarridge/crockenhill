@@ -57,7 +57,7 @@ class SermonExtractionPlanResolverTest extends TestCase
         $candidate = ChurchServiceTranscript::fromCues([['start' => 90, 'end' => 105, 'text' => 'The sermon opening']], 500, ChurchServiceTranscript::SOURCE_MOCK);
         $this->mock(CueSafeExtractionPlan::class, function (MockInterface $mock) use ($candidate): void {
             $mock->shouldReceive('forSpans')->once()->withArgs(static fn ($run, $spans, $songEnds, $sermonEnd, $answers, $transcript): bool => $sermonEnd && $transcript === $candidate)
-                ->andReturn(['segments' => [['start_time' => 90.0, 'end_time' => 200.0]], 'cue_edge_widening' => [], 'audio_fade_out' => null]);
+                ->andReturn(['segments' => [['start_time' => 90.0, 'end_time' => 200.0]], 'audio_segments' => null, 'cue_edge_widening' => [], 'audio_fade_out' => null]);
         });
         $beforeRun = $log->fresh()->getRawOriginal();
         $beforeSections = $log->serviceSections()->orderBy('id')->get()->map->getRawOriginal()->all();
@@ -447,6 +447,73 @@ class SermonExtractionPlanResolverTest extends TestCase
 
         $reading->update(['end_time' => 210, 'duration' => 110]);
         $this->assertSame('rules', $this->resolver->compose($log->fresh())['selection_source']);
+    }
+
+    /**
+     * Canary 216 (operator 11-30): a visiting preacher's minute introducing himself, typed `other` and
+     * running straight into his reading, belongs in the sermon's media. The rules (K18/K20) take such a
+     * section only when it names the passage or frames the sermon, and his voice could not tell it from
+     * a leader's handover (ECAPA 0.65–0.81 against a handover's 0.72), so the operator's review adds it.
+     */
+    #[Test]
+    public function an_operator_may_add_the_section_running_into_the_sermon_reading_as_its_introduction(): void
+    {
+        $log = $this->logWithSermon(500.0, 1200.0);
+        $sermon = $log->serviceSections()->sole();
+        $introduction = $this->section($log, ServiceSectionType::Other, 1, 100.0, 160.0, 'Speaker introduction');
+        $reading = $this->reading($log, 3, 160, 260);
+        $composition = $this->resolver->compose($log);
+        $this->assertNotContains($introduction->id, $composition['selected_section_ids']);
+
+        $this->resolver->reviewComposition($log, [$introduction->id, $reading->id, $sermon->id], $composition['input_identity'], 1);
+
+        $reviewed = $this->resolver->compose($log->fresh());
+        $this->assertSame('operator_review', $reviewed['selection_source']);
+        $this->assertSame([$introduction->id, $reading->id, $sermon->id], $reviewed['selected_section_ids']);
+    }
+
+    /** Amended D1 (operator 10-11): the rules take the prayer directly before the sermon, so a review may keep it (canary 216). */
+    #[Test]
+    public function a_review_may_keep_the_prayer_directly_before_the_sermon_that_the_rules_chose(): void
+    {
+        $log = $this->logWithSermon(500.0, 1200.0);
+        $sermon = $log->serviceSections()->sole();
+        $this->section($log, ServiceSectionType::Song, 1, 200.0, 300.0);
+        $prayer = $this->section($log, ServiceSectionType::Prayer, 2, 300.0, 495.0);
+        $composition = $this->resolver->compose($log);
+        $this->assertSame([$prayer->id, $sermon->id], $composition['selected_section_ids']);
+
+        $this->resolver->reviewComposition($log, $composition['selected_section_ids'], $composition['input_identity'], 1);
+
+        $this->assertSame([$prayer->id, $sermon->id], $this->resolver->compose($log->fresh())['selected_section_ids']);
+    }
+
+    #[Test]
+    public function a_review_still_refuses_a_prayer_further_back_than_the_one_before_the_sermon(): void
+    {
+        $log = $this->logWithSermon(500.0, 1200.0);
+        $sermon = $log->serviceSections()->sole();
+        $prayer = $this->section($log, ServiceSectionType::Prayer, 1, 50.0, 100.0);
+        $reading = $this->reading($log, 2, 100, 200);
+        $this->section($log, ServiceSectionType::Song, 3, 200.0, 495.0);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->resolver->reviewComposition($log, [$prayer->id, $reading->id, $sermon->id], $this->resolver->compose($log)['input_identity'], 1);
+    }
+
+    #[Test]
+    #[TestWith([[100.0, 140.0], 'song'])]
+    #[TestWith([[100.0, 140.0], 'notices'])]
+    public function only_the_section_running_into_the_sermon_reading_may_be_added_as_its_introduction(array $span, string $between): void
+    {
+        $log = $this->logWithSermon(500.0, 1200.0);
+        $sermon = $log->serviceSections()->sole();
+        $other = $this->section($log, ServiceSectionType::Other, 1, $span[0], $span[1], 'Announcements');
+        $this->section($log, ServiceSectionType::from($between), 2, $span[1], 160.0);
+        $reading = $this->reading($log, 3, 160, 260);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->resolver->reviewComposition($log, [$other->id, $reading->id, $sermon->id], $this->resolver->compose($log)['input_identity'], 1);
     }
 
     #[Test]
@@ -1697,22 +1764,59 @@ class SermonExtractionPlanResolverTest extends TestCase
     }
 
     /**
-     * Operator ruling 2026-10-13, pattern D: 1235's and 1346's readings were held on low confidence
-     * though their edges were ordinary, and both were the readings. A reading cut with its sermon
-     * is not held on it; the review that flag alone asked for goes with it.
+     * Operator 2026-11-27, amending K11 (pattern D): a sermon is not cut until every part of it is
+     * confirmed. A low-confidence reading the composition cuts with the sermon holds it, asked once
+     * as the sermon's composition question rather than as a question on the reading (1346's reading
+     * dropped its last verse from sermon 1269 under the old exemption).
      */
     #[Test]
-    public function a_low_confidence_reading_cut_with_its_sermon_does_not_hold_it(): void
+    public function a_low_confidence_reading_cut_with_its_sermon_holds_it_as_a_composition_question(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->create(['duration' => 3000]);
         $reading = $this->reading($log, 1, 100.0, 200.0, reference: 'John 3:1-16');
-        $reading->update(['needs_manual_review' => true, 'metadata' => [...$reading->metadata->toArray(), 'review_flags' => [ServiceStructureValidator::FLAG_LOW_CONFIDENCE]]]);
+        $reading->update(['needs_manual_review' => false, 'metadata' => [...$reading->metadata->toArray(), 'review_flags' => [ServiceStructureValidator::FLAG_LOW_CONFIDENCE]]]);
         $this->sermon($log, 2, 210.0, 2000.0, 'John 3:1-16');
 
+        $composition = $this->resolver->compose($log->fresh());
         $plan = $this->resolver->resolve($log->fresh());
 
+        $this->assertSame([$reading->id], array_column(array_filter($composition['risks'], static fn (array $risk): bool => $risk['kind'] === 'sermon_reading_bounds_unconfirmed'), 'section_id'));
+        $this->assertTrue($plan['metadata']['requires_review']);
+        $this->assertSame('sermon_composition_review', $plan['metadata']['reason']);
+    }
+
+    /** The operator's composition review confirms the reading's bounds, and the sermon is cut with it. */
+    #[Test]
+    public function an_operator_composition_review_confirms_a_low_confidence_reading(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create(['duration' => 3000]);
+        $reading = $this->reading($log, 1, 100.0, 200.0, reference: 'John 3:1-16');
+        $reading->update(['needs_manual_review' => false, 'metadata' => [...$reading->metadata->toArray(), 'review_flags' => [ServiceStructureValidator::FLAG_LOW_CONFIDENCE]]]);
+        $sermon = $this->sermon($log, 2, 210.0, 2000.0, 'John 3:1-16');
+
+        $this->resolver->reviewComposition($log, [$reading->id, $sermon->id], $this->resolver->compose($log->fresh())['input_identity'], 1);
+        $this->bankNoWordOutputEdges($log);
+        $plan = $this->resolver->resolve($log->fresh());
+
+        $this->assertSame([], $plan['metadata']['risks']);
         $this->assertFalse($plan['metadata']['requires_review']);
         $this->assertSame([100.0, 210.0], array_column($plan['segments'], 'start_time'));
+    }
+
+    /** A low-confidence reading the sermon does not take raises nothing on the sermon. */
+    #[Test]
+    public function a_low_confidence_reading_outside_the_composition_does_not_hold_the_sermon(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create(['duration' => 3000]);
+        $reading = $this->reading($log, 1, 100.0, 200.0, reference: 'Psalm 95:1-7');
+        $reading->update(['needs_manual_review' => false, 'metadata' => [...$reading->metadata->toArray(), 'review_flags' => [ServiceStructureValidator::FLAG_LOW_CONFIDENCE]]]);
+        $this->section($log, ServiceSectionType::Song, 2, 210.0, 400.0);
+        $sermon = $this->sermon($log, 3, 410.0, 2000.0, 'John 3:1-16');
+
+        $composition = $this->resolver->compose($log->fresh());
+
+        $this->assertNotContains($reading->id, $composition['selected_section_ids']);
+        $this->assertSame([], $composition['risks']);
     }
 
     #[Test]

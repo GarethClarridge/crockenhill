@@ -528,7 +528,6 @@ class HistoricSermonReleaseOwnershipTest extends TestCase
             'target_fingerprint' => str_repeat('e', 64),
             'runtime_fingerprint' => str_repeat('f', 64),
             'notification_mode' => 'external_disabled',
-            'max_cost_minor_units' => 100,
         ]);
 
         $sermon = Sermon::factory()->create([

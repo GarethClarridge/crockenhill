@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
+use App\Data\ChurchServiceProjection;
+use App\Data\PortableChurchServiceSourceRevision;
 use App\Enums\ChurchServiceCanonicalFinalization;
 use App\Enums\ChurchServiceProposalStatus;
+use App\Enums\ChurchServiceSource;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItemAssertion;
 use App\Models\ChurchServiceMergeProposal;
@@ -13,6 +16,7 @@ use App\Models\ChurchServiceProposalDecisionRule;
 use App\Models\ChurchServiceReviewDecision;
 use App\Models\ChurchServiceReviewSession;
 use App\Models\ChurchServiceSourceRecord;
+use App\Models\LivestreamSegment;
 use RuntimeException;
 
 class ChurchServiceConvergenceBundleExporter
@@ -28,6 +32,7 @@ class ChurchServiceConvergenceBundleExporter
     /**
      * @param  list<int>  $serviceIds
      * @param  array<string, mixed>  $fingerprint
+     * @param  list<array<string, mixed>>  $mediaServices
      * @return array<string, mixed>
      */
     public function export(
@@ -35,6 +40,7 @@ class ChurchServiceConvergenceBundleExporter
         string $batchHash,
         string $mediaBundleHash,
         array $fingerprint,
+        array $mediaServices = [],
     ): array {
         $services = ChurchService::query()
             ->with([
@@ -63,22 +69,22 @@ class ChurchServiceConvergenceBundleExporter
                 throw new RuntimeException("Convergence service {$serviceId} could not be loaded.");
             }
 
-            $payloads[] = $this->service($service);
+            $media = collect($mediaServices)->first(fn (array $candidate): bool => $candidate['date'] === $service->date->toDateString()
+                && $candidate['service'] === $service->service->value);
+            $payloads[] = $this->service($service, $media);
         }
 
         return $this->bundles->make($batchHash, $mediaBundleHash, $fingerprint, $payloads);
     }
 
-    /** @return array<string, mixed> */
-    private function service(ChurchService $service): array
+    /**
+     * @param  array<string, mixed>|null  $media
+     * @return array<string, mixed>
+     */
+    private function service(ChurchService $service, ?array $media): array
     {
         $sourceRecords = $service->sourceRecords;
         $projection = $this->projector->project($sourceRecords);
-        $review = $service->reviewSessions
-            ->whereNotNull('completed_at')
-            ->sortByDesc('completed_at')
-            ->first();
-        $manual = $this->projector->activeManualSourceRecord($sourceRecords);
 
         $common = [
             'date' => $service->date->toDateString(),
@@ -90,22 +96,10 @@ class ChurchServiceConvergenceBundleExporter
         ];
 
         if ($service->canonical_finalization === ChurchServiceCanonicalFinalization::Automatic) {
-            if (
-                $manual instanceof ChurchServiceSourceRecord
-                || $service->needs_review
-                || $this->hasUnresolvedProposals($service)
-                || blank($service->canonical_hash)
-                || $service->canonical_hash !== $projection->hash
-                || $service->projection_policy_version !== $projection->policyFingerprint['version']
-                || ! $this->projector->hasCompleteAudit($sourceRecords, $projection)
-            ) {
-                throw new RuntimeException("Service {$service->date->toDateString()} {$service->service->value} is not conflict-free and machine-final.");
-            }
-
             return [
                 ...$common,
                 'finalization' => ChurchServiceCanonicalFinalization::Automatic->value,
-                'pre_review_hash' => $service->canonical_hash,
+                'pre_review_hash' => $this->automaticPreReviewHash($service, $projection),
                 'manual_revision' => null,
                 'review' => null,
             ];
@@ -117,6 +111,12 @@ class ChurchServiceConvergenceBundleExporter
                 .'Re-project it so its canonical state declares whether a machine or a person settled it.'
             );
         }
+
+        $review = $service->reviewSessions
+            ->whereNotNull('completed_at')
+            ->sortByDesc('completed_at')
+            ->first();
+        $manual = $this->projector->activeManualSourceRecord($sourceRecords);
 
         if (
             ! $review instanceof ChurchServiceReviewSession
@@ -130,13 +130,138 @@ class ChurchServiceConvergenceBundleExporter
             throw new RuntimeException("Service {$service->date->toDateString()} {$service->service->value} has no complete final review.");
         }
 
+        $manualPayload = $this->manualRevision($manual);
+        $portableResultHash = $this->portableManualProjectionHash($manual, $manualPayload);
+        if ($portableResultHash !== $projection->hash) {
+            if ($projection->hash !== $service->canonical_hash) {
+                throw new RuntimeException('Stored Manual review has drifted from its source projection.');
+            }
+            $common['source_resulting_canonical_hash'] = $service->canonical_hash;
+            $common['resulting_canonical_hash'] = $portableResultHash;
+        }
+
+        $reviewPayload = $this->review($service, $review);
+        if ($media !== null) {
+            $reviewPayload = $this->portableReview($service, $reviewPayload, $media);
+        }
+
         return [
             ...$common,
             'finalization' => ChurchServiceCanonicalFinalization::Manual->value,
             'pre_review_hash' => $review->base_canonical_hash,
-            'manual_revision' => $this->manualRevision($manual),
-            'review' => $this->review($service, $review),
+            'manual_revision' => $manualPayload,
+            'review' => $reviewPayload,
         ];
+    }
+
+    public function automaticPreReviewHash(ChurchService $service, ?ChurchServiceProjection $projection = null): string
+    {
+        $sourceRecords = $service->sourceRecords;
+        $projection ??= $this->projector->project($sourceRecords);
+        if (
+            $service->canonical_finalization !== ChurchServiceCanonicalFinalization::Automatic
+            || $this->projector->activeManualSourceRecord($sourceRecords) instanceof ChurchServiceSourceRecord
+            || $service->needs_review
+            || $this->hasUnresolvedProposals($service)
+            || $service->canonical_hash !== $projection->hash
+            || $service->projection_policy_version !== $projection->policyFingerprint['version']
+            || ! $this->projector->hasCompleteAudit($sourceRecords, $projection)
+        ) {
+            throw new RuntimeException("Service {$service->date->toDateString()} {$service->service->value} is not conflict-free and machine-final.");
+        }
+
+        return $projection->hash;
+    }
+
+    /**
+     * Reproduce the original reviewed proposal from its exact evidence before
+     * deriving the identity the same evidence will have on the destination.
+     *
+     * @param  array<string, mixed>  $review
+     * @param  array<string, mixed>  $media
+     * @return array<string, mixed>
+     */
+    private function portableReview(ChurchService $service, array $review, array $media): array
+    {
+        $revision = $media['livestream_source_revision'];
+        if (PortableChurchServiceSourceRevision::verify(ChurchServiceSource::Livestream, $revision) === null) {
+            return $review;
+        }
+
+        $identities = [];
+        foreach ($service->mergeProposals as $proposal) {
+            $trigger = $proposal->triggerSourceRecord;
+            if ($proposal->status === ChurchServiceProposalStatus::Stale || $trigger?->source !== ChurchServiceSource::Livestream
+                || $trigger->source_key !== $revision['source_key'] || $trigger->revision_hash !== $revision['revision_hash']) {
+                continue;
+            }
+
+            $hashes = $proposal->included_source_hashes;
+            $records = $service->sourceRecords->whereIn('revision_hash', $hashes)->values();
+            if ($records->pluck('revision_hash')->sort()->values()->all() !== collect($hashes)->sort()->values()->all()
+                || $this->projector->project($records)->hash !== $proposal->proposed_hash) {
+                throw new RuntimeException('The original reviewed proposal cannot be reproduced from its included evidence.');
+            }
+
+            $portableRecord = clone $records->firstOrFail(fn (ChurchServiceSourceRecord $record): bool => $record->id === $trigger->id);
+            $revisionAssertions = $revision['assertions'] ?? null;
+            if (! is_array($revisionAssertions)) {
+                throw new RuntimeException('The portable livestream revision in Bundle A carries no assertions.');
+            }
+            $assertions = collect($revisionAssertions)->keyBy('assertion_key');
+            $portableRecord->setRelation('assertions', $portableRecord->assertions->map(function (ChurchServiceItemAssertion $assertion) use ($assertions, $media, $portableRecord): ChurchServiceItemAssertion {
+                $payload = $assertions->get($assertion->assertion_key);
+                if (! is_array($payload)) {
+                    throw new RuntimeException('A reviewed proposal assertion is missing from Bundle A.');
+                }
+
+                return (clone $assertion)->forceFill([
+                    'metadata' => PortableChurchServiceSourceRevision::restoreProcessingIdentity($payload['metadata'] ?? null, $media['media_graph']['processing_key']),
+                ])->setRelation('sourceRecord', $portableRecord);
+            }));
+            $portable = $this->projector->project($records->map(
+                fn (ChurchServiceSourceRecord $record): ChurchServiceSourceRecord => $record->id === $portableRecord->id ? $portableRecord : $record,
+            ));
+            if ($portable->hash !== $proposal->proposed_hash) {
+                $identity = $this->proposalIdentity->for($proposal);
+                $identities[$identity] = substr($identity, 0, -64).$portable->hash;
+            }
+        }
+
+        foreach ($review['proposal_dispositions'] as &$disposition) {
+            $identity = $disposition['proposal_identity'];
+            if (isset($identities[$identity])) {
+                $disposition['source_proposal_identity'] = $identity;
+                $disposition['proposal_identity'] = $identities[$identity];
+            }
+        }
+        unset($disposition);
+
+        foreach ($review['decision_rules'] as &$rule) {
+            $rule['proposal_identities'] = array_map(fn (string $identity): string => $identities[$identity] ?? $identity, $rule['proposal_identities']);
+        }
+
+        return $review;
+    }
+
+    /** @param  array<string, mixed>  $payload */
+    private function portableManualProjectionHash(ChurchServiceSourceRecord $record, array $payload): string
+    {
+        $assertionsByKey = array_column($payload['assertions'], null, 'assertion_key');
+        $projectedRecord = clone $record;
+        $projectedRecord->setRelation('assertions', $record->assertions->map(
+            static function (ChurchServiceItemAssertion $assertion) use ($assertionsByKey, $projectedRecord): ChurchServiceItemAssertion {
+                $copy = clone $assertion;
+                $copy->metadata = PortableChurchServiceSourceRevision::restoreProcessingIdentity(
+                    $assertionsByKey[$assertion->assertion_key]['metadata'],
+                );
+                $copy->setRelation('sourceRecord', $projectedRecord);
+
+                return $copy;
+            },
+        ));
+
+        return $this->projector->project(collect([$projectedRecord]))->hash;
     }
 
     private function hasUnresolvedProposals(ChurchService $service): bool
@@ -169,7 +294,7 @@ class ChurchServiceConvergenceBundleExporter
             ],
         )->values()->all();
 
-        return [
+        return PortableChurchServiceSourceRevision::seal(ChurchServiceSource::Manual, [
             'source_key' => $record->source_key,
             'revision_hash' => $record->revision_hash,
             'input_hash' => $record->input_hash,
@@ -179,7 +304,7 @@ class ChurchServiceConvergenceBundleExporter
             'payload_complete' => $record->payload_complete,
             'captured_at' => $record->captured_at?->toISOString(),
             'assertions' => $assertions,
-        ];
+        ]);
     }
 
     /**
@@ -192,7 +317,30 @@ class ChurchServiceConvergenceBundleExporter
             return null;
         }
 
-        unset($metadata['livestream_service_section_id'], $metadata['oos_item_id']);
+        $processingKey = $metadata['livestream_processing_id'] ?? null;
+        unset($metadata['livestream_service_section_id'], $metadata['oos_item_id'], $metadata['livestream_processing_id']);
+        if (is_string($processingKey)) {
+            $metadata['livestream_processing_key'] = $processingKey;
+        }
+
+        /**
+         * A finalised service's manual revision keeps the projection's segments by local row id (register
+         * G19). They travel as the run's segment keys, as Bundle A writes them (stage C part 4, 12-02).
+         */
+        if (is_array($metadata['livestream_projection']['source_segment_ids'] ?? null)) {
+            $ids = array_values($metadata['livestream_projection']['source_segment_ids']);
+            $segments = LivestreamSegment::query()->with('processingLog:id,processing_id')->whereKey($ids)->get()->keyBy('id');
+            $metadata['livestream_projection']['source_segment_keys'] = array_map(static function (mixed $id) use ($segments): string {
+                $segment = is_numeric($id) ? $segments->get((int) $id) : null;
+
+                if (! $segment instanceof LivestreamSegment || $segment->processingLog === null) {
+                    throw new RuntimeException('A manual revision assertion names a segment that no longer exists.');
+                }
+
+                return "{$segment->processingLog->processing_id}:segment:{$segment->segment_index}";
+            }, $ids);
+            unset($metadata['livestream_projection']['source_segment_ids']);
+        }
 
         return $metadata;
     }
@@ -238,7 +386,7 @@ class ChurchServiceConvergenceBundleExporter
         if (is_array($proposalDispositions)) {
             foreach ($proposalDispositions as $disposition) {
                 if (is_array($disposition) && isset($disposition['proposal_id'])) {
-                    $recorded[(string) $disposition['proposal_id']] = $disposition;
+                    $recorded['proposal:'.(string) $disposition['proposal_id']] = $disposition;
                 }
             }
         }
@@ -270,8 +418,8 @@ class ChurchServiceConvergenceBundleExporter
         $result = [];
 
         foreach ($activeProposals as $proposal) {
-            $disposition = $recorded[(string) $proposal->id] ?? null;
-            $value = is_array($disposition) ? ($disposition['disposition'] ?? null) : null;
+            $disposition = $recorded['proposal:'.(string) $proposal->id] ?? null;
+            $value = $disposition['disposition'] ?? null;
 
             if (! is_string($value) || ! in_array($value, ['accepted', 'rejected', 'replaced'], true)) {
                 throw new RuntimeException('Completed convergence review has an unresolved proposal disposition.');

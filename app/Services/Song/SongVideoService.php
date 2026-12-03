@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Song;
 
+use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Models\ChurchServiceItem;
@@ -176,6 +177,8 @@ class SongVideoService
             'service_section_id' => $section->id,
             'church_service_id' => $processingLog->church_service_id,
             'video_file_path' => $videoPath,
+            'media_kind' => $section->outputMediaKind() === MediaOutputKind::Audio ? MediaOutputKind::Audio : MediaOutputKind::Video,
+            'mime_type' => $section->outputMediaKind() === MediaOutputKind::Audio ? 'audio/mpeg' : 'video/mp4',
             'asset_disk' => $this->storageDisk(),
             'duration' => $clipSeconds ?? $section->duration,
             'recorded_date' => $churchService?->date,

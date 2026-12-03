@@ -243,6 +243,77 @@ return [
     | Speaker Identification
     |--------------------------------------------------------------------------
     */
+    /*
+    |--------------------------------------------------------------------------
+    | Preacher names
+    |--------------------------------------------------------------------------
+    |
+    | An ID3 artist tag is trusted as a confirmed preacher only when it names a person.
+    | Archive recordings carry track codes ("081A") and titles in that field, and each had
+    | become a confirmed speaker. A tag that matches here is treated as no name at all: the
+    | sermon gets the Visiting Speaker placeholder and a review flag, and no preacher record
+    | is created. The 2003-13 archive is closed, so this list is short and does not grow;
+    | a new case surfaces as a review question rather than a silent confirmed name.
+    |
+    | non_person_names: lower-case titles and placeholders, compared after trimming and
+    |   collapsing whitespace. An organisation that names where the speaker came from
+    |   ("Elam Ministries") is NOT listed: it is a true attribution, even though it is not
+    |   one voice, so the sermon keeps it.
+    | non_person_patterns: regular expressions for the same, matched case-insensitively.
+    */
+    'preacher' => [
+        'non_person_names' => [
+            'palm sunday',
+            'god is with us',
+            'the gospel of john',
+            'visiting speaker',
+        ],
+        'non_person_patterns' => [
+            '/^\d{3}[ab]$/',
+        ],
+
+        /*
+        | Written names meet the preacher list in other forms ("John Summers" for the preacher
+        | "Jon Summers"). Each group is one first name in several spellings or nicknames, all
+        | lower case. Groups must not overlap. The surname is what tells two people apart, and
+        | a full name is still matched on it, so "Ollie Land" is never Oliver Gay. The one
+        | place a variant can mislead is a bare first name, which already offers every preacher
+        | of that name as a candidate and leaves the choice to the voice.
+        */
+        'first_name_variants' => [
+            ['john', 'jon'],
+            ['dave', 'david'],
+            ['steve', 'steven', 'stephen'],
+            ['geoff', 'jeff', 'geoffrey', 'jeffrey'],
+            ['wes', 'wesley'],
+            ['chris', 'christopher'],
+            ['andy', 'andrew', 'drew'],
+            ['ollie', 'olly', 'oli', 'oliver'],
+            ['phil', 'philip', 'phillip'],
+            ['rick', 'richard', 'ricky'],
+            ['bob', 'rob', 'robert', 'bobby'],
+            ['dan', 'danny', 'daniel'],
+            ['ken', 'kenny', 'kenneth'],
+            ['mike', 'mick', 'michael'],
+            ['eddie', 'ed', 'edward'],
+            ['tim', 'timothy'],
+            ['josh', 'joshua'],
+            ['jez', 'jeremy'],
+            ['pete', 'peter'],
+            ['alan', 'allan', 'allen'],
+            ['terry', 'terence'],
+            ['ben', 'benjamin'],
+            ['matt', 'matthew'],
+            ['tom', 'thomas'],
+            ['nick', 'nicholas'],
+            ['jim', 'james'],
+            ['will', 'bill', 'william'],
+            ['tony', 'anthony'],
+            ['nigel', 'nige'],
+            ['jonathan', 'jonty', 'jonny'],
+        ],
+    ],
+
     'speaker_identification' => [
         'enabled' => env('SPEAKER_IDENTIFICATION_ENABLED', false),
         'mode' => env('SPEAKER_IDENTIFICATION_MODE', 'shadow'),
@@ -255,6 +326,48 @@ return [
         'extraction_duration' => (int) env('SPEAKER_EXTRACTION_DURATION', 60),
         'python_path' => env('SPEAKER_PYTHON_PATH', 'python3'),
         'script_path' => env('SPEAKER_SCRIPT_PATH', base_path('scripts/extract_embedding.py')),
+        'ecapa_script_path' => base_path('scripts/extract_ecapa_embedding.py'),
+        'ecapa_model_dir' => env('SPEAKER_ECAPA_MODEL_DIR', '/opt/speechbrain/spkrec-ecapa-voxceleb'),
+
+        /*
+        | The naming rule (video plan §4.1f W12 step 5; register P9). Both bars are provisional
+        | until step 6 reports held-out numbers for the pastor, regular preachers and visitors,
+        | and the operator rules them.
+        |
+        | agree_min_similarity: the closest confirmed voice must reach this cosine similarity to
+        |   confirm a written name. Below 0.80 the 11-17 measurement was right about half the time.
+        | voice_alone_min_similarity: a voice with no written name may name the speaker at or above
+        |   this similarity, but only a COMMON speaker (voice_alone_min_recordings or more confirmed
+        |   recordings). Everyone else is a recommendation. Null: the voice alone never names.
+        | voice_alone_min_recordings: how many confirmed recordings make a speaker common.
+        |
+        | voice_alone_min_lead: the closest speaker must lead the next-closest by at least this much.
+        |
+        | Ruled 2026-11-25: only common speakers (10 or more confirmed recordings) are named by voice
+        | alone, at 0.80 or above and at least 0.15 clear of the next speaker. Evidence: scored on the
+        | 2020-and-later recordings the rule actually serves (76, excluding production labels accepted
+        | only because the voice agreed), 72 are named at 0.80 with none wrong, and no known visitor
+        | has scored above 0.58. The archive errors at 0.80-0.90 (3 of 36) come from 2003-13
+        | recordings, which already carry ID3 names. Listening to 61 recordings from the edges of the
+        | rule found every one right. Every voice-named recording leads the runner-up by 0.30 or
+        | more, so the lead guard costs nothing today. The sample of 2020-and-later uncommon
+        | speakers is small (4 to 8), so check the first weeks of weekly output by ear.
+        |
+        | subject_min_audible_share: the share of a recording's measured sound that must not be
+        |   silence before its voice counts as evidence.
+        | reference_min_audible_share: the same, before a confirmed recording joins the library.
+        |   Kept apart because a reference affects every later match. Ruled 2026-11-26 at 0.70
+        |   for both: references that attracted silence were all 0.52 or less, and the quietest
+        |   healthy recent sermon measured 0.75.
+        */
+        'naming' => [
+            'agree_min_similarity' => (float) env('SPEAKER_NAMING_AGREE_MIN_SIMILARITY', 0.80),
+            'voice_alone_min_similarity' => ($bar = env('SPEAKER_NAMING_VOICE_ALONE_MIN_SIMILARITY', 0.80)) === null ? null : (float) $bar,
+            'voice_alone_min_recordings' => (int) env('SPEAKER_NAMING_VOICE_ALONE_MIN_RECORDINGS', 10),
+            'voice_alone_min_lead' => (float) env('SPEAKER_NAMING_VOICE_ALONE_MIN_LEAD', 0.15),
+            'subject_min_audible_share' => (float) env('SPEAKER_NAMING_SUBJECT_MIN_AUDIBLE_SHARE', 0.70),
+            'reference_min_audible_share' => (float) env('SPEAKER_NAMING_REFERENCE_MIN_AUDIBLE_SHARE', 0.70),
+        ],
     ],
 
     'ffmpeg' => [
@@ -294,7 +407,10 @@ return [
     // 15: 14 less the smeared-prayer song-end bound, which cut 12 of the 20 song ends it moved (10-20).
     // 16: a song running into another ends at the quietest second when a broken transcript hid it, and
     //     K16 sees a song that overlaps the sermon's end (10-20).
-    'media_processing_version' => 16,
+    // 17: the speech treatment chooses each part's denoiser (B22), keeps the checks it banked while cutting,
+    //     honours a run's denoise override, and the content-word line is 0.76; tape joins lose their silence
+    //     and a sermon cut loses leading quiet (11-20 to 11-28, the audio-only plan's one bump).
+    'media_processing_version' => 17,
 
     'video_extraction' => [
         'reencode_crf' => (int) env('VIDEO_EXTRACTION_REENCODE_CRF', 23),
@@ -358,6 +474,39 @@ return [
     | Bump media_processing_version whenever this block's behaviour changes.
     |
     */
+    /*
+    | How each speech part's treatment is chosen (audio-only plan §12.3): hum notch, the DeepFilterNet
+    | model, a transcriber's check against the untreated version, and the fallbacks.
+    */
+    'speech_treatment' => [
+        // Thresholds, not switches. Like A5, kept out of the processing signature (it changes the cut's
+        // audio, not the evidence the cut is planned from); each part's choice and thresholds are recorded
+        // on the run instead.
+        'selection' => [
+            // A mains harmonic this far above its neighbours is notched. Fitted 11-19 on round 3 with the
+            // pipeline's own scan: clean recordings reach 12.0 dB, hummy fundamentals start at 16.6 (58).
+            'hum_notch_db' => 15.0,
+            // The model's version must keep this share of the untreated version's content words (mean of the
+            // windows); else the afftdn tier, else untreated. Harmed versions 0.00–0.60, fine 0.80 and above.
+            // Lowered from 0.77 on 2026-11-20, a provisional line: at the stage C canary the model's 0.769 on
+            // sermon 235 was heard and preferred over the afftdn tier it had been refused for, while 142's
+            // 0.754 and 0.722 stayed refused, as heard. One recording either side of the line; revisit on more.
+            'min_content_words_kept' => 0.76,
+            'min_window_content_words' => 5,
+            'window_seconds' => 11.0,
+            'min_windows' => 4,
+            'max_windows' => 6,
+            // The model runs only where this many windows have enough words to judge it by: one usable
+            // window admitted three inaudible versions in §12.3. Fewer, and the part keeps today's treatment.
+            'min_references' => 2,
+        ],
+        // The DeepFilterNet CLI (`deep-filter`), pinned per architecture in the images (B21).
+        'deep_filter' => [
+            'binary' => env('DEEP_FILTER_BINARY', '/usr/local/bin/deep-filter'),
+            'timeout_seconds' => (int) env('DEEP_FILTER_TIMEOUT_SECONDS', 3600),
+        ],
+    ],
+
     'audio_treatment' => [
         'speech' => [
             'target_lufs' => -16.0,
@@ -466,6 +615,20 @@ return [
         'model' => env('TALK_TYPE_MODEL', 'gpt-5.6-luna'),
         'reasoning_effort' => env('TALK_TYPE_REASONING_EFFORT', 'medium'),
         'max_completion_tokens' => (int) env('TALK_TYPE_MAX_COMPLETION_TOKENS', 8000),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Named-speaker evidence (video plan §4.1f W12 step 3; register P9)
+    |--------------------------------------------------------------------------
+    | Reads who a service's own words name as preaching or giving a talk: the
+    | spoken welcome and introductions in the service transcript, and the order
+    | of service email. It records quotes and names only; it never assigns one.
+    */
+    'speaker_names' => [
+        'model' => env('SPEAKER_NAMES_MODEL', 'gpt-5.6-luna'),
+        'reasoning_effort' => env('SPEAKER_NAMES_REASONING_EFFORT', 'low'),
+        'max_completion_tokens' => (int) env('SPEAKER_NAMES_MAX_COMPLETION_TOKENS', 6000),
     ],
 
     /*
@@ -621,9 +784,9 @@ return [
         'enhanced_sermon' => [
             // Detection/review context window; extraction never infers membership from a gap.
             'max_pairing_gap_seconds' => 900,
-            // A sermon span longer than this is implausible and indicates under-segmentation
-            // (e.g. RMS collapsing a whole service into one block). The run is routed to manual
-            // review rather than silently extracting the wrong content (F10).
+            // A sermon span longer than this may indicate under-segmentation (e.g. a whole
+            // service collapsed into one block), so it is held for review rather than silently
+            // extracted (F10). The structure check flags the section; it does not reject it.
             'max_sermon_duration_seconds' => 2700,
             // A recording that is essentially one unbroken block of speech is a
             // sermon-only capture, not a whole service. The 20-minute floor in
@@ -694,6 +857,49 @@ return [
     | Section Publishing (Phase 3)
     |--------------------------------------------------------------------------
     */
+    /*
+    | A re-cut that replaces a published recording (audio-only plan §4.10). A re-cut this much
+    | shorter than the old playable file, by both measures, is held for review. Proposed values,
+    | to be calibrated on ruled examples before the first release of a re-cut.
+    */
+    'replacement' => [
+        'shortening' => [
+            'seconds' => (float) env('RECUT_SHORTENING_SECONDS', 120),
+            'fraction' => (float) env('RECUT_SHORTENING_FRACTION', 0.10),
+        ],
+    ],
+
+    /*
+    | How a recording ends (audio-only plan R1, §4.7). A trailing run of RMS frames at or below
+    | `floor_db` lasting at least `min_seconds` to the end of the file is padding: a codec's digital
+    | floor reads -inf or below -90 dB, a noise-gated stream -84 to -95 dB. Padding alone proves no
+    | loss; a sermon that ends within `runs_into_seconds` of the last audible moment is judged on
+    | its last words. A span running into padding is cut `trim_margin_seconds` after the last sound.
+    */
+    'recording_tail' => [
+        'floor_db' => -80.0,
+        'min_seconds' => 15.0,
+        'runs_into_seconds' => 5.0,
+        'trim_margin_seconds' => 0.5,
+        // The last words judge an ending only when they end this close to the last sound.
+        'last_words_within_seconds' => 10.0,
+    ],
+
+    /*
+    | A cut that opens on a long stretch of near-silence. Transcribers start a cue at the first sound they
+    | hear, and on a quiet or mumbled opening spread its words across many seconds, so a cut placed from the
+    | words can begin well before anything audible (stage C canary, 2004-12-19: 11 s). The level log says
+    | where the voice is: the first sustained run of windows within `below_speech_db` of the cut's own speech
+    | level. A cut that opens more than `max_lead_seconds` before it starts `keep_before_seconds` ahead of it,
+    | unless the transcript puts a whole cue inside the stretch that would go.
+    */
+    'leading_quiet' => [
+        'below_speech_db' => 12.0,
+        'max_lead_seconds' => 3.0,
+        'keep_before_seconds' => 1.0,
+        'speech_window_seconds' => 300.0,
+    ],
+
     'section_publishing' => [
         'enabled' => env('SERVICE_SECTION_PUBLISHING_ENABLED', true),
         'handlers' => [

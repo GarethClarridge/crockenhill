@@ -12,6 +12,8 @@ use App\Actions\FlagSermonAudioLoudnessMissed;
 use App\Actions\FlagSermonAudioPartUntreated;
 use App\Actions\FlagSermonAudioSpeechNearNoise;
 use App\Actions\FlagSermonPartsNotExtracted;
+use App\Actions\FlagSermonRecutShortening;
+use App\Actions\FlagSermonRunsIntoRecordingEnd;
 use App\Actions\FlagSermonTextPredatesEvidence;
 use App\Actions\FlagSuspectTranscriptRepetition;
 use App\Actions\HoldSectionForContentReview;
@@ -38,6 +40,7 @@ use App\Services\ChurchService\Structure\SungSpanInsideSermon;
 use App\Services\ChurchService\Structure\SustainedSoundSongSections;
 use App\Services\ChurchService\Structure\UntranscribedSpeechBeforeSection;
 use App\Services\DetectorEvaluation\SongBoundaryEvidenceSignals;
+use App\Services\Media\Audio\RecordingTailAssessment;
 use App\Services\Media\Audio\ServiceTranscriptRepetitionScreen;
 use App\Services\Media\Video\SermonVideoQualityAssessmentService;
 use App\Services\Preacher\TalkSpeakerService;
@@ -660,6 +663,26 @@ class DetectorCatalogue
                 unit: DetectorUnit::Sermon,
                 summary: 'Speech in a sermon part stands less than 20 dB above the room noise between its words, so raising it to the target loudness raises the room with it; the operator decides whether to keep it.',
                 owningClass: FlagSermonAudioSpeechNearNoise::class,
+            ),
+            new DetectorEntry(
+                id: 'sermon-recut-much-shorter',
+                surface: DetectorSurface::SectionReviewFlag,
+                signals: [FlagSermonRecutShortening::FLAG],
+                status: DetectorStatus::Promoted,
+                severity: DetectorSeverity::ContentLost,
+                unit: DetectorUnit::Sermon,
+                summary: 'A re-cut of a sermon that already has a published recording came out much shorter than that recording, or the old recording could not be measured, so sermon may have been lost; the operator compares the two.',
+                owningClass: FlagSermonRecutShortening::class,
+            ),
+            new DetectorEntry(
+                id: 'sermon-runs-into-recording-end',
+                surface: DetectorSurface::SectionReviewFlag,
+                signals: [RecordingTailAssessment::FLAG],
+                status: DetectorStatus::Promoted,
+                severity: DetectorSeverity::ContentLost,
+                unit: DetectorUnit::Sermon,
+                summary: 'The sermon ends where the recording falls to digital silence, on a sentence end with no closing, so its ending may be lost; the operator decides whether to mark it a partial recording.',
+                owningClass: FlagSermonRunsIntoRecordingEnd::class,
             ),
             new DetectorEntry(
                 id: 'sermon-parts-not-extracted',

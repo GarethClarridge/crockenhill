@@ -8,7 +8,6 @@ use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceSectionMetadata;
 use App\Data\SuspectTranscriptBlock;
 use App\Enums\ChurchServiceItemSource;
-use App\Enums\MediaType;
 use App\Enums\ProcessingStep;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
@@ -16,6 +15,7 @@ use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\ContentHoldRechecker;
+use App\Services\ChurchService\SectionPublication\UnrecordedSongReview;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Media\Audio\ServiceTranscriptReader;
 use App\Services\Processing\StorageAdapterHelper;
@@ -23,6 +23,7 @@ use App\Services\Song\SongLyricIdentityCheck;
 use App\Services\Song\SongLyricOcrService;
 use App\Services\Song\SongLyricsMatchingService;
 use App\Services\Song\UnmatchedSongReviewApplicator;
+use App\Support\BirthdaySong;
 use App\Support\ChurchServiceProcessingTimeline;
 use App\Support\SectionReviewFlagPolicy;
 use App\Support\SongCatalogueTitlePolicy;
@@ -108,7 +109,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             return;
         }
 
-        if ($this->processingLog->processing_type !== MediaType::Livestream) {
+        if (! $this->processingLog->isWholeServiceRun()) {
             $this->logStepSkipped(ChurchServiceProcessingTimeline::MATCH_SONGS_FROM_TRANSCRIPT, 'Song matching only runs for active livestream processing');
 
             return;
@@ -124,6 +125,20 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             ->orderBy('section_order')
             ->orderBy('id')
             ->get();
+
+        $this->settleUnrecordedSongReviews();
+
+        // Settled first: a birthday song is never matched, flagged or counted as unmatched.
+        foreach ($sections as $section) {
+            $updates = BirthdaySong::updatesFor($section);
+
+            if ($updates !== []) {
+                $section->forceFill($updates)->save();
+                $this->withdrawUnconfirmedItemSong($section);
+            }
+        }
+
+        $sections = $sections->reject(fn (ServiceSection $section): bool => $section->isBirthdaySong())->values();
 
         $unmatchedSongs = $sections->filter(
             fn (ServiceSection $s): bool => $this->needsSongMatching($s)
@@ -169,7 +184,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
                 }
             }
         } finally {
-            if ($cleanupSourcePath && $localSourcePath !== null) {
+            if ($cleanupSourcePath) {
                 $storageHelper->cleanupTempFile($localSourcePath);
             }
         }
@@ -203,6 +218,22 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             'matched' => $matchedCount,
             'unmatched_total' => $unmatchedSongs->count(),
         ]);
+    }
+
+    /**
+     * Run here, after structure detection and with the run's audio evidence in hand.
+     */
+    private function settleUnrecordedSongReviews(): void
+    {
+        $unrecorded = app(UnrecordedSongReview::class);
+
+        foreach ($this->processingLog->serviceSections()->whereIn('section_type', [ServiceSectionType::Song->value, ServiceSectionType::Other->value])->get() as $section) {
+            $updates = $unrecorded->updatesFor($section);
+
+            if ($updates !== []) {
+                $section->forceFill($updates)->save();
+            }
+        }
     }
 
     protected function onJobFailure(\Throwable $exception): void
@@ -489,10 +520,6 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
                     && $flag !== SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE,
             ));
 
-            if ($matchSource !== 'ocr' && $this->overlapsSuspectTranscriptBlock($section)) {
-                $reviewFlags[] = SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT;
-            }
-
             // OCR reads the projected slides, which is the independent evidence
             // this check defers to, so only a match taken from what was heard is
             // put against what was sung.
@@ -509,6 +536,12 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
 
             $sources = $this->independentSources($section, $songId, $matchSource, $check);
             $metadataArray['identity_sources'] = $sources;
+
+            if ($matchSource !== 'ocr'
+                && SongCatalogueTitlePolicy::suspectTranscriptVetoStands($sources)
+                && $this->overlapsSuspectTranscriptBlock($section)) {
+                $reviewFlags[] = SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT;
+            }
 
             if (count($sources) < 2) {
                 $reviewFlags[] = SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE;
@@ -529,7 +562,12 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             $writeCatalogueTitle = SongCatalogueTitlePolicy::writesCatalogueTitle(
                 $confidence,
                 $reviewFlags,
+                $sources,
             );
+
+            if ($writeCatalogueTitle && SongCatalogueTitlePolicy::performanceExplainsOrder($sources)) {
+                $reviewFlags = array_values(array_diff($reviewFlags, [ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION]));
+            }
 
             if ($writeCatalogueTitle) {
                 $displayTitle = $this->catalogueDisplayTitle($matchedTitle);

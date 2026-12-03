@@ -25,7 +25,6 @@ use Tests\TestCase;
 class SongEndFadeSpeechTest extends TestCase
 {
     #[Test]
-    #[TestWith(['1042/1521'])]
     #[TestWith(['1064/1674'])]
     #[TestWith(['1146/2187'])]
     #[TestWith(['1168/2303'])]
@@ -43,6 +42,23 @@ class SongEndFadeSpeechTest extends TestCase
         $this->assertSame((float) $row['expected'], $ending['time']);
         $this->assertSame(CueSafeExtractionPlan::cutBeforeTheMove($row['before'])['time'], CueSafeExtractionPlan::cutBeforeTheMove($ending)['time']);
         $this->assertSame($row['fade'], $ending['fade_out']);
+        $this->assertArrayNotHasKey('voice_removal', $ending);
+    }
+
+    /**
+     * 1042's fade cut fell inside the leader's line "We're going to sing the new song…", so since
+     * `18c94eca2` the line guard ends the song before it, not the fade-speech move. Ruled 12-01
+     * (song-end-line-listening-20261201): 1480.16 or the earlier 1480.6, either.
+     */
+    #[Test]
+    public function a_spoken_line_the_fade_cut_falls_inside_ends_the_song_first(): void
+    {
+        $row = $this->fixture('1042/1521');
+        $ending = $this->ending($row);
+
+        $this->assertNotNull($ending);
+        $this->assertSame((float) $row['expected'], $ending['time']);
+        $this->assertSame((float) $row['fade'], $ending['fade_out']);
         $this->assertArrayNotHasKey('voice_removal', $ending);
     }
 

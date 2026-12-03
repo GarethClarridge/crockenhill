@@ -11,6 +11,7 @@ use App\Data\HistoricConvergenceBatchAdmission;
 use App\Data\HistoricConvergenceBatchResult;
 use App\Data\HistoricConvergenceOperationPlan;
 use App\Data\HistoricProcessingResultImportPlan;
+use App\Data\PortableChurchServiceSourceRevision;
 use App\Enums\ChurchServiceSource;
 use App\Enums\HistoricImportClassification;
 use App\Models\ChurchService;
@@ -21,11 +22,13 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\SongVideo;
 use App\Models\User;
+use App\Services\HistoricMedia\HistoricMediaGraphPersister;
 use App\Services\HistoricMedia\HistoricProcessingResultAssetTransfer;
 use App\Services\HistoricMedia\HistoricProcessingResultBundle;
 use App\Services\HistoricMedia\HistoricProcessingResultBundleImporter;
 use App\Services\HistoricMedia\HistoricProcessingResultInventory;
 use App\Services\HistoricMedia\HistoricScripturePassageRequirements;
+use App\Services\HistoricMedia\ProductionSermonBinding;
 use App\Support\CanonicalJson;
 use DateTimeImmutable;
 use Illuminate\Database\Eloquent\Model;
@@ -658,9 +661,7 @@ class ConvergeHistoricChurchService
                 $servicePlan,
                 $mediaBundle,
                 $convergenceBundle,
-                $mediaPlan,
                 $mediaPayload,
-                $convergencePlan,
                 $mediaPlanHash,
                 $convergencePlanHash,
                 &$createdAssets,
@@ -672,9 +673,7 @@ class ConvergeHistoricChurchService
                     $servicePlan,
                     $mediaBundle,
                     $convergenceBundle,
-                    $mediaPlan,
                     $mediaPayload,
-                    $convergencePlan,
                     $mediaPlanHash,
                     $convergencePlanHash,
                     &$createdAssets,
@@ -695,7 +694,7 @@ class ConvergeHistoricChurchService
                     );
                     $phase = self::PHASE_PERSIST_MEDIA;
                     $mediaPersistStartedAt = hrtime(true);
-                    $mediaResult = $this->mediaImporter->persistPreparedService($mediaPlan, $mediaPlanHash);
+                    $mediaResult = $this->mediaImporter->persistPreparedService($mediaPlan, $mediaPlanHash, deferServiceItemLinks: true);
                     $mediaPersistSeconds = $this->elapsedSince($mediaPersistStartedAt);
                     $createdAssets = $mediaResult['created_assets'];
                     $run = $mediaResult['processing_log'];
@@ -732,9 +731,16 @@ class ConvergeHistoricChurchService
                         false,
                     );
                     $phase = self::PHASE_LINK_SECTIONS;
-                    $this->linkSectionsAndSongVideos($service, $sections);
+                    /** Existing graphs already passed link verification. Re-inferring links can temporarily displace an explicit bundle link. */
+                    if ($mediaPlan->classification !== HistoricImportClassification::AlreadyPresent->value
+                        || $convergencePlan->classification !== HistoricImportClassification::AlreadyPresent->value) {
+                        $this->linkSectionsAndSongVideos($service, $sections);
+                    }
+                    app(HistoricMediaGraphPersister::class)->attachReviewedServiceItems(
+                        $service, $run->processing_id, $mediaPayload['media_graph']['sections'], $sections,
+                    );
                     $phase = self::PHASE_VERIFY_GRAPH;
-                    $this->verifyMediaGraph($run, $mediaPayload['media_graph']);
+                    $this->verifyMediaGraph($run, $mediaPlan);
                     $phase = self::PHASE_COMMIT;
 
                     return [
@@ -1210,7 +1216,7 @@ class ConvergeHistoricChurchService
 
             $metadata = is_array($assertion['metadata'] ?? null) ? $assertion['metadata'] : [];
             $sectionKey = $metadata['livestream_service_section_key'] ?? null;
-            unset($metadata['livestream_service_section_key']);
+            $metadata = PortableChurchServiceSourceRevision::restoreProcessingIdentity($metadata, $run->processing_id);
 
             if (is_string($sectionKey)) {
                 $section = $sections[$sectionKey] ?? null;
@@ -1219,11 +1225,10 @@ class ConvergeHistoricChurchService
                     throw new RuntimeException("Livestream assertion references unknown section {$sectionKey}.");
                 }
 
-                $metadata['livestream_processing_id'] = $run->processing_id;
                 $metadata['livestream_service_section_id'] = $section->id;
             }
 
-            $assertion['metadata'] = $metadata === [] ? null : $metadata;
+            $assertion['metadata'] = $metadata;
 
             return $assertion;
         }, $payload['assertions']));
@@ -1242,6 +1247,7 @@ class ConvergeHistoricChurchService
                 capturedAt: Carbon::parse($payload['captured_at']),
             ),
             dispatchEvents: false,
+            portableRevision: PortableChurchServiceSourceRevision::verify(ChurchServiceSource::Livestream, $payload),
         );
 
         if (! hash_equals($payload['revision_hash'], $result->sourceRecord->revision_hash)) {
@@ -1267,12 +1273,14 @@ class ConvergeHistoricChurchService
             ->update(['church_service_id' => $service->id]);
     }
 
-    /** @param array<string, mixed> $graph */
-    private function verifyMediaGraph(MediaProcessingLog $run, array $graph): void
+    private function verifyMediaGraph(MediaProcessingLog $run, HistoricProcessingResultImportPlan $plan): void
     {
         $actual = $this->inventory->build($run->fresh() ?? $run);
+        $bindings = app(ProductionSermonBinding::class);
+        $expectedHash = $bindings->comparableHash($plan->service['media_graph'], $plan->productionBinding, expected: true);
+        $actualHash = $bindings->comparableHash($actual, $plan->productionBinding);
 
-        if (! hash_equals($graph['logical_hash'], $actual['logical_hash'])) {
+        if (! hash_equals($expectedHash, $actualHash)) {
             throw new RuntimeException('Linked historic media graph differs from the imported portable graph.');
         }
 

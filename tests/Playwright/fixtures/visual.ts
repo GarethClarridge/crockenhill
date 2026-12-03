@@ -15,6 +15,10 @@ const FREEZE_STYLES = `
   [class*="phpdebugbar"] {
     display: none !important;
   }
+  /* Date-driven content (e.g. the home page Christmas banner) would make baselines depend on the calendar. */
+  [data-seasonal] {
+    display: none !important;
+  }
 `;
 
 async function stabilise(page: Page): Promise<void> {

@@ -530,6 +530,127 @@ class RecomputeSectionReviewFlagsCommandTest extends TestCase
         $this->assertFalse($section->fresh()->needs_manual_review);
     }
 
+    #[Test]
+    public function it_confirms_a_stored_suspect_transcript_match_the_plan_and_the_slides_name(): void
+    {
+        $section = $this->inferredSong([
+            'review_flags' => [SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT],
+            'transcript_song_match' => ['confidence' => 1.0],
+            'identity_sources' => ['heard', 'planned', 'projected'],
+        ]);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])
+            ->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame(ServiceSectionSongMatchType::Confirmed, $section->song_match_type);
+        $this->assertSame([], $section->metadata['review_flags']);
+        $this->assertFalse($section->needs_manual_review);
+    }
+
+    #[Test]
+    public function it_keeps_a_stored_suspect_transcript_match_only_the_plan_and_the_damaged_words_name(): void
+    {
+        $section = $this->inferredSong([
+            'review_flags' => [SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT],
+            'transcript_song_match' => ['confidence' => 1.0],
+            'identity_sources' => ['heard', 'sung', 'planned'],
+        ]);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])
+            ->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame(ServiceSectionSongMatchType::Inferred, $section->song_match_type);
+        $this->assertSame([SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT], $section->metadata['review_flags']);
+        $this->assertTrue($section->needs_manual_review);
+    }
+
+    #[Test]
+    public function it_confirms_a_stored_below_floor_match_the_slides_and_another_source_agree_on(): void
+    {
+        $section = $this->inferredSong([
+            'review_flags' => [],
+            'transcript_song_match' => ['confidence' => 0.62],
+            'identity_sources' => ['heard', 'sung', 'projected'],
+        ]);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])
+            ->assertSuccessful();
+
+        $this->assertSame(ServiceSectionSongMatchType::Confirmed, $section->fresh()->song_match_type);
+    }
+
+    #[Test]
+    public function it_stops_asking_about_a_stored_out_of_order_song_the_slides_identify(): void
+    {
+        $section = $this->inferredSong([
+            'review_flags' => [ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION],
+            'identity_sources' => ['heard', 'projected', 'planned'],
+        ]);
+        $section->forceFill(['song_match_type' => ServiceSectionSongMatchType::Confirmed])->save();
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $section->refresh();
+        $this->assertSame([], $section->metadata['review_flags']);
+        $this->assertFalse($section->needs_manual_review);
+    }
+
+    #[Test]
+    public function it_keeps_asking_about_an_unconfirmed_out_of_order_song(): void
+    {
+        $section = $this->inferredSong([
+            'review_flags' => [ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION],
+            'identity_sources' => ['sung'],
+        ]);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])->assertSuccessful();
+
+        $this->assertContains(ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION, $section->fresh()->metadata['review_flags']);
+        $this->assertTrue($section->fresh()->needs_manual_review);
+    }
+
+    #[Test]
+    public function it_stops_asking_about_a_stored_birthday_song(): void
+    {
+        $service = ChurchService::factory()->create(['needs_review' => true]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $this->livestreamRun($service)->id,
+            'section_type' => ServiceSectionType::Song,
+            'song_match_type' => ServiceSectionSongMatchType::Unmatched,
+            'title' => 'Happy birthday',
+            'needs_manual_review' => true,
+            'metadata' => ['review_flags' => ['unmatched_song_section'], 'review_reason' => 'unmatched_song_section'],
+        ]);
+
+        $this->artisan('services:recompute-section-review-flags', ['--execute' => true])
+            ->assertSuccessful();
+
+        $section->refresh();
+        $this->assertNull($section->song_match_type);
+        $this->assertFalse($section->needs_manual_review);
+        $this->assertTrue($section->isBirthdaySong());
+        $this->assertArrayNotHasKey('review_reason', $section->metadata->toArray());
+        $this->assertFalse($service->fresh()->needs_review);
+    }
+
+    /**
+     * @param  array<string, mixed>  $metadata
+     */
+    private function inferredSong(array $metadata): ServiceSection
+    {
+        $service = ChurchService::factory()->create(['needs_review' => false]);
+
+        return ServiceSection::factory()->create([
+            'media_processing_log_id' => $this->livestreamRun($service)->id,
+            'section_type' => ServiceSectionType::Song,
+            'song_match_type' => ServiceSectionSongMatchType::Inferred,
+            'needs_manual_review' => $metadata['review_flags'] !== [],
+            'metadata' => $metadata,
+        ]);
+    }
+
     /**
      * @param  array<string, mixed>  $metadata
      */

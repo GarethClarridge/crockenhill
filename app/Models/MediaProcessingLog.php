@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Actions\RedetectForCorpusRerun;
 use App\Actions\RedetectStructureOnRecoveredEvidence;
+use App\Actions\RescreenTranscriptHolds;
 use App\Actions\RetranscribeForCorpusRerun;
 use App\Actions\WithdrawCorpusRerunRound;
 use App\Data\ChurchServiceTranscript;
@@ -16,9 +17,12 @@ use App\Data\ProcessingMetadataCast;
 use App\Data\SermonAnalysis;
 use App\Data\SermonAnalysisCast;
 use App\Data\ServiceSermonAbsence;
+use App\Data\ServiceSourceMap;
 use App\Data\ServiceStructure;
+use App\Data\SourceMediaCapabilities;
 use App\Enums\AudioProfile;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Enums\SermonVideoQualityStatus;
@@ -54,6 +58,7 @@ use InvalidArgumentException;
  * @property string $processing_id
  * @property int|null $historic_import_operation_id
  * @property MediaType $processing_type
+ * @property ProcessingIntent|null $processing_intent
  * @property ProcessingStatus $status
  * @property string|null $current_step
  * @property string|null $error_message
@@ -166,6 +171,7 @@ class MediaProcessingLog extends Model
         'processing_id',
         'historic_import_operation_id',
         'processing_type',
+        'processing_intent',
         'status',
         'current_step',
         'error_message',
@@ -230,6 +236,7 @@ class MediaProcessingLog extends Model
         return [
             'id' => 'integer',
             'processing_type' => MediaType::class,
+            'processing_intent' => ProcessingIntent::class,
             'status' => ProcessingStatus::class,
             'ai_analysis' => SermonAnalysisCast::class,
             'processing_metadata' => ProcessingMetadataCast::class,
@@ -376,6 +383,25 @@ class MediaProcessingLog extends Model
     }
 
     /**
+     * Runs of a whole service, whatever their medium: the SQL mirror of isWholeServiceRun().
+     *
+     * @param  Builder<MediaProcessingLog>  $query
+     * @return Builder<MediaProcessingLog>
+     */
+    public function scopeWholeService(Builder $query): Builder
+    {
+        return $query->where(function (Builder $query): void {
+            $query
+                ->where('processing_intent', ProcessingIntent::WholeService->value)
+                ->orWhere(function (Builder $query): void {
+                    $query
+                        ->whereNull('processing_intent')
+                        ->where('processing_type', MediaType::Livestream->value);
+                });
+        });
+    }
+
+    /**
      * @param  Builder<MediaProcessingLog>  $query
      * @return Builder<MediaProcessingLog>
      */
@@ -384,6 +410,7 @@ class MediaProcessingLog extends Model
         return $query->where(function (Builder $query): void {
             $query
                 ->where('processing_type', MediaType::Livestream->value)
+                ->orWhere('processing_intent', ProcessingIntent::WholeService->value)
                 ->orWhere(function (Builder $query): void {
                     $query
                         ->where('processing_type', MediaType::Video->value)
@@ -1050,14 +1077,18 @@ class MediaProcessingLog extends Model
 
     /**
      * Whether historic promotion may replace this run's already-promoted sermon
-     * video. See {@see self::authoriseVideoReplacementOnPromotion()}.
+     * assets. See {@see self::authoriseVideoReplacementOnPromotion()}.
+     *
+     * A request still pending at promotion counts too: an audio-only re-cut stores no video, so
+     * nothing spends the request and hands it on, and its fixed-path transcript was refused against
+     * the old cut's (537, 2026-12-02). Promotion spends either once every asset is verified.
      */
     public function permitsPromotionVideoReplacement(): bool
     {
-        return (bool) data_get(
-            $this->processing_metadata?->toArray(),
-            're_extraction.replacement_authorised'
-        );
+        $metadata = $this->processing_metadata?->toArray();
+
+        return (bool) data_get($metadata, 're_extraction.replacement_authorised')
+            || (bool) data_get($metadata, 're_extraction.requested');
     }
 
     /**
@@ -1141,6 +1172,23 @@ class MediaProcessingLog extends Model
     public function sermonDurationForRecord(): ?float
     {
         return $this->observedSermonMediaDuration() ?? $this->extractedSermonMediaDuration();
+    }
+
+    /**
+     * The MP3's own measured length, in seconds, or null when the cut recorded none. It is measured
+     * apart from the video because J4b can take a gap out of the MP3 alone (review finding 5).
+     */
+    public function sermonAudioDurationForRecord(): ?float
+    {
+        $duration = data_get($this->processing_metadata?->toArray(), 'trim.audio_duration');
+
+        if (! is_numeric($duration)) {
+            return null;
+        }
+
+        $duration = (float) $duration;
+
+        return is_finite($duration) && $duration > 0.0 ? $duration : null;
     }
 
     /**
@@ -1559,9 +1607,12 @@ class MediaProcessingLog extends Model
      * correctly re-sliced sermon then read as stale, and a re-transcription
      * without a re-slice would have read as current.
      *
+     * The run's transcript holds are then screened against the new cues.
+     *
      * @param  list<SuspectTranscriptBlockShape>|null  $suspectBlocks
+     * @return array{repetition: array{raised: int, withdrawn: int}, derivation: array{raised: int, withdrawn: int}}
      */
-    public function installServiceTranscript(string $path, ChurchServiceTranscript $transcript, ?array $suspectBlocks = null): void
+    public function installServiceTranscript(string $path, ChurchServiceTranscript $transcript, ?array $suspectBlocks = null): array
     {
         $contentHash = self::hashServiceTranscriptContent($transcript);
 
@@ -1577,6 +1628,8 @@ class MediaProcessingLog extends Model
 
             return $metadata;
         });
+
+        return app(RescreenTranscriptHolds::class)($this, $transcript);
     }
 
     /**
@@ -1901,7 +1954,7 @@ class MediaProcessingLog extends Model
      */
     public function putExclusion(string $reason, array $evidence): void
     {
-        if (! in_array($reason, self::EXCLUSION_REASONS, true)) {
+        if (! in_array($reason, self::EXCLUSION_REASONS, true)) { // @phpstan-ignore function.alreadyNarrowedType (Guard callers outside static analysis.)
             throw new InvalidArgumentException(sprintf('Unknown processing exclusion reason [%s].', $reason));
         }
 
@@ -2049,10 +2102,67 @@ class MediaProcessingLog extends Model
             && $this->videoProcessingMode() === self::VIDEO_PROCESSING_MODE_AUTO_TRIM;
     }
 
+    /**
+     * A whole service of any medium (a livestream, or an audio upload submitted as a
+     * whole service) or an auto-trimmed video goes through segmentation.
+     */
     public function usesSegmentationPipeline(): bool
     {
-        return $this->processing_type === MediaType::Livestream
+        return $this->isWholeServiceRun()
             || $this->isAutoTrimVideoRun();
+    }
+
+    /**
+     * The intent the run was submitted with, or for a run that predates
+     * intents, the one its medium always implied.
+     */
+    public function resolvedProcessingIntent(): ProcessingIntent
+    {
+        return $this->processing_intent ?? ProcessingIntent::legacyFor($this->processing_type);
+    }
+
+    public function isWholeServiceRun(): bool
+    {
+        return $this->resolvedProcessingIntent() === ProcessingIntent::WholeService;
+    }
+
+    /**
+     * The probed capabilities of the run's source, when they were recorded.
+     */
+    public function sourceCapabilities(): ?SourceMediaCapabilities
+    {
+        return SourceMediaCapabilities::fromArray(
+            data_get($this->processing_metadata?->toArray(), 'source_capabilities')
+        );
+    }
+
+    public function putSourceCapabilities(SourceMediaCapabilities $capabilities): void
+    {
+        $this->writeProcessingMetadata(static function (array $processingMetadata) use ($capabilities): array {
+            $processingMetadata['source_capabilities'] = $capabilities->toArray();
+
+            return $processingMetadata;
+        });
+    }
+
+    /**
+     * Where each part of a multi-part service recording sits on the axis the
+     * run analyses, when its source was assembled from parts.
+     */
+    public function serviceSourceMap(): ?ServiceSourceMap
+    {
+        return ServiceSourceMap::fromArray(
+            data_get($this->processing_metadata?->toArray(), 'service_source')
+        );
+    }
+
+    public function putServiceSourceMap(ServiceSourceMap $map): void
+    {
+        $this->writeProcessingMetadata(static function (array $processingMetadata) use ($map): array {
+            $processingMetadata['service_source'] = $map->toArray();
+
+            return $processingMetadata;
+        });
     }
 
     public function canUseManualSermonReview(): bool
@@ -2060,11 +2170,33 @@ class MediaProcessingLog extends Model
         return $this->usesSegmentationPipeline();
     }
 
-    public static function makeDedupKey(string $fileHash, MediaType $mediaType, string $videoMode, ?int $ownerUserId): string
+    /**
+     * A whole service recorded as sound is a different request from the same file uploaded as a
+     * sermon, so its intent is part of the key. Every other key is exactly as it always was.
+     */
+    public static function makeDedupKey(string $fileHash, MediaType $mediaType, string $videoMode, ?int $ownerUserId, ?ProcessingIntent $intent = null): string
     {
         $callerScope = $ownerUserId === null ? 'system' : "user:{$ownerUserId}";
+        $key = "{$fileHash}:{$callerScope}:{$mediaType->value}:{$videoMode}";
 
-        return "{$fileHash}:{$callerScope}:{$mediaType->value}:{$videoMode}";
+        return $mediaType === MediaType::Audio && $intent === ProcessingIntent::WholeService ? "{$key}:whole_service" : $key;
+    }
+
+    /**
+     * Identity of a service recorded in parts: its parts' hashes in playing
+     * order, so a reordered membership is a different service.
+     *
+     * @param  list<string>  $orderedPartSha256s
+     */
+    public static function serviceMembershipHash(array $orderedPartSha256s): string
+    {
+        $members = [];
+
+        foreach ($orderedPartSha256s as $index => $sha256) {
+            $members[] = ($index + 1).':'.$sha256;
+        }
+
+        return hash('sha256', "service-parts:v1\n".implode("\n", $members));
     }
 
     public function buildDedupKey(): ?string
@@ -2077,13 +2209,15 @@ class MediaProcessingLog extends Model
             $this->file_hash,
             $this->processing_type,
             $this->videoProcessingMode(),
-            $this->owner_user_id
+            $this->owner_user_id,
+            $this->processing_intent,
         );
     }
 
     public function processingPipelineProfile(): string
     {
         return match (true) {
+            $this->processing_type === MediaType::Audio && $this->isWholeServiceRun() => 'service_audio',
             $this->processing_type === MediaType::Audio => 'audio',
             $this->processing_type === MediaType::Livestream => 'livestream',
             $this->isAutoTrimVideoRun() => 'video_auto_trim',

@@ -6,10 +6,12 @@ namespace App\Services\ChurchService\Structure;
 
 use App\Data\ServiceStructure;
 use App\Enums\ChurchServiceItemSource;
+use App\Enums\ChurchServiceSource;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchServiceItem;
+use App\Models\ChurchServiceItemAssertion;
+use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
-use App\Models\ServiceSection;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
@@ -18,6 +20,15 @@ use Throwable;
 /** Fail closed when a banked ensemble is incomplete or has unresolved claims. */
 class EnsembleReviewGate
 {
+    /**
+     * Refuse a cut whose sections have not taken the banked composition and answers: the
+     * projection stamp must match them, and an answer saved without a re-sync refuses. An open
+     * question does not refuse here (G7 finding B, 2026-12-02): it flags the section it
+     * concerns, and the run's own gates hold that output — {@see self::requiresReview()} with
+     * the plan's spans for the sermon, the flag for publication candidates. Refusing on any
+     * flag (10-03, before the stamp existed) left runs like canary 163 able to run but never
+     * re-cut.
+     */
     public function projectionRefusal(MediaProcessingLog $log): ?string
     {
         $metadata = $log->processing_metadata?->toArray() ?? [];
@@ -35,9 +46,7 @@ class EnsembleReviewGate
         if ($provenance === null
             || ! is_array($projected)
             || ($composition['sections_synced'] ?? null) === false
-            || ($provenance !== $projected && $this->provenance($metadata, canonical: false) !== $projected)
-            || ServiceSection::query()->where('media_processing_log_id', $log->id)
-                ->whereJsonContains('metadata->review_flags', ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES)->exists()) {
+            || ($provenance !== $projected && $this->provenance($metadata, canonical: false) !== $projected)) {
             return 'Banked composition/answers are not reflected in projected sections; run historic-import:rerun-recompose before extraction.';
         }
 
@@ -322,12 +331,15 @@ class EnsembleReviewGate
             return [];
         }
 
+        $detected = $this->livestreamAssertions($log->church_service_id);
+
         return array_values($log->churchService()->first()?->items()
             ->orderBy('position')
             ->orderBy('id')
             ->get()
             ->filter(fn (ChurchServiceItem $item): bool => collect($item->provenanceSources())
-                ->contains(fn (ChurchServiceItemSource $source): bool => ! $source->isDetected()))
+                ->contains(fn (ChurchServiceItemSource $source): bool => ! $source->isDetected())
+                && ! $this->restatesDetection($item, $detected))
             ->map(static fn (ChurchServiceItem $item): array => [
                 'id' => (int) $item->id,
                 'position' => (int) $item->position,
@@ -339,5 +351,57 @@ class EnsembleReviewGate
                     && is_array($item->metadata['livestream_projection'] ?? null),
             ])
             ->all() ?? []);
+    }
+
+    /**
+     * Register G19 (537, 2026-12-02): finalising a service to our own runs' structure gives each
+     * item `manual` provenance, yet an item that still says exactly what one of our runs' livestream
+     * assertions said is detected content, as the bundle read it. Only a manual assertion counts as
+     * restating one; any other human source, or any edit to the content, stays new evidence.
+     *
+     * @param  array<string, ChurchServiceItemAssertion>  $detected
+     */
+    private function restatesDetection(ChurchServiceItem $item, array $detected): bool
+    {
+        $sources = $item->provenanceSources();
+        $processingId = $item->metadata['livestream_processing_id'] ?? null;
+        $sectionId = $item->metadata['livestream_service_section_id'] ?? null;
+
+        if ($sources === [] || ! is_string($processingId) || ! is_int($sectionId)
+            || collect($sources)->contains(fn (ChurchServiceItemSource $source): bool => ! $source->isDetected() && $source !== ChurchServiceItemSource::Manual)) {
+            return false;
+        }
+
+        $assertion = $detected[strtolower($processingId).':'.$sectionId] ?? null;
+
+        return $assertion instanceof ChurchServiceItemAssertion
+            && $assertion->type === $item->type
+            && $assertion->section_type === $item->section_type
+            && $assertion->title === $item->title
+            && ($assertion->song_id === null ? null : (int) $assertion->song_id) === $item->song_id;
+    }
+
+    /**
+     * Every livestream assertion on the service, keyed by its run's processing id and section id.
+     *
+     * @return array<string, ChurchServiceItemAssertion>
+     */
+    private function livestreamAssertions(int $churchServiceId): array
+    {
+        $assertions = [];
+
+        foreach (ChurchServiceSourceRecord::query()
+            ->with('assertions')
+            ->where('church_service_id', $churchServiceId)
+            ->where('source', ChurchServiceSource::Livestream)
+            ->get() as $record) {
+            $processingId = strtolower(strtok((string) $record->source_key, '|') ?: '');
+
+            foreach ($record->assertions as $assertion) {
+                $assertions[$processingId.':'.$assertion->assertion_key] = $assertion;
+            }
+        }
+
+        return $assertions;
     }
 }

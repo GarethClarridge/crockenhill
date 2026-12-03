@@ -15,7 +15,9 @@ use App\Services\Song\SongLyricIdentityCheck;
  * present the catalogued title, and therefore whether the section's match is
  * Confirmed or merely Inferred.
  *
- * Confidence must clear the write-back threshold, and the evidence must not
+ * Confidence must clear the write-back threshold, unless the projected slides and a second
+ * source name the same song: any two sources is enough (register S3), and the score then
+ * only measures how well OCR text fits the lyrics. The evidence must also not
  * already contradict itself. A chapter-marker mismatch scored 0.98–1.000 in
  * measured cases, while a title inferred from text inside a suspect transcript
  * block merely lets the damaged evidence corroborate itself. A title whose
@@ -49,8 +51,9 @@ class SongCatalogueTitlePolicy
      * what separates a Confirmed match from an Inferred one.
      *
      * @param  array<int, string>  $reviewFlags
+     * @param  array<int, mixed>  $sources  the independent sources agreeing on the song
      */
-    public static function writesCatalogueTitle(?float $confidence, array $reviewFlags): bool
+    public static function writesCatalogueTitle(?float $confidence, array $reviewFlags, array $sources = []): bool
     {
         if ($confidence === null) {
             return false;
@@ -72,15 +75,46 @@ class SongCatalogueTitlePolicy
             return false;
         }
 
+        if (count($sources) >= 2 && in_array('projected', $sources, true)) {
+            return true;
+        }
+
         return $confidence >= self::writebackThreshold();
     }
 
     /**
-     * @param  array<int, string>  $reviewFlags
+     * Whether a title taken from a suspect transcript block still waits for evidence from
+     * outside the transcript. The order of service is that evidence only beside the projected
+     * slides: the structure model writes the title "as heard" with the planned titles in its
+     * prompt, so inside a damaged block "heard" can echo "planned", and "sung" reads the same
+     * damaged words.
+     *
+     * @param  array<int, mixed>  $sources
      */
-    public static function matchTypeFor(?float $confidence, array $reviewFlags): ServiceSectionSongMatchType
+    public static function suspectTranscriptVetoStands(array $sources): bool
     {
-        return self::writesCatalogueTitle($confidence, $reviewFlags)
+        return array_diff(['planned', 'projected'], $sources) !== [];
+    }
+
+    /**
+     * Whether a confirmed song's place out of printed order needs no question (register S14).
+     * The flag guards against the detector swapping two songs; the section's own singing or its
+     * projected slides naming this song rules that out. A plan and an announcement do not.
+     *
+     * @param  array<int, mixed>  $sources
+     */
+    public static function performanceExplainsOrder(array $sources): bool
+    {
+        return array_intersect(['sung', 'projected'], $sources) !== [];
+    }
+
+    /**
+     * @param  array<int, string>  $reviewFlags
+     * @param  array<int, mixed>  $sources
+     */
+    public static function matchTypeFor(?float $confidence, array $reviewFlags, array $sources = []): ServiceSectionSongMatchType
+    {
+        return self::writesCatalogueTitle($confidence, $reviewFlags, $sources)
             ? ServiceSectionSongMatchType::Confirmed
             : ServiceSectionSongMatchType::Inferred;
     }

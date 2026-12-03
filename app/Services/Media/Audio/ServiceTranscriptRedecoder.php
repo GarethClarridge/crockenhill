@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Media\Audio;
 
 use App\Data\ChurchServiceTranscript;
-use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
 use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
@@ -55,8 +54,8 @@ final class ServiceTranscriptRedecoder
             return $this->unassessable(sprintf('run is %s, not completed', $run->status->value));
         }
 
-        if ($run->processing_type !== MediaType::Livestream) {
-            return $this->unassessable('run is not a livestream pipeline');
+        if (! $run->isWholeServiceRun()) {
+            return $this->unassessable('run is not a whole-service pipeline');
         }
 
         $context = $run->historicStagingContext();

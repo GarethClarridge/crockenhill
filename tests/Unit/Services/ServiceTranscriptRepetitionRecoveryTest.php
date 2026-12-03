@@ -7,6 +7,7 @@ namespace Tests\Unit\Services;
 use App\Data\ChurchServiceTranscript;
 use App\Data\SuspectTranscriptBlock;
 use App\Services\Media\Audio\ServiceTranscriptRepetitionRecovery;
+use App\Services\Media\Audio\ServiceTranscriptRepetitionScreen;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -149,6 +150,107 @@ class ServiceTranscriptRepetitionRecoveryTest extends TestCase
 
         self::assertSame(0, $result->recovered);
         self::assertSame('repetition_retry_empty', $result->transcript->unobservableWindows[0]['reason']);
+    }
+
+    /**
+     * Run 1323 (§14.5c L4, 2026-11-23): the screen returns two overlapping blocks over the closing
+     * hymn's loop. Only the second retry heard "For God so loved the world…", but its midpoint is in
+     * the first block, whose retry heard nothing there, so the opening of John 3:16 vanished. Each
+     * word a retry heard is written back exactly once.
+     */
+    #[Test]
+    public function overlapping_blocks_keep_every_retry_cue_once(): void
+    {
+        $fixture = json_decode((string) file_get_contents(base_path('tests/Fixtures/TranscriptRepetition/run-1323-overlapping-loop-blocks.json')), true);
+        $transcript = ChurchServiceTranscript::fromCues($fixture['cues'], 3900.0, ChurchServiceTranscript::SOURCE_LOCAL_WHISPER);
+        $heard = [
+            ['start' => 3560.0, 'end' => 3570.0, 'text' => 'Oh, for grace to trust Him more.'],
+            ['start' => 3575.0, 'end' => 3578.0, 'text' => 'Amen.'],
+            ['start' => 3596.0, 'end' => 3601.47, 'text' => 'For God so loved the world that he gave his one and only'],
+            ['start' => 3601.47, 'end' => 3606.76, 'text' => 'Son, that whoever believes in him shall not perish but have eternal life.'],
+            ['start' => 3616.58, 'end' => 3628.48, 'text' => 'Lord, we want to thank you for our time together this morning.'],
+        ];
+
+        $result = app(ServiceTranscriptRepetitionRecovery::class)->recover(
+            $transcript,
+            static fn (float $start, float $end): ChurchServiceTranscript => ChurchServiceTranscript::fromCues(
+                array_values(array_map(
+                    static fn (array $cue): array => ['start' => $cue['start'] - $start, 'end' => $cue['end'] - $start, 'text' => $cue['text']],
+                    // As on 1323: the earlier block's longer retry opens in singing and hears
+                    // nothing after the Amen; only the later block's retry hears the verse.
+                    array_filter($heard, static fn (array $cue): bool => $cue['end'] > $start && $cue['start'] < $end
+                        && ! ($start < 3500.0 && $cue['start'] > 3582.0 && $cue['start'] < 3610.0)),
+                )),
+                $end - $start,
+                ChurchServiceTranscript::SOURCE_LOCAL_WHISPER,
+            ),
+        );
+
+        $texts = array_column($result->transcript->cues, 'text');
+        foreach ($heard as $cue) {
+            self::assertSame(1, count(array_keys($texts, $cue['text'], true)), $cue['text']);
+        }
+        self::assertNotContains('"Oh, for grace to trust him."', $texts);
+    }
+
+    /**
+     * The mirror of 1323 (review finding 8a): the earlier block's retry hears the words and the later
+     * block's retry, over the shared span, hears nothing. The later pass must not wipe what the earlier
+     * one kept, nor mark the shared span unobservable under them.
+     */
+    #[Test]
+    public function a_later_empty_retry_leaves_the_words_an_overlapping_retry_kept(): void
+    {
+        $fixture = json_decode((string) file_get_contents(base_path('tests/Fixtures/TranscriptRepetition/run-1323-overlapping-loop-blocks.json')), true);
+        $transcript = ChurchServiceTranscript::fromCues($fixture['cues'], 3900.0, ChurchServiceTranscript::SOURCE_LOCAL_WHISPER);
+        $blocks = app(ServiceTranscriptRepetitionScreen::class)->screen($transcript);
+        self::assertGreaterThanOrEqual(2, count($blocks));
+        usort($blocks, static fn (SuspectTranscriptBlock $a, SuspectTranscriptBlock $b): int => $a->start <=> $b->start);
+        $laterStart = max(0.0, $blocks[1]->start - 30.0);
+        $heard = [
+            ['start' => 3596.0, 'end' => 3601.47, 'text' => 'For God so loved the world that he gave his one and only'],
+            ['start' => 3601.47, 'end' => 3606.76, 'text' => 'Son, that whoever believes in him shall not perish but have eternal life.'],
+        ];
+
+        $result = app(ServiceTranscriptRepetitionRecovery::class)->recover(
+            $transcript,
+            static fn (float $start, float $end): ChurchServiceTranscript => ChurchServiceTranscript::fromCues(
+                $start >= $laterStart
+                    ? []
+                    : array_values(array_map(
+                        static fn (array $cue): array => ['start' => $cue['start'] - $start, 'end' => $cue['end'] - $start, 'text' => $cue['text']],
+                        array_filter($heard, static fn (array $cue): bool => $cue['end'] > $start && $cue['start'] < $end),
+                    )),
+                $end - $start,
+                ChurchServiceTranscript::SOURCE_LOCAL_WHISPER,
+            ),
+        );
+
+        $texts = array_column($result->transcript->cues, 'text');
+        foreach ($heard as $cue) {
+            self::assertSame(1, count(array_keys($texts, $cue['text'], true)), $cue['text']);
+        }
+        foreach ($result->transcript->unobservableWindows as $window) {
+            foreach ($heard as $cue) {
+                self::assertFalse($window['start'] < $cue['end'] && $window['end'] > $cue['start'], 'kept words lie inside an unobservable window');
+            }
+        }
+    }
+
+    /** A sound cue that only starts inside the block's edge is on the outside by its midpoint, and stays. */
+    #[Test]
+    public function a_sound_cue_straddling_the_block_edge_is_kept(): void
+    {
+        $cues = $this->transcriptWithLoop()->cues;
+        $cues[0] = ['start' => 60.0, 'end' => 101.0, 'text' => 'And so we come to the sermon.'];
+        $transcript = ChurchServiceTranscript::fromCues($cues, 1000.0, ChurchServiceTranscript::SOURCE_MOCK);
+
+        $result = app(ServiceTranscriptRepetitionRecovery::class)->recover(
+            $transcript,
+            fn (float $start, float $end, SuspectTranscriptBlock $block): ChurchServiceTranscript => $this->decode($start, $block),
+        );
+
+        self::assertContains('And so we come to the sermon.', array_column($result->transcript->cues, 'text'));
     }
 
     private function decode(float $windowStart, SuspectTranscriptBlock $block): ChurchServiceTranscript

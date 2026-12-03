@@ -83,9 +83,11 @@ class SermonExtractionPlanResolver
      * Recompute composition after detection or review. Keep a review decision only while
      * its section and evidence identity remains unchanged.
      *
+     * A candidate transcript is a preview, and so is `persist: false`: neither writes.
+     *
      * @return array<string, mixed>
      */
-    public function compose(MediaProcessingLog $log, ?ChurchServiceTranscript $transcript = null, bool $bankReviewOnly = false): array
+    public function compose(MediaProcessingLog $log, ?ChurchServiceTranscript $transcript = null, bool $bankReviewOnly = false, bool $persist = true): array
     {
         $sections = array_values($log->serviceSections()->orderBy('start_time')->orderBy('id')->get()->all());
         $identity = $this->inputIdentity($log, $sections, $transcript);
@@ -195,6 +197,21 @@ class SermonExtractionPlanResolver
             } elseif ($prayers !== []) {
                 $risks[] = ['kind' => 'sermon_prayer_membership_unresolved', 'detail' => 'Choose the concluding prayer: intervening sections or multiple prayers make membership uncertain.'];
             }
+            foreach ($selected as $part) {
+                if ($part->section_type === ServiceSectionType::BibleReading
+                    && in_array(ServiceStructureValidator::FLAG_LOW_CONFIDENCE, $part->metadata->reviewFlags ?? [], true)) {
+                    // Operator 2026-11-27, amending K11: no sermon is cut before every part of it is
+                    // confirmed. A reading's own low confidence asks nothing (it makes no clip of its
+                    // own); cut with the sermon, it is asked here, once (1346 lost its last verse).
+                    $risks[] = [
+                        'kind' => 'sermon_reading_bounds_unconfirmed',
+                        'section_id' => $part->id,
+                        'detail' => sprintf('Reading %s (%.3f–%.3fs) was placed with low confidence: confirm where it starts and ends before the sermon is cut with it.',
+                            $part->metadata->readingReference ?? '#'.$part->id, (float) $part->start_time, (float) $part->end_time),
+                        'semantic_identity' => $this->reviewSectionIdentity($part, $sections),
+                    ];
+                }
+            }
             try {
                 foreach ($this->uncoveredSpeech($log, $sections, $selected, $sermon->id, $transcript) as $cue) {
                     $risks[] = ['kind' => 'sermon_uncovered_speech', 'detail' => sprintf('Speech outside identified sections at %.3f–%.3fs: %s', $cue['start'], $cue['end'], $cue['text'])];
@@ -244,11 +261,11 @@ class SermonExtractionPlanResolver
             'method' => 'identified_sections',
             'decision' => $risks === [] ? 'section_exact' : 'review',
         ];
-        if ($transcript !== null) {
+        if ($transcript !== null || ! $persist) {
             return $composition;
         }
         $upgrade = null;
-        if ($reviewedSelection !== null && is_array($review) && ! array_key_exists('identity_version', $review)) {
+        if ($reviewedSelection !== null && ! array_key_exists('identity_version', $review)) {
             $upgrade = [
                 ...$review,
                 'identity_version' => 2,
@@ -353,7 +370,7 @@ class SermonExtractionPlanResolver
             $claimed = $previous !== null && array_any($sections, static fn (ServiceSection $section): bool => ! in_array($section, $selected, true)
                 && $section->start_time < $span['start_time'] && $section->end_time > $previous['end_time']);
 
-            if ($last !== null && $previous !== null && self::SILENT_GAP_SECONDS + 0.001 >= $span['start_time'] - $previous['end_time'] && ! $claimed) {
+            if ($last !== null && self::SILENT_GAP_SECONDS + 0.001 >= $span['start_time'] - $previous['end_time'] && ! $claimed) {
                 if ($isSermonPart($parts[$last]) && $isSermonPart($selected[$index])) {
                     $joined[$last]['end_time'] = $span['end_time'];
 
@@ -518,6 +535,32 @@ class SermonExtractionPlanResolver
         return preg_match("/\\bI(?:'ve| have) (?:been preaching|had the opportunity to preach)\\b|\\bmy (?:choice of|preparation for (?:this|the)) sermon\\b/iu", $text) === 1;
     }
 
+    /**
+     * The `other` section an operator may add as the sermon's introduction: the earliest chosen section,
+     * running straight into the chosen reading with no section between, as K18 takes one by rule. The
+     * rules cannot always tell a preacher's own introduction from a leader's handover (canary 216, 11-30:
+     * a guest introducing himself names no passage, and his voice scored no further from the sermon than a handover), so
+     * the operator, who can hear it, chooses. Null when the selection opens on anything else.
+     *
+     * @param  list<ServiceSection>  $selected  The chosen sections in time order
+     */
+    private function reviewedIntroduction(MediaProcessingLog $log, array $selected): ?ServiceSection
+    {
+        [$first, $next] = [$selected[0] ?? null, $selected[1] ?? null];
+        if ($first?->section_type !== ServiceSectionType::Other || $next?->section_type !== ServiceSectionType::BibleReading) {
+            return null;
+        }
+        $end = (float) $first->end_time;
+        $readingStart = (float) $next->start_time;
+        if ($end > $readingStart + 0.001 || $readingStart - $end > self::UNACCOUNTED_GAP_SECONDS) {
+            return null;
+        }
+        $between = $log->serviceSections()->whereKeyNot([$first->id, $next->id])
+            ->where('start_time', '<', $readingStart)->where('end_time', '>', $end)->exists();
+
+        return $between ? null : $first;
+    }
+
     /** @param list<int> $sectionIds */
     public function reviewComposition(MediaProcessingLog $log, array $sectionIds, string $inputIdentity, int $userId): void
     {
@@ -532,10 +575,12 @@ class SermonExtractionPlanResolver
         if ($sections->count() !== count($sectionIds)) {
             throw new InvalidArgumentException('Composition contains a section outside this run.');
         }
+        $introduction = $this->reviewedIntroduction($log, array_values($sections->sortBy('start_time')->all()));
         foreach ($sections as $section) {
             if (! in_array($section->section_type, [ServiceSectionType::Sermon, ServiceSectionType::BibleReading, ServiceSectionType::Prayer], true)
-                && ! $this->continues($section, (int) $current['sermon_section_id'])) {
-                throw new InvalidArgumentException('Select only the sermon reading, sermon parts and concluding prayer.');
+                && ! $this->continues($section, (int) $current['sermon_section_id'])
+                && $section->id !== $introduction?->id) {
+                throw new InvalidArgumentException('Select only the sermon introduction, reading, sermon parts and concluding prayer.');
             }
         }
         if (! in_array($current['sermon_section_id'], $sectionIds, true)) {
@@ -559,10 +604,12 @@ class SermonExtractionPlanResolver
         $sermonEnd = (float) $sermonParts->max('end_time');
         $songStart = $log->serviceSections()->where('section_type', ServiceSectionType::Song)
             ->where('start_time', '>=', $sermonEnd)->min('start_time');
+        // Amended D1 (operator 10-11): the rules take the prayer directly before the sermon, so a review may keep it.
+        $prayerBefore = $log->serviceSections()->where('end_time', '<=', $sermonStart + 0.001)->orderByDesc('end_time')->orderByDesc('start_time')->first();
         foreach ($sections as $section) {
             // A reading running on into the sermon still comes before it: it ends where the sermon begins, as at a seam.
             if (($section->section_type === ServiceSectionType::BibleReading && $section->start_time >= $sermonStart)
-                || ($section->section_type === ServiceSectionType::Prayer
+                || ($section->section_type === ServiceSectionType::Prayer && $section->id !== $prayerBefore?->id
                     && ($section->start_time < $sermonEnd || ($songStart !== null && $section->end_time > $songStart)))) {
                 throw new InvalidArgumentException('Select the reading before the sermon and the concluding prayer before the post-sermon song.');
             }
@@ -708,9 +755,10 @@ class SermonExtractionPlanResolver
     }
 
     /**
-     * Whether a section's review state lets its cut go ahead, low confidence aside where it cannot
-     * question the cut (operator rulings 2026-10-13): a reading the composition cuts with its
-     * sermon (pattern D: 1235 and 1346 were held on it, and both were the readings), and a sermon
+     * Whether a section's review state lets its cut go ahead, low confidence aside where something
+     * else answers it: a reading the composition cuts with its sermon, whose doubt is the
+     * composition's own `sermon_reading_bounds_unconfirmed` question (operator 2026-11-27, amending
+     * pattern D of 2026-10-13: the sermon waits for that answer instead of being cut), and a sermon
      * the recording opens with (pattern B: seven evening recordings that are only the sermon,
      * 23–28 minutes from the preacher's first word, held for want of a reading to pair with).
      * A review that flag alone asked for goes with it.
@@ -745,16 +793,16 @@ class SermonExtractionPlanResolver
 
     /**
      * @param  array{section_id: int, start_time: float, end_time: float}|null  $heldSpanAuthority
-     * @return array{mode: 'single_span'|'concat_spans', source: 'service_sections', segments: list<array{start_time: float, end_time: float}>, metadata: array<string, mixed>}
+     * @return array{mode: 'single_span'|'concat_spans', source: 'service_sections', segments: list<array{start_time: float, end_time: float}>, audio_segments?: list<array{start_time: float, end_time: float}>|null, metadata: array<string, mixed>}
      */
-    public function resolve(MediaProcessingLog $processingLog, ?array $heldSpanAuthority = null, ?ChurchServiceTranscript $transcript = null): array
+    public function resolve(MediaProcessingLog $processingLog, ?array $heldSpanAuthority = null, ?ChurchServiceTranscript $transcript = null, bool $persist = true): array
     {
         // Composed afresh, never read back: a stored composition keeps its identity when the
         // membership rules change (964 kept a cut without its reading). Only the operator's
         // review is reused, and compose() keeps that by identity.
-        $composition = $this->compose($processingLog, $transcript);
+        $composition = $this->compose($processingLog, $transcript, persist: $persist);
         $sections = $processingLog->serviceSections()->orderBy('start_time')->orderBy('id')->get()->values()->all();
-        if ($transcript !== null) {
+        if ($transcript !== null || ! $persist) {
             foreach ($sections as $section) {
                 if ($section->id === ($composition['sermon_section_id'] ?? null)) {
                     $this->applyCompositionState($section, $composition);
@@ -846,6 +894,11 @@ class SermonExtractionPlanResolver
             'mode' => count($spans) > 1 ? 'concat_spans' : 'single_span',
             'source' => 'service_sections',
             'segments' => $spans,
+            // J4b: a video run's MP3 spans, where J4 splits a join the video keeps whole. A dead-feed excision takes
+            // the same interior seams out of the MP3's list; where that leaves the pair breaking its rule, the MP3 is cut with the video.
+            'audio_segments' => $excision['dead_feed_excisions'] === [] || $cuePlan['audio_segments'] === null
+                ? $cuePlan['audio_segments']
+                : app(DeadFeedExcision::class)->audioSegmentsAfter($processingLog, $selectedSections, $spans, $cuePlan['audio_segments']),
             'metadata' => [
                 ...$composition,
                 'cue_edge_widening' => $cuePlan['cue_edge_widening'],
@@ -871,6 +924,26 @@ class SermonExtractionPlanResolver
                 'structure_segments' => $structureSpans,
             ],
         ];
+    }
+
+    /**
+     * The edge audit of the sermon cut extraction would make, without writing anything. Edge
+     * questions are asked and answered on this plan and no other: an answer's key names the spans
+     * it was planned from, which composing changes (canary 241's reading runs on to its sermon).
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @throws OutputEdgeTimingsMissing
+     */
+    public function previewEdgeAudit(MediaProcessingLog $processingLog): array
+    {
+        $metadata = $this->resolve($processingLog, persist: false)['metadata'];
+
+        if (($metadata['reason'] ?? null) === 'edge_word_timings_missing') {
+            throw new OutputEdgeTimingsMissing((string) $metadata['edge_word_timings_error'], $metadata['edge_word_timings_window'] ?? null);
+        }
+
+        return $metadata['cue_edge_widening'] ?? [];
     }
 
     public function hasAutoExtractableSermonSection(MediaProcessingLog $processingLog): bool

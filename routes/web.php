@@ -18,6 +18,7 @@ use App\Http\Controllers\SermonAssetController;
 use App\Http\Controllers\SermonController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\SongVideoController;
+use App\Http\Middleware\RedirectAbsorbedSermon;
 use App\Livewire\Admin\CalendarEvents\EditCalendarEvent;
 use App\Livewire\Admin\CalendarEvents\ListCalendarEvents;
 use App\Livewire\Admin\ChurchServices\AddToService;
@@ -93,7 +94,7 @@ Route::get('/meetings/{meeting}/events', [CalendarController::class, 'eventsForM
 Route::get('/community/{meeting:slug}', [MeetingController::class, 'show'])->name('meetings.show');
 
 // Talk routes: every talk type, sermons first. Route names keep the `sermons.` prefix.
-Route::group(['prefix' => 'christ/talks'], function () {
+Route::group(['prefix' => 'christ/talks', 'middleware' => [RedirectAbsorbedSermon::class]], function () {
     Route::get('/', [SermonController::class, 'index'])->name('sermons.index');
     Route::get('all', [SermonController::class, 'all'])->name('sermons.all');
     Route::get('preachers', [SermonController::class, 'preachers'])->name('sermons.preachers');

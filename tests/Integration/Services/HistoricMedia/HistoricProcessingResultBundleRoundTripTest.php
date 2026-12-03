@@ -145,6 +145,105 @@ class HistoricProcessingResultBundleRoundTripTest extends TestCase
     }
 
     /**
+     * The same gate for a whole service recorded as sound only: no publication, section or clip
+     * has a video, every cut is an MP3, and the run's joined-source, capability and speech
+     * treatment evidence travels with it. The imported run must still be a whole service cut
+     * as audio, with its source map verifying on the destination.
+     */
+    #[Test]
+    public function a_service_recorded_as_sound_round_trips_with_its_audio_cuts_and_evidence(): void
+    {
+        $canary = (new HistoricNormalOutputCanary)->createCanary(soundOnly: true);
+        $run = $canary['run'];
+        $bundle = $this->export($run);
+        $service = $bundle['services'][0];
+        $sourceGraph = app(HistoricProcessingResultInventory::class)->build($run->fresh());
+        $sourceIds = $this->currentIds();
+        $sourceRoles = (new HistoricNormalOutputCanary)->assetRoles($sourceGraph);
+
+        $this->assertSame($sourceGraph['logical_hash'], $service['media_graph']['logical_hash']);
+        $this->assertSame([], array_values(array_filter(
+            array_column($service['assets'], 'kind'),
+            static fn (string $kind): bool => $kind === 'video',
+        )), 'A service recorded as sound exports no video asset.');
+
+        $this->stageExportedAssets($service['assets']);
+        $this->tearDownSourceGraph();
+        $this->shiftPrimaryKeys($sourceIds);
+        $this->useDestinationHostDisks();
+
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $plan = $importer->prepareService($bundle);
+        $this->assertSame('create', $plan->classification, $plan->reason);
+
+        $importedRun = $importer->importService($bundle, $plan->planHash)['processing_log']->fresh();
+        $importedGraph = app(HistoricProcessingResultInventory::class)->build($importedRun);
+
+        $this->assertSame($sourceGraph['logical_hash'], $importedGraph['logical_hash']);
+        $this->assertSame('service_audio', $importedRun->processingPipelineProfile());
+        $this->assertNotNull($importedRun->serviceSourceMap(), 'The joined-source map must verify on the destination.');
+        $this->assertFalse($importedRun->sourceCapabilities()?->hasMovingPicture() ?? true);
+        $this->assertNull($importedRun->sermon->video_file_path);
+        $this->assertSame(['audio'], array_values(array_unique(SongVideo::query()->pluck('media_kind')->map->value->all())));
+        $this->assertPrimaryKeysActuallyMoved($sourceIds);
+        $this->assertNoFieldRelationshipOrRoleWasLost($sourceGraph, $importedGraph);
+        $this->assertEveryAssetRoleSurvived($sourceRoles, (new HistoricNormalOutputCanary)->assetRoles($importedGraph));
+    }
+
+    /**
+     * Review blocker 3 (audio-only plan §15.1): the blocks ordinary processing writes about a cut
+     * must export, and the destination must read the same spans and duration back. Run 142's real
+     * blocks from the canary clone are put on the canary run, with the two local-only records a
+     * run can also carry.
+     */
+    #[Test]
+    public function a_cut_and_its_join_evidence_round_trip_from_real_canary_metadata(): void
+    {
+        $canary = (new HistoricNormalOutputCanary)->createCanary(soundOnly: true);
+        $run = $canary['run'];
+        $real = json_decode(
+            (string) file_get_contents(base_path('tests/Fixtures/HistoricExport/canary-run-142-metadata.json')),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+        $run->forceFill(['processing_metadata' => [
+            ...$run->processing_metadata?->toArray() ?? [],
+            ...array_intersect_key($real, array_flip(['trim', 'sermon_extraction_plan', 'join_check', 'leading_quiet', 'leading_quiet_spans'])),
+            'interior_speech_audit' => ['gaps' => [], 'audited_at' => '2026-11-22T10:00:00+00:00'],
+            'transcript_repetition_repair' => [['blocks' => 1, 'recovered' => 1, 'recorded_at' => '2026-11-23T10:00:00+00:00']],
+        ]])->save();
+        $sourceSpans = $run->fresh()->recordedSermonExtractionSpans();
+        $sourceDuration = $run->fresh()->sermonDurationForRecord();
+
+        $bundle = $this->export($run);
+        $service = $bundle['services'][0];
+        $sourceGraph = app(HistoricProcessingResultInventory::class)->build($run->fresh());
+        $sourceIds = $this->currentIds();
+
+        $this->stageExportedAssets($service['assets']);
+        $this->tearDownSourceGraph();
+        $this->shiftPrimaryKeys($sourceIds);
+        $this->useDestinationHostDisks();
+
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $plan = $importer->prepareService($bundle);
+        $this->assertSame('create', $plan->classification, $plan->reason);
+
+        $importedRun = $importer->importService($bundle, $plan->planHash)['processing_log']->fresh();
+        $importedGraph = app(HistoricProcessingResultInventory::class)->build($importedRun);
+        $importedMetadata = $importedRun->processing_metadata?->toArray() ?? [];
+
+        $this->assertSame($sourceGraph['logical_hash'], $importedGraph['logical_hash']);
+        $this->assertSame([['start' => 1515.73, 'end' => 1602.24], ['start' => 2705.81, 'end' => 3472.61]], $sourceSpans);
+        $this->assertSame($sourceSpans, $importedRun->recordedSermonExtractionSpans());
+        $this->assertSame($sourceDuration, $importedRun->sermonDurationForRecord());
+        $this->assertSame($real['join_check'], $importedMetadata['join_check']);
+        $this->assertSame($real['leading_quiet_spans'], $importedMetadata['leading_quiet_spans']);
+        $this->assertArrayNotHasKey('interior_speech_audit', $importedMetadata);
+        $this->assertArrayNotHasKey('transcript_repetition_repair', $importedMetadata);
+    }
+
+    /**
      * The importer must not silently accept a bundle whose graph disagrees with
      * the hash it travels under, or the equality above proves nothing.
      */

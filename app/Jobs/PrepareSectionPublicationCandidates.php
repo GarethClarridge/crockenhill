@@ -9,7 +9,7 @@ use App\Console\Commands\DemoteHeldPublicationsCommand;
 use App\Contracts\SectionPublicationHandler;
 use App\Data\HistoricStagingContext;
 use App\Data\ServiceSectionMetadata;
-use App\Enums\MediaType;
+use App\Enums\MediaOutputKind;
 use App\Enums\ProcessingStatus;
 use App\Enums\ProcessingStep;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -34,6 +34,7 @@ use App\Services\Media\RecordedVideoOutput;
 use App\Services\Media\Video\VideoExtractionService;
 use App\Services\Processing\ProcessingRunFailureHandler;
 use App\Services\Processing\ProcessingRunOrchestrator;
+use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Support\ChurchServiceProcessingTimeline;
 use App\Support\MediaAssetPath;
@@ -231,7 +232,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             return;
         }
 
-        if ($this->processingLog->processing_type !== MediaType::Livestream) {
+        if (! $this->processingLog->isWholeServiceRun()) {
             $this->logStepSkipped(ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES, 'Section publication preparation only runs for livestream processing');
             $this->failStandalonePreparation('Section publication preparation requires a livestream processing run.');
 
@@ -499,7 +500,9 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                 : Storage::disk($removal['instruments']['disk'])->path($removal['instruments']['path']));
 
             // Candidates carry the sound that will publish (§6.3): listening hears it, and
-            // publication promotes the file without treating it again.
+            // publication promotes the file without treating it again. A service recorded as
+            // sound only is cut as the MP3 alone, songs included, and split at its joins.
+            $withVideo = app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog);
             $media = $videoExtractor->extractMedia(
                 $localSourcePath,
                 array_map(static fn (array $segment): array => ['start_time' => (float) $segment['start_time'], 'end_time' => (float) $segment['end_time']], $cutPlan['segments']),
@@ -507,26 +510,32 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                 $this->processingLog->processing_id.'_section_'.$section->id.'.mp4',
                 $cutPlan['audio_fade_out'],
                 AudioTreatmentSettings::overridesFor($this->processingLog, $handler->audioProfile()),
-                withPublicAudio: $handler->requiresAudioExtraction(),
+                withPublicAudio: $handler->requiresAudioExtraction() || ! $withVideo,
                 voiceRemoval: $removal === null || $instrumentsPath === null ? null
                     : ['from' => $removal['from'], 'instruments_path' => $instrumentsPath, 'instruments_start' => $removal['instruments_start']],
+                withVideo: $withVideo,
+                sourceMap: $this->processingLog->serviceSourceMap(),
+                speechRun: $this->processingLog,
             );
-            $tempVideoPath = $media->videoPath;
             $tempAudioPath = $media->audioPath;
 
-            $videoStoragePath = $this->candidateVideoPath($section);
-            $videoReadStream = Storage::disk($tempDisk)->readStream($tempVideoPath);
-            if (! is_resource($videoReadStream)) {
-                throw new \RuntimeException('Failed to read extracted section video stream');
+            if ($withVideo) {
+                $tempVideoPath = $media->requireVideoPath();
+                $videoStoragePath = $this->candidateVideoPath($section);
+                $videoReadStream = Storage::disk($tempDisk)->readStream($tempVideoPath);
+                if (! is_resource($videoReadStream)) {
+                    throw new \RuntimeException('Failed to read extracted section video stream');
+                }
+
+                Storage::disk($this->candidateDisk())->put($videoStoragePath, $videoReadStream);
+                fclose($videoReadStream);
+                $outputs->record($this->processingLog, 'section_'.$section->id, $this->candidateDisk(), $videoStoragePath, $provenance);
             }
 
-            Storage::disk($this->candidateDisk())->put($videoStoragePath, $videoReadStream);
-            fclose($videoReadStream);
-            $outputs->record($this->processingLog, 'section_'.$section->id, $this->candidateDisk(), $videoStoragePath, $provenance);
+            $section->extracted_video_path = $withVideo ? $videoStoragePath : null;
+            $section->output_media_kind = $withVideo ? MediaOutputKind::Video : MediaOutputKind::Audio;
 
-            $section->extracted_video_path = $videoStoragePath;
-
-            if ($handler->requiresAudioExtraction()) {
+            if ($handler->requiresAudioExtraction() || ! $withVideo) {
                 if ($tempAudioPath === null) {
                     throw new \RuntimeException('Section extraction produced no public audio');
                 }
@@ -558,6 +567,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                         'media_signature' => $section->mediaSignature(),
                         'media_processing' => MediaProcessingVersion::signature(),
                         'audio_treatment' => $media->audio,
+                        PublicationCandidate::DIGESTS_KEY => PublicationCandidate::digests($section, $this->candidateDisk()),
                         'extracted_at' => now()->toIso8601String(),
                     ],
                 ]
@@ -652,10 +662,12 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
         // A candidate cut under other processing or other audio settings does not sound as
         // publication would: publication no longer treats it again, so it is re-cut.
+        // Reused only while the files are still the bytes the candidate was cut to.
         return ($provenance['processing_id'] ?? null) === $this->processingLog->processing_id
             && ($provenance['media_signature'] ?? null) === $section->mediaSignature()
             && MediaProcessingVersion::matches($provenance['media_processing'] ?? null)
-            && PublicationCandidate::settingsMatch($provenance['audio_treatment']['settings'] ?? null, $this->processingLog, $handler->audioProfile());
+            && PublicationCandidate::settingsMatch($provenance['audio_treatment']['settings'] ?? null, $this->processingLog, $handler->audioProfile())
+            && PublicationCandidate::bytesMatch($section);
     }
 
     protected function onJobFailure(Throwable $exception): void

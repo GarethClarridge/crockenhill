@@ -14,8 +14,11 @@ use App\Livewire\Traits\WithNotifications;
 use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Presenters\SermonViewPresenter;
+use App\Services\Sermon\SuspectRecordingHold;
+use App\Services\Sermon\WeeklyPublicationGate;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class EditSermon extends Component
@@ -32,6 +35,10 @@ class EditSermon extends Component
 
     /** @var Collection<int, string> */
     public Collection $preacherOptions;
+
+    /** @var array<string, string> */
+    #[Locked]
+    public array $recordingEvidence = [];
 
     public function mount(Sermon $sermon, SermonViewPresenter $sermonViewPresenter): void
     {
@@ -60,8 +67,44 @@ class EditSermon extends Component
         $validated = $this->form->validate();
 
         app(SaveSermonDetails::class)->execute($this->sermon, $validated);
+        $this->sermon->refresh();
 
         $this->success($this->contentTypeLabel.' updated');
+    }
+
+    public function confirmRecordingReview(): void
+    {
+        $this->authorizeAdmin();
+
+        $acknowledged = app(SuspectRecordingHold::class)->acknowledge($this->sermon, (int) auth()->id(), $this->recordingEvidence);
+        $this->sermon->refresh();
+
+        if (! $acknowledged) {
+            $this->error('The recording checks changed. Review the current recording before confirming again.');
+
+            return;
+        }
+
+        $this->success('Recording review confirmed');
+    }
+
+    /**
+     * Publish a weekly sermon the publish gate held (G18), once its holds are reviewed.
+     */
+    public function publish(): void
+    {
+        $this->authorizeAdmin();
+
+        $refused = app(WeeklyPublicationGate::class)->publishAfterReview($this->sermon, (int) auth()->id());
+        $this->sermon->refresh();
+
+        if ($refused !== []) {
+            $this->error(implode(' ', $refused));
+
+            return;
+        }
+
+        $this->success($this->contentTypeLabel.' published');
     }
 
     public function setVideoVisibilityOverride(string $override): void
@@ -109,7 +152,13 @@ class EditSermon extends Component
 
     public function render(): View
     {
+        $gate = app(WeeklyPublicationGate::class);
+        $this->recordingEvidence = app(SuspectRecordingHold::class)->evidence($this->sermon);
+
         return view('livewire.admin.sermons.edit-sermon', [
+            'awaitingPublication' => $gate->awaits($this->sermon),
+            'heldForPublicationReview' => $gate->heldForReview($this->sermon),
+            'publicationHolds' => $gate->holds($this->sermon),
             'services' => SermonService::cases(),
             'preachers' => $this->preacherOptions,
             'points' => $this->form->points,

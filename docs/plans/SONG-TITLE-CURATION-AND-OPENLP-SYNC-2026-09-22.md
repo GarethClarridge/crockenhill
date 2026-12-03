@@ -283,6 +283,13 @@ Section 4345 is still bound to song 248; it rebinds to 1169 at the next song mat
 
 **3. Alternative titles (6):** ST3's table (712, 254, 644, 606, 996, 980).
 
+**W10 rehearsal, 12-03.** The Email calls song 587 “What a Faithful God Have I”. Its OpenLP
+title is “Lord I Come Before Your Throne Of Grace”, and its catalogue lyrics contain the Email
+title in the chorus. The alternate title resolves the unmatched assertion and clears both song
+conflicts for 2023-10-29 morning. The October scratch transfer predates the eight local additions
+above. Include the later songs and the song 587 alternate title in the next shared catalogue
+rehearsal input.
+
 **Resolved since recorded:** song 83 "Angel Voices Ever Singing" lacked lyrics (10-12); it
 now has them.
 

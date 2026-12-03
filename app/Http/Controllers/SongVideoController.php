@@ -30,7 +30,7 @@ class SongVideoController extends Controller
         if (config("filesystems.disks.{$diskName}.driver") === 'local') {
             return response()->file($disk->path($songVideo->video_file_path), [
                 ...$headers,
-                'Content-Type' => 'video/mp4',
+                'Content-Type' => $songVideo->mime_type,
             ])->setPrivate();
         }
 

@@ -60,6 +60,18 @@ class SermonViewPresenterTest extends TestCase
         $this->assertSame('PT45M', $this->presenter->durationIso8601($sermon));
     }
 
+    /** The audio object describes the MP3, which can be shorter than the video (review finding 5). */
+    #[Test]
+    public function audio_duration_iso8601_is_the_mp3s_length_and_falls_back_to_the_sermons(): void
+    {
+        $split = Sermon::factory()->make(['duration' => 2700, 'audio_duration' => 2640.6]);
+        $older = Sermon::factory()->make(['duration' => 2700, 'audio_duration' => null]);
+
+        $this->assertSame('PT44M', $this->presenter->audioDurationIso8601($split));
+        $this->assertSame('PT45M', $this->presenter->durationIso8601($split), 'the video keeps its own length');
+        $this->assertSame('PT45M', $this->presenter->audioDurationIso8601($older));
+    }
+
     #[Test]
     public function plain_text_outline_returns_null_when_points_are_missing(): void
     {
@@ -189,6 +201,7 @@ class SermonViewPresenterTest extends TestCase
         $sermon = Sermon::factory()->create();
 
         $this->assertSame([
+            'audio_duration_iso8601',
             'audio_url',
             'canonical_url',
             'card_thumbnail_url',

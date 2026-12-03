@@ -102,6 +102,25 @@ class SermonAnalysisServiceTest extends TestCase
         });
     }
 
+    /**
+     * Prompt wording alone let a reply arrive that was not JSON (canary run for sermon 235, 11-29;
+     * main 11-03), and a malformed reply degrades the run on its first attempt. Every other model
+     * call in the codebase asks the API for JSON; this one must too.
+     */
+    #[Test]
+    public function it_asks_the_api_for_a_json_reply_rather_than_trusting_the_prompt(): void
+    {
+        OpenAI::fake([CreateResponse::fake(['choices' => [['message' => ['content' => json_encode([
+            'title' => 'The Grace of God', 'series' => null, 'reference' => 'Ephesians 2:8-9',
+            'points' => ['Point 1'], 'summary' => 'A sermon about grace.',
+        ])]]]])]);
+
+        $this->service->analyzeSermon(str_repeat('This is a valid sermon transcript with enough words to pass validation. ', 10), processingId: 'json-mode');
+
+        OpenAI::assertSent(Chat::class, fn (string $method, array $parameters): bool => $method === 'create'
+            && ($parameters['response_format'] ?? null) === ['type' => 'json_object']);
+    }
+
     #[Test]
     public function it_throws_on_network_failure_letting_queue_retry(): void
     {

@@ -37,6 +37,15 @@ final class CodeRevision
     private static array $current = [];
 
     /**
+     * Finder writes these into any folder it opens. They are not code, and counting them let a
+     * folder opened mid-round move the frozen revision.
+     */
+    private static function isFinderMetadata(string $filename): bool
+    {
+        return $filename === '.DS_Store' || str_starts_with($filename, '._');
+    }
+
+    /**
      * The running checkout's revision, computed once per process: a command compares against the
      * code it was started on, as a worker does ({@see WorkerCode::bootRevision()}).
      */
@@ -68,7 +77,7 @@ final class CodeRevision
 
             /** @var SplFileInfo $file */
             foreach ($iterator as $file) {
-                if ($file->isFile()) {
+                if ($file->isFile() && ! self::isFinderMetadata($file->getFilename())) {
                     $files[substr($file->getPathname(), strlen($basePath) + 1)] = $file->getPathname();
                 }
             }

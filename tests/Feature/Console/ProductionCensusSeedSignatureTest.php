@@ -83,6 +83,21 @@ class ProductionCensusSeedSignatureTest extends TestCase
         $this->assertStringContainsString('production should have none', $this->printed);
     }
 
+    /**
+     * Production's 2026-11-17 census: every preacher carries its own lower-cased name as an
+     * alias, so a real preacher named "Guest Speaker" owns `guest speaker`. The seeder's alias
+     * is the same text pointed at Visiting Speaker; only that is residue.
+     */
+    #[Test]
+    public function a_preachers_own_name_alias_is_not_the_seeded_alias(): void
+    {
+        $guest = Preacher::factory()->create(['name' => 'Guest Speaker', 'slug' => 'guest-speaker']);
+        PreacherAlias::query()->create(['preacher_id' => $guest->id, 'alias' => 'guest speaker']);
+
+        $this->assertSame(['count' => 0, 'ids' => []], $this->footer()['seed_signature']['preacher_aliases']);
+        $this->assertStringNotContainsString('production should have none', $this->printed);
+    }
+
     #[Test]
     public function a_real_reading_with_the_same_title_in_another_service_is_not_a_match(): void
     {

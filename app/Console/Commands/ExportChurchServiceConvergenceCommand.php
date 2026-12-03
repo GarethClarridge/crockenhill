@@ -38,6 +38,7 @@ class ExportChurchServiceConvergenceCommand extends Command
                 $batchHash,
                 $mediaBundle['bundle_hash'],
                 $mediaBundle['processing_fingerprint'],
+                $mediaBundle['services'],
             );
             $json = json_encode($bundle, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 

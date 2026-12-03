@@ -61,6 +61,18 @@
         ])
     @endif
 
+    @if(in_array($run->id, $noSermonRunIds, true))
+        <section class="space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-4" aria-labelledby="no-sermon-{{ $run->id }}">
+            <h3 id="no-sermon-{{ $run->id }}" class="font-display text-xl text-gray-900">No sermon found</h3>
+            <p class="text-sm text-gray-700">If one of the sections is the sermon, change its type to Sermon. If this recording has none, say why.</p>
+            <x-textarea label="What happened instead of a sermon?" wire:model="noSermonExplanation.{{ $run->id }}" rows="2" />
+            <x-form-button type="button" variant="primary" size="xs"
+                wire:click="confirmNoSermon({{ $run->id }})"
+                wire:target="confirmNoSermon({{ $run->id }})"
+                wire:loading.attr="disabled">Confirm no sermon</x-form-button>
+        </section>
+    @endif
+
     @if(isset($ensembleReviewPanels[$run->id]))
         @include('livewire.admin.church-services.partials.ensemble-review', [
             'panel' => $ensembleReviewPanels[$run->id],

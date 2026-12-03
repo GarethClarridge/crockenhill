@@ -70,6 +70,101 @@ class HistoricProcessingResultBundleTest extends TestCase
         );
     }
 
+    /**
+     * Stage C part 4 (12-02): the inventory carries a publication candidate's minted UUID and a talk-type
+     * rule's name, but the bundle's own guard read both as local row ids, refusing 727 video sections and
+     * every canary run with a song clip. A numeric value under either key is still a row and is refused.
+     */
+    #[Test]
+    public function it_carries_a_minted_candidate_uuid_and_a_rule_name_but_not_row_ids_under_those_keys(): void
+    {
+        $service = $this->service();
+        $service['media_graph']['sections'][0]['metadata'] = [
+            'song_video_extraction' => ['candidate_id' => '412cba8f-1929-41fd-8a01-fab2a6bb5915'],
+            'talk_type' => ['rule_id' => 'T7-item', 'reasons' => [['rule_id' => null]]],
+        ];
+
+        $bundle = (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$service]);
+
+        $this->assertSame('412cba8f-1929-41fd-8a01-fab2a6bb5915', $bundle['services'][0]['media_graph']['sections'][0]['metadata']['song_video_extraction']['candidate_id']);
+
+        foreach ([['song_video_extraction' => ['candidate_id' => 370755]], ['talk_type' => ['rule_id' => 12]]] as $metadata) {
+            $service['media_graph']['sections'][0]['metadata'] = $metadata;
+
+            try {
+                (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$service]);
+                $this->fail('A numeric '.array_key_first($metadata).' identity was carried.');
+            } catch (RuntimeException $exception) {
+                $this->assertStringContainsString('local database identity', $exception->getMessage());
+            }
+        }
+    }
+
+    /**
+     * Stage C part 4 (12-02): the inventory carries a boundary's input files as service-artifact paths
+     * (HistoricProcessingResultInventory::portableBoundaryInputs), but the bundle refused `path` there,
+     * failing 1,189 video song sections and every canary run with a song. The same key elsewhere in the
+     * section's metadata is still unclassified.
+     */
+    #[Test]
+    public function it_carries_a_boundary_input_files_artifact_path_but_not_a_path_elsewhere(): void
+    {
+        $service = $this->service();
+        $service['media_graph']['sections'][0]['metadata'] = ['song_publication_boundary' => ['inputs' => [
+            'rms_log' => ['path' => 'service-transcripts/2003-09-28/morning.rms.json', 'status' => 'available'],
+        ]]];
+
+        $bundle = (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$service]);
+
+        $this->assertSame('service-transcripts/2003-09-28/morning.rms.json', $bundle['services'][0]['media_graph']['sections'][0]['metadata']['song_publication_boundary']['inputs']['rms_log']['path']);
+
+        $service['media_graph']['sections'][0]['metadata'] = ['song_publication_boundary' => ['evidence' => ['path' => 'service-transcripts/x.json']]];
+        $this->expectExceptionMessage('unclassified path field');
+
+        (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$service]);
+    }
+
+    /**
+     * Stage C part 4 (12-02), from walking every canary and video run with these rules: the bundle refused
+     * shapes the inventory and serializer carry on purpose. A run's portable artifact paths (233 video runs),
+     * a talk-type classifier's token limit and call count (42 and 40), a thumbnail's selected candidate label
+     * (20) and a null identity (5). Each still fails in any other form.
+     */
+    #[Test]
+    public function it_carries_the_portable_shapes_the_inventory_writes_and_nothing_wider(): void
+    {
+        $service = $this->service();
+        $service['media_graph']['metadata'] = ['service_transcript_path' => 'service-transcripts/2003-09-28/morning.json'];
+        $service['media_graph']['publications'] = [['publication_key' => 'main', 'thumbnail_metadata' => ['selected_thumbnail_candidate_id' => 'candidate-5']]];
+        $service['media_graph']['sections'][0]['metadata'] = [
+            'talk_type' => ['versions' => ['max_completion_tokens' => 8000], 'provenance' => ['attempts' => 1]],
+            'publication' => ['demoted' => ['previously_published_sermon_id' => null]],
+        ];
+
+        $bundle = (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$service]);
+
+        $this->assertSame('candidate-5', $bundle['services'][0]['media_graph']['publications'][0]['thumbnail_metadata']['selected_thumbnail_candidate_id']);
+
+        $refused = [
+            'numeric candidate label' => ['publications', [['publication_key' => 'main', 'thumbnail_metadata' => ['selected_thumbnail_candidate_id' => 7]]]],
+            'a real sermon id' => ['sections', [['section_key' => 'historic-run:section:1', 'metadata' => ['publication' => ['demoted' => ['previously_published_sermon_id' => 42]]]]]],
+            'attempts outside talk-type provenance' => ['sections', [['section_key' => 'historic-run:section:1', 'metadata' => ['retry_state' => ['attempts' => 3]]]]],
+            'a transcript path elsewhere' => ['sections', [['section_key' => 'historic-run:section:1', 'metadata' => ['service_transcript_path' => 'service-transcripts/x.json']]]],
+        ];
+
+        foreach ($refused as $case => [$field, $value]) {
+            $candidate = $this->service();
+            $candidate['media_graph'][$field] = $value;
+
+            try {
+                (new HistoricProcessingResultBundle)->make(str_repeat('a', 64), ['pipeline_version' => 1], [$candidate]);
+                $this->fail("The bundle carried {$case}.");
+            } catch (RuntimeException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
     #[Test]
     public function it_rejects_an_unclassified_relative_path_field(): void
     {

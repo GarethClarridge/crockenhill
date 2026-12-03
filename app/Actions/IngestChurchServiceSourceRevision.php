@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Data\ChurchServiceProjection;
 use App\Data\ChurchServiceSourceIngestionResult;
 use App\Data\ChurchServiceSourceRevision;
+use App\Data\PortableChurchServiceSourceRevision;
 use App\Enums\ChurchServiceCanonicalFinalization;
 use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\ChurchServiceSource;
@@ -37,8 +38,9 @@ class IngestChurchServiceSourceRevision
         ChurchServiceSourceRevision $revision,
         bool $project = true,
         bool $dispatchEvents = true,
+        ?PortableChurchServiceSourceRevision $portableRevision = null,
     ): ChurchServiceSourceIngestionResult {
-        $revisionHash = CanonicalJson::hash([
+        $revisionHash = $portableRevision?->hashFor($revision) ?? CanonicalJson::hash([
             'assertions' => $this->portableAssertions($revision->assertions),
             'service_content' => $revision->serviceContent,
             // Content equality does not make a source authority replay-safe. A
@@ -384,7 +386,7 @@ class IngestChurchServiceSourceRevision
             ->update(['status' => ChurchServiceProposalStatus::Stale->value]);
 
         $churchService->mergeProposals()->create([
-            'trigger_source_record_id' => $triggerSourceRecord->id,
+            'trigger_source_record_id' => $this->proposalTrigger($triggerSourceRecord, $machineRecords)->id,
             'base_canonical_revision' => $churchService->canonical_revision,
             'base_canonical_hash' => $churchService->canonical_hash,
             'included_source_hashes' => $machineRecords->pluck('revision_hash')->sort()->values()->all(),
@@ -394,5 +396,24 @@ class IngestChurchServiceSourceRevision
             'conflicts' => $stagingReasons,
             'status' => ChurchServiceProposalStatus::Pending,
         ]);
+    }
+
+    /**
+     * A withdrawal adds no evidence, so the proposal it stages belongs to the newest evidence still
+     * standing: the latest run's revision, which is the trigger a destination without the retired run
+     * stages the same proposal from (1130, 2026-12-02). With nothing left standing it is its own.
+     *
+     * @param  Collection<int, ChurchServiceSourceRecord>  $machineRecords
+     */
+    private function proposalTrigger(ChurchServiceSourceRecord $trigger, Collection $machineRecords): ChurchServiceSourceRecord
+    {
+        if (! $trigger->isWithdrawal()) {
+            return $trigger;
+        }
+
+        return $this->projector->activeSourceRecords($machineRecords)
+            ->reject(fn (ChurchServiceSourceRecord $record): bool => $record->isWithdrawal())
+            ->sortByDesc(fn (ChurchServiceSourceRecord $record): int => (int) $record->id)
+            ->first() ?? $trigger;
     }
 }

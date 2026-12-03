@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Data\SongUsageOccurrence;
+use App\Enums\MediaOutputKind;
 use App\Models\Song;
 use App\Seo\SongArchiveSeoPresenter;
 use App\Services\Public\PublicChurchServiceArchiveService;
@@ -72,6 +73,7 @@ class PublicSongListController extends Controller
             'usageHistory' => $usageHistory,
             'videoUrl' => $videoUrl,
             'displayVideo' => $displayVideo,
+            'clipIsAudio' => $displayVideo?->media_kind === MediaOutputKind::Audio,
         ]);
     }
 }
