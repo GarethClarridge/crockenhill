@@ -20,6 +20,18 @@ The dated dispositions below supersede the earlier counts and statuses where the
 | 6 | **Carried for directory verification.** Both old RSS endpoints return 301 and both new feeds advertise their new URL. Apple Podcasts Connect and Spotify for Podcasters still need checking. |
 | 7 | **Public heading checked.** Page 58 is Talks, has attached media, and its rendered heading image returns 200. A separate Talks page card image remains unverified. |
 
+**2026-12-02/03 W10 refresh** on production image `55fc49797`. The visit was read-only.
+
+| Item | Current disposition |
+|---|---|
+| 1 | **Open before processing.** Effective configuration and `.env.production` both show speaker identification enabled in `enforce` mode. |
+| 2 | **Open.** 21 of 25 active profiles still have all-zero centroids. |
+| 3 | **One production fallback remains.** ID 764 (2026-01-25 morning) is the only exact default "Visiting Speaker" label. Hold its binding to local 960 pending confirmation. The historical 53 were a local worklist and are not a production patch. |
+| 4 | **Listening remains open.** The three voice discrepancies map to production IDs 26 (Andy Laws), 130/475/543 (Dave Manderscheid) and 92 (John Stevens). Keep these rows and labels as they stand and exclude the disputed recordings from any newly confirmed voice reference set until adjudicated. |
+| 5 | **Restricted default verified.** Only sermons are public. Neither exposure variable is explicitly set. |
+| 6 | **Public endpoints verified.** Both legacy feeds return 301 and the current feeds advertise the new canonical URLs. Directory-side confirmation remains open. |
+| 7 | **Page heading verified.** Page 58 has a heading media record and its publicly rendered image responds. A separate Talks page card was not found on the public home, Christ or Church pages. |
+
 ---
 
 ## 1. Disable speaker identification (from `619634926`)
@@ -185,6 +197,11 @@ manifest matches the listing exactly, with the manifest kept beside the copy. Se
 ## 9. Turn on the new speaker naming in shadow (video plan §4.1f W12)
 
 **Status:** not started · **Urgency:** with or after the deploy that ships `b0c5d67aa` and later
+
+The W10 refresh found the two November 26 migrations and baked ECAPA weights already present
+on production. The restored snapshot has zero `speaker_embeddings` rows and 698 manually named
+sermons, including 28 "Mark Drury" labels dated 2025 onward. Review those labels before enrolling
+them. The effective setting is already `enforce` with speaker identification enabled.
 
 This replaces the profile matching that item 1 switches off. The weekly job now embeds the recording with
 ECAPA and applies the naming rule (register P9–P11). Until step 4 passes, `enforce` is not allowed.

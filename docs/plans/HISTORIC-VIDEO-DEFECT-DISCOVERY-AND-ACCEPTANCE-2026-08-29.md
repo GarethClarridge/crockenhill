@@ -26,6 +26,11 @@ the guarded replay again (it covers every cut-changing commit since the 12-01 re
 12-02's `5c743c410` and Codex's `557683ee0` final-word guard, `eaff69c7b` reading boundaries and `818e0ed9e`
 short-sermon silence; for the last, check 514, 535 and 498), inventory, K21 recount, freeze record.
 
+**State 12-03:** W18 part 4 passed in the isolated audio rehearsal. W10's live capture and
+binding inventory are complete. The video rehearsal on a fresh production copy found missing
+church-service rows and a portable projection hash mismatch. Row 6 is open until quarantined
+apply, exact audit and no-op replay pass. Details are under W10 below.
+
 **Start here (11-17):** [§4.1f "Work packages to the last round"](#work-packages-to-the-last-round-review-2026-11-17--follow-these-the-text-below-is-the-record)
 is the ordered list of everything left (W1–W17), with a done-when for each and the operator
 decisions it needs. Everything else in §4 is the record behind it. Where they disagree, the work
@@ -1831,7 +1836,7 @@ the state column here in place; no diaries.
 | 3 Open cut-changing items and review classes | Hold check, G14 and row 12 built; RA4 and RA5 classes to be resolved down to edge cases (G16); **Closed 11-27:** remainder listed (W5 note); low-confidence question kept; hand setting left to the round | W5 |
 | 4 Stopped runs | 11-17: 954 corrected to 2 John 1:10-11 (curated); 844's Luke 1:26–56 confirmed from its analysis, X13 clean-up has run. Owed: operator review of 569 then re-extract; 945's review (`named-runs-20261117-wp08/report.md`). **11-29: no re-extract owed** (20934 typed the address `sermon`, sermon 1314 exists); 945's merge is moot under S18 (W8 note) | W8 |
 | 5 Bytes and tags | Done; 49 sermons and 6 songs re-encode in the round (`peak-1055-20261112/pns-manifest.json`) | W13 |
-| 6 Production census and rehearsal | Tooling built; server visit owed | W10 |
+| 6 Production census and rehearsal | 12-03: live census and binding inventory refreshed. The restored production copy lacks both sampled service rows. Empty prerequisites on the copy got past the identity check, then both services were held on the pre-review projection hash. Quarantined apply remains open. | W10 |
 | 7 Talk-type detection and confirmation | 11-17: proposals stored on 283 of 334 (255 by model, $0.31); 201 of 225 typed match the labels, no exposing error. Bar ruled (T12); automatic confirmation, T11 withholding and the approval change built (`31b5d9278`) and applied: 165 confirmed, 6 withheld, 163 of 334 still questions. **W11 done.** Talks still wait on a named speaker (P8, W12) (`talk-types-20261117-wp11/report.md`) | W11 |
 | 8 Repair route | Done 11-14 | — |
 | 9 Weekly backend | 11-17: W3 decided (R20): production song ends use whisper-1 word ends through the same rule (sample: speech left in 3 of 149, upper bound 5.8%, accepted as residue); built (`02f1c34bd`): an OpenAI-provider run banks all four song-end windows and plans cuts with none unavailable; local timing unchanged. **W3 done.** 11-20: W4 moved out of the pre-freeze work to the transcription migration (R21) | — |
@@ -1840,8 +1845,8 @@ the state column here in place; no diaries.
 | 12 Windows derived twice | Built (`c0e81c4d6`); evidence top-up not counted | W13 |
 | 13 Missing songs | 11-17: seven added locally (1163–1169; 1165's title and 4345 = "Welcome Home" confirmed by ear) and listed for OpenLP; they bind at W13's replay. **W7 done.** | W7 |
 | 14 Round measures | 11-17: redraw comparison built (`ebd7b718f`). 11-27: stage capacity (wall × width) and logged spend added to `video-pass-status --performance-report` (runbook §5.4). Built; **done when the round's canary shows them** | W6 |
-| 15 Pending production actions | Not reconciled since 10-16 | W10 |
-| 16 Production configuration and capacity (new) | Unknown: droplet size, `.env.production` values, image contents, time per service | W10 |
+| 15 Pending production actions | 12-03: items 1–7 refreshed in the [register](PROD-ACTIONS-PENDING.md). Speaker identification is enabled in `enforce`; the settings change remains open before processing. | W10 |
+| 16 Production configuration and capacity | 12-03: effective config diff saved. One CPU, 1,968 MiB RAM, 30 GiB free. Torch, Demucs, classifier and ECAPA weights present. No processing benchmark was run during the read-only visit. | W10 |
 | 17 Speaker naming (new; G15) | 11-26: built and applied to local sermons (299 named, 48 waiting) and talks (260 named); production not deployed (W12 "Built and applied") | W12 |
 | 18 Archive canary (new; G17) | 11-20: canary runs on `../crockenhill-audio-canary`; 4 defects fixed; holds open on 511, 516, 518, 154, 128, 241, 540, 545 and 498; A3 ground truth and the export/import/release/rollback rehearsal not done. 11-28: held cases settled; checks, version bump and stage C parts 3–5 owed 11-29: bumped (17); clone on `56f392908`; part 3 prepared (`stagec-20261129/` on the clone: withdraw, dispatch, saved answers, ground-truth check with baseline), blocked on the Staging drive; runs **before** the edge pass | W18 |
 | 19 Wrong-recording checks (new 11-26) | 11-27: both checks built test first and running in `ProcessTranscriptWithAI`, committed (`6afa83802`, `1b6d1f174`); each raises a hold and withdraws nothing. Duplicate audio: 3 pairs held in 788,140 local pairs at the shipped 0.90 (62 at the brief's 0.75). Filed passage: 1 hold in 455 sermons with a banked analysis; 802 historic sermons unmeasured (no transcript). Evidence `storage/scratch/wrong-recording-20261127-wp19/report.md` | W19 |
@@ -2228,6 +2233,29 @@ is `mock`), speaker identification off (PROD-ACTIONS item 1, needed before any p
 Reconcile PROD-ACTIONS items 1–7, items 3 and 4 before the binding map. Then locally: compare,
 enumerate the binding map, rehearse one small era on a production copy. The dump's hand-entered
 preacher names feed W12 step 2, so W10 comes before W12's reference library.
+
+**2026-12-02/03 refresh.** Production image `55fc497976404e54911c028b602a9d3ad76b551f`
+had no pending deployed migrations and all ten queues were empty. The live snapshot contains
+5,399 rows, 804 hashed assets, 35 missing transcript paths and zero seed matches. The SQL dump
+restored and both candidate-only December 2 migrations ran on the isolated copy. The inventory
+disposes all 704 production sermons. In the video era it carries 82 enrich candidates, one
+explicit service correction (703), 63 leave-as-is dispositions and four holds (718, 720, 726 and
+764). It records 365 local create candidates and 1,361 clip relinks by canonical song key, with
+one clip missing its catalogue entry (local song 1162, "Rejoice").
+
+**Video rehearsal held.** The 2023-10-29 morning and 2023-12-03 evening bundles bound to
+production sermons 674 and 672. The 86 transferred assets and both incumbent MP3s passed SHA-256
+verification. The exact preflight first refused because the two church-service identities were
+absent from the production copy. Across the candidate inventory, 448 of 450 distinct date/slot
+identities have no production service row. Adding the two empty date/slot records on the copy let the pair
+reach convergence. Both services then held with zero applied, zero files in quarantine and no
+change to the incumbent recordings. Prospective evidence-set hashes match for both services.
+The computed pre-review projection hashes differ because the local canonical projection carries
+`livestream_projection.source_segment_ids` and the exported assertion carries
+`livestream_projection.source_segment_keys`. A portable representation is needed on both sides
+of the canonical comparison. Prove the service-row prerequisites and repeat quarantined apply,
+exact audit and no-op replay before freezing. Evidence is in
+`storage/scratch/deploy-readiness-20261116-wp58/w10-20261202/report.md`.
 
 **2026-11-17 visit record.** Production ran image `589d2d5a6` with no pending migrations.
 All ten queues were empty at the observation, with Horizon and the scheduler running and
