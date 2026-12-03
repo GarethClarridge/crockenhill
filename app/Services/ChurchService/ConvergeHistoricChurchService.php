@@ -735,7 +735,11 @@ class ConvergeHistoricChurchService
                         false,
                     );
                     $phase = self::PHASE_LINK_SECTIONS;
-                    $this->linkSectionsAndSongVideos($service, $sections);
+                    /** Existing graphs already passed link verification. Re-inferring links can temporarily displace an explicit bundle link. */
+                    if ($mediaPlan->classification !== HistoricImportClassification::AlreadyPresent->value
+                        || $convergencePlan->classification !== HistoricImportClassification::AlreadyPresent->value) {
+                        $this->linkSectionsAndSongVideos($service, $sections);
+                    }
                     app(HistoricMediaGraphPersister::class)->attachReviewedServiceItems(
                         $service, $run->processing_id, $mediaPayload['media_graph']['sections'], $sections,
                     );

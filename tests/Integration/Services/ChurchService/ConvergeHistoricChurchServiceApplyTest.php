@@ -219,7 +219,17 @@ class ConvergeHistoricChurchServiceApplyTest extends TestCase
         $this->assertSame('already_present', $summary['media_classification']);
         $this->assertSame('already_present', $summary['convergence_classification']);
 
-        $converge->execute($mediaBundle, $convergenceBundle, 0, 0, $rerun->planHash, $rerun);
+        DB::enableQueryLog();
+        try {
+            $converge->execute($mediaBundle, $convergenceBundle, 0, 0, $rerun->planHash, $rerun);
+            $updates = collect(DB::getQueryLog())->pluck('query')->filter(
+                static fn (string $query): bool => preg_match('/^update [`"]?(service_sections|song_videos)\b/i', $query) === 1,
+            )->values()->all();
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+        $this->assertSame([], $updates);
 
         $this->assertSame(1, MediaProcessingLog::query()->where('processing_id', 'imported-run')->count());
         $this->assertSame(
