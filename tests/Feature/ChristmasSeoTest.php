@@ -75,6 +75,38 @@ class ChristmasSeoTest extends TestCase
     }
 
     #[Test]
+    public function holiday_hopes_page_is_linked_and_shows_the_event_details(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-05 14:30', 'Europe/London'));
+
+        $eventUrl = route('pages.christmas-holiday-hopes');
+
+        $this->get(route('pages.christmas'))
+            ->assertOk()
+            ->assertSee('href="'.$eventUrl.'"', false);
+
+        $this->get($eventUrl)
+            ->assertOk()
+            ->assertSee('Christmas Holiday Hopes')
+            ->assertSee('Saturday 5 December 2026')
+            ->assertSee('3:00–6:00pm')
+            ->assertSee('Helen Lodge')
+            ->assertSee('Finding hope that doesn’t fade')
+            ->assertSee('Directions and parking')
+            ->assertDontSee('booking')
+            ->assertDontSee('Sign up');
+    }
+
+    #[Test]
+    public function holiday_hopes_page_redirects_after_the_event_day(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-06 00:01', 'Europe/London'));
+
+        $this->get(route('pages.christmas-holiday-hopes'))->assertRedirect(route('pages.christmas'));
+        $this->get(route('pages.christmas'))->assertDontSee('Christmas Holiday Hopes');
+    }
+
+    #[Test]
     public function an_event_stays_listed_on_its_own_day_and_leaves_the_day_after(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-12-13 21:00', 'Europe/London'));
