@@ -184,7 +184,7 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
                 }
             }
         } finally {
-            if ($cleanupSourcePath && $localSourcePath !== null) {
+            if ($cleanupSourcePath) {
                 $storageHelper->cleanupTempFile($localSourcePath);
             }
         }

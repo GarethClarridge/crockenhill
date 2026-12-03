@@ -375,7 +375,7 @@ class SermonCreationService
                 throw new RuntimeException("Run {$processingLog->processing_id} is bound to sermon {$id}, which is not a sermon of {$dateString} {$service->value} here.");
             }
 
-            if ($options->contentType === TalkType::Sermon || ! $section instanceof ServiceSection) {
+            if ($options->contentType === TalkType::Sermon) {
                 return $row;
             }
 

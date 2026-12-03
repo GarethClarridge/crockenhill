@@ -1127,7 +1127,7 @@ class CueSafeExtractionPlan
      * is left as it was.
      *
      * @param  array<string, mixed>  $bounded  The decision as the next cue's start bounded it
-     * @param  array{time: float, word_before?: array{start: float, end: float, word: string}|null, ...}  $placed  The decision as its pause placed it, before any bound
+     * @param  array<string, mixed>  $placed  The decision as its pause placed it, before any bound
      * @param  array{start: float, end: float, text: string}  $closing  The kept line's last cue
      * @param  array{start: float, end: float, text: string}  $next  The cue after it
      * @param  list<array{start: float, end: float, word: string}>  $heard
@@ -1136,6 +1136,7 @@ class CueSafeExtractionPlan
      */
     private function placedBySound(array $bounded, array $placed, array $closing, array $next, array $heard, ?float $heardNext, ?array $levels): array
     {
+        /** @var array{start: float, end: float, word: string}|null $word */
         $word = $placed['word_before'] ?? null;
         if (! is_array($word)) {
             return $bounded;
@@ -1445,12 +1446,14 @@ class CueSafeExtractionPlan
 
             ['song' => $song, 'decision' => $decision, 'smeared' => $smeared, 'time' => $time] = $cut;
 
-            if ($time <= $spans[$index]['start_time'] + self::CUE_BOUNDARY_TOLERANCE || $time >= $spans[$index]['end_time']) {
+            $span = $spans[$index] ?? null;
+
+            if ($span === null || $time <= $span['start_time'] + self::CUE_BOUNDARY_TOLERANCE || $time >= $span['end_time']) {
                 continue;
             }
 
-            $placed = $spans[$index]['start_time'];
-            $spans[$index]['start_time'] = $time;
+            $placed = $span['start_time'];
+            $spans[$index] = [...$span, 'start_time' => $time];
             $entry = array_key_first(array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === 'start'));
             $window = app(OutputEdgeWordTimings::class)->timingWindow($cues, (float) $song->end_time, $log->duration);
             $moved = ['time' => $time, 'seconds_moved' => $time - $original, 'seconds_added' => abs($time - $original),
@@ -1782,7 +1785,13 @@ class CueSafeExtractionPlan
                 continue;
             }
             $index = (int) $entry['span_index'];
-            $original = (float) $spans[$index]['start_time'];
+            $span = $spans[$index] ?? null;
+
+            if ($span === null) {
+                continue;
+            }
+
+            $original = (float) $span['start_time'];
             $placed = $this->wordPauseEdge($log, $cues, $original, 'start');
             if ($placed === null) {
                 continue;
@@ -1790,10 +1799,10 @@ class CueSafeExtractionPlan
             $decision = $this->placedEdge($log, $placed['words'], $placed['window'], $cues, $original, 'start', songEnds: false);
             [$decision, $check] = $this->sentenceChecked($log, $cues, $placed['words'], $placed['window'], $original, 'start', $decision, deadFeedOpening: true);
             // Only a move inward: the dead feed before this opening holds nothing to take back in.
-            if (! ($check['moved'] ?? false) || $decision['time'] <= $original || $decision['time'] >= $spans[$index]['end_time']) {
+            if (! ($check['moved'] ?? false) || $decision['time'] <= $original || $decision['time'] >= $span['end_time']) {
                 continue;
             }
-            $spans[$index]['start_time'] = $decision['time'];
+            $spans[$index] = [...$span, 'start_time' => (float) $decision['time']];
             $entry = [...$entry, ...$decision, 'reason' => 'sentence_check', 'sentence_check' => $check,
                 'seconds_moved' => $decision['time'] - $entry['original_time'], 'seconds_added' => abs($decision['time'] - $entry['original_time'])];
         }

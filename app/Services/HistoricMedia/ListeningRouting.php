@@ -100,7 +100,7 @@ final readonly class ListeningRouting
     }
 
     /**
-     * @return array{file_sha256: string, runs: array<string, array{route: string, listened_transcript_sha256: string|null}>}
+     * @return array{file_sha256: string, runs: array<int, array{route: string, listened_transcript_sha256: string|null}>}
      */
     public function toArray(): array
     {
