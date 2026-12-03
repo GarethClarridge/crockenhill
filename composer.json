@@ -15,7 +15,7 @@
         "php": "^8.4",
         "blade-ui-kit/blade-heroicons": "^2.6",
         "intervention/image-laravel": "^4.0",
-        "laravel/framework": "^13.0",
+        "laravel/framework": "^13.43",
         "laravel/horizon": "^5.47",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^3.0",
@@ -41,7 +41,7 @@
         "barryvdh/laravel-debugbar": "^4.2",
         "brianium/paratest": "^7.22",
         "fakerphp/faker": "^1.24",
-        "larastan/larastan": "^3.5",
+        "larastan/larastan": "^3.13.1",
         "laravel/boost": "^2.1",
         "laravel/dusk": "^8.3",
         "laravel/pail": "^1.2",
@@ -91,13 +91,6 @@
         "optimize-autoloader": true,
         "allow-plugins": {
             "php-http/discovery": true
-        },
-        "audit": {
-            "ignore": {
-                "PKSA-yxbx-3c9s-cjt9": "Low: Concurrency process output injection, fixed in laravel/framework 13.40. Only reachable from the operator-run EvaluateServiceStructureEnsembleCommand. Laravel is held at 13.35 until the PHPStan 2.3 findings are fixed (13.36+ needs Larastan 3.13+, which needs PHPStan 2.3); remove this entry when Laravel moves to 13.40+.",
-                "PKSA-273f-gxck-7gpy": "High: denial of service via crafted JSON request body, fixed in laravel/framework 13.38. Temporary, added 2026-12-03 so CI can validate the historic round candidate; the operator is handling the upgrade separately. Remove this entry when Laravel moves to 13.38+.",
-                "PKSA-nbbk-znnv-3y2b": "Medium: empty array key validation bypass, fixed in laravel/framework 13.43. Temporary, added 2026-12-03 so CI can validate the historic round candidate; the operator is handling the upgrade separately. Remove this entry when Laravel moves to 13.43+."
-            }
         }
     }
 }

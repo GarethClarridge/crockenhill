@@ -317,7 +317,7 @@ class DeadFeedInsideSection
             $start = null;
         }
 
-        if ($start !== null && $last !== null && $last - $start >= $minimumSeconds) {
+        if ($start !== null && $last - $start >= $minimumSeconds) {
             $runs[] = [$start, $last];
         }
 

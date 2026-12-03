@@ -172,7 +172,7 @@ class AudioChunkingService
      * at the boundaries using fuzzy sentence matching to handle transcription
      * variations between chunks.
      *
-     * @param  list<array{index: int, transcript: string, start_time: float}>  $transcripts  Ordered transcript segments
+     * @param  list<array{index: int, transcript: string, start_time: float|int}>  $transcripts  Ordered transcript segments
      * @param  string  $processingId  Processing ID for logging
      * @return string The complete reassembled and deduplicated transcript
      */

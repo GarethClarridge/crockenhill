@@ -918,7 +918,7 @@ class ServiceStructureEnsembleComposer
                     continue;
                 }
 
-                [$anchor, $other] = $b['written'] && ! $a['written'] ? [$b, $a] : [$a, $b];
+                [$anchor, $other] = $b['written'] ? [$b, $a] : [$a, $b];
                 $covered = [...$groupSlots($anchor), ...$groupSlots($other)];
                 $absentSlots = array_values(array_diff($slots, $covered));
                 $alternatives = [...$anchor['alternatives'], ...$other['alternatives']];
@@ -1456,7 +1456,7 @@ class ServiceStructureEnsembleComposer
 
         $winner = array_key_first($votes);
 
-        return $winner === null ? null : TalkType::from($winner);
+        return TalkType::from($winner);
     }
 
     /**

@@ -894,7 +894,7 @@ class HistoricItemGroundTruth
 
             $dimensions[$dimension] = [
                 'evidence' => $evidence,
-                'model_addressable_population' => $byTier[self::TierFull]['population'],
+                'model_addressable_population' => $byTier[self::TierFull]['population'] ?? 0,
                 'population' => array_sum(array_column($byTier, 'population')),
                 'by_tier' => $byTier,
             ];

@@ -386,7 +386,7 @@ class ChurchServiceConvergenceBundleExporter
         if (is_array($proposalDispositions)) {
             foreach ($proposalDispositions as $disposition) {
                 if (is_array($disposition) && isset($disposition['proposal_id'])) {
-                    $recorded[(string) $disposition['proposal_id']] = $disposition;
+                    $recorded['proposal:'.(string) $disposition['proposal_id']] = $disposition;
                 }
             }
         }
@@ -418,8 +418,8 @@ class ChurchServiceConvergenceBundleExporter
         $result = [];
 
         foreach ($activeProposals as $proposal) {
-            $disposition = $recorded[(string) $proposal->id] ?? null;
-            $value = is_array($disposition) ? ($disposition['disposition'] ?? null) : null;
+            $disposition = $recorded['proposal:'.(string) $proposal->id] ?? null;
+            $value = $disposition['disposition'] ?? null;
 
             if (! is_string($value) || ! in_array($value, ['accepted', 'rejected', 'replaced'], true)) {
                 throw new RuntimeException('Completed convergence review has an unresolved proposal disposition.');

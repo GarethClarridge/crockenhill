@@ -38,7 +38,7 @@ final readonly class SourceMediaCapabilities
         public ?string $pictureCodec,
         public ?float $durationSeconds,
     ) {
-        if (! in_array($picture, [self::PICTURE_MOVING, self::PICTURE_ATTACHED_ONLY, self::PICTURE_ABSENT], true)) {
+        if (! in_array($picture, [self::PICTURE_MOVING, self::PICTURE_ATTACHED_ONLY, self::PICTURE_ABSENT], true)) { // @phpstan-ignore function.alreadyNarrowedType (Guard callers outside static analysis.)
             throw new InvalidArgumentException("Unknown picture capability [{$picture}].");
         }
     }

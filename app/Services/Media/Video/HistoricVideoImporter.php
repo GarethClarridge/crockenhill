@@ -155,7 +155,7 @@ class HistoricVideoImporter
         /** @var array<string, array{routing_fingerprint:string,worker_width:int}>|null $executionProfile */
         $executionProfile = null;
 
-        if (! $dryRun && $stagingContext instanceof HistoricStagingContext) {
+        if (! $dryRun) {
             $processingFingerprint = $this->fingerprints->forStagingContext($stagingContext);
             $executionProfile = ($this->throughput ?? app(HistoricProcessingThroughput::class))->executionProfile();
         }

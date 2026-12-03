@@ -217,10 +217,10 @@ class UntranscribedSpeechRecovery
                 continue;
             }
 
-            $last = count($runs) - 1;
+            $last = array_key_last($runs);
 
-            if ($last >= 0 && abs($runs[$last][1] - $window['start']) < 0.01) {
-                $runs[$last][1] = $window['end'];
+            if ($last !== null && abs($runs[$last][1] - $window['start']) < 0.01) {
+                $runs[$last] = [$runs[$last][0], $window['end']];
             } else {
                 $runs[] = [$window['start'], $window['end']];
             }
