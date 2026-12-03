@@ -13,7 +13,7 @@
   <section class="bg-cbc-christmas-sage" aria-labelledby="event-title">
     <div class="mx-auto grid max-w-5xl items-center gap-10 px-6 py-12 sm:px-10 sm:py-20 lg:grid-cols-2">
       <div>
-        <a href="{{ route('pages.christmas') }}#events" class="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
+        <a href="{{ route('pages.christmas') }}#events" wire:navigate class="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
           All Christmas events
         </a>
         <p class="mt-6 text-sm font-bold tracking-wide uppercase">Annual Women’s Christmas Event</p>
@@ -34,7 +34,7 @@
           {{ config('church.address.street') }}, {{ config('church.address.locality') }}<br>
           {{ config('church.address.postal_code') }}
         </p>
-        <a href="{{ url('/church/find-us') }}" class="mt-5 inline-flex min-h-11 items-center rounded-full bg-cbc-christmas-pine px-5 py-2 font-semibold text-white underline-offset-4 hover:underline">
+        <a href="{{ url('/church/find-us') }}" wire:navigate class="mt-5 inline-flex min-h-11 items-center rounded-full bg-cbc-christmas-pine px-5 py-2 font-semibold text-white underline-offset-4 hover:underline">
           Directions and parking
         </a>
       </div>
