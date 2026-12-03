@@ -6,8 +6,18 @@
   $isCommunitySection = request()->is('community') || request()->is('community/*');
 @endphp
 
-<div class="relative">
-  <div class="w-full grid grid-cols-7 justify-between bg-cbc-pattern bg-size-cover text-white lg:grid-cols-12">
+<div
+  class="relative"
+  x-data="{
+    menuTop: 0,
+    updateMenuTop() {
+      this.menuTop = Math.max(0, this.$refs.menuAnchor.getBoundingClientRect().bottom)
+    }
+  }"
+  x-effect="if (expanded) updateMenuTop()"
+  x-on:resize.window="if (expanded) updateMenuTop()"
+>
+  <div x-ref="menuAnchor" class="w-full grid grid-cols-7 justify-between bg-cbc-pattern bg-size-cover text-white lg:grid-cols-12">
 
   <a
     class="col-span-6 grid grid-cols-6 items-center rounded transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark lg:col-span-6"
@@ -102,7 +112,8 @@
     x-transition:leave-end="-translate-y-2 opacity-0"
     x-trap.noscroll="expanded"
     id="mobile-menu"
-    class="absolute left-0 right-0 top-full z-30 -mt-px w-screen bg-gradient-to-bl from-cbc-teal-deeper/95 via-cbc-teal-dark/95 to-cbc-teal/92 p-6 font-sans normal-case text-base leading-relaxed text-white shadow-2xl ring-1 ring-black/10 backdrop-blur-md"
+    x-bind:style="{ '--menu-top': menuTop + 'px' }"
+    class="site-menu absolute left-0 right-0 top-full z-30 -mt-px w-screen bg-gradient-to-bl from-cbc-teal-deeper/95 via-cbc-teal-dark/95 to-cbc-teal/92 p-6 font-sans normal-case text-base leading-relaxed text-white shadow-2xl ring-1 ring-black/10 backdrop-blur-md"
     tabindex="-1"
     aria-label="Mobile navigation"
     x-cloak
