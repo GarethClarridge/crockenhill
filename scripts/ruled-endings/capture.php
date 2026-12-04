@@ -23,7 +23,8 @@ declare(strict_types=1);
  * is no ruling: it holds an edge a gate found a candidate rule would wrongly move (977 §1005, 10-21)
  * at the cut it has now, with `expect: keep` and its source saying it was not listened to.
  * Capture only between rounds: the planner is resolved inside a rolled-back transaction on the
- * live database.
+ * live database. Rolling back covers the database only, so every disk refuses writes, OpenAI, HTTP, processes and
+ * queues are faked, and autocommit is off on the session (the replay harness's guards after 10-29 and 11-07).
  *
  * Each fixture holds what the cut planner reads for that run: the run row, every section, the
  * transcript and audio timeline, sound levels in windows around the section edges (with the
@@ -51,14 +52,41 @@ use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use OpenAI\Laravel\Facades\OpenAI;
 use Tests\Support\RuledEndingsTestCase;
 use Tests\Support\SermonVideoPart;
 
 require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
+
+require __DIR__.'/ReadOnlyDisks.php';
+guardEveryDisk();
+Http::preventStrayRequests();
+OpenAI::fake([]);
+Process::preventStrayProcesses();
+Bus::fake();
+Queue::fake();
+Mail::fake();
+Notification::fake();
+$connection = DB::connection();
+$connection->setReconnector(static function (): never {
+    throw new RuntimeException('ABORT: capture connection was lost; no implicit reconnect is permitted');
+});
+// SQL-level, which PDO does not track: a transaction InnoDB ends underneath Laravel (a deadlock) leaves later
+// writes in a new implicit transaction that the raw ROLLBACK after each plan discards, never committed.
+$connection->getPdo()->exec('SET SESSION autocommit = 0');
+if ($connection->getReadPdo() !== $connection->getPdo() || (int) $connection->selectOne('select @@session.autocommit as a')->a !== 0) {
+    throw new RuntimeException('ABORT: autocommit is still on, or reads use another connection');
+}
 
 /** Capture the RMS contexts the planner actually used to compute exact decode identities. */
 $windowRecorder = new class extends OutputEdgeDecodeWindow
@@ -232,6 +260,8 @@ foreach ($ids as $id) {
 
         continue;
     }
+    // With autocommit off, any read since the last plan holds an implicit transaction PDO reports as active.
+    $connection->getPdo()->exec('ROLLBACK');
     DB::beginTransaction();
     try {
         $log = MediaProcessingLog::findOrFail($runId);
@@ -245,6 +275,7 @@ foreach ($ids as $id) {
         continue;
     } finally {
         DB::rollBack();
+        $connection->getPdo()->exec('ROLLBACK');
     }
     if (str_starts_with($id, 'guard-') && $live['cut'] !== null) {
         $ruling['heard'] = $ruledCut = $live['cut'];
