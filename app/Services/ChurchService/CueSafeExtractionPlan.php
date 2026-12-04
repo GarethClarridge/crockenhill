@@ -679,7 +679,7 @@ class CueSafeExtractionPlan
         }
         $audit = $this->withAnswerIdentity($log, $composedSpans, $songEnds, $sermonEnd, $cues, $levels, $timeline, $audit);
         $spans = $this->withAnsweredEdges($log, $spans, $audit);
-        $spans = $this->withUnresolvedIntervals($log, $sectionSpans, $spans, $audit);
+        $spans = $songEnds ? $spans : $this->withUnresolvedIntervals($log, $sectionSpans, $spans, $audit);
         $spans = $this->withOperatorEdges($log, $sectionSpans, $spans, $audit, $edgeAnswers);
         foreach ($spans as $index => &$span) {
             if ($log->duration !== null && SermonExtractionPlanResolver::endWithinRecording($span['end_time'], $log->duration) !== $span['end_time']) {
@@ -2572,6 +2572,8 @@ class CueSafeExtractionPlan
      * it and as a failed attempt on the run, goes whole into every output whose spans border it: the cut is widened after its edges are
      * placed, so no edge rule takes it back, and before the plan is validated, so held content
      * still blocks it. Within one output the widened spans merge, and the interval is cut once.
+     * A song's output is not widened (operator, 2026-12-04, 1277 §3475: 19 s of untranscribable
+     * talking ended "Our God is a great big God"): the item beside it still takes the interval.
      *
      * @param  list<array{start_time: float, end_time: float}>  $sectionSpans  The spans as the sections bound them
      * @param  list<array{start_time: float, end_time: float}>  $spans  The spans with their edges placed

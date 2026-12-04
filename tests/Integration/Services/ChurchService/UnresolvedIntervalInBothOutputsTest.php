@@ -27,13 +27,17 @@ use Tests\TestCase;
  * them in both neighbours." Speech recovery could not decode is in neither section's words, so
  * no edge rule can place it; missing content is the defect and overlap between clips is not
  * (canary 10 ruling). The interval goes into both outputs whose sections border it, once.
+ *
+ * Operator, 2026-12-04 (1277 §3475): a song is exempt. Speech after or before a song belongs to the
+ * item beside it (E24), and spoken words in a song are unacceptable; the neighbour still takes the
+ * interval, so it is not lost where that item is published.
  */
 class UnresolvedIntervalInBothOutputsTest extends TestCase
 {
     use DatabaseTransactions;
 
     #[Test]
-    public function an_interval_recovery_left_without_words_is_in_both_neighbouring_outputs(): void
+    public function an_interval_recovery_left_without_words_is_in_the_neighbouring_output_but_not_the_song(): void
     {
         [$log, $song, $prayer] = $this->service();
         $plans = app(CueSafeExtractionPlan::class);
@@ -41,7 +45,8 @@ class UnresolvedIntervalInBothOutputsTest extends TestCase
         $songPlan = $plans->forSection($song);
         $prayerPlan = $plans->forSection($prayer);
 
-        $this->assertGreaterThanOrEqual(630.8, $songPlan['segments'][0]['end_time']);
+        $this->assertLessThanOrEqual(615.0, $songPlan['segments'][0]['end_time']);
+        $this->assertNull(collect($songPlan['cue_edge_widening'])->firstWhere('reason', CueSafeExtractionPlan::UNRESOLVED_INTERVAL));
         $this->assertLessThanOrEqual(615.0, $prayerPlan['segments'][0]['start_time']);
         $audit = collect($prayerPlan['cue_edge_widening'])->firstWhere('reason', CueSafeExtractionPlan::UNRESOLVED_INTERVAL);
         $this->assertSame([615.0, 630.8], $audit['interval']);

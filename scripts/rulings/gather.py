@@ -1273,6 +1273,16 @@ for question_id, ruling in answers.items():
     add('spoken-words-guard-20261204', ruling, run=run, edge='end', heard=GUARD_ENDS[question_id], output='section',
         section_id=section, section_type='song', expect='keep')
 
+# 12-04, 1277 §3475 after songs were exempted from the F11 "both outputs" widening (E33): the section is a sung song,
+# and its end before the interruption's untranscribable talking is right. The section question gives no edge truth.
+answers = saved('approved-tails-20261204/f11/answers/rulings')
+if set(answers) != {'f-1277-body', 'f-1277-end'}:
+    sys.exit('f11-song-exemption-20261204: answers do not match the listening page')
+if answers['f-1277-end']['choice'] != 'right':
+    raise ValueError(('f-1277-end', answers['f-1277-end']['choice']))
+add('f11-song-exemption-20261204', answers['f-1277-end'], run=1277, edge='end', heard=889.308, output='section', section_id=3475,
+    section_type='song', expect='keep')
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'
