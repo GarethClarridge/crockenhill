@@ -1228,6 +1228,21 @@ for question_id, ruling in answers.items():
     else:
         raise ValueError((question_id, ruling['choice']))
 
+# 12-04, song tails rendered with the round candidate's planned cut and fade. 1268's end is acceptable at either the
+# candidate's 499.37 s or the earlier 503.17 s keep; 1194's tail holds no speech, so its planned end is kept. 1275's
+# question is about speech inside the tail, not where it ends, so it gives no edge truth.
+answers = saved('song-tail-decisions-20261204/answers/rulings')
+if set(answers) != {'1268-4731', '1194-2432', '1275-3447'}:
+    sys.exit('song-tail-decisions-20261204: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    where = {'edge': 'end', 'output': 'section', 'section_type': 'song'}
+    if question_id == '1268-4731' and ruling['choice'] == 'either':
+        add('song-tail-decisions-20261204', ruling, run=1268, section_id=4731, heard=499.37, heard_range=[499.37, 503.17], **where)
+    elif question_id == '1194-2432' and ruling['choice'] == 'music':
+        add('song-tail-decisions-20261204', ruling, run=1194, section_id=2432, heard=513.415, expect='keep', **where)
+    elif question_id != '1275-3447':
+        raise ValueError((question_id, ruling['choice']))
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'
