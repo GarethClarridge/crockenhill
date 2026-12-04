@@ -1375,6 +1375,16 @@ for question_id, ruling in answers.items():
     if part is not None:
         records[-1]['part'] = {'section_id': part}
 
+# 1275 Sermon Opening (12-04): Codex thought the round's start (2146.395) clipped "Thanks"; heard either way.
+answers = saved('opening-1275-20261204/answers/rulings')
+if set(answers) != {'o-1275-sermon'}:
+    sys.exit('opening-1275-20261204: answers do not match the listening page')
+ruling = answers['o-1275-sermon']
+if ruling['choice'] != 'either':
+    raise ValueError(('o-1275-sermon', ruling['choice']))
+add('opening-1275-20261204', ruling, run=1275, edge='start', output='sermon', section_type='sermon',
+    heard=2146.395, heard_range=[2145.40, 2146.395])
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'

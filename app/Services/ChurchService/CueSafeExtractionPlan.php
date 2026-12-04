@@ -597,6 +597,9 @@ class CueSafeExtractionPlan
                         // After the sentence check, whose banked answers are bound to the cut it was asked about.
                         if ($edge === 'start' && ! $songEnds) {
                             $decision = $this->afterClosingAmen($decision, $words);
+                            if ($reason === 'word_pause' && ! ($sentenceCheck['asked'] ?? false)) {
+                                $decision = $this->afterDroppedSentence($log, $cues, $original, $decision);
+                            }
                         }
                         if ($edge === 'end' && ! $songEnds && ! $besideSong && $reason === 'word_pause' && ! ($sentenceCheck['asked'] ?? false)) {
                             $decision = $this->onToSentenceStop($log, $cues, $words, $original, $decision);
@@ -5181,6 +5184,63 @@ class CueSafeExtractionPlan
         }
 
         return $decision;
+    }
+
+    /**
+     * A spoken start placed after the last word the timing decode heard, inside a cue that goes on
+     * with whole sentences that decode dropped, starts after them. 1233's reading started after
+     * "I would love that." with "Thank you, Tobias." still to come: the timing decode stopped at
+     * "that.", the wide decode and the cue heard the rest of the handover, and the operator ruled
+     * the reading starts after it, on "So our scripture reading…" (11-06).
+     *
+     * The cut must follow a word that closes a sentence with no decoded word after it, inside a cue
+     * that goes on past it; the wide decode's words there must end on a sentence stop, and the start
+     * goes to the wide decode's next word. Anything less and the cut stands.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  array<string, mixed>  $decision
+     * @return array<string, mixed>
+     */
+    private function afterDroppedSentence(MediaProcessingLog $log, array $cues, float $original, array $decision): array
+    {
+        $before = $decision['word_before'] ?? null;
+        $cut = (float) $decision['time'];
+
+        if (isset($decision['candidate_anchors']) || ($decision['word_after'] ?? null) !== null
+            || ! is_array($before) || ! $this->endsSentence((string) $before['word'])) {
+            return $decision;
+        }
+        $cue = array_values(array_filter($cues, static fn (array $cue): bool => TranscriptCueEvidence::hasWords($cue)
+            && $cue['start'] < $cut - self::CUE_BOUNDARY_TOLERANCE && $cue['end'] > $cut + self::CUE_BOUNDARY_TOLERANCE))[0] ?? null;
+        if ($cue === null) {
+            return $decision;
+        }
+
+        $evidence = app(OutputEdgeWordTimings::class);
+        $window = $evidence->window($cues, $original, $log->duration, $log);
+        if ($window === null || ! isset($window['window_rule'])) {
+            return $decision;
+        }
+        try {
+            $wide = $evidence->read($log, $window)['words'];
+        } catch (OutputEdgeTimingsMissing) {
+            return $decision;
+        }
+
+        $dropped = array_values(array_filter($wide, static fn (array $word): bool => $word['start'] >= $cut - self::CUE_BOUNDARY_TOLERANCE
+            && $word['start'] < $cue['end']));
+        if ($dropped === [] || ! $this->endsSentence($dropped[array_key_last($dropped)]['word'])) {
+            return $decision;
+        }
+        $last = $dropped[array_key_last($dropped)];
+        $next = array_values(array_filter($wide, static fn (array $word): bool => $word['start'] >= $last['end']))[0] ?? null;
+        if ($next === null) {
+            return $decision;
+        }
+
+        return ['time' => $next['start'], 'chosen_pause' => ['start' => $last['end'], 'end' => $next['start']],
+            'word_before' => $last, 'word_after' => $next,
+            'dropped_sentence' => ['from' => $cut, 'words' => trim(implode('', array_column($dropped, 'word')))]];
     }
 
     private function endsSentence(string $text): bool
