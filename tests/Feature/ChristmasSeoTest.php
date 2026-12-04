@@ -85,6 +85,10 @@ class ChristmasSeoTest extends TestCase
             ->assertOk()
             ->assertSee('href="'.$eventUrl.'"', false);
 
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('href="'.$eventUrl.'" wire:navigate', false);
+
         $this->get($eventUrl)
             ->assertOk()
             ->assertSee('Christmas Holiday Hopes')
@@ -104,6 +108,7 @@ class ChristmasSeoTest extends TestCase
 
         $this->get(route('pages.christmas-holiday-hopes'))->assertRedirect(route('pages.christmas'));
         $this->get(route('pages.christmas'))->assertDontSee('Christmas Holiday Hopes');
+        $this->get(route('home'))->assertDontSee('Christmas Holiday Hopes');
     }
 
     #[Test]
