@@ -1306,6 +1306,30 @@ for question_id, ruling in answers.items():
     if output == 'sermon' and len(records) > before:
         records[-1]['part'] = {'section_id': OPENING_PARTS[run]}
 
+
+# 12-04 "Old Ruling Misses": six replayed edges of the final candidate (529f768f4) that missed an older keep ruling by
+# 0.5-2.5 s. A is the replayed cut, B the old ruled point; the operator heard either as fine for all six.
+MISSES = {
+    'r-949-sermon': (949, 'sermon', None, 'sermon', 'start', 2225.84, 2226.38),
+    'r-949-section-4858': (949, 'section', 4858, 'song', 'end', 2689.39, 2690.02),
+    'r-949-section-4860': (949, 'section', 4860, 'song', 'end', 4792.545, 4793.24),
+    'r-1119-section-1983': (1119, 'section', 1983, 'song', 'end', 497.4, 495.613),
+    'r-1268-section-4739': (1268, 'section', 4739, 'song', 'start', 3196.26, 3195.0),
+    'r-1268-section-4729': (1268, 'section', 4729, 'bible_reading', 'start', 154.064, 156.53),
+}
+answers = saved('old-ruling-misses-20261204/answers/rulings')
+if set(answers) != set(MISSES):
+    sys.exit('old-ruling-misses-20261204: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    run, output, section_id, kind, edge, replayed, ruled = MISSES[question_id]
+    where = {'run': run, 'edge': edge, 'output': output, 'section_id': section_id, 'section_type': kind}
+    if ruling['choice'] == 'either':
+        add('old-ruling-misses-20261204', ruling, heard=replayed, heard_range=sorted([replayed, ruled]), **where)
+    elif ruling['choice'] in ('a', 'b'):
+        add('old-ruling-misses-20261204', ruling, heard=replayed if ruling['choice'] == 'a' else ruled, expect='keep', **where)
+    else:
+        raise ValueError((question_id, ruling['choice']))
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'
