@@ -45,8 +45,10 @@ use App\Livewire\Admin\Users\CreateUser;
 use App\Livewire\Admin\Users\EditUser;
 use App\Livewire\Admin\Users\ListUsers;
 use App\Models\MediaProcessingLog;
+use App\Support\ChristmasEvents;
 use Illuminate\Support\Facades\Route;
 use Spatie\Health\Http\Controllers\HealthCheckResultsController;
+use Symfony\Component\HttpFoundation\Response;
 
 /*
 |--------------------------------------------------------------------------
@@ -63,6 +65,16 @@ Route::get('/', [LandingPageController::class, 'home'])->name('home');
 
 // Special pages route
 Route::view('/christmas', 'full-width-pages.christmas')->name('pages.christmas');
+Route::get('/christmas/christmas-holiday-hopes', function (): Response {
+    foreach (ChristmasEvents::upcoming() as $event) {
+        if ($event['slug'] === 'christmas-holiday-hopes') {
+            return response()->view('full-width-pages.christmas-holiday-hopes', ['event' => $event])
+                ->header('Cache-Control', 'no-store');
+        }
+    }
+
+    return redirect()->route('pages.christmas')->header('Cache-Control', 'no-store');
+})->name('pages.christmas-holiday-hopes');
 
 // Full width pages
 Route::view('/christ', 'full-width-pages.christ')->name('pages.christ');
