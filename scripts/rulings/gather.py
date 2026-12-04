@@ -1330,6 +1330,27 @@ for question_id, ruling in answers.items():
     else:
         raise ValueError((question_id, ruling['choice']))
 
+
+# 12-04 "Standing Cut Misses": three publishable cuts the review screen never flagged (the replay barely moves them) that
+# miss an October ruling by under 1 s. A is the replayed cut, B the old ruled point. 997's end takes in the preacher's Amen.
+STANDING = {
+    'r-980-sermon': (980, 'sermon', None, 'sermon', 'start', 92.3, 91.5),
+    'r-997-sermon': (997, 'sermon', None, 'sermon', 'end', 3636.9, 3635.99),
+    'r-1196-section-2467': (1196, 'section', 2467, 'bible_reading', 'start', 2151.17, 2152.04),
+}
+answers = saved('standing-cut-misses-20261204/answers/rulings')
+if set(answers) != set(STANDING):
+    sys.exit('standing-cut-misses-20261204: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    run, output, section_id, kind, edge, replayed, ruled = STANDING[question_id]
+    where = {'run': run, 'edge': edge, 'output': output, 'section_id': section_id, 'section_type': kind}
+    if ruling['choice'] == 'either':
+        add('standing-cut-misses-20261204', ruling, heard=replayed, heard_range=sorted([replayed, ruled]), **where)
+    elif ruling['choice'] in ('a', 'b'):
+        add('standing-cut-misses-20261204', ruling, heard=replayed if ruling['choice'] == 'a' else ruled, expect='keep', **where)
+    else:
+        raise ValueError((question_id, ruling['choice']))
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'
