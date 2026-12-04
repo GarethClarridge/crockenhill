@@ -100,8 +100,15 @@
           <ul class="divide-y divide-cbc-christmas-pine/10 overflow-hidden rounded-xl bg-white/90 text-center shadow-sm sm:text-left ring-1 ring-cbc-christmas-pine/10" role="list">
             @foreach ($upcomingChristmasEvents as $event)
               <li class="flex flex-col px-5 py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-                  @if ($event['meeting'] !== null)
-                    <a href="{{ route('meetings.show', $event['meeting']) }}" wire:navigate class="font-display text-xl leading-tight underline decoration-cbc-christmas-gold decoration-2 underline-offset-4 hover:decoration-cbc-christmas-pine focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-christmas-pine">{{ $event['name'] }}</a>
+                  @php
+                    $detailUrl = match (true) {
+                      $event['slug'] === 'christmas-holiday-hopes' => route('pages.christmas-holiday-hopes'),
+                      $event['meeting'] !== null => route('meetings.show', $event['meeting']),
+                      default => null,
+                    };
+                  @endphp
+                  @if ($detailUrl !== null)
+                    <a href="{{ $detailUrl }}" wire:navigate class="font-display text-xl leading-tight underline decoration-cbc-christmas-gold decoration-2 underline-offset-4 hover:decoration-cbc-christmas-pine focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-christmas-pine">{{ $event['name'] }}</a>
                   @else
                     <span class="font-display text-xl leading-tight">{{ $event['name'] }}</span>
                   @endif
