@@ -1351,6 +1351,30 @@ for question_id, ruling in answers.items():
     else:
         raise ValueError((question_id, ruling['choice']))
 
+# Spoken Sentence Ends (12-04): A is the stored end, B where the sentence finishes. 1218's is the end of
+# the sermon's first part, its reading. 1256's "neither": the stand-and-sing line belongs in no talk.
+SENTENCE_ENDS = {
+    's-1218-sermon': (1218, 'sermon', None, 'sermon', 1357.985, 1361.01, 2688),
+    's-1111-section-1928': (1111, 'section', 1928, 'short_talk', 804.265, 805.3, None),
+    's-1005-section-1237': (1005, 'section', 1237, 'short_talk', 1142.46, 1143.18, None),
+    's-1247-section-3087': (1247, 'section', 3087, 'short_talk', 959.19, 961.7, None),
+    's-1256-section-3194': (1256, 'section', 3194, 'short_talk', 1240.925, 1245.715, None),
+}
+answers = saved('spoken-end-continuation-20261204/answers/rulings')
+if set(answers) != set(SENTENCE_ENDS):
+    sys.exit('spoken-end-continuation-20261204: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    run, output, section_id, kind, stored, finished, part = SENTENCE_ENDS[question_id]
+    where = {'run': run, 'edge': 'end', 'output': output, 'section_id': section_id, 'section_type': kind}
+    if ruling['choice'] in ('a', 'b'):
+        add('spoken-end-continuation-20261204', ruling, heard=stored if ruling['choice'] == 'a' else finished, expect='keep', **where)
+    elif ruling['choice'] == 'neither':
+        add('spoken-end-continuation-20261204', ruling, heard=stored, expect='inward', **where)
+    else:
+        raise ValueError((question_id, ruling['choice']))
+    if part is not None:
+        records[-1]['part'] = {'section_id': part}
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'

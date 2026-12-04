@@ -34,6 +34,12 @@ class CueSafeExtractionPlan
     /** Seconds within which an output edge counts as sitting on a cue's boundary. */
     private const CUE_BOUNDARY_TOLERANCE = 0.05;
 
+    /** How far past a spoken end {@see self::onToSentenceStop()} looks for the sentence's stop. */
+    private const SENTENCE_STOP_REACH = 5.0;
+
+    /** How near the cut a wide-decode word must end to say the sentence already stops there. */
+    private const SENTENCE_STOP_AT_CUT = 0.6;
+
     /**
      * An opening invitation or a reading's announcement (K19, T4): "do have your Bibles open at Luke
      * chapter 13", "Will you turn with me", "Deuteronomy chapter 24, verses 1-4". The singular "Bible"
@@ -591,6 +597,9 @@ class CueSafeExtractionPlan
                         // After the sentence check, whose banked answers are bound to the cut it was asked about.
                         if ($edge === 'start' && ! $songEnds) {
                             $decision = $this->afterClosingAmen($decision, $words);
+                        }
+                        if ($edge === 'end' && ! $songEnds && ! $besideSong && $reason === 'word_pause' && ! ($sentenceCheck['asked'] ?? false)) {
+                            $decision = $this->onToSentenceStop($log, $cues, $words, $original, $decision);
                         }
                         if ($edge === 'end') {
                             $heardWords ??= $evidence->heardWords($log, spokenOnly: ! $songEnds);
@@ -5063,6 +5072,115 @@ class CueSafeExtractionPlan
 
         return ['time' => $from, 'chosen_pause' => ['start' => $before[0]['start'], 'end' => $before[0]['end']],
             'word_before' => $before[0]['word_before'], 'word_after' => $before[0]['word_after']];
+    }
+
+    /**
+     * A spoken end that stops inside a sentence goes on to that sentence's stop. Whisper splits its
+     * cues by time, not grammar, and a word pause at a cue boundary can fall mid-sentence: 1218's
+     * reading ended "…may be in you and ‖ that your joy may be complete.", and 1111 §1928's talk
+     * on "which is good ‖ not good.", 1005 §1237's on "Well, let's ‖ sing again." (Codex transcript
+     * audit; each heard better finished, operator 12-04). The sentence check is asked only
+     * between two spoken items, and {@see self::atWideSentenceStop()} only takes an end moved
+     * inward, so an end left where detection put it, or moved out, had no guard.
+     *
+     * The end must sit between a word that closes no sentence and a lower-case word, and the wide
+     * decode must hear no stop at the cut ("his word. ‖ let's" is two sentences with the decode's
+     * case lost). The stop is the wide decode's, or failing that the end of the punctuated cue the
+     * cut is inside; either within {@see self::SENTENCE_STOP_REACH} seconds. With no stop, it stands.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  array<string, mixed>  $decision
+     * @return array<string, mixed>
+     */
+    private function onToSentenceStop(MediaProcessingLog $log, array $cues, array $words, float $original, array $decision): array
+    {
+        $continued = $this->sentenceStopAfter($log, $cues, $words, $original, $decision);
+        if ($continued === $decision) {
+            return $decision;
+        }
+        // Words heard over music past the cut are lyrics, not the speaker's sentence (982 §1060).
+        $timeline = $this->timeline($log);
+
+        return $timeline !== null && $timeline->musicShare((float) $decision['time'], (float) $continued['time']) >= 0.5 ? $decision : $continued;
+    }
+
+    /**
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  array<string, mixed>  $decision
+     * @return array<string, mixed>
+     */
+    private function sentenceStopAfter(MediaProcessingLog $log, array $cues, array $words, float $original, array $decision): array
+    {
+        $before = $decision['word_before'] ?? null;
+        $after = $decision['word_after'] ?? null;
+        $cut = (float) $decision['time'];
+
+        if (isset($decision['candidate_anchors']) || $cut < $original - self::CUE_BOUNDARY_TOLERANCE
+            || ! is_array($before) || $this->endsSentence((string) $before['word'])
+            || ! is_array($after) || preg_match('/^\p{Ll}/u', trim((string) $after['word'])) !== 1) {
+            return $decision;
+        }
+        // A cut the cues put between two lines is between sentences, whatever words the decoder
+        // smeared across it: 1247's "Amen. ‖ Well, let's turn to God's word" and 1256's "…sing
+        // again. ‖ And we're going to" were heard ending cleanly (operator, 12-04).
+        if (! array_any($cues, static fn (array $cue): bool => TranscriptCueEvidence::hasWords($cue)
+            && $cue['start'] < $cut - self::CUE_BOUNDARY_TOLERANCE && $cue['end'] > $cut + self::CUE_BOUNDARY_TOLERANCE)) {
+            return $decision;
+        }
+
+        $evidence = app(OutputEdgeWordTimings::class);
+        $window = $evidence->window($cues, $original, $log->duration, $log);
+        $wide = [];
+        if ($window !== null && isset($window['window_rule'])) {
+            try {
+                $wide = $evidence->read($log, $window)['words'];
+            } catch (OutputEdgeTimingsMissing) {
+                $wide = [];
+            }
+        }
+
+        $atCut = null;
+        foreach ($wide as $word) {
+            if ($word['end'] >= $cut - self::SENTENCE_STOP_AT_CUT && $word['end'] <= $cut + self::SENTENCE_STOP_AT_CUT
+                && ($atCut === null || abs($word['end'] - $cut) < abs($atCut['end'] - $cut))) {
+                $atCut = $word;
+            }
+        }
+        if ($atCut !== null && $this->endsSentence($atCut['word'])) {
+            return $decision;
+        }
+
+        foreach ($wide as $index => $word) {
+            if ($word['end'] > $cut + self::CUE_BOUNDARY_TOLERANCE && $word['end'] <= $cut + self::SENTENCE_STOP_REACH && $this->endsSentence($word['word'])) {
+                $next = $wide[$index + 1] ?? null;
+
+                return ['time' => $word['end'], 'chosen_pause' => ['start' => $word['end'], 'end' => max($word['end'], $next['start'] ?? $word['end'])],
+                    'word_before' => $word, 'word_after' => $next, 'continued_sentence' => ['from' => $cut, 'source' => 'wide']];
+            }
+        }
+        if ($wide !== [] && array_any($wide, fn (array $word): bool => $word['end'] > $cut + self::CUE_BOUNDARY_TOLERANCE
+            && $word['end'] <= $cut + self::SENTENCE_STOP_REACH && preg_match('/[.!?,;:]/u', $word['word']) === 1)) {
+            // The wide decode punctuates here and heard no stop: no cue overrules it.
+            return $decision;
+        }
+
+        foreach ($cues as $cue) {
+            if ($cue['start'] < $before['start'] && $cue['end'] > $cut && $cue['end'] <= $cut + self::SENTENCE_STOP_REACH && $this->endsSentence($cue['text'])) {
+                $inCue = array_values(array_filter($words, static fn (array $word): bool => $word['start'] >= $cut && $word['start'] < $cue['end']));
+                if ($inCue === []) {
+                    return $decision;
+                }
+                $last = $inCue[array_key_last($inCue)];
+                $next = array_values(array_filter($words, static fn (array $word): bool => $word['start'] >= $last['end']))[0] ?? null;
+
+                return ['time' => $last['end'], 'chosen_pause' => ['start' => $last['end'], 'end' => max($last['end'], $next['start'] ?? $last['end'])],
+                    'word_before' => $last, 'word_after' => $next, 'continued_sentence' => ['from' => $cut, 'source' => 'cue']];
+            }
+        }
+
+        return $decision;
     }
 
     private function endsSentence(string $text): bool
