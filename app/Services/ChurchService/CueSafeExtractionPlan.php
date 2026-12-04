@@ -647,6 +647,7 @@ class CueSafeExtractionPlan
         if (! $songEnds) {
             $spans = $this->afterSongSound($log, $cues, $sectionSpans, $spans, $audit);
             $spans = $this->withSentenceStarts($log, $cues, $sectionSpans, $spans, $audit);
+            $spans = $this->withAudibleCueOpenings($log, $evidence, $cues, $spans, $audit);
         }
         $spans = $this->outOfDeadFeed($log, $sectionSpans, $spans, $audit, songStartsOnly: $songEnds, levels: $levels, cues: $cues);
         if ($songEnds) {
@@ -3090,6 +3091,98 @@ class CueSafeExtractionPlan
         }
 
         return $spans;
+    }
+
+    /**
+     * Recover a whole cue next to the detected start, a reference spoken after dead feed, or the
+     * opening clause of an invitation whose comma the lead-in decode turned into a sentence stop.
+     * These need the cue, the timing decode and sound to agree on what was dropped.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  list<array{start_time: float, end_time: float}>  $spans
+     * @param  list<array<string, mixed>>  $audit
+     * @return list<array{start_time: float, end_time: float}>
+     */
+    private function withAudibleCueOpenings(MediaProcessingLog $log, OutputEdgeWordTimings $evidence, array $cues, array $spans, array &$audit): array
+    {
+        $lastStart = [];
+        foreach ($audit as $entry) {
+            if ($entry['edge'] === 'start') {
+                $lastStart[$entry['span_index']] = $entry;
+            }
+        }
+        foreach ($audit as $entry) {
+            if ($entry['edge'] !== 'start' || $entry['reason'] !== 'word_pause' || count($entry['cues']) !== 1) {
+                continue;
+            }
+            $index = (int) $entry['span_index'];
+            $span = $spans[$index];
+            $cue = $entry['cues'][0];
+            $original = (float) $entry['original_time'];
+            $cut = (float) $span['start_time'];
+            if ($cue['start'] > $original || $cue['end'] < $original || $cut <= $cue['start'] + self::FIRST_WORD_LEAD) {
+                continue;
+            }
+            if ($original > 0.0 && $cut < $cue['end'] - self::CUE_BOUNDARY_TOLERANCE
+                && ($lastStart[$index]['sentence_start'] ?? null) !== 'sentence_stop') {
+                continue;
+            }
+            $window = $evidence->timingWindow($cues, $original, $log->duration);
+            if ($window === null) {
+                continue;
+            }
+            $floor = max((float) $cue['start'], (float) ($spans[$index - 1]['end_time'] ?? 0.0), $this->songCutBefore($log, $cues, $original)['time'] ?? 0.0);
+            $words = $evidence->read($log, $window)['spoken_words'];
+            $start = $this->audibleCueOpening($log, $cue, $words, $original, $cut, $floor, $lastStart[$index]);
+            if ($start === null || $start >= $cut - self::CUE_BOUNDARY_TOLERANCE) {
+                continue;
+            }
+            $spans[$index] = [...$span, 'start_time' => $start];
+            $audit[] = [...$entry, 'placed_before' => $cut, 'time' => $start, 'seconds_added' => abs($start - $original),
+                'seconds_moved' => $start - $original, 'reason' => 'spoken_start_audible_cue'];
+        }
+
+        return $spans;
+    }
+
+    /**
+     * @param  array{start: float, end: float, text: string}  $cue
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  array<string, mixed>  $lastStart
+     */
+    private function audibleCueOpening(MediaProcessingLog $log, array $cue, array $words, float $original, float $cut, float $floor, array $lastStart): ?float
+    {
+        $text = $this->normalize($cue['text']);
+        $tokens = explode(' ', $text);
+        if ($floor === 0.0 && $original === 0.0 && preg_match(self::BARE_REFERENCE, $text) === 1
+            && $this->sayingOf($words, array_slice($tokens, 0, 2), 1, last: false) !== null) {
+            $levels = $this->levels($log);
+
+            return $levels === null ? null : $this->firstSoundAfterDeadFeed($levels, $floor, $cut);
+        }
+        $wholeCue = count($tokens) >= self::ANCHOR_RUN && $cut >= $cue['end'] - self::CUE_BOUNDARY_TOLERANCE
+            && $original - $cue['start'] <= self::FIRST_WORD_LEAD;
+        $before = trim((string) ($lastStart['word_before']['word'] ?? ''));
+        $after = $this->normalize((string) ($lastStart['word_after']['word'] ?? ''));
+        $falseStop = ($lastStart['sentence_start'] ?? null) === 'sentence_stop' && $this->endsSentence($before)
+            && $after !== '' && preg_match(self::OPENING_INVITATION, $cue['text']) === 1
+            && preg_match('/\b'.preg_quote($this->normalize($before), '/').',\s+'.preg_quote($after, '/').'\b/iu', $cue['text']) === 1;
+        if (! $wholeCue && ! $falseStop) {
+            return null;
+        }
+        $opening = $this->sayingOf($words, $wholeCue ? $tokens : array_slice($tokens, 0, self::ANCHOR_RUN), 1, last: false);
+        if ($opening === null || abs($opening['start'] - $cue['start']) > self::ANCHOR_REACH || $floor >= $cut) {
+            return null;
+        }
+        $ceiling = min($cut, $cue['end']);
+        $levels = $this->levels($log);
+        if ($floor >= $ceiling || $levels === null || $this->samplesBetween($levels, $floor, $ceiling) === []) {
+            return null;
+        }
+
+        $start = $this->boundSmearedStartBySound($log, $levels, $floor, $ceiling);
+
+        return $start < $ceiling ? $start : null;
     }
 
     /**

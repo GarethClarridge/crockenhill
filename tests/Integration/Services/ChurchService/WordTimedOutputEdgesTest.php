@@ -40,6 +40,36 @@ class WordTimedOutputEdgesTest extends TestCase
     use DatabaseTransactions;
 
     #[Test]
+    #[TestWith(['983'])]
+    #[TestWith(['1206'])]
+    #[TestWith(['1294'])]
+    public function an_early_spoken_cue_keeps_its_audible_opening(string $run): void
+    {
+        $captured = json_decode((string) file_get_contents(base_path('tests/Fixtures/JoinStarts/protected-openings.json')), true, flags: JSON_THROW_ON_ERROR)[$run];
+        [$start, $end, $text] = $captured['cue'];
+        $cue = ['start' => (float) $start, 'end' => (float) $end, 'text' => $text];
+        $original = (float) $captured['original'];
+        $log = $this->log($cue);
+        config(['media-processing.segmentation.adaptive_thresholds.enabled' => false, 'media-processing.segmentation.rms_threshold' => $captured['threshold']]);
+        $log->forceFill(['rms_log_path' => 'service-transcripts/opening.rms.log', 'audio_timeline_path' => 'service-transcripts/opening.classes.json'])->save();
+        Storage::disk('local')->put($log->rms_log_path, implode("\n", array_map(
+            static fn (array $sample, int $index): string => sprintf("frame:%d pts:%d pts_time:%.6f\nlavfi.astats.Overall.RMS_level=%s", $index, $index, $sample[0], $sample[1] ?? '-inf'),
+            $captured['rms'], array_keys($captured['rms'])
+        ))."\n");
+        Storage::disk('local')->put($log->audio_timeline_path, AudioTimelineFixture::json($captured['timeline'], 5000));
+        $words = static fn (array $tokens): array => array_map(static fn (array $token): array => ['start' => (float) $token[0], 'end' => (float) $token[1], 'word' => $token[2]], $tokens);
+        $this->bank($log, $cue, $words($captured['timing']));
+        $evidence = app(OutputEdgeWordTimings::class);
+        $identity = $evidence->identity($log, $evidence->leadInWindow([$cue], $original, 5000));
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => $words($captured['lead']), 'compute_seconds' => 1.0]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => $original, 'end_time' => (float) ceil($cue['end'] + 1)]]);
+
+        $this->assertGreaterThanOrEqual($captured['expected'][0], $plan['segments'][0]['start_time']);
+        $this->assertLessThanOrEqual($captured['expected'][1], $plan['segments'][0]['start_time']);
+    }
+
+    #[Test]
     #[DataProvider('edgeCases')]
     public function output_edges_use_the_largest_adjacent_pause(string $edge, float $original, array $cue, array $words, float $expected): void
     {
