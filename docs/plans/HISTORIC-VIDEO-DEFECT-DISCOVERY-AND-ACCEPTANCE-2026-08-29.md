@@ -32,6 +32,27 @@ apply, exact audit and replay on the restored production copy. October required 
 alias on both isolated copies. Catalogue parity and the combined evidence review remain open
 before the freeze. Details are under W10 below.
 
+**State 12-04:** W13 is done up to a draft freeze record; **next is the local preflight (runbook §6), then dispatch
+on the operator's go-ahead.** The candidate is `529f768f4` (pushed, CI green: Deploy 47351279430, CodeQL
+47351279434). It carries three cut changes, each heard: songs end before spoken words over their closing music
+(`5e4a87c54`, 23 ends heard); untranscribed speech is not added to a song (register E33, 1277 §3475); a recording
+that opens mid-sentence keeps its fragment out of a recovered opening (six readings). The guarded 450-run replay on
+it passed (`storage/scratch/guarded-replay-final2-20261204/`): 449 rows clean; 1045 hit a MySQL lock-wait timeout,
+was replayed alone and passed. Against the 8f10d3f99 replay, only those six readings and their sermons changed.
+Inventory and K21 recount done (K21 identical to 12-03). Local commits since, unpushed and outside `CodeRevision`
+(5dab7345… unchanged): `568f80e83` and `a188ba653` bank nine rulings from two pages (all six "Old Ruling Misses"
+either; "Standing Cut Misses": 997's sermon end keeps the Amen, 980 and 1196 either); `1813021ba` guards
+`scripts/ruled-endings/capture.php` like the replay and moves the open-defect fixtures (8 now checked; 1233's start
+gets its own; five on re-detect runs stay open). Draft freeze record:
+`storage/scratch/release-candidate-20261204/freeze-record-draft.json` (newest ruling per edge: 276 of 1,293 ruled
+edges miss, none for the operator; 210 are on re-detect runs, the rest held, preacher-held, or 1233's open defect;
+`misses-explained.json`). Video 450 (re-detect 251), audio stage D 40 + 727. Post-detection carries: 1154 §3754
+(1401.64 or 1407.50), 1219 §2694 (341.605), the 1065/1327 composition approvals (1327's hold at 1628–1870 s), 1108
+§1897, 18434, 1068's hymn title. Preflight found (read-only, nothing changed; operator: "not yet"): the round clone
+is at `ae5117afd`; main's workers share Redis DB 0 with the round; Sonnics has 28 GiB free (the 11-02 private tar
+was 13 GiB); three stale `FetchBibleTextForSermon` jobs sit in DB 4 `queues:default` since about 10-18, which run
+once main moves there; the Staging link speed is unmeasured.
+
 **Start here (11-17):** [§4.1f "Work packages to the last round"](#work-packages-to-the-last-round-review-2026-11-17--follow-these-the-text-below-is-the-record)
 is the ordered list of everything left (W1–W17), with a done-when for each and the operator
 decisions it needs. Everything else in §4 is the record behind it. Where they disagree, the work
@@ -2707,7 +2728,8 @@ mark is derived and lifted when the match goes.
   recordings from live singing.
 - Applies at the round. Nothing is marked locally yet (the table needs `artisan migrate`).
 
-**W13 — Candidate revision (rows 1, 11, 12, 18).** *11-29:* W18's re-run, then the edge pass on all 450 members
+**W13 — Candidate revision (rows 1, 11, 12, 18).** *12-04: done to the draft freeze record on `529f768f4`;
+see "State 12-04" at the top.* *11-29:* W18's re-run, then the edge pass on all 450 members
 (row 1), come first. After the last cut-changing commit: full gates and
 CI green; evidence top-up for moved windows; the guarded replay (harness in
 `final-replay-20261114/`) with post-flight PASS; inventory and routes; moved ends reconciled
