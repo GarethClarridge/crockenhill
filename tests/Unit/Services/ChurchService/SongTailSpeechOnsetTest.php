@@ -224,6 +224,109 @@ class SongTailSpeechOnsetTest extends TestCase
     }
 
     /**
+     * 1275 §3447 (heard 12-04): "Do you please sit down" is said over the closing bars, 5 s before
+     * the next item's speech. Four banked decodes agree on "please sit down" within 0.1 s, in a
+     * window the classifier hears as speech mixed with music and no singing, so the spoken words open
+     * there, not at the next item.
+     */
+    #[Test]
+    public function spoken_words_over_the_outro_open_where_the_decodes_agree(): void
+    {
+        $onset = (new SongTailSpeechOnset)->spokenOverOutro($this->outroDecodes(), 1630.0, 1651.76,
+            $this->timeline([[1600, 1645, 0.8, 0.01], [1645, 1650, 0.57, 0.46], [1650, 1660, 0.01, 0.8]]), self::LYRICS);
+
+        $this->assertNotNull($onset);
+        $this->assertEqualsWithDelta(1646.41, $onset, 0.001);
+    }
+
+    /** 1299 §4750 and 1269 §3364 (heard 12-04): words that start under the fade are not heard. */
+    #[Test]
+    public function spoken_words_that_start_after_the_audible_end_are_left_to_the_fade(): void
+    {
+        $onset = (new SongTailSpeechOnset)->spokenOverOutro($this->outroDecodes(), 1630.0, 1646.2,
+            $this->timeline([[1600, 1645, 0.8, 0.01], [1645, 1650, 0.57, 0.46], [1650, 1660, 0.01, 0.8]]), self::LYRICS);
+
+        $this->assertNull($onset);
+    }
+
+    /** The song's own line, decoded alike in each window, is sung, not said. */
+    #[Test]
+    public function the_songs_own_words_are_not_spoken_words(): void
+    {
+        $onset = (new SongTailSpeechOnset)->spokenOverOutro($this->outroDecodes(), 1630.0, 1651.76,
+            $this->timeline([[1600, 1645, 0.8, 0.01], [1645, 1650, 0.57, 0.46], [1650, 1660, 0.01, 0.8]]), "All I once held dear\nPlease sit down and rest");
+
+        $this->assertNull($onset);
+    }
+
+    /** Words with singing after them are inside the song: a spoken bridge or an introduction to a verse. */
+    #[Test]
+    #[TestWith([[1645, 1650, 0.57, 0.46, 0.0], [1650, 1655, 0.6, 0.1, 0.4]])]
+    #[TestWith([[1645, 1650, 0.57, 0.46, 0.3], [1650, 1655, 0.01, 0.8, 0.0]])]
+    public function words_with_singing_at_or_after_them_are_left_in_the_song(array $at, array $after): void
+    {
+        $onset = (new SongTailSpeechOnset)->spokenOverOutro($this->outroDecodes(), 1630.0, 1651.76,
+            $this->timeline([[1600, 1645, 0.8, 0.01], $at, $after]), self::LYRICS);
+
+        $this->assertNull($onset);
+    }
+
+    /** Words heard where the classifier hears little speech, or by a single decode, or with no lyrics to tell sung from said. */
+    #[Test]
+    public function spoken_words_need_speech_heard_two_decodes_and_the_songs_lyrics(): void
+    {
+        $onset = new SongTailSpeechOnset;
+        $timeline = [[1600, 1645, 0.8, 0.01], [1645, 1650, 0.57, 0.46], [1650, 1660, 0.01, 0.8]];
+
+        $this->assertNull($onset->spokenOverOutro($this->outroDecodes(), 1630.0, 1651.76,
+            $this->timeline([[1600, 1650, 0.8, 0.2], [1650, 1660, 0.01, 0.8]]), self::LYRICS));
+        $this->assertNull($onset->spokenOverOutro(array_slice($this->outroDecodes(), 0, 1), 1630.0, 1651.76, $this->timeline($timeline), self::LYRICS));
+        $this->assertNull($onset->spokenOverOutro($this->outroDecodes(), 1630.0, 1651.76, $this->timeline($timeline), null));
+    }
+
+    /** Words before the song's own start belong to whatever came before it. */
+    #[Test]
+    public function spoken_words_before_the_from_time_are_not_the_tails(): void
+    {
+        $onset = (new SongTailSpeechOnset)->spokenOverOutro($this->outroDecodes(), 1647.0, 1651.76,
+            $this->timeline([[1600, 1645, 0.8, 0.01], [1645, 1650, 0.57, 0.46], [1650, 1660, 0.01, 0.8]]), self::LYRICS);
+
+        $this->assertNull($onset);
+    }
+
+    /**
+     * 1033 §1440 and 1102 §1859 (heard 12-04, "B clips the song"): the words open as the singing
+     * stops, so the margin before them would cut into the last sung line. The cut stops at the end of
+     * the classifier's last window that hears singing or choir.
+     */
+    #[Test]
+    #[TestWith([[[300, 345, 0.73, 0.02, 0.21], [345, 350, 0.48, 0.41], [350, 360, 0.01, 0.83]], 345.0])]
+    #[TestWith([[[300, 340, 0.73, 0.02, 0.0], [340, 345, 0.7, 0.02, 0.0], [345, 350, 0.48, 0.41], [350, 360, 0.01, 0.83]], 344.0])]
+    public function a_cut_before_spoken_words_does_not_reach_back_into_singing(array $spans, float $expected): void
+    {
+        $this->assertEqualsWithDelta($expected, (new SongTailSpeechOnset)->outroCut(345.5, $this->timeline($spans)), 0.001);
+    }
+
+    private const LYRICS = "All I once held dear, built my life upon\nAll this world reveres and wars to own";
+
+    /**
+     * 1275 §3447's banked decodes over "Do you please sit down", as stored.
+     *
+     * @return list<array{start: float, end: float, words: list<array{start: float, end: float, word: string}>}>
+     */
+    private function outroDecodes(): array
+    {
+        $word = static fn (float $start, float $end, string $text): array => ['start' => $start, 'end' => $end, 'word' => " {$text}"];
+
+        return [
+            ['start' => 1636.36, 'end' => 1648.36, 'words' => [$word(1646.33, 1646.51, 'you'), $word(1646.51, 1646.8, 'please'), $word(1646.8, 1646.95, 'sit'), $word(1646.95, 1647.3, 'down.')]],
+            ['start' => 1642.41, 'end' => 1654.41, 'words' => [$word(1642.57, 1646.4, 'Do'), $word(1646.4, 1646.77, 'please'), $word(1646.77, 1646.95, 'sit'), $word(1646.95, 1647.3, 'down.')]],
+            ['start' => 1644.41, 'end' => 1656.41, 'words' => [$word(1644.56, 1646.41, 'Do'), $word(1646.41, 1646.78, 'please'), $word(1646.78, 1646.96, 'sit'), $word(1646.96, 1647.3, 'down.')]],
+            ['start' => 1645.36, 'end' => 1657.36, 'words' => [$word(1645.51, 1645.53, 'Do'), $word(1645.53, 1645.79, 'you'), $word(1645.79, 1646.31, 'please'), $word(1646.31, 1646.57, 'sit'), $word(1646.57, 1646.9, 'down.')]],
+        ];
+    }
+
+    /**
      * Spoken words: short, close together.
      *
      * @param  list<string>  $text

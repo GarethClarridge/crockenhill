@@ -73,6 +73,21 @@ class SongTailSpeechOnset
     /** A line's first word can be decoded this much before its cue opens. */
     private const LINE_DRIFT = 1.0;
 
+    /** Spoken words over an outro are looked for this far before the planned end... */
+    private const OUTRO_LOOKBACK = 15.0;
+
+    /** ...and must open before the shortest fade a moved tail end takes, or the fade covers them. */
+    private const OUTRO_FADE = 1.5;
+
+    /** A banked decode longer than a slide is the wide one, whose word times smear. */
+    private const OUTRO_DECODE_SECONDS = 14.0;
+
+    /** The classifier hears speech under the music at least this much... */
+    private const OUTRO_SPEECH = 0.3;
+
+    /** ...and singing and choir below this, there and to the audible end. */
+    private const OUTRO_SINGING = 0.1;
+
     /** A run must start before the song's recorded end; after it, the end rules place the cut. */
     private const BEFORE_END = 0.5;
 
@@ -104,8 +119,13 @@ class SongTailSpeechOnset
         return $this->locate($log, $end, $planned, $timeline, $start)['time'] ?? null;
     }
 
-    /** @return array{time: float, speech_onset: float}|null */
-    public function locate(MediaProcessingLog $log, float $end, float $planned, ?AudioTimeline $timeline, float $start = 0.0): ?array
+    /**
+     * Where the tail's speech starts: the agreed run in speech alone ({@see self::locateFrom()}), or an
+     * earlier one said over the outro ({@see self::spokenOverOutro()}), which the song then ends before.
+     *
+     * @return array{time: float, speech_onset: float}|null
+     */
+    public function locate(MediaProcessingLog $log, float $end, float $planned, ?AudioTimeline $timeline, float $start = 0.0, ?string $lyrics = null): ?array
     {
         if ($timeline === null) {
             return null;
@@ -122,7 +142,130 @@ class SongTailSpeechOnset
             return null;
         }
 
-        return $this->locateFrom($words, $end, $planned, $timeline, $log->duration, $start);
+        $located = $this->locateFrom($words, $end, $planned, $timeline, $log->duration, $start);
+        $decodes = array_values(array_filter($evidence->bankedWindows($log, includeWide: true),
+            static fn (array $decode): bool => $decode['end'] - $decode['start'] <= self::OUTRO_DECODE_SECONDS));
+        $said = $this->spokenOverOutro($decodes, max($start, $planned - self::OUTRO_LOOKBACK), $planned - self::OUTRO_FADE, $timeline, $lyrics);
+        if ($said === null || $said - self::AGREED_MARGIN <= $start || ($located !== null && $located['speech_onset'] <= $said)) {
+            return $located;
+        }
+
+        return ['time' => $this->outroCut($said, $timeline), 'speech_onset' => $said];
+    }
+
+    /**
+     * The cut before words said over an outro: {@see self::AGREED_MARGIN} before them, but never inside
+     * a classifier window that hears singing or choir, whose end it stops at instead. The words can open
+     * as the singing stops, and the margin then cut the last sung line (1033 §1440, 1102 §1859, 12-04).
+     */
+    public function outroCut(float $said, AudioTimeline $timeline): float
+    {
+        $cut = $said - self::AGREED_MARGIN;
+        $sung = array_filter($this->between($timeline, $cut, $said),
+            static fn (array $window): bool => $window['singing'] >= self::OUTRO_SINGING || ($window['choir'] ?? 0.0) >= self::OUTRO_SINGING);
+
+        return $sung === [] ? $cut : max($cut, min($said, max(array_column($sung, 'end'))));
+    }
+
+    /**
+     * Spoken words said over a song's closing music (operator, 12-04: "all spoken words are
+     * unacceptable"; E24). The speech-alone gate in {@see self::locateFrom()} misses them: 1275 §3447's
+     * "Do you please sit down" sits in a classifier window of speech 0.46 and music 0.57, 5 s before
+     * the next item's speech, and only one of its words agrees across the seven slides. Here every
+     * banked decode of slide length is a hearing. The words open at the first run of
+     * {@see self::RUN_WORDS} words that two decodes agree on, none of whose neighbouring pairs is in
+     * the song's lyrics, opening at or after `$from` and before `$audibleUntil`, in a window with
+     * speech at least {@see self::OUTRO_SPEECH} and no singing or choir, with none heard from there to
+     * the audible end. Without lyrics a said line cannot be told from a sung one, so nothing is found.
+     *
+     * Heard 12-04 on a screen of the 1,265 replayed song ends (`approved-tails-20261204`): of 8 sampled
+     * ends where the words open before the fade, 6 kept speech that should go; the 2 that did not
+     * opened under the fade, which `$audibleUntil` leaves alone. Over the round's 1,050 published
+     * songs the rule moves 23 ends; heard against the old ends, 14 were better, 6 either, 2 cut the
+     * song (fixed by {@see self::outroCut()}, then heard right) and 1 held no song at all.
+     *
+     * @param  list<array{start: float, end: float, words: list<array{start: float, end: float, word: string}>}>  $decodes
+     */
+    public function spokenOverOutro(array $decodes, float $from, float $audibleUntil, AudioTimeline $timeline, ?string $lyrics): ?float
+    {
+        if ($lyrics === null || trim($lyrics) === '' || $audibleUntil <= $from) {
+            return null;
+        }
+        $lyricTerms = array_values(array_filter(array_map($this->agreement->normalised(...), preg_split('/\s+/', $lyrics) ?: [])));
+        $lyricPairs = [];
+        for ($index = 1; $index < count($lyricTerms); $index++) {
+            $lyricPairs[$lyricTerms[$index - 1].' '.$lyricTerms[$index]] = true;
+        }
+
+        $found = [];
+        foreach ($decodes as $window => $decode) {
+            foreach ($decode['words'] as $word) {
+                $text = $this->agreement->normalised($word['word']);
+                if ($text !== '' && $word['end'] - $word['start'] <= self::WORD_SECONDS
+                    && $word['start'] >= $decode['start'] + self::WIDE_EDGE && $word['start'] <= $decode['end'] - self::WIDE_EDGE) {
+                    $found[] = ['start' => $word['start'], 'end' => $word['end'], 'text' => $text, 'window' => $window];
+                }
+            }
+        }
+        usort($found, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+
+        $agreed = [];
+        $used = [];
+        foreach ($found as $index => $word) {
+            if (isset($used[$index])) {
+                continue;
+            }
+            $group = [$word];
+            $used[$index] = true;
+            for ($next = $index + 1; $next < count($found) && $found[$next]['start'] - $word['start'] <= self::AGREE; $next++) {
+                if (! isset($used[$next]) && $found[$next]['text'] === $word['text'] && ! in_array($found[$next]['window'], array_column($group, 'window'), true)) {
+                    $group[] = $found[$next];
+                    $used[$next] = true;
+                }
+            }
+            if (count($group) >= 2) {
+                $starts = array_column($group, 'start');
+                sort($starts);
+                $agreed[] = ['start' => $starts[intdiv(count($starts), 2)], 'end' => max(array_column($group, 'end')), 'text' => $word['text']];
+            }
+        }
+        // A group is timed at its median, so groups come out of order: "please down sit" for 1275.
+        usort($agreed, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+
+        $runs = [];
+        $current = [];
+        foreach ($agreed as $word) {
+            if ($current !== [] && $word['start'] - $current[array_key_last($current)]['end'] > self::AGREED_RUN_GAP) {
+                $runs[] = $current;
+                $current = [];
+            }
+            $current[] = $word;
+        }
+        $runs[] = $current;
+
+        foreach ($runs as $run) {
+            $run = array_values(array_filter($run, static fn (array $word): bool => $word['start'] >= $from && $word['start'] < $audibleUntil));
+            if (count($run) < self::RUN_WORDS) {
+                continue;
+            }
+            $texts = array_column($run, 'text');
+            $sung = false;
+            for ($index = 1; $index < count($texts); $index++) {
+                $sung = $sung || isset($lyricPairs[$texts[$index - 1].' '.$texts[$index]]);
+            }
+            $onset = (float) $run[0]['start'];
+            $at = array_find($timeline->windows, static fn (array $window): bool => $window['start'] <= $onset && $onset < $window['end']);
+            if ($sung || $at === null || $at['speech'] < self::OUTRO_SPEECH) {
+                continue;
+            }
+            $singing = array_any($this->between($timeline, $onset, $audibleUntil),
+                static fn (array $window): bool => $window['singing'] >= self::OUTRO_SINGING || ($window['choir'] ?? 0.0) >= self::OUTRO_SINGING);
+            if (! $singing) {
+                return $onset;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -310,7 +453,7 @@ class SongTailSpeechOnset
         return $to > $from && array_any($this->between($timeline, $from, $to), fn (array $window): bool => $this->isSpeechAlone($window));
     }
 
-    /** @return array<int, array{start: float, end: float, music: float, speech: float, singing: float}> */
+    /** @return array<int, array{start: float, end: float, music: float, speech: float, singing: float, choir?: float}> */
     private function between(AudioTimeline $timeline, float $from, float $to): array
     {
         return array_filter($timeline->windows, static fn (array $window): bool => $window['end'] > $from && $window['start'] < $to);

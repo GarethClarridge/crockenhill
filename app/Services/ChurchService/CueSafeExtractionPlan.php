@@ -3626,7 +3626,7 @@ class CueSafeExtractionPlan
     {
         $decision = $this->songEndByCues($log, $cues, $window, $end, $levels, $timeline, $requireSustainedReturn);
         $onset = app(SongTailSpeechOnset::class);
-        $located = $onset->locate($log, $end, $decision['time'] ?? $end, $timeline, $start);
+        $located = $onset->locate($log, $end, $decision['time'] ?? $end, $timeline, $start, $lyrics);
 
         if ($located === null) {
             return $this->beforeSplitLine($log, $end, $start, $cues, $lyrics, $timeline,

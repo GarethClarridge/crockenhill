@@ -1243,6 +1243,36 @@ for question_id, ruling in answers.items():
     elif question_id != '1275-3447':
         raise ValueError((question_id, ruling['choice']))
 
+# 12-04, the spoken-words-over-the-outro fix (`SongTailSpeechOnset::spokenOverOutro`): the 23 song ends it moved
+# across the round's 1,050 published songs, heard as A (before) and B (after) from moved.json; then the 7 the singing
+# guard (`outroCut`) moved again, heard as C. 1033 and 1102's "neither" (B clipped the song) is answered by their C;
+# 1277's "neither" says the section holds no song, which is no edge truth.
+moved = {f"m-{row['key'][0]}-{row['key'][1]}": row for row in load('approved-tails-20261204/moved.json')}
+answers = saved('approved-tails-20261204/after/answers/rulings')
+if set(answers) != set(moved):
+    sys.exit('spoken-words-fix-20261204: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    row = moved[question_id]
+    a, b = row['before']['end'], row['after']['end']
+    where = {'run': row['key'][0], 'edge': 'end', 'output': 'section', 'section_id': row['key'][1], 'section_type': 'song'}
+    if ruling['choice'] == 'either':
+        add('spoken-words-fix-20261204', ruling, heard=b, heard_range=sorted([a, b]), **where)
+    elif ruling['choice'] in ('a', 'b'):
+        add('spoken-words-fix-20261204', ruling, heard=a if ruling['choice'] == 'a' else b, expect='keep', **where)
+    elif ruling['choice'] != 'neither':
+        raise ValueError((question_id, ruling['choice']))
+GUARD_ENDS = {'g-961-825': 545.0, 'g-1033-1440': 345.0, 'g-1102-1859': 640.0, 'g-1185-2404': 1345.0, 'g-1219-2698': 1230.0,
+              'g-1238-2967': 1870.0, 'g-1243-3028': 1200.0}
+answers = saved('approved-tails-20261204/guard/answers/rulings')
+if set(answers) != set(GUARD_ENDS):
+    sys.exit('spoken-words-guard-20261204: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    run, section = map(int, question_id[2:].split('-'))
+    if ruling['choice'] != 'c-right':
+        raise ValueError((question_id, ruling['choice']))
+    add('spoken-words-guard-20261204', ruling, run=run, edge='end', heard=GUARD_ENDS[question_id], output='section',
+        section_id=section, section_type='song', expect='keep')
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'
