@@ -1283,6 +1283,29 @@ if answers['f-1277-end']['choice'] != 'right':
 add('f11-song-exemption-20261204', answers['f-1277-end'], run=1277, edge='end', heard=889.308, output='section', section_id=3475,
     section_type='song', expect='keep')
 
+# 12-04 "Opening Repair Starts": the 22 starts the opening repair (5e6bc7de1) moved earlier in the final replay. A is
+# the old start, B the new. The six readings A won open their recordings mid-sentence; the repair no longer recovers that
+# fragment. Second-part sermon starts are bound to their part.
+OPENING_PARTS = {983: 163607, 1023: 1365, 1146: 2188, 1294: 3687, 1321: 4076}
+starts = json.load(open(f'{SCRATCH}/opening-rule-20261204/starts.json'))
+answers = saved('opening-rule-20261204/answers/rulings')
+if set(answers) != set(starts) - {'o-1206-section-2544'}:  # 1206 already matched its 3.22 s ruling and was not asked
+    sys.exit('opening-repair-starts-20261204: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    old, new, kind = starts[question_id]
+    run, output = int(question_id.split('-')[1]), question_id.split('-', 2)[2]
+    where = {'run': run, 'edge': 'start', 'output': 'sermon' if output == 'sermon' else 'section',
+             'section_id': None if output == 'sermon' else int(output.split('-')[1]), 'section_type': kind}
+    before = len(records)
+    if ruling['choice'] == 'either':
+        add('opening-repair-starts-20261204', ruling, heard=new, heard_range=sorted([old, new]), **where)
+    elif ruling['choice'] in ('a', 'b'):
+        add('opening-repair-starts-20261204', ruling, heard=old if ruling['choice'] == 'a' else new, expect='keep', **where)
+    else:
+        raise ValueError((question_id, ruling['choice']))
+    if output == 'sermon' and len(records) > before:
+        records[-1]['part'] = {'section_id': OPENING_PARTS[run]}
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'

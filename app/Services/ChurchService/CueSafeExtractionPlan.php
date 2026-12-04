@@ -3162,6 +3162,9 @@ class CueSafeExtractionPlan
 
             return $levels === null ? null : $this->firstSoundAfterDeadFeed($levels, $floor, $cut);
         }
+        if ($this->opensTheRecordingMidSpeech($log, $cue, $original)) {
+            return null;
+        }
         $wholeCue = count($tokens) >= self::ANCHOR_RUN && $cut >= $cue['end'] - self::CUE_BOUNDARY_TOLERANCE
             && $original - $cue['start'] <= self::FIRST_WORD_LEAD;
         $before = trim((string) ($lastStart['word_before']['word'] ?? ''));
@@ -3185,6 +3188,29 @@ class CueSafeExtractionPlan
         $start = $this->boundSmearedStartBySound($log, $levels, $floor, $ceiling);
 
         return $start < $ceiling ? $start : null;
+    }
+
+    /**
+     * A recording that opens on sound opens part-way through whatever was being said, so its first
+     * cue is a fragment ("to Hosea and chapter 3.", "on page 567."), not an opening a cut skipped:
+     * six readings were heard better at their first whole sentence (operator, 2026-12-04). Silence
+     * shorter than dead feed before it does not change that (1094 opens on 0.96 s of it). One that
+     * opens on dead feed is left to the reference rule above (1206, ruled at 3.22 s).
+     *
+     * @param  array{start: float, end: float, text: string}  $cue
+     */
+    private function opensTheRecordingMidSpeech(MediaProcessingLog $log, array $cue, float $original): bool
+    {
+        if ($original > 0.0 || $cue['start'] > 0.0) {
+            return false;
+        }
+        $levels = $this->levels($log);
+        if ($levels === null) {
+            return false;
+        }
+        $heard = $this->heardRuns($this->samplesBetween($levels, 0.0, (float) $cue['end']), $levels['threshold']);
+
+        return $heard !== [] && $heard[0]['start'] < self::DEAD_FEED_SECONDS;
     }
 
     /**

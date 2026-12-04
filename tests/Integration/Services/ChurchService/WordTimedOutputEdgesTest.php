@@ -69,6 +69,41 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertLessThanOrEqual($captured['expected'][1], $plan['segments'][0]['start_time']);
     }
 
+    /**
+     * Operator, 2026-12-04 (Opening Repair Starts page): six readings whose recording opens mid-sentence
+     * ("to Hosea and chapter 3.", "on page 567.") were heard better at their old start, the first whole
+     * sentence, than at 0 s. The fragment the recording opens on is not a skipped opening.
+     */
+    #[Test]
+    #[TestWith(['1094'])]
+    #[TestWith(['1110'])]
+    #[TestWith(['1147'])]
+    public function a_fragment_the_recording_opens_on_is_not_recovered(string $run): void
+    {
+        $captured = json_decode((string) file_get_contents(base_path('tests/Fixtures/JoinStarts/recording-start-fragments.json')), true, flags: JSON_THROW_ON_ERROR)[$run];
+        $cues = array_map(static fn (array $cue): array => ['start' => (float) $cue[0], 'end' => (float) $cue[1], 'text' => $cue[2]], $captured['cues']);
+        $log = $this->logWithCues($cues);
+        config(['media-processing.segmentation.adaptive_thresholds.enabled' => false, 'media-processing.segmentation.rms_threshold' => $captured['threshold']]);
+        $log->forceFill(['rms_log_path' => 'service-transcripts/opening.rms.log', 'audio_timeline_path' => 'service-transcripts/opening.classes.json'])->save();
+        Storage::disk('local')->put($log->rms_log_path, implode("\n", array_map(
+            static fn (array $sample, int $index): string => sprintf("frame:%d pts:%d pts_time:%.6f\nlavfi.astats.Overall.RMS_level=%s", $index, $index, $sample[0], $sample[1] ?? '-inf'),
+            $captured['rms'], array_keys($captured['rms'])
+        ))."\n");
+        Storage::disk('local')->put($log->audio_timeline_path, AudioTimelineFixture::json($captured['timeline'], 5000));
+        $evidence = app(OutputEdgeWordTimings::class);
+        foreach ($captured['windows'] as $banked) {
+            $identity = $evidence->identity($log, $banked['window']);
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity,
+                'words' => array_map(static fn (array $word): array => ['start' => (float) $word[0], 'end' => (float) $word[1], 'word' => $word[2]], $banked['words']),
+                'compute_seconds' => 1.0]);
+        }
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => (float) $captured['section'][0], 'end_time' => (float) $captured['section'][1]]]);
+
+        $this->assertGreaterThanOrEqual($captured['expected'][0], $plan['segments'][0]['start_time']);
+        $this->assertLessThanOrEqual($captured['expected'][1], $plan['segments'][0]['start_time']);
+    }
+
     #[Test]
     #[DataProvider('edgeCases')]
     public function output_edges_use_the_largest_adjacent_pause(string $edge, float $original, array $cue, array $words, float $expected): void
