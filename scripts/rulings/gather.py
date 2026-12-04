@@ -1385,6 +1385,34 @@ if ruling['choice'] != 'either':
 add('opening-1275-20261204', ruling, run=1275, edge='start', output='sermon', section_type='sermon',
     heard=2146.395, heard_range=[2145.40, 2146.395])
 
+# Sentence Stop Movers (12-04): the 261b3838e replay moved nine unheard edges. A is the 529f768f4 replay's
+# cut, B the new one. 1147's "neither": the extra sentence belongs in, but B clips "Ecclesiastes".
+SENTENCE_MOVERS = {
+    'm-964-section-871': (964, 871, 'bible_reading', 'start', 143.48, 150.07),
+    'm-975-section-1026': (975, 1026, 'short_talk', 'end', 1419.55, 1422.13),
+    'm-981-section-1044': (981, 1044, 'bible_reading', 'end', 354.0, 354.735),
+    'm-1016-section-1315': (1016, 1315, 'bible_reading', 'end', 2269.26, 2271.175),
+    'm-1147-section-2191': (1147, 2191, 'bible_reading', 'end', 120.43, 123.78),
+    'm-1283-section-3542': (1283, 3542, 'bible_reading', 'end', 932.125, 932.773),
+    'm-1297-section-3793': (1297, 3793, 'bible_reading', 'end', 101.725, 103.03),
+    'm-1363-section-248826': (1363, 248826, 'bible_reading', 'end', 1178.3, 1180.51),
+    'm-18428-section-336033': (18428, 336033, 'bible_reading', 'end', 286.61, 288.655),
+}
+answers = saved('sentence-stop-movers-20261204/answers/rulings')
+if set(answers) != set(SENTENCE_MOVERS):
+    sys.exit('sentence-stop-movers-20261204: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    run, section_id, kind, edge, prior, moved = SENTENCE_MOVERS[question_id]
+    where = {'run': run, 'edge': edge, 'output': 'section', 'section_id': section_id, 'section_type': kind}
+    if ruling['choice'] in ('a', 'b'):
+        add('sentence-stop-movers-20261204', ruling, heard=prior if ruling['choice'] == 'a' else moved, expect='keep', **where)
+    elif ruling['choice'] == 'either':
+        add('sentence-stop-movers-20261204', ruling, heard=moved, heard_range=[prior, moved], **where)
+    elif question_id == 'm-1147-section-2191':
+        add('sentence-stop-movers-20261204', ruling, heard=moved, expect='outward', **where)
+    else:
+        raise ValueError((question_id, ruling['choice']))
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'
