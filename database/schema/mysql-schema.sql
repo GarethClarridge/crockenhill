@@ -1085,6 +1085,18 @@ CREATE TABLE `preachers` (
   CONSTRAINT `preachers_slug_format_check` CHECK (regexp_like(`slug`,_utf8mb4'^[a-z0-9]+(?:-[a-z0-9]+)*$',_utf8mb4'c'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `projector_calendar_slots`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `projector_calendar_slots` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `notice_slug` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `start_datetime` datetime NOT NULL,
+  `end_datetime` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `projector_calendar_slots_start_datetime_index` (`start_datetime`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `scripture_passages`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -2022,3 +2034,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_27_090000_creat
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_27_173758_create_service_section_audio_fingerprints_table',121);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_02_130000_add_rms_log_digest_to_service_section_audio_fingerprints',122);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_02_130100_expand_sermon_audio_fingerprint_envelope_capacity',122);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_05_170000_create_projector_calendar_slots_table',123);

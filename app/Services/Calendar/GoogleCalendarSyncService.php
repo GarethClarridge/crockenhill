@@ -6,9 +6,11 @@ namespace App\Services\Calendar;
 
 use App\Models\CalendarEvent;
 use App\Models\Meeting;
+use App\Models\ProjectorCalendarSlot;
 use App\Services\Public\PublicMeetingReadModelCache;
 use App\Traits\SanitizesLogData;
 use Carbon\Carbon;
+use Google\Service\Calendar\EventDateTime;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -20,6 +22,8 @@ class GoogleCalendarSyncService
 
     /** @var array<int, string>|null */
     private ?array $knownMeetingSlugs = null;
+
+    private const array PROJECTOR_NOTICE_SLUGS = ['members-meeting', 'trustees-meeting'];
 
     public function __construct(
         private readonly PublicMeetingReadModelCache $publicMeetingReadModelCache,
@@ -52,8 +56,47 @@ class GoogleCalendarSyncService
         // to process must NOT be deleted — only events absent from Google entirely should be.
         $seenUpstreamIds = [];
         $processedEventIds = [];
+        $nonPublicIds = [];
+        $projectorSlots = [];
 
         foreach ($googleEvents as $googleEvent) {
+            $title = trim((string) $googleEvent->googleEvent->getSummary());
+            $visibility = $googleEvent->googleEvent->getVisibility();
+            $projectorOnly = str_starts_with(strtolower($title), '[projector');
+            $publishable = in_array($visibility, [null, 'default', 'public'], true)
+                && $title !== '' && strcasecmp($title, 'Busy') !== 0;
+
+            if (! $publishable || $projectorOnly) {
+                $nonPublicIds[] = (string) $googleEvent->googleEvent->getId();
+
+                if ($publishable && $googleEvent->googleEvent->getStatus() === 'confirmed'
+                    && preg_match('/^\[projector:([a-z-]+)\]\s+\S/Di', $title, $matches) === 1
+                    && in_array(strtolower($matches[1]), self::PROJECTOR_NOTICE_SLUGS, true)) {
+                    try {
+                        $rawStart = $this->timedValue($googleEvent->googleEvent->getStart());
+                        $rawEnd = $this->timedValue($googleEvent->googleEvent->getEnd());
+                        if (! $rawStart || ! $rawEnd) {
+                            continue;
+                        }
+                        $start = Carbon::parse($rawStart);
+                        $end = Carbon::parse($rawEnd);
+
+                        if ($end->gt($start)) {
+                            $projectorSlots[] = [
+                                'notice_slug' => strtolower($matches[1]),
+                                'start_datetime' => $start->copy()->setTimezone('Europe/London')->toDateTimeString(),
+                                'end_datetime' => $end->copy()->setTimezone('Europe/London')->toDateTimeString(),
+                            ];
+                        }
+                    } catch (\Exception) {
+                        // Never let one invalid projector time block the visibility cleanup.
+                        Log::warning('Skipped projector calendar slot with invalid times');
+                    }
+                }
+
+                continue;
+            }
+
             /** @phpstan-ignore-next-line */
             $seenUpstreamIds[] = $googleEvent->id;
             try {
@@ -69,7 +112,12 @@ class GoogleCalendarSyncService
             }
         }
 
-        $deletedEventIds = array_diff($existingEventIds, $seenUpstreamIds);
+        // A visibility change must remove the public copy even if it previously
+        // had a different date outside the current sync window.
+        $deletedEventIds = array_values(array_unique(array_merge(
+            array_diff($existingEventIds, $seenUpstreamIds),
+            array_filter($nonPublicIds),
+        )));
 
         // A mass delete dispatches no per-model events, so CalendarEventObserver
         // never sees the removals — capture the affected meetings first and forget
@@ -80,7 +128,18 @@ class GoogleCalendarSyncService
             ->distinct()
             ->pluck('meeting_slug');
 
-        CalendarEvent::query()->whereIn('google_event_id', $deletedEventIds)->delete();
+        $deletedCount = DB::transaction(function () use ($deletedEventIds, $projectorSlots): int {
+            $deleted = CalendarEvent::query()->whereIn('google_event_id', $deletedEventIds)->delete();
+
+            // Store only the fields the public projector feed needs. No event
+            // title, description, location or guests are copied to this table.
+            ProjectorCalendarSlot::query()->delete();
+            foreach (array_chunk($projectorSlots, 250) as $batch) {
+                ProjectorCalendarSlot::query()->insert($batch);
+            }
+
+            return $deleted;
+        });
 
         foreach ($affectedMeetingSlugs as $meetingSlug) {
             $this->publicMeetingReadModelCache->forgetBySlug($meetingSlug);
@@ -95,7 +154,7 @@ class GoogleCalendarSyncService
         Log::info('Google Calendar sync completed', $this->sanitizeArrayForLog([
             'processed_events' => count($processedEventIds),
             'skipped_events' => count($skippedEventIds),
-            'deleted_events' => count($deletedEventIds),
+            'deleted_events' => $deletedCount,
             'uncategorized_events' => $uncategorizedCount,
             'sync_window' => [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')],
         ]));
@@ -103,11 +162,16 @@ class GoogleCalendarSyncService
         return [
             'processed_events' => count($processedEventIds),
             'skipped_events' => count($skippedEventIds),
-            'deleted_events' => count($deletedEventIds),
+            'deleted_events' => $deletedCount,
             'uncategorized_events' => $uncategorizedCount,
             'start_date' => $startDate->format('Y-m-d'),
             'end_date' => $endDate->format('Y-m-d'),
         ];
+    }
+
+    private function timedValue(?EventDateTime $value): ?string
+    {
+        return $value?->getDateTime();
     }
 
     /**
