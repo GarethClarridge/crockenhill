@@ -6,9 +6,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\CalendarEvent;
+use App\Models\ProjectorCalendarSlot;
 use App\Services\Calendar\CalendarService;
 use Illuminate\Http\Response;
-use Illuminate\Support\Collection;
 
 /**
  * Upcoming meeting dates for the projector notices player (GarethClarridge/cbc-notices).
@@ -31,24 +31,29 @@ class NoticesCalendarController extends Controller
 
     public function __invoke(): Response
     {
-        $events = $this->calendarService->getCategorizedEventsBetween(
-            now()->startOfDay(),
-            now()->addMonths(self::MONTHS_AHEAD),
-        );
+        $from = now()->startOfDay();
+        $until = now()->addMonths(self::MONTHS_AHEAD);
+        $meetings = [];
+
+        foreach ($this->calendarService->getCategorizedEventsBetween($from, $until) as $event) {
+            if ($event->meeting_slug !== null) {
+                $meetings[$event->meeting_slug][] = $this->calendarTimes($event);
+            }
+        }
+
+        $projectorSlots = ProjectorCalendarSlot::query()
+            ->whereBetween('start_datetime', [$from, $until])
+            ->orderBy('start_datetime')
+            ->get();
+
+        foreach ($projectorSlots as $slot) {
+            $meetings[$slot->notice_slug][] = $this->calendarTimes($slot);
+        }
 
         $payload = [
             'generated' => now()->toIso8601String(),
             // An object even when empty, so the player can always look a slug up.
-            'meetings' => (object) $events
-                ->groupBy('meeting_slug')
-                ->map(fn (Collection $meetingEvents): array => $meetingEvents
-                    ->map(fn (CalendarEvent $event): array => [
-                        'start' => $event->start_datetime->format('Y-m-d\TH:i'),
-                        'end' => $event->end_datetime->format('Y-m-d\TH:i'),
-                    ])
-                    ->values()
-                    ->all())
-                ->all(),
+            'meetings' => (object) $meetings,
         ];
 
         $json = json_encode(
@@ -61,5 +66,16 @@ class NoticesCalendarController extends Controller
             'Cache-Control' => 'public, max-age=900',
             'Cross-Origin-Resource-Policy' => 'cross-origin',
         ]);
+    }
+
+    /**
+     * @return array{start: string, end: string}
+     */
+    private function calendarTimes(CalendarEvent|ProjectorCalendarSlot $event): array
+    {
+        return [
+            'start' => $event->start_datetime->format('Y-m-d\TH:i'),
+            'end' => $event->end_datetime->format('Y-m-d\TH:i'),
+        ];
     }
 }
