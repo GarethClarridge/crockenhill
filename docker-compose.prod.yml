@@ -38,6 +38,12 @@ services:
     volumes:
       # Persist local storage (pages, temporary files - sermons are in Spaces)
       - app-storage:/var/www/html/storage/app/public
+      - type: bind
+        source: ./secrets/google-calendar/service-account-credentials.json
+        target: /var/www/html/storage/app/google-calendar/service-account-credentials.json
+        read_only: true
+        bind:
+          create_host_path: false
       # Temp storage for large file uploads (Livewire uploads + processing)
       - app-temp:/var/www/html/storage/app/temp
       - app-livewire-tmp:/var/www/html/storage/app/livewire-tmp
