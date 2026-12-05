@@ -721,6 +721,25 @@ class WatchHistoricRerunCommandTest extends TestCase
     }
 
     #[Test]
+    public function a_refusal_standing_at_the_snapshot_does_not_isolate_a_member_until_this_pass_has_cut_it(): void
+    {
+        $run = $this->processingRun();
+        $this->section($run, ServiceSectionType::ShortTalk, 568, 820)
+            ->forceFill(['metadata' => ['publication_candidate_extraction_blocked' => ['reason' => 'cut_plan_invalid']]])->save();
+        $this->snapshot([$run->id]);
+
+        $this->watch()->assertSuccessful();
+
+        self::assertSame([], $this->file('watch-status.json')['dispatch']['excluded_runs']);
+
+        $run->putCorpusRerunStamp(['grounds' => 'corpus_rerun', 'git_commit' => $this->snapshotCommit(), 'code_revision' => $this->snapshotRevision(), 'dispatched_at' => now()->toIso8601String(), 'media' => 'extracted']);
+
+        $this->watch()->assertSuccessful();
+
+        self::assertSame([$run->id], $this->file('watch-status.json')['dispatch']['excluded_runs']);
+    }
+
+    #[Test]
     public function replay_of_archived_timing_failures_isolates_one_and_holds_cutting_after_independent_recurrence(): void
     {
         $first = $this->processingRun();

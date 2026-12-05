@@ -111,10 +111,14 @@ final class HistoricRerunDiff
         [$holdChanges, $holdAttention] = $this->holdChanges($this->sections($before), $this->sections($after));
         $mediaDeferred = ($after['media_deferred'] ?? false) === true;
 
+        $refusedBefore = array_column($this->sections($before), 'cut_refused', 'id');
         $refusals = [];
         foreach ($this->sections($after) as $section) {
             if (is_string($section['cut_refused'] ?? null)) {
-                $refusals[] = $this->condition('cut_refused', sprintf('%s cut refused: %s', $this->label($section), $section['cut_refused']), $section['id'] ?? null, ['reason' => $section['cut_refused']]);
+                $refusals[] = $this->condition('cut_refused', sprintf('%s cut refused: %s', $this->label($section), $section['cut_refused']), $section['id'] ?? null, [
+                    'reason' => $section['cut_refused'],
+                    'at_snapshot' => ($refusedBefore[$section['id'] ?? null] ?? null) === $section['cut_refused'],
+                ]);
             }
         }
 

@@ -402,7 +402,9 @@ final class HistoricRerunWatch
                 $action = match ($kind) {
                     'run_missing', 'hold_dropped', 'unexpected_public', 'untracked_publication' => 'pause',
                     'superseded' => $stage === 'processing' ? 'pending' : 'isolate',
-                    'cut_refused', 'held_cut', 'awaiting_review' => 'isolate',
+                    // A refusal the pass inherited says nothing about it until this pass has cut the run.
+                    'cut_refused' => $evidence['at_snapshot'] && $stage !== 'cut' ? 'review' : 'isolate',
+                    'held_cut', 'awaiting_review' => 'isolate',
                     'run_status' => $stage === 'held_or_failed' ? 'isolate' : 'review',
                     'derived_media_missing' => ($condition['pending'] ?? false) ? 'review'
                         : $this->missingDerivedMediaAction($run, $evidence, $stage),
