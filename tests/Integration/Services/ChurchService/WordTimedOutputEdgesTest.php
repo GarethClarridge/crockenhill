@@ -719,6 +719,37 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     /**
+     * Finishing a sentence has no time limit, so a part's end can run past where the next part of
+     * the same output starts. The two then merge into one span, so those words are heard once
+     * (operator's question, 12-05).
+     */
+    #[Test]
+    public function a_sentence_finished_into_the_next_part_is_heard_once(): void
+    {
+        $cues = [
+            ['start' => 20.0, 'end' => 28.0, 'text' => 'may be in you and that your joy may be complete.'],
+            ['start' => 30.0, 'end' => 34.0, 'text' => 'Let us turn to it.'],
+        ];
+        $words = [];
+        foreach ([['may', 20.0], ['be', 20.6], ['in', 21.4], ['you', 22.2], ['and', 23.0], ['that', 24.4], ['your', 25.0], ['joy', 25.6], ['may', 26.2], ['be', 26.8], ['complete.', 27.4]] as [$word, $start]) {
+            $words[] = ['start' => $start, 'end' => $start + 0.5, 'word' => ' '.$word];
+        }
+        $log = $this->logWithCues($cues);
+        $this->bankWindow($log, 24.0, $words);
+        $this->bankStart($log, 26.0, $words);
+        $this->bankWindow($log, 34.0, [['start' => 33.0, 'end' => 33.8, 'word' => ' it.']]);
+        $planner = app(CueSafeExtractionPlan::class);
+
+        $alone = $planner->forSpans($log->fresh(), [['start_time' => 10.0, 'end_time' => 24.0]]);
+        $joined = $planner->forSpans($log->fresh(), [['start_time' => 10.0, 'end_time' => 24.0], ['start_time' => 26.0, 'end_time' => 34.0]]);
+
+        $this->assertGreaterThan(27.8, $alone['segments'][0]['end_time']);
+        $this->assertCount(1, $joined['segments']);
+        $this->assertEqualsWithDelta(10.0, $joined['segments'][0]['start_time'], 0.001);
+        $this->assertGreaterThan(32.0, $joined['segments'][0]['end_time']);
+    }
+
+    /**
      * The largest pause in 1137's window was the closing margin after "Luke chapter 13.", 0.08 s longer
      * than the pause detection's start sat in, so the sermon opened after its first sentence
      * (pre-round discovery, 11-05: 87 starts in 84 runs moved inward past decoded words). An opening
