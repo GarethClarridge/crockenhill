@@ -1413,6 +1413,22 @@ for question_id, ruling in answers.items():
     else:
         raise ValueError((question_id, ruling['choice']))
 
+# 12-05: 1147's reading end once the sentence rule stopped trusting the decoder's "Ecclesiastes?": A after that word,
+# B after "chapter 3". B was heard at the closing cue's end in the 12-04 measurement replay.
+SENTENCE_1147 = {'e-1147-section-2191': (1147, 2191, 'bible_reading', 'end', 124.7, 126.82)}
+answers = saved('sentence-stop-1147-20261204/answers/rulings')
+if set(answers) != set(SENTENCE_1147):
+    sys.exit('sentence-stop-1147-20261204: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    run, section_id, kind, edge, prior, moved = SENTENCE_1147[question_id]
+    where = {'run': run, 'edge': edge, 'output': 'section', 'section_id': section_id, 'section_type': kind}
+    if ruling['choice'] in ('a', 'b'):
+        add('sentence-stop-1147-20261204', ruling, heard=prior if ruling['choice'] == 'a' else moved, expect='keep', **where)
+    elif ruling['choice'] == 'either':
+        add('sentence-stop-1147-20261204', ruling, heard=moved, heard_range=[prior, moved], **where)
+    else:
+        raise ValueError((question_id, ruling['choice']))
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'
