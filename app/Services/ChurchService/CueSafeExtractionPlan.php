@@ -5095,6 +5095,11 @@ class CueSafeExtractionPlan
      */
     private function onToSentenceStop(MediaProcessingLog $log, array $cues, array $words, float $original, array $decision): array
     {
+        // A sentence still running where the sermon starts is the sermon's, which opens there: 1204's
+        // reading ran 12 s on, through "So we turn to this second letter…" (operator, 12-05).
+        if ($this->sermonStartsAt($log, $original)) {
+            return $decision;
+        }
         $continued = $this->sentenceStopAfter($log, $cues, $words, $original, $decision);
         if ($continued === $decision) {
             return $decision;
@@ -5103,6 +5108,12 @@ class CueSafeExtractionPlan
         $timeline = $this->timeline($log);
 
         return $timeline !== null && $timeline->musicShare((float) $decision['time'], (float) $continued['time']) >= 0.5 ? $decision : $continued;
+    }
+
+    private function sermonStartsAt(MediaProcessingLog $log, float $time): bool
+    {
+        return $log->serviceSections()->where('section_type', ServiceSectionType::Sermon->value)
+            ->whereBetween('start_time', [$time - 0.001, $time + 0.001])->exists();
     }
 
     /**

@@ -1429,6 +1429,17 @@ for question_id, ruling in answers.items():
     else:
         raise ValueError((question_id, ruling['choice']))
 
+# 12-05: the full replay ran 1204's reading end on into the sermon's first sentence (81.9 → 94.03). The page offered
+# the stored cut (A), the finished sentence (B) and "after second death" (C); the note accepts A or C.
+answers = saved('sentence-stop-1204-20261205/answers/rulings')
+if set(answers) != {'e-1204-section-2541'}:
+    sys.exit('sentence-stop-1204-20261205: answers do not match the listening page')
+ruling = answers['e-1204-section-2541']
+if ruling['choice'] != 'c' or not ruling['note'].startswith('A or C.'):
+    raise ValueError(ruling['choice'])
+add('sentence-stop-1204-20261205', ruling, run=1204, edge='end', output='section', section_id=2541,
+    section_type='bible_reading', heard=81.9, heard_range=[80.1, 81.9])
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'
