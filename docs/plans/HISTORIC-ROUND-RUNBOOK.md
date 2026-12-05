@@ -224,7 +224,7 @@ Every dispatch is a dry run without `--execute` and is bounded by `--max`.
   commit refuses "already re-run on this commit"). A run whose round recompose went wrong waits for a code commit; a
   run with only an answer to apply goes through `ProcessingRunOrchestrator::reExtract` (resumes at
   `TranscribeOutputEdges`) when its projection is current.
-- **The recompose dry run cannot see hand edits:** it reads 942, 974 and 1363 "ready". Take them off the recompose list
+- **The recompose dry run cannot see hand edits:** it reads 942 "ready". Take it off the recompose list
   by hand.
 - **Runs with no banked ensemble draws** (1377, 1378 on 11-02) go through `rerun-redetect`, after
   `historic-import:classify-audio` if they lack a timeline (then take a new snapshot).
@@ -233,8 +233,8 @@ Every dispatch is a dry run without `--execute` and is bounded by `--max`.
   *included* item must be present at its size (excluded items are not checked). Check the drive against the manifest
   before the round. Re-imports are not snapshot members: the watcher only warns on their failures.
 - **A recompose replays banked draws and answers and re-syncs sections.** It would undo hand-made
-  structural edits, so runs edited through the admin actions are never recomposed: **942, 974 and
-  1363** (2026-10-15). Their route is `ProcessingRunOrchestrator::reExtract`, which resumes at
+  structural edits, so a run edited through the admin actions is not recomposed: **942** (2026-10-15;
+  974 and 1363 are re-detected and reviewed after the round, register X7 amended 12-05). Its route is `ProcessingRunOrchestrator::reExtract`, which resumes at
   `TranscribeOutputEdges` with the staging context recorded.
 - **Runs whose banked edge evidence is invalid on current code** (for example a superseded run whose
   sermon another run adopted: 1126, 1378) also go through `reExtract`. `sermons:re-extract` plans
@@ -341,6 +341,10 @@ ready.
   - speaker identification enabled or queued;
   - a historic disk probe failing;
   - internal free space under 10 GB.
+- Two things are not stops (12-05, run 991): a new file still in staging while its run's chain runs (a re-cut
+  names its new key before promotion moves it), and a clip whose cut the pipeline refused
+  (`cut_plan_invalid`, `span_crosses_held_section`). The refusal is listed in the diff's `pending` for review
+  after the round.
 - A stop pauses every round queue: each worker finishes its job and takes no other, and nothing queued
   is lost. It writes `watch-stop.json` and exits.
 - Held runs are progress, not stops. A stale song clip on a non-song section reads as pending, not
