@@ -21,7 +21,7 @@ class ChurchServiceFactory extends Factory
     public function definition(): array
     {
         return [
-            'date' => $this->faker->date(),
+            'date' => $this->faker->unique()->date(),
             'service' => $this->faker->randomElement([
                 SermonService::Morning->value,
                 SermonService::Evening->value,
