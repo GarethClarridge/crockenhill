@@ -3,8 +3,8 @@
 #   docker exec -d -u sail -w /var/www/html crockenhill-round-round-tools-1 \
 #       env ROUND_SNAPSHOT=<dir> bash scripts/historic-round/autotick.sh
 #
-# Every 10 minutes: when the watcher has not stopped and no queue is paused, cut whatever is ready
-# among the runs listed in <snapshot dir>/extract-runs.txt, minus the runs watch-state.json parks.
+# Every 10 minutes: cut ready runs from the snapshot directory’s explicit extract-runs.txt.
+# rerun-extract enforces the watcher decision and canary approval before each dispatch.
 # The list is always explicit; an empty one dispatches nothing (rerun-extract refuses it besides).
 # Logs each pass to storage/logs/round-autotick/<UTC>.log and latest.log.
 set -uo pipefail
@@ -26,19 +26,24 @@ while true; do
             echo "queues paused: dispatching nothing"
         else
             runs=$(php -r '
-                $listed = array_filter(array_map("intval", preg_split("/\s+/", trim((string) @file_get_contents($argv[1]."/extract-runs.txt")))));
-                $parked = array_map("intval", (array) ((json_decode((string) @file_get_contents($argv[1]."/watch-state.json"), true) ?: [])["parked"] ?? []));
-                echo implode(" ", array_values(array_diff($listed, $parked)));' "$DIR")
-            if [ -z "$runs" ]; then
-                echo "no runs listed to cut"
+                $directory = $argv[1];
+                $status = json_decode((string) @file_get_contents($directory."/watch-status.json"), true) ?: [];
+                $decision = $status["dispatch"] ?? [];
+                $hash = is_file($directory."/snapshot.json") ? hash_file("sha256", $directory."/snapshot.json") : false;
+                if (!$hash || ($decision["snapshot_sha256"] ?? null) !== $hash
+                    || ($decision["expires_at"] ?? 0) <= time()
+                    || ($decision["held_stages"]["cut"] ?? true) || !in_array("cut", $decision["approved_stages"] ?? [], true)) {
+                    exit(1);
+                }
+                $listed = array_filter(array_map("intval", preg_split("/\s+/", trim((string) @file_get_contents($directory."/extract-runs.txt")))));
+                echo implode(" ", array_diff($listed, $decision["excluded_runs"] ?? []));' "$DIR")
+            if [ "$?" -ne 0 ]; then
+                echo "no fresh watcher permission to cut: dispatching nothing"
+            elif [ -z "$runs" ]; then
+                echo "no eligible runs listed to cut"
             else
-                dry=$(php artisan historic-import:rerun-extract "$ROUND_SNAPSHOT/snapshot.json" $runs --max=500 --no-interaction 2>&1 | tail -1)
-                echo "extract dry run: $dry"
-                ready=$(echo "$dry" | sed -n 's/^\([0-9]*\) ready.*/\1/p')
-                if [ -n "$ready" ] && [ "$ready" -gt 0 ]; then
-                    php artisan historic-import:rerun-extract "$ROUND_SNAPSHOT/snapshot.json" $runs --max=500 --execute --no-interaction > "$LOG/$T-extract.txt" 2>&1
-                    echo "extract executed: $(tail -1 "$LOG/$T-extract.txt")"
-                fi
+                php artisan historic-import:rerun-extract "$ROUND_SNAPSHOT/snapshot.json" $runs --max=500 --execute --no-interaction > "$LOG/$T-extract.txt" 2>&1
+                echo "extract: $(tail -1 "$LOG/$T-extract.txt")"
             fi
         fi
     } > "$LOG/$T.log" 2>&1

@@ -60,12 +60,16 @@ final class HistoricRerunState
             'current_step' => $run->current_step,
             'manual_review_reason' => data_get($metadata, 'manual_review.status') === 'required' ? data_get($metadata, 'manual_review.reason_code') : null,
             'superseded' => $run->superseded_at !== null,
+            'superseded_by' => $run->superseded_by_processing_log_id,
             'transcript_sha256' => $this->transcriptSha256($run),
             ...$this->audioTimeline($run),
             'sermon_absence' => $run->assertedSermonAbsence() !== null,
             ...$this->sermonPlan($run, $metadata),
             'sermon' => $this->sermon($run->sermon),
             'detached_song_videos' => $this->detachedSongVideos($run),
+            'song_files' => $sections->flatMap(static fn (ServiceSection $section): array => $section->songVideos->map(
+                static fn (SongVideo $video): array => ['id' => $video->id, 'disk' => $video->asset_disk, 'path' => $video->video_file_path],
+            )->all())->keyBy('id')->all(),
             'sections' => $sections->map(fn (ServiceSection $section): array => $this->section($section))->values()->all(),
         ];
     }
@@ -282,6 +286,8 @@ final class HistoricRerunState
             'duration' => is_numeric($sermon->duration) ? round((float) $sermon->duration, 2) : null,
             'content_type' => $sermon->content_type->value,
             'publication_state' => $sermon->publication_state->value,
+            'asset_disk' => $sermon->asset_disk,
+            'files' => array_filter(['audio_file_path' => $sermon->audio_file_path, 'video_file_path' => $sermon->video_file_path]),
             'video_quality_status' => $sermon->video_quality_status?->value,
         ];
     }
@@ -330,6 +336,10 @@ final class HistoricRerunState
             'holds' => $this->holds($metadata),
             'cut_refused' => $this->cutRefusal($metadata),
             'media' => [
+                'files' => collect(['extracted_audio_path', 'extracted_video_path'])
+                    ->filter(static fn (string $field): bool => filled($section->{$field}))
+                    ->map(static fn (string $field): array => ['disk' => $section->extractedAssetDisk(), 'path' => $section->{$field}, 'field' => $field])
+                    ->values()->all(),
                 'signature' => $section->extracted_video_path === null && $section->extracted_audio_path === null
                     ? null
                     : $section->mediaSignature(),

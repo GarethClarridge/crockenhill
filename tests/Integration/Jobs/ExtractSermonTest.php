@@ -2021,6 +2021,56 @@ class ExtractSermonTest extends TestCase
     }
 
     #[Test]
+    public function a_corpus_recut_that_supersedes_a_stored_video_stays_a_corpus_recut(): void
+    {
+        config(['media-processing.storage.temp_disk' => 'local']);
+        config(['filesystems.disks.local.driver' => 'local']);
+
+        [$videoFile, $extractedAudioFile] = $this->stageExtractionFiles();
+
+        $sermon = Sermon::factory()->create([
+            'video_file_path' => 'sermons/1135/video.mp4',
+        ]);
+
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create([
+            'sermon_id' => $sermon->id,
+            'sermon_start_time' => 300.0,
+            'sermon_end_time' => 2100.0,
+            'source_file_path' => 'livestreams/test-video.mp4',
+        ]);
+
+        // What the earlier extraction produced, and what StoreSermonVideo put on disk.
+        $log->recordStoredSermonVideo(1549.27);
+
+        $log->markAsReExtraction(corpusRerun: true);
+
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::Sermon,
+            'start_time' => $log->sermon_start_time,
+            'end_time' => $log->sermon_end_time,
+            'duration' => $log->sermon_end_time - $log->sermon_start_time,
+            'needs_manual_review' => false,
+        ]);
+
+        $this->runJob(
+            new ExtractSermon($log->fresh()),
+            $this->extractorStubbedTo($extractedAudioFile),
+            $this->createStub(VideoStorageService::class),
+            $this->probeWithDuration(1916.83, Storage::disk('local')->path('extracted/sermon-video.mp4')),
+        );
+
+        $this->assertTrue($log->fresh()->isReExtraction());
+        $this->assertTrue(
+            $log->fresh()->isCorpusRerunExtraction(),
+            'Re-authorising a changed cut must not turn a corpus re-cut into one that overwrites the previous media.',
+        );
+
+        @unlink($videoFile);
+        @unlink($extractedAudioFile);
+    }
+
+    #[Test]
     public function an_unchanged_re_cut_leaves_the_stored_video_alone(): void
     {
         config(['media-processing.storage.temp_disk' => 'local']);

@@ -40,7 +40,7 @@ final class HistoricRerunDiff
     /**
      * @param  array<string, mixed>  $before
      * @param  array<string, mixed>|null  $after  null when the run could not be captured afterwards
-     * @return array{changes: list<array<string, mixed>>, attention: list<string>, pending: list<string>}
+     * @return array{changes: list<array<string, mixed>>, attention: list<string>, pending: list<string>, conditions: list<array<string, mixed>>}
      */
     public function compare(array $before, ?array $after): array
     {
@@ -49,6 +49,7 @@ final class HistoricRerunDiff
                 'changes' => [['kind' => 'run_missing']],
                 'attention' => ['run could not be captured after the re-run'],
                 'pending' => [],
+                'conditions' => [[...$this->condition('run_missing', 'run could not be captured after the re-run'), 'run_id' => $before['run_id'] ?? null]],
             ];
         }
 
@@ -69,16 +70,16 @@ final class HistoricRerunDiff
         // repair, so it is pending rather than a failed re-run.
         if (($after['status'] ?? null) !== 'completed' && ($after['status'] ?? null) !== ($before['status'] ?? null)) {
             if (($after['manual_review_reason'] ?? null) === self::PARKED_FOR_HELD_SERMON) {
-                $pending[] = 'run parked for its held sermon; re-cut it with sermons:re-extract --held-section once its span is checked';
+                $pending[] = $this->condition('held_cut', 'run parked for its held sermon; re-cut it with sermons:re-extract --held-section once its span is checked');
             } else {
-                $attention[] = sprintf('run is %s after the re-run', (string) ($after['status'] ?? 'unknown'));
+                $attention[] = $this->condition('run_status', sprintf('run is %s after the re-run', (string) ($after['status'] ?? 'unknown')));
             }
         }
 
         // Every later round refuses a superseded run, so it drops out of the re-run unnoticed
         // unless the diff stops on it (936, handed to a failed sibling in canary 3).
         if (($after['superseded'] ?? false) === true && ($before['superseded'] ?? false) !== true) {
-            $attention[] = 'run was superseded by the re-run';
+            $attention[] = $this->condition('superseded', 'run was superseded by the re-run', null, ['superseded_by' => $after['superseded_by'] ?? null, 'church_service_id' => $after['church_service_id'] ?? null]);
         }
 
         if (! $this->spansEqual($before['sermon_span'] ?? null, $after['sermon_span'] ?? null)) {
@@ -88,7 +89,7 @@ final class HistoricRerunDiff
         $changes = [...$changes, ...$this->sermonChanges($before['sermon'] ?? null, $after['sermon'] ?? null)];
 
         if (($after['sermon']['publication_state'] ?? null) === self::PUBLIC && ($before['sermon']['publication_state'] ?? null) !== self::PUBLIC) {
-            $attention[] = sprintf('sermon %d became public', $after['sermon']['id']);
+            $attention[] = $this->condition('unexpected_public', sprintf('sermon %d became public', $after['sermon']['id']), null, ['sermon_id' => $after['sermon']['id']]);
         }
 
         // A state check, not a change check: enrichment is queued rather than awaited, so
@@ -96,7 +97,7 @@ final class HistoricRerunDiff
         $sermon = $after['sermon'] ?? null;
 
         if (is_array($sermon) && filled($sermon['reference'] ?? null) && ($sermon['scripture_passage_id'] ?? null) === null) {
-            $attention[] = sprintf('sermon %d names %s but no passage is linked', $sermon['id'], $sermon['reference']);
+            $attention[] = $this->condition('missing_passage', sprintf('sermon %d names %s but no passage is linked', $sermon['id'], $sermon['reference']), null, ['sermon_id' => $sermon['id']]);
         }
 
         [$sectionChanges, $sectionAttention, $mediaCustody, $awaitingReview] = $this->sectionChanges(
@@ -110,10 +111,24 @@ final class HistoricRerunDiff
         [$holdChanges, $holdAttention] = $this->holdChanges($this->sections($before), $this->sections($after));
         $mediaDeferred = ($after['media_deferred'] ?? false) === true;
 
+        $refusals = [];
+        foreach ($this->sections($after) as $section) {
+            if (is_string($section['cut_refused'] ?? null)) {
+                $refusals[] = $this->condition('cut_refused', sprintf('%s cut refused: %s', $this->label($section), $section['cut_refused']), $section['id'] ?? null, ['reason' => $section['cut_refused']]);
+            }
+        }
+
+        $attention = [...$attention, ...$sectionAttention, ...($mediaDeferred ? [] : $mediaCustody), ...$holdAttention];
+        $pending = [...$pending, ...($mediaDeferred ? $mediaCustody : []), ...$awaitingReview];
+
         return [
             'changes' => [...$changes, ...$sectionChanges, ...$holdChanges],
-            'attention' => [...$attention, ...$sectionAttention, ...($mediaDeferred ? [] : $mediaCustody), ...$holdAttention],
-            'pending' => [...$pending, ...($mediaDeferred ? $mediaCustody : []), ...$awaitingReview],
+            'attention' => array_column($attention, 'message'),
+            'pending' => array_column($pending, 'message'),
+            'conditions' => array_map(static fn (array $condition): array => [...$condition, 'run_id' => $before['run_id'] ?? null], [
+                ...$attention,
+                ...array_map(static fn (array $condition): array => [...$condition, 'pending' => true], [...$pending, ...$refusals]),
+            ]),
         ];
     }
 
@@ -147,8 +162,8 @@ final class HistoricRerunDiff
      * @param  list<array<string, mixed>>  $before
      * @param  list<array<string, mixed>>  $after
      * @param  list<array<string, mixed>>  $detachedVideos
-     * @return array{0: list<array<string, mixed>>, 1: list<string>, 2: list<string>, 3: list<string>} changes,
-     *                                                                                                 attention, the media custody a detection round defers, and clips awaiting a review
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>, 2: list<array<string, mixed>>, 3: list<array<string, mixed>>} changes,
+     *                                                                                                                                           attention, the media custody a detection round defers, and clips awaiting a review
      */
     private function sectionChanges(array $before, array $after, array $detachedVideos): array
     {
@@ -163,15 +178,38 @@ final class HistoricRerunDiff
 
             if (($section['media']['signature'] ?? null) !== null) {
                 if ($this->staleSongClipKept($section, $section, $after, $detachedVideos)) {
-                    $awaitingReview[] = sprintf('%s was removed; its stale song clip is kept', $this->label($section));
+                    $awaitingReview[] = $this->condition('retained_clip', sprintf('%s was removed; its stale song clip is kept', $this->label($section)), $section['id'] ?? null);
                 } else {
-                    $mediaCustody[] = sprintf('%s had extracted media and is gone', $this->label($section));
+                    $mediaCustody[] = $this->condition('derived_media_missing', sprintf('%s had extracted media and is gone', $this->label($section)), $section['id'] ?? null, ['prior_files' => $section['media']['files'] ?? [], 'was_public' => $section['publication_status'] === self::PUBLIC]);
+                }
+            }
+        }
+
+        $publicVideoIds = [];
+        foreach ($before as $section) {
+            foreach ($section['song_videos'] as $video) {
+                if ($video['publication_state'] === self::PUBLIC) {
+                    $publicVideoIds[$video['id']] = true;
+                }
+            }
+        }
+
+        foreach ($after as $section) {
+            foreach ($section['song_videos'] as $video) {
+                if ($video['publication_state'] === self::PUBLIC && ! isset($publicVideoIds[$video['id']])) {
+                    $attention[] = $this->condition('unexpected_public', sprintf('%s song video %d became public', $this->label($section), $video['id']), $section['id'] ?? null, ['song_video_id' => $video['id']]);
                 }
             }
         }
 
         foreach ($added as $section) {
-            $changes[] = ['kind' => 'section_added', 'section' => $this->label($section)];
+            $label = $this->label($section);
+            $changes[] = ['kind' => 'section_added', 'section' => $label];
+            if (($section['published_sermon_state'] ?? null) === self::PUBLIC) {
+                $attention[] = $this->condition('unexpected_public', sprintf('%s became public', $label), $section['id'] ?? null);
+            } elseif ($section['publication_status'] === self::PUBLIC && $section['song_videos'] === [] && ($section['published_sermon_state'] ?? null) === null) {
+                $attention[] = $this->condition('untracked_publication', sprintf('%s became published with nothing recording where it is shown', $label), $section['id'] ?? null);
+            }
         }
 
         foreach ($pairs as [$old, $new]) {
@@ -210,17 +248,17 @@ final class HistoricRerunDiff
                 // A song or talk under review is kept out of publication candidates until it is
                 // answered, so its clip is re-cut then (full pass 2026-10-11, run 968's talk).
                 if (($new['needs_manual_review'] ?? false) === true) {
-                    $awaitingReview[] = sprintf('%s lost its extracted media (re-cut once its review is answered)', $label);
+                    $awaitingReview[] = $this->condition('awaiting_review', sprintf('%s lost its extracted media (re-cut once its review is answered)', $label), $new['id'] ?? null);
                 } elseif ($this->demotedToInferred($old, $new)) {
-                    $awaitingReview[] = sprintf('%s lost its extracted media (song match demoted to inferred — clip withheld)', $label);
+                    $awaitingReview[] = $this->condition('withheld_clip', sprintf('%s lost its extracted media (song match demoted to inferred — clip withheld)', $label), $new['id'] ?? null);
                 } elseif ($this->retypedAwayFromPublication($old, $new)) {
-                    $awaitingReview[] = sprintf('%s lost its extracted media (retyped to %s, which is never published; its old copy was never published)', $label, $new['type']);
+                    $awaitingReview[] = $this->condition('withheld_clip', sprintf('%s lost its extracted media (retyped to %s, which is never published; its old copy was never published)', $label, $new['type']), $new['id'] ?? null);
                 } elseif ($this->staleSongClipKept($old, $new, $after, $detachedVideos)) {
-                    $awaitingReview[] = sprintf('%s lost its extracted media (a stale song clip on a section that is not a song; its song video is kept)', $label);
+                    $awaitingReview[] = $this->condition('retained_clip', sprintf('%s lost its extracted media (a stale song clip on a section that is not a song; its song video is kept)', $label), $new['id'] ?? null);
                 } elseif (($new['cut_refused'] ?? null) !== null) {
-                    $awaitingReview[] = sprintf('%s lost its extracted media (cut refused: %s; review after the round)', $label, $new['cut_refused']);
+                    $awaitingReview[] = $this->condition('withheld_clip', sprintf('%s lost its extracted media (cut refused: %s; review after the round)', $label, $new['cut_refused']), $new['id'] ?? null);
                 } else {
-                    $mediaCustody[] = sprintf('%s lost its extracted media', $label);
+                    $mediaCustody[] = $this->condition('derived_media_missing', sprintf('%s lost its extracted media', $label), $new['id'] ?? null, ['prior_files' => $old['media']['files'] ?? [], 'was_public' => $old['publication_status'] === self::PUBLIC]);
                 }
             } elseif ($oldMedia !== $newMedia || ($old['media']['extracted_at'] ?? null) !== ($new['media']['extracted_at'] ?? null)) {
                 $changes[] = ['kind' => 'section_media_recut', 'section' => $label];
@@ -230,25 +268,17 @@ final class HistoricRerunDiff
                 $changes[] = ['kind' => 'section_song_videos_changed', 'section' => $label, 'before' => $old['song_videos'], 'after' => $new['song_videos']];
             }
 
-            $wasPublic = array_column(array_filter($old['song_videos'], static fn (array $video): bool => $video['publication_state'] === self::PUBLIC), 'id');
-
-            foreach ($new['song_videos'] as $video) {
-                if ($video['publication_state'] === self::PUBLIC && ! in_array($video['id'], $wasPublic, true)) {
-                    $attention[] = sprintf('%s song video %d became public', $label, $video['id']);
-                }
-            }
-
             if ($this->inReview($old) && ! $this->inReview($new) && ! $this->demotedToInferred($old, $new) && ! $this->retypedAwayFromPublication($old, $new)) {
-                $mediaCustody[] = sprintf('%s left review (now %s)', $label, $new['publication_status']);
+                $mediaCustody[] = $this->condition('review_changed', sprintf('%s left review (now %s)', $label, $new['publication_status']), $new['id'] ?? null);
             }
 
             if ($old['publication_status'] !== 'published' && $new['publication_status'] === 'published') {
                 if ($this->quarantinedOnly($new)) {
                     $changes[] = ['kind' => 'section_published_into_quarantine', 'section' => $label];
                 } elseif (($new['published_sermon_state'] ?? null) === self::PUBLIC) {
-                    $attention[] = sprintf('%s became public', $label);
+                    $attention[] = $this->condition('unexpected_public', sprintf('%s became public', $label), $new['id'] ?? null);
                 } elseif ($new['song_videos'] === [] && ($new['published_sermon_state'] ?? null) === null) {
-                    $attention[] = sprintf('%s became published with nothing recording where it is shown', $label);
+                    $attention[] = $this->condition('untracked_publication', sprintf('%s became published with nothing recording where it is shown', $label), $new['id'] ?? null);
                 }
             }
         }
@@ -379,7 +409,7 @@ final class HistoricRerunDiff
      *
      * @param  list<array<string, mixed>>  $before
      * @param  list<array<string, mixed>>  $after
-     * @return array{0: list<array<string, mixed>>, 1: list<string>}
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
      */
     private function holdChanges(array $before, array $after): array
     {
@@ -397,7 +427,7 @@ final class HistoricRerunDiff
 
             if ($next === null) {
                 $changes[] = ['kind' => 'hold_dropped', 'found_by' => $hold['found_by'], 'reason' => $hold['reason'], 'section' => $hold['section']];
-                $attention[] = sprintf('live %s hold on %s is gone: %s', $hold['found_by'] ?? 'unrecorded', $hold['section'], $hold['reason']);
+                $attention[] = $this->condition('hold_dropped', sprintf('live %s hold on %s is gone: %s', $hold['found_by'] ?? 'unrecorded', $hold['section'], $hold['reason']), null, ['hold_key' => $key, 'found_by' => $hold['found_by'], 'reason' => $hold['reason'], 'section' => $hold['section']]);
             } elseif (! $next['live']) {
                 $changes[] = ['kind' => 'hold_cleared', 'found_by' => $hold['found_by'], 'reason' => $hold['reason'], 'section' => $next['section']];
             } elseif ($next['section'] !== $hold['section']) {
@@ -502,6 +532,25 @@ final class HistoricRerunDiff
     private function label(array $section): string
     {
         return sprintf('§%s %s %.1f–%.1f', $section['id'] ?? '?', $section['type'] ?? '?', $section['start'] ?? 0, $section['end'] ?? 0);
+    }
+
+    /**
+     * @param  array<string, mixed>  $evidence
+     * @return array<string, mixed>
+     */
+    private function condition(string $kind, string $message, ?int $sectionId = null, array $evidence = []): array
+    {
+        return [
+            'kind' => $kind,
+            'message' => $message,
+            'stage' => match ($kind) {
+                'cut_refused', 'held_cut', 'derived_media_missing', 'awaiting_review' => 'cut',
+                'superseded' => 'detection',
+                default => null,
+            },
+            'section_id' => $sectionId,
+            'evidence' => $evidence,
+        ];
     }
 
     private function spansEqual(mixed $before, mixed $after): bool

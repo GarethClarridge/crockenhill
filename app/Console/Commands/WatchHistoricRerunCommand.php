@@ -4,25 +4,23 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Models\HistoricImportNestedJob;
+use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricRerunSnapshot;
 use App\Services\HistoricMedia\HistoricRerunWatch;
+use App\Services\HistoricMedia\HistoricRoundDispatch;
+use App\Services\HistoricMedia\QueuedRunJobs;
 use App\Support\PrivateEvidenceFile;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
+use Throwable;
 
 /**
- * Watch a running corpus re-run and pause every worker queue on a stopping condition
- * (plan VIDEO-BOUNDARY-CONSISTENCY §6.3.9), so the full pass can run unattended.
+ * Observe a frozen corpus re-run and publish a short-lived dispatch decision.
  *
- * Runs without Claude: start it beside the workers and it looks every `--interval` seconds.
- * Each look overwrites `watch-status.json` beside the snapshot, which is what progress reports
- * read. On a stop it pauses the queues, writes `watch-stop.json` and exits non-zero; resume
- * with `queue:continue` once the cause is fixed. `--stop` raises a stop no machine can see — wrong on
- * listening — through the same door. `watch-state.json` keeps when the watch began,
- * so a restarted watch does not forget the failed jobs and missing files it has already seen;
- * its `acknowledged` stops are reported as warnings, and its `parked` runs (jobs pulled on
- * purpose) are counted apart from those still processing.
+ * watch-status.json carries the exception history across restarts. watch-stop.json is an
+ * operator-controlled latch. Archive it after fixing the cause, then use round.sh resume.
  *
  * Delete once the corpus re-run's batches are accepted, alongside its other instruments.
  */
@@ -32,12 +30,14 @@ class WatchHistoricRerunCommand extends Command
         {snapshot : The before-state written by historic-import:rerun-snapshot}
         {--interval=300 : Seconds between looks}
         {--once : Look once and exit}
-        {--min-free-gb=10 : Stop when the internal disk holding service artifacts has less free than this}
-        {--stop= : Stop the pass now for this reason (a listening verdict), as a stopping condition would}';
+        {--min-free-gb=10 : Pause writers below this many GB on a shared local volume}
+        {--reserved-headroom-gb=2 : Withhold dispatch within this many GB of the pause floor}
+        {--approve-canary= : Record operator approval to expand through the named canary’s completed stage}
+        {--stop= : Latch a manual stop and pause the round queues now}';
 
-    protected $description = 'Watch a corpus re-run and pause every worker queue on a stopping condition';
+    protected $description = 'Watch a corpus re-run, record exceptions and control new dispatch';
 
-    public function handle(HistoricRerunWatch $watch): int
+    public function handle(HistoricRerunWatch $watch, HistoricRoundDispatch $dispatch, QueuedRunJobs $queued): int
     {
         try {
             $snapshotPath = PrivateEvidenceFile::resolve($this->argument('snapshot'), 'The re-run snapshot');
@@ -50,60 +50,270 @@ class WatchHistoricRerunCommand extends Command
 
         $interval = max(1, (int) $this->option('interval'));
         $minimumFree = (float) $this->option('min-free-gb');
+        $headroom = max(0, (float) $this->option('reserved-headroom-gb'));
         $directory = dirname($snapshotPath);
-        $state = $this->state($watch, $snapshot, $directory.'/watch-state.json');
         $raised = $this->option('stop');
+        $approval = $this->option('approve-canary');
+        $once = $this->option('once') || $approval !== null;
+
+        if (! is_numeric($this->option('min-free-gb')) || $minimumFree < 0 || ! is_numeric($this->option('reserved-headroom-gb'))) {
+            $this->components->error('Use a non-negative numeric disk floor and numeric reserved headroom.');
+
+            return self::FAILURE;
+        }
+
+        if (is_string($raised) && trim($raised) !== '') {
+            $this->latch($dispatch, $directory, $snapshot, [$raised]);
+            $this->observePause($watch, $dispatch, $directory);
+            $this->components->error($raised);
+
+            return self::FAILURE;
+        }
+
+        try {
+            $presence = $once ? null : $dispatch->claimWatcher($directory, $snapshot);
+        } catch (RuntimeException $exception) {
+            $this->components->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
+
+        try {
+            return $this->observe($watch, $dispatch, $queued, $snapshot, $directory, $interval, $minimumFree, $headroom, $approval, $once);
+        } finally {
+            if ($presence !== null) {
+                fclose($presence);
+            }
+        }
+    }
+
+    private function observe(
+        HistoricRerunWatch $watch,
+        HistoricRoundDispatch $dispatch,
+        QueuedRunJobs $queued,
+        HistoricRerunSnapshot $snapshot,
+        string $directory,
+        int $interval,
+        float $minimumFree,
+        float $headroom,
+        mixed $approval,
+        bool $once,
+    ): int {
+        $state = $this->state($watch, $dispatch, $snapshot, $directory.'/watch-state.json');
+        $statusPath = $directory.'/watch-status.json';
 
         while (true) {
-            $result = is_string($raised) && $raised !== ''
-                ? ['stops' => [$raised], 'warnings' => [], 'progress' => ['checked_at' => now()->toIso8601String()]]
-                : $watch->check($snapshot, $state, $minimumFree);
+            try {
+                $previous = $dispatch->read($statusPath);
+                $exceptions = ($previous['dispatch']['snapshot_sha256'] ?? null) === $snapshot->fileSha256 ? ($previous['exceptions'] ?? []) : [];
+                $result = $watch->check($snapshot, $state, $minimumFree, $exceptions, $headroom);
+                if ($result['stops'] !== []) {
+                    $this->latch($dispatch, $directory, $snapshot, $result['stops']);
+                }
 
-            if (! is_string($raised) || $raised === '') {
-                $this->write($directory.'/watch-status.json', $result);
+                $latched = $this->observePause($watch, $dispatch, $directory);
+                $result['pause'] = $latched;
+                $approvalProblem = $this->publish($dispatch, $queued, $directory, $snapshot, $result, $interval, $approval);
+            } catch (Throwable $exception) {
+                $dispatch->locked($directory, function () use ($dispatch, $statusPath, $exception): void {
+                    $status = $dispatch->read($statusPath);
+                    $status['dispatch']['expires_at'] = 0;
+                    $status['watch_error'] = ['at' => now()->toIso8601String(), 'message' => $exception->getMessage()];
+                    $dispatch->write($statusPath, $status);
+                });
+                report($exception);
+                $this->observePause($watch, $dispatch, $directory);
+                $this->components->warn('Watcher check failed. New dispatch is withheld.');
+
+                if ($once) {
+                    return self::FAILURE;
+                }
+
+                sleep(min($interval, 30));
+
+                continue;
             }
 
-            if ($result['stops'] !== []) {
-                $paused = $watch->pauseWorkers();
-                $this->write($directory.'/watch-stop.json', [...$result, 'paused' => $paused]);
-                Log::error('Corpus re-run watch stopped the pass', ['stops' => $result['stops'], 'paused' => $paused]);
-
-                foreach ($result['stops'] as $stop) {
-                    $this->components->error($stop);
-                }
-                $this->components->warn('Paused '.implode(', ', $paused).'; resume each with queue:continue once fixed.');
+            foreach ($result['stops'] as $stop) {
+                $this->components->error($stop);
+            }
+            if ($approvalProblem !== null) {
+                $this->components->error($approvalProblem);
 
                 return self::FAILURE;
             }
-
             $stages = [];
-            foreach ((array) $result['progress']['runs'] as $stage => $count) {
+            foreach ($result['progress']['runs'] as $stage => $count) {
                 $stages[] = "{$stage} {$count}";
             }
-
             $this->components->info(sprintf(
-                '%s: no stop; %s; %d warning(s)',
+                '%s %s. %s. %d warning(s).',
                 $result['progress']['checked_at'],
+                $latched === [] ? 'no stop' : 'stop latched',
                 implode(', ', $stages),
                 count($result['warnings']),
             ));
 
-            if ($this->option('once')) {
-                return self::SUCCESS;
+            if ($once) {
+                return $latched === [] ? self::SUCCESS : self::FAILURE;
             }
 
-            sleep($interval);
+            $storageNeedsRecheck = array_any($result['exceptions'], static fn (array $exception): bool => $exception['active'] && $exception['action'] === 'hold' && in_array($exception['kind'], ['disk_probe', 'capacity_unavailable', 'reserved_headroom'], true));
+            sleep($storageNeedsRecheck || ($latched['errors'] ?? []) !== [] ? min($interval, 30) : $interval);
         }
+    }
+
+    /** @param list<string> $stops */
+    private function latch(HistoricRoundDispatch $dispatch, string $directory, HistoricRerunSnapshot $snapshot, array $stops): void
+    {
+        $dispatch->locked($directory, function () use ($dispatch, $directory, $snapshot, $stops): void {
+            $path = $directory.'/watch-stop.json';
+            $existing = $dispatch->read($path);
+            $dispatch->write($path, [
+                ...$existing,
+                'snapshot_sha256' => $existing['snapshot_sha256'] ?? $snapshot->fileSha256,
+                'latched_at' => $existing['latched_at'] ?? now()->toIso8601String(),
+                'stops' => array_values(array_unique([...($existing['stops'] ?? []), ...$stops])),
+            ]);
+            $canaryPath = $directory.'/watch-canary.json';
+            $canary = $dispatch->read($canaryPath);
+            if (($canary['approved_stages'] ?? []) !== []) {
+                $dispatch->write($canaryPath, [...$canary, 'approved_stages' => []]);
+            }
+            if ($existing === []) {
+                Log::error('Corpus re-run watch latched a stop', ['stops' => $stops]);
+            }
+        });
+    }
+
+    /** @return array<string, mixed> */
+    private function observePause(HistoricRerunWatch $watch, HistoricRoundDispatch $dispatch, string $directory): array
+    {
+        return $dispatch->locked($directory, function () use ($watch, $dispatch, $directory): array {
+            $path = $directory.'/watch-stop.json';
+            if (! is_file($path)) {
+                return [];
+            }
+
+            $status = [...$dispatch->read($path), ...$watch->pauseWorkers(), 'verified_at' => now()->toIso8601String()];
+            $dispatch->write($path, $status);
+
+            return $status;
+        });
+    }
+
+    /**
+     * @param  array{stops: list<string>, warnings: list<string>, exceptions: array<string, array<string, mixed>>, held_stages: array<string, bool>, excluded_runs: list<int>, member_stages: array<int, string>, progress: array<string, mixed>, pause: array<string, mixed>}  $result
+     */
+    private function publish(HistoricRoundDispatch $dispatch, QueuedRunJobs $queued, string $directory, HistoricRerunSnapshot $snapshot, array $result, int $interval, mixed $approval): ?string
+    {
+        return $dispatch->locked($directory, function () use ($dispatch, $queued, $directory, $snapshot, $result, $interval, $approval): ?string {
+            $statusPath = $directory.'/watch-status.json';
+            $current = $dispatch->read($statusPath);
+            if (($current['dispatch']['snapshot_sha256'] ?? null) === $snapshot->fileSha256
+                && ($current['progress']['check_started_ms'] ?? 0) > $result['progress']['check_started_ms']) {
+                return $approval === null ? null : 'A newer watcher check took precedence. Check the latest status and record the approval again.';
+            }
+
+            $path = $directory.'/watch-canary.json';
+            $selection = $dispatch->read($path);
+            $problem = null;
+            $approved = [];
+            $canaryId = null;
+            if (($selection['snapshot_sha256'] ?? null) === $snapshot->fileSha256 && is_int($selection['run_id'] ?? null)) {
+                $canaryId = $selection['run_id'];
+                $approved = $selection['approved_stages'] ?? [];
+                if (in_array($canaryId, $result['excluded_runs'], true) || $result['pause'] !== [] || $this->canaryHasFailure($canaryId, $result['exceptions'])) {
+                    $approved = [];
+                }
+                if ($approval !== null && (string) $canaryId === (string) $approval) {
+                    $completed = match ($result['member_stages'][$canaryId] ?? null) {
+                        'cut' => 'cut',
+                        'detected' => 'detection',
+                        'transcribed_only' => 'transcription',
+                        default => null,
+                    };
+                    if (! $dispatch->watcherIsRunning($directory, $snapshot)
+                        || $completed === null || $completed !== ($selection['dispatched_stage'] ?? null) || $result['held_stages'][$completed] || $result['pause'] !== []
+                        || $this->canaryHasFailure($canaryId, $result['exceptions'])
+                        || $queued->naming($canaryId) !== [] || ! $this->hasCanaryEvidence($canaryId, $snapshot, $completed)) {
+                        $problem = 'Canary approval withheld. The canary must settle on this snapshot and clear its exceptions.';
+                    } else {
+                        $approved = array_values(array_unique([...$approved, $completed]));
+                    }
+                } elseif ($approval !== null) {
+                    $problem = 'Approval must name the dispatched canary for this snapshot.';
+                }
+
+                if ($approved !== ($selection['approved_stages'] ?? [])) {
+                    $dispatch->write($path, [...$selection, 'approved_stages' => $approved]);
+                }
+            } elseif ($approval !== null) {
+                $problem = 'Dispatch the named canary before recording approval.';
+            }
+
+            $dispatch->write($statusPath, [...$result, 'dispatch' => [
+                'snapshot_sha256' => $snapshot->fileSha256,
+                'expires_at' => strtotime($result['progress']['checked_at']) + $interval * 2,
+                'expanded' => $approved !== [],
+                'canary_run_id' => $canaryId,
+                'approved_stages' => $approved,
+                'held_stages' => $result['held_stages'],
+                'excluded_runs' => $result['excluded_runs'],
+            ]]);
+
+            return $problem;
+        });
+    }
+
+    /** @param array<string, array<string, mixed>> $exceptions */
+    private function canaryHasFailure(int $runId, array $exceptions): bool
+    {
+        foreach ($exceptions as $exception) {
+            if ($exception['active'] && in_array($runId, $exception['members'], true)
+                && (in_array($exception['action'], ['pending', 'isolate', 'pause'], true) || ($exception['kind'] === 'job_failed' && ! ($exception['evidence']['acknowledged'] ?? false)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function hasCanaryEvidence(int $canaryId, HistoricRerunSnapshot $snapshot, string $stage): bool
+    {
+        $run = MediaProcessingLog::find($canaryId);
+        if ($run === null || HistoricImportNestedJob::query()->where('media_processing_log_id', $canaryId)
+            ->whereIn('state', ['queued', 'running', 'retryable', 'failed'])->exists()) {
+            return false;
+        }
+
+        foreach (array_reverse($run->corpusRerunStamps()) as $stamp) {
+            $complete = match ($stage) {
+                'cut' => ($stamp['extraction_snapshot_file_sha256'] ?? null) === $snapshot->fileSha256
+                    && ($stamp['extraction_dispatched_at'] ?? null) !== null,
+                'detection' => ($stamp['snapshot_file_sha256'] ?? null) === $snapshot->fileSha256
+                    && ($stamp['media_recorded_at'] ?? null) !== null,
+                'transcription' => ($stamp['snapshot_file_sha256'] ?? null) === $snapshot->fileSha256
+                    && ($stamp['transcribed_at'] ?? null) !== null,
+                default => false,
+            };
+            if ($complete && $snapshot->workersRanItsCode($stamp)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
      * @return array{started_at: string, missing_at_start: list<string>, acknowledged?: list<string>, parked?: list<int>}
      */
-    private function state(HistoricRerunWatch $watch, HistoricRerunSnapshot $snapshot, string $path): array
+    private function state(HistoricRerunWatch $watch, HistoricRoundDispatch $dispatch, HistoricRerunSnapshot $snapshot, string $path): array
     {
-        $stored = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+        $stored = $dispatch->read($path);
 
-        if (is_array($stored) && ($stored['membership_sha256'] ?? null) === $snapshot->membershipSha256) {
+        if (($stored['membership_sha256'] ?? null) === $snapshot->membershipSha256
+            && ($stored['snapshot_sha256'] ?? $snapshot->fileSha256) === $snapshot->fileSha256) {
             return [
                 'started_at' => (string) $stored['started_at'],
                 'missing_at_start' => array_values((array) $stored['missing_at_start']),
@@ -113,16 +323,8 @@ class WatchHistoricRerunCommand extends Command
         }
 
         $state = $watch->begin($snapshot);
-        $this->write($path, [...$state, 'membership_sha256' => $snapshot->membershipSha256]);
+        $dispatch->write($path, [...$state, 'snapshot_sha256' => $snapshot->fileSha256, 'membership_sha256' => $snapshot->membershipSha256]);
 
         return $state;
-    }
-
-    /** @param  array<string, mixed>  $contents */
-    private function write(string $path, array $contents): void
-    {
-        $temporary = $path.'.tmp';
-        file_put_contents($temporary, json_encode($contents, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
-        rename($temporary, $path);
     }
 }

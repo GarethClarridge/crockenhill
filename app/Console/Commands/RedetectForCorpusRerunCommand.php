@@ -9,6 +9,7 @@ use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\HistoricMedia\CorpusRerunGuard;
 use App\Services\HistoricMedia\HistoricRerunSnapshot;
+use App\Services\HistoricMedia\HistoricRoundDispatch;
 use App\Support\PrivateEvidenceFile;
 use Illuminate\Console\Command;
 use RuntimeException;
@@ -37,21 +38,30 @@ class RedetectForCorpusRerunCommand extends Command
         {runs?* : A subset of the snapshot\'s runs; required unless --all}
         {--all : Every member of the snapshot except those whose banked draws still fit, when no runs are named}
         {--max=10 : The most runs one invocation will dispatch}
+        {--canary : Dispatch just the explicitly named canary run}
         {--execute : Dispatch; without this option the command is a dry run}';
 
     protected $description = 'Re-detect the members of a corpus re-run batch from structure detection, deferring media';
 
-    public function handle(RedetectForCorpusRerun $redetector, EnsembleReviewGate $ensembleGate, CorpusRerunGuard $guard): int
+    public function handle(RedetectForCorpusRerun $redetector, EnsembleReviewGate $ensembleGate, CorpusRerunGuard $guard, HistoricRoundDispatch $dispatch): int
     {
         $execute = (bool) $this->option('execute');
+        $canary = (bool) $this->option('canary');
         $max = (int) $this->option('max');
 
         try {
-            $snapshot = HistoricRerunSnapshot::fromFile(PrivateEvidenceFile::resolve($this->argument('snapshot'), 'The re-run snapshot'));
+            $path = PrivateEvidenceFile::resolve($this->argument('snapshot'), 'The re-run snapshot');
+            $snapshot = HistoricRerunSnapshot::fromFile($path);
             $named = (array) $this->argument('runs') !== [];
             $runIds = $snapshot->select((array) $this->argument('runs'), (bool) $this->option('all'));
         } catch (RuntimeException $exception) {
             $this->components->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
+
+        if ($canary && ($this->option('all') || count($runIds) !== 1)) {
+            $this->components->error('--canary requires exactly one named run.');
 
             return self::FAILURE;
         }
@@ -92,7 +102,7 @@ class RedetectForCorpusRerunCommand extends Command
                 && $guard->transcriptionRoundOn($run, $snapshot) === null && $this->banksCurrentDraws($run, $ensembleGate)) {
                 $result = ['outcome' => 'refused', 'reason' => 'its banked draws still fit the run: recompose it (historic-import:rerun-recompose), or name it to re-detect'];
             } elseif ($result['outcome'] === 'ready' && $execute && $run instanceof MediaProcessingLog) {
-                $result = $redetector->execute($run, $snapshot, true);
+                $result = $dispatch->attempt(dirname($path), $snapshot, 'detection', $runId, $canary, fn (): array => $redetector->execute($run, $snapshot, true));
             }
 
             $counts[$result['outcome']]++;

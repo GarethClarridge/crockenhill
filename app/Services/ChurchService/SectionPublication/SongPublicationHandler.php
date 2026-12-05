@@ -25,6 +25,7 @@ use App\Support\PublicationCandidate;
 use App\Traits\SanitizesLogData;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * Handler for publishing song segments extracted from livestreams.
@@ -411,7 +412,13 @@ class SongPublicationHandler implements SectionPublicationHandler
     {
         /** @var ChurchServiceItem $item validated in publish() */
         $item = $section->churchServiceItem;
-        $targetPath = 'sermons/songs/'.$item->song_id.'/'.$section->id.'.'.($section->outputMediaKind() === MediaOutputKind::Audio ? 'mp3' : 'mp4');
+        // A corpus re-run keeps every earlier cut, so each of its candidates publishes to a path of its own.
+        $candidate = $section->metadata?->raw['publication_candidate_extraction'] ?? [];
+        $candidateId = $candidate['candidate_id'] ?? null;
+        $ownPath = isset($candidate['corpus_generation']) && is_string($candidateId) && Str::isUuid($candidateId);
+        $targetPath = 'sermons/songs/'.$item->song_id.'/'.$section->id
+            .($ownPath ? '-'.$candidateId : '')
+            .'.'.($section->outputMediaKind() === MediaOutputKind::Audio ? 'mp3' : 'mp4');
 
         $sourceDisk = $section->extractedAssetDisk();
         $targetDisk = $this->songVideoService->storageDisk();

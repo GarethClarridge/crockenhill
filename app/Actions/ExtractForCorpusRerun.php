@@ -62,14 +62,16 @@ final class ExtractForCorpusRerun
         $run->amendLatestCorpusRerunStamp([
             'media' => self::MEDIA_EXTRACTED,
             'extraction_dispatched_at' => now()->toIso8601String(),
+            'extraction_snapshot_file_sha256' => $snapshot->fileSha256,
         ]);
 
-        $result = $this->orchestrator->reExtract($run->fresh() ?? $run);
+        $result = $this->orchestrator->reExtract($run->fresh() ?? $run, corpusRerun: true);
 
         if (! $result->success) {
             $run->amendLatestCorpusRerunStamp([
                 'media' => RedetectForCorpusRerun::MEDIA_DEFERRED,
                 'extraction_dispatched_at' => null,
+                'extraction_snapshot_file_sha256' => null,
             ]);
 
             return ['outcome' => 'refused', 'reason' => 'orchestrator refused: '.$result->message];

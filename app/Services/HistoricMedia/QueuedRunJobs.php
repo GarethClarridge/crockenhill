@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\HistoricMedia;
 
+use App\Jobs\AutoPublishServiceSection;
 use App\Models\MediaProcessingLog;
+use App\Models\ServiceSection;
 use Illuminate\Support\Facades\Redis;
 
 /**
@@ -28,6 +30,13 @@ class QueuedRunJobs
     public static function runsNamedBy(mixed $payload): array
     {
         $command = is_array($payload) ? ($payload['data']['command'] ?? null) : null;
+
+        if (($payload['displayName'] ?? null) === AutoPublishServiceSection::class
+            && is_string($command) && preg_match('/"serviceSectionId";i:(\d+);/', $command, $section) === 1) {
+            $runId = ServiceSection::query()->whereKey((int) $section[1])->value('media_processing_log_id');
+
+            return is_int($runId) ? [$runId] : [];
+        }
 
         if (! is_string($command) || preg_match_all('/"'.preg_quote(MediaProcessingLog::class, '/').'";s:2:"id";i:(\d+);/', $command, $matches) === 0) {
             return [];

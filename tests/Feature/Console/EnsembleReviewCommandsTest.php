@@ -25,6 +25,7 @@ use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\SilenceSnapService;
 use App\Services\ChurchService\Structure\SplitSermonParts;
+use App\Services\HistoricMedia\HistoricRoundDispatch;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Sermon\SermonCandidateConfidenceService;
@@ -53,6 +54,10 @@ class EnsembleReviewCommandsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->mock(HistoricRoundDispatch::class)
+            ->shouldReceive('attempt')
+            ->andReturnUsing(static fn ($directory, $snapshot, $stage, $runId, $canary, $dispatch): array => $dispatch());
 
         Storage::fake('local');
         Process::fake();

@@ -434,7 +434,8 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             return;
         }
 
-        $this->processingLog->markAsReExtraction();
+        // A corpus re-cut stays one, on a new generation: the flag alone would overwrite the media it keeps.
+        $this->processingLog->markAsReExtraction($this->processingLog->isCorpusRerunExtraction());
 
         Log::info('Extraction superseded the stored sermon video; authorising its replacement', [
             'processing_id' => $this->processingLog->processing_id,

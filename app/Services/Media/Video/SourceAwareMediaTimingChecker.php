@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Media\Video;
 
-use App\Exceptions\VideoProcessingException;
+use App\Exceptions\MediaTimingCheckFailed;
 use Symfony\Component\Process\Process;
 
 /**
@@ -37,7 +37,7 @@ class SourceAwareMediaTimingChecker
     public function validateSpans(string $source, array $spans): void
     {
         if ($spans === []) {
-            throw new VideoProcessingException('Invalid section bounds: no selected spans');
+            throw new MediaTimingCheckFailed('Invalid section bounds: no selected spans');
         }
 
         $duration = $this->duration($source);
@@ -47,7 +47,7 @@ class SourceAwareMediaTimingChecker
             $end = $span['end_time'];
             if (! is_finite($start) || ! is_finite($end) || $start < 0 || $end <= $start
                 || $start < $previousEnd || $end > $duration + 0.001) {
-                throw new VideoProcessingException('Invalid section bounds: non-finite, unordered, overlapping or outside source');
+                throw new MediaTimingCheckFailed('Invalid section bounds: non-finite, unordered, overlapping or outside source');
             }
             $previousEnd = $end;
         }
@@ -71,7 +71,7 @@ class SourceAwareMediaTimingChecker
             $sourceFrames = array_merge(...array_map(static fn (array $piece): array => $piece[$type] ?? [], $input['pieces']));
             $outputFrames = $result['frames'][$type] ?? [];
             if ($sourceFrames === [] || $outputFrames === []) {
-                throw new VideoProcessingException("Timing check: unreadable required {$type} stream");
+                throw new MediaTimingCheckFailed("Timing check: unreadable required {$type} stream");
             }
             $resolution = $this->resolution($sourceFrames);
             $tolerance = $resolution + ($type === 'audio' ? 1024 / 48000 : 0.001);
@@ -94,7 +94,7 @@ class SourceAwareMediaTimingChecker
                     }
                 }
                 if (! $explained) {
-                    throw new VideoProcessingException(sprintf('Timing check: introduced %s discontinuity at %.6fs (%.6fs)', $type, $anomaly['time'], $anomaly['gap']));
+                    throw new MediaTimingCheckFailed(sprintf('Timing check: introduced %s discontinuity at %.6fs (%.6fs)', $type, $anomaly['time'], $anomaly['gap']));
                 }
             }
             $sourceLast = $sourceFrames[count($sourceFrames) - 1];
@@ -111,7 +111,7 @@ class SourceAwareMediaTimingChecker
                 // The measurements place the fault from the log alone: 974 and 1216 failed here
                 // without them and did not reproduce.
                 $size = @filesize($output);
-                throw new VideoProcessingException(sprintf(
+                throw new MediaTimingCheckFailed(sprintf(
                     'Timing check: %s start or duration differs from selected sections (first frame at %.6fs, ends at %.6fs, expected %.6fs within %.6fs; %d frames; output %s bytes)',
                     $type, $first['time'], $last['time'] + $last['duration'], $streamExpected, $endTolerance, count($outputFrames), $size === false ? 'unknown' : (string) $size,
                 ));
@@ -248,7 +248,7 @@ class SourceAwareMediaTimingChecker
         $data = json_decode($process->getOutput(), true);
 
         if (! $process->isSuccessful() || ! is_array($data)) {
-            throw new VideoProcessingException('Timing check: source or output cannot be probed: '.$path);
+            throw new MediaTimingCheckFailed('Timing check: source or output cannot be probed: '.$path);
         }
 
         $origin = (float) ($data['format']['start_time'] ?? 0);
@@ -348,7 +348,7 @@ class SourceAwareMediaTimingChecker
         /** @var array{format?: array{start_time?: string, duration?: string}, streams?: list<array{index: int, codec_type: string, sample_rate?: string, avg_frame_rate?: string}>, packets?: list<array{stream_index: int, pts_time?: string, duration_time?: string}>}|null $data */
         $data = json_decode($process->getOutput(), true);
         if (! $process->isSuccessful() || ! is_array($data)) {
-            throw new VideoProcessingException('Timing check: source or output cannot be probed: '.$path);
+            throw new MediaTimingCheckFailed('Timing check: source or output cannot be probed: '.$path);
         }
         $origin = (float) ($data['format']['start_time'] ?? 0);
         $streams = [];
@@ -368,7 +368,7 @@ class SourceAwareMediaTimingChecker
                 continue;
             }
             if (! is_numeric($packet['pts_time'] ?? null)) {
-                throw new VideoProcessingException('Timing check: missing packet timestamp');
+                throw new MediaTimingCheckFailed('Timing check: missing packet timestamp');
             }
             $time = (float) $packet['pts_time'] - $origin;
             // AAC pre-roll is hidden by the container edit list and is not audible content.
@@ -389,7 +389,7 @@ class SourceAwareMediaTimingChecker
             ? (float) $data['format']['duration'] - max(0, $origin)
             : $presentationEnd;
         if (! is_finite($duration) || $duration <= 0) {
-            throw new VideoProcessingException('Timing check: source or output has no measurable duration: '.$path);
+            throw new MediaTimingCheckFailed('Timing check: source or output has no measurable duration: '.$path);
         }
         $result = ['origin' => $origin, 'duration' => $duration, 'frames' => $frames];
         if ($cache) {

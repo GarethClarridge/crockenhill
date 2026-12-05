@@ -179,18 +179,20 @@ section's composition flag), which is the pipeline's own recompute, but it is st
    - The LaunchAgent's Python needs macOS removable-volume access to read Staging. On 10-13 the first
      encode hung in `open()` until the permission was granted.
 6. **Settle earlier rounds** that the new one replaces: `historic-import:rerun-withdraw` (§4.4).
-7. **Snapshot.** Take it from `round-tools`.
-   - Start the watcher once, so it writes `watch-state.json` with its membership hash and baseline.
-   - Add `parked` runs, then restart the watcher: it reads its state at start.
-   - Use a fresh directory name. On 10-15 a snapshot named like an existing file was cached by
-     Docker's mount and had to be renamed.
+7. **Snapshot.** Take it from `round-tools` in a fresh directory. Start `round.sh watch`
+   and check that it has written a dispatch decision for the snapshot. Record parked runs
+   in `watch-state.json` before starting the watcher.
 8. **Staged start.**
-   - (a) Dispatch one representative run. Follow it through every detached job: edges,
-     `ExtractSermon`, `EnhanceAudio`, `AssessSermonVideoQuality`, thumbnail,
-     `PrepareSectionPublicationCandidates`, `PromoteHistoricAssets`. Check the watcher's accounting.
-   - (b) `round.sh pause` mid-cut, check idle and the flags, then `round.sh resume`.
-   - (c) A batch of 10–15 runs to measure per-cut time.
-   - (d) The full route lists, then autotick.
+   - Dispatch one representative run with `--canary --execute` and its explicit run ID.
+     Follow it through the stage, including detached jobs and promotion when cutting.
+     Check actual encoded transitions and internal sermon joins before approving cutting.
+   - Exercise `round.sh pause` mid-cut, check idle and the flags, then `round.sh resume`.
+   - After the canary clears its checks and you have reviewed the stage, run
+     `historic-import:rerun-watch <snapshot> --approve-canary=<run-id>` in `round-tools`.
+     This makes a fresh check and records approval only for the canary's completed stage on
+     that exact snapshot. Use the same canary to exercise another stage on that snapshot.
+   - Dispatch a batch of 10–15 to measure the stage. Expand to the remaining route lists and
+     enable autotick only after that check. Repeat the canary on a new snapshot.
 
 ## 4. Commands and routes
 
@@ -323,43 +325,37 @@ ready.
 
 ### 5.1 The watcher
 
-`historic-import:rerun-watch {snapshot}` runs in `round-tools`, without Claude (archived boundary plan
-§6.3.9):
-- It looks every 5 minutes.
-- It stops on:
-  - anything public;
-  - a live hold gone;
-  - extracted media lost;
-  - a run superseded — once its own chain has settled. While a member's chain is still running,
-    supersession is a warning marked "pending" (11-02): a re-run projects with no confirmed songs
-    yet, so an older run of its service can win until the member's song matching reconciles again,
-    and a stop would pause the queues that settle it (10-17, seven members, 5½ h);
-  - a published or quarantined file missing that was there when the watch began (staging files
-    under their run's batch root);
-  - any failed job since it began;
-  - lost draws above 10% once 10 ensembles have run;
-  - speaker identification enabled or queued;
-  - a historic disk probe failing;
-  - internal free space under 10 GB.
-- Two things are not stops (12-05, run 991): a new file still in staging while its run's chain runs (a re-cut
-  names its new key before promotion moves it), and a clip whose cut the pipeline refused
-  (`cut_plan_invalid`, `span_crosses_held_section`). The refusal is listed in the diff's `pending` for review
-  after the round.
-- A stop pauses every round queue: each worker finishes its job and takes no other, and nothing queued
-  is lost. It writes `watch-stop.json` and exits.
-- Held runs are progress, not stops. A stale song clip on a non-song section reads as pending, not
-  lost (`7a69aac5d`).
-- `--stop="listening: <item> <answer>"` raises a listening verdict through the same door.
-- Each look writes `watch-status.json`, and `watch-state.json` keeps its start.
+`historic-import:rerun-watch {snapshot}` checks every five minutes by default. The dispatch
+decision expires after two intervals. Each execute checks that the watcher is still running
+and that its decision covers the exact snapshot file hash and requested stage. Dry runs still show which members are eligible
+under the processing rules.
 
-Resume: fix the cause, archive the stop file, `round.sh resume`, restart the watcher.
+- Media in the run's staging root awaiting promotion and provisional supersession stay
+  pending while the chain runs. A pending transition still present after 30 minutes is
+  flagged for review. Settled supersession isolates both runs.
+- A refused span, an exhausted member job, or a missing derived output whose source and
+  previous copy survive isolates the member for review. The diff flags those members for
+  acceptance review. An unattributed job failure is visible without a queue pause.
+- Two independent members failing the same operation with the same failure hold new dispatch
+  for the identified stage. The 10% lost-draw threshold after ten ensembles holds detection.
+  A failed canary invalidates its recorded stage approvals.
+- One failed storage probe or an unavailable capacity reading holds dispatch and is
+  rechecked within 30 seconds. A confirmed failed probe or free space below the configured
+  floor on a monitored local volume pauses the queues. New work is also withheld within 2 GB of the floor by default.
+  Set the floor and reserved headroom using the combined space still needed by jobs workers
+  can already hold, and budget for the prior media generations retained by corpus re-cuts.
+- Unexpected publication, a lost live hold, and loss with no verified protected copy
+  latch a round stop. The watcher writes stop
+  intent before pausing, then keeps checking queue flags, reservations and storage.
+- `--stop="listening: <item> <answer>"` latches a manual stop. To release a stop, fix its
+  cause, archive `watch-stop.json`, and run `round.sh resume`. The dispatch gate still
+  requires a fresh decision and canary approval.
 
-**Parking a failed run (operator permission, 11-02).** A failed job on a member stops the watcher again on restart. Add
-the run to `parked` and its stop's exact text to `acknowledged` in `watch-state.json` (back the file up first); the
-watcher then reports it as a warning and every other check stays live. Build the text with the watcher's own format
-(`job failed on <queue>: <displayName> — <first exception line>`, `storage/scratch/round-20261102-ackgen.php`) so
-failures that land after the stop are covered too. Start the watcher, confirm its first look says "no stop", then
-resume. Retried jobs go to the tail, so exhausted failures bunch at the end of a stage.
+`watch-status.json` carries first seen, last seen, action, and cleared time across checks.
+`round.sh status` prints the morning exceptions. `watch-state.json` keeps the start time,
+parked members, and acknowledged failed-job UUIDs. After resolving a failed job, record its
+UUID under `acknowledged` to keep the event in the report without counting it as an active
+isolation or recurrence. Restart the watcher after editing watch state.
 
 ### 5.2 `round.sh` and autotick
 
@@ -367,15 +363,15 @@ resume. Retried jobs go to the tail, so exhausted failures bunch at the end of a
   every `:reserved` set is empty. A cut can take 10–15 min.
 - `resume`:
   - if `watch-stop.json` exists, refuse and print it. A watcher stop is handled (archive the
-    file, fix or acknowledge the cause, restart the watcher) before resuming;
+    file after fixing the cause) before resuming;
   - otherwise `queue:resume` on the same queues.
 - `status`: paused or not, queue depths (ready, delayed, reserved), watcher progress
   including `parked`, the last cut and failed jobs since the start.
 - `stop` / `start`: pause and go idle, then `docker stop` / `docker start` the round workers.
 
-autotick: the same loop as the pass, on S1. It dispatches nothing while paused or stopped,
-uses an explicit run list of the round's members not yet dispatched, refuses an empty list, and
-does not use front-loop.
+Autotick checks for a fresh cut decision and canary approval on every pass. It uses the
+explicit run list and omits isolated or parked runs. Artisan rechecks the same gates before
+each dispatch, including the queue pause flags.
 
 Start autotick with `ROUND_SNAPSHOT=<snapshot>` and an explicit run list (for example the round's
 `extract-runs.txt`).
@@ -456,12 +452,11 @@ change frozen membership mid-pass. State the round's purpose and stopping condit
 4. Also check live:
    - the Staging drive's port and link speed: USB 3, about 158 MB/s; on USB 2 a cut's timing check
      read at 36 MB/s;
-   - `SPEAKER_IDENTIFICATION_ENABLED=false` (still required with the ECAPA naming rule: a round names
-     nobody; naming is its own pass over finished recordings, `speakers:embed`, then `speakers:name`
-     with `--apply --undo=` for sermons and `services:redetect-talk-speakers` for talks, never while a
-     round's queues are working. The talk command needs the flag on and `enforce` for that process to
-     name anyone, and without `--section` it re-asks only sections never asked or holding
-     `no_profiles`, `skipped`, `short_audio` or `missing_audio`);
+   - `SPEAKER_IDENTIFICATION_ENABLED=true` with `SPEAKER_IDENTIFICATION_MODE=enforce` in the round
+     clone's `.env` (register P14, 12-05): re-cuts identify sermon and talk speakers as the weekly
+     pipeline does. Hand-confirmed and ID3 names are never overwritten. `queue.worker` consumes
+     `speaker-identification`. On the canary, read the run's speaker decision: `skipped_no_audio` or
+     a talk `error` means the worker could not hear the staged audio;
    - `git status` clean on the round commit;
    - free space on Staging, the internal disk (≥ 10 GB) and Sonnics;
    - the two causes of the 10-16 round's overnight stops (added 11-02; tool and first results in the video

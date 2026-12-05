@@ -20,6 +20,7 @@ use App\Services\ChurchService\SectionPublication\SongPublicationHandler;
 use App\Services\HistoricMedia\HistoricAssetPromotion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Tests\Concerns\CreatesHistoricImportOperations;
@@ -138,11 +139,31 @@ class RecutPublishedSongPromotionTest extends TestCase
     }
 
     /**
+     * A review after a corpus round re-cuts clips without starting a new generation, so the
+     * second cut must not collide with the promoted first one, which is kept.
+     */
+    #[Test]
+    public function a_second_cut_in_one_corpus_generation_promotes_beside_the_first(): void
+    {
+        $generation = (string) Str::uuid();
+        [$log, $section] = $this->promotedSong('the first cut', $generation);
+        $firstPath = SongVideo::query()->where('service_section_id', $section->id)->sole()->video_file_path;
+
+        $this->recutAndRepublish($section, 'the cut after review', $generation);
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $secondPath = SongVideo::query()->where('service_section_id', $section->id)->sole()->video_file_path;
+        $this->assertNotSame($firstPath, $secondPath);
+        $this->assertSame('the first cut', Storage::disk('historic_quarantine')->get($firstPath));
+        $this->assertSame('the cut after review', Storage::disk('historic_quarantine')->get($secondPath));
+    }
+
+    /**
      * A historic run whose song was published and promoted once.
      *
      * @return array{0: MediaProcessingLog, 1: ServiceSection, 2: string}
      */
-    private function promotedSong(string $firstCut): array
+    private function promotedSong(string $firstCut, ?string $generation = null): array
     {
         $operation = $this->createHistoricImportOperation();
         $churchService = ChurchService::factory()->create(['date' => '2021-09-26']);
@@ -170,13 +191,20 @@ class RecutPublishedSongPromotionTest extends TestCase
             'extracted_at' => now(),
             'start_time' => 60.0,
             'end_time' => 240.0,
-            'metadata' => ['publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Music)],
+            'metadata' => ['publication_candidate_extraction' => $this->candidate($generation)],
         ]);
+
+        if ($generation !== null) {
+            $log->markAsReExtraction(corpusRerun: true);
+        }
 
         app(SongPublicationHandler::class)->publish(PublicationCandidateFixture::recordDigests($section));
         app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
 
-        $songPath = 'sermons/songs/'.$song->id.'/'.$section->id.'.mp4';
+        $songPath = SongVideo::query()->where('service_section_id', $section->id)->sole()->video_file_path;
+        if ($generation === null) {
+            $this->assertSame('sermons/songs/'.$song->id.'/'.$section->id.'.mp4', $songPath);
+        }
         $this->assertSame($firstCut, Storage::disk('historic_quarantine')->get($songPath));
         Storage::disk('historic_staging')->assertMissing($songPath);
 
@@ -184,7 +212,7 @@ class RecutPublishedSongPromotionTest extends TestCase
     }
 
     /** What `sections:recut` does to a published song whose cut changed: a new candidate, published in place. */
-    private function recutAndRepublish(ServiceSection $section, string $recut): void
+    private function recutAndRepublish(ServiceSection $section, string $recut, ?string $generation = null): void
     {
         $candidatePath = 'section-publications/candidate/video.mp4';
         Storage::disk('historic_staging')->put($candidatePath, $recut);
@@ -194,10 +222,19 @@ class RecutPublishedSongPromotionTest extends TestCase
             'extracted_video_path' => $candidatePath,
             'metadata' => [
                 ...($section->metadata?->toArray() ?? []),
-                'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Music),
+                'publication_candidate_extraction' => $this->candidate($generation),
             ],
         ]);
 
         app(SongPublicationHandler::class)->publish(PublicationCandidateFixture::recordDigests($section));
+    }
+
+    /** @return array<string, mixed> */
+    private function candidate(?string $generation): array
+    {
+        return [
+            ...PublicationCandidateFixture::current(AudioProfile::Music),
+            ...($generation === null ? [] : ['candidate_id' => (string) Str::uuid(), 'corpus_generation' => $generation]),
+        ];
     }
 }

@@ -50,6 +50,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 
@@ -594,10 +595,22 @@ class MediaProcessingLog extends Model
         return (bool) data_get($this->processing_metadata?->toArray(), 're_extraction.requested');
     }
 
-    public function markAsReExtraction(): void
+    public function isCorpusRerunExtraction(): bool
     {
-        $this->writeProcessingMetadata(static function (array $metadata): array {
-            $metadata['re_extraction'] = ['requested' => true, 'requested_at' => now()->toISOString()];
+        return $this->corpusRerunOutputGeneration() !== null;
+    }
+
+    public function corpusRerunOutputGeneration(): ?string
+    {
+        $generation = data_get($this->processing_metadata?->raw, 're_extraction.corpus_generation');
+
+        return is_string($generation) && Str::isUuid($generation) ? $generation : null;
+    }
+
+    public function markAsReExtraction(bool $corpusRerun = false): void
+    {
+        $this->writeProcessingMetadata(static function (array $metadata) use ($corpusRerun): array {
+            $metadata['re_extraction'] = ['requested' => true, 'requested_at' => now()->toISOString(), ...($corpusRerun ? ['corpus_generation' => (string) Str::uuid()] : [])];
 
             return $metadata;
         });
@@ -1068,6 +1081,7 @@ class MediaProcessingLog extends Model
         $this->writeProcessingMetadata(static function (array $metadata): array {
             $metadata['re_extraction'] = [
                 'replacement_authorised' => true,
+                ...array_intersect_key($metadata['re_extraction'] ?? [], ['corpus_generation' => true]),
                 'authorised_at' => now()->toISOString(),
             ];
 

@@ -7,7 +7,9 @@ namespace Tests\Feature\Console;
 use App\Data\HistoricStagingContext;
 use App\Enums\ContentHoldCheck;
 use App\Enums\ProcessingStatus;
+use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionType;
+use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\PromoteHistoricAssets;
 use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
@@ -16,7 +18,12 @@ use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\SongVideo;
+use App\Services\HistoricMedia\HistoricRerunSnapshot;
 use App\Services\HistoricMedia\HistoricRerunWatch;
+use App\Services\HistoricMedia\HistoricRoundDispatch;
+use App\Services\HistoricMedia\HistoricRoundStorage;
+use App\Services\HistoricMedia\HistoricStagingContextRegistry;
+use App\Services\HistoricMedia\QueuedRunJobs;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -65,6 +72,8 @@ class WatchHistoricRerunCommandTest extends TestCase
 
         $status = $this->file('watch-status.json');
         self::assertSame([], $status['stops']);
+        self::assertFalse($status['dispatch']['expanded']);
+        self::assertGreaterThan(now()->timestamp, $status['dispatch']['expires_at']);
         self::assertSame(1, $status['progress']['members']);
         self::assertSame(1, $status['progress']['runs']['not_started']);
         self::assertFileDoesNotExist($this->absolute('watch-stop.json'));
@@ -258,7 +267,7 @@ class WatchHistoricRerunCommandTest extends TestCase
     }
 
     #[Test]
-    public function a_job_that_fails_after_the_watch_began_stops_the_pass_and_an_earlier_one_does_not(): void
+    public function an_unattributed_failure_is_visible_without_pausing_and_earlier_failures_are_ignored(): void
     {
         $run = $this->processingRun();
         $this->snapshot([$run->id]);
@@ -269,7 +278,11 @@ class WatchHistoricRerunCommandTest extends TestCase
         $this->travel(1)->minutes();
         $this->failedJob(now());
 
-        $this->watch()->expectsOutputToContain('job failed on historic-orchestration')->assertFailed();
+        $this->watch()->assertSuccessful();
+        $status = $this->file('watch-status.json');
+        self::assertCount(1, $status['exceptions']);
+        self::assertSame([], $status['dispatch']['excluded_runs']);
+        $this->assertNothingPaused();
     }
 
     /**
@@ -277,7 +290,7 @@ class WatchHistoricRerunCommandTest extends TestCase
      * whichever pass its run was in, so each was resumed by moving both start times.
      */
     #[Test]
-    public function a_job_failing_for_a_run_outside_the_pass_is_a_warning_and_one_for_a_member_stops_it(): void
+    public function a_job_failing_for_a_run_outside_the_pass_is_a_warning_and_one_for_a_member_isolated(): void
     {
         $member = $this->processingRun();
         $outsider = $this->processingRun();
@@ -294,7 +307,9 @@ class WatchHistoricRerunCommandTest extends TestCase
         $this->assertNothingPaused();
 
         $this->failedJob(now(), new PromoteHistoricAssets($member));
-        $this->watch()->expectsOutputToContain('job failed on historic-orchestration')->assertFailed();
+        $this->watch()->assertSuccessful();
+        self::assertSame([$member->id], $this->file('watch-status.json')['dispatch']['excluded_runs']);
+        $this->assertNothingPaused();
     }
 
     /** Full pass 2026-10-10: runs whose jobs were pulled for the hold list read as processing for days. */
@@ -323,10 +338,10 @@ class WatchHistoricRerunCommandTest extends TestCase
      * Round 2026-10-17 01:10: seven members were superseded at projection, where a re-run holds
      * no confirmed songs yet, by older runs of their services, and won them back once their own
      * song matching ran. The stop paused the queues that would have done it, for 5½ hours.
-     * While a member's chain is still running, supersession is pending; once it settles, it stops.
+     * Pending while matching runs. Settled supersession isolates both runs.
      */
     #[Test]
-    public function a_member_superseded_mid_chain_is_pending_and_stops_only_once_its_chain_settles(): void
+    public function a_member_superseded_mid_chain_is_pending_and_isolates_both_runs_once_settled(): void
     {
         $member = $this->processingRun();
         $sibling = $this->processingRun();
@@ -345,7 +360,9 @@ class WatchHistoricRerunCommandTest extends TestCase
 
         $member->forceFill(['status' => 'completed'])->save();
 
-        $this->watch()->expectsOutputToContain('run was superseded by the re-run')->assertFailed();
+        $this->watch()->assertSuccessful();
+        self::assertSame([$member->id, $sibling->id], $this->file('watch-status.json')['dispatch']['excluded_runs']);
+        $this->assertNothingPaused();
     }
 
     #[Test]
@@ -367,7 +384,7 @@ class WatchHistoricRerunCommandTest extends TestCase
     }
 
     #[Test]
-    public function a_member_superseded_before_its_chain_starts_still_stops(): void
+    public function a_member_superseded_before_its_chain_starts_is_isolated(): void
     {
         $member = $this->processingRun();
         $sibling = $this->processingRun();
@@ -375,48 +392,30 @@ class WatchHistoricRerunCommandTest extends TestCase
 
         $member->forceFill(['superseded_at' => now(), 'superseded_by_processing_log_id' => $sibling->id])->save();
 
-        $this->watch()->expectsOutputToContain('run was superseded by the re-run')->assertFailed();
+        $this->watch()->assertSuccessful();
+        self::assertSame([$member->id, $sibling->id], $this->file('watch-status.json')['dispatch']['excluded_runs']);
+        $this->assertNothingPaused();
     }
 
-    /**
-     * Full pass 2026-10-10: a stop that is a lasting state (run 1002 superseded by a failed weekly
-     * run) recurs on every look, so resuming after it only pauses the pass again five minutes later.
-     * The operator can acknowledge that exact stop; it is then a warning, and any other stop still
-     * pauses the pass.
-     */
     #[Test]
-    public function an_acknowledged_stop_is_a_warning_and_any_other_stop_still_pauses(): void
+    public function acknowledging_a_failed_job_does_not_acknowledge_an_identical_new_event(): void
     {
         $run = $this->processingRun();
         $this->snapshot([$run->id]);
         $this->watch()->assertSuccessful();
 
         $this->travel(1)->minutes();
-        $this->failedJob(now());
-        $this->watch()->assertFailed();
-
-        $stop = $this->file('watch-stop.json')['stops'][0];
-        $state = $this->file('watch-state.json');
-        File::put($this->absolute('watch-state.json'), json_encode([...$state, 'acknowledged' => [$stop]]));
-        File::delete($this->absolute('watch-stop.json'));
-        foreach (app(HistoricRerunWatch::class)->queues() as $queue) {
-            Queue::resume(config('queue.default'), $queue);
-        }
-
+        $first = $this->failedJob(now(), new PromoteHistoricAssets($run));
         $this->watch()->assertSuccessful();
-        self::assertContains('acknowledged stop: '.$stop, $this->file('watch-status.json')['warnings']);
-        $this->assertNothingPaused();
+        File::put($this->absolute('watch-state.json'), json_encode([...$this->file('watch-state.json'), 'acknowledged' => [$first]]));
+        $second = $this->failedJob(now(), new PromoteHistoricAssets($run));
+        $this->watch()->assertSuccessful();
 
-        $this->travel(1)->minutes();
-        DB::table('failed_jobs')->insert([
-            'uuid' => (string) Str::uuid(),
-            'connection' => 'redis',
-            'queue' => 'historic-ffmpeg',
-            'payload' => json_encode(['displayName' => 'App\\Jobs\\ExtractSermon']),
-            'exception' => "RuntimeException: another\n#0 trace",
-            'failed_at' => now(),
-        ]);
-        $this->watch()->expectsOutputToContain('job failed on historic-ffmpeg')->assertFailed();
+        $exceptions = $this->file('watch-status.json')['exceptions'];
+        self::assertTrue($exceptions['job_failed:'.$first]['evidence']['acknowledged']);
+        self::assertFalse($exceptions['job_failed:'.$second]['evidence']['acknowledged']);
+        self::assertSame($exceptions['job_failed:'.$first]['message'], $exceptions['job_failed:'.$second]['message']);
+        $this->assertNothingPaused();
     }
 
     #[Test]
@@ -469,7 +468,7 @@ class WatchHistoricRerunCommandTest extends TestCase
 
     #[Test]
     #[DataProvider('chainsStillRunning')]
-    public function a_re_cut_file_still_in_staging_is_pending_while_its_chain_runs_and_stops_once_it_settles(ProcessingStatus $status): void
+    public function a_re_cut_file_is_pending_in_staging_until_promoted_and_isolated_if_it_stalls(ProcessingStatus $status): void
     {
         // Round 2026-12-05, run 991: a re-cut writes its MP3 under a new key, and the row names it
         // before promotion moves it out of staging. A stop there paused the promotion itself.
@@ -493,13 +492,59 @@ class WatchHistoricRerunCommandTest extends TestCase
         $this->assertNothingPaused();
 
         $run->forceFill(['status' => ProcessingStatus::Completed])->save();
-        $this->watch()->assertFailed();
-        self::assertStringContainsString('published file missing', $this->file('watch-stop.json')['stops'][0]);
+        $this->watch()->assertSuccessful();
+        self::assertSame([$run->id], $this->file('watch-status.json')['dispatch']['excluded_runs']);
+
+        $this->travel(5)->minutes();
+        Storage::disk('historic_quarantine')->put('sermons/audio/recut.mp3', 'audio');
+        Storage::disk('historic_staging')->delete($root.'/sermons/audio/recut.mp3');
+        $this->watch()->assertSuccessful();
+
+        $status = $this->file('watch-status.json');
+        self::assertSame([], $status['dispatch']['excluded_runs']);
+        $promotion = collect($status['exceptions'])->firstWhere('kind', 'promotion_pending');
+        self::assertNotNull($promotion['cleared_at']);
+        $this->assertNothingPaused();
     }
 
     public static function chainsStillRunning(): array
     {
         return ['processing' => [ProcessingStatus::Processing], 'pending' => [ProcessingStatus::Pending]];
+    }
+
+    #[Test]
+    public function missing_derived_audio_is_isolated_while_its_source_and_prior_copy_are_readable(): void
+    {
+        $run = $this->processingRun();
+        $this->stageRun($run);
+        $run->forceFill(['source_file_path' => 'source.mp4', 'file_size' => 6])->save();
+        $this->mock(HistoricStagingContextRegistry::class)
+            ->shouldReceive('within')->andReturnUsing(static fn ($context, $check): bool => $check());
+        config(['media-processing.storage.temp_disk' => 'historic_temp']);
+        Storage::disk('historic_temp')->put('source.mp4', 'source');
+
+        $sermon = Sermon::findOrFail($run->sermon_id);
+        $sermon->forceFill([
+            'livestream_processing_id' => $run->processing_id,
+            'asset_disk' => 'historic_quarantine',
+            'publication_state' => SermonPublicationState::Quarantined,
+            'audio_file_path' => 'original.mp3',
+            'video_file_path' => null,
+        ])->save();
+        Storage::disk('historic_quarantine')->put('original.mp3', 'original');
+        $this->snapshot([$run->id]);
+        $this->watch()->assertSuccessful();
+
+        $sermon->forceFill(['audio_file_path' => 'new.mp3'])->save();
+        $this->watch()->assertSuccessful();
+        $status = $this->file('watch-status.json');
+        $loss = collect($status['exceptions'])->firstWhere('kind', 'bound_file_missing');
+        self::assertTrue($loss['evidence']['verified_repairable']);
+        self::assertSame([$run->id], $status['dispatch']['excluded_runs']);
+        $this->assertNothingPaused();
+
+        Storage::disk('historic_quarantine')->delete('original.mp3');
+        $this->watch()->expectsOutputToContain('new.mp3')->assertFailed();
     }
 
     #[Test]
@@ -523,7 +568,7 @@ class WatchHistoricRerunCommandTest extends TestCase
     }
 
     #[Test]
-    public function lost_draws_stop_the_pass_only_above_the_bar_once_enough_ensembles_have_run(): void
+    public function lost_draws_hold_detection_only_above_the_existing_bar(): void
     {
         $run = $this->processingRun();
         $this->snapshot([$run->id]);
@@ -534,28 +579,63 @@ class WatchHistoricRerunCommandTest extends TestCase
         $this->watch()->assertSuccessful();
 
         $this->ensembles($run, total: 10, losing: 2);
-        $this->watch()->expectsOutputToContain('2 of 10 ensembles lost a draw')->assertFailed();
+        $this->watch()->assertSuccessful();
+        self::assertSame(['transcription' => false, 'detection' => true, 'cut' => false], $this->file('watch-status.json')['dispatch']['held_stages']);
+        $this->assertNothingPaused();
     }
 
     #[Test]
-    public function speaker_identification_enabled_stops_the_pass(): void
+    public function speaker_identification_runs_with_the_pass(): void
     {
         $run = $this->processingRun();
         $this->snapshot([$run->id]);
         config(['media-processing.speaker_identification.enabled' => true]);
 
-        $this->watch()->expectsOutputToContain('speaker identification is enabled')->assertFailed();
+        $this->watch()->expectsOutputToContain('no stop')->assertSuccessful();
     }
 
     #[Test]
-    public function an_unwritable_historic_disk_stops_the_pass(): void
+    public function a_probe_failure_holds_dispatch_and_a_repeated_failure_pauses_the_round(): void
     {
         $run = $this->processingRun();
         $this->snapshot([$run->id]);
+        $this->watch()->assertSuccessful();
         config(['filesystems.disks.historic_temp' => ['driver' => 'local', 'root' => '/dev/null/unreachable', 'throw' => true]]);
         Storage::forgetDisk('historic_temp');
 
+        $this->watch()->assertSuccessful();
+        self::assertSame(['transcription' => true, 'detection' => true, 'cut' => true], $this->file('watch-status.json')['dispatch']['held_stages']);
+        $this->assertNothingPaused();
+
         $this->watch()->expectsOutputToContain('historic_temp')->assertFailed();
+        Storage::fake('historic_temp');
+        $this->watch()->expectsOutputToContain('stop latched')->assertFailed();
+        self::assertNotEmpty($this->file('watch-stop.json')['paused']);
+        self::assertNotEmpty($this->file('watch-stop.json')['reserved']);
+    }
+
+    #[Test]
+    public function an_unavailable_mount_does_not_turn_its_apparent_file_loss_into_a_custody_breach(): void
+    {
+        $run = $this->processingRun();
+        Sermon::findOrFail($run->sermon_id)->forceFill([
+            'livestream_processing_id' => $run->processing_id,
+            'asset_disk' => 'historic_quarantine',
+            'audio_file_path' => 'kept.mp3',
+            'video_file_path' => null,
+        ])->save();
+        Storage::disk('historic_quarantine')->put('kept.mp3', 'original');
+        $this->snapshot([$run->id]);
+        $this->watch()->assertSuccessful();
+
+        Storage::fake('historic_quarantine');
+        $probe = $this->partialMock(HistoricRoundStorage::class);
+        $probe->shouldReceive('probe')->with('historic_quarantine')->andReturn('mount unreachable');
+        $this->watch()->assertSuccessful();
+        $status = $this->file('watch-status.json');
+        self::assertArrayHasKey('disk_probe:historic_quarantine', $status['exceptions']);
+        self::assertSame([], $status['stops']);
+        $this->assertNothingPaused();
     }
 
     #[Test]
@@ -587,6 +667,166 @@ class WatchHistoricRerunCommandTest extends TestCase
             ->assertFailed();
     }
 
+    #[Test]
+    public function replay_991_keeps_the_refused_talk_visible_after_staged_audio_clears(): void
+    {
+        $run = $this->processingRun();
+        $root = $this->stageRun($run);
+        $sermon = Sermon::findOrFail($run->sermon_id);
+        $sermon->forceFill([
+            'livestream_processing_id' => $run->processing_id,
+            'asset_disk' => 'historic_quarantine',
+            'audio_file_path' => 'audio/original.mp3',
+            'video_file_path' => null,
+        ])->save();
+        Storage::disk('historic_quarantine')->put('audio/original.mp3', 'original');
+        $talk = $this->section($run, ServiceSectionType::ShortTalk, 568, 820);
+        $talk->forceFill(['extracted_audio_path' => 'audio/prior-talk.mp3'])->save();
+        $this->snapshot([$run->id]);
+        $this->watch()->assertSuccessful();
+
+        $this->travel(1)->minutes();
+        $run->forceFill(['status' => ProcessingStatus::Processing])->save();
+        $sermon->forceFill(['audio_file_path' => 'audio/recut.mp3'])->save();
+        Storage::disk('historic_staging')->put($root.'/audio/recut.mp3', 'recut');
+        $this->watch()->assertSuccessful();
+
+        $this->travel(22)->minutes();
+        Storage::disk('historic_quarantine')->put('audio/recut.mp3', 'recut');
+        Storage::disk('historic_staging')->delete($root.'/audio/recut.mp3');
+        $talk->forceFill([
+            'start_time' => 570.7,
+            'end_time' => 815.5,
+            'duration' => 244.8,
+            'extracted_audio_path' => null,
+            'metadata' => ['publication_candidate_extraction_blocked' => ['reason' => 'span_crosses_held_section']],
+        ])->save();
+        $run->forceFill(['status' => ProcessingStatus::Completed])->save();
+
+        $this->watch()->assertSuccessful();
+        $status = $this->file('watch-status.json');
+        $exceptions = collect($status['exceptions']);
+        $promotion = $exceptions->firstWhere('kind', 'promotion_pending');
+        $refusal = $exceptions->firstWhere('kind', 'cut_refused');
+        self::assertFalse($promotion['active']);
+        self::assertNotSame($promotion['first_seen'], $promotion['cleared_at']);
+        self::assertTrue($refusal['active']);
+        self::assertSame('isolate', $refusal['action']);
+        self::assertSame('span_crosses_held_section', $refusal['evidence']['reason']);
+        self::assertSame([$run->id], $status['dispatch']['excluded_runs']);
+        $this->assertNothingPaused();
+        $this->artisan('historic-import:rerun-diff', ['snapshot' => $this->path('before.json')])
+            ->expectsOutputToContain('withheld from acceptance')
+            ->assertFailed();
+    }
+
+    #[Test]
+    public function replay_of_archived_timing_failures_isolates_one_and_holds_cutting_after_independent_recurrence(): void
+    {
+        $first = $this->processingRun();
+        $second = $this->processingRun();
+        $unrelated = $this->processingRun();
+        $this->snapshot([$first->id, $second->id, $unrelated->id]);
+        $this->watch()->assertSuccessful();
+
+        // Archived Nov 3 events ended early by different amounts in the same timing check.
+        $firstFailure = 'App\Exceptions\VideoProcessingException: Timing check: video start or duration differs (ends at 12.833333s, expected 115.304000s) in /var/www/html/app/Services/Media/Video/SourceAwareMediaTimingChecker.php:114';
+        $secondFailure = 'App\Exceptions\VideoProcessingException: Timing check: video start or duration differs (ends at 65.933333s, expected 118.010000s) in /var/www/html/app/Services/Media/Video/SourceAwareMediaTimingChecker.php:114';
+        $this->failedJob(now(), new PrepareSectionPublicationCandidates($first), 'historic-ffmpeg', $firstFailure);
+        $this->failedJob(now(), new PrepareSectionPublicationCandidates($first), 'historic-ffmpeg', $firstFailure);
+        $this->watch()->assertSuccessful();
+        $decision = $this->file('watch-status.json')['dispatch'];
+        self::assertFalse($decision['held_stages']['cut']);
+        self::assertSame([$first->id], $decision['excluded_runs']);
+
+        $this->failedJob(now(), new PrepareSectionPublicationCandidates($second), 'historic-ffmpeg', $secondFailure);
+        $this->watch()->assertSuccessful();
+        $decision = $this->file('watch-status.json')['dispatch'];
+        self::assertTrue($decision['held_stages']['cut']);
+        self::assertFalse($decision['held_stages']['detection']);
+        self::assertSame([$first->id, $second->id], $decision['excluded_runs']);
+        $this->assertNothingPaused();
+    }
+
+    #[Test]
+    public function replay_of_the_9_point_6_gb_disk_event_still_pauses_the_shared_writers(): void
+    {
+        $run = $this->processingRun();
+        $this->snapshot([$run->id]);
+        $this->partialMock(HistoricRoundStorage::class)->shouldReceive('freeGigabytes')->withNoArgs()->andReturn(9.6, 26.1);
+
+        $arguments = ['snapshot' => $this->path('before.json'), '--once' => true];
+        $this->artisan('historic-import:rerun-watch', $arguments)->expectsOutputToContain('internal disk has 9.6 GB free (stop below 10.0)')->assertFailed();
+        $stop = $this->file('watch-stop.json');
+        self::assertCount(count(app(HistoricRerunWatch::class)->queues()), $stop['paused']);
+        self::assertSame([], $stop['errors']);
+
+        $this->artisan('historic-import:rerun-watch', $arguments)->expectsOutputToContain('stop latched')->assertFailed();
+        $status = $this->file('watch-status.json');
+        self::assertSame(26.1, $status['progress']['internal_free_gb']);
+        self::assertFalse($status['exceptions']['low_capacity:']['active']);
+        self::assertNotEmpty($status['pause']['reserved']);
+    }
+
+    #[Test]
+    public function expansion_requires_a_completed_canary_and_a_fresh_decision_bound_to_the_exact_snapshot(): void
+    {
+        $canary = $this->processingRun();
+        $next = $this->processingRun();
+        $this->snapshot([$canary->id, $next->id]);
+        $this->watch()->assertSuccessful();
+        $snapshot = HistoricRerunSnapshot::fromFile($this->absolute('before.json'));
+        $dispatch = app(HistoricRoundDispatch::class);
+        $presence = $dispatch->claimWatcher($this->absolute(''), $snapshot);
+        $send = static fn (): array => ['outcome' => 'dispatched', 'reason' => 'queued'];
+        $attempt = fn (int $id, bool $isCanary = false): array => $dispatch->attempt($this->absolute(''), $snapshot, 'cut', $id, $isCanary, $send);
+
+        self::assertSame('refused', $attempt($next->id)['outcome']);
+        self::assertSame('dispatched', $attempt($canary->id, true)['outcome']);
+        self::assertSame('refused', $attempt($next->id, true)['outcome']);
+
+        $approve = fn (): PendingCommand => $this->artisan('historic-import:rerun-watch', [
+            'snapshot' => $this->path('before.json'), '--min-free-gb' => 0, '--approve-canary' => (string) $canary->id,
+        ]);
+        $approve()->assertFailed();
+
+        $this->mock(QueuedRunJobs::class)->shouldReceive('naming')->with($canary->id)->andReturn([]);
+        $canary->putCorpusRerunStamp([
+            'git_commit' => $snapshot->gitCommit,
+            'code_revision' => $snapshot->codeRevision,
+            'worker_commit' => $snapshot->gitCommit,
+            'worker_code_revision' => $snapshot->codeRevision,
+            'extraction_snapshot_file_sha256' => $snapshot->fileSha256,
+            'extraction_dispatched_at' => now()->toIso8601String(),
+            'media' => 'extracted',
+        ]);
+        $approve()->assertSuccessful();
+        self::assertSame('dispatched', $attempt($next->id)['outcome']);
+
+        fclose($presence);
+        self::assertSame('the watcher is not running for this snapshot', $attempt($next->id)['reason']);
+        $approve()->assertFailed();
+        $presence = $dispatch->claimWatcher($this->absolute(''), $snapshot);
+
+        $before = File::get($this->absolute('before.json'));
+        File::append($this->absolute('before.json'), "\n");
+        $changed = HistoricRerunSnapshot::fromFile($this->absolute('before.json'));
+        self::assertSame('no watcher decision for this snapshot', $dispatch->attempt($this->absolute(''), $changed, 'cut', $next->id, false, $send)['reason']);
+        File::put($this->absolute('before.json'), $before);
+
+        $this->travel(11)->minutes();
+        self::assertSame('the watcher decision has expired', $attempt($next->id)['reason']);
+        $this->watch()->assertSuccessful();
+        self::assertSame('dispatched', $attempt($next->id)['outcome']);
+
+        $this->failedJob(now(), new PrepareSectionPublicationCandidates($canary), 'historic-ffmpeg');
+        $this->watch()->assertSuccessful();
+        self::assertSame('this stage is awaiting canary approval', $attempt($next->id)['reason']);
+        $approve()->assertFailed();
+        fclose($presence);
+        $this->assertNothingPaused();
+    }
+
     private function watch(): PendingCommand
     {
         return $this->artisan('historic-import:rerun-watch', ['snapshot' => $this->path('before.json'), '--once' => true, '--min-free-gb' => 0]);
@@ -599,18 +839,21 @@ class WatchHistoricRerunCommandTest extends TestCase
         }
     }
 
-    private function failedJob(\DateTimeInterface $at, ?object $job = null): void
+    private function failedJob(\DateTimeInterface $at, ?object $job = null, string $queue = 'historic-orchestration', string $exception = 'RuntimeException: test'): string
     {
+        $id = (string) Str::uuid();
         DB::table('failed_jobs')->insert([
-            'uuid' => (string) Str::uuid(),
+            'uuid' => $id,
             'connection' => 'redis',
-            'queue' => 'historic-orchestration',
+            'queue' => $queue,
             'payload' => json_encode($job === null
                 ? ['displayName' => 'App\\Jobs\\AutoPublishServiceSection']
                 : ['displayName' => $job::class, 'data' => ['commandName' => $job::class, 'command' => serialize($job)]]),
-            'exception' => "RuntimeException: test\n#0 trace",
+            'exception' => $exception."\n#0 trace",
             'failed_at' => $at,
         ]);
+
+        return $id;
     }
 
     private function ensembles(MediaProcessingLog $run, int $total, int $losing): void

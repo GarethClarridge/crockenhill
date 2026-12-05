@@ -20,6 +20,7 @@ use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
 use App\Services\HistoricMedia\HistoricRerunSnapshot;
+use App\Services\HistoricMedia\HistoricRoundDispatch;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Support\PrivateEvidenceFile;
 use App\Support\RepositoryCommit;
@@ -49,6 +50,10 @@ class RecomposeForCorpusRerunCommandTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->mock(HistoricRoundDispatch::class)
+            ->shouldReceive('attempt')
+            ->andReturnUsing(static fn ($directory, $snapshot, $stage, $runId, $canary, $dispatch): array => $dispatch());
 
         Storage::fake('local');
         Config::set('media-processing.storage.temp_disk', 'local');

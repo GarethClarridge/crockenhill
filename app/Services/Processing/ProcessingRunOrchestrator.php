@@ -615,7 +615,7 @@ class ProcessingRunOrchestrator
         return null;
     }
 
-    public function reExtract(MediaProcessingLog $processingLog): ProcessingResult
+    public function reExtract(MediaProcessingLog $processingLog, bool $corpusRerun = false): ProcessingResult
     {
         $projectionRefusal = app(EnsembleReviewGate::class)->projectionRefusal($processingLog);
 
@@ -624,7 +624,7 @@ class ProcessingRunOrchestrator
         }
 
         try {
-            return $this->withRecordedStagingContext($processingLog, function () use ($processingLog): ProcessingResult {
+            return $this->withRecordedStagingContext($processingLog, function () use ($processingLog, $corpusRerun): ProcessingResult {
                 $plan = $this->phaseRegistry->reExtractionPlanFor($processingLog);
 
                 if ($plan === null) {
@@ -637,7 +637,7 @@ class ProcessingRunOrchestrator
 
                 // The store step refuses to overwrite a published video unless the run
                 // says it is deliberately re-cutting one.
-                $processingLog->markAsReExtraction();
+                $processingLog->markAsReExtraction($corpusRerun);
 
                 return $this->retryWithChainFromPlan($processingLog, $plan);
             });

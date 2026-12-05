@@ -6,10 +6,13 @@ namespace App\Services\HistoricMedia;
 
 use App\Actions\RetranscribeForCorpusRerun;
 use App\Enums\ProcessingStatus;
+use App\Exceptions\MediaTimingCheckFailed;
+use App\Exceptions\VideoProcessingException;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Models\ServiceSection;
 use App\Models\SongVideo;
-use App\Support\ServiceArtifactDisk;
+use App\Support\CanonicalJson;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -17,14 +20,7 @@ use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
- * One look at a running corpus re-run against the full pass's machine-checkable stopping
- * conditions (plan VIDEO-BOUNDARY-CONSISTENCY §6.3.9).
- *
- * Read-only apart from a probe file on each historic disk. A stop is something that must
- * not go on happening while nobody watches: custody (anything public, a live hold gone,
- * extracted or published media gone), a crashed job, lost draws above the bar, speaker
- * identification, an unreachable disk or a full internal disk. Held and failed runs are
- * progress, not stops: a hold is containment working, and a crash shows as a failed job.
+ * Observe one corpus re-run against its frozen custody baseline.
  *
  * Delete once the corpus re-run's batches are accepted, alongside its other instruments.
  */
@@ -39,30 +35,17 @@ final class HistoricRerunWatch
 
     private const LOST_DRAW_STATUSES = ['unavailable', 'interrupted'];
 
-    /**
-     * A member superseded while its own chain still runs is pending, not stopped: a re-run
-     * projects with no confirmed songs yet, so an older run of its service can win until the
-     * member's song matching runs and reconciles again (round 2026-10-17, seven members). A
-     * stop there pauses the very queues that would settle it. Once the chain settles, a member
-     * still superseded stops the pass as before.
-     */
-    private const SUPERSEDED_ATTENTION = '/superseded by the re-run/';
+    private const PENDING_MINUTES = 30;
 
-    /** Diff attention that stops the pass; anything else it lists is reported for review. */
-    private const STOPPING_ATTENTION = [
-        '/became public/',
-        '/hold on .+ is gone/',
-        '/lost its extracted media/',
-        '/had extracted media and is gone/',
-        self::SUPERSEDED_ATTENTION,
-        '/became published with nothing recording where it is shown/',
-        '/could not be captured/',
-    ];
+    private const REPEATED_FAILURE_MEMBERS = 2;
 
     public function __construct(
         private readonly HistoricRerunState $state,
         private readonly HistoricRerunDiff $diff,
         private readonly HistoricProcessingThroughput $throughput,
+        private readonly HistoricStagingContextRegistry $staging,
+        private readonly StagedSourceVerification $source,
+        private readonly HistoricRoundStorage $storage,
     ) {}
 
     /**
@@ -73,101 +56,271 @@ final class HistoricRerunWatch
      */
     public function begin(HistoricRerunSnapshot $snapshot): array
     {
+        $startedAt = now()->toIso8601String();
+        foreach (self::PROBED_DISKS as $disk) {
+            if ($this->storage->probe($disk) !== null) {
+                return ['started_at' => $startedAt, 'missing_at_start' => []];
+            }
+        }
+
         return [
-            'started_at' => now()->toIso8601String(),
-            'missing_at_start' => $this->missingPublishedFiles($snapshot)['missing'],
+            'started_at' => $startedAt,
+            'missing_at_start' => array_column($this->files($snapshot)['missing'], 'label'),
         ];
     }
 
     /**
-     * A stop the operator has acknowledged in `watch-state.json` (a lasting state they have looked at
-     * and can redo, which would otherwise stop every look) is reported as a warning instead.
-     *
-     * Runs listed under `parked` in `watch-state.json` (their jobs pulled on purpose, such as a
-     * hold list) count as parked rather than processing, so a pass that is waiting on them does
-     * not look unfinished.
-     *
      * @param  array{started_at: string, missing_at_start: list<string>, acknowledged?: list<string>, parked?: list<int>}  $state
-     * @return array{stops: list<string>, warnings: list<string>, progress: array<string, mixed>}
+     * @param  array<string, array<string, mixed>>  $previous
+     * @return array{stops: list<string>, warnings: list<string>, exceptions: array<string, array<string, mixed>>, held_stages: array<string, bool>, excluded_runs: list<int>, member_stages: array<int, string>, progress: array<string, mixed>}
      */
-    public function check(HistoricRerunSnapshot $snapshot, array $state, float $minimumFreeGigabytes): array
+    public function check(HistoricRerunSnapshot $snapshot, array $state, float $minimumFreeGigabytes, array $previous = [], float $reservedHeadroom = 0): array
     {
         $since = Carbon::parse($state['started_at']);
-        $stops = [];
-        $warnings = [];
+        $checkedAt = now();
+        $conditions = [];
+        $diskUnverified = false;
+        $capacity = ['internal disk' => $this->storage->freeGigabytes()];
 
-        [$custodyStops, $custodyWarnings, $runs] = $this->custody($snapshot, $state['parked'] ?? []);
-        $stops = [...$stops, ...$custodyStops];
-        $warnings = [...$warnings, ...$custodyWarnings];
+        foreach (self::PROBED_DISKS as $disk) {
+            $problem = $this->storage->probe($disk);
+            if ($problem !== null) {
+                $diskUnverified = true;
+                $finding = $this->finding('disk_probe', "{$disk}: {$problem}", 'hold', [], null, ['disk' => $disk], $disk);
+                if (($previous[$finding['id']]['active'] ?? false) === true) {
+                    $finding['action'] = 'pause';
+                }
 
-        ['missing' => $missing, 'pending' => $pending] = $this->missingPublishedFiles($snapshot);
-        foreach (array_diff($missing, $state['missing_at_start']) as $file) {
-            $stops[] = "published file missing: {$file}";
+                $conditions[] = $finding;
+            } elseif (config("filesystems.disks.{$disk}.driver") === 'local') {
+                $capacity[$disk] = $this->storage->freeGigabytes($disk);
+            }
         }
+
+        [$custody, $runs, $memberStages] = $this->custody($snapshot, $state['parked'] ?? [], $diskUnverified);
+        $conditions = [...$conditions, ...$custody];
+
+        ['missing' => $missing, 'pending' => $pending] = $diskUnverified ? ['missing' => [], 'pending' => []] : $this->files($snapshot);
         foreach ($pending as $file) {
-            $warnings[] = "published file still in staging: {$file} (pending: its chain is still running)";
+            $conditions[] = $this->finding('promotion_pending', "published file still in staging: {$file['label']} (pending: its chain is still running)", 'pending', [$file['run_id']], 'cut', [...$file, 'expected_transition' => 'promotion'], CanonicalJson::hash($file));
         }
 
-        $failedJobs = DB::table('failed_jobs')->where('failed_at', '>=', $since)->orderBy('id')->get(['queue', 'payload', 'exception']);
+        foreach ($missing as $file) {
+            if (in_array($file['label'], $state['missing_at_start'], true)) {
+                continue;
+            }
+
+            $run = MediaProcessingLog::find($file['run_id']);
+            $priorFiles = $this->priorCopies($snapshot->runs[$file['run_id']], $file);
+            $reproducible = ! $file['public'] && $this->copiesSurvive($run, $priorFiles);
+            $conditions[] = $this->finding('bound_file_missing', "published file missing: {$file['label']}", $reproducible || $file['in_staging'] ? 'isolate' : 'pause', [$file['run_id']], 'cut', [...$file, 'verified_repairable' => $reproducible], CanonicalJson::hash($file));
+        }
+
+        $failedJobs = DB::table('failed_jobs')->where('failed_at', '>=', $since)->orderBy('id')->get(['uuid', 'queue', 'payload', 'exception', 'failed_at']);
+        $repeated = [];
         foreach ($failedJobs as $job) {
             $payload = json_decode((string) $job->payload, true);
-            $failure = sprintf('job failed on %s: %s — %s', $job->queue, $payload['displayName'] ?? 'unknown job', strtok((string) $job->exception, "\n"));
+            $name = $payload['displayName'] ?? 'unknown job';
+            $exception = explode("\n", (string) $job->exception, 2)[0];
+            $type = explode(':', $exception, 2)[0];
+            $timing = $type === MediaTimingCheckFailed::class
+                || ($type === VideoProcessingException::class && str_contains($exception, '/SourceAwareMediaTimingChecker.php:'));
+            $failure = sprintf('job failed on %s: %s — %s', $job->queue, $name, $exception);
             $runIds = QueuedRunJobs::runsNamedBy($payload);
+            $members = array_values(array_intersect($runIds, $snapshot->membership));
+            $stage = $timing ? 'cut' : $this->failedDispatchStage($snapshot, $members, $job->failed_at) ?? $this->dispatchStageForQueue($job->queue);
+            $acknowledged = in_array($job->uuid, $state['acknowledged'] ?? [], true);
 
-            // Two watches run side by side (main and Tier B); each stops for its own runs only.
-            // A job whose run cannot be read still stops it.
-            if ($runIds !== [] && array_intersect($runIds, $snapshot->membership) === []) {
-                $warnings[] = $failure.' (run '.implode(', ', $runIds).' is not in this pass)';
-            } else {
-                $stops[] = $failure;
+            if ($runIds !== [] && $members === []) {
+                $failure .= ' (run '.implode(', ', $runIds).' is not in this pass)';
+            }
+
+            $conditions[] = $this->finding('job_failed', $failure, $members === [] || $acknowledged ? 'review' : 'isolate', $members, $stage, [
+                'event_id' => $job->uuid,
+                'queue' => $job->queue,
+                'job' => $name,
+                'exception_type' => $timing ? MediaTimingCheckFailed::class : $type,
+                'failed_at' => $job->failed_at,
+                'acknowledged' => $acknowledged,
+            ], key: $job->uuid);
+
+            if (! $acknowledged && $stage !== null && count($members) === 1) {
+                $key = CanonicalJson::hash([$stage, $name, $timing ? MediaTimingCheckFailed::class : $type, $timing ? null : $exception]);
+                $repeated[$key] ??= ['stage' => $stage, 'job' => $name, 'members' => [], 'event_ids' => []];
+                $repeated[$key]['members'] = [...$repeated[$key]['members'], ...$members];
+                $repeated[$key]['event_ids'][] = $job->uuid;
+            }
+        }
+
+        foreach ($repeated as $key => $failure) {
+            $members = array_values(array_unique($failure['members']));
+            $services = array_unique(array_map(static fn (int $member): string => isset($snapshot->runs[$member]['church_service_id'])
+                ? 'service:'.$snapshot->runs[$member]['church_service_id'] : 'run:'.$member, $members));
+            if (count($services) >= self::REPEATED_FAILURE_MEMBERS) {
+                $conditions[] = $this->finding('failure_repeated', "Repeated {$failure['job']} failures on independent members", 'hold', $members, $failure['stage'], $failure, $key);
             }
         }
 
         $draws = $this->draws($snapshot, $since);
         if ($draws['ensembles'] >= self::LOST_DRAW_MINIMUM_ENSEMBLES && $draws['losing'] / $draws['ensembles'] > self::LOST_DRAW_RATE) {
-            $stops[] = sprintf('%d of %d ensembles lost a draw after the retry (bar %d%%)', $draws['losing'], $draws['ensembles'], (int) (self::LOST_DRAW_RATE * 100));
+            $conditions[] = $this->finding('lost_draws', sprintf('%d of %d ensembles lost a draw after the retry (bar %d%%)', $draws['losing'], $draws['ensembles'], (int) (self::LOST_DRAW_RATE * 100)), 'hold', [], 'detection', $draws);
         }
 
-        if ((bool) config('media-processing.speaker_identification.enabled', false)) {
-            $stops[] = 'speaker identification is enabled';
-        }
-
-        $speakerQueue = (string) config('media-processing.queues.speaker_identification', 'speaker-identification');
-        if (Queue::size($speakerQueue) > 0) {
-            $stops[] = "speaker identification jobs are queued on {$speakerQueue}";
-        }
-
-        foreach (self::PROBED_DISKS as $disk) {
-            $problem = $this->probe($disk);
-            if ($problem !== null) {
-                $stops[] = "{$disk}: {$problem}";
+        foreach ($capacity as $volume => $free) {
+            $key = $volume === 'internal disk' ? '' : $volume;
+            if ($free === null) {
+                $conditions[] = $this->finding('capacity_unavailable', "{$volume} capacity could not be read", 'hold', evidence: ['volume' => $volume], key: $key);
+            } elseif ($free < $minimumFreeGigabytes) {
+                $conditions[] = $this->finding('low_capacity', sprintf('%s has %.1f GB free (stop below %.1f)', $volume, $free, $minimumFreeGigabytes), 'pause', evidence: ['volume' => $volume, 'free_gb' => $free, 'floor_gb' => $minimumFreeGigabytes], key: $key);
+            } elseif ($free < $minimumFreeGigabytes + $reservedHeadroom) {
+                $conditions[] = $this->finding('reserved_headroom', sprintf('%s has %.1f GB free; reserving %.1f GB above the floor for jobs already taken', $volume, $free, $reservedHeadroom), 'hold', evidence: ['volume' => $volume, 'free_gb' => $free], key: $key);
             }
         }
 
-        $freeGigabytes = $this->freeGigabytes();
-        if ($freeGigabytes !== null && $freeGigabytes < $minimumFreeGigabytes) {
-            $stops[] = sprintf('internal disk has %.1f GB free (stop below %.1f)', $freeGigabytes, $minimumFreeGigabytes);
-        }
+        $freeGigabytes = $capacity['internal disk'];
 
-        $acknowledged = $state['acknowledged'] ?? [];
+        $exceptions = $this->exceptions($conditions, $previous, $checkedAt, $diskUnverified);
+        $active = array_filter($exceptions, static fn (array $exception): bool => $exception['active']);
+        $stops = [];
+        $warnings = [];
+        $heldStages = array_fill_keys(HistoricRoundDispatch::STAGES, false);
+        $excluded = $state['parked'] ?? [];
 
-        foreach (array_intersect($stops, $acknowledged) as $stop) {
-            $warnings[] = 'acknowledged stop: '.$stop;
+        foreach ($active as $finding) {
+            if ($finding['action'] === 'pause') {
+                $stops[] = $finding['message'];
+            } else {
+                $warnings[] = $finding['message'];
+            }
+
+            if (in_array($finding['action'], ['pause', 'hold'], true)) {
+                foreach ($heldStages as $stage => $held) {
+                    $heldStages[$stage] = $held || $finding['stage'] === null || $finding['stage'] === $stage || $finding['action'] === 'pause';
+                }
+            }
+
+            if ($finding['action'] === 'isolate') {
+                $excluded = [...$excluded, ...$finding['members']];
+            }
         }
 
         return [
-            'stops' => array_values(array_diff($stops, $acknowledged)),
+            'stops' => $stops,
             'warnings' => $warnings,
+            'exceptions' => $exceptions,
+            'held_stages' => $heldStages,
+            'excluded_runs' => array_values(array_unique($excluded)),
+            'member_stages' => $memberStages,
             'progress' => [
-                'checked_at' => now()->toIso8601String(),
+                'checked_at' => $checkedAt->toIso8601String(),
+                'check_started_ms' => $checkedAt->getTimestampMs(),
                 'members' => count($snapshot->membership),
                 'runs' => $runs,
                 'failed_jobs_since_start' => count($failedJobs),
                 'draws' => $draws,
                 'published_files_missing_at_start' => count($state['missing_at_start']),
                 'internal_free_gb' => $freeGigabytes === null ? null : round($freeGigabytes, 1),
+                'shared_free_gb' => array_diff_key($capacity, ['internal disk' => null]),
             ],
         ];
+    }
+
+    /** @param list<int> $members */
+    private function failedDispatchStage(HistoricRerunSnapshot $snapshot, array $members, string $failedAt): ?string
+    {
+        if (count($members) !== 1) {
+            return null;
+        }
+
+        $run = MediaProcessingLog::find($members[0]);
+        $failure = Carbon::parse($failedAt);
+
+        foreach (array_reverse($run?->corpusRerunStamps() ?? []) as $stamp) {
+            if (! $snapshot->stampedOnItsCode($stamp) || ! is_string($stamp['dispatched_at'] ?? null)
+                || Carbon::parse($stamp['dispatched_at'])->gt($failure)) {
+                continue;
+            }
+
+            if (is_string($stamp['extraction_dispatched_at'] ?? null)
+                && Carbon::parse($stamp['extraction_dispatched_at'])->lte($failure)) {
+                return 'cut';
+            }
+
+            return RetranscribeForCorpusRerun::transcribedOnly($stamp) ? 'transcription' : 'detection';
+        }
+
+        return null;
+    }
+
+    private function dispatchStageForQueue(string $queue): ?string
+    {
+        $stages = array_keys($this->throughput->configuredQueues(), $queue, true);
+
+        return match ($stages) {
+            ['ffmpeg'] => 'cut',
+            ['whisper'] => 'transcription',
+            ['llm'] => 'detection',
+            default => null,
+        };
+    }
+
+    /**
+     * @param  list<int>  $members
+     * @param  array<string, mixed>  $evidence
+     * @return array<string, mixed>
+     */
+    private function finding(string $kind, string $message, string $action, array $members = [], ?string $stage = null, array $evidence = [], int|string|null $key = null): array
+    {
+        return [
+            'id' => $kind.':'.($key ?? implode(',', $members)),
+            'kind' => $kind,
+            'stage' => $stage,
+            'members' => $members,
+            'action' => $action,
+            'message' => $message,
+            'evidence' => $evidence,
+        ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $conditions
+     * @param  array<string, array<string, mixed>>  $previous
+     * @return array<string, array<string, mixed>>
+     */
+    private function exceptions(array $conditions, array $previous, Carbon $checkedAt, bool $diskUnverified): array
+    {
+        $exceptions = $previous;
+        $now = $checkedAt->toIso8601String();
+
+        foreach ($conditions as $finding) {
+            $id = $finding['id'];
+            $prior = $previous[$id] ?? [];
+            $activeSince = ($prior['active'] ?? false) ? $prior['active_since'] : $now;
+            if ($finding['action'] === 'pending' && Carbon::parse($activeSince)->addMinutes(self::PENDING_MINUTES)->lte($checkedAt)) {
+                $finding['action'] = 'isolate';
+                $finding['message'] .= ' — transition overdue';
+            }
+
+            $exceptions[$id] = [
+                ...$finding,
+                'active' => true,
+                'first_seen' => $prior['first_seen'] ?? $now,
+                'active_since' => $activeSince,
+                'last_seen' => $now,
+                'cleared_at' => null,
+            ];
+        }
+
+        $activeIds = array_fill_keys(array_column($conditions, 'id'), true);
+        foreach ($exceptions as $id => &$exception) {
+            $storageFinding = in_array($exception['kind'], ['promotion_pending', 'bound_file_missing', 'derived_media_missing'], true);
+            if (! isset($activeIds[$id]) && ! ($diskUnverified && $storageFinding)) {
+                $exception['active'] = false;
+                $exception['cleared_at'] ??= $now;
+            }
+        }
+
+        return $exceptions;
     }
 
     /**
@@ -190,66 +343,148 @@ final class HistoricRerunWatch
     }
 
     /**
-     * Pause every worker queue. A worker finishes the job it holds and takes no other until
-     * `queue:continue`; nothing queued is lost.
-     *
-     * @return list<string>
+     * @return array{paused: list<string>, errors: array<string, string>, reserved: array<string, int>}
      */
     public function pauseWorkers(): array
     {
         $connection = (string) config('queue.default');
         $paused = [];
+        $errors = [];
+        $reserved = [];
 
         foreach ($this->queues() as $queue) {
-            Queue::pause($connection, $queue);
-            $paused[] = "{$connection}:{$queue}";
+            $name = "{$connection}:{$queue}";
+            try {
+                if (! Queue::isPaused($connection, $queue)) {
+                    Queue::pause($connection, $queue);
+                }
+                if (! Queue::isPaused($connection, $queue)) {
+                    $errors[$name] = 'pause could not be verified';
+
+                    continue;
+                }
+                $paused[] = $name;
+                $reserved[$name] = Queue::connection($connection)->reservedSize($queue);
+            } catch (Throwable $exception) {
+                $errors[$name] = $exception->getMessage();
+            }
         }
 
-        return $paused;
+        return ['paused' => $paused, 'errors' => $errors, 'reserved' => $reserved];
     }
 
     /**
      * @param  list<int>  $parked
-     * @return array{0: list<string>, 1: list<string>, 2: array<string, int>}
+     * @return array{list<array<string, mixed>>, array<string, int>, array<int, string>}
      */
-    private function custody(HistoricRerunSnapshot $snapshot, array $parked): array
+    private function custody(HistoricRerunSnapshot $snapshot, array $parked, bool $diskUnverified): array
     {
-        $stops = [];
-        $warnings = [];
+        $conditions = [];
         $runs = ['transcribed_only' => 0, 'detected' => 0, 'cut' => 0, 'processing' => 0, 'parked' => 0, 'held_or_failed' => 0, 'not_started' => 0];
+        $memberStages = [];
 
         foreach ($snapshot->membership as $runId) {
             $run = MediaProcessingLog::find($runId);
             $result = $this->diff->compare($snapshot->runs[$runId], $run instanceof MediaProcessingLog ? $this->state->capture($run) : null);
             $stage = $run instanceof MediaProcessingLog ? $this->stage($run, $snapshot) : null;
 
-            foreach ($result['attention'] as $attention) {
-                if ($stage === 'processing' && preg_match(self::SUPERSEDED_ATTENTION, $attention) === 1) {
-                    $warnings[] = "run {$runId}: {$attention} (pending: its chain is still running)";
-                } elseif ($this->stopsThePass($attention)) {
-                    $stops[] = "run {$runId}: {$attention}";
-                } else {
-                    $warnings[] = "run {$runId}: {$attention}";
+            foreach ($result['conditions'] as $condition) {
+                $kind = $condition['kind'];
+                if ($diskUnverified && $kind === 'derived_media_missing') {
+                    continue;
                 }
+                $evidence = $condition['evidence'];
+                $members = [$runId];
+                if ($kind === 'superseded' && is_int($evidence['superseded_by'] ?? null)) {
+                    $members[] = $evidence['superseded_by'];
+                }
+
+                $action = match ($kind) {
+                    'run_missing', 'hold_dropped', 'unexpected_public', 'untracked_publication' => 'pause',
+                    'superseded' => $stage === 'processing' ? 'pending' : 'isolate',
+                    'cut_refused', 'held_cut', 'awaiting_review' => 'isolate',
+                    'run_status' => $stage === 'held_or_failed' ? 'isolate' : 'review',
+                    'derived_media_missing' => ($condition['pending'] ?? false) ? 'review'
+                        : $this->missingDerivedMediaAction($run, $evidence, $stage),
+                    default => 'review',
+                };
+                if ($kind === 'run_status' && $stage === 'processing') {
+                    continue;
+                }
+
+                $message = "run {$runId}: {$condition['message']}".($action === 'pending' ? ' (pending: its chain is still running)' : '');
+                $assetId = $evidence['hold_key'] ?? $evidence['song_video_id'] ?? $evidence['sermon_id'] ?? $condition['section_id'] ?? '';
+                $conditions[] = $this->finding($kind, $message, $action, $members, $condition['stage'], [...$evidence, 'section_id' => $condition['section_id'], 'run_stage' => $stage], $runId.':'.$assetId);
             }
 
             if ($stage !== null) {
-                $runs[in_array($stage, ['processing', 'not_started'], true) && in_array($runId, $parked, true) ? 'parked' : $stage]++;
+                $stage = in_array($stage, ['processing', 'not_started'], true) && in_array($runId, $parked, true) ? 'parked' : $stage;
+                $runs[$stage]++;
+                $memberStages[$runId] = $stage;
             }
         }
 
-        return [$stops, $warnings, $runs];
+        return [$conditions, $runs, $memberStages];
     }
 
-    private function stopsThePass(string $attention): bool
+    /** @param array<string, mixed> $evidence */
+    private function missingDerivedMediaAction(?MediaProcessingLog $run, array $evidence, ?string $stage): string
     {
-        foreach (self::STOPPING_ATTENTION as $pattern) {
-            if (preg_match($pattern, $attention) === 1) {
-                return true;
-            }
+        if ($evidence['was_public'] ?? false) {
+            return 'pause';
         }
 
-        return false;
+        if ($this->copiesSurvive($run, $evidence['prior_files'] ?? [])) {
+            return $stage === 'processing' ? 'pending' : 'isolate';
+        }
+
+        return 'pause';
+    }
+
+    /**
+     * @param  array<string, mixed>  $before
+     * @param  array{asset: string, asset_id: int, field: string, disk: string, path: string}  $file
+     * @return list<array{disk: string, path: string}>
+     */
+    private function priorCopies(array $before, array $file): array
+    {
+        $sermon = $before['sermon'] ?? [];
+        $sections = is_array($before['sections'] ?? null) ? $before['sections'] : [];
+        $prior = match ($file['asset']) {
+            'sermon' => ($sermon['id'] ?? null) === $file['asset_id']
+                ? [['disk' => $sermon['asset_disk'] ?? null, 'path' => $sermon['files'][$file['field']] ?? null]]
+                : [],
+            'song video' => [$before['song_files'][$file['asset_id']] ?? []],
+            'section' => collect($sections)->firstWhere('id', $file['asset_id'])['media']['files'] ?? [],
+            default => [],
+        };
+
+        return array_values(array_filter($prior, static fn (array $copy): bool => is_string($copy['disk'] ?? null)
+            && is_string($copy['path'] ?? null)
+            && ($copy['field'] ?? $file['field']) === $file['field']
+            && [$copy['disk'], $copy['path']] !== [$file['disk'], $file['path']]));
+    }
+
+    /** @param list<array{disk: string, path: string}> $priorFiles */
+    private function copiesSurvive(?MediaProcessingLog $run, array $priorFiles): bool
+    {
+        $context = $run?->historicStagingContext();
+        if ($run === null || $context === null || $priorFiles === []) {
+            return false;
+        }
+
+        try {
+            foreach ($priorFiles as $file) {
+                $path = $file['disk'] === $context->stagingDisk ? $context->batchRoot.'/'.$file['path'] : $file['path'];
+                if (Storage::disk($file['disk'])->size($path) <= 0) {
+                    return false;
+                }
+            }
+
+            return $this->staging->within($context, fn (): bool => $this->source->refusal($run) === null);
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     /** Where a member stands in this pass, from its stamps on the snapshot's code and its status. */
@@ -257,7 +492,7 @@ final class HistoricRerunWatch
     {
         $stamps = array_values(array_filter($run->corpusRerunStamps(), $snapshot->stampedOnItsCode(...)));
 
-        if (in_array($run->status, [ProcessingStatus::Processing, ProcessingStatus::Pending], true) && $stamps !== []) {
+        if (in_array($run->status, [ProcessingStatus::Processing, ProcessingStatus::Pending, ProcessingStatus::Started], true) && $stamps !== []) {
             return 'processing';
         }
 
@@ -308,60 +543,81 @@ final class HistoricRerunWatch
     }
 
     /**
-     * Published or quarantined sermon and song files of members that are not on their disk.
-     *
-     * A re-cut writes under a new key and the row names it before promotion moves it out of
-     * staging (round 2026-12-05, run 991), so a file still under its run's batch root is pending
-     * while that run's chain runs: a stop there pauses the queues that would promote it. Once the
-     * chain settles, a file still not on its disk is missing as before.
-     *
-     * @return array{missing: list<string>, pending: list<string>}
+     * @return array{missing: list<array{label: string, run_id: int, asset: string, asset_id: int, field: string, disk: string, path: string, public: bool, in_staging: bool}>, pending: list<array{label: string, run_id: int, asset: string, asset_id: int, field: string, disk: string, path: string, public: bool, in_staging: bool}>}
      */
-    private function missingPublishedFiles(HistoricRerunSnapshot $snapshot): array
+    private function files(HistoricRerunSnapshot $snapshot): array
     {
-        $runs = MediaProcessingLog::query()->whereIn('id', $snapshot->membership)->get(['id', 'processing_id', 'processing_metadata', 'status']);
-        $running = $runs->filter(static fn (MediaProcessingLog $run): bool => in_array($run->status, [ProcessingStatus::Processing, ProcessingStatus::Pending], true))->keyBy('id');
-        $pending = [];
-        $batchRoots = $runs->mapWithKeys(static fn (MediaProcessingLog $run): array => [$run->id => $run->historicStagingContext()?->batchRoot]);
-        $runIdsByProcessingId = $runs->pluck('id', 'processing_id');
-        $missing = [];
+        $runs = MediaProcessingLog::query()->whereIn('id', $snapshot->membership)->get(['id', 'processing_id', 'processing_metadata', 'status'])->keyBy('id');
+        $runIds = $runs->pluck('id', 'processing_id');
+        $files = [];
 
         $sermons = Sermon::query()->whereIn('livestream_processing_id', $runs->pluck('processing_id')->filter())->whereNotNull('asset_disk')->get();
         foreach ($sermons as $sermon) {
-            $runId = $runIdsByProcessingId[$sermon->livestream_processing_id] ?? null;
-            $batchRoot = $batchRoots[$runId] ?? null;
-
             foreach (['video_file_path', 'audio_file_path'] as $field) {
-                $file = $this->missingFile((string) $sermon->asset_disk, $sermon->{$field}, $batchRoot, "sermon {$sermon->id} {$field}");
-
-                if ($file !== null && $runId !== null && $running->has($runId) && $this->isInStaging($sermon->{$field}, $batchRoot)) {
-                    $pending[] = $file;
-                } else {
-                    $missing[] = $file;
-                }
+                $files[] = ['run_id' => $runIds[$sermon->livestream_processing_id], 'asset' => 'sermon', 'asset_id' => $sermon->id, 'field' => $field, 'disk' => (string) $sermon->asset_disk, 'path' => $sermon->{$field}, 'public' => $sermon->publication_state->value === 'published'];
             }
         }
 
         $songVideos = SongVideo::query()
             ->with('serviceSection:id,media_processing_log_id')
             ->whereNotNull('asset_disk')
-            ->whereHas('serviceSection', static fn ($query) => $query->whereIn('media_processing_log_id', $runs->pluck('id')))
+            ->whereHas('serviceSection', static fn ($query) => $query->whereIn('media_processing_log_id', $runs->keys()))
             ->get();
         foreach ($songVideos as $video) {
             $runId = $video->serviceSection?->media_processing_log_id;
-            $batchRoot = $batchRoots[$runId] ?? null;
-            $file = $this->missingFile((string) $video->asset_disk, $video->video_file_path, $batchRoot, "song video {$video->id}");
+            if ($runId !== null) {
+                $files[] = ['run_id' => $runId, 'asset' => 'song video', 'asset_id' => $video->id, 'field' => 'video_file_path', 'disk' => (string) $video->asset_disk, 'path' => $video->video_file_path, 'public' => $video->publication_state->value === 'published'];
+            }
+        }
 
-            if ($file !== null && $runId !== null && $running->has($runId) && $this->isInStaging($video->video_file_path, $batchRoot)) {
+        $candidateSections = ServiceSection::query()
+            ->whereIn('media_processing_log_id', $runs->keys())
+            ->whereNotNull('asset_disk')
+            ->where(static fn ($query) => $query->whereNotNull('extracted_video_path')->orWhereNotNull('extracted_audio_path'))
+            ->get();
+        foreach ($candidateSections as $section) {
+            foreach (['extracted_video_path', 'extracted_audio_path'] as $field) {
+                $files[] = [
+                    'run_id' => $section->media_processing_log_id, 'asset' => 'section', 'asset_id' => $section->id,
+                    'field' => $field, 'disk' => $section->extractedAssetDisk(), 'path' => $section->{$field},
+                    'public' => $section->publication_status->value === 'published'
+                        && ! in_array($section->extractedAssetDisk(), [
+                            config('media-processing.storage.historic_staging_disk'),
+                            config('media-processing.storage.historic_quarantine_disk'),
+                        ], true),
+                ];
+            }
+        }
+
+        $missing = [];
+        $pending = [];
+        $seen = [];
+        foreach ($files as $file) {
+            $key = CanonicalJson::hash([$file['run_id'], $file['disk'], $file['path']]);
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+
+            $run = $runs->get($file['run_id']);
+            if (! $run instanceof MediaProcessingLog) {
+                continue;
+            }
+
+            $root = $run->historicStagingContext()?->batchRoot;
+            $label = $this->missingFile($file['disk'], $file['path'], $root, "{$file['asset']} {$file['asset_id']} {$file['field']}");
+            if ($label === null || ! is_string($file['path'])) {
+                continue;
+            }
+
+            $file['label'] = $label;
+            $file['in_staging'] = $this->isInStaging($file['path'], $root);
+            if (in_array($run->status, [ProcessingStatus::Processing, ProcessingStatus::Pending, ProcessingStatus::Started], true) && $file['in_staging']) {
                 $pending[] = $file;
             } else {
                 $missing[] = $file;
             }
         }
-
-        $missing = array_values(array_filter($missing));
-        sort($missing);
-        sort($pending);
 
         return ['missing' => $missing, 'pending' => $pending];
     }
@@ -399,35 +655,5 @@ final class HistoricRerunWatch
             // An unreachable disk is the probe's stop, not one missing file per row.
             return null;
         }
-    }
-
-    private function probe(string $disk): ?string
-    {
-        $path = '.rerun-watch-probe-'.getmypid();
-
-        try {
-            $storage = Storage::disk($disk);
-
-            if (! $storage->put($path, 'probe') || $storage->get($path) !== 'probe') {
-                return 'probe file could not be written and read back';
-            }
-
-            $storage->delete($path);
-
-            return null;
-        } catch (Throwable $exception) {
-            return 'probe failed: '.$exception->getMessage();
-        }
-    }
-
-    private function freeGigabytes(): ?float
-    {
-        try {
-            $free = disk_free_space(Storage::disk(ServiceArtifactDisk::name())->path(''));
-        } catch (Throwable) {
-            return null;
-        }
-
-        return $free === false ? null : $free / 1_000_000_000;
     }
 }

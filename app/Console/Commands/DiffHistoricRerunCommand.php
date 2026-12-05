@@ -8,6 +8,7 @@ use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricRerunDiff;
 use App\Services\HistoricMedia\HistoricRerunSnapshot;
 use App\Services\HistoricMedia\HistoricRerunState;
+use App\Services\HistoricMedia\HistoricRoundDispatch;
 use App\Support\CanonicalJson;
 use App\Support\PrivateEvidenceFile;
 use App\Support\RepositoryCommit;
@@ -34,10 +35,11 @@ class DiffHistoricRerunCommand extends Command
 
     protected $description = 'Report what changed on each run since its corpus re-run snapshot (writes nothing to the runs)';
 
-    public function handle(HistoricRerunState $state, HistoricRerunDiff $diff): int
+    public function handle(HistoricRerunState $state, HistoricRerunDiff $diff, HistoricRoundDispatch $dispatch): int
     {
         try {
-            $snapshot = HistoricRerunSnapshot::fromFile(PrivateEvidenceFile::resolve($this->argument('snapshot'), 'The re-run snapshot'));
+            $snapshotPath = PrivateEvidenceFile::resolve($this->argument('snapshot'), 'The re-run snapshot');
+            $snapshot = HistoricRerunSnapshot::fromFile($snapshotPath);
             $outputPath = $this->option('output') === null
                 ? null
                 : PrivateEvidenceFile::resolve($this->option('output'), 'The re-run diff report');
@@ -46,6 +48,11 @@ class DiffHistoricRerunCommand extends Command
 
             return self::FAILURE;
         }
+
+        $watchStatus = $dispatch->read(dirname($snapshotPath).'/watch-status.json');
+        $isolated = ($watchStatus['dispatch']['snapshot_sha256'] ?? null) === $snapshot->fileSha256
+            ? ($watchStatus['dispatch']['excluded_runs'] ?? [])
+            : [];
 
         $runs = [];
         $kinds = [];
@@ -56,6 +63,10 @@ class DiffHistoricRerunCommand extends Command
         foreach ($snapshot->membership as $runId) {
             $run = MediaProcessingLog::find($runId);
             $result = $diff->compare($snapshot->runs[$runId], $run instanceof MediaProcessingLog ? $state->capture($run) : null);
+            $reasons = array_column(array_filter($result['conditions'], static fn (array $condition): bool => $condition['kind'] === 'cut_refused'), 'message');
+            if (in_array($runId, $isolated, true) || $reasons !== []) {
+                $result['attention'][] = 'withheld from acceptance'.($reasons === [] ? ' by the round watcher' : ': '.implode('; ', $reasons));
+            }
             $runs[(string) $runId] = $result;
 
             if ($result['changes'] !== []) {

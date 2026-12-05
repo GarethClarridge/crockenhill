@@ -308,6 +308,7 @@ implementation follow-up, not evidence that existing outputs have changed or pas
 | P11 | **A voice that meets P10 outranks a written name that disagrees with it or matches no preacher.** Replaces P9's "disagreement is a question" for those cases only; a weaker voice still makes it a question. | 11-26 | Listened talks: 12 of 12 conflicts and 9 of 9 unknown names were voice-right; commits `af2f5672c`, `24fafdb3d` |
 | P12 | **A mostly silent recording gives no voice evidence and is not a reference.** At least 0.70 of the sound the encoder measures must not be silence. The two bars are set separately (`subject_min_audible_share`, `reference_min_audible_share`) so they can diverge. | 11-26 | Operator: "Agree, but keep them separate in case they need to diverge in future."; [Plan] §4.1f W12 |
 | P13 | **A sermon or talk with a dead feed inside it is a partial recording**, however little was lost. A flag set or cleared by hand stands. | 11-26 | Operator: "we should make sure these talks we've discovered with large amounts of silence are flagged as partial recordings", then agreed to marking every recording with the flag |
+| P14 | **Speaker identification runs during the last round.** Re-cuts identify sermon and talk speakers through the shared steps in `enforce` mode. Replaces P3's "stays disabled" and the rule that a round names nobody. P8 and P9 still govern what gets a name. | 12-05 | Operator, on the round disabling it: "I think this is a mistake. Let's re-enable it." |
 
 ## 13. Superseded rulings
 

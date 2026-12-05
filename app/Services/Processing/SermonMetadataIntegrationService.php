@@ -104,7 +104,8 @@ class SermonMetadataIntegrationService
         $provenance = $processing instanceof MediaProcessingLog ? $outputs->provenance($processing) : null;
 
         // Simple organization by sermon ID
-        $finalVideoPath = $this->organizeVideoFile($videoPath, $sermonId, $sourceFileSize, $isReExtraction);
+        $generation = $processing?->corpusRerunOutputGeneration();
+        $finalVideoPath = $this->organizeVideoFile($videoPath, $sermonId, $sourceFileSize, $isReExtraction && $generation === null, $generation);
         if ($processing instanceof MediaProcessingLog && $provenance !== null) {
             $outputs->record($processing, 'sermon', (string) config('media-processing.storage.sermon_disk', 'public'), $finalVideoPath, $provenance);
         }
@@ -255,6 +256,7 @@ class SermonMetadataIntegrationService
         int $sermonId,
         int $sourceFileSize,
         bool $replaceExisting = false,
+        ?string $generation = null,
     ): string {
         $sermonDiskName = config('media-processing.storage.sermon_disk', 'public');
 
@@ -262,7 +264,7 @@ class SermonMetadataIntegrationService
         $sermonDisk = Storage::disk($sermonDiskName);
 
         // Create directory structure based on sermon ID
-        $directory = "sermons/{$sermonId}";
+        $directory = "sermons/{$sermonId}".($generation === null ? '' : '/'.$generation);
         $finalPath = "{$directory}/video.mp4";
 
         if ($sermonDisk->exists($finalPath)) {

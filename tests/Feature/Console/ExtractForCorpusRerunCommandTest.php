@@ -23,6 +23,7 @@ use App\Jobs\TranscribeOutputEdges;
 use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\HistoricMedia\HistoricRerunState;
+use App\Services\HistoricMedia\HistoricRoundDispatch;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Support\CodeRevision;
 use Closure;
@@ -48,6 +49,10 @@ class ExtractForCorpusRerunCommandTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->mock(HistoricRoundDispatch::class)
+            ->shouldReceive('attempt')
+            ->andReturnUsing(static fn ($directory, $snapshot, $stage, $runId, $canary, $dispatch): array => $dispatch());
 
         Storage::fake('local');
         Config::set('media-processing.storage.temp_disk', 'local');
@@ -101,6 +106,19 @@ class ExtractForCorpusRerunCommandTest extends TestCase
         $this->artisan('historic-import:rerun-extract', ['snapshot' => $this->snapshotPath(), 'runs' => [$run->id], '--all' => true, '--execute' => true])
             ->expectsOutputToContain('not both')
             ->assertFailed();
+
+        Bus::assertNothingDispatched();
+    }
+
+    #[Test]
+    public function execution_cannot_bypass_the_watch_even_for_a_named_canary(): void
+    {
+        Bus::fake();
+        $run = $this->roundedRun();
+        $this->app->forgetInstance(HistoricRoundDispatch::class);
+        $this->artisan('historic-import:rerun-extract', [
+            'snapshot' => $this->snapshotPath(), 'runs' => [$run->id], '--execute' => true, '--canary' => true,
+        ])->expectsOutputToContain('no watcher decision for this snapshot')->assertSuccessful();
 
         Bus::assertNothingDispatched();
     }

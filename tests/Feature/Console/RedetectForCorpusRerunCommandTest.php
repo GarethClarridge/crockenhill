@@ -20,6 +20,7 @@ use App\Jobs\RecordDeferredCorpusRerunMedia;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
+use App\Services\HistoricMedia\HistoricRoundDispatch;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -45,6 +46,10 @@ class RedetectForCorpusRerunCommandTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->mock(HistoricRoundDispatch::class)
+            ->shouldReceive('attempt')
+            ->andReturnUsing(static fn ($directory, $snapshot, $stage, $runId, $canary, $dispatch): array => $dispatch());
 
         Storage::fake('local');
         Config::set('media-processing.storage.temp_disk', 'local');

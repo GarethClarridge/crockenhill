@@ -518,10 +518,16 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                 speechRun: $this->processingLog,
             );
             $tempAudioPath = $media->audioPath;
+            $candidateId = (string) Str::uuid();
+            $directory = $this->candidateAudioDirectory($section);
+            $corpusGeneration = $this->processingLog->corpusRerunOutputGeneration();
+            if ($corpusGeneration !== null) {
+                $directory .= '/'.$candidateId;
+            }
 
             if ($withVideo) {
                 $tempVideoPath = $media->requireVideoPath();
-                $videoStoragePath = $this->candidateVideoPath($section);
+                $videoStoragePath = $directory.'/video.mp4';
                 $videoReadStream = Storage::disk($tempDisk)->readStream($tempVideoPath);
                 if (! is_resource($videoReadStream)) {
                     throw new \RuntimeException('Failed to read extracted section video stream');
@@ -543,7 +549,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                     $tempAudioPath,
                     $this->processingLog->processing_id.'_section_'.$section->id.'.mp3',
                     $this->candidateDisk(),
-                    $this->candidateAudioDirectory($section),
+                    $directory,
                 )['audio_path'];
                 $tempAudioPath = null;
             }
@@ -562,7 +568,8 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                     'publication_candidate_extraction' => [
                         ...$cutPlan,
                         // Publication records which cut it promoted, so a later re-cut is never mistaken for it.
-                        'candidate_id' => (string) Str::uuid(),
+                        'candidate_id' => $candidateId,
+                        ...($corpusGeneration === null ? [] : ['corpus_generation' => $corpusGeneration]),
                         'processing_id' => $this->processingLog->processing_id,
                         'media_signature' => $section->mediaSignature(),
                         'media_processing' => MediaProcessingVersion::signature(),
@@ -640,11 +647,6 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             0,
             16,
         );
-    }
-
-    private function candidateVideoPath(ServiceSection $section): string
-    {
-        return $this->candidateAudioDirectory($section).'/video.mp4';
     }
 
     private function shouldReuseExtractedMedia(ServiceSection $section, SectionPublicationHandler $handler): bool

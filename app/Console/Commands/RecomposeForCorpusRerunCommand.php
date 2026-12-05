@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Actions\RecomposeForCorpusRerun;
 use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricRerunSnapshot;
+use App\Services\HistoricMedia\HistoricRoundDispatch;
 use App\Support\PrivateEvidenceFile;
 use Illuminate\Console\Command;
 use RuntimeException;
@@ -32,20 +33,29 @@ class RecomposeForCorpusRerunCommand extends Command
         {runs?* : A subset of the snapshot\'s runs; required unless --all}
         {--all : Every member of the snapshot, when no runs are named}
         {--max=10 : The most runs one invocation will dispatch}
+        {--canary : Dispatch just the explicitly named canary run}
         {--execute : Dispatch; without this option the command is a dry run}';
 
     protected $description = 'Recompose a corpus re-run batch\'s banked draws under current rules and answers, deferring media';
 
-    public function handle(RecomposeForCorpusRerun $recomposer): int
+    public function handle(RecomposeForCorpusRerun $recomposer, HistoricRoundDispatch $dispatch): int
     {
         $execute = (bool) $this->option('execute');
+        $canary = (bool) $this->option('canary');
         $max = (int) $this->option('max');
 
         try {
-            $snapshot = HistoricRerunSnapshot::fromFile(PrivateEvidenceFile::resolve($this->argument('snapshot'), 'The re-run snapshot'));
+            $path = PrivateEvidenceFile::resolve($this->argument('snapshot'), 'The re-run snapshot');
+            $snapshot = HistoricRerunSnapshot::fromFile($path);
             $runIds = $snapshot->select((array) $this->argument('runs'), (bool) $this->option('all'));
         } catch (RuntimeException $exception) {
             $this->components->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
+
+        if ($canary && ($this->option('all') || count($runIds) !== 1)) {
+            $this->components->error('--canary requires exactly one named run.');
 
             return self::FAILURE;
         }
@@ -74,7 +84,9 @@ class RecomposeForCorpusRerunCommand extends Command
 
             $run = MediaProcessingLog::find($runId);
             $result = $run instanceof MediaProcessingLog
-                ? $recomposer->execute($run, $snapshot, $execute)
+                ? ($execute
+                    ? $dispatch->attempt(dirname($path), $snapshot, 'detection', $runId, $canary, fn (): array => $recomposer->execute($run, $snapshot, true))
+                    : $recomposer->execute($run, $snapshot, false))
                 : ['outcome' => 'refused', 'reason' => 'run not found'];
 
             $counts[$result['outcome']]++;

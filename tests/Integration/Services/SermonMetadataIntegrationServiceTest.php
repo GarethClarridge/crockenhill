@@ -326,6 +326,22 @@ class SermonMetadataIntegrationServiceTest extends TestCase
     }
 
     #[Test]
+    public function a_corpus_recut_keeps_the_previous_video_and_carries_its_generation_into_promotion(): void
+    {
+        [$service, $log, $sermon] = $this->runReplacingAPublishedVideo(reExtraction: false);
+        $log->markAsReExtraction(corpusRerun: true);
+        $generation = $log->fresh()?->corpusRerunOutputGeneration();
+
+        $finalPath = $service->storeVideoForSermon($log->processing_id, $sermon->id);
+
+        $this->assertNotNull($generation);
+        $this->assertSame("sermons/{$sermon->id}/{$generation}/video.mp4", $finalPath);
+        $this->assertSame('the-new-cut', Storage::disk('public')->get($finalPath));
+        $this->assertNotSame('the-new-cut', Storage::disk('public')->get("sermons/{$sermon->id}/video.mp4"));
+        $this->assertSame($generation, $log->fresh()?->corpusRerunOutputGeneration());
+    }
+
+    #[Test]
     public function it_grants_no_promotion_replacement_authority_to_an_ordinary_run(): void
     {
         [$service, $log, $sermon] = $this->runReplacingAPublishedVideo(reExtraction: false);
