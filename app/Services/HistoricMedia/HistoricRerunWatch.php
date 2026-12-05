@@ -75,7 +75,7 @@ final class HistoricRerunWatch
     {
         return [
             'started_at' => now()->toIso8601String(),
-            'missing_at_start' => $this->missingPublishedFiles($snapshot),
+            'missing_at_start' => $this->missingPublishedFiles($snapshot)['missing'],
         ];
     }
 
@@ -100,9 +100,12 @@ final class HistoricRerunWatch
         $stops = [...$stops, ...$custodyStops];
         $warnings = [...$warnings, ...$custodyWarnings];
 
-        $missing = $this->missingPublishedFiles($snapshot);
+        ['missing' => $missing, 'pending' => $pending] = $this->missingPublishedFiles($snapshot);
         foreach (array_diff($missing, $state['missing_at_start']) as $file) {
             $stops[] = "published file missing: {$file}";
+        }
+        foreach ($pending as $file) {
+            $warnings[] = "published file still in staging: {$file} (pending: its chain is still running)";
         }
 
         $failedJobs = DB::table('failed_jobs')->where('failed_at', '>=', $since)->orderBy('id')->get(['queue', 'payload', 'exception']);
@@ -307,21 +310,35 @@ final class HistoricRerunWatch
     /**
      * Published or quarantined sermon and song files of members that are not on their disk.
      *
-     * @return list<string>
+     * A re-cut writes under a new key and the row names it before promotion moves it out of
+     * staging (round 2026-12-05, run 991), so a file still under its run's batch root is pending
+     * while that run's chain runs: a stop there pauses the queues that would promote it. Once the
+     * chain settles, a file still not on its disk is missing as before.
+     *
+     * @return array{missing: list<string>, pending: list<string>}
      */
     private function missingPublishedFiles(HistoricRerunSnapshot $snapshot): array
     {
-        $runs = MediaProcessingLog::query()->whereIn('id', $snapshot->membership)->get(['id', 'processing_id', 'processing_metadata']);
+        $runs = MediaProcessingLog::query()->whereIn('id', $snapshot->membership)->get(['id', 'processing_id', 'processing_metadata', 'status']);
+        $running = $runs->filter(static fn (MediaProcessingLog $run): bool => in_array($run->status, [ProcessingStatus::Processing, ProcessingStatus::Pending], true))->keyBy('id');
+        $pending = [];
         $batchRoots = $runs->mapWithKeys(static fn (MediaProcessingLog $run): array => [$run->id => $run->historicStagingContext()?->batchRoot]);
         $runIdsByProcessingId = $runs->pluck('id', 'processing_id');
         $missing = [];
 
         $sermons = Sermon::query()->whereIn('livestream_processing_id', $runs->pluck('processing_id')->filter())->whereNotNull('asset_disk')->get();
         foreach ($sermons as $sermon) {
-            $batchRoot = $batchRoots[$runIdsByProcessingId[$sermon->livestream_processing_id] ?? null] ?? null;
+            $runId = $runIdsByProcessingId[$sermon->livestream_processing_id] ?? null;
+            $batchRoot = $batchRoots[$runId] ?? null;
 
             foreach (['video_file_path', 'audio_file_path'] as $field) {
-                $missing[] = $this->missingFile((string) $sermon->asset_disk, $sermon->{$field}, $batchRoot, "sermon {$sermon->id} {$field}");
+                $file = $this->missingFile((string) $sermon->asset_disk, $sermon->{$field}, $batchRoot, "sermon {$sermon->id} {$field}");
+
+                if ($file !== null && $runId !== null && $running->has($runId) && $this->isInStaging($sermon->{$field}, $batchRoot)) {
+                    $pending[] = $file;
+                } else {
+                    $missing[] = $file;
+                }
             }
         }
 
@@ -331,14 +348,35 @@ final class HistoricRerunWatch
             ->whereHas('serviceSection', static fn ($query) => $query->whereIn('media_processing_log_id', $runs->pluck('id')))
             ->get();
         foreach ($songVideos as $video) {
-            $batchRoot = $batchRoots[$video->serviceSection?->media_processing_log_id] ?? null;
-            $missing[] = $this->missingFile((string) $video->asset_disk, $video->video_file_path, $batchRoot, "song video {$video->id}");
+            $runId = $video->serviceSection?->media_processing_log_id;
+            $batchRoot = $batchRoots[$runId] ?? null;
+            $file = $this->missingFile((string) $video->asset_disk, $video->video_file_path, $batchRoot, "song video {$video->id}");
+
+            if ($file !== null && $runId !== null && $running->has($runId) && $this->isInStaging($video->video_file_path, $batchRoot)) {
+                $pending[] = $file;
+            } else {
+                $missing[] = $file;
+            }
         }
 
         $missing = array_values(array_filter($missing));
         sort($missing);
+        sort($pending);
 
-        return $missing;
+        return ['missing' => $missing, 'pending' => $pending];
+    }
+
+    private function isInStaging(mixed $path, ?string $batchRoot): bool
+    {
+        if (! is_string($path) || $path === '' || $batchRoot === null) {
+            return false;
+        }
+
+        try {
+            return Storage::disk((string) config('media-processing.storage.historic_staging_disk'))->exists($batchRoot.'/'.$path);
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     /**

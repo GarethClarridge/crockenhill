@@ -6,6 +6,7 @@ namespace Tests\Feature\Console;
 
 use App\Data\HistoricStagingContext;
 use App\Enums\ContentHoldCheck;
+use App\Enums\ProcessingStatus;
 use App\Enums\ServiceSectionType;
 use App\Jobs\PromoteHistoricAssets;
 use App\Models\ChurchService;
@@ -467,6 +468,61 @@ class WatchHistoricRerunCommandTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('chainsStillRunning')]
+    public function a_re_cut_file_still_in_staging_is_pending_while_its_chain_runs_and_stops_once_it_settles(ProcessingStatus $status): void
+    {
+        // Round 2026-12-05, run 991: a re-cut writes its MP3 under a new key, and the row names it
+        // before promotion moves it out of staging. A stop there paused the promotion itself.
+        $run = $this->processingRun();
+        $root = $this->stageRun($run);
+        $run->forceFill(['status' => $status])->save();
+        Sermon::query()->findOrFail($run->sermon_id)->forceFill([
+            'livestream_processing_id' => $run->processing_id,
+            'asset_disk' => 'historic_quarantine',
+            'audio_file_path' => 'sermons/audio/original.mp3',
+            'video_file_path' => null,
+        ])->save();
+        Storage::disk('historic_quarantine')->put('sermons/audio/original.mp3', 'audio');
+        $this->snapshot([$run->id]);
+        $this->watch()->assertSuccessful();
+
+        Sermon::query()->findOrFail($run->sermon_id)->forceFill(['audio_file_path' => 'sermons/audio/recut.mp3'])->save();
+        Storage::disk('historic_staging')->put($root.'/sermons/audio/recut.mp3', 'audio');
+        $this->watch()->assertSuccessful();
+        self::assertStringContainsString('recut.mp3', implode(' ', $this->file('watch-status.json')['warnings']));
+        $this->assertNothingPaused();
+
+        $run->forceFill(['status' => ProcessingStatus::Completed])->save();
+        $this->watch()->assertFailed();
+        self::assertStringContainsString('published file missing', $this->file('watch-stop.json')['stops'][0]);
+    }
+
+    public static function chainsStillRunning(): array
+    {
+        return ['processing' => [ProcessingStatus::Processing], 'pending' => [ProcessingStatus::Pending]];
+    }
+
+    #[Test]
+    public function a_file_on_neither_disk_stops_the_pass_even_while_its_chain_runs(): void
+    {
+        $run = $this->processingRun();
+        $this->stageRun($run);
+        $run->forceFill(['status' => ProcessingStatus::Processing])->save();
+        $this->snapshot([$run->id]);
+        $this->watch()->assertSuccessful();
+
+        Sermon::query()->findOrFail($run->sermon_id)->forceFill([
+            'livestream_processing_id' => $run->processing_id,
+            'asset_disk' => 'historic_quarantine',
+            'audio_file_path' => 'sermons/audio/lost.mp3',
+            'video_file_path' => null,
+        ])->save();
+
+        $this->watch()->assertFailed();
+        self::assertStringContainsString('lost.mp3', implode(' ', $this->file('watch-stop.json')['stops']));
+    }
+
+    #[Test]
     public function lost_draws_stop_the_pass_only_above_the_bar_once_enough_ensembles_have_run(): void
     {
         $run = $this->processingRun();
@@ -639,6 +695,20 @@ class WatchHistoricRerunCommandTest extends TestCase
     {
         $this->artisan('historic-import:rerun-snapshot', ['runs' => $runIds, '--output' => $this->path('before.json')])
             ->assertSuccessful();
+    }
+
+    private function stageRun(MediaProcessingLog $run): string
+    {
+        $plan = str_repeat('b', 64);
+        $run->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, 'historic_import' => ['staging_context' => (new HistoricStagingContext(
+            manifestHash: str_repeat('a', 64),
+            planHash: $plan,
+            stagingDisk: 'historic_staging',
+            batchRoot: "historic-batches/{$plan}",
+            storageIdentity: ['driver' => 'local', 'bucket' => null, 'root_fingerprint' => 'r', 'prefix_fingerprint' => 'p'],
+        ))->toArray()]]);
+
+        return "historic-batches/{$plan}";
     }
 
     private function path(string $name): string

@@ -287,6 +287,19 @@ final class HistoricRerunState
     }
 
     /**
+     * Why the pipeline declined to cut this section's clip, when it judged the plan unsafe. Missing
+     * word timings are not a refusal: that is evidence the cut should have had.
+     *
+     * @param  array<string, mixed>  $metadata
+     */
+    private function cutRefusal(array $metadata): ?string
+    {
+        $reason = data_get($metadata, 'publication_candidate_extraction_blocked.reason');
+
+        return in_array($reason, ['cut_plan_invalid', 'span_crosses_held_section'], true) ? $reason : null;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function section(ServiceSection $section): array
@@ -315,6 +328,7 @@ final class HistoricRerunState
             'review_flags' => $reviewFlags,
             'song_review' => $this->songReview($metadata),
             'holds' => $this->holds($metadata),
+            'cut_refused' => $this->cutRefusal($metadata),
             'media' => [
                 'signature' => $section->extracted_video_path === null && $section->extracted_audio_path === null
                     ? null

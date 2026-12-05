@@ -217,6 +217,8 @@ final class HistoricRerunDiff
                     $awaitingReview[] = sprintf('%s lost its extracted media (retyped to %s, which is never published; its old copy was never published)', $label, $new['type']);
                 } elseif ($this->staleSongClipKept($old, $new, $after, $detachedVideos)) {
                     $awaitingReview[] = sprintf('%s lost its extracted media (a stale song clip on a section that is not a song; its song video is kept)', $label);
+                } elseif (($new['cut_refused'] ?? null) !== null) {
+                    $awaitingReview[] = sprintf('%s lost its extracted media (cut refused: %s; review after the round)', $label, $new['cut_refused']);
                 } else {
                     $mediaCustody[] = sprintf('%s lost its extracted media', $label);
                 }

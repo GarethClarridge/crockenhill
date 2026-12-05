@@ -17,6 +17,7 @@ use App\Models\SongVideo;
 use App\Services\HistoricMedia\HistoricRerunSnapshot;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -274,6 +275,44 @@ class HistoricRerunDiffCommandTest extends TestCase
 
         self::assertNotContains(true, array_map(static fn (string $item): bool => str_contains($item, 'lost its extracted media'), $result['attention']));
         self::assertContains(true, array_map(static fn (string $item): bool => str_contains($item, 'lost its extracted media'), $result['pending']));
+    }
+
+    /**
+     * Round 2026-12-05, run 991: the cut of a re-detected talk was refused for an unplaced edge.
+     * A refused cut is containment, listed for review; media lost for any other cause still stops.
+     */
+    #[Test]
+    #[DataProvider('blockedExtractions')]
+    public function a_refused_cut_is_pending_while_other_lost_media_needs_attention(?string $reason, bool $refused): void
+    {
+        $run = $this->processingRun();
+        $section = $this->section($run, ServiceSectionType::ShortTalk, 100, 300);
+        $section->update(['extracted_video_path' => 'sections/1.mp4', 'extracted_at' => now()]);
+        $this->snapshot([$run->id]);
+
+        $section->update([
+            'extracted_video_path' => null,
+            'extracted_at' => null,
+            'metadata' => $reason === null ? [] : ['publication_candidate_extraction_blocked' => ['reason' => $reason]],
+        ]);
+
+        $this->artisan('historic-import:rerun-diff', ['snapshot' => $this->path('before.json'), '--output' => $this->path('diff.json')]);
+
+        $result = $this->report()['runs'][(string) $run->id];
+        $lost = static fn (array $items): array => array_values(array_filter($items, static fn (string $item): bool => str_contains($item, 'lost its extracted media')));
+
+        self::assertCount($refused ? 0 : 1, $lost($result['attention']));
+        self::assertCount($refused ? 1 : 0, $lost($result['pending']));
+    }
+
+    public static function blockedExtractions(): array
+    {
+        return [
+            'invalid plan' => ['cut_plan_invalid', true],
+            'reaches held content' => ['span_crosses_held_section', true],
+            'missing word timings' => ['edge_word_timings_missing', false],
+            'nothing recorded' => [null, false],
+        ];
     }
 
     /**
