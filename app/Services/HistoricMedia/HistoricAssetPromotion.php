@@ -391,7 +391,9 @@ final class HistoricAssetPromotion
             );
         }
 
+        $relocation = $this->sectionOutputRelocation($log, (int) $songVideo->service_section_id, $quarantineName, $path);
         $this->bindSongVideoToQuarantine($songVideo, $log, $quarantineName);
+        app(RecordedVideoOutput::class)->commitRelocation($relocation);
 
         if ($pending !== []) {
             $this->transfer->verifyPipelineDestinations($pending, $destinations);
@@ -523,8 +525,15 @@ final class HistoricAssetPromotion
         $outputs = app(RecordedVideoOutput::class);
         $relocation = null;
         if (is_string($videoPath) && $videoPath !== '') {
-            $key = $log->sermon_id === $sermon->id ? 'sermon' : 'section_'.$sermon->publishedServiceSection?->id;
-            $relocation = $outputs->prepareRelocation($log, $key, $this->staging->stagingDisk(), $quarantine, $videoPath);
+            $section = $log->sermon_id === $sermon->id ? null : $sermon->publishedServiceSection;
+            $key = $section === null ? 'sermon' : 'section_'.$section->id;
+            // A talk cut again since it published records its new candidate, not the published file.
+            $recordsNewerCandidate = $section !== null
+                && $section->extracted_video_path !== $videoPath
+                && $outputs->names($log, $key, (string) $section->extracted_video_path);
+            if (! $recordsNewerCandidate) {
+                $relocation = $outputs->prepareRelocation($log, $key, $this->staging->stagingDisk(), $quarantine, $videoPath);
+            }
         }
 
         DB::transaction(function () use ($sermon, $log, $quarantine, $videoPath, $outputs, $relocation): void {
@@ -538,6 +547,7 @@ final class HistoricAssetPromotion
                 throw new RuntimeException('Historic sermon video path changed before promotion binding.');
             }
             $outputs->commitRelocation($relocation);
+            $this->moveTalkSectionWithItsSermon($locked, $quarantine);
 
             $updates = [
                 'asset_disk' => $quarantine,
@@ -560,6 +570,37 @@ final class HistoricAssetPromotion
         });
 
         $sermon->refresh();
+    }
+
+    /**
+     * A published talk's section names the same files as its sermon, so it changes disk with them.
+     * A section holding a newer cut names other files and keeps its own disk.
+     */
+    private function moveTalkSectionWithItsSermon(Sermon $sermon, string $quarantine): void
+    {
+        $section = ServiceSection::query()->where('published_sermon_id', $sermon->getKey())->lockForUpdate()->first();
+
+        if ($section instanceof ServiceSection
+            && $section->asset_disk === $this->staging->stagingDisk()
+            && $section->extracted_audio_path === $sermon->audio_file_path
+            && $section->extracted_video_path === $sermon->video_file_path) {
+            $section->forceFill(['asset_disk' => $quarantine])->save();
+        }
+    }
+
+    /**
+     * Whether a published talk was cut again since it published: its section names a candidate that
+     * is not the sermon's file. Talks record no published candidate id, as songs do.
+     */
+    private function holdsNewerTalkCandidate(ServiceSection $section): bool
+    {
+        $sermon = $section->published_sermon_id === null ? null : Sermon::query()->find($section->published_sermon_id);
+        $path = $section->extracted_video_path ?? $section->extracted_audio_path;
+
+        return $sermon instanceof Sermon
+            && is_string($path)
+            && str_starts_with($path, 'section-publications/')
+            && ! in_array($path, [$sermon->video_file_path, $sermon->audio_file_path], true);
     }
 
     /**
@@ -602,8 +643,9 @@ final class HistoricAssetPromotion
             ->get()
             // A published section is here only for a replacement held for review: its published song
             // promotes through its own record.
-            ->filter(static fn (ServiceSection $section): bool => $section->publication_status === ServiceSectionPublicationStatus::PendingApproval
-                || PublicationCandidate::isUnpublishedReplacement($section))
+            ->filter(fn (ServiceSection $section): bool => $section->publication_status === ServiceSectionPublicationStatus::PendingApproval
+                || PublicationCandidate::isUnpublishedReplacement($section)
+                || $this->holdsNewerTalkCandidate($section))
             ->values();
     }
 
@@ -680,7 +722,9 @@ final class HistoricAssetPromotion
             $this->transfer->copyPipelineAssetsToDestinations($pending, $destinations, ! $log->isCorpusRerunExtraction());
         }
 
+        $relocation = $this->sectionOutputRelocation($log, $section->id, $quarantineName, (string) $section->extracted_video_path);
         $this->bindSectionCandidateToQuarantine($section, $quarantineName, $stagingName);
+        app(RecordedVideoOutput::class)->commitRelocation($relocation);
 
         if ($pending !== []) {
             $this->transfer->verifyPipelineDestinations($pending, $destinations);
@@ -692,6 +736,24 @@ final class HistoricAssetPromotion
             'promoted_bytes' => array_sum(array_column($pending, 'size')),
             'reclaimed_bytes' => $this->removeWorkingCopies($staging, $pending),
         ];
+    }
+
+    /**
+     * Move a section's recorded video identity with the file it describes. A record naming some
+     * other file belongs to another cut and stays as it is.
+     *
+     * @return array{run_id: int, key: string, output: array<string, mixed>, target_disk: string, target_path: string}|null
+     */
+    private function sectionOutputRelocation(MediaProcessingLog $log, int $sectionId, string $quarantine, string $path): ?array
+    {
+        $outputs = app(RecordedVideoOutput::class);
+        $key = 'section_'.$sectionId;
+
+        if ($path === '' || ! $outputs->names($log, $key, $path)) {
+            return null;
+        }
+
+        return $outputs->prepareRelocation($log, $key, $this->staging->stagingDisk(), $quarantine, $path);
     }
 
     /**

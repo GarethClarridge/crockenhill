@@ -16,14 +16,17 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\ExtractedSectionMediaChecker;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use App\Services\ChurchService\TalkReadingPairing;
+use App\Services\Media\RecordedVideoOutput;
 use App\Services\Preacher\TalkSpeakerService;
 use App\Services\Processing\MediaProcessingIdentityResolver;
 use App\Services\Sermon\SermonCreationService;
 use App\Support\PublicationCandidate;
 use App\Support\ServiceSectionConfidence;
 use App\Traits\SanitizesLogData;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * Handler for promoting and publishing sermon segments extracted from livestreams.
@@ -211,34 +214,65 @@ class TalkPublicationHandler implements SectionPublicationHandler
             throw new \RuntimeException('Talk candidate '.$staleReason.'; prepare the candidate again before publishing');
         }
 
-        $section->extracted_video_path = $videoPath === null ? null : $this->promoteExtractedAsset(
-            $section,
-            $videoPath,
-            'sermons/sections/'.$section->id.'/video.'.pathinfo($videoPath, PATHINFO_EXTENSION),
-        );
-        $section->extracted_audio_path = $this->promoteExtractedAsset(
-            $section,
-            $audioPath,
-            'sermons/audio/'.basename($audioPath),
-        );
+        // Copy both files, then move the rows and the video's record together; the candidate is
+        // deleted only after that commits, so a failure at any step leaves it to publish again.
+        $sourceDisk = $section->extractedAssetDisk();
+        $targetDisk = (string) config('media-processing.storage.sermon_disk', config('filesystems.default', 'local'));
+        // A corpus re-run keeps every earlier cut, so each of its candidates publishes to paths of its own.
+        $candidate = $section->metadata?->raw['publication_candidate_extraction'] ?? [];
+        $candidateId = $candidate['candidate_id'] ?? null;
+        $ownId = isset($candidate['corpus_generation']) && is_string($candidateId) && Str::isUuid($candidateId) ? $candidateId : null;
+        $publishedVideoPath = $videoPath === null ? null : 'sermons/sections/'.$section->id
+            .($ownId === null ? '' : '/'.$ownId)
+            .'/video.'.pathinfo($videoPath, PATHINFO_EXTENSION);
+        $publishedAudioPath = 'sermons/audio/'.($ownId === null ? '' : $ownId.'_').basename($audioPath);
 
-        if (! $this->publicationTransitions->transition($section, ServiceSectionPublicationStatus::Published)) {
-            throw new \RuntimeException('Invalid state transition when publishing approved section');
+        if ($videoPath !== null) {
+            $this->copyAsset($sourceDisk, $videoPath, $targetDisk, (string) $publishedVideoPath);
         }
+        $this->copyAsset($sourceDisk, $audioPath, $targetDisk, $publishedAudioPath);
 
-        $options = SermonCreationOptions::fromServiceSection(
-            $section,
-            $processingLog,
-            $identity['date'],
-            $identity['service']
-        );
+        $key = 'section_'.$section->id;
+        $relocation = $videoPath === null || ($sourceDisk === $targetDisk && $videoPath === $publishedVideoPath)
+            ? null
+            : app(RecordedVideoOutput::class)->prepareRelocation(
+                $processingLog,
+                $key,
+                app(RecordedVideoOutput::class)->candidateDiskFor($processingLog, $key, $sourceDisk),
+                $targetDisk,
+                $videoPath,
+                $publishedVideoPath,
+            );
 
-        $sermon = $this->sermonCreationService->createSermon($processingLog, $options);
+        DB::transaction(function () use ($section, $processingLog, $identity, $publishedVideoPath, $publishedAudioPath, $relocation): void {
+            app(RecordedVideoOutput::class)->commitRelocation($relocation);
+            $section->extracted_video_path = $publishedVideoPath;
+            $section->extracted_audio_path = $publishedAudioPath;
 
-        $section->published_sermon_id = $sermon->id;
-        $section->published_at = now();
-        $section->unpublished_expires_at = null;
-        $section->save();
+            if (! $this->publicationTransitions->transition($section, ServiceSectionPublicationStatus::Published)) {
+                throw new \RuntimeException('Invalid state transition when publishing approved section');
+            }
+
+            $options = SermonCreationOptions::fromServiceSection(
+                $section,
+                $processingLog,
+                $identity['date'],
+                $identity['service']
+            );
+
+            $sermon = $this->sermonCreationService->createSermon($processingLog, $options);
+
+            $section->published_sermon_id = $sermon->id;
+            $section->published_at = now();
+            $section->unpublished_expires_at = null;
+            $section->save();
+        });
+
+        foreach ([[$videoPath, $publishedVideoPath], [$audioPath, $publishedAudioPath]] as [$from, $to]) {
+            if ($from !== null && ($sourceDisk !== $targetDisk || $from !== $to)) {
+                DB::afterCommit(static fn () => Storage::disk($sourceDisk)->delete($from));
+            }
+        }
     }
 
     /**
@@ -259,16 +293,10 @@ class TalkPublicationHandler implements SectionPublicationHandler
         ]));
     }
 
-    private function promoteExtractedAsset(
-        ServiceSection $section,
-        string $sourcePath,
-        string $targetPath,
-    ): string {
-        $sourceDisk = $section->extractedAssetDisk();
-        $targetDisk = (string) config('media-processing.storage.sermon_disk', config('filesystems.default', 'local'));
-
+    private function copyAsset(string $sourceDisk, string $sourcePath, string $targetDisk, string $targetPath): void
+    {
         if ($sourceDisk === $targetDisk && $sourcePath === $targetPath) {
-            return $sourcePath;
+            return;
         }
 
         $sourceStream = Storage::disk($sourceDisk)->readStream($sourcePath);
@@ -285,11 +313,5 @@ class TalkPublicationHandler implements SectionPublicationHandler
         if ($written !== true || ! Storage::disk($targetDisk)->exists($targetPath)) {
             throw new \RuntimeException('Unable to publish approved section asset to the public sermon disk');
         }
-
-        if ($sourceDisk !== $targetDisk || $sourcePath !== $targetPath) {
-            Storage::disk($sourceDisk)->delete($sourcePath);
-        }
-
-        return $targetPath;
     }
 }

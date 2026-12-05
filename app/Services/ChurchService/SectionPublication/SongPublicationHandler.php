@@ -18,11 +18,13 @@ use App\Services\ChurchService\ExtractedSectionMediaChecker;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use App\Services\HistoricMedia\HistoricAssetPromotion;
 use App\Services\Media\ExtractedMediaDurationProbe;
+use App\Services\Media\RecordedVideoOutput;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Song\SongVideoService;
 use App\Support\MediaProcessingVersion;
 use App\Support\PublicationCandidate;
 use App\Traits\SanitizesLogData;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -247,52 +249,73 @@ class SongPublicationHandler implements SectionPublicationHandler
             }
 
             $promotedPath = $this->promoteExtractedVideo($section, $videoPath);
+            // The video's record follows the file it describes; the MP3 of a sound-only service has none.
+            $targetDisk = $this->songVideoService->storageDisk();
+            $key = 'section_'.$section->id;
+            $relocation = $audioOnly || ($sourceDiskName === $targetDisk && $videoPath === $promotedPath)
+                ? null
+                : app(RecordedVideoOutput::class)->prepareRelocation(
+                    $section->processingLog,
+                    $key,
+                    app(RecordedVideoOutput::class)->candidateDiskFor($section->processingLog, $key, $sourceDiskName),
+                    $targetDisk,
+                    $videoPath,
+                    $promotedPath,
+                );
         } finally {
             if ($localTempDownload !== null && file_exists($localTempDownload)) {
                 @unlink($localTempDownload);
             }
         }
 
-        if ($audioOnly) {
-            $section->extracted_audio_path = $promotedPath;
-        } else {
-            $section->extracted_video_path = $promotedPath;
-        }
-        $section->asset_disk = $this->songVideoService->storageDisk();
-        $metadata = $section->metadata?->toArray() ?? [];
-        $metadata['song_video_extraction'] = [
-            'candidate_id' => PublicationCandidate::id($section),
-            'media_signature' => $section->mediaSignature(),
-            'media_processing' => MediaProcessingVersion::signature(),
-            'generated_at' => now()->toIso8601String(),
-        ];
+        DB::transaction(function () use ($section, $audioOnly, $promotedPath, $previousPath, $publishedBytes, $clipSeconds, $relocation): void {
+            app(RecordedVideoOutput::class)->commitRelocation($relocation);
 
-        /**
-         * Republishing over the section's own song file replaces a clip an earlier promotion may
-         * already hold in quarantine, and promotion refuses a differing destination unless told the
-         * replacement was meant. This tells it, for this cut's bytes only: run 1306's recut was
-         * refused for want of it, because the only other authority is the run-wide one a sermon
-         * re-extraction issues. Read by {@see HistoricAssetPromotion}, which spends it.
-         */
-        if ($previousPath === $promotedPath) {
-            $metadata['song_video_extraction'][self::PROMOTION_REPLACEMENT] = [
-                'path' => $promotedPath,
-                ...$publishedBytes,
-                'authorised_at' => now()->toIso8601String(),
+            if ($audioOnly) {
+                $section->extracted_audio_path = $promotedPath;
+            } else {
+                $section->extracted_video_path = $promotedPath;
+            }
+            $section->asset_disk = $this->songVideoService->storageDisk();
+            $metadata = $section->metadata?->toArray() ?? [];
+            $metadata['song_video_extraction'] = [
+                'candidate_id' => PublicationCandidate::id($section),
+                'media_signature' => $section->mediaSignature(),
+                'media_processing' => MediaProcessingVersion::signature(),
+                'generated_at' => now()->toIso8601String(),
             ];
+
+            /**
+             * Republishing over the section's own song file replaces a clip an earlier promotion may
+             * already hold in quarantine, and promotion refuses a differing destination unless told the
+             * replacement was meant. This tells it, for this cut's bytes only: run 1306's recut was
+             * refused for want of it, because the only other authority is the run-wide one a sermon
+             * re-extraction issues. Read by {@see HistoricAssetPromotion}, which spends it.
+             */
+            if ($previousPath === $promotedPath) {
+                $metadata['song_video_extraction'][self::PROMOTION_REPLACEMENT] = [
+                    'path' => $promotedPath,
+                    ...$publishedBytes,
+                    'authorised_at' => now()->toIso8601String(),
+                ];
+            }
+            $section->metadata = ServiceSectionMetadata::fromArray($metadata);
+
+            $this->songVideoService->createFromExtraction($section, $promotedPath, $clipSeconds);
+
+            if ($section->publication_status !== ServiceSectionPublicationStatus::Published
+                && ! $this->publicationTransitions->transition($section, ServiceSectionPublicationStatus::Published)) {
+                throw new \RuntimeException('Invalid state transition when publishing song section');
+            }
+
+            $section->published_at = now();
+            $section->unpublished_expires_at = null;
+            $section->save();
+        });
+
+        if ($sourceDiskName !== $this->songVideoService->storageDisk() || $videoPath !== $promotedPath) {
+            DB::afterCommit(static fn () => Storage::disk($sourceDiskName)->delete($videoPath));
         }
-        $section->metadata = ServiceSectionMetadata::fromArray($metadata);
-
-        $this->songVideoService->createFromExtraction($section, $promotedPath, $clipSeconds);
-
-        if ($section->publication_status !== ServiceSectionPublicationStatus::Published
-            && ! $this->publicationTransitions->transition($section, ServiceSectionPublicationStatus::Published)) {
-            throw new \RuntimeException('Invalid state transition when publishing song section');
-        }
-
-        $section->published_at = now();
-        $section->unpublished_expires_at = null;
-        $section->save();
     }
 
     /**
@@ -444,10 +467,6 @@ class SongPublicationHandler implements SectionPublicationHandler
 
         if ($written !== true || ! Storage::disk($targetDisk)->exists($targetPath)) {
             throw new \RuntimeException('Unable to publish song video to the sermon disk');
-        }
-
-        if ($sourceDisk !== $targetDisk || $sourcePath !== $targetPath) {
-            Storage::disk($sourceDisk)->delete($sourcePath);
         }
 
         return $targetPath;

@@ -773,7 +773,7 @@ class HistoricSermonPublicationService
      * @param  list<SongVideo>  $songVideos
      * @param  list<SongUsageReport>  $songUsageReports
      * @param  array<int, list<string>>  $sermonPaths
-     * @param  array<int, array{run_id: int, key: string, output: array<string, mixed>, target_disk: string}|null>  $relocations
+     * @param  array<int, array{run_id: int, key: string, output: array<string, mixed>, target_disk: string, target_path: string}|null>  $relocations
      * @return array{sermons: list<Sermon>, song_videos: list<SongVideo>, song_usage_reports: list<SongUsageReport>}
      */
     private function commit(

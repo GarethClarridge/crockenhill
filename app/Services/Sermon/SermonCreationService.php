@@ -130,7 +130,7 @@ class SermonCreationService
         }
 
         $this->assertNotSeeded($existing);
-        $this->assertMediaCustodyMatches($existing);
+        $this->assertMediaCustodyMatches($existing, $processingLog, $options);
 
         $existingLevel = $this->detectExistingRichness($existing);
         $incomingLevel = $this->detectIncomingRichness($processingLog, $options);
@@ -304,15 +304,36 @@ class SermonCreationService
         );
     }
 
-    private function assertMediaCustodyMatches(Sermon $sermon): void
+    private function assertMediaCustodyMatches(Sermon $sermon, MediaProcessingLog $processingLog, SermonCreationOptions $options): void
     {
         $outputDisk = (string) config('media-processing.storage.sermon_disk', 'public');
 
-        if ($sermon->asset_disk !== null && $sermon->asset_disk !== $outputDisk) {
+        if ($sermon->asset_disk !== null && $sermon->asset_disk !== $outputDisk
+            && ! $this->isCorpusRecutOfOwnQuarantinedTalk($sermon, $processingLog, $options, $outputDisk)) {
             throw new RuntimeException(
                 "Sermon {$sermon->id} is owned by disk {$sermon->asset_disk}; refusing media replacement from {$outputDisk}."
             );
         }
+    }
+
+    /**
+     * A corpus re-cut of a section's own talk may publish over the quarantined row: its files have
+     * paths of their own, so the earlier cut's stay, and {@see self::historicCustody()} returns the
+     * row to staging until promotion. Public rows and other runs' rows keep the refusal.
+     */
+    private function isCorpusRecutOfOwnQuarantinedTalk(
+        Sermon $sermon,
+        MediaProcessingLog $processingLog,
+        SermonCreationOptions $options,
+        string $outputDisk,
+    ): bool {
+        // Asked of the candidate, which keeps it: promotion spends the run's re-extraction marker.
+        return isset($options->publishingSection?->metadata?->raw['publication_candidate_extraction']['corpus_generation'])
+            && $this->findSectionTalk($options)?->is($sermon) === true
+            && $sermon->publication_state === SermonPublicationState::Quarantined
+            && $sermon->historic_import_operation_id === $processingLog->historic_import_operation_id
+            && $sermon->asset_disk === config('media-processing.storage.historic_quarantine_disk')
+            && $outputDisk === config('media-processing.storage.historic_staging_disk');
     }
 
     /**

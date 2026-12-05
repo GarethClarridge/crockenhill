@@ -63,11 +63,13 @@ class RecordedVideoOutput
     /**
      * Verify destination bytes before a database transaction. Older outputs stay unrecorded.
      * A recompose may have changed current provenance; custody preserves the original evidence.
+     * `$targetPath` is given when the move also renames the file, as publication does.
      *
-     * @return array{run_id: int, key: string, output: array<string, mixed>, target_disk: string}|null
+     * @return array{run_id: int, key: string, output: array<string, mixed>, target_disk: string, target_path: string}|null
      */
-    public function prepareRelocation(MediaProcessingLog $run, string $key, string $sourceDisk, string $targetDisk, string $path): ?array
+    public function prepareRelocation(MediaProcessingLog $run, string $key, string $sourceDisk, string $targetDisk, string $path, ?string $targetPath = null): ?array
     {
+        $targetPath ??= $path;
         $metadata = ($run->fresh() ?? $run)->processing_metadata?->toArray() ?? [];
         if (! array_key_exists($key, $metadata['media_outputs'] ?? [])) {
             return null;
@@ -79,7 +81,7 @@ class RecordedVideoOutput
             || ! is_array($output['provenance'] ?? null)) {
             throw new RecordedVideoOutputMismatch('recorded_video_custody_mismatch');
         }
-        $identity = $this->fileIdentity($targetDisk, $path);
+        $identity = $this->fileIdentity($targetDisk, $targetPath);
         if ($identity['size'] !== $output['size']) {
             throw new RecordedVideoOutputMismatch('recorded_video_size_mismatch');
         }
@@ -87,13 +89,13 @@ class RecordedVideoOutput
             throw new RecordedVideoOutputMismatch('recorded_video_hash_mismatch');
         }
 
-        return ['run_id' => $run->id, 'key' => $key, 'output' => $output, 'target_disk' => $targetDisk];
+        return ['run_id' => $run->id, 'key' => $key, 'output' => $output, 'target_disk' => $targetDisk, 'target_path' => $targetPath];
     }
 
     /**
      * Bind only the identity whose destination was verified; perform no storage I/O under lock.
      *
-     * @param  array{run_id: int, key: string, output: array<string, mixed>, target_disk: string}|null  $relocation
+     * @param  array{run_id: int, key: string, output: array<string, mixed>, target_disk: string, target_path: string}|null  $relocation
      */
     public function commitRelocation(?array $relocation): void
     {
@@ -107,9 +109,30 @@ class RecordedVideoOutput
             if (! is_array($current) || $this->canonicalKeys($current) !== $this->canonicalKeys($relocation['output'])) {
                 throw new RecordedVideoOutputMismatch('recorded_video_custody_mismatch');
             }
-            $metadata['media_outputs'][$relocation['key']] = [...$current, 'disk' => $relocation['target_disk']];
+            $metadata['media_outputs'][$relocation['key']] = [...$current, 'disk' => $relocation['target_disk'], 'path' => $relocation['target_path']];
             $locked->forceFill(['processing_metadata' => $metadata])->save();
         });
+    }
+
+    /** Whether the run's record for this key describes the file at this path. */
+    public function names(MediaProcessingLog $run, string $key, string $path): bool
+    {
+        $metadata = ($run->fresh() ?? $run)->processing_metadata?->toArray() ?? [];
+
+        return ($metadata['media_outputs'][$key]['path'] ?? null) === $path;
+    }
+
+    /**
+     * Where a recorded candidate may be read from when it is published: promotion can have moved a
+     * held candidate to quarantine, and publication verifies the copy's bytes either way.
+     */
+    public function candidateDiskFor(MediaProcessingLog $run, string $key, string $sectionDisk): string
+    {
+        $metadata = ($run->fresh() ?? $run)->processing_metadata?->toArray() ?? [];
+        $recorded = $metadata['media_outputs'][$key]['disk'] ?? null;
+        $historic = [config('media-processing.storage.historic_staging_disk'), config('media-processing.storage.historic_quarantine_disk')];
+
+        return is_string($recorded) && in_array($recorded, $historic, true) ? $recorded : $sectionDisk;
     }
 
     /** @return array{size: int, sha256: string} */
