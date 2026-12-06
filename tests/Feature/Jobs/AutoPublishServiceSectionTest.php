@@ -13,6 +13,7 @@ use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Jobs\AutoPublishServiceSection;
+use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\PublishApprovedServiceSection;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
@@ -221,6 +222,29 @@ class AutoPublishServiceSectionTest extends TestCase
         $this->assertSame(ServiceSectionPublicationStatus::Approved, $section->fresh()->publication_status);
         $this->assertSame('automatic', $section->fresh()->metadata->raw['publication']['batch_approvals'][0]['source']);
         Queue::assertPushed(PublishApprovedServiceSection::class, 1);
+    }
+
+    /**
+     * Runs 956 and 964, 2026-12-06: approval queued the publish apart from the run's chain, so the
+     * run promoted before its talk existed and left the talk on staging. Inside a chain, the publish
+     * runs next in that chain instead.
+     */
+    #[Test]
+    public function an_approval_inside_a_run_chain_publishes_before_the_chain_moves_on(): void
+    {
+        Queue::fake();
+        [$section, $log] = $this->publishableSongSection();
+        $section->update(['publication_status' => ServiceSectionPublicationStatus::PendingApproval]);
+
+        $job = new AutoPublishServiceSection($section->id, publishWithinChain: true);
+        $job->chained = [serialize(new PromoteHistoricAssets($log))];
+        $job->handle(app(SectionPublicationHandlerFactory::class));
+
+        $this->assertSame(ServiceSectionPublicationStatus::Approved, $section->fresh()->publication_status);
+        Queue::assertNotPushed(PublishApprovedServiceSection::class);
+        $this->assertCount(2, $job->chained);
+        $this->assertInstanceOf(PublishApprovedServiceSection::class, unserialize($job->chained[0]));
+        $this->assertInstanceOf(PromoteHistoricAssets::class, unserialize($job->chained[1]));
     }
 
     #[Test]

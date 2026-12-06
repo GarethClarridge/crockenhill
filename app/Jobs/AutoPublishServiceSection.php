@@ -12,6 +12,7 @@ use App\Services\ChurchService\SectionPublication\AutomaticPublicationJudgement;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
+use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -20,7 +21,14 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-/** Re-ask preparation's judgement under a row lock before publishing or approving a pending cut. */
+/**
+ * Re-ask preparation's judgement under a row lock before publishing or approving a pending cut.
+ *
+ * A historic run queues this inside its own chain (`$publishWithinChain`), and an approval made
+ * here then publishes next in that chain rather than in a job of its own. The run's promotion
+ * comes later in the chain, so it finds the published talk; queued apart, the talk was published
+ * after promotion and stayed on staging (runs 956 and 964, 2026-12-06).
+ */
 class AutoPublishServiceSection implements ShouldQueue
 {
     use InteractsWithQueue;
@@ -32,7 +40,8 @@ class AutoPublishServiceSection implements ShouldQueue
     public int $timeout = 600;
 
     public function __construct(
-        public readonly int $serviceSectionId
+        public readonly int $serviceSectionId,
+        public readonly bool $publishWithinChain = false,
     ) {}
 
     /**
@@ -68,18 +77,23 @@ class AutoPublishServiceSection implements ShouldQueue
             return;
         }
 
-        DB::transaction(function () use ($handlerFactory): void {
+        $approved = DB::transaction(function () use ($handlerFactory): bool {
             $section = ServiceSection::query()
                 ->with(['processingLog', 'churchServiceItem'])
                 ->lockForUpdate()
                 ->find($this->serviceSectionId);
 
             if (! $section instanceof ServiceSection) {
-                return;
+                return false;
             }
 
-            if (in_array($section->publication_status, [ServiceSectionPublicationStatus::Published, ServiceSectionPublicationStatus::Approved], true)) {
-                return;
+            if ($section->publication_status === ServiceSectionPublicationStatus::Published) {
+                return false;
+            }
+
+            // An approval whose publish is still to run publishes in the chain, which it does once.
+            if ($section->publication_status === ServiceSectionPublicationStatus::Approved) {
+                return $section->published_sermon_id === null;
             }
 
             $handler = $handlerFactory->forSection($section);
@@ -104,7 +118,7 @@ class AutoPublishServiceSection implements ShouldQueue
                     'reason' => $withheld,
                 ]);
 
-                return;
+                return false;
             }
 
             if ($handler instanceof TalkPublicationHandler
@@ -119,16 +133,23 @@ class AutoPublishServiceSection implements ShouldQueue
                     'action' => 'advance_clean_pending_section',
                     'approved_at' => now()->toIso8601String(),
                     'approved_by_user_id' => null,
-                ]);
+                ], queuePublish: ! $this->publishWithinChain);
                 if ($error !== null) {
                     throw new \RuntimeException($error);
                 }
 
-                return;
+                return true;
             }
 
             $handler->publish($section);
+
+            return false;
         });
+
+        if ($approved && $this->publishWithinChain) {
+            $publish = new PublishApprovedServiceSection($this->serviceSectionId);
+            $this->prependToChain($publish->onQueue(app(HistoricProcessingThroughput::class)->queueForClass(PublishApprovedServiceSection::class)));
+        }
 
         if ($nestedJob instanceof HistoricImportNestedJob) {
             $nestedJob->state = 'completed';

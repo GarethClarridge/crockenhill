@@ -24,6 +24,7 @@ use App\Services\HistoricMedia\HistoricRoundDispatch;
 use App\Services\HistoricMedia\HistoricRoundStorage;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\HistoricMedia\QueuedRunJobs;
+use App\Services\Media\RecordedVideoOutput;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -718,6 +719,68 @@ class WatchHistoricRerunCommandTest extends TestCase
         $this->artisan('historic-import:rerun-diff', ['snapshot' => $this->path('before.json')])
             ->expectsOutputToContain('withheld from acceptance')
             ->assertFailed();
+    }
+
+    /**
+     * Run 956, 2026-12-06: a talk published after its run promoted stayed bound to staging, where
+     * its file exists, so nothing reported it and the canary's cut was approved. Residue from before
+     * the pass is not this pass's to answer for until the pass has cut the member.
+     */
+    #[Test]
+    public function a_member_cut_in_this_pass_with_an_output_left_on_staging_is_isolated(): void
+    {
+        $run = $this->processingRun();
+        $root = $this->stageRun($run);
+        Sermon::factory()->create([
+            'livestream_processing_id' => $run->processing_id,
+            'publication_state' => SermonPublicationState::Quarantined,
+            'asset_disk' => 'historic_staging',
+            'video_file_path' => 'sermons/sections/9/talk.mp4',
+            'audio_file_path' => null,
+        ]);
+        Storage::disk('historic_staging')->put($root.'/sermons/sections/9/talk.mp4', 'talk');
+        $this->snapshot([$run->id]);
+
+        $this->watch()->assertSuccessful();
+        self::assertSame([], $this->file('watch-status.json')['dispatch']['excluded_runs']);
+
+        $run->putCorpusRerunStamp(['grounds' => 'corpus_rerun', 'git_commit' => $this->snapshotCommit(), 'code_revision' => $this->snapshotRevision(), 'dispatched_at' => now()->toIso8601String(), 'media' => 'extracted']);
+        $this->watch()->assertSuccessful();
+
+        $status = $this->file('watch-status.json');
+        self::assertSame([$run->id], $status['dispatch']['excluded_runs']);
+        $left = collect($status['exceptions'])->firstWhere('kind', 'output_left_on_staging');
+        self::assertTrue($left['active']);
+        self::assertSame('isolate', $left['action']);
+        $this->assertNothingPaused();
+    }
+
+    /** A promoted output whose record still names its old place has lost the record of its bytes. */
+    #[Test]
+    public function a_member_cut_in_this_pass_whose_output_record_disagrees_with_its_binding_is_isolated(): void
+    {
+        $run = $this->processingRun();
+        $root = $this->stageRun($run);
+        $section = $this->section($run, ServiceSectionType::ShortTalk, 568, 820);
+        Storage::disk('historic_staging')->put('section-publications/9/video.mp4', 'talk');
+        Storage::disk('historic_staging')->put($root.'/section-publications/9/video.mp4', 'talk');
+        $outputs = app(RecordedVideoOutput::class);
+        $outputs->record($run->fresh(), 'section_'.$section->id, 'historic_staging', 'section-publications/9/video.mp4', $outputs->provenance($run->fresh()));
+        Storage::disk('historic_staging')->deleteDirectory('section-publications');
+        Storage::disk('historic_staging')->deleteDirectory($root.'/section-publications');
+        $section->forceFill(['asset_disk' => 'historic_quarantine', 'extracted_video_path' => 'section-publications/9/video.mp4'])->save();
+        Storage::disk('historic_quarantine')->put('section-publications/9/video.mp4', 'talk');
+        $this->snapshot([$run->id]);
+
+        $this->watch()->assertSuccessful();
+        self::assertSame([], $this->file('watch-status.json')['dispatch']['excluded_runs']);
+
+        $run->putCorpusRerunStamp(['grounds' => 'corpus_rerun', 'git_commit' => $this->snapshotCommit(), 'code_revision' => $this->snapshotRevision(), 'dispatched_at' => now()->toIso8601String(), 'media' => 'extracted']);
+        $this->watch()->assertSuccessful();
+
+        $status = $this->file('watch-status.json');
+        self::assertSame([$run->id], $status['dispatch']['excluded_runs']);
+        self::assertSame('isolate', collect($status['exceptions'])->firstWhere('kind', 'output_record_disagrees')['action']);
     }
 
     #[Test]

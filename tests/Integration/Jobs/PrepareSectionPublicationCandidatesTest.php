@@ -1850,6 +1850,100 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
     }
 
     /**
+     * Runs 956 and 964, 2026-12-06: automatic publication was queued apart from the run's chain,
+     * so promotion ran before the talk existed and left it on staging. A historic run publishes
+     * next in its own chain, ahead of promotion.
+     */
+    #[Test]
+    public function a_historic_runs_automatic_publication_runs_in_its_chain_ahead_of_promotion(): void
+    {
+        Bus::fake([AutoPublishServiceSection::class]);
+        [$section, $processingLog] = $this->historicAutoPublishableSong();
+
+        $job = new PrepareSectionPublicationCandidates($processingLog);
+        $job->chained = [serialize(new PromoteHistoricAssets($processingLog)), serialize(new CleanupTemporaryFiles($processingLog))];
+        $this->prepareInChain($job);
+
+        Bus::assertNotDispatched(AutoPublishServiceSection::class);
+        $this->assertCount(3, $job->chained);
+        $next = unserialize($job->chained[0]);
+        $this->assertInstanceOf(AutoPublishServiceSection::class, $next);
+        $this->assertSame($section->id, $next->serviceSectionId);
+        $this->assertTrue($next->publishWithinChain);
+        $this->assertInstanceOf(PromoteHistoricAssets::class, unserialize($job->chained[1]));
+    }
+
+    #[Test]
+    public function a_standalone_historic_preparation_publishes_before_it_promotes(): void
+    {
+        Bus::fake();
+        [, $processingLog] = $this->historicAutoPublishableSong();
+        PrepareSectionPublicationCandidates::registerHistoricNestedJob($processingLog);
+
+        $this->prepareInChain(new PrepareSectionPublicationCandidates($processingLog, true));
+
+        Bus::assertChained([AutoPublishServiceSection::class, PromoteHistoricAssets::class, CleanupTemporaryFiles::class]);
+    }
+
+    private function prepareInChain(PrepareSectionPublicationCandidates $job): void
+    {
+        $videoExtractor = $this->createMock(VideoExtractionService::class);
+        $videoExtractor->method('extractMedia')->willReturn(new ExtractedMedia('temp/section-video.mp4', 'temp/section-audio.mp3'));
+
+        $job->handle(
+            $videoExtractor,
+            app(StorageAdapterHelper::class),
+            app(SectionPublicationHandlerFactory::class),
+            app(ServiceSectionPublicationTransitionService::class),
+        );
+    }
+
+    /** @return array{0: ServiceSection, 1: MediaProcessingLog} */
+    private function historicAutoPublishableSong(): array
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        config([
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => [
+                'short_talk' => TalkPublicationHandler::class,
+                'song' => SongPublicationHandler::class,
+            ],
+        ]);
+
+        $churchService = ChurchService::factory()->create();
+        $item = ChurchServiceItem::factory()->create([
+            'church_service_id' => $churchService->id,
+            'song_id' => Song::factory()->create()->id,
+        ]);
+        $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'source_file_path' => 'livestreams/source.mp4',
+            'church_service_id' => $churchService->id,
+            'historic_import_operation_id' => $this->createHistoricImportOperation()->id,
+        ]);
+        Storage::disk('local')->put('livestreams/source.mp4', 'source-video');
+        Storage::disk('local')->put('temp/section-video.mp4', 'section-video');
+
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id,
+            'church_service_item_id' => $item->id,
+            'section_type' => ServiceSectionType::Song->value,
+            'status' => ServiceSectionStatus::Identified->value,
+            'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
+            'song_match_type' => ServiceSectionSongMatchType::Confirmed->value,
+            'metadata' => ['confidence_level' => 'high'],
+            'start_time' => 60.0,
+            'end_time' => 300.0,
+        ]);
+        $this->storeCleanSongBoundaryArtifacts($section);
+
+        return [$section, $processingLog->fresh()];
+    }
+
+    /**
      * §6.3: a song publishes its candidate unchanged, so a clip left at its recorded
      * loudness, or one that measured off target, reaches a person instead.
      *
@@ -2202,7 +2296,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $videoExtractor->expects($this->never())
             ->method('storePublicAudio');
 
-        (new PrepareSectionPublicationCandidates($processingLog))->handle(
+        $preparation = new PrepareSectionPublicationCandidates($processingLog);
+        $preparation->handle(
             $videoExtractor,
             app(StorageAdapterHelper::class),
             app(SectionPublicationHandlerFactory::class),
@@ -2217,10 +2312,11 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $this->assertSame(AutoPublishServiceSection::class, $nestedJob->job_type);
         $this->assertSame("auto-publish-section-{$section->id}", $nestedJob->job_key);
         $this->assertSame('queued', $nestedJob->state);
-        Bus::assertDispatched(
-            AutoPublishServiceSection::class,
-            fn (AutoPublishServiceSection $job): bool => $job->serviceSectionId === $section->id,
-        );
+        // A historic run publishes next in its own chain, ahead of promotion.
+        Bus::assertNotDispatched(AutoPublishServiceSection::class);
+        $chained = unserialize($preparation->chained[0]);
+        $this->assertInstanceOf(AutoPublishServiceSection::class, $chained);
+        $this->assertSame($section->id, $chained->serviceSectionId);
         Mail::assertNothingSent();
         $this->assertSame(['success'], $operation->alerts()->pluck('kind')->all());
         $this->assertSame(1, $operation->journalEntries()->where('event', 'notification_suppressed')->count());

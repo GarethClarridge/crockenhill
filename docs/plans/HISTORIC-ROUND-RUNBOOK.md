@@ -334,7 +334,11 @@ under the processing rules.
   pending while the chain runs. A pending transition still present after 30 minutes is
   flagged for review. Settled supersession isolates both runs.
 - A refused span, an exhausted member job, or a missing derived output whose source and
-  previous copy survive isolates the member for review. The diff flags those members for
+  previous copy survive isolates the member for review.
+- Once this pass has cut a member, an output still bound to staging, or bound where the run's
+  output record does not name, isolates it (`output_left_on_staging`, `output_record_disagrees`).
+  A found file used to pass even when promotion had missed it (run 956, 2026-12-06). Residue in
+  members not yet cut is left alone. The diff flags those members for
   acceptance review. An unattributed job failure is visible without a queue pause.
 - Two independent members failing the same operation with the same failure hold new dispatch
   for the identified stage. The 10% lost-draw threshold after ten ensembles holds detection.

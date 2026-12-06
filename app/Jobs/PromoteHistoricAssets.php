@@ -11,6 +11,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -118,6 +119,10 @@ class PromoteHistoricAssets extends ProcessingJob implements ShouldQueue
      * The pass-level measures the canary reports are summed from these, so they
      * have to survive the run rather than living only in a log line.
      *
+     * Written onto the stored metadata, not this job's copy: promotion records each move through
+     * its own locked read of the run, and saving the copy read before promoting put a moved talk's
+     * output record back on staging (runs 956 and 964, 2026-12-06).
+     *
      * @param  array{
      *     sermons: int,
      *     song_videos: int,
@@ -130,11 +135,19 @@ class PromoteHistoricAssets extends ProcessingJob implements ShouldQueue
      */
     private function recordMeasures(MediaProcessingLog $processingLog, array $totals): void
     {
-        $processingLog->update([
-            'processing_metadata' => array_merge(
-                $processingLog->processing_metadata?->toArray() ?? [],
-                ['historic_promotion' => $totals],
-            ),
-        ]);
+        DB::transaction(static function () use ($processingLog, $totals): void {
+            $stored = MediaProcessingLog::query()->whereKey($processingLog->getKey())->lockForUpdate()->first();
+
+            if (! $stored instanceof MediaProcessingLog) {
+                return;
+            }
+
+            $stored->update([
+                'processing_metadata' => [
+                    ...($stored->processing_metadata?->toArray() ?? []),
+                    'historic_promotion' => $totals,
+                ],
+            ]);
+        });
     }
 }

@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Services;
 
+use App\Jobs\AutoPublishServiceSection;
 use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\PublishApprovedServiceSection;
 use App\Models\MediaProcessingLog;
+use App\Models\ServiceSection;
 use App\Services\HistoricMedia\HistoricRerunWatch;
 use App\Services\HistoricMedia\QueuedRunJobs;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Redis;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 use Throwable;
 
@@ -51,6 +55,19 @@ class QueuedRunJobsTest extends TestCase
         } finally {
             $redis->del("queues:{$queue}", "queues:{$queue}:delayed", "queues:{$queue}:reserved");
         }
+    }
+
+    /** A section's publish names only its section, so the run is found through it. */
+    #[Test]
+    #[TestWith([AutoPublishServiceSection::class])]
+    #[TestWith([PublishApprovedServiceSection::class])]
+    public function a_section_publish_names_its_sections_run(string $jobClass): void
+    {
+        $section = ServiceSection::factory()->create();
+        $job = new $jobClass($section->id);
+        $payload = ['displayName' => $jobClass, 'data' => ['commandName' => $jobClass, 'command' => serialize($job)]];
+
+        self::assertSame([$section->media_processing_log_id], QueuedRunJobs::runsNamedBy($payload));
     }
 
     private function payload(MediaProcessingLog $run): string

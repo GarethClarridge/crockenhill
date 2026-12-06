@@ -12,6 +12,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SongVideo;
+use App\Services\Media\RecordedVideoOutput;
 use App\Support\CanonicalJson;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -46,6 +47,7 @@ final class HistoricRerunWatch
         private readonly HistoricStagingContextRegistry $staging,
         private readonly StagedSourceVerification $source,
         private readonly HistoricRoundStorage $storage,
+        private readonly RecordedVideoOutput $outputs,
     ) {}
 
     /**
@@ -100,7 +102,13 @@ final class HistoricRerunWatch
         [$custody, $runs, $memberStages] = $this->custody($snapshot, $state['parked'] ?? [], $diskUnverified);
         $conditions = [...$conditions, ...$custody];
 
-        ['missing' => $missing, 'pending' => $pending] = $diskUnverified ? ['missing' => [], 'pending' => []] : $this->files($snapshot);
+        ['missing' => $missing, 'pending' => $pending, 'unsettled' => $unsettled] = $diskUnverified
+            ? ['missing' => [], 'pending' => [], 'unsettled' => []]
+            : $this->files($snapshot, $memberStages);
+        foreach ($unsettled as $file) {
+            $conditions[] = $this->finding($file['kind'], "run {$file['run_id']}: {$file['label']}", 'isolate', [$file['run_id']], 'cut', $file, CanonicalJson::hash([$file['kind'], $file['run_id'], $file['disk'], $file['path']]));
+        }
+
         foreach ($pending as $file) {
             $conditions[] = $this->finding('promotion_pending', "published file still in staging: {$file['label']} (pending: its chain is still running)", 'pending', [$file['run_id']], 'cut', [...$file, 'expected_transition' => 'promotion'], CanonicalJson::hash($file));
         }
@@ -545,9 +553,10 @@ final class HistoricRerunWatch
     }
 
     /**
-     * @return array{missing: list<array{label: string, run_id: int, asset: string, asset_id: int, field: string, disk: string, path: string, public: bool, in_staging: bool}>, pending: list<array{label: string, run_id: int, asset: string, asset_id: int, field: string, disk: string, path: string, public: bool, in_staging: bool}>}
+     * @param  array<int, string>  $memberStages  Each member's stage in this pass; a member it has cut answers for where its outputs settled
+     * @return array{missing: list<array{label: string, run_id: int, asset: string, asset_id: int, field: string, disk: string, path: string, public: bool, in_staging: bool, record_key: ?string}>, pending: list<array{label: string, run_id: int, asset: string, asset_id: int, field: string, disk: string, path: string, public: bool, in_staging: bool, record_key: ?string}>, unsettled: list<array{kind: string, label: string, run_id: int, asset: string, asset_id: int, field: string, disk: string, path: string, public: bool, record_key: ?string}>}
      */
-    private function files(HistoricRerunSnapshot $snapshot): array
+    private function files(HistoricRerunSnapshot $snapshot, array $memberStages = []): array
     {
         $runs = MediaProcessingLog::query()->whereIn('id', $snapshot->membership)->get(['id', 'processing_id', 'processing_metadata', 'status'])->keyBy('id');
         $runIds = $runs->pluck('id', 'processing_id');
@@ -556,7 +565,7 @@ final class HistoricRerunWatch
         $sermons = Sermon::query()->whereIn('livestream_processing_id', $runs->pluck('processing_id')->filter())->whereNotNull('asset_disk')->get();
         foreach ($sermons as $sermon) {
             foreach (['video_file_path', 'audio_file_path'] as $field) {
-                $files[] = ['run_id' => $runIds[$sermon->livestream_processing_id], 'asset' => 'sermon', 'asset_id' => $sermon->id, 'field' => $field, 'disk' => (string) $sermon->asset_disk, 'path' => $sermon->{$field}, 'public' => $sermon->publication_state->value === 'published'];
+                $files[] = ['run_id' => $runIds[$sermon->livestream_processing_id], 'asset' => 'sermon', 'asset_id' => $sermon->id, 'field' => $field, 'disk' => (string) $sermon->asset_disk, 'path' => $sermon->{$field}, 'public' => $sermon->publication_state->value === 'published', 'record_key' => null];
             }
         }
 
@@ -568,7 +577,7 @@ final class HistoricRerunWatch
         foreach ($songVideos as $video) {
             $runId = $video->serviceSection?->media_processing_log_id;
             if ($runId !== null) {
-                $files[] = ['run_id' => $runId, 'asset' => 'song video', 'asset_id' => $video->id, 'field' => 'video_file_path', 'disk' => (string) $video->asset_disk, 'path' => $video->video_file_path, 'public' => $video->publication_state->value === 'published'];
+                $files[] = ['run_id' => $runId, 'asset' => 'song video', 'asset_id' => $video->id, 'field' => 'video_file_path', 'disk' => (string) $video->asset_disk, 'path' => $video->video_file_path, 'public' => $video->publication_state->value === 'published', 'record_key' => 'section_'.$video->service_section_id];
             }
         }
 
@@ -587,12 +596,14 @@ final class HistoricRerunWatch
                             config('media-processing.storage.historic_staging_disk'),
                             config('media-processing.storage.historic_quarantine_disk'),
                         ], true),
+                    'record_key' => $field === 'extracted_video_path' ? 'section_'.$section->id : null,
                 ];
             }
         }
 
         $missing = [];
         $pending = [];
+        $unsettled = [];
         $seen = [];
         foreach ($files as $file) {
             $key = CanonicalJson::hash([$file['run_id'], $file['disk'], $file['path']]);
@@ -608,6 +619,15 @@ final class HistoricRerunWatch
 
             $root = $run->historicStagingContext()?->batchRoot;
             $label = $this->missingFile($file['disk'], $file['path'], $root, "{$file['asset']} {$file['asset_id']} {$file['field']}");
+            if ($label === null && is_string($file['path']) && ($memberStages[$file['run_id']] ?? null) === 'cut') {
+                $unsettledKind = $this->unsettledOutput($run, $file);
+                if ($unsettledKind !== null) {
+                    $unsettled[] = [...$file, 'kind' => $unsettledKind, 'label' => $unsettledKind === 'output_left_on_staging'
+                        ? "{$file['asset']} {$file['asset_id']} {$file['field']} left on staging ({$file['disk']}:{$file['path']}) after this pass cut it"
+                        : "{$file['asset']} {$file['asset_id']} {$file['field']} is bound to {$file['disk']}:{$file['path']} but its output record names another place"];
+                }
+            }
+
             if ($label === null || ! is_string($file['path'])) {
                 continue;
             }
@@ -621,7 +641,35 @@ final class HistoricRerunWatch
             }
         }
 
-        return ['missing' => $missing, 'pending' => $pending];
+        return ['missing' => $missing, 'pending' => $pending, 'unsettled' => $unsettled];
+    }
+
+    /**
+     * Why an output of a member this pass has cut has not settled where promotion puts it: still
+     * bound to working staging, or bound somewhere its run's output record does not name. A file
+     * found where its row points passed the missing-file check either way, which is how run 956's
+     * talk, published after its run promoted, let the canary's cut be approved (2026-12-06).
+     *
+     * @param  array<string, mixed>  $file
+     */
+    private function unsettledOutput(MediaProcessingLog $run, array $file): ?string
+    {
+        if ($file['disk'] === config('media-processing.storage.historic_staging_disk')) {
+            return 'output_left_on_staging';
+        }
+
+        $key = $file['record_key'];
+        if ($file['asset'] === 'sermon' && $file['field'] === 'video_file_path') {
+            $sermon = Sermon::query()->find($file['asset_id']);
+            $key = $sermon instanceof Sermon ? $this->outputs->keyForSermonVideo($run, $sermon, (string) $file['path']) : null;
+        }
+
+        $record = is_string($key) ? ($run->processing_metadata?->toArray()['media_outputs'][$key] ?? null) : null;
+        if (! is_array($record)) {
+            return null;
+        }
+
+        return [$record['disk'] ?? null, $record['path'] ?? null] === [$file['disk'], $file['path']] ? null : 'output_record_disagrees';
     }
 
     private function isInStaging(mixed $path, ?string $batchRoot): bool

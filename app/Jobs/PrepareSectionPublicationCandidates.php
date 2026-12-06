@@ -79,6 +79,15 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
     public int $timeout = 1800;
 
+    /**
+     * A historic run's automatic publications, run next in its chain so that promotion, later in
+     * the chain, finds what they publish. Queued apart, a talk published after its run promoted
+     * and stayed on staging (runs 956 and 964, 2026-12-06).
+     *
+     * @var list<AutoPublishServiceSection>
+     */
+    private array $chainedPublications = [];
+
     public function __construct(
         public MediaProcessingLog $processingLog,
         public bool $standalone = false,
@@ -380,6 +389,14 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                     );
                 }
 
+                if ($this->processingLog->historic_import_operation_id !== null) {
+                    $this->chainedPublications[] = (new AutoPublishServiceSection($section->id, publishWithinChain: true))
+                        ->onQueue(app(HistoricProcessingThroughput::class)->queueForClass(AutoPublishServiceSection::class));
+                    $autoPublishCount++;
+
+                    continue;
+                }
+
                 $autoPublish = AutoPublishServiceSection::dispatch($section->id);
                 $historicQueue = app(HistoricProcessingThroughput::class)
                     ->historicQueueFor(AutoPublishServiceSection::class);
@@ -411,6 +428,13 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES,
             sprintf('Prepared %d approval candidate(s), dispatched %d auto-publish job(s)', $pendingApprovalCount, $autoPublishCount)
         );
+
+        if (! $this->standalone) {
+            foreach (array_reverse($this->chainedPublications) as $publication) {
+                $this->prependToChain($publication);
+            }
+        }
+
         $this->finishStandalonePreparation();
     }
 
@@ -731,6 +755,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         $processingId = $processingLog->processing_id;
 
         Bus::chain([
+            ...$this->chainedPublications,
             (new PromoteHistoricAssets($processingLog))->onQueue($throughput->queueForClass(PromoteHistoricAssets::class)),
             (new CleanupTemporaryFiles($processingLog))->onQueue($throughput->queueForClass(CleanupTemporaryFiles::class)),
         ])->catch(static function (Throwable $exception) use ($processingId): void {

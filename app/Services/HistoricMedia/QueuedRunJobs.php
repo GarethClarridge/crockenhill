@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\HistoricMedia;
 
 use App\Jobs\AutoPublishServiceSection;
+use App\Jobs\PublishApprovedServiceSection;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use Illuminate\Support\Facades\Redis;
@@ -31,8 +32,10 @@ class QueuedRunJobs
     {
         $command = is_array($payload) ? ($payload['data']['command'] ?? null) : null;
 
-        if (($payload['displayName'] ?? null) === AutoPublishServiceSection::class
-            && is_string($command) && preg_match('/"serviceSectionId";i:(\d+);/', $command, $section) === 1) {
+        // A section's publish names only its section. PublishApprovedServiceSection's property is
+        // private, so its serialised name carries a class prefix before `serviceSectionId`.
+        if (in_array($payload['displayName'] ?? null, [AutoPublishServiceSection::class, PublishApprovedServiceSection::class], true)
+            && is_string($command) && preg_match('/serviceSectionId";i:(\d+);/', $command, $section) === 1) {
             $runId = ServiceSection::query()->whereKey((int) $section[1])->value('media_processing_log_id');
 
             return is_int($runId) ? [$runId] : [];

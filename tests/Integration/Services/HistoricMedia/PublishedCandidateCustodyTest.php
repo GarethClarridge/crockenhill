@@ -12,6 +12,7 @@ use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
+use App\Jobs\PromoteHistoricAssets;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
@@ -79,6 +80,28 @@ class PublishedCandidateCustodyTest extends TestCase
         $this->assertRecordNames($log, $section, 'historic_quarantine', $sermon->video_file_path);
         $this->assertSame('historic_quarantine', $section->fresh()->asset_disk);
         $this->assertWatcherFindsEveryFile($log);
+    }
+
+    /**
+     * Runs 956 and 964, 2026-12-06: a talk published after its run had promoted waits for the next
+     * promotion. The job saved its own earlier copy of the run's metadata after promoting, which
+     * put the talk's output record back on staging while the file sat in quarantine.
+     */
+    #[Test]
+    public function the_promotion_job_keeps_the_record_it_moved(): void
+    {
+        [$log, $section] = $this->talk('talk video', 'talk audio');
+        app(TalkPublicationHandler::class)->publish($section);
+
+        (new PromoteHistoricAssets($log->fresh()))->handle(app(HistoricAssetPromotion::class));
+
+        $sermon = Sermon::findOrFail($section->fresh()->published_sermon_id);
+        $this->assertSame('historic_quarantine', $sermon->asset_disk);
+        $this->assertSame('talk video', Storage::disk('historic_quarantine')->get($sermon->video_file_path));
+        $this->assertRecordNames($log, $section, 'historic_quarantine', $sermon->video_file_path);
+        $record = $log->fresh()->processing_metadata->raw['media_outputs']['section_'.$section->id];
+        $this->assertSame(hash('sha256', 'talk video'), $record['sha256']);
+        $this->assertSame(1, $log->fresh()->processing_metadata->raw['historic_promotion']['sermons']);
     }
 
     #[Test]

@@ -7,6 +7,7 @@ namespace App\Actions\Publication;
 use App\Data\HistoricStagingContext;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\ServiceSectionPublicationStatus;
+use App\Jobs\AutoPublishServiceSection;
 use App\Jobs\PublishApprovedServiceSection;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\ExtractedSectionMediaChecker;
@@ -29,9 +30,12 @@ class ApproveSectionForPublication
      *
      * Returns null on success, or an error message string on failure.
      *
+     * A caller inside a run's chain publishes in that chain instead, so the run's later steps
+     * wait for the publish ({@see AutoPublishServiceSection}); it passes `$queuePublish: false`.
+     *
      * @param  array<string, mixed>|null  $auditMetadata
      */
-    public function execute(ServiceSection $section, ?array $auditMetadata = null): ?string
+    public function execute(ServiceSection $section, ?array $auditMetadata = null, bool $queuePublish = true): ?string
     {
         $error = $this->approvalBlocker($section);
         if ($error !== null) {
@@ -59,6 +63,10 @@ class ApproveSectionForPublication
         $section->metadata = ServiceSectionMetadata::fromArray($metadata);
         $section->extracted_at ??= now();
         $section->save();
+
+        if (! $queuePublish) {
+            return null;
+        }
 
         // The job takes its staging context from the queue payload, and an approval is made where
         // none is active: a historic section's clip would land outside its run's batch (1363, 10-22).
