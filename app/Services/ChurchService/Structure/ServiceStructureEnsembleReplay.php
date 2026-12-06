@@ -8,6 +8,7 @@ use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceStructure;
 use App\Models\MediaProcessingLog;
 use App\Support\ServiceArtifactDisk;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use JsonException;
 use RuntimeException;
@@ -111,11 +112,9 @@ class ServiceStructureEnsembleReplay
             'attempt_id' => $evidence['attempt_id'] ?? null,
             'input_hash' => $inputHash,
             'source_hash' => $fingerprint = EnsembleRecordingFingerprint::of($input),
-            'equivalent_source_hashes' => $this->sameRecordingHashes($fingerprint, $input, $log),
-            'oos_item_ids' => array_values(array_filter(array_map(
-                static fn (mixed $item): mixed => is_array($item) ? ($item['id'] ?? null) : null,
-                (array) ($input['oos_items'] ?? []),
-            ), 'is_int')),
+            'equivalent_source_hashes' => array_keys($earlier = $this->sameRecordingInputs($fingerprint, $input, $log)),
+            'items_by_source_hash' => $earlier,
+            'oos_items_by_id' => ServiceStructureEnsembleRulingApplier::itemsOf($input),
             'rule_version' => 'ensemble-v1-er1',
             'slots' => $outcomes,
             'structure' => $composition->structure->toArray(),
@@ -160,15 +159,17 @@ class ServiceStructureEnsembleReplay
     }
 
     /**
-     * Fingerprints an answer on this recording may still carry: the whole-input hash every answer
-     * carried until 2026-12-06, recognised through the run's own banked inputs.
+     * Fingerprints an answer on this recording may still carry, each with the order-of-service items
+     * of the input it names: the whole-input hash every answer carried until 2026-12-06, recognised
+     * through the run's own banked inputs. A banked input that cannot be read is logged with its
+     * attempt, since an answer given on it now reads as stale.
      *
      * @param  array<string, mixed>  $input
-     * @return list<string>
+     * @return array<string, array<int, array<string, mixed>>>
      */
-    private function sameRecordingHashes(string $fingerprint, array $input, ?MediaProcessingLog $log): array
+    private function sameRecordingInputs(string $fingerprint, array $input, ?MediaProcessingLog $log): array
     {
-        $hashes = [EnsembleRecordingFingerprint::legacyOf($input)];
+        $inputs = [EnsembleRecordingFingerprint::legacyOf($input) => ServiceStructureEnsembleRulingApplier::itemsOf($input)];
 
         foreach ((array) ($log?->processing_metadata?->toArray()['service_structure_ensemble'] ?? []) as $entry) {
             if (! is_array($entry) || ! is_string($entry['source_hash'] ?? null) || $entry['source_hash'] === $fingerprint) {
@@ -177,17 +178,23 @@ class ServiceStructureEnsembleReplay
 
             try {
                 $banked = $this->snapshot($entry);
-            } catch (RuntimeException|JsonException) {
+            } catch (RuntimeException|JsonException $exception) {
+                Log::warning('An earlier ensemble input could not be read, so answers given on it read as stale', [
+                    'media_processing_log_id' => $log?->id,
+                    'attempt_id' => $entry['attempt_id'] ?? null,
+                    'error' => $exception->getMessage(),
+                ]);
+
                 continue;
             }
 
             if (EnsembleRecordingFingerprint::of($banked) === $fingerprint) {
-                $hashes[] = $entry['source_hash'];
-                $hashes[] = EnsembleRecordingFingerprint::legacyOf($banked);
+                $inputs[$entry['source_hash']] = ServiceStructureEnsembleRulingApplier::itemsOf($banked);
+                $inputs[EnsembleRecordingFingerprint::legacyOf($banked)] = ServiceStructureEnsembleRulingApplier::itemsOf($banked);
             }
         }
 
-        return array_values(array_unique($hashes));
+        return $inputs;
     }
 
     /**

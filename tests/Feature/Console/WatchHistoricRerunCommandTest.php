@@ -994,6 +994,44 @@ class WatchHistoricRerunCommandTest extends TestCase
     }
 
     /**
+     * Parking a canary excludes it but keeps its completed stage; the approval its exclusion clears
+     * must not be recorded again on the same check (Codex review, 2026-12-06).
+     */
+    #[Test]
+    public function an_excluded_canary_is_not_approved_even_when_its_stage_has_settled(): void
+    {
+        $canary = $this->processingRun();
+        $next = $this->processingRun();
+        $this->snapshot([$canary->id, $next->id]);
+        $this->watch()->assertSuccessful();
+        $snapshot = HistoricRerunSnapshot::fromFile($this->absolute('before.json'));
+        $dispatch = app(HistoricRoundDispatch::class);
+        $presence = $dispatch->claimWatcher($this->absolute(''), $snapshot);
+        $send = static fn (): array => ['outcome' => 'dispatched', 'reason' => 'queued'];
+        self::assertSame('dispatched', $dispatch->attempt($this->absolute(''), $snapshot, 'cut', $canary->id, true, $send)['outcome']);
+        $this->mock(QueuedRunJobs::class)->shouldReceive('naming')->with($canary->id)->andReturn([]);
+        $canary->putCorpusRerunStamp([
+            'git_commit' => $snapshot->gitCommit,
+            'code_revision' => $snapshot->codeRevision,
+            'worker_commit' => $snapshot->gitCommit,
+            'worker_code_revision' => $snapshot->codeRevision,
+            'extraction_snapshot_file_sha256' => $snapshot->fileSha256,
+            'extraction_dispatched_at' => now()->toIso8601String(),
+            'media' => 'extracted',
+        ]);
+        File::put($this->absolute('watch-state.json'), json_encode([...$this->file('watch-state.json'), 'parked' => [$canary->id]]));
+
+        $this->artisan('historic-import:rerun-watch', [
+            'snapshot' => $this->path('before.json'), '--once' => true, '--min-free-gb' => 0, '--auto-approve' => true,
+        ])->assertSuccessful();
+
+        self::assertContains($canary->id, $this->file('watch-status.json')['dispatch']['excluded_runs']);
+        self::assertSame([], $this->file('watch-canary.json')['approved_stages'] ?? []);
+        self::assertSame('this stage is awaiting canary approval', $dispatch->attempt($this->absolute(''), $snapshot, 'cut', $next->id, false, $send)['reason']);
+        fclose($presence);
+    }
+
+    /**
      * A canary whose chain is still running has nothing wrong with it yet. "Pending" withholds a new
      * approval, but it cleared those already given: approving the cut on 2026-12-06 removed the
      * approved detection, so the next group could not be re-detected.

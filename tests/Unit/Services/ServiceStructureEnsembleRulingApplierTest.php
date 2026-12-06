@@ -88,22 +88,72 @@ class ServiceStructureEnsembleRulingApplierTest extends TestCase
 
     /**
      * The fingerprint no longer hashes the order of service, so an answer that names an item is
-     * checked against the items the service still has.
+     * checked against the item it was given on: gone, or now a different hymn under the same id,
+     * and the question opens again. Its position may move (Codex review, 2026-12-06).
      */
     #[Test]
-    public function an_answer_naming_an_order_of_service_item_the_service_no_longer_has_is_stale(): void
+    #[DataProvider('itemsSinceTheAnswer')]
+    public function an_answer_naming_an_order_of_service_item_holds_only_while_that_item_is_unchanged(?array $now, bool $holds): void
     {
         $section = [...$this->section(ServiceSectionType::ShortTalk, 100, 200)->toArray(), 'oos_item_id' => 41];
-        $ruling = $this->ruling('accept', ['sections' => [$section]]);
+        $ruling = [
+            ...$this->ruling('accept', ['sections' => [$section]]),
+            'referenced_items' => [41 => ['type' => 'song', 'title' => 'Amazing Grace', 'song_id' => 5]],
+        ];
+
+        $result = app(ServiceStructureEnsembleRulingApplier::class)->apply(
+            [...$this->proposal(), 'oos_items_by_id' => $now === null ? [42 => ['type' => 'prayer', 'title' => 'Prayer', 'song_id' => null]] : [41 => $now]],
+            [$ruling],
+        );
+
+        $this->assertCount($holds ? 1 : 0, $result['applied_rulings']);
+        $this->assertCount($holds ? 0 : 1, $result['stale_rulings']);
+    }
+
+    /** @return array<string, array{0: array<string, mixed>|null, 1: bool}> */
+    public static function itemsSinceTheAnswer(): array
+    {
+        return [
+            'unchanged' => [['type' => 'song', 'title' => 'Amazing Grace', 'song_id' => 5], true],
+            'retitled, same song' => [['type' => 'song', 'title' => 'Amazing Grace (How Sweet the Sound)', 'song_id' => 5], true],
+            'same id, another hymn' => [['type' => 'song', 'title' => 'Amazing Grace', 'song_id' => 6], false],
+            'removed from the service' => [null, false],
+        ];
+    }
+
+    /** Without a song, the item is what its type and title say it is. */
+    #[Test]
+    public function an_answer_naming_an_item_without_a_song_holds_while_its_type_and_title_hold(): void
+    {
+        $section = [...$this->section(ServiceSectionType::ShortTalk, 100, 200)->toArray(), 'oos_item_id' => 41];
+        $ruling = [...$this->ruling('accept', ['sections' => [$section]]), 'referenced_items' => [41 => ['type' => 'reading', 'title' => 'Psalm 23', 'song_id' => null]]];
         $applier = app(ServiceStructureEnsembleRulingApplier::class);
 
-        $kept = $applier->apply([...$this->proposal(), 'oos_item_ids' => [41, 42]], [$ruling]);
-        $gone = $applier->apply([...$this->proposal(), 'oos_item_ids' => [42]], [$ruling]);
+        $same = $applier->apply([...$this->proposal(), 'oos_items_by_id' => [41 => ['type' => 'reading', 'title' => ' psalm 23 ', 'song_id' => null]]], [$ruling]);
+        $other = $applier->apply([...$this->proposal(), 'oos_items_by_id' => [41 => ['type' => 'reading', 'title' => 'Psalm 24', 'song_id' => null]]], [$ruling]);
 
-        $this->assertCount(1, $kept['applied_rulings']);
-        $this->assertSame([], $gone['applied_rulings']);
-        $this->assertCount(1, $gone['stale_rulings']);
-        $this->assertCount(1, $gone['disputes']);
+        $this->assertCount(1, $same['applied_rulings']);
+        $this->assertCount(1, $other['stale_rulings']);
+    }
+
+    /**
+     * An answer given before answers recorded their items finds them in the input its whole-input
+     * fingerprint names; with no such record it cannot be checked, so the question opens again.
+     */
+    #[Test]
+    public function an_older_answer_is_checked_against_the_items_of_the_input_it_was_given_on(): void
+    {
+        $section = [...$this->section(ServiceSectionType::ShortTalk, 100, 200)->toArray(), 'oos_item_id' => 41];
+        $ruling = [...$this->ruling('accept', ['sections' => [$section]]), 'source_hash' => 'old-whole-input'];
+        $current = [41 => ['type' => 'song', 'title' => 'Amazing Grace', 'song_id' => 5]];
+        $applier = app(ServiceStructureEnsembleRulingApplier::class);
+
+        $known = $applier->apply([...$this->proposal(), 'equivalent_source_hashes' => ['old-whole-input'], 'oos_items_by_id' => $current,
+            'items_by_source_hash' => ['old-whole-input' => [41 => ['type' => 'song', 'title' => 'Amazing Grace', 'song_id' => 5]]]], [$ruling]);
+        $unknown = $applier->apply([...$this->proposal(), 'equivalent_source_hashes' => ['old-whole-input'], 'oos_items_by_id' => $current], [$ruling]);
+
+        $this->assertCount(1, $known['applied_rulings']);
+        $this->assertCount(1, $unknown['stale_rulings']);
     }
 
     #[Test]

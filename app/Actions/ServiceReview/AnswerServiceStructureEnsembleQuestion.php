@@ -169,6 +169,7 @@ class AnswerServiceStructureEnsembleQuestion
                     'revision' => ($revisions === [] ? 0 : max($revisions)) + 1,
                     'answered_at' => now()->toIso8601String(),
                 ];
+                $rulings[array_key_last($rulings)]['referenced_items'] = $this->referencedItems($evidence, $rulings[array_key_last($rulings)]['resolution']);
             }
 
             if ($newAnswers === []) {
@@ -405,5 +406,29 @@ class AnswerServiceStructureEnsembleQuestion
                     ->orWhereNotNull('extracted_audio_path')
                     ->orWhereNotNull('published_sermon_id'))
                 ->exists();
+    }
+
+    /**
+     * The order-of-service items an answer names, as they stood when it was given, so a later
+     * replay can tell the same item from another hymn under its id.
+     *
+     * @param  array<string, mixed>  $evidence
+     * @param  array<string, mixed>|null  $resolution
+     * @return array<int, array{type: mixed, title: mixed, song_id: mixed}>
+     */
+    private function referencedItems(array $evidence, ?array $resolution): array
+    {
+        $named = [];
+        foreach ((array) ($resolution['sections'] ?? []) as $section) {
+            if (is_array($section) && is_numeric($section['oos_item_id'] ?? null)) {
+                $named[] = (int) $section['oos_item_id'];
+            }
+        }
+
+        if ($named === []) {
+            return [];
+        }
+
+        return array_intersect_key(ServiceStructureEnsembleRulingApplier::itemsOf($this->replay->snapshot($evidence)), array_flip($named));
     }
 }

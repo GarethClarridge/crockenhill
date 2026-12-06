@@ -69,7 +69,7 @@ class ServiceStructureEnsembleRulingApplier
             $key = $ruling['ruling_key'] ?? null;
 
             if (! is_string($key) || ! is_array($ruling['scope'] ?? null) || ! in_array($ruling['source_hash'] ?? null, $sameRecording, true)
-                || self::namesAbsentItem($ruling, $proposal['oos_item_ids'] ?? null)) {
+                || self::namesChangedItem($ruling, $proposal)) {
                 $stale[] = $ruling;
 
                 continue;
@@ -779,26 +779,84 @@ class ServiceStructureEnsembleRulingApplier
     }
 
     /**
-     * Whether an answer names an order-of-service item the service no longer has. The recording
-     * fingerprint does not hash the order of service, so the items an answer leans on are checked here.
+     * The order-of-service items an input holds, by id, as an answer leans on them.
+     *
+     * @param  array<string, mixed>  $input  an ensemble input, as stored
+     * @return array<int, array{type: mixed, title: mixed, song_id: mixed}>
+     */
+    public static function itemsOf(array $input): array
+    {
+        $items = [];
+
+        foreach ((array) ($input['oos_items'] ?? []) as $item) {
+            if (is_array($item) && is_int($item['id'] ?? null)) {
+                $items[$item['id']] = ['type' => $item['type'] ?? null, 'title' => $item['title'] ?? null, 'song_id' => $item['song_id'] ?? null];
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * Whether an answer names an order-of-service item that is gone or no longer the item it was
+     * given on. The recording fingerprint does not hash the order of service, so an item can keep
+     * its id and become another hymn (Codex review, 2026-12-06). A moved position does not matter.
+     * An answer whose items cannot be recovered cannot be checked, so its question opens again.
      *
      * @param  array<string, mixed>  $ruling
+     * @param  array<string, mixed>  $proposal
      */
-    private static function namesAbsentItem(array $ruling, mixed $itemIds): bool
+    private static function namesChangedItem(array $ruling, array $proposal): bool
     {
-        if (! is_array($itemIds)) {
+        $current = $proposal['oos_items_by_id'] ?? null;
+
+        if (! is_array($current)) {
             return false;
         }
 
+        $named = [];
         foreach ((array) ($ruling['resolution']['sections'] ?? []) as $section) {
             $id = is_array($section) ? ($section['oos_item_id'] ?? null) : null;
+            if (is_numeric($id)) {
+                $named[] = (int) $id;
+            }
+        }
 
-            if ($id !== null && ! in_array((int) $id, array_map('intval', $itemIds), true)) {
+        if ($named === []) {
+            return false;
+        }
+
+        $then = $ruling['referenced_items'] ?? ($proposal['items_by_source_hash'][(string) ($ruling['source_hash'] ?? '')] ?? null);
+
+        if (! is_array($then)) {
+            return true;
+        }
+
+        foreach ($named as $id) {
+            $was = $then[$id] ?? null;
+            $now = $current[$id] ?? null;
+
+            if (! is_array($was) || ! is_array($now) || ! self::sameItem($was, $now)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * @param  array<string, mixed>  $was
+     * @param  array<string, mixed>  $now
+     */
+    private static function sameItem(array $was, array $now): bool
+    {
+        if (($was['song_id'] ?? null) !== null || ($now['song_id'] ?? null) !== null) {
+            return is_numeric($was['song_id'] ?? null) && is_numeric($now['song_id'] ?? null) && (int) $was['song_id'] === (int) $now['song_id'];
+        }
+
+        $normal = static fn (mixed $text): string => (string) preg_replace('/\s+/u', ' ', mb_strtolower(trim((string) $text)));
+
+        return $normal($was['type'] ?? '') === $normal($now['type'] ?? '') && $normal($was['title'] ?? '') === $normal($now['title'] ?? '');
     }
 
     /**

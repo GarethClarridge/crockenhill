@@ -1150,6 +1150,51 @@ class DetectServiceStructureTest extends TestCase
         $this->assertCount(1, $latest['composition']['stale_rulings']);
     }
 
+    /**
+     * An answer that names an order-of-service item records the item as it stood, and holds only
+     * while the service's item is still that one: the recording fingerprint does not hash the
+     * order of service (Codex review, 2026-12-06).
+     */
+    #[Test]
+    public function an_answer_naming_an_item_records_it_and_reopens_once_the_item_is_another(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        $service = ChurchService::factory()->create();
+        $item = ChurchServiceItem::factory()->create(['church_service_id' => $service->id, 'type' => 'custom', 'title' => 'Reading: Luke 15', 'position' => 2]);
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create(['church_service_id' => $service->id]);
+        $this->storeTranscript($log);
+        $this->coveringSegments($log);
+        $draws = fn (): array => [...array_fill(0, 2, ServiceStructure::fromSections([
+            $this->section('welcome', 0.0, 120.0),
+            $this->referencedSection('bible_reading', 420.0, 590.0, readingReference: 'Psalm 23', oosItemId: (int) $item->id),
+            $this->referencedSection('sermon', 600.0, 2200.0, sermonReference: 'Luke 15:1-10'),
+            $this->section('song', 2210.0, 2400.0),
+        ], model: 'mock')), ...array_fill(0, 2, ServiceStructure::fromSections([
+            $this->section('welcome', 0.0, 120.0),
+            $this->referencedSection('bible_reading', 420.0, 590.0, readingReference: 'Luke 15:1-10', oosItemId: (int) $item->id),
+            $this->referencedSection('sermon', 600.0, 2200.0, sermonReference: 'Luke 15:1-10'),
+            $this->section('song', 2210.0, 2400.0),
+        ], model: 'mock'))];
+        MockServiceStructureService::useStructureSequence(...[$draws()[0], $draws()[2], $draws()[1], $draws()[3]]);
+        $this->runJob($log);
+        $dispute = collect($log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'][0]['composition']['disputes'] ?? [])->firstWhere('type', 'bible_reading');
+        $this->assertIsArray($dispute);
+
+        app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', User::factory()->admin()->create(), slot: 1);
+
+        $ruling = $log->fresh()->processing_metadata->toArray()['service_structure_ensemble_rulings'][0];
+        $this->assertSame('Reading: Luke 15', $ruling['referenced_items'][$item->id]['title']);
+
+        $item->update(['title' => 'Reading: Acts 2']);
+        MockServiceStructureService::useStructureSequence(...[$draws()[0], $draws()[2], $draws()[1], $draws()[3]]);
+        $this->runJob($log->fresh());
+
+        $bank = $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'] ?? [];
+        $latest = end($bank);
+        $this->assertSame([], $latest['composition']['applied_rulings']);
+        $this->assertCount(1, $latest['composition']['stale_rulings']);
+    }
+
     /** The same recording heard again: the words differ, the times do not. */
     private function storeRetranscript(MediaProcessingLog $log): void
     {
@@ -2807,6 +2852,7 @@ class DetectServiceStructureTest extends TestCase
         float $end,
         ?string $readingReference = null,
         ?string $sermonReference = null,
+        ?int $oosItemId = null,
     ): ServiceStructureSection {
         $section = ServiceStructureSection::fromArray([
             'type' => $type,
@@ -2815,6 +2861,7 @@ class DetectServiceStructureTest extends TestCase
             'confidence' => 0.95,
             'reading_reference' => $readingReference,
             'sermon_reference' => $sermonReference,
+            'oos_item_id' => $oosItemId,
         ]);
 
         assert($section instanceof ServiceStructureSection);

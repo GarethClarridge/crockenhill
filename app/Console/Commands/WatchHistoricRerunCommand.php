@@ -279,7 +279,7 @@ class WatchHistoricRerunCommand extends Command
             default => null,
         };
 
-        if (! $dispatch->watcherIsRunning($directory, $snapshot)
+        if (! $dispatch->watcherIsRunning($directory, $snapshot) || in_array($canaryId, $result['excluded_runs'], true)
             || $completed === null || $completed !== ($selection['dispatched_stage'] ?? null) || $result['held_stages'][$completed] || $result['pause'] !== []
             || $this->canaryHasFailure($canaryId, $result['exceptions'])
             || $queued->naming($canaryId) !== [] || ! $this->hasCanaryEvidence($canaryId, $snapshot, $completed)) {
