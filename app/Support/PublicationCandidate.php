@@ -9,6 +9,7 @@ use App\Enums\MediaOutputKind;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Models\SongVideo;
 use App\Services\ChurchService\DeadFeedExcision;
 use App\Services\Media\Audio\AudioTreatmentSettings;
 use Illuminate\Support\Facades\Storage;
@@ -238,13 +239,26 @@ final class PublicationCandidate
      * Whether the section holds a candidate that is not the cut its published song came from: a replacement
      * waiting for review while the earlier clip stays public. The section's media then belongs to the
      * replacement, not to the published song.
+     *
+     * A song published before songs recorded their cut (2026-09) has no record of it; its replacement is a
+     * candidate in another file than the song video's (canary 991 §1169, 2026-12-06).
      */
     public static function isUnpublishedReplacement(ServiceSection $section): bool
     {
         $candidateId = self::id($section);
         $publishedId = $section->metadata?->raw['song_video_extraction']['candidate_id'] ?? null;
 
-        return $candidateId !== null && is_string($publishedId) && $publishedId !== '' && $publishedId !== $candidateId;
+        if ($candidateId === null) {
+            return false;
+        }
+
+        if (is_string($publishedId) && $publishedId !== '') {
+            return $publishedId !== $candidateId;
+        }
+
+        $songVideoPath = SongVideo::query()->where('service_section_id', $section->id)->value('video_file_path');
+
+        return is_string($songVideoPath) && self::holdsCutOtherThan($section, $songVideoPath);
     }
 
     /**

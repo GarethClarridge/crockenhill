@@ -253,6 +253,38 @@ class PublishedCandidateCustodyTest extends TestCase
         $this->assertRecordNames($log, $section, 'historic_quarantine', $path);
     }
 
+    /**
+     * Canary 991 §1169, 2026-12-06: a song published in September, before songs recorded the cut
+     * they published, was cut again and the new clip held for review. Promotion did not take it for
+     * a replacement, so staging cleanup deleted the only copy. With or without that record, a held
+     * replacement goes to quarantine.
+     */
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function a_held_replacement_for_a_published_song_is_promoted(bool $publishedSongHasARecord): void
+    {
+        [$log, $section] = $this->candidateSection('the song', 'unused', null, ServiceSectionType::Song);
+        app(SongPublicationHandler::class)->publish(PublicationCandidateFixture::recordDigests($section));
+        $songVideo = SongVideo::query()->where('service_section_id', $section->id)->sole();
+        $section = $section->fresh();
+        if (! $publishedSongHasARecord) {
+            $metadata = $section->metadata->toArray();
+            unset($metadata['song_video_extraction']);
+            $section->metadata = ServiceSectionMetadata::fromArray($metadata);
+            $section->save();
+        }
+
+        $section = $this->recut($log, $section->fresh(), 'the corrected song', 'unused', null);
+        $candidatePath = (string) $section->extracted_video_path;
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $this->assertSame('the corrected song', Storage::disk('historic_quarantine')->get($candidatePath));
+        $this->assertSame('historic_quarantine', $section->fresh()->asset_disk);
+        $this->assertSame('the song', Storage::disk('historic_quarantine')->get($songVideo->fresh()->video_file_path));
+        $this->assertSame(ServiceSectionPublicationStatus::Published, $section->fresh()->publication_status);
+    }
+
     private function supersede(ServiceSection $section, Sermon $previous): void
     {
         $section->published_sermon_id = null;
