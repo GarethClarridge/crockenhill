@@ -12,6 +12,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SongVideo;
+use App\Support\PublicationCandidate;
 use App\Services\Media\RecordedVideoOutput;
 use App\Support\CanonicalJson;
 use Illuminate\Support\Carbon;
@@ -669,7 +670,32 @@ final class HistoricRerunWatch
             return null;
         }
 
-        return [$record['disk'] ?? null, $record['path'] ?? null] === [$file['disk'], $file['path']] ? null : 'output_record_disagrees';
+        if ([$record['disk'] ?? null, $record['path'] ?? null] === [$file['disk'], $file['path']]) {
+            return null;
+        }
+
+        return $this->recordNamesHeldReplacement($file, $record) ? null : 'output_record_disagrees';
+    }
+
+    /**
+     * A song re-cut and held for review keeps its earlier clip public: the section's record names the
+     * held replacement, which the section itself is bound to, not the published song video (961 §825,
+     * 976 §958, 2026-12-06).
+     *
+     * @param  array<string, mixed>  $file
+     * @param  array<mixed>  $record
+     */
+    private function recordNamesHeldReplacement(array $file, array $record): bool
+    {
+        if ($file['asset'] !== 'song video') {
+            return false;
+        }
+
+        $section = SongVideo::query()->find((int) $file['asset_id'])?->serviceSection;
+
+        return $section instanceof ServiceSection
+            && PublicationCandidate::isUnpublishedReplacement($section)
+            && [$record['disk'] ?? null, $record['path'] ?? null] === [$section->extractedAssetDisk(), $section->extracted_video_path];
     }
 
     private function isInStaging(mixed $path, ?string $batchRoot): bool

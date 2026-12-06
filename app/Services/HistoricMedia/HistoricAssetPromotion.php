@@ -8,6 +8,7 @@ use App\Data\ServiceSectionMetadata;
 use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionPublicationStatus;
+use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
@@ -592,6 +593,20 @@ final class HistoricAssetPromotion
      * Whether a published talk was cut again since it published: its section names a candidate that
      * is not the sermon's file. Talks record no published candidate id, as songs do.
      */
+    /**
+     * A prepared talk still waiting on a detail (its speaker or type) never enters approval, but its
+     * candidate is the file that publishes once the detail is settled (961 §827, 2026-12-06).
+     */
+    private function isTalkHeldBackFromApproval(ServiceSection $section): bool
+    {
+        $path = $section->extracted_video_path ?? $section->extracted_audio_path;
+
+        return $section->publication_status === ServiceSectionPublicationStatus::NotApplicable
+            && $section->section_type === ServiceSectionType::ShortTalk
+            && is_string($path)
+            && str_starts_with($path, 'section-publications/');
+    }
+
     private function holdsNewerTalkCandidate(ServiceSection $section): bool
     {
         $sermon = $section->published_sermon_id === null ? null : Sermon::query()->find($section->published_sermon_id);
@@ -634,6 +649,7 @@ final class HistoricAssetPromotion
             ->whereIn('publication_status', [
                 ServiceSectionPublicationStatus::PendingApproval->value,
                 ServiceSectionPublicationStatus::Published->value,
+                ServiceSectionPublicationStatus::NotApplicable->value,
             ])
             ->where(function (Builder $query): void {
                 $query->whereNotNull('extracted_video_path')
@@ -644,6 +660,7 @@ final class HistoricAssetPromotion
             // A published section is here only for a replacement held for review: its published song
             // promotes through its own record.
             ->filter(fn (ServiceSection $section): bool => $section->publication_status === ServiceSectionPublicationStatus::PendingApproval
+                || $this->isTalkHeldBackFromApproval($section)
                 || PublicationCandidate::isUnpublishedReplacement($section)
                 || $this->holdsNewerTalkCandidate($section))
             ->values();

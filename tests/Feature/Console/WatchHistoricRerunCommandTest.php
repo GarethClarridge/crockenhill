@@ -8,6 +8,7 @@ use App\Data\HistoricStagingContext;
 use App\Enums\ContentHoldCheck;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
+use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\PromoteHistoricAssets;
@@ -781,6 +782,46 @@ class WatchHistoricRerunCommandTest extends TestCase
         $status = $this->file('watch-status.json');
         self::assertSame([$run->id], $status['dispatch']['excluded_runs']);
         self::assertSame('isolate', collect($status['exceptions'])->firstWhere('kind', 'output_record_disagrees')['action']);
+    }
+
+    /**
+     * A re-cut song held for review keeps its earlier clip public; the section's record then names the
+     * held replacement, not the published song video, and both are in quarantine (961 §825, 976 §958,
+     * 2026-12-06).
+     */
+    #[Test]
+    public function a_published_song_whose_replacement_is_held_for_review_is_not_isolated(): void
+    {
+        $run = $this->processingRun();
+        $this->stageRun($run);
+        $section = $this->section($run, ServiceSectionType::Song, 300, 420);
+        $held = 'section-publications/'.$section->id.'-abc/held/video.mp4';
+        Storage::disk('historic_quarantine')->put($held, 'held cut');
+        $outputs = app(RecordedVideoOutput::class);
+        $outputs->record($run->fresh(), 'section_'.$section->id, 'historic_quarantine', $held, $outputs->provenance($run->fresh()));
+        $section->forceFill([
+            'asset_disk' => 'historic_quarantine',
+            'extracted_video_path' => $held,
+            'publication_status' => ServiceSectionPublicationStatus::Published,
+            'published_at' => now(),
+            'extracted_at' => now(),
+            'metadata' => [
+                'publication_candidate_extraction' => ['candidate_id' => 'held-cut'],
+                'song_video_extraction' => ['candidate_id' => 'published-cut'],
+                'song_publication_review' => ['reasons' => [['kind' => 'song_loudness_missed', 'detail' => 'off target']]],
+            ],
+        ])->save();
+        SongVideo::factory()->quarantined()->create(['service_section_id' => $section->id, 'asset_disk' => 'historic_quarantine', 'video_file_path' => 'sermons/songs/1/published.mp4']);
+        Storage::disk('historic_quarantine')->put('sermons/songs/1/published.mp4', 'published cut');
+        $this->snapshot([$run->id]);
+        $this->watch()->assertSuccessful();
+
+        $run->putCorpusRerunStamp(['grounds' => 'corpus_rerun', 'git_commit' => $this->snapshotCommit(), 'code_revision' => $this->snapshotRevision(), 'dispatched_at' => now()->toIso8601String(), 'media' => 'extracted']);
+        $this->watch()->assertSuccessful();
+
+        $status = $this->file('watch-status.json');
+        self::assertSame([], $status['dispatch']['excluded_runs']);
+        self::assertNull(collect($status['exceptions'])->firstWhere('kind', 'output_record_disagrees'));
     }
 
     #[Test]

@@ -485,6 +485,57 @@ class HistoricAssetPromotionTest extends TestCase
         Storage::disk('historic_staging')->assertMissing($path);
     }
 
+    /**
+     * A talk whose speaker is still to be chosen never enters approval, so it is not pending; its
+     * prepared candidate is still the file that publishes once the speaker is chosen, and it was
+     * left on staging (961 §827, 2026-12-06). Promotion moves it without touching its status.
+     */
+    #[Test]
+    public function a_prepared_talk_held_back_from_approval_moves_to_quarantine_with_its_status_unchanged(): void
+    {
+        [$log] = $this->historicRun();
+        $this->stage('sermons/video/pilot.mp4', 'sermon bytes');
+        $path = 'section-publications/827-abc/video.mp4';
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'asset_disk' => 'historic_staging',
+            'extracted_video_path' => $path,
+        ]);
+        Storage::disk('historic_staging')->put($path, 'talk awaiting a speaker');
+
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $talk->refresh();
+        $this->assertSame('historic_quarantine', $talk->asset_disk);
+        $this->assertSame(ServiceSectionPublicationStatus::NotApplicable, $talk->publication_status);
+        $this->assertSame('talk awaiting a speaker', Storage::disk('historic_quarantine')->get($path));
+        Storage::disk('historic_staging')->assertMissing($path);
+    }
+
+    /** A section that publishes nothing keeps no candidate: a stray path on one is not promoted as one. */
+    #[Test]
+    public function a_non_talk_section_outside_approval_is_not_promoted_as_a_held_candidate(): void
+    {
+        [$log] = $this->historicRun();
+        $this->stage('sermons/video/pilot.mp4', 'sermon bytes');
+        $path = 'section-publications/900-abc/video.mp4';
+        $prayer = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::Prayer->value,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'asset_disk' => 'historic_staging',
+            'extracted_video_path' => $path,
+        ]);
+        Storage::disk('historic_staging')->put($path, 'prayer');
+
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $this->assertSame('historic_staging', $prayer->fresh()->asset_disk);
+        Storage::disk('historic_staging')->assertExists($path);
+    }
+
     #[Test]
     public function held_replacement_keeps_its_own_bytes_and_identity_during_historic_promotion(): void
     {
