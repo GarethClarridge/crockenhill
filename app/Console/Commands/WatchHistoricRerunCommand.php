@@ -33,6 +33,7 @@ class WatchHistoricRerunCommand extends Command
         {--min-free-gb=10 : Pause writers below this many GB on a shared local volume}
         {--reserved-headroom-gb=2 : Withhold dispatch within this many GB of the pause floor}
         {--approve-canary= : Record operator approval to expand through the named canary’s completed stage}
+        {--auto-approve : Record the approval of each canary stage once it settles with nothing open against it}
         {--stop= : Latch a manual stop and pause the round queues now}';
 
     protected $description = 'Watch a corpus re-run, record exceptions and control new dispatch';
@@ -54,6 +55,7 @@ class WatchHistoricRerunCommand extends Command
         $directory = dirname($snapshotPath);
         $raised = $this->option('stop');
         $approval = $this->option('approve-canary');
+        $autoApprove = (bool) $this->option('auto-approve');
         $once = $this->option('once') || $approval !== null;
 
         if (! is_numeric($this->option('min-free-gb')) || $minimumFree < 0 || ! is_numeric($this->option('reserved-headroom-gb'))) {
@@ -79,7 +81,7 @@ class WatchHistoricRerunCommand extends Command
         }
 
         try {
-            return $this->observe($watch, $dispatch, $queued, $snapshot, $directory, $interval, $minimumFree, $headroom, $approval, $once);
+            return $this->observe($watch, $dispatch, $queued, $snapshot, $directory, $interval, $minimumFree, $headroom, $approval, $once, $autoApprove);
         } finally {
             if ($presence !== null) {
                 fclose($presence);
@@ -98,6 +100,7 @@ class WatchHistoricRerunCommand extends Command
         float $headroom,
         mixed $approval,
         bool $once,
+        bool $autoApprove = false,
     ): int {
         $state = $this->state($watch, $dispatch, $snapshot, $directory.'/watch-state.json');
         $statusPath = $directory.'/watch-status.json';
@@ -113,7 +116,7 @@ class WatchHistoricRerunCommand extends Command
 
                 $latched = $this->observePause($watch, $dispatch, $directory);
                 $result['pause'] = $latched;
-                $approvalProblem = $this->publish($dispatch, $queued, $directory, $snapshot, $result, $interval, $approval);
+                $approvalProblem = $this->publish($dispatch, $queued, $directory, $snapshot, $result, $interval, $approval, $autoApprove);
             } catch (Throwable $exception) {
                 $dispatch->locked($directory, function () use ($dispatch, $statusPath, $exception): void {
                     $status = $dispatch->read($statusPath);
@@ -205,9 +208,9 @@ class WatchHistoricRerunCommand extends Command
     /**
      * @param  array{stops: list<string>, warnings: list<string>, exceptions: array<string, array<string, mixed>>, held_stages: array<string, bool>, excluded_runs: list<int>, member_stages: array<int, string>, progress: array<string, mixed>, pause: array<string, mixed>}  $result
      */
-    private function publish(HistoricRoundDispatch $dispatch, QueuedRunJobs $queued, string $directory, HistoricRerunSnapshot $snapshot, array $result, int $interval, mixed $approval): ?string
+    private function publish(HistoricRoundDispatch $dispatch, QueuedRunJobs $queued, string $directory, HistoricRerunSnapshot $snapshot, array $result, int $interval, mixed $approval, bool $autoApprove = false): ?string
     {
-        return $dispatch->locked($directory, function () use ($dispatch, $queued, $directory, $snapshot, $result, $interval, $approval): ?string {
+        return $dispatch->locked($directory, function () use ($dispatch, $queued, $directory, $snapshot, $result, $interval, $approval, $autoApprove): ?string {
             $statusPath = $directory.'/watch-status.json';
             $current = $dispatch->read($statusPath);
             if (($current['dispatch']['snapshot_sha256'] ?? null) === $snapshot->fileSha256
@@ -223,23 +226,17 @@ class WatchHistoricRerunCommand extends Command
             if (($selection['snapshot_sha256'] ?? null) === $snapshot->fileSha256 && is_int($selection['run_id'] ?? null)) {
                 $canaryId = $selection['run_id'];
                 $approved = $selection['approved_stages'] ?? [];
-                if (in_array($canaryId, $result['excluded_runs'], true) || $result['pause'] !== [] || $this->canaryHasFailure($canaryId, $result['exceptions'])) {
+                // A chain still running is not a fault: "pending" withholds a new approval but keeps those given.
+                if (in_array($canaryId, $result['excluded_runs'], true) || $result['pause'] !== [] || $this->canaryHasFailure($canaryId, $result['exceptions'], pendingCounts: false)) {
                     $approved = [];
                 }
-                if ($approval !== null && (string) $canaryId === (string) $approval) {
-                    $completed = match ($result['member_stages'][$canaryId] ?? null) {
-                        'cut' => 'cut',
-                        'detected' => 'detection',
-                        'transcribed_only' => 'transcription',
-                        default => null,
-                    };
-                    if (! $dispatch->watcherIsRunning($directory, $snapshot)
-                        || $completed === null || $completed !== ($selection['dispatched_stage'] ?? null) || $result['held_stages'][$completed] || $result['pause'] !== []
-                        || $this->canaryHasFailure($canaryId, $result['exceptions'])
-                        || $queued->naming($canaryId) !== [] || ! $this->hasCanaryEvidence($canaryId, $snapshot, $completed)) {
-                        $problem = 'Canary approval withheld. The canary must settle on this snapshot and clear its exceptions.';
-                    } else {
+                $named = $approval !== null && (string) $canaryId === (string) $approval;
+                if ($named || ($autoApprove && $approval === null)) {
+                    $completed = $this->settledStage($dispatch, $queued, $directory, $snapshot, $result, $selection, $canaryId);
+                    if ($completed !== null) {
                         $approved = array_values(array_unique([...$approved, $completed]));
+                    } elseif ($named) {
+                        $problem = 'Canary approval withheld. The canary must settle on this snapshot and clear its exceptions.';
                     }
                 } elseif ($approval !== null) {
                     $problem = 'Approval must name the dispatched canary for this snapshot.';
@@ -266,12 +263,40 @@ class WatchHistoricRerunCommand extends Command
         });
     }
 
-    /** @param array<string, array<string, mixed>> $exceptions */
-    private function canaryHasFailure(int $runId, array $exceptions): bool
+    /**
+     * The canary's dispatched stage, once it has settled on this snapshot's code with nothing open
+     * against it; null while it has not. An operator's approval and the watcher's own ask the same.
+     *
+     * @param  array<string, mixed>  $result
+     * @param  array<string, mixed>  $selection
+     */
+    private function settledStage(HistoricRoundDispatch $dispatch, QueuedRunJobs $queued, string $directory, HistoricRerunSnapshot $snapshot, array $result, array $selection, int $canaryId): ?string
     {
+        $completed = match ($result['member_stages'][$canaryId] ?? null) {
+            'cut' => 'cut',
+            'detected' => 'detection',
+            'transcribed_only' => 'transcription',
+            default => null,
+        };
+
+        if (! $dispatch->watcherIsRunning($directory, $snapshot)
+            || $completed === null || $completed !== ($selection['dispatched_stage'] ?? null) || $result['held_stages'][$completed] || $result['pause'] !== []
+            || $this->canaryHasFailure($canaryId, $result['exceptions'])
+            || $queued->naming($canaryId) !== [] || ! $this->hasCanaryEvidence($canaryId, $snapshot, $completed)) {
+            return null;
+        }
+
+        return $completed;
+    }
+
+    /** @param array<string, array<string, mixed>> $exceptions */
+    private function canaryHasFailure(int $runId, array $exceptions, bool $pendingCounts = true): bool
+    {
+        $actions = $pendingCounts ? ['pending', 'isolate', 'pause'] : ['isolate', 'pause'];
+
         foreach ($exceptions as $exception) {
             if ($exception['active'] && in_array($runId, $exception['members'], true)
-                && (in_array($exception['action'], ['pending', 'isolate', 'pause'], true) || ($exception['kind'] === 'job_failed' && ! ($exception['evidence']['acknowledged'] ?? false)))) {
+                && (in_array($exception['action'], $actions, true) || ($exception['kind'] === 'job_failed' && ! ($exception['evidence']['acknowledged'] ?? false)))) {
                 return true;
             }
         }

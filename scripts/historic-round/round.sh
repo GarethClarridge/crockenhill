@@ -9,7 +9,8 @@
 #   pause           pause every worker queue, then wait until no job is reserved (a cut can take 15 min)
 #   resume          resume every queue; refused while the watcher's stop file stands
 #   stop | start    latch a manual stop and shut down the round workers | start after release
-#   watch           start the watcher for ROUND_SNAPSHOT (restart it to re-read watch-state.json)
+#   watch [opts]    start the watcher for ROUND_SNAPSHOT (restart it to re-read watch-state.json);
+#                   options pass through, e.g. --auto-approve
 #   artisan ...     run an artisan command in round-tools (e.g. historic-import:rerun-extract …)
 set -euo pipefail
 
@@ -99,17 +100,18 @@ case "${1:-status}" in
         "$0" resume
         ;;
     watch)
+        shift
         dir=$(snapshot_dir)
         in_tools pkill -f "historic-import:rerun-watch" || true
-        docker exec -d -u sail -w /var/www/html "$TOOLS" sh -c 'exec php artisan historic-import:rerun-watch "$1" >> storage/logs/round-watch.log 2>&1' sh "$ROUND_SNAPSHOT/snapshot.json"
-        echo "watcher started for $ROUND_SNAPSHOT (log storage/logs/round-watch.log)"
+        docker exec -d -u sail -w /var/www/html "$TOOLS" sh -c 'snap="$1"; shift; exec php artisan historic-import:rerun-watch "$snap" "$@" >> storage/logs/round-watch.log 2>&1' sh "$ROUND_SNAPSHOT/snapshot.json" "$@"
+        echo "watcher started for $ROUND_SNAPSHOT $* (log storage/logs/round-watch.log)"
         ;;
     artisan)
         shift
         art "$@"
         ;;
     *)
-        sed -n '2,16p' "$0"
+        sed -n '2,17p' "$0"
         exit 1
         ;;
 esac

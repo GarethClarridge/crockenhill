@@ -191,6 +191,11 @@ section's composition flag), which is the pipeline's own recompute, but it is st
      `historic-import:rerun-watch <snapshot> --approve-canary=<run-id>` in `round-tools`.
      This makes a fresh check and records approval only for the canary's completed stage on
      that exact snapshot. Use the same canary to exercise another stage on that snapshot.
+   - Or start the watcher with `round.sh watch --auto-approve`: it records each canary stage's
+     approval itself once that stage settles under the same conditions, so one canary carries a
+     snapshot through detection and cutting. A finding still "pending" (a chain still running)
+     withholds a new approval but no longer clears approvals already given; an isolation, a pause
+     or an unacknowledged failed job clears them (2026-12-06).
    - Dispatch a batch of 10–15 to measure the stage. Expand to the remaining route lists and
      enable autotick only after that check. Repeat the canary on a new snapshot.
 

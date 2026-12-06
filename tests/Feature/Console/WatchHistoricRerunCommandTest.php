@@ -950,6 +950,84 @@ class WatchHistoricRerunCommandTest extends TestCase
         $this->assertNothingPaused();
     }
 
+    /**
+     * The approval is a machine check: the canary's dispatched stage settled on this snapshot's code
+     * with nothing open against it. With --auto-approve the watcher records it itself.
+     */
+    #[Test]
+    public function the_watcher_approves_a_settled_canary_stage_itself_when_asked_to(): void
+    {
+        $canary = $this->processingRun();
+        $next = $this->processingRun();
+        $this->snapshot([$canary->id, $next->id]);
+        $this->watch()->assertSuccessful();
+        $snapshot = HistoricRerunSnapshot::fromFile($this->absolute('before.json'));
+        $dispatch = app(HistoricRoundDispatch::class);
+        $presence = $dispatch->claimWatcher($this->absolute(''), $snapshot);
+        $send = static fn (): array => ['outcome' => 'dispatched', 'reason' => 'queued'];
+        $attempt = fn (int $id, bool $isCanary = false): array => $dispatch->attempt($this->absolute(''), $snapshot, 'cut', $id, $isCanary, $send);
+        $autoWatch = fn (): PendingCommand => $this->artisan('historic-import:rerun-watch', [
+            'snapshot' => $this->path('before.json'), '--once' => true, '--min-free-gb' => 0, '--auto-approve' => true,
+        ]);
+
+        self::assertSame('dispatched', $attempt($canary->id, true)['outcome']);
+        $autoWatch()->assertSuccessful();
+        self::assertSame('this stage is awaiting canary approval', $attempt($next->id)['reason'], 'An unsettled canary is not approved.');
+
+        $this->mock(QueuedRunJobs::class)->shouldReceive('naming')->with($canary->id)->andReturn([]);
+        $canary->putCorpusRerunStamp([
+            'git_commit' => $snapshot->gitCommit,
+            'code_revision' => $snapshot->codeRevision,
+            'worker_commit' => $snapshot->gitCommit,
+            'worker_code_revision' => $snapshot->codeRevision,
+            'extraction_snapshot_file_sha256' => $snapshot->fileSha256,
+            'extraction_dispatched_at' => now()->toIso8601String(),
+            'media' => 'extracted',
+        ]);
+        $this->watch()->assertSuccessful();
+        self::assertSame('this stage is awaiting canary approval', $attempt($next->id)['reason'], 'Without the option the watcher only observes.');
+
+        $autoWatch()->assertSuccessful();
+        self::assertSame(['cut'], $this->file('watch-canary.json')['approved_stages']);
+        self::assertSame('dispatched', $attempt($next->id)['outcome']);
+        fclose($presence);
+    }
+
+    /**
+     * A canary whose chain is still running has nothing wrong with it yet. "Pending" withholds a new
+     * approval, but it cleared those already given: approving the cut on 2026-12-06 removed the
+     * approved detection, so the next group could not be re-detected.
+     */
+    #[Test]
+    public function a_pending_finding_on_the_canary_keeps_the_stages_already_approved(): void
+    {
+        $canary = $this->processingRun();
+        $sibling = $this->processingRun();
+        $next = $this->processingRun();
+        $this->snapshot([$canary->id, $next->id]);
+        $this->watch()->assertSuccessful();
+        $snapshot = HistoricRerunSnapshot::fromFile($this->absolute('before.json'));
+        $dispatch = app(HistoricRoundDispatch::class);
+        $presence = $dispatch->claimWatcher($this->absolute(''), $snapshot);
+        $dispatch->write($this->absolute('watch-canary.json'), [
+            'snapshot_sha256' => $snapshot->fileSha256, 'run_id' => $canary->id, 'dispatched_stage' => 'cut', 'approved_stages' => ['detection'],
+        ]);
+
+        $canary->putCorpusRerunStamp(['grounds' => 'corpus_rerun', 'git_commit' => $this->snapshotCommit(), 'code_revision' => $this->snapshotRevision(), 'dispatched_at' => now()->toIso8601String()]);
+        $canary->forceFill(['status' => 'processing', 'superseded_at' => now(), 'superseded_by_processing_log_id' => $sibling->id])->save();
+        $this->watch()->assertSuccessful();
+
+        self::assertSame('pending', collect($this->file('watch-status.json')['exceptions'])->firstWhere('kind', 'superseded')['action']);
+        self::assertSame(['detection'], $this->file('watch-canary.json')['approved_stages']);
+        $send = static fn (): array => ['outcome' => 'dispatched', 'reason' => 'queued'];
+        self::assertSame('dispatched', $dispatch->attempt($this->absolute(''), $snapshot, 'detection', $next->id, false, $send)['outcome']);
+
+        $canary->forceFill(['status' => 'completed'])->save();
+        $this->watch()->assertSuccessful();
+        self::assertSame([], $this->file('watch-canary.json')['approved_stages'], 'A settled supersession isolates the canary and clears its approvals.');
+        fclose($presence);
+    }
+
     private function watch(): PendingCommand
     {
         return $this->artisan('historic-import:rerun-watch', ['snapshot' => $this->path('before.json'), '--once' => true, '--min-free-gb' => 0]);
