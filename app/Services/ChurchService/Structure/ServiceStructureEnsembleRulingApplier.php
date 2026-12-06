@@ -697,7 +697,7 @@ class ServiceStructureEnsembleRulingApplier
         }
 
         if (($resolution['absent'] ?? false) === true) {
-            return $target !== null;
+            return $target !== null && self::coincides($sections[$target], $answer['scope']);
         }
 
         // A settled passage is content too: reading selection follows it, so the same times with
@@ -708,6 +708,24 @@ class ServiceStructureEnsembleRulingApplier
                 && abs($section->endTime - $settled->endTime) <= self::RULING_EDGE_TOLERANCE
                 && ($settled->readingReference === null || $section->readingReference === $settled->readingReference)
                 && ($settled->sermonReference === null || $section->sermonReference === $settled->sermonReference)));
+    }
+
+    /**
+     * Whether a section is the one an answer's span names: each covers most of the other. An answer
+     * that a section was absent says nothing about a larger section that merely overlaps it (964: a
+     * separate 1746-1819 s reading answered absent removed the agreed reading from 1684 s).
+     *
+     * @param  array<string, mixed>  $scope
+     */
+    private static function coincides(ServiceStructureSection $section, array $scope): bool
+    {
+        $start = (float) ($scope['start_time'] ?? 0);
+        $end = (float) ($scope['end_time'] ?? 0);
+        $overlap = min($end, $section->endTime) - max($start, $section->startTime);
+
+        return $overlap > 0
+            && $overlap >= 0.8 * ($section->endTime - $section->startTime)
+            && $overlap >= 0.8 * ($end - $start);
     }
 
     /**

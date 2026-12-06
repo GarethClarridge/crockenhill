@@ -156,6 +156,29 @@ class ServiceStructureEnsembleRulingApplierTest extends TestCase
         $this->assertCount(1, $unknown['stale_rulings']);
     }
 
+    /**
+     * An answer that a section was absent names that section. With nothing disputed it decides
+     * only a section at its span, not a larger one that merely overlaps: 964 answered that a
+     * separate John 8 reading (1746-1819 s) was absent, and once the draws agreed on one reading
+     * from 1684 s the answer removed the whole reading (2026-12-06).
+     */
+    #[Test]
+    public function an_unpaired_absent_answer_removes_only_the_section_at_its_span(): void
+    {
+        $reading = $this->section(ServiceSectionType::BibleReading, 1684, 1820);
+        $agreed = [...$this->proposal(), 'disputes' => [], 'structure' => ServiceStructure::fromSections([$reading])->toArray()];
+        $absent = [...$this->ruling('accept', ['absent' => true]), 'scope' => ['type' => 'bible_reading', 'start_time' => 1746.0, 'end_time' => 1819.0]];
+        $applier = app(ServiceStructureEnsembleRulingApplier::class);
+
+        $wider = $applier->apply($agreed, [$absent]);
+        $same = $applier->apply([...$agreed, 'structure' => ServiceStructure::fromSections([$this->section(ServiceSectionType::BibleReading, 1746, 1819.5)])->toArray()], [$absent]);
+
+        $this->assertSame([[1684.0, 1820.0]], array_map(static fn (array $section): array => [$section['start_time'], $section['end_time']], $wider['structure']['sections']));
+        $this->assertCount(1, $wider['stale_rulings']);
+        $this->assertSame([], $same['structure']['sections']);
+        $this->assertCount(1, $same['applied_rulings']);
+    }
+
     #[Test]
     public function contradictory_answers_remain_unresolved(): void
     {
