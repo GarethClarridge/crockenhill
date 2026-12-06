@@ -59,11 +59,7 @@ class ServiceStructureEnsembleRunner
             'attempt_id' => $attempt,
             'input_path' => $inputPath,
             'input_hash' => $hash,
-            'source_hash' => hash('sha256', json_encode([
-                $input['source'] ?? null,
-                $input['oos_items'] ?? null,
-                $input['validation_context'] ?? null,
-            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)),
+            'source_hash' => EnsembleRecordingFingerprint::of(json_decode($rawInput, true, flags: JSON_THROW_ON_ERROR)),
             'artifact_disk' => ServiceArtifactDisk::name(),
             'models' => array_values($models),
             'evidence_version_hash' => hash('sha256', json_encode($input['evidence_version'], JSON_THROW_ON_ERROR)),

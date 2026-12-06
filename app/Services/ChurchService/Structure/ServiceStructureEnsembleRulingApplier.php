@@ -41,6 +41,7 @@ class ServiceStructureEnsembleRulingApplier
     public function apply(array $proposal, array $rulings, ?ChurchServiceTranscript $transcript = null): array
     {
         $sourceHash = $proposal['source_hash'] ?? null;
+        $sameRecording = [$sourceHash, ...array_values(array_filter((array) ($proposal['equivalent_source_hashes'] ?? []), 'is_string'))];
         $questions = $proposal['disputes'] ?? null;
         $majorityDecisions = $proposal['majority_decisions'] ?? [];
 
@@ -67,7 +68,8 @@ class ServiceStructureEnsembleRulingApplier
         foreach ($rulings as $ruling) {
             $key = $ruling['ruling_key'] ?? null;
 
-            if (! is_string($key) || ! is_array($ruling['scope'] ?? null) || ($ruling['source_hash'] ?? null) !== $sourceHash) {
+            if (! is_string($key) || ! is_array($ruling['scope'] ?? null) || ! in_array($ruling['source_hash'] ?? null, $sameRecording, true)
+                || self::namesAbsentItem($ruling, $proposal['oos_item_ids'] ?? null)) {
                 $stale[] = $ruling;
 
                 continue;
@@ -774,6 +776,29 @@ class ServiceStructureEnsembleRulingApplier
         $best = array_key_first($scores);
 
         return count(array_keys($scores, $scores[$best], true)) === 1 ? $best : null;
+    }
+
+    /**
+     * Whether an answer names an order-of-service item the service no longer has. The recording
+     * fingerprint does not hash the order of service, so the items an answer leans on are checked here.
+     *
+     * @param  array<string, mixed>  $ruling
+     */
+    private static function namesAbsentItem(array $ruling, mixed $itemIds): bool
+    {
+        if (! is_array($itemIds)) {
+            return false;
+        }
+
+        foreach ((array) ($ruling['resolution']['sections'] ?? []) as $section) {
+            $id = is_array($section) ? ($section['oos_item_id'] ?? null) : null;
+
+            if ($id !== null && ! in_array((int) $id, array_map('intval', $itemIds), true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

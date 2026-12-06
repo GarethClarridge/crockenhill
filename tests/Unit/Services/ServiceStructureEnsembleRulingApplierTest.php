@@ -73,6 +73,39 @@ class ServiceStructureEnsembleRulingApplierTest extends TestCase
         $this->assertCount(2, $result['structure']['sections']);
     }
 
+    /** An answer under a fingerprint the replay recognises as this recording's still applies. */
+    #[Test]
+    public function an_answer_under_a_fingerprint_of_the_same_recording_applies(): void
+    {
+        $result = app(ServiceStructureEnsembleRulingApplier::class)->apply(
+            [...$this->proposal(), 'equivalent_source_hashes' => ['the-old-fingerprint']],
+            [[...$this->ruling('remove', ['absent' => true]), 'source_hash' => 'the-old-fingerprint']],
+        );
+
+        $this->assertSame([], $result['disputes']);
+        $this->assertCount(1, $result['applied_rulings']);
+    }
+
+    /**
+     * The fingerprint no longer hashes the order of service, so an answer that names an item is
+     * checked against the items the service still has.
+     */
+    #[Test]
+    public function an_answer_naming_an_order_of_service_item_the_service_no_longer_has_is_stale(): void
+    {
+        $section = [...$this->section(ServiceSectionType::ShortTalk, 100, 200)->toArray(), 'oos_item_id' => 41];
+        $ruling = $this->ruling('accept', ['sections' => [$section]]);
+        $applier = app(ServiceStructureEnsembleRulingApplier::class);
+
+        $kept = $applier->apply([...$this->proposal(), 'oos_item_ids' => [41, 42]], [$ruling]);
+        $gone = $applier->apply([...$this->proposal(), 'oos_item_ids' => [42]], [$ruling]);
+
+        $this->assertCount(1, $kept['applied_rulings']);
+        $this->assertSame([], $gone['applied_rulings']);
+        $this->assertCount(1, $gone['stale_rulings']);
+        $this->assertCount(1, $gone['disputes']);
+    }
+
     #[Test]
     public function contradictory_answers_remain_unresolved(): void
     {

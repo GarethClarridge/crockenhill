@@ -1082,6 +1082,89 @@ class DetectServiceStructureTest extends TestCase
             ->metadata?->readingReference);
     }
 
+    /**
+     * An answer is about a stretch of the recording, so a new transcript of the same recording keeps
+     * it; the old fingerprint hashed the transcript and reopened every answered question after a
+     * re-transcription (983, 1042, 2026-12-06).
+     */
+    #[Test]
+    public function an_answer_carries_to_a_fresh_ensemble_after_the_same_recording_is_transcribed_again(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [, $log, $dispute, $admin] = $this->disputedReadingRun();
+        app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
+
+        $this->storeRetranscript($log->fresh());
+        MockServiceStructureService::useStructureSequence(...$this->readingDisputeDraws());
+        $this->runJob($log->fresh());
+
+        $bank = $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'] ?? [];
+        $latest = end($bank);
+        $this->assertNotSame($bank[0]['input_hash'], $latest['input_hash']);
+        $this->assertCount(1, $latest['composition']['applied_rulings']);
+        $this->assertSame([], $latest['composition']['stale_rulings']);
+    }
+
+    /**
+     * Answers given before the fingerprint named only the recording carry the old one: a hash of the
+     * whole input, which a new empty context field changed on every run (47ea44ee7; 949, 951).
+     */
+    #[Test]
+    public function an_answer_recorded_under_the_old_fingerprint_carries_to_the_same_recording(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [, $log, $dispute, $admin] = $this->disputedReadingRun();
+        app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
+
+        $metadata = $log->fresh()->processing_metadata->toArray();
+        $first = $metadata['service_structure_ensemble'][0];
+        $input = json_decode((string) Storage::disk($first['artifact_disk'])->get($first['input_path']), true);
+        $legacy = hash('sha256', json_encode([$input['source'] ?? null, $input['oos_items'] ?? null, $input['validation_context'] ?? null], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        $metadata['service_structure_ensemble'][0]['source_hash'] = $legacy;
+        $metadata['service_structure_ensemble_rulings'] = array_map(static fn (array $ruling): array => [...$ruling, 'source_hash' => $legacy], $metadata['service_structure_ensemble_rulings']);
+        $log->forceFill(['processing_metadata' => $metadata])->save();
+
+        $this->storeRetranscript($log->fresh());
+        MockServiceStructureService::useStructureSequence(...$this->readingDisputeDraws());
+        $this->runJob($log->fresh());
+
+        $bank = $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'] ?? [];
+        $this->assertCount(1, end($bank)['composition']['applied_rulings']);
+    }
+
+    /** A different recording is a different timeline: the times an answer names no longer describe it. */
+    #[Test]
+    public function an_answer_does_not_carry_to_a_different_recording(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [, $log, $dispute, $admin] = $this->disputedReadingRun();
+        app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
+
+        $this->storeAudioTimeline($log->fresh(), [[0, 120, 0.0, 0.9]]);
+        MockServiceStructureService::useStructureSequence(...$this->readingDisputeDraws());
+        $this->runJob($log->fresh());
+
+        $bank = $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'] ?? [];
+        $latest = end($bank);
+        $this->assertSame([], $latest['composition']['applied_rulings']);
+        $this->assertCount(1, $latest['composition']['stale_rulings']);
+    }
+
+    /** The same recording heard again: the words differ, the times do not. */
+    private function storeRetranscript(MediaProcessingLog $log): void
+    {
+        $transcript = ChurchServiceTranscript::fromCues([
+            ['start' => 0.0, 'end' => 120.0, 'text' => 'Good morning, everyone, and a very warm welcome to you all.'],
+            ['start' => 420.0, 'end' => 590.0, 'text' => 'Our reading this morning is from Joshua chapter one.'],
+            ['start' => 600.0, 'end' => 2200.0, 'text' => 'Please turn with me now to our passage.'],
+            ['start' => 2210.0, 'end' => 2400.0, 'text' => 'Praise, my soul, the King of heaven.'],
+        ], 2430.0, ChurchServiceTranscript::SOURCE_MOCK);
+
+        $path = 'temp/service_transcript_'.$log->processing_id.'.json';
+        Storage::disk('local')->put($path, (string) json_encode($transcript));
+        $log->putServiceTranscriptPath($path);
+    }
+
     /** F05: the answer path projected the corrected structure before the validator annotated it. */
     #[Test]
     public function an_answer_keeps_the_review_flags_validation_puts_on_the_projected_sections(): void

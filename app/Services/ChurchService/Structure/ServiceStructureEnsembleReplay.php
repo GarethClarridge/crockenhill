@@ -9,6 +9,7 @@ use App\Data\ServiceStructure;
 use App\Models\MediaProcessingLog;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Support\Facades\Storage;
+use JsonException;
 use RuntimeException;
 
 /** Re-evaluates immutable draw evidence with current deterministic rules and no detector call. */
@@ -109,11 +110,12 @@ class ServiceStructureEnsembleReplay
         $proposal = [
             'attempt_id' => $evidence['attempt_id'] ?? null,
             'input_hash' => $inputHash,
-            'source_hash' => hash('sha256', json_encode([
-                $input['source'] ?? null,
-                $input['oos_items'] ?? null,
-                $input['validation_context'] ?? null,
-            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)),
+            'source_hash' => $fingerprint = EnsembleRecordingFingerprint::of($input),
+            'equivalent_source_hashes' => $this->sameRecordingHashes($fingerprint, $input, $log),
+            'oos_item_ids' => array_values(array_filter(array_map(
+                static fn (mixed $item): mixed => is_array($item) ? ($item['id'] ?? null) : null,
+                (array) ($input['oos_items'] ?? []),
+            ), 'is_int')),
             'rule_version' => 'ensemble-v1-er1',
             'slots' => $outcomes,
             'structure' => $composition->structure->toArray(),
@@ -155,6 +157,37 @@ class ServiceStructureEnsembleReplay
     public static function originDisk(array $evidence): mixed
     {
         return $evidence['origin_disk'] ?? $evidence['artifact_disk'] ?? null;
+    }
+
+    /**
+     * Fingerprints an answer on this recording may still carry: the whole-input hash every answer
+     * carried until 2026-12-06, recognised through the run's own banked inputs.
+     *
+     * @param  array<string, mixed>  $input
+     * @return list<string>
+     */
+    private function sameRecordingHashes(string $fingerprint, array $input, ?MediaProcessingLog $log): array
+    {
+        $hashes = [EnsembleRecordingFingerprint::legacyOf($input)];
+
+        foreach ((array) ($log?->processing_metadata?->toArray()['service_structure_ensemble'] ?? []) as $entry) {
+            if (! is_array($entry) || ! is_string($entry['source_hash'] ?? null) || $entry['source_hash'] === $fingerprint) {
+                continue;
+            }
+
+            try {
+                $banked = $this->snapshot($entry);
+            } catch (RuntimeException|JsonException) {
+                continue;
+            }
+
+            if (EnsembleRecordingFingerprint::of($banked) === $fingerprint) {
+                $hashes[] = $entry['source_hash'];
+                $hashes[] = EnsembleRecordingFingerprint::legacyOf($banked);
+            }
+        }
+
+        return array_values(array_unique($hashes));
     }
 
     /**
