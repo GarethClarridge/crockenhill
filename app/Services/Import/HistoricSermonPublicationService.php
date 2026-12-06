@@ -210,7 +210,10 @@ class HistoricSermonPublicationService
                 if ($run === null) {
                     continue;
                 }
-                $key = $run->sermon_id === $sermon->id ? 'sermon' : 'section_'.$section?->id;
+                $key = app(RecordedVideoOutput::class)->keyForSermonVideo($run, $sermon, $sermon->video_file_path);
+                if ($key === null) {
+                    continue;
+                }
                 $relocations[$sermon->id] = app(RecordedVideoOutput::class)->prepareRelocation(
                     $run, $key, (string) $sermon->asset_disk, $targetDiskName, $sermon->video_file_path,
                 );

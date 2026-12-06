@@ -189,6 +189,109 @@ class ServiceSectionSyncServiceTest extends TestCase
         Storage::disk('public')->assertExists($video->video_file_path);
     }
 
+    /** @return array<string, array{bool}> */
+    public static function changedOrRemoved(): array
+    {
+        return ['changed span' => [false], 'removed' => [true]];
+    }
+
+    /**
+     * Quarantine can hold a candidate's only durable copy while it awaits approval, so re-detection
+     * must not delete it there (Codex review 2026-12-05, run 932 sections 568 and 163060).
+     */
+    #[Test]
+    #[DataProvider('changedOrRemoved')]
+    public function re_detection_keeps_a_quarantined_candidates_bytes(bool $removed): void
+    {
+        Storage::fake('historic_quarantine');
+        config()->set('media-processing.storage.historic_quarantine_disk', 'historic_quarantine');
+        $run = MediaProcessingLog::factory()->livestream()->create();
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'church_service_item_id' => null,
+            'section_order' => 1,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'title' => 'Talk',
+            'start_time' => 60.0,
+            'end_time' => 180.0,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'asset_disk' => 'historic_quarantine',
+            'extracted_video_path' => 'section-publications/1-hash/video.mp4',
+            'extracted_audio_path' => 'section-publications/1-hash/talk.mp3',
+        ]);
+        Storage::disk('historic_quarantine')->put('section-publications/1-hash/video.mp4', 'candidate video');
+        Storage::disk('historic_quarantine')->put('section-publications/1-hash/talk.mp3', 'candidate audio');
+
+        $this->service->sync($run, $removed ? [] : [
+            $this->sectionData(null, 1, ServiceSectionType::ShortTalk->value, 'Talk', 65.0, 180.0, 115.0),
+        ]);
+
+        $this->assertSame('candidate video', Storage::disk('historic_quarantine')->get('section-publications/1-hash/video.mp4'));
+        $this->assertSame('candidate audio', Storage::disk('historic_quarantine')->get('section-publications/1-hash/talk.mp3'));
+    }
+
+    /** A rolled-back sync restores the row, so it must not have deleted the files the row names. */
+    #[Test]
+    public function a_rolled_back_sync_keeps_a_working_copys_bytes(): void
+    {
+        Storage::fake('public');
+        config()->set('media-processing.storage.sermon_disk', 'public');
+        $run = MediaProcessingLog::factory()->livestream()->create();
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'church_service_item_id' => null,
+            'section_order' => 1,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'title' => 'Talk',
+            'start_time' => 60.0,
+            'end_time' => 180.0,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'asset_disk' => null,
+            'extracted_video_path' => 'section-publications/1-hash/video.mp4',
+        ]);
+        Storage::disk('public')->put('section-publications/1-hash/video.mp4', 'working copy');
+
+        try {
+            $this->service->sync($run, [
+                $this->sectionData(null, 1, ServiceSectionType::ShortTalk->value, 'Talk', 65.0, 180.0, 115.0),
+                $this->sectionData(null, 2, 'invalid_type'),
+            ]);
+            $this->fail('Invalid sections must refuse the sync.');
+        } catch (ValidationException) {
+        }
+
+        $this->assertSame('section-publications/1-hash/video.mp4', $section->fresh()->extracted_video_path);
+        Storage::disk('public')->assertExists('section-publications/1-hash/video.mp4');
+    }
+
+    /** A committed sync still clears a working copy nothing names any more. */
+    #[Test]
+    public function a_committed_sync_deletes_a_superseded_working_copy(): void
+    {
+        Storage::fake('public');
+        config()->set('media-processing.storage.sermon_disk', 'public');
+        $run = MediaProcessingLog::factory()->livestream()->create();
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'church_service_item_id' => null,
+            'section_order' => 1,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'title' => 'Talk',
+            'start_time' => 60.0,
+            'end_time' => 180.0,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'asset_disk' => null,
+            'extracted_video_path' => 'section-publications/1-hash/video.mp4',
+        ]);
+        Storage::disk('public')->put('section-publications/1-hash/video.mp4', 'working copy');
+
+        $this->service->sync($run, [
+            $this->sectionData(null, 1, ServiceSectionType::ShortTalk->value, 'Talk', 65.0, 180.0, 115.0),
+        ]);
+
+        Storage::disk('public')->assertMissing('section-publications/1-hash/video.mp4');
+    }
+
     #[Test]
     public function it_creates_service_sections_for_first_sync(): void
     {

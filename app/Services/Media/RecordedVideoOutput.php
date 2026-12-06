@@ -6,6 +6,7 @@ namespace App\Services\Media;
 
 use App\Exceptions\RecordedVideoOutputMismatch;
 use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
 use App\Support\MediaProcessingVersion;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -75,7 +76,8 @@ class RecordedVideoOutput
             return null;
         }
         $output = $metadata['media_outputs'][$key];
-        if (! is_array($output) || ($output['path'] ?? null) !== $path
+        if (! is_array($output)
+            || (($output['path'] ?? null) !== $path && ! $this->recordedFileIsGone($output, [$sourceDisk, $targetDisk]))
             || ! in_array($output['disk'] ?? null, [$sourceDisk, $targetDisk], true)
             || ! is_int($output['size'] ?? null) || ! is_string($output['sha256'] ?? null)
             || ! is_array($output['provenance'] ?? null)) {
@@ -114,6 +116,31 @@ class RecordedVideoOutput
         });
     }
 
+    /**
+     * The record a sermon's video is held under: `sermon` only for the run's own sermon. A talk is
+     * keyed by its section; one whose section link was cleared by re-detection is keyed by the
+     * section whose record still names its file, and has no record (null) when none does.
+     */
+    public function keyForSermonVideo(MediaProcessingLog $run, Sermon $sermon, string $path): ?string
+    {
+        if ($run->sermon_id !== null && $run->sermon_id === $sermon->id) {
+            return 'sermon';
+        }
+
+        $section = $sermon->publishedServiceSection;
+        if ($section !== null) {
+            return 'section_'.$section->id;
+        }
+
+        foreach (array_keys(($run->fresh() ?? $run)->processing_metadata?->toArray()['media_outputs'] ?? []) as $key) {
+            if (is_string($key) && str_starts_with($key, 'section_') && $this->names($run, $key, $path)) {
+                return $key;
+            }
+        }
+
+        return null;
+    }
+
     /** Whether the run's record for this key describes the file at this path. */
     public function names(MediaProcessingLog $run, string $key, string $path): bool
     {
@@ -133,6 +160,30 @@ class RecordedVideoOutput
         $historic = [config('media-processing.storage.historic_staging_disk'), config('media-processing.storage.historic_quarantine_disk')];
 
         return is_string($recorded) && in_array($recorded, $historic, true) ? $recorded : $sectionDisk;
+    }
+
+    /**
+     * Whether the file a record names is on none of these disks. Its identity is its bytes, so a
+     * record whose file was moved without it (canary 991, 2026-12-05) may follow another path whose
+     * bytes match, which the caller then verifies; a record whose file still exists may not.
+     *
+     * @param  array<mixed>  $output
+     * @param  list<string>  $disks
+     */
+    private function recordedFileIsGone(array $output, array $disks): bool
+    {
+        $path = $output['path'] ?? null;
+        if (! is_string($path) || $path === '') {
+            return false;
+        }
+
+        foreach ($disks as $disk) {
+            if (Storage::disk($disk)->exists($path)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @return array{size: int, sha256: string} */

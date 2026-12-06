@@ -118,6 +118,7 @@ class HistoricAssetPromotionTest extends TestCase
         $level = DB::transactionLevel();
         $beforeDisk = $sermon->asset_disk;
         $mock = Mockery::mock(RecordedVideoOutput::class);
+        $mock->shouldReceive('keyForSermonVideo')->once()->andReturn('sermon');
         $mock->shouldReceive('prepareRelocation')->once()->andReturnUsing(function ($run, $key, $source, $target, $videoPath) use ($outputs, $sermon, $level): ?array {
             $this->assertSame($level, DB::transactionLevel(), 'Hashing must finish before promotion takes its row locks.');
             $prepared = $outputs->prepareRelocation($run, $key, $source, $target, $videoPath);

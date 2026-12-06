@@ -980,20 +980,37 @@ class ServiceSectionSyncService
     }
 
     /**
-     * Delete a removed section's working copies, never media it published.
+     * Delete a removed section's working copies, never media it published or holds in quarantine.
      *
      * Publication points the section's own asset paths at the published files, so a published
-     * section's "extracted" asset is the public copy; its handler demotes it instead.
+     * section's "extracted" asset is the public copy; its handler demotes it instead. Quarantine
+     * can hold a candidate's only durable copy while it awaits approval, and only custody steps
+     * (publication, promotion) move bytes out of it. Deletion waits for the commit, so a sync that
+     * rolls back restores a row whose files are still there.
      */
     private function cleanupExtractedAssets(ServiceSection $section): void
     {
         if ($this->holdsPublishedMedia($section)
+            || $this->holdsQuarantinedMedia($section)
             || str_starts_with($section->extracted_video_path ?? '', 'sermons/songs/')) {
             return;
         }
 
-        $this->deleteResolvedPath($section, $section->extracted_video_path);
-        $this->deleteResolvedPath($section, $section->extracted_audio_path);
+        $disk = $section->extractedAssetDisk();
+        $paths = [$section->extracted_video_path, $section->extracted_audio_path];
+
+        DB::afterCommit(function () use ($disk, $paths): void {
+            foreach ($paths as $path) {
+                $this->deleteResolvedPath($disk, $path);
+            }
+        });
+    }
+
+    private function holdsQuarantinedMedia(ServiceSection $section): bool
+    {
+        $quarantine = config('media-processing.storage.historic_quarantine_disk');
+
+        return is_string($quarantine) && $quarantine !== '' && $section->extractedAssetDisk() === $quarantine;
     }
 
     private function holdsPublishedMedia(ServiceSection $section): bool
@@ -1003,13 +1020,11 @@ class ServiceSectionSyncService
             || SongVideo::query()->where('service_section_id', $section->id)->exists();
     }
 
-    private function deleteResolvedPath(ServiceSection $section, ?string $path): void
+    private function deleteResolvedPath(string $disk, ?string $path): void
     {
         if (! is_string($path) || $path === '') {
             return;
         }
-
-        $disk = $section->extractedAssetDisk();
 
         try {
             if (Storage::disk($disk)->exists($path)) {

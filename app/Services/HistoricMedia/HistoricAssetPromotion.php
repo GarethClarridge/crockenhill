@@ -525,13 +525,13 @@ final class HistoricAssetPromotion
         $outputs = app(RecordedVideoOutput::class);
         $relocation = null;
         if (is_string($videoPath) && $videoPath !== '') {
-            $section = $log->sermon_id === $sermon->id ? null : $sermon->publishedServiceSection;
-            $key = $section === null ? 'sermon' : 'section_'.$section->id;
+            $key = $outputs->keyForSermonVideo($log, $sermon, $videoPath);
+            $section = $key === 'sermon' ? null : $sermon->publishedServiceSection;
             // A talk cut again since it published records its new candidate, not the published file.
             $recordsNewerCandidate = $section !== null
                 && $section->extracted_video_path !== $videoPath
-                && $outputs->names($log, $key, (string) $section->extracted_video_path);
-            if (! $recordsNewerCandidate) {
+                && $outputs->names($log, (string) $key, (string) $section->extracted_video_path);
+            if ($key !== null && ! $recordsNewerCandidate) {
                 $relocation = $outputs->prepareRelocation($log, $key, $this->staging->stagingDisk(), $quarantine, $videoPath);
             }
         }

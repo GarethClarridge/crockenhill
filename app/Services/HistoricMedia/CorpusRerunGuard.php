@@ -9,11 +9,14 @@ use App\Actions\RecomposeForCorpusRerun;
 use App\Actions\RedetectForCorpusRerun;
 use App\Actions\RetranscribeForCorpusRerun;
 use App\Enums\ProcessingStatus;
+use App\Jobs\PromoteHistoricAssets;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
 use App\Support\CodeRevision;
 use App\Support\RepositoryCommit;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -83,7 +86,8 @@ final class CorpusRerunGuard
         if ($run->status !== ProcessingStatus::Completed
             && ! $this->heldForEnsembleReviewByARound($run)
             && ! $this->failedForWantOfDrawsByARound($run)
-            && ! $this->failedAfterItsDetectionFinishedByARound($run)) {
+            && ! $this->failedAfterItsDetectionFinishedByARound($run)
+            && ! $this->failedPromotingItsRoundsCut($run)) {
             $stillHeld = $this->unplacedHoldsStillLive($run);
 
             if ($stillHeld === null) {
@@ -311,6 +315,44 @@ final class CorpusRerunGuard
         return $run->status === ProcessingStatus::Failed
             && ($latest['media'] ?? null) === RedetectForCorpusRerun::MEDIA_DEFERRED
             && ($latest['media_recorded_at'] ?? null) !== null;
+    }
+
+    /**
+     * Whether a round cut the run's media and then failed promoting it.
+     *
+     * A run cut by its round normally had that cut promoted by the same round, so a later failure
+     * leaves it out. Canary 991 (2026-12-05) failed in promotion itself, on a stale record of a
+     * talk's file: its cut was never promoted, and only a fresh cut can settle its custody. The
+     * evidence is the failed promotion job naming the run, after the latest round recorded its
+     * media; any other failed job, or none, keeps the run out.
+     */
+    private function failedPromotingItsRoundsCut(MediaProcessingLog $run): bool
+    {
+        $stamps = $run->corpusRerunStamps();
+        $latest = $stamps === [] ? null : $stamps[count($stamps) - 1];
+        $recordedAt = $latest['media_recorded_at'] ?? null;
+
+        if ($run->status !== ProcessingStatus::Failed
+            || ($latest['media'] ?? null) !== 'extracted'
+            || ! is_string($recordedAt)) {
+            return false;
+        }
+
+        $failedJobs = DB::table('failed_jobs')
+            ->where('failed_at', '>=', CarbonImmutable::parse($recordedAt)->utc()->format('Y-m-d H:i:s'))
+            ->orderBy('id')
+            ->get(['payload']);
+        $names = [];
+
+        foreach ($failedJobs as $job) {
+            $payload = json_decode((string) $job->payload, true);
+
+            if (in_array($run->id, QueuedRunJobs::runsNamedBy($payload), true)) {
+                $names[] = is_array($payload) ? ($payload['displayName'] ?? null) : null;
+            }
+        }
+
+        return $names !== [] && array_unique($names) === [PromoteHistoricAssets::class];
     }
 
     /**

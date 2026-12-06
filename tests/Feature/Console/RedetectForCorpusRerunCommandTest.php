@@ -9,12 +9,14 @@ use App\Data\HistoricStagingContext;
 use App\Enums\ProcessingStatus;
 use App\Enums\ServiceSectionType;
 use App\Jobs\CleanupTemporaryFiles;
+use App\Jobs\CreateSermonRecord;
 use App\Jobs\DetectServiceStructure;
 use App\Jobs\ExtendSongsOverOwnLyrics;
 use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\MergeSongContinuations;
 use App\Jobs\ProjectLivestreamServiceStructure;
+use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\ProposeSectionTalkTypes;
 use App\Jobs\RecordDeferredCorpusRerunMedia;
 use App\Models\MediaProcessingLog;
@@ -22,13 +24,17 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\HistoricMedia\HistoricRoundDispatch;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
+use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\Support\AudioTimelineFixture;
@@ -541,6 +547,64 @@ class RedetectForCorpusRerunCommandTest extends TestCase
         $this->artisan('historic-import:rerun-redetect', ['snapshot' => $this->snapshotPath(), '--all' => true])
             ->expectsOutputToContain('run is failed, not completed')
             ->assertSuccessful();
+    }
+
+    /**
+     * Canary 991, 2026-12-05: the round cut the run's media, then promotion failed on a stale record
+     * of a talk's file. The cut's media was never promoted, so a later round may cut it again.
+     */
+    #[Test]
+    public function it_admits_a_run_whose_round_cut_its_media_and_failed_promoting_it(): void
+    {
+        Bus::fake();
+        $run = $this->failedAfterDetection(media: 'extracted');
+        $this->failedJob($run, PromoteHistoricAssets::class, '2026-10-13T21:40:00+00:00');
+        $this->snapshot([$run->id]);
+
+        $this->artisan('historic-import:rerun-redetect', ['snapshot' => $this->snapshotPath(), '--all' => true, '--execute' => true])
+            ->expectsOutputToContain('dispatched from structure detection')
+            ->assertSuccessful();
+
+        self::assertCount(2, $run->fresh()?->corpusRerunStamps() ?? []);
+    }
+
+    /** @return array<string, array{class-string, string}> */
+    public static function otherFailuresAfterACut(): array
+    {
+        return [
+            'another job failed' => [CreateSermonRecord::class, '2026-10-13T21:40:00+00:00'],
+            'promotion failed before this round' => [PromoteHistoricAssets::class, '2026-10-13T20:00:00+00:00'],
+        ];
+    }
+
+    /** @param class-string $job */
+    #[Test]
+    #[DataProvider('otherFailuresAfterACut')]
+    public function it_refuses_a_run_whose_round_cut_its_media_and_failed_elsewhere(string $job, string $failedAt): void
+    {
+        $run = $this->failedAfterDetection(media: 'extracted');
+        $this->failedJob($run, $job, $failedAt);
+        $this->snapshot([$run->id]);
+
+        $this->artisan('historic-import:rerun-redetect', ['snapshot' => $this->snapshotPath(), '--all' => true])
+            ->expectsOutputToContain('run is failed, not completed')
+            ->assertSuccessful();
+    }
+
+    /** @param class-string $job */
+    private function failedJob(MediaProcessingLog $run, string $job, string $failedAt): void
+    {
+        DB::table('failed_jobs')->insert([
+            'uuid' => (string) Str::uuid(),
+            'connection' => 'redis',
+            'queue' => 'historic-orchestration',
+            'payload' => json_encode([
+                'displayName' => $job,
+                'data' => ['command' => 'O:8:"stdClass":1:{s:13:"processingLog";O:45:"Illuminate\\Contracts\\Database\\ModelIdentifier":2:{s:5:"class";s:28:"'.MediaProcessingLog::class.'";s:2:"id";i:'.$run->id.';}}'],
+            ], JSON_THROW_ON_ERROR),
+            'exception' => 'RuntimeException: failed',
+            'failed_at' => CarbonImmutable::parse($failedAt)->utc()->format('Y-m-d H:i:s'),
+        ]);
     }
 
     #[Test]

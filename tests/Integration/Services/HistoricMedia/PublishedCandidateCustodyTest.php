@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\Support\PublicationCandidateFixture;
@@ -182,6 +183,62 @@ class PublishedCandidateCustodyTest extends TestCase
         $this->assertRecordNames($log, $section, 'historic_staging', $sermon->video_file_path);
     }
 
+    /**
+     * Re-detection can clear a talk's section link while the talk stays published. Promotion must
+     * not then take the talk for the run's sermon and test it against the sermon's record.
+     */
+    #[Test]
+    public function a_talk_detached_from_its_section_promotes_against_its_own_record(): void
+    {
+        [$log, $section] = $this->talk('first video', 'first audio');
+        app(TalkPublicationHandler::class)->publish($section);
+        $talk = Sermon::findOrFail($section->fresh()->published_sermon_id);
+        Storage::disk('historic_staging')->put('sermons/videos/main.mp4', 'main sermon video');
+        $outputs = app(RecordedVideoOutput::class);
+        $outputs->record($log->fresh(), 'sermon', 'historic_staging', 'sermons/videos/main.mp4', $outputs->provenance($log->fresh()));
+        $this->supersede($section->fresh(), $talk);
+
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $talk = $talk->fresh();
+        $this->assertSame('historic_quarantine', $talk->asset_disk);
+        $this->assertSame('first video', Storage::disk('historic_quarantine')->get($talk->video_file_path));
+        $this->assertRecordNames($log, $section, 'historic_quarantine', $talk->video_file_path);
+        $sermonRecord = $log->fresh()->processing_metadata->raw['media_outputs']['sermon'];
+        $this->assertSame('sermons/videos/main.mp4', $sermonRecord['path']);
+    }
+
+    /**
+     * Canary 991, 2026-12-05: publication moved a talk's video before it updated the record, which
+     * still names the candidate path, now gone. The published file is the recorded bytes, so the
+     * record follows it; a file with other bytes is still refused.
+     */
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function a_record_naming_a_vanished_candidate_follows_the_same_bytes(bool $sameBytes): void
+    {
+        [$log, $section] = $this->talk('first video', 'first audio');
+        $candidatePath = (string) $section->extracted_video_path;
+        $recorded = $log->fresh()->processing_metadata->raw['media_outputs']['section_'.$section->id];
+        app(TalkPublicationHandler::class)->publish($section);
+        $sermon = Sermon::findOrFail($section->fresh()->published_sermon_id);
+        $metadata = $log->fresh()->processing_metadata->raw;
+        $metadata['media_outputs']['section_'.$section->id] = $recorded;
+        $log->fresh()->forceFill(['processing_metadata' => $metadata])->save();
+        Storage::disk('historic_staging')->assertMissing($candidatePath);
+        if (! $sameBytes) {
+            Storage::disk('historic_staging')->put($sermon->video_file_path, 'other video');
+            $this->expectExceptionMessage('recorded_video_hash_mismatch');
+        }
+
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $after = $log->fresh()->processing_metadata->raw['media_outputs']['section_'.$section->id];
+        $this->assertSame(['historic_quarantine', $sermon->video_file_path], [$after['disk'], $after['path']]);
+        $this->assertSame([$recorded['size'], $recorded['sha256'], $recorded['provenance']], [$after['size'], $after['sha256'], $after['provenance']]);
+    }
+
     #[Test]
     public function a_published_songs_record_follows_its_video_to_quarantine(): void
     {
@@ -225,6 +282,8 @@ class PublishedCandidateCustodyTest extends TestCase
             $status = File::json(storage_path('app/private/'.$directory.'/watch-status.json'));
             $missing = collect($status['exceptions'])->where('kind', 'bound_file_missing')->pluck('reason')->values()->all();
             $this->assertSame([], $missing);
+            // The watcher treats files missing at its start as baseline and stops reporting them.
+            $this->assertSame(0, $status['progress']['published_files_missing_at_start']);
         } finally {
             File::deleteDirectory(storage_path('app/private/'.$directory));
             $log->update(['status' => ProcessingStatus::Processing]);
