@@ -3529,8 +3529,13 @@ class CueSafeExtractionPlan
      */
     private static function inThePauseBefore(?array $before, array $word, float $floor): float
     {
-        // The word before is judged by its start: a stop's token stretches its end over the silence after it.
-        $gapStart = max($floor, $before['start'] ?? $floor);
+        // The word before is judged by its start: a stop's token stretches its end over the silence after it. A word
+        // decoded at speaking length is not stretched, so the start never goes inside it (964's "…rayer", 12-06).
+        $gapStart = match (true) {
+            $before === null => $floor,
+            $before['end'] - $before['start'] <= self::LONGEST_SPOKEN_WORD => max($floor, $before['end']),
+            default => max($floor, $before['start']),
+        };
         $middle = ($gapStart + $word['start']) / 2;
 
         return max($gapStart, min(max($middle, $word['start'] - 0.5), $word['start'] - 0.1));

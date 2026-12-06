@@ -214,6 +214,23 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     }
 
     /**
+     * 964 (operator 12-06: "It starts at 'rayer', clipping that sentence and word"): the de-smeared "prayer." sat
+     * 2041.17–2041.50 s with "Father," straight after it. With no gap to cut in, the start was put halfway through
+     * "prayer.". A word decoded at speaking length is not a stretched stop: the start never goes inside it.
+     */
+    #[Test]
+    public function a_start_after_a_stop_at_speaking_length_is_never_cut_inside_that_word(): void
+    {
+        $words = [['start' => 2040.84, 'end' => 2041.17, 'word' => 'brief'], ['start' => 2041.17, 'end' => 2041.5, 'word' => 'prayer.'],
+            ['start' => 2041.5, 'end' => 2042.42, 'word' => 'Father,'], ['start' => 2042.42, 'end' => 2042.66, 'word' => 'as']];
+
+        $result = CueSafeExtractionPlan::sentenceStartFor($words, 2041.91, 2027.76, false);
+
+        $this->assertSame('sentence_stop', $result['rule'] ?? null, json_encode($result, JSON_THROW_ON_ERROR));
+        $this->assertGreaterThanOrEqual(2041.5, $result['time'], 'after "prayer." ends');
+    }
+
+    /**
      * The move on needs the transcript to agree the sentence is ending there: 939's line "…look forward to." ends 0.21 s
      * after its start. 1198's start sits 0.2 s into "everyone" of "Good evening everyone.", a line with 1.2 s to run,
      * and its start was ruled right back at "Good evening".
