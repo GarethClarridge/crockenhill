@@ -13,6 +13,9 @@ namespace App\Services\ChurchService\Structure;
  * field in 47ea44ee7 changed every run); hashing them reopened answered questions on 152 runs
  * (2026-12-06). Whether an answer still fits is decided where it is applied, against the question it
  * pairs with and the structure it settles.
+ *
+ * The audio timeline and loudness log are hashed from the audio itself. The recording's duration is
+ * not used: it is read from the transcript, and a new decode reported another for 966's same audio.
  */
 final class EnsembleRecordingFingerprint
 {
@@ -25,7 +28,6 @@ final class EnsembleRecordingFingerprint
             $input['source']['church_service_id'] ?? null,
             $input['source']['audio_timeline_hash'] ?? null,
             $input['source']['rms_log_hash'] ?? null,
-            $input['validation_context']['recording_duration'] ?? null,
         ], JSON_THROW_ON_ERROR));
     }
 

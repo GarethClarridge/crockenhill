@@ -1132,6 +1132,25 @@ class DetectServiceStructureTest extends TestCase
         $this->assertCount(1, end($bank)['composition']['applied_rulings']);
     }
 
+    /**
+     * The recording's duration is read from the transcript, so a new decode can report another one
+     * for the same audio (966: 1349.98 s, then 1320.27 s); it is not part of what an answer is bound to.
+     */
+    #[Test]
+    public function an_answer_carries_when_a_new_transcript_reports_another_duration_for_the_same_audio(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [, $log, $dispute, $admin] = $this->disputedReadingRun();
+        app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
+
+        $this->storeRetranscript($log->fresh(), duration: 2425.5);
+        MockServiceStructureService::useStructureSequence(...$this->readingDisputeDraws());
+        $this->runJob($log->fresh());
+
+        $bank = $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'] ?? [];
+        $this->assertCount(1, end($bank)['composition']['applied_rulings']);
+    }
+
     /** A different recording is a different timeline: the times an answer names no longer describe it. */
     #[Test]
     public function an_answer_does_not_carry_to_a_different_recording(): void
@@ -1196,14 +1215,14 @@ class DetectServiceStructureTest extends TestCase
     }
 
     /** The same recording heard again: the words differ, the times do not. */
-    private function storeRetranscript(MediaProcessingLog $log): void
+    private function storeRetranscript(MediaProcessingLog $log, float $duration = 2430.0): void
     {
         $transcript = ChurchServiceTranscript::fromCues([
             ['start' => 0.0, 'end' => 120.0, 'text' => 'Good morning, everyone, and a very warm welcome to you all.'],
             ['start' => 420.0, 'end' => 590.0, 'text' => 'Our reading this morning is from Joshua chapter one.'],
             ['start' => 600.0, 'end' => 2200.0, 'text' => 'Please turn with me now to our passage.'],
             ['start' => 2210.0, 'end' => 2400.0, 'text' => 'Praise, my soul, the King of heaven.'],
-        ], 2430.0, ChurchServiceTranscript::SOURCE_MOCK);
+        ], $duration, ChurchServiceTranscript::SOURCE_MOCK);
 
         $path = 'temp/service_transcript_'.$log->processing_id.'.json';
         Storage::disk('local')->put($path, (string) json_encode($transcript));
