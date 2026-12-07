@@ -404,6 +404,43 @@ class HistoricRerunDiffCommandTest extends TestCase
     }
 
     /**
+     * A song found playing a recording another song section also plays makes no clip (S18), even
+     * when its earlier clip was public: a withdrawal by design, not a custody loss. Run 965's
+     * "Who has held the oceans" (partner 1334) latched a round-wide stop on 12-07.
+     */
+    #[Test]
+    public function a_published_song_marked_as_a_played_recording_that_lost_its_clip_is_pending(): void
+    {
+        $run = $this->processingRun();
+        $section = $this->section($run, ServiceSectionType::Song, 100, 300);
+        $section->update([
+            'extracted_video_path' => 'sections/1.mp4',
+            'extracted_at' => now(),
+            'song_match_type' => ServiceSectionSongMatchType::Confirmed,
+            'publication_status' => ServiceSectionPublicationStatus::Published,
+            'published_at' => now(),
+        ]);
+        $this->snapshot([$run->id]);
+
+        $section->update([
+            'extracted_video_path' => null,
+            'extracted_at' => null,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
+            'published_at' => null,
+            'metadata' => ['played_recording' => ['partner_keys' => ['77d3e1f3-fa9d-4d69-bd60-f78f8706dc06|3|189.994|405.54']]],
+        ]);
+        $this->deferMedia($run);
+        $run->amendLatestCorpusRerunStamp(['media' => 'extracted', 'extraction_dispatched_at' => '2026-09-24T20:00:00+00:00']);
+
+        $this->artisan('historic-import:rerun-diff', ['snapshot' => $this->path('before.json'), '--output' => $this->path('diff.json')]);
+
+        $result = $this->report()['runs'][(string) $run->id];
+
+        self::assertSame([], $result['attention']);
+        self::assertContains(true, array_map(static fn (string $item): bool => str_contains($item, 'played recording'), $result['pending']));
+    }
+
+    /**
      * Only the demotion is excused: a confirmed song that keeps its match and loses its clip is
      * still a custody loss.
      */

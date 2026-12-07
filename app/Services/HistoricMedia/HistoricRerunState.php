@@ -335,6 +335,7 @@ final class HistoricRerunState
             'song_review' => $this->songReview($metadata),
             'holds' => $this->holds($metadata),
             'cut_refused' => $this->cutRefusal($metadata),
+            'played_recording' => $section->isPlayedRecording(),
             'media' => [
                 'files' => collect(['extracted_audio_path', 'extracted_video_path'])
                     ->filter(static fn (string $field): bool => filled($section->{$field}))

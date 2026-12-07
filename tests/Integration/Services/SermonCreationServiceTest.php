@@ -259,6 +259,75 @@ class SermonCreationServiceTest extends TestCase
         $this->assertFalse(app(WeeklyPublicationGate::class)->awaits($talk));
     }
 
+    /**
+     * A section's title is not a filename: "C. T. Studd: a hero of faith" once gave the filetype
+     * " Studd: a hero of faith", too long for its column, and the talk failed to publish (round
+     * runs 1313 and 1314, 12-07). A talk's file is the section's extracted audio.
+     */
+    #[Test]
+    public function a_talk_titled_with_a_full_stop_takes_its_filetype_from_its_audio_file(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create(['original_filename' => 'service.mkv']);
+        $preacher = Preacher::factory()->create(['name' => 'Mary Helper']);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'title' => 'C. T. Studd: a hero of faith',
+            'extracted_audio_path' => 'sermons/audio/section-56.mp3',
+            'start_time' => 120.0, 'end_time' => 480.0, 'duration' => 360.0,
+            'metadata' => [
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
+                'talk_speaker' => ['reviewed' => [
+                    'preacher_id' => $preacher->id, 'preacher_name' => $preacher->name,
+                    'source' => PreacherSource::Manual->value, 'confidence' => null,
+                ]],
+            ],
+        ]);
+
+        $talk = $this->service->createSermon(
+            $log,
+            SermonCreationOptions::fromServiceSection($section, $log, date: '2026-11-22', service: SermonService::Morning),
+        )->refresh();
+
+        $this->assertSame('C. T. Studd: a hero of faith', $talk->title);
+        $this->assertSame('mp3', $talk->filetype);
+    }
+
+    /**
+     * A shorter title fitted the column and stored its fake extension: "Hero of faith: C. S. Lewis"
+     * was written as " Lewis" (sermon 1341, 12-07). Re-publishing replaces the talk's audio, and
+     * its filetype with it.
+     */
+    #[Test]
+    public function a_republished_talk_replaces_a_filetype_taken_from_its_title(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create(['original_filename' => 'service.mkv']);
+        $preacher = Preacher::factory()->create(['name' => 'Mary Helper']);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'title' => 'Hero of faith: C. S. Lewis',
+            'extracted_audio_path' => 'sermons/audio/section-57.mp3',
+            'start_time' => 120.0, 'end_time' => 480.0, 'duration' => 360.0,
+            'metadata' => [
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
+                'talk_speaker' => ['reviewed' => [
+                    'preacher_id' => $preacher->id, 'preacher_name' => $preacher->name,
+                    'source' => PreacherSource::Manual->value, 'confidence' => null,
+                ]],
+            ],
+        ]);
+        $options = SermonCreationOptions::fromServiceSection($section, $log, date: '2026-11-22', service: SermonService::Morning);
+        $talk = $this->service->createSermon($log, $options);
+        $talk->forceFill(['filetype' => ' Lewis'])->save();
+        $section->forceFill(['published_sermon_id' => $talk->id, 'publication_status' => 'published', 'published_at' => now(), 'extracted_at' => now(), 'extracted_video_path' => 'sermons/sections/57/video.mp4'])->save();
+
+        $republished = $this->service->createSermon($log, SermonCreationOptions::fromServiceSection($section->refresh(), $log, date: '2026-11-22', service: SermonService::Morning))->refresh();
+
+        $this->assertTrue($republished->is($talk));
+        $this->assertSame('mp3', $republished->filetype);
+    }
+
     /** G18: a sermon the run updates keeps the publication it already had. */
     #[Test]
     public function a_weekly_run_leaves_an_existing_published_sermon_published(): void

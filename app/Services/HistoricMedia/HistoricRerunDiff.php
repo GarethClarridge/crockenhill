@@ -255,6 +255,9 @@ final class HistoricRerunDiff
                     $awaitingReview[] = $this->condition('awaiting_review', sprintf('%s lost its extracted media (re-cut once its review is answered)', $label), $new['id'] ?? null);
                 } elseif ($this->demotedToInferred($old, $new)) {
                     $awaitingReview[] = $this->condition('withheld_clip', sprintf('%s lost its extracted media (song match demoted to inferred — clip withheld)', $label), $new['id'] ?? null);
+                } elseif (($new['played_recording'] ?? false) === true) {
+                    // S18: a played recording makes no clip, public before or not ({@see \App\Actions\MarkPlayedRecordingSongs}).
+                    $awaitingReview[] = $this->condition('withheld_clip', sprintf('%s lost its extracted media (played recording, S18: makes no clip; its earlier copy stays)', $label), $new['id'] ?? null);
                 } elseif ($this->retypedAwayFromPublication($old, $new)) {
                     $awaitingReview[] = $this->condition('withheld_clip', sprintf('%s lost its extracted media (retyped to %s, which is never published; its old copy was never published)', $label, $new['type']), $new['id'] ?? null);
                 } elseif ($this->staleSongClipKept($old, $new, $after, $detachedVideos)) {

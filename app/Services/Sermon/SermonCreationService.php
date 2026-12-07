@@ -565,6 +565,7 @@ class SermonCreationService
         if (filled($options->audioFilePath)) {
             $updates['audio_file_path'] = $options->audioFilePath;
             $updates += $existing->recordingRecoveredAttributes();
+            $this->refreshFiletype($existing, $options, $updates);
         }
 
         if (filled($options->videoFilePath)) {
@@ -642,6 +643,7 @@ class SermonCreationService
 
             if (filled($options->audioFilePath)) {
                 $updates += $existing->recordingRecoveredAttributes();
+                $this->refreshFiletype($existing, $options, $updates);
             }
         }
 
@@ -882,6 +884,32 @@ class SermonCreationService
         ];
     }
 
+    /**
+     * A section publication names the section's title as its filename, for the title; its file is
+     * the section's extracted audio. A title with a full stop ("C. T. Studd: a hero of faith") is not
+     * an extension.
+     */
+    private function filetype(SermonCreationOptions $options): string
+    {
+        $file = $options->publishingSection === null ? $options->originalFilename : $options->audioFilePath;
+
+        return pathinfo($file, PATHINFO_EXTENSION) ?: 'mp3';
+    }
+
+    /**
+     * The filetype names the audio the row stores, so it changes when that audio is replaced.
+     *
+     * @param  array<string, mixed>  $updates
+     */
+    private function refreshFiletype(Sermon $existing, SermonCreationOptions $options, array &$updates): void
+    {
+        $filetype = $this->filetype($options);
+
+        if ($existing->filetype !== $filetype) {
+            $updates['filetype'] = $filetype;
+        }
+    }
+
     private function sermonDisk(): string
     {
         return (string) config('media-processing.storage.sermon_disk', config('filesystems.default', 'local'));
@@ -981,7 +1009,7 @@ class SermonCreationService
         $sermonData = [
             'title' => $title,
             'audio_file_path' => $options->audioFilePath,
-            'filetype' => pathinfo($options->originalFilename, PATHINFO_EXTENSION) ?: 'mp3',
+            'filetype' => $this->filetype($options),
             'date' => $sermonDate,
             'service' => $service,
             'content_type' => $options->contentType,
