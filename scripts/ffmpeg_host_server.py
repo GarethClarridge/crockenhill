@@ -48,6 +48,28 @@ class Refused(Exception):
     pass
 
 
+
+def written_video(ffprobe: str, output: str, exit_code: int) -> dict:
+    """
+    The video packets and bytes of an MP4 as the host sees it once FFmpeg exits.
+
+    Logged so a clip the container's timing check reads short can be told apart: short here too
+    means the encoder stopped early; full here means the container read it before it was whole
+    (round 12-07: 28 refusals in four hours with --jobs 2, none reproduced on demand).
+    """
+    if exit_code != 0 or not output.endswith(".mp4") or not os.path.isfile(output):
+        return {}
+
+    try:
+        probe = subprocess.run([ffprobe, "-v", "error", "-count_packets", "-select_streams", "v:0",
+                                "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", output],
+                               stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+        packets = probe.stdout.decode().strip()
+
+        return {"video_packets": int(packets) if packets.isdigit() else None, "bytes": os.path.getsize(output)}
+    except (OSError, subprocess.TimeoutExpired):
+        return {"video_packets": None}
+
 def map_arguments(arguments: list, roots: list) -> list:
     if not isinstance(arguments, list) or not arguments or not all(isinstance(a, str) for a in arguments):
         raise Refused("arguments must be a non-empty list of strings")
@@ -77,6 +99,7 @@ def map_path(path: str, roots: list) -> str:
 
 
 def handler_for(ffmpeg: str, roots: list, slots: threading.BoundedSemaphore, jobs: int, timeout: int) -> type:
+    ffprobe = os.path.join(os.path.dirname(ffmpeg), "ffprobe")
     version = subprocess.run([ffmpeg, "-hide_banner", "-version"], capture_output=True, text=True).stdout.splitlines()[:1]
     encoders = [line.split()[1] for line in subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True).stdout.splitlines()
                 if "videotoolbox" in line]
@@ -116,7 +139,8 @@ def handler_for(ffmpeg: str, roots: list, slots: threading.BoundedSemaphore, job
                     result = {"exit_code": 124, "output": f"timed out after {timeout} s\n" + (exception.output or b"").decode("utf-8", "replace")}
 
             print(json.dumps({"event": "run", "exit_code": result["exit_code"], "waited": round(started - queued, 2),
-                              "seconds": round(time.monotonic() - started, 2), "output": arguments[-1]}), flush=True)
+                              "seconds": round(time.monotonic() - started, 2), "output": arguments[-1],
+                              **written_video(ffprobe, arguments[-1], result["exit_code"])}), flush=True)
             if os.environ.get("FFMPEG_HOST_LOG_ARGUMENTS"):
                 print(json.dumps({"event": "arguments", "arguments": arguments}), flush=True)
             self.respond(200, result)

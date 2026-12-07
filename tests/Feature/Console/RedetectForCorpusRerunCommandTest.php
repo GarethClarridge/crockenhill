@@ -16,7 +16,9 @@ use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\MergeSongContinuations;
 use App\Jobs\ProjectLivestreamServiceStructure;
+use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\PublishApprovedServiceSection;
 use App\Jobs\ProposeSectionTalkTypes;
 use App\Jobs\RecordDeferredCorpusRerunMedia;
 use App\Models\MediaProcessingLog;
@@ -549,16 +551,31 @@ class RedetectForCorpusRerunCommandTest extends TestCase
             ->assertSuccessful();
     }
 
+    /** @return array<string, array{class-string}> */
+    public static function failuresInTheCutsTail(): array
+    {
+        return [
+            'promotion (canary 991)' => [PromoteHistoricAssets::class],
+            'candidate preparation (run 981)' => [PrepareSectionPublicationCandidates::class],
+            'section publication (runs 1313, 1314)' => [PublishApprovedServiceSection::class],
+        ];
+    }
+
     /**
-     * Canary 991, 2026-12-05: the round cut the run's media, then promotion failed on a stale record
-     * of a talk's file. The cut's media was never promoted, so a later round may cut it again.
+     * The round cut the run's media, then a later job of the same cut failed: canary 991's
+     * promotion on a stale record of a talk's file (2026-12-05); 981's candidate preparation on a
+     * clip read short, and 1313/1314's talk publication on a title taken as a filetype (12-07).
+     * The cut's media was never promoted, so a later round may cut it again.
+     *
+     * @param  class-string  $job
      */
     #[Test]
-    public function it_admits_a_run_whose_round_cut_its_media_and_failed_promoting_it(): void
+    #[DataProvider('failuresInTheCutsTail')]
+    public function it_admits_a_run_whose_round_cut_its_media_and_failed_finishing_that_cut(string $job): void
     {
         Bus::fake();
         $run = $this->failedAfterDetection(media: 'extracted');
-        $this->failedJob($run, PromoteHistoricAssets::class, '2026-10-13T21:40:00+00:00');
+        $this->failedJob($run, $job, '2026-10-13T21:40:00+00:00');
         $this->snapshot([$run->id]);
 
         $this->artisan('historic-import:rerun-redetect', ['snapshot' => $this->snapshotPath(), '--all' => true, '--execute' => true])

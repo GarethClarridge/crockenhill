@@ -10,6 +10,8 @@ use App\Actions\RedetectForCorpusRerun;
 use App\Actions\RetranscribeForCorpusRerun;
 use App\Enums\ProcessingStatus;
 use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\PublishApprovedServiceSection;
+use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
@@ -87,7 +89,7 @@ final class CorpusRerunGuard
             && ! $this->heldForEnsembleReviewByARound($run)
             && ! $this->failedForWantOfDrawsByARound($run)
             && ! $this->failedAfterItsDetectionFinishedByARound($run)
-            && ! $this->failedPromotingItsRoundsCut($run)) {
+            && ! $this->failedFinishingItsRoundsCut($run)) {
             $stillHeld = $this->unplacedHoldsStillLive($run);
 
             if ($stillHeld === null) {
@@ -317,16 +319,25 @@ final class CorpusRerunGuard
             && ($latest['media_recorded_at'] ?? null) !== null;
     }
 
+    /** The jobs that finish a round's cut after its media is recorded, ending in its promotion. */
+    private const array CUT_TAIL_JOBS = [
+        PrepareSectionPublicationCandidates::class,
+        PublishApprovedServiceSection::class,
+        PromoteHistoricAssets::class,
+    ];
+
     /**
-     * Whether a round cut the run's media and then failed promoting it.
+     * Whether a round cut the run's media and then failed before that cut was promoted.
      *
      * A run cut by its round normally had that cut promoted by the same round, so a later failure
      * leaves it out. Canary 991 (2026-12-05) failed in promotion itself, on a stale record of a
-     * talk's file: its cut was never promoted, and only a fresh cut can settle its custody. The
-     * evidence is the failed promotion job naming the run, after the latest round recorded its
-     * media; any other failed job, or none, keeps the run out.
+     * talk's file; 981 failed preparing its candidates on a clip read short, and 1313/1314 publishing
+     * a talk whose title was taken as its filetype (12-07). Their cuts were never promoted, and only
+     * a fresh cut can settle their custody. The evidence is failed jobs of the cut's own tail naming
+     * the run, after the latest round recorded its media; any other failed job, or none, keeps the
+     * run out.
      */
-    private function failedPromotingItsRoundsCut(MediaProcessingLog $run): bool
+    private function failedFinishingItsRoundsCut(MediaProcessingLog $run): bool
     {
         $stamps = $run->corpusRerunStamps();
         $latest = $stamps === [] ? null : $stamps[count($stamps) - 1];
@@ -352,7 +363,7 @@ final class CorpusRerunGuard
             }
         }
 
-        return $names !== [] && array_unique($names) === [PromoteHistoricAssets::class];
+        return $names !== [] && array_diff($names, self::CUT_TAIL_JOBS) === [];
     }
 
     /**
