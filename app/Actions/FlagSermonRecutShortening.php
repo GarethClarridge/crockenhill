@@ -10,6 +10,7 @@ use App\Enums\TalkType;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
+use App\Services\HistoricMedia\HistoricAssetPromotion;
 use App\Services\Media\ExtractedMediaDurationProbe;
 use App\Services\Sermon\SermonStorageService;
 use App\Support\SectionReviewFlagPolicy;
@@ -80,7 +81,8 @@ class FlagSermonRecutShortening
         $info = $this->storage->getSermonFileInfo($incumbent);
 
         try {
-            $measured = $this->measureBytes($info['disk'], $info['path']);
+            $measured = $this->measureBytes($info['disk'], $info['path'])
+                ?? $this->measureAwaitingPromotion($incumbent, $info['path']);
 
             if ($measured !== null) {
                 return [
@@ -246,6 +248,26 @@ class FlagSermonRecutShortening
             ->get();
 
         return $candidates->count() === 1 ? $candidates->first() : null;
+    }
+
+    /**
+     * A historic sermon bound to quarantine whose promotion is still owed: its bytes are on staging
+     * at the same path, where {@see HistoricAssetPromotion::promoteSermon()} looks first and from
+     * which promotion will move them, unchanged, to the path the sermon names.
+     *
+     * @return array{duration_seconds: float, sha256: string}|null
+     */
+    private function measureAwaitingPromotion(Sermon $sermon, string $path): ?array
+    {
+        $quarantine = config('media-processing.storage.historic_quarantine_disk');
+        $staging = config('media-processing.storage.historic_staging_disk');
+
+        if (! is_string($quarantine) || ! is_string($staging) || $quarantine === '' || $staging === ''
+            || $sermon->asset_disk !== $quarantine) {
+            return null;
+        }
+
+        return $this->measureBytes($staging, $path);
     }
 
     /**

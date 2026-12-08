@@ -257,6 +257,35 @@ class FlagSermonRecutShorteningTest extends TestCase
         (new Process(['rm', '-rf', $root]))->run();
     }
 
+    /**
+     * Run 981, 2026-12-08: an earlier cut bound its sermon to quarantine, then its promotion failed,
+     * leaving the bytes the sermon names on staging, which is where promotion itself looks first.
+     */
+    #[Test]
+    public function an_incumbent_bound_to_quarantine_whose_promotion_is_owed_is_measured_on_staging(): void
+    {
+        $this->bindIncumbentToQuarantine();
+        Storage::disk('historic_staging')->put('sermons/audio/2005/06/old.mp3', 'unpromoted recording');
+        $this->oldFileMeasures(2800.0);
+
+        $measured = app(FlagSermonRecutShortening::class)->measureIncumbent($this->run);
+
+        $this->assertSame('measured_file', $measured['basis'] ?? null);
+        $this->assertSame(2800.0, $measured['duration_seconds'] ?? null);
+        $this->assertSame(hash('sha256', 'unpromoted recording'), $measured['sha256'] ?? null);
+    }
+
+    #[Test]
+    public function an_incumbent_bound_to_quarantine_with_its_bytes_on_neither_disk_is_unassessable(): void
+    {
+        $this->bindIncumbentToQuarantine();
+        $this->oldFileMeasures(2800.0);
+
+        $measured = app(FlagSermonRecutShortening::class)->measureIncumbent($this->run);
+
+        $this->assertSame('unassessable', $measured['basis'] ?? null);
+    }
+
     #[Test]
     public function a_binding_from_anywhere_else_still_holds_a_much_shorter_cut(): void
     {
@@ -350,6 +379,18 @@ class FlagSermonRecutShorteningTest extends TestCase
                 'audio_file_path' => 'sermons/audio/2005/06/old.mp3', 'duration_seconds' => $durationSeconds,
             ], static fn (mixed $value): bool => $value !== null),
         ]]);
+    }
+
+    private function bindIncumbentToQuarantine(): void
+    {
+        Storage::fake('historic_quarantine');
+        Storage::fake('historic_staging');
+        config([
+            'media-processing.storage.historic_quarantine_disk' => 'historic_quarantine',
+            'media-processing.storage.historic_staging_disk' => 'historic_staging',
+        ]);
+        Storage::disk('public')->delete('sermons/audio/2005/06/old.mp3');
+        $this->incumbent->update(['asset_disk' => 'historic_quarantine']);
     }
 
     private function oldFileMeasures(float $seconds): void
