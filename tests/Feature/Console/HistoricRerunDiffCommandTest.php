@@ -14,6 +14,7 @@ use App\Models\ScripturePassage;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SongVideo;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\HistoricMedia\HistoricRerunSnapshot;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
@@ -489,6 +490,62 @@ class HistoricRerunDiffCommandTest extends TestCase
 
         self::assertSame([], $result['attention']);
         self::assertContains(true, array_map(static fn (string $item): bool => str_contains($item, 'retyped to other, which is never published'), $result['pending']));
+    }
+
+    /**
+     * Final round, run 1142 §164721 (2026-12-08): a re-detected six-second song flagged as a micro
+     * section got no clip, and its earlier clip was only ever an unpublished staging candidate with
+     * no song video. That is a withheld clip, not a custody loss; before this it latched a round
+     * stop on every watcher pass.
+     */
+    #[Test]
+    public function a_never_published_song_that_became_a_micro_section_and_lost_its_clip_is_pending(): void
+    {
+        $run = $this->processingRun();
+        $section = $this->section($run, ServiceSectionType::Song, 1534.0, 1540.01);
+        $section->update(['extracted_video_path' => 'sections/1.mp4', 'extracted_at' => now(), 'publication_status' => ServiceSectionPublicationStatus::NotApplicable]);
+        $this->snapshot([$run->id]);
+
+        $section->update([
+            'start_time' => 1538.96,
+            'end_time' => 1545.09,
+            'duration' => 6.13,
+            'extracted_video_path' => null,
+            'extracted_at' => null,
+            'metadata' => ['review_flags' => ['structure_low_confidence', ServiceStructureValidator::FLAG_MICRO_SECTION]],
+        ]);
+        $this->deferMedia($run);
+        $run->amendLatestCorpusRerunStamp(['media' => 'extracted', 'extraction_dispatched_at' => '2026-09-24T20:00:00+00:00']);
+
+        $this->artisan('historic-import:rerun-diff', ['snapshot' => $this->path('before.json'), '--output' => $this->path('diff.json')]);
+
+        $result = $this->report()['runs'][(string) $run->id];
+
+        self::assertSame([], $result['attention']);
+        self::assertContains(true, array_map(static fn (string $item): bool => str_contains($item, 'a micro section, which gets no clip; its old copy was never published'), $result['pending']));
+    }
+
+    /** A micro section whose earlier clip was a published song video still loses media. */
+    #[Test]
+    public function a_published_song_that_became_a_micro_section_and_lost_its_clip_still_needs_attention(): void
+    {
+        $run = $this->processingRun();
+        $section = $this->section($run, ServiceSectionType::Song, 1534.0, 1540.01);
+        $section->update(['extracted_video_path' => 'sections/1.mp4', 'extracted_at' => now()]);
+        SongVideo::factory()->quarantined()->create(['service_section_id' => $section->id, 'publication_state' => 'published']);
+        $this->snapshot([$run->id]);
+
+        $section->update([
+            'extracted_video_path' => null,
+            'extracted_at' => null,
+            'metadata' => ['review_flags' => [ServiceStructureValidator::FLAG_MICRO_SECTION]],
+        ]);
+        $this->deferMedia($run);
+        $run->amendLatestCorpusRerunStamp(['media' => 'extracted', 'extraction_dispatched_at' => '2026-09-24T20:00:00+00:00']);
+
+        $this->artisan('historic-import:rerun-diff', ['snapshot' => $this->path('before.json'), '--output' => $this->path('diff.json')]);
+
+        self::assertContains(true, array_map(static fn (string $item): bool => str_contains($item, 'lost its extracted media'), $this->report()['runs'][(string) $run->id]['attention']));
     }
 
     /**

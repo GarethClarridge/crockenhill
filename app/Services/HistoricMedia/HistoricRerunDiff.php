@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\HistoricMedia;
 
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
+
 /**
  * What changed between two captures of the same run, and which changes need a person.
  *
@@ -260,6 +262,8 @@ final class HistoricRerunDiff
                     $awaitingReview[] = $this->condition('withheld_clip', sprintf('%s lost its extracted media (played recording, S18: makes no clip; its earlier copy stays)', $label), $new['id'] ?? null);
                 } elseif ($this->retypedAwayFromPublication($old, $new)) {
                     $awaitingReview[] = $this->condition('withheld_clip', sprintf('%s lost its extracted media (retyped to %s, which is never published; its old copy was never published)', $label, $new['type']), $new['id'] ?? null);
+                } elseif ($this->neverPublishedMicroSection($old, $new)) {
+                    $awaitingReview[] = $this->condition('withheld_clip', sprintf('%s lost its extracted media (a micro section, which gets no clip; its old copy was never published)', $label), $new['id'] ?? null);
                 } elseif ($this->staleSongClipKept($old, $new, $after, $detachedVideos)) {
                     $awaitingReview[] = $this->condition('retained_clip', sprintf('%s lost its extracted media (a stale song clip on a section that is not a song; its song video is kept)', $label), $new['id'] ?? null);
                 } elseif (($new['cut_refused'] ?? null) !== null) {
@@ -303,13 +307,35 @@ final class HistoricRerunDiff
      */
     private function retypedAwayFromPublication(array $old, array $new): bool
     {
-        $wasPublished = ($old['publication_status'] ?? null) === 'published'
-            || ($old['published_sermon_state'] ?? null) === self::PUBLIC
-            || array_filter($old['song_videos'] ?? [], static fn (array $video): bool => $video['publication_state'] === self::PUBLIC) !== [];
-
         return ($old['type'] ?? null) !== ($new['type'] ?? null)
             && ($new['publication_status'] ?? null) === 'not_applicable'
-            && ! $wasPublished;
+            && ! $this->wasEverPublished($old);
+    }
+
+    /**
+     * Whether a section the re-run flagged as a micro section lost a clip that was only ever an
+     * unpublished working copy: no song video, nothing public. Micro sections get no clip, so the
+     * loss is by design (final round, run 1142 §164721, 2026-12-08). A published copy still needs
+     * attention.
+     *
+     * @param  array<string, mixed>  $old
+     * @param  array<string, mixed>  $new
+     */
+    private function neverPublishedMicroSection(array $old, array $new): bool
+    {
+        return in_array(ServiceStructureValidator::FLAG_MICRO_SECTION, $new['review_flags'] ?? [], true)
+            && ($old['song_videos'] ?? []) === []
+            && ! $this->wasEverPublished($old);
+    }
+
+    /**
+     * @param  array<string, mixed>  $old
+     */
+    private function wasEverPublished(array $old): bool
+    {
+        return ($old['publication_status'] ?? null) === 'published'
+            || ($old['published_sermon_state'] ?? null) === self::PUBLIC
+            || array_filter($old['song_videos'] ?? [], static fn (array $video): bool => $video['publication_state'] === self::PUBLIC) !== [];
     }
 
     /**
