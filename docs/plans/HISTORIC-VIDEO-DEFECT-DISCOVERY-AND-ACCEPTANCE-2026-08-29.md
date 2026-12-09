@@ -3243,10 +3243,11 @@ Also check when reached: 1382 is bound to church service id 1, which looks wrong
   first), but the page takes its total from `AdminAttentionCounts` (same `awaitingManualSermonReview()`
   predicate, uncapped) and says "Showing the newest N of M — resolve items to see older ones". With 83 held,
   the oldest runs appear only as newer ones clear; expect that, it is not a fault.
-- **F2 — an excluded run waits for review forever.** The inbox's query has no notion of an excluded or
-  abandoned run (RA1's inventory does: 882, 904, 1145). Weekly equivalent: an upload deliberately not
-  processed. Fix: an explicit "discard this run" answer on the pages that closes it with a reason, rather
-  than an inbox filter on a historic-only list.
+- **F2 — an excluded run waited for review forever. Fixed 12-09.** 1145 already carries the model's own
+  exclusion (`exclusion.reason = no_sermon_in_source`, recorded by the operator 09-19), and an excluded run is
+  "terminal and not revisited", but `awaitingManualSermonReview()` and `requiresManualSermonReview()` ignored
+  it. Both now skip an excluded run, so the inbox and its count drop to 82. No new "discard" answer was needed:
+  the exclusion is the answer.
 - **F3 — answering a composition or ensemble hold does not restart the run.** Only `confirmRunSegment`,
   `ConfirmNoSermon` and `AcceptSermonRecutShortening` call `ProcessingRunOrchestrator::resumeAfterManualReview()`;
   saving a composition and answering an ensemble question record the answer and stop. During the rounds,
@@ -3264,11 +3265,28 @@ Also check when reached: 1382 is bound to church service id 1, which looks wrong
 - **F4 — an ensemble answer on an already-cut run is deferred to a re-detection that will not come.** Weekly runs
   are held before cutting, so this is historic-shaped; for the 18 cut runs the route is the existing single-run
   re-detect/re-extract (§4.6) after the answer is saved, not a new page behaviour.
-- **F5 — four smaller reasons have no confirmed route on the pages.** Check each when reached; add an answer
-  only where weekly processing can produce the same hold.
+- **F5 — the smaller reasons, read 12-09.**
+  - `llm_structure_validation_failed` (1092, 1116, 1155, 1244): the hold offers its speech segments, and the
+    page's segment pick resumes the run (the job says so). Answerable today. 1092/1116/1155 failed on coverage
+    (8–24% of speech sectioned); 1244 on one OoS item claimed by two sections.
+  - `sermon_section_content_held` (1019, 1271, 1368): by design released only by
+    `sermons:re-extract … --held-section=<id>` once the span is checked ("the hold stays"). No page answer. This is
+    a single-run route (§4.6), so it stays a command; a page answer would be new behaviour, not a fix.
+  - `unplaced_content_hold` (951): re-detection refused because a content hold would be left unplaced; no
+    segments are offered. No page answer; same single-run route.
+  - `multiple_qualifying_speech_blocks` (1143): segment pick, answerable today.
+- **F6 — every held run was offered the segment picker, whatever held it. Fixed 12-09.** The workbench card and
+  the standalone segment page showed "Pick the correct sermon segment" on all 83, and
+  `ConfirmLivestreamSermonSegment` accepted a pick for any hold, resuming the run on the guess a composition,
+  ensemble or content hold had refused (the content-hold code says so in as many words). Now
+  `MediaProcessingLog::offersSermonSegmentConfirmation()` gates the picker, the pill and the action: a
+  sermon-confidence reason, or a hold that recorded the speech segments it offers. On 12-09 data that is
+  1092, 1116, 1143, 1155 and 1244; the other 77 no longer show it.
 
-**Order.** Build F3 first (without it, answers dead-end). Then answer, structure first: the 7
-uncut ensemble holds, then composition holds, then the rest. F2 before 1145 is touched. Log each new page
+**Order.** F2, F6 and F3's composition half are built. Next: F4 and F3's ensemble half (operator decision on
+what an answer on an already-cut run should do). Answering can start meanwhile: one cut composition run as a
+trial, then the composition holds, the five segment-pick holds, and the 7 uncut ensemble holds once F3's ensemble
+half lands. Log each new page
 finding here as F6 onwards, with the run that showed it. After each answer, check the run left the inbox,
 and its outputs with `historic-import:verify-output-generations`.
 

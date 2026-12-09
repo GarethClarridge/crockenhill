@@ -38,6 +38,7 @@ use App\Services\Media\Audio\ServiceTranscriptRepetitionScreen;
 use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\SermonMetadataIntegrationService;
 use App\Services\Sermon\BetterSermonRecording;
+use App\Services\Sermon\SermonCandidateConfidenceService;
 use App\Support\MediaProcessingVersion;
 use App\Support\ServiceArtifactDisk;
 use Database\Factories\MediaProcessingLogFactory;
@@ -115,6 +116,22 @@ class MediaProcessingLog extends Model
     public const VIDEO_PROCESSING_MODE_FULL_VIDEO = 'full_video';
 
     public const VIDEO_PROCESSING_MODE_AUTO_TRIM = 'auto_trim';
+
+    /**
+     * Holds answered by choosing a speech segment as the sermon: the sermon-confidence reasons
+     * ({@see SermonCandidateConfidenceService}) and the legacy confidence review. See
+     * {@see offersSermonSegmentConfirmation()}.
+     *
+     * @var list<string>
+     */
+    public const SEGMENT_CONFIRMATION_REASONS = [
+        'no_qualifying_speech_block',
+        'multiple_qualifying_speech_blocks',
+        'ratio_below_threshold',
+        'candidate_exceeds_maximum_duration',
+        'sermon_shorter_than_typical',
+        'manual_confidence_review',
+    ];
 
     /**
      * The run's source recording has no usable audio at all — every RMS
@@ -509,6 +526,8 @@ class MediaProcessingLog extends Model
     {
         return $query
             ->whereNull('superseded_at')
+            // An excluded run is terminal: its hold is settled by the exclusion (plan §4.8, F2).
+            ->whereNull('processing_metadata->exclusion->reason')
             ->where('status', ProcessingStatus::Failed->value)
             ->where('current_step', 'manual_review_required')
             ->where(function (Builder $query): void {
@@ -1290,8 +1309,33 @@ class MediaProcessingLog extends Model
         return $spans === [] ? null : $spans;
     }
 
+    /**
+     * Whether this run's hold is answered by choosing a speech segment as the sermon.
+     *
+     * Every held run used to be offered the segment picker, whatever held it. A sermon-confidence
+     * hold is answered that way, and so is a hold that recorded the speech segments it offers
+     * (structure validation, sections changed under the draws). Composition, ensemble and content
+     * holds offer none: picking a segment there resumes the run on the guess the hold refused
+     * (plan §4.8, F6).
+     */
+    public function offersSermonSegmentConfirmation(): bool
+    {
+        if (! $this->requiresManualSermonReview()) {
+            return false;
+        }
+
+        $manualReview = $this->manualReviewMetadata();
+
+        return in_array($manualReview['reason_code'] ?? null, self::SEGMENT_CONFIRMATION_REASONS, true)
+            || ($manualReview['speech_segments'] ?? []) !== [];
+    }
+
     public function requiresManualSermonReview(): bool
     {
+        if ($this->isExcluded()) {
+            return false;
+        }
+
         $manualReviewStatus = $this->processing_metadata?->manualReview?->status;
 
         if ($manualReviewStatus === 'required') {

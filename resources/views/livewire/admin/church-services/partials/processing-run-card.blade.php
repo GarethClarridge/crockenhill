@@ -20,7 +20,7 @@
         </div>
     </div>
 
-    @if($processingRunView->needsSermonReview && isset($segmentConfirmations[$run->id]))
+    @if($processingRunView->offersSegmentConfirmation && isset($segmentConfirmations[$run->id]))
         <div>
             <p class="mb-2 text-sm font-medium text-gray-900">Confirm the sermon segment</p>
             @include('livewire.admin.church-services.partials.segment-confirmation', [

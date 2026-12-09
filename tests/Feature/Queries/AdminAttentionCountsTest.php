@@ -68,6 +68,23 @@ class AdminAttentionCountsTest extends TestCase
     }
 
     #[Test]
+    public function an_excluded_run_no_longer_waits_for_sermon_review(): void
+    {
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create();
+        $excluded = MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create();
+        $metadata = $excluded->processing_metadata->toArray();
+        $metadata['exclusion'] = [
+            'reason' => MediaProcessingLog::EXCLUSION_REASON_NO_SERMON_IN_SOURCE,
+            'evidence' => ['note' => 'Children\'s programme only.', 'recorded_by' => 'operator'],
+            'recorded_at' => now()->toIso8601String(),
+        ];
+        $excluded->forceFill(['processing_metadata' => $metadata])->save();
+
+        $this->assertSame(1, $this->query->counts()['awaiting_segment_runs']);
+        $this->assertFalse($excluded->fresh()->requiresManualSermonReview());
+    }
+
+    #[Test]
     public function it_counts_sections_flagged_for_low_confidence_only_not_just_pending_approval(): void
     {
         $run = MediaProcessingLog::factory()->livestream()->completed()->create([

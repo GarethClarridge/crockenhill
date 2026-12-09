@@ -265,7 +265,7 @@ class ChurchServiceShowPresenter
     private function segmentConfirmations(Collection $processingRuns): array
     {
         $pausedRuns = $processingRuns->filter(
-            fn (MediaProcessingLog $run): bool => $run->requiresManualSermonReview()
+            fn (MediaProcessingLog $run): bool => $run->offersSermonSegmentConfirmation()
         );
 
         if ($pausedRuns->isEmpty()) {
@@ -365,6 +365,7 @@ class ChurchServiceShowPresenter
                 hasSections: $run->serviceSections->isNotEmpty(),
                 isInProgress: $run->status->isInProgress(),
                 needsSermonReview: $run->requiresManualSermonReview(),
+                offersSegmentConfirmation: $run->offersSermonSegmentConfirmation(),
                 needsSectionReview: $run->serviceSections->contains('needs_manual_review', true),
                 hasPendingPublications: $run->serviceSections->contains(
                     fn ($section): bool => in_array($section->publication_status, [

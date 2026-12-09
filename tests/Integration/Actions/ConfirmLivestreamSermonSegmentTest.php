@@ -120,6 +120,49 @@ class ConfirmLivestreamSermonSegmentTest extends TestCase
     }
 
     #[Test]
+    public function it_rejects_a_hold_whose_answer_is_not_a_segment_pick(): void
+    {
+        Queue::fake();
+        Storage::disk('local')->put('livestreams/2026/service.mp4', 'fake-video');
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create(['source_file_path' => 'livestreams/2026/service.mp4']);
+        app(MediaProcessingRunTransitionService::class)->markForManualReview(
+            $log,
+            reasonCode: 'sermon_composition_review',
+            reasonMessage: 'Resolve the identified sermon sections and uncovered speech before extraction.',
+        );
+        $segment = LivestreamSegment::factory()->speech()->forProcessingLog($log->id)->create();
+
+        try {
+            $this->action->execute($log->processing_id, $segment->id, $this->admin);
+            $this->fail('A composition hold must not be answered by picking a segment.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertStringContainsString('not answered by choosing a speech segment', $exception->getMessage());
+        }
+
+        $this->assertTrue($log->fresh()->requiresManualSermonReview());
+        Queue::assertNothingPushed();
+    }
+
+    #[Test]
+    public function it_accepts_a_structure_hold_that_offered_speech_segments(): void
+    {
+        Queue::fake();
+        Storage::disk('local')->put('livestreams/2026/service.mp4', 'fake-video');
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create(['source_file_path' => 'livestreams/2026/service.mp4']);
+        $segment = LivestreamSegment::factory()->speech()->forProcessingLog($log->id)->create();
+        app(MediaProcessingRunTransitionService::class)->markForManualReview(
+            $log,
+            reasonCode: 'llm_structure_validation_failed',
+            reasonMessage: 'Detected service structure failed validation.',
+            speechSegments: [['segment_id' => $segment->id, 'start_time' => 0.0, 'end_time' => 1800.0, 'duration' => 1800.0]],
+        );
+
+        $this->action->execute($log->processing_id, $segment->id, $this->admin);
+
+        $this->assertSame($segment->id, $log->fresh()->manuallyConfirmedSegmentId());
+    }
+
+    #[Test]
     public function it_rejects_a_run_not_awaiting_review(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->completed()->create();

@@ -1144,6 +1144,35 @@ class ShowChurchServiceTest extends TestCase
     }
 
     #[Test]
+    public function it_offers_no_segment_pick_for_a_hold_answered_another_way(): void
+    {
+        $service = ChurchService::factory()->create([
+            'date' => '2026-06-07',
+            'service' => SermonService::Morning,
+        ]);
+        $run = $this->pausedRunForService($service);
+        $run->forceFill(['error_message' => 'Resolve the identified sermon sections and uncovered speech before extraction.', 'processing_metadata' => ['manual_review' => [
+            'status' => 'required',
+            'reason_code' => 'sermon_composition_review',
+            'reason_message' => 'Resolve the identified sermon sections and uncovered speech before extraction.',
+            'flagged_at' => now()->toIso8601String(),
+            'speech_segments' => [],
+        ]]])->save();
+        $speechSegment = LivestreamSegment::factory()->speech()->create([
+            'media_processing_log_id' => $run->id,
+            'segment_index' => 0,
+            'is_sermon_candidate' => true,
+        ]);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Resolve the identified sermon sections and uncovered speech before extraction.')
+            ->assertDontSee('Confirm the sermon segment')
+            ->assertDontSee('Pick the correct sermon segment below')
+            ->assertDontSeeHtml('confirmRunSegment('.$run->id.', '.$speechSegment->id.')');
+    }
+
+    #[Test]
     public function it_confirms_a_sermon_segment_inline_on_the_workbench(): void
     {
         $service = ChurchService::factory()->create([
