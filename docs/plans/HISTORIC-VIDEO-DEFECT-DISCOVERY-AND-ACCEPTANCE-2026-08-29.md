@@ -3288,6 +3288,20 @@ Also check when reached: 1382 is bound to church service id 1, which looks wrong
   `MediaProcessingLog::offersSermonSegmentConfirmation()` gates the picker, the pill and the action: a
   sermon-confidence reason, or a hold that recorded the speech segments it offers. On 12-09 data that is
   1092, 1116, 1143, 1155 and 1244; the other 77 no longer show it.
+- **F7 — the services hub failed to load: MySQL error 1038 "Out of sort memory". Fixed 12-09.** Found on the
+  first visit to `/admin/services` (from a phone over the LAN). Nine local `church_services` rows carry more
+  than 256 KB of `import_metadata` (largest 565 KB). MySQL 8.0's default `sort_buffer_size` is 256 KB, and the
+  hub selected that column in every sorted query: the "This Sunday" fallback, the paged list, and sorting by
+  Source. `ListChurchServices` now sorts and pages without the column, then loads it by primary key for the
+  rows shown, which the run matcher still needs for contract C2. The page then failed in the review inbox on
+  `media_processing_logs.processing_metadata` (127 local runs over 200 KB, largest 525 KB), which is sorted
+  in many queries across the review pages. Rather than patch each, the `mysql` connection now sets
+  `sort_buffer_size` to 8 MB per session (`config/database.php`); MySQL 8.0.12+ grows the buffer only as a
+  sort needs it. Checked on local data: the inbox, the Source sort, proposals, and every held run's segment
+  page and service workbench (167 pages) all render. Production will meet the same rows once the historic
+  import lands there.
+  Local access from the phone needed `APP_URL=http://Gs-MacBook-Pro.local` in `.env`, because
+  `UrlServiceProvider` pins every generated URL to `APP_URL`. That is a local setting, not a finding.
 
 **Order.** F2, F6 and F3's composition half are built. Next: F4 and F3's ensemble half (operator decision on
 what an answer on an already-cut run should do). Answering can start meanwhile: one cut composition run as a

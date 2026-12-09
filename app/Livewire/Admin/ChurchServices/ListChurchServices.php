@@ -49,12 +49,14 @@ class ListChurchServices extends Component
     ];
 
     /**
-     * Columns the hub needs per row. `import_metadata` is included because the
-     * run matcher harvests fallback processing ids from it (contract C2).
+     * Columns the hub sorts and pages on. `import_metadata` is deliberately
+     * absent: a historic import can make it larger than MySQL's sort buffer,
+     * and sorting rows that carry it fails with error 1038. It is loaded
+     * afterwards for the returned rows only by `loadImportMetadata()`.
      */
     protected const LIST_COLUMNS = [
         'id', 'date', 'service', 'source', 'original_filename', 'needs_review', 'updated_at',
-        'pending_structure_merge_source', 'import_metadata',
+        'pending_structure_merge_source',
     ];
 
     /** Days either side of today considered for the "This Sunday" hero. */
@@ -133,6 +135,8 @@ class ListChurchServices extends Component
 
         /** @var EloquentCollection<int, ChurchService> $rollupInput */
         $rollupInput = $pageServices->concat($heroCandidates)->unique('id')->values();
+
+        $this->loadImportMetadata($rollupInput);
 
         $rollups = $rollupQuery->forServices($rollupInput);
 
@@ -232,6 +236,32 @@ class ListChurchServices extends Component
             ->orderBy('service')
             ->limit(1)
             ->get();
+    }
+
+    /**
+     * Load `import_metadata` onto already-selected rows, which the run matcher
+     * reads for fallback processing ids (contract C2). Fetched by primary key
+     * with no ORDER BY, so MySQL never sorts the column.
+     *
+     * @param  EloquentCollection<int, ChurchService>  $services
+     */
+    private function loadImportMetadata(EloquentCollection $services): void
+    {
+        if ($services->isEmpty()) {
+            return;
+        }
+
+        $metadataById = ChurchService::query()
+            ->whereKey($services->modelKeys())
+            ->toBase()
+            ->pluck('import_metadata', 'id');
+
+        foreach ($services as $service) {
+            $service->setRawAttributes(
+                [...$service->getAttributes(), 'import_metadata' => $metadataById[$service->id] ?? null],
+                sync: true,
+            );
+        }
     }
 
     /**
