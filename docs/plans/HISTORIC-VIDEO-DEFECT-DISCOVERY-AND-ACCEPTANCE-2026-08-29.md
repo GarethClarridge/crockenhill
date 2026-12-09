@@ -3296,6 +3296,24 @@ half lands. Log each new page
 finding here as F6 onwards, with the run that showed it. After each answer, check the run left the inbox,
 and its outputs with `historic-import:verify-output-generations`.
 
+**Dispositions recorded 12-09.**
+- **1332 — source defect, earlier cut kept (do not retry).** The only recording of the 14 Mar 2021 service (a
+  YouTube-backup webm) has a 4.76 s hole in its audio at 2,993 s from corrupt data in the file. All three attempts
+  ended 4.77 s short, so a retry fails the same way, and the timing check was right to refuse (sound would run 5 s
+  behind the picture after that point). Sermon 1257's existing cut is sound: video 2,055.47 s, audio 2,055.50 s; an
+  earlier encode filled the hole, so picture and sound stay aligned. The Mac encoding server drops a gap like this
+  where the earlier encode filled it; one case, so the encoder is unchanged unless it recurs.
+- **1305 — blocked on three open ensemble questions, not on promotion.** Quarantine still serves the 18 Oct file;
+  the 3 Nov cut sits in staging and matches the run's record byte for byte (SHA-256 6a69b6de…), cut but never
+  promoted. `sermons:re-extract --apply-answers` applied its three recorded answers (10-11: song, two readings;
+  no cut media lost), but the plan still refuses with `sermon_composition_review`: the song at 1415–1615 s, the
+  sermon at 1860–3662 s and the closing prayer at 3683–3780 s are unanswered on the service page (church service
+  1056). Answer them there; the sermon question's alternatives end at 3662.0 s or run to 3779.5 s (the prayer's end).
+  Then `sermons:re-extract 3e244583-b9ce-46a1-8c57-011c449496f1`, then `verify-output-generations --hash`.
+- **Post-round private-storage tar** taken 12-09 to `/Volumes/Staging/_post-final-round-20261209-backup/`
+  (`private-app-storage.tar`, 17.7 GB, SHA-256 verified against the source: 116,801 files, no differences; two
+  files written by a test run after the tar are the only exceptions). Sonnics space is cleared only on the operator's say-so.
+
 **Done when:** the inbox holds no historic run except recorded dispositions; each finding is fixed or disposed
 of; 1332 (retry or accept the short source) and 1305 (single-run re-extract) are settled.
 
