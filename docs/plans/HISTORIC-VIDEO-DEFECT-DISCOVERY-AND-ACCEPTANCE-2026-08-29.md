@@ -53,6 +53,16 @@ is at `ae5117afd`; main's workers share Redis DB 0 with the round; Sonnics has 2
 was 13 GiB); three stale `FetchBibleTextForSermon` jobs sit in DB 4 `queues:default` since about 10-18, which run
 once main moves there; the Staging link speed is unmeasured.
 
+**State 12-09 — the last round is finished and closed; start at [§4.8](#48-post-round-review-through-the-routine-review-pages-decided-2026-12-09).**
+The final round (snapshot `final-round-20261208t`, clone at `bbd16958c`, 215 dispatched of 450 members) ran
+12-08 09:00 → 12-09 03:10: 166 completed, 48 held for review, 1 failed (1332, timing check: audio ends 2050.26 s
+against 2055.03 s). Closed 12-09 per runbook §8: queues empty, pause flags cleared, `crockenhill-round` removed
+(clone kept), main back on Redis 0/1 with one worker per queue, ffmpeg LaunchAgent on main's script.
+`verify-output-generations`: 365 of 366 current; **1305** still serves its pre-11-02 generation (the last of the
+ten stale generations; the round did not re-cut its sermon). **Owed:** the post-round private-storage tar
+(17 GB; Sonnics has 2.8 GiB free, so the operator chooses a destination). There are no more corpus-wide rounds:
+the held runs are answered through the routine review pages (§4.8), and repairs go through single-run routes (§4.6).
+
 **Start here (11-17):** [§4.1f "Work packages to the last round"](#work-packages-to-the-last-round-review-2026-11-17--follow-these-the-text-below-is-the-record)
 is the ordered list of everything left (W1–W17), with a done-when for each and the operator
 decisions it needs. Everything else in §4 is the record behind it. Where they disagree, the work
@@ -3201,12 +3211,76 @@ The decided scope and implementation contract now live once in
 [programme §6, legacy transcript follow-up](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#legacy-transcript-follow-up-decided-2026-10-17).
 It includes production-only sermons and starts after historic completion and weekly take-over.
 
+### 4.8 Post-round review through the routine review pages (decided 2026-12-09)
+
+**Decision (operator, 12-09):** the runs still held after the last round are answered through the same
+admin review pages weekly processing will use (the review inbox at `/admin/services` and the service
+workbench), not through listening pages, scripts or round commands. The point is twofold: clear the holds,
+and learn how well the routine pages work before weekly processing restarts. Every problem met on the way is
+a finding against the pages, fixed as routine product work (no historic-only behaviour), and logged here.
+
+**What is held (12-09, read-only count; `storage/scratch/review-inventory-20261209/` has the RA1 inventory).**
+The inbox's held-run source (`MediaProcessingLog::awaitingManualSermonReview()`) matches 83 runs:
+48 from the final round, 32 held by the 12-06/07 pre-round batch and never cut by the final round (its cut
+list took only answered runs), and two September leftovers. `*` = the run already has cut media.
+
+| Hold reason | Runs | Answer on the pages today |
+|---|---|---|
+| `sermon_composition_review` | 47 (33 *) | Workbench section panel, "Sermon section IDs" (typed ids) → Save recomposes. **Run stays held** (finding F3). "No sermon" (`ConfirmNoSermon`) resumes, but only where the run has no sermon section. |
+| `service_structure_ensemble_review` | 25 (18 *) | `answerEnsembleQuestion`. Settling it syncs sections only when nothing is cut yet; for the 18 cut runs the answer is stored until "the structure is next re-detected". **Run stays held either way** (F3, F4). |
+| `llm_structure_validation_failed` | 4 (1116*, 1244*, 1092, 1155) | No answer on the pages (F5). |
+| `sermon_section_content_held` | 3 (1019, 1271*, 1368) | Section review; check whether the run resumes (F5). |
+| `unplaced_content_hold` | 1 (951*) | Check (F5). |
+| `sermon_recut_much_shorter` | 1 (981*) | Confirming the sermon section resumes the run (`AcceptSermonRecutShortening`). Works. |
+| `multiple_qualifying_speech_blocks` | 1 (1143, September; RA1 says it needs an explicit route) | "Pick the correct sermon segment" (`confirmRunSegment`) resumes. Works if its segments survive. |
+| `no_qualifying_speech_block` | 1 (1145, **excluded**: "do not revive", §4.1d RA1) | Nothing; it is noise in the inbox (F2). |
+
+Also check when reached: 1382 is bound to church service id 1, which looks wrong for 24 Nov 2024.
+
+**Findings so far (from reading the code; none fixed yet):**
+
+- **F1 — checked, not a defect.** Each inbox source is capped at `ReviewInboxQuery::SOURCE_CAP` (50, newest
+  first), but the page takes its total from `AdminAttentionCounts` (same `awaitingManualSermonReview()`
+  predicate, uncapped) and says "Showing the newest N of M — resolve items to see older ones". With 83 held,
+  the oldest runs appear only as newer ones clear; expect that, it is not a fault.
+- **F2 — an excluded run waits for review forever.** The inbox's query has no notion of an excluded or
+  abandoned run (RA1's inventory does: 882, 904, 1145). Weekly equivalent: an upload deliberately not
+  processed. Fix: an explicit "discard this run" answer on the pages that closes it with a reason, rather
+  than an inbox filter on a historic-only list.
+- **F3 — answering a composition or ensemble hold does not restart the run.** Only `confirmRunSegment`,
+  `ConfirmNoSermon` and `AcceptSermonRecutShortening` call `ProcessingRunOrchestrator::resumeAfterManualReview()`;
+  saving a composition and answering an ensemble question record the answer and stop. During the rounds,
+  `sermons:re-extract` and the round's recompose did the restarting, so the gap never showed. A weekly run held
+  for composition would stay held after the operator answered it. Fix: once the answer leaves no open review
+  on the run, confirm the manual review and resume it, as `ConfirmNoSermon` does. `resumeAfterManualReview()`
+  already enters a historic run's staging context, so the same path serves both.
+  **Composition half built 12-09 (uncommitted at writing):** `ResumeAnsweredSermonComposition`, called from
+  `ConfirmServiceSection`: confirming the sermon of a run held for `sermon_composition_review` recomposes it (in
+  the run's staging context) and, if nothing still needs review, confirms the hold and resumes the run. Tests in
+  `tests/Integration/Actions/ResumeAnsweredSermonCompositionTest.php`. **Before answering the 33 composition
+  holds that already have cut media, try one named run first:** the post-review chain has resumed historic runs
+  before (`ConfirmNoSermon`, canaries 516/518), but not ones whose earlier cut is already promoted to quarantine,
+  and §4.1f row 8 found a clips-only recut failing at promotion for lack of authority. The ensemble half waits on F4.
+- **F4 — an ensemble answer on an already-cut run is deferred to a re-detection that will not come.** Weekly runs
+  are held before cutting, so this is historic-shaped; for the 18 cut runs the route is the existing single-run
+  re-detect/re-extract (§4.6) after the answer is saved, not a new page behaviour.
+- **F5 — four smaller reasons have no confirmed route on the pages.** Check each when reached; add an answer
+  only where weekly processing can produce the same hold.
+
+**Order.** Build F3 first (without it, answers dead-end). Then answer, structure first: the 7
+uncut ensemble holds, then composition holds, then the rest. F2 before 1145 is touched. Log each new page
+finding here as F6 onwards, with the run that showed it. After each answer, check the run left the inbox,
+and its outputs with `historic-import:verify-output-generations`.
+
+**Done when:** the inbox holds no historic run except recorded dispositions; each finding is fixed or disposed
+of; 1332 (retry or accept the short source) and 1305 (single-run re-extract) are settled.
+
 ## 5. Go/no-go
 
 | Decision | Recorded status / next evidence |
 |---|---|
 | Last-round readiness | **11-29: no freeze yet.** Version 17 bumped; W8 closed; order W18 re-run → edge pass (450) → replay/inventory → W13 → freeze; both runs prepared, blocked on the Staging drive. **11-17:** Work packages W1–W13 in §4.1f stand between here and the freeze; the row table there gives each row's state. HEAD is red in CI (W1); production aligned timing (W3), the whisper-1 measurement (W4), and the pre-freeze acceptance and fresh trial (W9) have not started. The W10 server visit captured the census and dump, with acceptance held at the seed gate. Earlier record: §4.1f, added 11-10: eight rows open. Reconciled against the code 11-11/12: rows 7 and 8 have their decisions (T8, T9, C7); row 5 is ruled (A5, P6) with two small builds owed; row 3's answer preservation and operator-end guard are built and committed (`a6abce118`, `8f523439f`). **The operator authorised the edge evidence pass on 11-12 if it takes under eight hours.** Most of the rest of row 3 waits on it. No freeze until each is done or disposed of. **11-16:** rows 4, 5 and 8 are done apart from named runs (944's replacement, 954, 1019, 1380, 945's review); row 1's replay passed on `9ec03a526` and is owed again on the candidate; row 2 has not started; row 3 still owes RA3's hold check and a disposition for RA4 and RA5; row 6 waits on the push and the server visit. Rows 9–15 were added 11-16 (weekly backend under R13, fresh-services trial under R14, CI-validated revision, twice-derived windows, missing songs, round measurements, pending production actions). |
-| Processing | November round and named repairs closed. K19 reach-back built and ruled 11-06, not yet applied; it and the other later built fixes need the measured routes and output checks above. No new dispatch authority. |
+| Processing | **12-09: the last round is finished and closed (166 completed, 48 held, 1332 failed); no further corpus-wide dispatch. Held runs are answered through the routine review pages (§4.8); repairs on named runs only (§4.6).** Earlier: November round and named repairs closed. K19 reach-back built and ruled 11-06, not yet applied; it and the other later built fixes need the measured routes and output checks above. No new dispatch authority. |
 | Content acceptance | Incomplete. Ten stale main generations require verified recovery; other coverage, content and editorial obligations are in the audit ledger. The old 21-container-path incident is resolved, not an outstanding loss. |
 | Production convergence and delivery | Fresh programme census, rehearsal and destination verification still required. |
 | Public release | No batch authorised; programme §8 owns the separate act. |
