@@ -7,6 +7,7 @@ namespace App\Livewire\Admin\ChurchServices;
 use App\Actions\ConfirmLivestreamSermonSegment;
 use App\Actions\DeleteLivestreamUpload;
 use App\Actions\ServiceReview\AnswerServiceStructureEnsembleQuestion;
+use App\Actions\ServiceReview\ResumeAnsweredEnsembleReview;
 use App\Actions\ServiceReview\ConfirmNoSermon;
 use App\Actions\ServiceReview\ResolvePendingStructureMerge;
 use App\Actions\ServiceReview\ReviewChurchServiceEvidence;
@@ -311,10 +312,16 @@ class ShowChurchService extends Component
 
         unset($this->ensembleCorrections[$questionId]);
         unset($this->ensembleAbsenceExplanation[$questionId]);
+
+        $released = $kind !== 'defer'
+            && ($result['sections_synced'] ?? false) === true
+            && app(ResumeAnsweredEnsembleReview::class)->execute($log, (int) $user->getKey());
+
         $this->success(match (true) {
             $kind === 'defer' => 'Question deferred.',
+            $released => 'Answer saved and structure replayed. Nothing is left to review, so the run carries on.',
             ($result['sections_synced'] ?? false) === true => 'Answer saved and structure replayed.',
-            default => 'Answer saved. This run already has extracted media, so its sections were left alone; the answer applies when the structure is next re-detected.',
+            default => 'Answer saved. This run already has extracted media, so its sections were left alone; the answer is applied by `sermons:re-extract --apply-answers`.',
         });
     }
 

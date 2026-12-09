@@ -3261,10 +3261,16 @@ Also check when reached: 1382 is bound to church service id 1, which looks wrong
   `tests/Integration/Actions/ResumeAnsweredSermonCompositionTest.php`. **Before answering the 33 composition
   holds that already have cut media, try one named run first:** the post-review chain has resumed historic runs
   before (`ConfirmNoSermon`, canaries 516/518), but not ones whose earlier cut is already promoted to quarantine,
-  and §4.1f row 8 found a clips-only recut failing at promotion for lack of authority. The ensemble half waits on F4.
+  and §4.1f row 8 found a clips-only recut failing at promotion for lack of authority. **Ensemble half built 12-09:** `ResumeAnsweredEnsembleReview`, called from the page's `answerEnsembleQuestion`:
+  when the answer synced the sections of a run held for `service_structure_ensemble_review` that has nothing cut, and
+  the gate extraction itself applies (over the plan's spans) finds nothing left to review, the hold is confirmed and
+  the run resumes. A run with cut media is never released by the page (F4).
 - **F4 — an ensemble answer on an already-cut run is deferred to a re-detection that will not come.** Weekly runs
-  are held before cutting, so this is historic-shaped; for the 18 cut runs the route is the existing single-run
-  re-detect/re-extract (§4.6) after the answer is saved, not a new page behaviour.
+  are held before cutting, so this is historic-shaped; for the 18 cut runs the page records the answer and leaves the sections alone
+  (a sync deletes the unpublished clips of any section whose span changes). **Built 12-09:**
+  `sermons:re-extract <id> --apply-answers` replays the stored answers over the banked draws (no model calls),
+  previews the answered structure, refuses if a non-sermon section holding cut media would lose it, then writes the
+  sections and re-cuts. Run one named run at a time, `--dry-run` first, then `historic-import:verify-output-generations --hash`.
 - **F5 — the smaller reasons, read 12-09.**
   - `llm_structure_validation_failed` (1092, 1116, 1155, 1244): the hold offers its speech segments, and the
     page's segment pick resumes the run (the job says so). Answerable today. 1092/1116/1155 failed on coverage

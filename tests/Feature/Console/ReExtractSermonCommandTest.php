@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Console;
 
 use App\Actions\HoldSectionForContentReview;
+use App\Actions\ServiceReview\AnswerServiceStructureEnsembleQuestion;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Exceptions\OutputEdgeTimingsMissing;
@@ -20,6 +21,7 @@ use App\Services\Media\Video\VideoStorageService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
+use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -47,6 +49,92 @@ class ReExtractSermonCommandTest extends TestCase
             ->assertExitCode(0);
 
         Bus::assertNothingDispatched();
+    }
+
+    #[Test]
+    public function apply_answers_previews_on_a_dry_run_and_writes_nothing(): void
+    {
+        Bus::fake();
+        $log = $this->completedRunWithTrailingPrayer();
+        $this->mock(AnswerServiceStructureEnsembleQuestion::class, function (MockInterface $answers): void {
+            $answers->shouldReceive('previewRecorded')->once()->andReturn($this->preview());
+            $answers->shouldNotReceive('applyRecorded');
+        });
+
+        $this->artisan('sermons:re-extract', ['processing_id' => $log->processing_id, '--apply-answers' => true, '--dry-run' => true])
+            ->expectsOutputToContain('630.0s - 2100.0s')
+            ->expectsOutputToContain('the answers were not written')
+            ->assertExitCode(0);
+
+        Bus::assertNothingDispatched();
+    }
+
+    #[Test]
+    public function apply_answers_refuses_when_cut_media_of_another_section_would_be_deleted(): void
+    {
+        Bus::fake();
+        $log = $this->completedRunWithTrailingPrayer();
+        $this->mock(AnswerServiceStructureEnsembleQuestion::class, function (MockInterface $answers): void {
+            $answers->shouldReceive('previewRecorded')->once()->andReturn($this->preview(losing: [
+                ['id' => 77, 'section_type' => 'song', 'start_time' => 2400.0, 'end_time' => 2500.0],
+            ]));
+            $answers->shouldNotReceive('applyRecorded');
+        });
+
+        $this->artisan('sermons:re-extract', ['processing_id' => $log->processing_id, '--apply-answers' => true, '--yes' => true])
+            ->expectsOutputToContain('Would lose: section 77')
+            ->assertExitCode(1);
+
+        Bus::assertNothingDispatched();
+    }
+
+    #[Test]
+    public function apply_answers_refuses_answers_that_fail_validation(): void
+    {
+        Bus::fake();
+        $log = $this->completedRunWithTrailingPrayer();
+        $this->mock(AnswerServiceStructureEnsembleQuestion::class, function (MockInterface $answers): void {
+            $answers->shouldReceive('previewRecorded')->once()->andReturn($this->preview(passes: false));
+            $answers->shouldNotReceive('applyRecorded');
+        });
+
+        $this->artisan('sermons:re-extract', ['processing_id' => $log->processing_id, '--apply-answers' => true, '--yes' => true])
+            ->expectsOutputToContain('do not pass structural validation')
+            ->assertExitCode(1);
+
+        Bus::assertNothingDispatched();
+    }
+
+    #[Test]
+    public function apply_answers_writes_the_sections_then_re_cuts_on_one_confirmation(): void
+    {
+        Bus::fake();
+        $log = $this->completedRunWithTrailingPrayer();
+        $this->mock(AnswerServiceStructureEnsembleQuestion::class, function (MockInterface $answers): void {
+            $answers->shouldReceive('previewRecorded')->once()->andReturn($this->preview());
+            $answers->shouldReceive('applyRecorded')->once()->andReturn(['sections_synced' => true]);
+        });
+
+        $this->artisan('sermons:re-extract', ['processing_id' => $log->processing_id, '--apply-answers' => true])
+            ->expectsConfirmation('Write these sections from the recorded answers, then re-cut and republish the sermon?', 'yes')
+            ->expectsOutputToContain('Re-extraction dispatched')
+            ->assertExitCode(0);
+
+        Bus::assertDispatched(TranscribeOutputEdges::class);
+    }
+
+    /**
+     * @param  list<array{id: int, section_type: string, start_time: float, end_time: float}>  $losing
+     * @return array<string, mixed>
+     */
+    private function preview(bool $passes = true, array $losing = []): array
+    {
+        return [
+            'structure' => ['sections' => [['type' => 'sermon', 'start_time' => 630.0, 'end_time' => 2100.0]]],
+            'passes' => $passes,
+            'failure_codes' => $passes ? [] : ['sermon_missing'],
+            'losing_media' => $losing,
+        ];
     }
 
     /**

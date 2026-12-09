@@ -31,7 +31,10 @@ use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
 use App\Models\SermonProcessingStep;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Models\User;
+use App\Services\Processing\MediaProcessingRunTransitionService;
+use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\ChurchService\ServiceSectionSyncService;
 use App\Services\ChurchService\Structure\MockServiceStructureService;
 use App\Services\ChurchService\Structure\OutputEdgeReview;
@@ -1778,6 +1781,53 @@ class DetectServiceStructureTest extends TestCase
         return [...$draws, ...$draws];
     }
 
+    /**
+     * F4 (plan §4.8): an answer given after the media was cut is recorded but leaves the sections
+     * alone; applying it later is a separate, previewed step that reads the answer back from the bank.
+     */
+    #[Test]
+    public function an_answer_on_a_cut_run_is_applied_later_from_the_recorded_answers(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [, $log, $dispute, $admin] = $this->disputedReadingRun();
+        $reading = ServiceSection::query()->where('media_processing_log_id', $log->id)->where('section_type', 'bible_reading')->firstOrFail();
+        $sermon = ServiceSection::query()->where('media_processing_log_id', $log->id)->where('section_type', 'sermon')->firstOrFail();
+        $sermon->forceFill(['extracted_video_path' => 'staging/sermon.mp4'])->save();
+        $this->assertSame('Psalm 23', $reading->metadata?->readingReference);
+
+        $answered = app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
+
+        $this->assertFalse($answered['sections_synced']);
+        $this->assertSame('Psalm 23', $reading->fresh()->metadata?->readingReference);
+
+        $preview = app(AnswerServiceStructureEnsembleQuestion::class)->previewRecorded($log->fresh());
+        $this->assertTrue($preview['passes']);
+        $this->assertSame([], $preview['losing_media']);
+        $this->assertSame('Psalm 23', $reading->fresh()->metadata?->readingReference, 'a preview writes nothing');
+
+        $applied = app(AnswerServiceStructureEnsembleQuestion::class)->applyRecorded($log->fresh());
+
+        $this->assertTrue($applied['sections_synced']);
+        $this->assertSame('Luke 15:1-10', $reading->fresh()->metadata?->readingReference);
+        $this->assertSame('staging/sermon.mp4', $sermon->fresh()->extracted_video_path);
+        $this->assertNull(app(EnsembleReviewGate::class)->projectionRefusal($log->fresh()));
+    }
+
+    #[Test]
+    public function previewing_recorded_answers_names_a_cut_section_the_answered_structure_no_longer_holds(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [, $log, $dispute, $admin] = $this->disputedReadingRun();
+        $song = ServiceSection::query()->where('media_processing_log_id', $log->id)->where('section_type', 'song')->firstOrFail();
+        $song->forceFill(['extracted_video_path' => 'staging/song.mp4'])->save();
+        app(AnswerServiceStructureEnsembleQuestion::class)->execute($log->id, $dispute['question_id'], 'choose', $admin, slot: 1);
+        $song->forceFill(['start_time' => 2215.0, 'duration' => 185.0])->save();
+
+        $preview = app(AnswerServiceStructureEnsembleQuestion::class)->previewRecorded($log->fresh());
+
+        $this->assertSame([$song->id], array_column($preview['losing_media'], 'id'));
+    }
+
     #[Test]
     public function an_operator_answer_corrects_banked_structure_without_resuming_the_run(): void
     {
@@ -1854,6 +1904,23 @@ class DetectServiceStructureTest extends TestCase
         $this->assertSame(ProcessingStatus::Processing, $log->fresh()?->status);
         $this->assertCount(1, $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble_rulings'] ?? []);
         $this->assertArrayHasKey('extraction_plan', $metadata['service_structure_ensemble'][0]['composition']);
+    }
+
+    /** F3 (plan §4.8): the page's answer releases an uncut run held for exactly the question it settled. */
+    #[Test]
+    public function answering_on_the_page_releases_an_uncut_run_held_for_its_ensemble_questions(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
+        app(MediaProcessingRunTransitionService::class)->markForManualReview($log, 'service_structure_ensemble_review', 'Held');
+        $this->mock(ProcessingRunOrchestrator::class)->shouldReceive('resumeAfterManualReview')->once();
+
+        Livewire::actingAs($admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->call('answerEnsembleQuestion', $log->id, $dispute['question_id'], 'choose', 1)
+            ->assertHasNoErrors();
+
+        $this->assertFalse($log->fresh()->requiresManualSermonReview());
     }
 
     #[Test]

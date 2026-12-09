@@ -7,6 +7,7 @@ namespace App\Actions\ServiceReview;
 use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceStructure;
 use App\Data\ServiceStructureSection;
+use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\User;
@@ -187,52 +188,166 @@ class AnswerServiceStructureEnsembleQuestion
                 $this->refuseNewlyUncoveredSpeech($log, $evidence, $before, $after);
             }
 
-            $sectionsSynced = false;
-            $extractionPlan = $evidence['composition']['extraction_plan'] ?? null;
-
-            if ($settles && ! $this->hasExtractedMedia($log)) {
-                $snapshot = $this->replay->snapshot($evidence);
-                $transcript = ChurchServiceTranscript::fromArray($snapshot['transcript'] ?? null);
-                $structure = ServiceStructure::fromArray($after['structure']);
-                $classified = $structure->toClassifiedSections($log, $transcript);
-                $this->sync->sync($log, $classified);
-                $metadata['service_structure'] = $structure->toArray();
-                $sectionsSynced = true;
-
-                try {
-                    $extractionPlan = $this->extractionPlan->resolve($log->refresh());
-                } catch (\Throwable $exception) {
-                    $extractionPlan = ['unavailable' => $exception->getMessage()];
-                }
-            }
-
-            $metadata['service_structure_ensemble_rulings'] = $rulings;
-            $last = array_key_last($bank);
-            $bank[$last]['composition'] = [
-                'structure' => $after['structure'],
-                'validation_passed' => $after['validation_passed'],
-                'failure_codes' => $after['failure_codes'],
-                'degraded' => $after['degraded'],
-                'degraded_reviewed' => $after['degraded_reviewed'],
-                'disputes' => $after['disputes'],
-                'majority_decisions' => $after['majority_decisions'],
-                'provenance' => $after['provenance'],
-                'applied_rulings' => $after['applied_rulings'],
-                'stale_rulings' => $after['stale_rulings'],
-                'conflicting_rulings' => $after['conflicting_rulings'],
-                'extraction_plan' => $extractionPlan,
-                'sections_synced' => $sectionsSynced,
-            ];
-            $metadata['service_structure_ensemble'] = $bank;
-
-            if ($sectionsSynced) {
-                $metadata['service_structure_projection'] = $this->gate->projectionProvenance($metadata);
-            }
-
-            $log->forceFill(['processing_metadata' => $metadata])->save();
+            $sectionsSynced = $this->writeProjection($log, $metadata, $bank, $evidence, $rulings, $after, $settles && ! $this->hasExtractedMedia($log));
 
             return [...$after, 'sections_synced' => $sectionsSynced, 'already_applied' => $alreadyApplied];
         });
+    }
+
+    /**
+     * Re-reads every answer recorded on a run and writes the sections they decide, as an answer
+     * given on the page does for a run with nothing cut. The caller owns the guard against
+     * deleting cut media: this syncs unconditionally.
+     *
+     * @return array<string, mixed> the replayed composition, with `sections_synced`
+     */
+    public function applyRecorded(MediaProcessingLog $log): array
+    {
+        return DB::transaction(function () use ($log): array {
+            $log = MediaProcessingLog::query()->lockForUpdate()->findOrFail($log->id);
+            [$metadata, $bank, $evidence, $rulings] = $this->recordedEvidence($log);
+            $after = $this->replay->replay($evidence, $rulings, $log);
+
+            if ($after['validation_passed'] !== true) {
+                throw new InvalidArgumentException('The recorded answers do not pass structural validation: '.implode(', ', $after['failure_codes']));
+            }
+
+            $synced = $this->writeProjection($log, $metadata, $bank, $evidence, $rulings, $after, true);
+
+            return [...$after, 'sections_synced' => $synced];
+        });
+    }
+
+    /**
+     * What applying the recorded answers would do to the run's sections, without writing anything:
+     * the structure they decide, and the existing sections that hold cut media whose type and span
+     * that structure no longer contains (a sync would delete those files).
+     *
+     * @return array{structure: array<string, mixed>, passes: bool, failure_codes: list<string>, losing_media: list<array{id: int, section_type: string, start_time: float, end_time: float}>}
+     */
+    public function previewRecorded(MediaProcessingLog $log): array
+    {
+        [, , $evidence, $rulings] = $this->recordedEvidence($log);
+        $after = $this->replay->replay($evidence, $rulings, $log);
+        $kept = array_map(
+            static fn (ServiceStructureSection $section): array => ServiceSectionSyncService::materialIdentity([
+                'section_type' => $section->type->value,
+                'start_time' => $section->startTime,
+                'end_time' => $section->endTime,
+            ]),
+            ServiceStructure::fromArray($after['structure'])->sections,
+        );
+        $losing = [];
+
+        foreach ($log->serviceSections()->get() as $section) {
+            if ($section->section_type === ServiceSectionType::Sermon || ! $this->sectionHoldsMedia($section)) {
+                continue;
+            }
+
+            $identity = ServiceSectionSyncService::materialIdentity([
+                'section_type' => $section->section_type->value,
+                'start_time' => (float) $section->start_time,
+                'end_time' => (float) $section->end_time,
+            ]);
+
+            if (! in_array($identity, $kept, true)) {
+                $losing[] = ['id' => $section->id, 'section_type' => $section->section_type->value, 'start_time' => (float) $section->start_time, 'end_time' => (float) $section->end_time];
+            }
+        }
+
+        return [
+            'structure' => $after['structure'],
+            'passes' => $after['validation_passed'] === true,
+            'failure_codes' => $after['failure_codes'],
+            'losing_media' => $losing,
+        ];
+    }
+
+    /**
+     * @return array{0: array<string, mixed>, 1: array<int, mixed>, 2: array<string, mixed>, 3: list<array<string, mixed>>}
+     */
+    private function recordedEvidence(MediaProcessingLog $log): array
+    {
+        $metadata = $log->processing_metadata?->toArray() ?? [];
+        $bank = $metadata['service_structure_ensemble'] ?? null;
+        $evidence = is_array($bank) && $bank !== [] ? end($bank) : null;
+
+        if (! is_array($evidence) || ! $this->gate->inputIsCurrent($log, $evidence)) {
+            throw new RuntimeException('Ensemble evidence is missing or no longer matches this run.');
+        }
+
+        $storedRulings = $metadata['service_structure_ensemble_rulings'] ?? [];
+
+        if (! is_array($storedRulings) || ! array_is_list($storedRulings) || array_any($storedRulings, static fn (mixed $ruling): bool => ! is_array($ruling))) {
+            throw new RuntimeException('Ensemble ruling history is malformed.');
+        }
+
+        return [$metadata, $bank, $evidence, $storedRulings];
+    }
+
+    /**
+     * Writes the replayed composition into the run's bank record and, when asked, into its sections.
+     *
+     * @param  array<string, mixed>  $metadata
+     * @param  array<int, mixed>  $bank
+     * @param  array<string, mixed>  $evidence
+     * @param  list<array<string, mixed>>  $rulings
+     * @param  array<string, mixed>  $after
+     */
+    private function writeProjection(MediaProcessingLog $log, array $metadata, array $bank, array $evidence, array $rulings, array $after, bool $syncSections): bool
+    {
+        $sectionsSynced = false;
+        $extractionPlan = $evidence['composition']['extraction_plan'] ?? null;
+
+        if ($syncSections) {
+            $snapshot = $this->replay->snapshot($evidence);
+            $transcript = ChurchServiceTranscript::fromArray($snapshot['transcript'] ?? null);
+            $structure = ServiceStructure::fromArray($after['structure']);
+            $classified = $structure->toClassifiedSections($log, $transcript);
+            $this->sync->sync($log, $classified);
+            $metadata['service_structure'] = $structure->toArray();
+            $sectionsSynced = true;
+
+            try {
+                $extractionPlan = $this->extractionPlan->resolve($log->refresh());
+            } catch (\Throwable $exception) {
+                $extractionPlan = ['unavailable' => $exception->getMessage()];
+            }
+        }
+
+        $metadata['service_structure_ensemble_rulings'] = $rulings;
+        $last = array_key_last($bank);
+        $bank[$last]['composition'] = [
+            'structure' => $after['structure'],
+            'validation_passed' => $after['validation_passed'],
+            'failure_codes' => $after['failure_codes'],
+            'degraded' => $after['degraded'],
+            'degraded_reviewed' => $after['degraded_reviewed'],
+            'disputes' => $after['disputes'],
+            'majority_decisions' => $after['majority_decisions'],
+            'provenance' => $after['provenance'],
+            'applied_rulings' => $after['applied_rulings'],
+            'stale_rulings' => $after['stale_rulings'],
+            'conflicting_rulings' => $after['conflicting_rulings'],
+            'extraction_plan' => $extractionPlan,
+            'sections_synced' => $sectionsSynced,
+        ];
+        $metadata['service_structure_ensemble'] = $bank;
+
+        if ($sectionsSynced) {
+            $metadata['service_structure_projection'] = $this->gate->projectionProvenance($metadata);
+        }
+
+        $log->forceFill(['processing_metadata' => $metadata])->save();
+
+        return $sectionsSynced;
+    }
+
+    private function sectionHoldsMedia(ServiceSection $section): bool
+    {
+        return $section->extracted_video_path !== null
+            || $section->extracted_audio_path !== null
+            || $section->published_sermon_id !== null;
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Actions\HoldSectionForContentReview;
+use App\Actions\ServiceReview\AnswerServiceStructureEnsembleQuestion;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
@@ -13,6 +14,8 @@ use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
+use InvalidArgumentException;
+use RuntimeException;
 
 /**
  * Re-cut a finished run's sermon from the structure it already has.
@@ -30,6 +33,11 @@ use Illuminate\Support\Facades\Storage;
  * reported success. A content-held sermon is the common cause; naming it with
  * `--held-section` re-cuts its span and leaves the hold in place.
  *
+ * `--apply-answers` is for a run whose ensemble answers were recorded after its media was cut: the
+ * page leaves such a run's sections alone, because rewriting them could delete clips. The option
+ * previews the structure the answers decide, refuses when a non-sermon section holding media would
+ * lose it, and otherwise writes the sections and carries on to the re-cut.
+ *
  * Edge words not yet decoded on current code (every run after a media-version bump) are no
  * reason to refuse: the chain resumes at TranscribeOutputEdges, which decodes them, so the
  * command checks the structure alone and ExtractSermon checks the finished plan.
@@ -39,6 +47,7 @@ class ReExtractSermonCommand extends Command
     protected $signature = 'sermons:re-extract
                             {processing_id : The processing ID of the run to re-cut}
                             {--held-section= : A content-held sermon section of this run whose span is right to re-cut; its hold stays}
+                            {--apply-answers : First write the sections that the recorded ensemble answers decide (replayed from the banked draws, no new model calls); refused if that would delete cut media of a non-sermon section}
                             {--dry-run : Report the span change without dispatching}
                             {--yes : Skip the confirmation prompt (for non-interactive use)}';
 
@@ -80,14 +89,26 @@ class ReExtractSermonCommand extends Command
             }
         }
 
-        $heldSpanAuthority = $heldSection instanceof ServiceSection
-            ? MediaProcessingLog::heldSermonSpanAuthorityFor($heldSection)
-            : null;
-
         $stagingContext = $processingLog->historicStagingContext();
         $inspect = fn (callable $callback): mixed => $stagingContext === null
             ? $callback()
             : $stagingContextRegistry->within($stagingContext, \Closure::fromCallable($callback));
+
+        $answersApplied = false;
+
+        if ($this->option('apply-answers')) {
+            $outcome = $this->applyRecordedAnswers($processingLog, $inspect);
+
+            if ($outcome !== null) {
+                return $outcome;
+            }
+
+            $answersApplied = ! $this->option('dry-run');
+        }
+
+        $heldSpanAuthority = $heldSection instanceof ServiceSection
+            ? MediaProcessingLog::heldSermonSpanAuthorityFor($heldSection)
+            : null;
 
         /** @var array{mode: string, source: string, segments: array<int, array{start_time: float, end_time: float}>, metadata: array<string, mixed>} $plan */
         $plan = $inspect(fn (): array => $planResolver->resolve($processingLog, $heldSpanAuthority));
@@ -167,7 +188,7 @@ class ReExtractSermonCommand extends Command
             return self::SUCCESS;
         }
 
-        if (! $this->option('yes') && ! $this->confirm('Re-cut and republish this sermon?', false)) {
+        if (! $answersApplied && ! $this->option('yes') && ! $this->confirm('Re-cut and republish this sermon?', false)) {
             $this->line('Aborted.');
 
             return self::SUCCESS;
@@ -188,6 +209,72 @@ class ReExtractSermonCommand extends Command
         $this->info("Re-extraction dispatched for {$processingId}.");
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Previews and, unless this is a dry run, applies the run's recorded ensemble answers.
+     *
+     * @param  callable(callable): mixed  $inspect
+     * @return int|null an exit code when the command should stop, null to carry on to the re-cut
+     */
+    private function applyRecordedAnswers(MediaProcessingLog $processingLog, callable $inspect): ?int
+    {
+        $answers = app(AnswerServiceStructureEnsembleQuestion::class);
+
+        try {
+            $preview = $inspect(fn (): array => $answers->previewRecorded($processingLog));
+        } catch (RuntimeException|InvalidArgumentException $exception) {
+            $this->error('Cannot replay the recorded answers: '.$exception->getMessage());
+
+            return self::FAILURE;
+        }
+
+        if ($preview['passes'] !== true) {
+            $this->error('The recorded answers do not pass structural validation ('.implode(', ', $preview['failure_codes']).'); nothing was changed.');
+
+            return self::FAILURE;
+        }
+
+        if ($preview['losing_media'] !== []) {
+            foreach ($preview['losing_media'] as $lost) {
+                $this->line(sprintf('Would lose: section %d (%s %.1fs - %.1fs) holds cut media that no section of the answered structure matches.', $lost['id'], $lost['section_type'], $lost['start_time'], $lost['end_time']));
+            }
+
+            $this->error('Applying the answers would delete that media; nothing was changed. Settle those sections first.');
+
+            return self::FAILURE;
+        }
+
+        $sermonSpans = array_values(array_map(
+            static fn (array $section): string => sprintf('%.1fs - %.1fs', (float) $section['start_time'], (float) $section['end_time']),
+            array_filter($preview['structure']['sections'] ?? [], static fn (mixed $section): bool => is_array($section) && ($section['type'] ?? null) === ServiceSectionType::Sermon->value),
+        ));
+        $this->line('Answers:  structure passes; sermon section(s) in the answered structure: '.($sermonSpans === [] ? 'none' : implode(', ', $sermonSpans)));
+
+        if ($this->option('dry-run')) {
+            $this->info('Dry run: the answers were not written and nothing was dispatched.');
+
+            return self::SUCCESS;
+        }
+
+        if (! $this->option('yes') && ! $this->confirm('Write these sections from the recorded answers, then re-cut and republish the sermon?', false)) {
+            $this->line('Aborted.');
+
+            return self::SUCCESS;
+        }
+
+        try {
+            $inspect(fn (): array => $answers->applyRecorded($processingLog));
+        } catch (RuntimeException|InvalidArgumentException $exception) {
+            $this->error('Could not apply the recorded answers: '.$exception->getMessage());
+
+            return self::FAILURE;
+        }
+
+        $processingLog->refresh();
+        $this->line('Answers:  applied to the sections.');
+
+        return null;
     }
 
     private function heldSermonOf(MediaProcessingLog $processingLog, int $sectionId): ?ServiceSection
