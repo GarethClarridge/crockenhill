@@ -17,10 +17,20 @@ use App\Models\ServiceSection;
  * flag is one person's question only while a reason for it stands, so it is recomputed from every
  * independent reason: another pending proposal, a legacy structure merge, a flagged section, a
  * recorded review reason, the import confidence band (plan slice 3, 2026-12-10).
+ *
+ * The projection owns two reasons: its own staging reason, and the reason the removed item sync
+ * gave when a run's items disagreed with the rows (removed 2026-12-10). Both ask whether the
+ * evidence disagrees with what the service holds, so a clean automatic projection answers both.
  */
 class ServiceReviewRecheck
 {
     public const PROJECTION_REASON = 'projection_requires_review';
+
+    /** Written only by the removed item sync; still stored on services it flagged. */
+    public const OLD_SYNC_CONFLICT_REASON = 'Incoming service data conflicted with existing items.';
+
+    /** @var list<string> */
+    public const PROJECTION_OWNED_REASONS = [self::PROJECTION_REASON, self::OLD_SYNC_CONFLICT_REASON];
 
     public function __construct(private readonly ChurchServiceReviewSynchronizer $synchronizer) {}
 
@@ -58,7 +68,7 @@ class ServiceReviewRecheck
             $reasons[] = sprintf('%d %s flagged for review', $flagged, $flagged === 1 ? 'section' : 'sections');
         }
 
-        if (filled($churchService->review_reason) && $churchService->review_reason !== self::PROJECTION_REASON) {
+        if (filled($churchService->review_reason) && ! self::isProjectionOwned($churchService->review_reason)) {
             $reasons[] = 'review reason: '.$churchService->review_reason;
         }
 
@@ -81,7 +91,7 @@ class ServiceReviewRecheck
         $stillWaiting = filled($churchService->pending_structure_merge_source)
             || $churchService->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->exists();
 
-        if ($stillWaiting || $churchService->review_reason !== self::PROJECTION_REASON) {
+        if ($stillWaiting || ! self::isProjectionOwned($churchService->review_reason)) {
             return (bool) $churchService->needs_review;
         }
 
@@ -89,5 +99,11 @@ class ServiceReviewRecheck
         $this->synchronizer->reconcileServiceReview($churchService);
 
         return (bool) $churchService->refresh()->needs_review;
+    }
+
+    /** Whether a clean automatic projection answers this review reason. */
+    public static function isProjectionOwned(?string $reviewReason): bool
+    {
+        return in_array($reviewReason, self::PROJECTION_OWNED_REASONS, true);
     }
 }

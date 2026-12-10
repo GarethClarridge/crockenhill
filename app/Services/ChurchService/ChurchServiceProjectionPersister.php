@@ -64,7 +64,7 @@ class ChurchServiceProjectionPersister
              */
             if (
                 $finalization === ChurchServiceCanonicalFinalization::Automatic
-                && $lockedService->review_reason === ServiceReviewRecheck::PROJECTION_REASON
+                && ServiceReviewRecheck::isProjectionOwned($lockedService->review_reason)
                 && ! $lockedService->mergeProposals()
                     ->where('status', ChurchServiceProposalStatus::Pending)
                     ->exists()
@@ -74,9 +74,12 @@ class ChurchServiceProjectionPersister
             }
 
             if (! $force && $lockedService->canonical_hash === $projection->hash) {
+                // An unchanged list still withdraws an answered reason: a flag the old item sync
+                // left on rows the projection already matches has no other way to clear.
                 if (
                     $lockedService->canonical_finalization !== $finalization
                     || $lockedService->projection_policy_version !== (int) $policyVersion
+                    || array_key_exists('review_reason', $state)
                 ) {
                     $lockedService->forceFill($state)->saveQuietly();
                 }
