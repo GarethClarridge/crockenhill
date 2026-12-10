@@ -13,6 +13,7 @@ use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\ChurchServiceSource;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
+use App\Models\ServiceSection;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Support\CanonicalJson;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -59,6 +60,218 @@ class IngestChurchServiceSourceRevisionStagingTest extends TestCase
             'The legacy item must survive until a reviewer decides its fate.',
         );
         $this->assertNull($service->canonical_hash);
+    }
+
+    /**
+     * The July 2026 OpenLP import wrote rows before evidence was recorded. Once that archive is
+     * ingested as evidence, the projection rebuilds the same row from it, so nothing is lost and no
+     * one needs asking (service review backlog plan, slice 3, 2026-12-10).
+     */
+    #[Test]
+    public function a_legacy_row_its_own_source_now_evidences_is_rebuilt_in_place_without_a_proposal(): void
+    {
+        $service = ChurchService::factory()->create();
+        $legacy = ChurchServiceItem::factory()->for($service, 'churchService')->create([
+            'position' => 1,
+            'type' => 'bibles',
+            'title' => 'Psalm 101:1-8',
+            'source' => ChurchServiceItemSource::OpenLp,
+        ]);
+
+        $this->ingest($service, ChurchServiceSource::OpenLp, [
+            $this->item(1, 'bibles', 'Psalm 101:1-8'),
+        ]);
+
+        $service->refresh();
+        $this->assertSame([], $service->mergeProposals()->get()->all());
+        $this->assertSame([$legacy->id], $service->items()->pluck('id')->all(), 'The legacy row keeps its identity, and so its section links.');
+        $this->assertTrue($service->items()->sole()->hasNormalizedEvidence());
+    }
+
+    #[Test]
+    public function a_legacy_row_claimed_only_by_another_sources_evidence_still_stages(): void
+    {
+        $service = ChurchService::factory()->create();
+        ChurchServiceItem::factory()->for($service, 'churchService')->create([
+            'position' => 1,
+            'type' => 'bibles',
+            'title' => 'Psalm 101:1-8',
+            'source' => ChurchServiceItemSource::OpenLp,
+        ]);
+
+        $this->ingest($service, ChurchServiceSource::Email, [
+            $this->item(1, 'bibles', 'Psalm 101:1-8'),
+        ]);
+
+        $this->assertContains(
+            'unnormalized_legacy_items',
+            array_column($service->mergeProposals()->firstOrFail()->conflicts, 'kind'),
+        );
+    }
+
+    #[Test]
+    public function a_manual_row_is_never_explained_by_machine_evidence(): void
+    {
+        $service = ChurchService::factory()->create();
+        ChurchServiceItem::factory()->for($service, 'churchService')->create([
+            'position' => 1,
+            'type' => 'custom',
+            'title' => 'Welcome',
+            'source' => ChurchServiceItemSource::Manual,
+        ]);
+
+        $this->ingest($service, ChurchServiceSource::OpenLp, [
+            $this->item(1, 'custom', 'Welcome'),
+        ]);
+
+        $this->assertContains(
+            'unnormalized_legacy_items',
+            array_column($service->mergeProposals()->firstOrFail()->conflicts, 'kind'),
+        );
+    }
+
+    #[Test]
+    public function a_legacy_row_its_own_source_does_not_name_still_stages(): void
+    {
+        $service = ChurchService::factory()->create();
+        ChurchServiceItem::factory()->for($service, 'churchService')->create([
+            'position' => 1,
+            'type' => 'songs',
+            'title' => 'Amazing Grace (original)',
+            'source' => ChurchServiceItemSource::OpenLp,
+        ]);
+
+        $this->ingest($service, ChurchServiceSource::OpenLp, [
+            $this->item(1, 'songs', 'How Good Is The God We Adore'),
+        ]);
+
+        $service->refresh();
+        $this->assertContains(
+            'unnormalized_legacy_items',
+            array_column($service->mergeProposals()->firstOrFail()->conflicts, 'kind'),
+        );
+        $this->assertSame(['Amazing Grace (original)'], $service->items()->pluck('title')->all());
+    }
+
+    /**
+     * A plan arriving on a service its one livestream run already projected. The run's row has no
+     * assertion hashes, because the livestream projection writes rows directly, but its own
+     * observation is on record and would rebuild it. So the plan projects beside it rather than
+     * raising a question (service review backlog plan, slice 3, 2026-12-10).
+     */
+    #[Test]
+    public function a_plan_projects_beside_the_rows_of_the_services_one_livestream_run(): void
+    {
+        $service = ChurchService::factory()->create();
+        $welcome = $this->livestreamRow($service, 'run-a');
+
+        $this->ingest($service, ChurchServiceSource::OpenLp, [
+            $this->item(1, 'images', 'Notices'),
+        ]);
+
+        $service->refresh();
+        $this->assertSame([], $service->mergeProposals()->get()->all());
+        $this->assertContains($welcome->id, $service->items()->pluck('id')->all(), 'The run\'s row keeps its identity, and so its section link.');
+        $this->assertEqualsCanonicalizing(['Welcome', 'Notices'], $service->items()->pluck('title')->all());
+    }
+
+    /**
+     * Service 529 (2026-12-10 rehearsal): the July import wrote the plan's "Notices" slide, the run
+     * linked its notices section to that row and retyped it `custom`, and the archive calls it an
+     * `images` slide. Title and type no longer agree, but the row and the projected item both come
+     * from the same observation, so they are the same item and the row is rebuilt in place.
+     */
+    #[Test]
+    public function a_row_is_matched_to_the_item_built_from_its_own_observation_whatever_its_type(): void
+    {
+        $service = ChurchService::factory()->create();
+        $notices = $this->livestreamRow($service, 'run-a', 'Notices', 'notices');
+        $notices->forceFill(['source' => ChurchServiceItemSource::OpenLp])->save();
+
+        $this->ingest($service, ChurchServiceSource::OpenLp, [
+            [...$this->item(1, 'images', 'Notices'), 'section_type' => 'notices'],
+        ]);
+
+        $service->refresh();
+        $this->assertSame([], $service->mergeProposals()->get()->all());
+        $this->assertSame([$notices->id], $service->items()->pluck('id')->all(), 'The row keeps its identity, and so its section link.');
+        $this->assertSame('images', $service->items()->sole()->type);
+    }
+
+    /**
+     * The 2026-12-10 rehearsal's counterexample: the run's section linked to the planned reading,
+     * but the projector keeps the plan's reading and the run's differently-named observation apart.
+     * The observation-only item carries no OpenLP evidence, so it must not take the OpenLP row from
+     * the planned item that does; that cost 76 extra questions when it did.
+     */
+    #[Test]
+    public function an_observation_does_not_take_a_plan_row_from_the_item_carrying_the_plan(): void
+    {
+        $service = ChurchService::factory()->create();
+        $reading = $this->livestreamRow($service, 'run-a', "The Lord's Prayer");
+        $reading->forceFill(['source' => ChurchServiceItemSource::OpenLp, 'type' => 'bibles', 'title' => 'Matthew 6:5-15'])->save();
+
+        $this->ingest($service, ChurchServiceSource::OpenLp, [
+            $this->item(1, 'bibles', 'Matthew 6:5-15'),
+        ]);
+
+        $this->assertSame([], $service->mergeProposals()->get()->all());
+        $this->assertContains($reading->id, $service->items()->pluck('id')->all());
+        $this->assertSame('Matthew 6:5-15', $reading->fresh()?->title);
+    }
+
+    /**
+     * The guard does not count runs. Two runs whose evidence both stands are both observations of
+     * the service, and choosing between them is retirement's job, not the guard's (decided
+     * 2026-12-10: reruns follow the latest run through retirement). Two runs observing the same
+     * item are one item to the projector, so their duplicate row would still be asked about.
+     */
+    #[Test]
+    public function a_plan_projects_beside_two_runs_whose_evidence_both_stands(): void
+    {
+        $service = ChurchService::factory()->create();
+        $first = $this->livestreamRow($service, 'run-a');
+        $second = $this->livestreamRow($service, 'run-b', 'Closing prayer');
+
+        $this->ingest($service, ChurchServiceSource::OpenLp, [
+            $this->item(1, 'images', 'Notices'),
+        ]);
+
+        $this->assertSame([], $service->mergeProposals()->get()->all());
+        $this->assertContains($first->id, $service->items()->pluck('id')->all());
+        $this->assertContains($second->id, $service->items()->pluck('id')->all());
+    }
+
+    /**
+     * Retirement is the one mechanism that says a run no longer counts: it withdraws the run's
+     * evidence with an empty revision under the same key. A row whose observation was withdrawn is
+     * not rebuilt from anything, so a plan arriving still stages rather than quietly keeping it.
+     */
+    #[Test]
+    public function a_plan_still_stages_over_a_row_whose_runs_evidence_was_withdrawn(): void
+    {
+        $service = ChurchService::factory()->create();
+        $this->livestreamRow($service, 'run-a');
+        app(IngestChurchServiceSourceRevision::class)->execute(
+            $service,
+            new ChurchServiceSourceRevision(
+                source: ChurchServiceSource::Livestream,
+                sourceKey: 'run-a|v1',
+                inputHash: CanonicalJson::hash(['run-a', 'withdrawn']),
+                assertions: [],
+                processingFingerprint: ['format' => 'livestream-projection', 'version' => 1],
+            ),
+            project: false,
+        );
+
+        $this->ingest($service, ChurchServiceSource::OpenLp, [
+            $this->item(1, 'images', 'Notices'),
+        ]);
+
+        $this->assertContains(
+            'unnormalized_legacy_items',
+            array_column($service->mergeProposals()->firstOrFail()->conflicts, 'kind'),
+        );
     }
 
     #[Test]
@@ -178,6 +391,45 @@ class IngestChurchServiceSourceRevisionStagingTest extends TestCase
                 processingFingerprint: ['format' => 'test', 'version' => 1],
             ),
         );
+    }
+
+    /**
+     * A row a livestream run projected directly, with that run's observation recorded unprojected,
+     * as the livestream projection leaves it.
+     */
+    private function livestreamRow(ChurchService $service, string $processingId, string $title = 'Welcome', ?string $sectionType = null): ChurchServiceItem
+    {
+        $section = ServiceSection::factory()->create();
+        app(IngestChurchServiceSourceRevision::class)->execute(
+            $service,
+            new ChurchServiceSourceRevision(
+                source: ChurchServiceSource::Livestream,
+                sourceKey: "{$processingId}|v1",
+                inputHash: CanonicalJson::hash([$processingId, $section->id]),
+                assertions: app(ChurchServiceAssertionNormalizer::class)->normalize(
+                    [[
+                        'position' => 1,
+                        'type' => 'custom',
+                        'title' => $title,
+                        'section_type' => $sectionType,
+                        'livestream_processing_id' => $processingId,
+                        'livestream_service_section_id' => $section->id,
+                    ]],
+                    ChurchServiceEvidenceKind::Observed,
+                ),
+                processingFingerprint: ['format' => 'livestream-projection', 'version' => 1],
+            ),
+            project: false,
+        );
+
+        return ChurchServiceItem::factory()->for($service, 'churchService')->create([
+            'position' => $service->items()->count() + 1,
+            'type' => 'custom',
+            'title' => $title,
+            'source' => ChurchServiceItemSource::Livestream,
+            'livestream_service_section_id' => $section->id,
+            'metadata' => [],
+        ]);
     }
 
     /**

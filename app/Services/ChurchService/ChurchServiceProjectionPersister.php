@@ -4,18 +4,22 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
+use App\Actions\IngestChurchServiceSourceRevision;
 use App\Data\ChurchServiceProjection;
 use App\Enums\ChurchServiceCanonicalFinalization;
 use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\ChurchServiceSource;
 use App\Events\ChurchServiceCanonicalListChanged;
 use App\Models\ChurchService;
+use App\Models\ChurchServiceItem;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 class ChurchServiceProjectionPersister
 {
     public function __construct(
         private readonly ChurchServiceCanonicalStateService $canonicalStateService,
+        private readonly ServiceReviewRecheck $reviewRecheck,
     ) {}
 
     /**
@@ -53,15 +57,19 @@ class ChurchServiceProjectionPersister
              * person. A class rule that dispositions one of a service's proposals reaches here
              * with the others still pending, and clearing the flag then drops those proposals
              * out of the attention inbox with no route back to them.
+             *
+             * Only the projection's own reason is withdrawn. A flagged section, a structure merge
+             * or the import confidence band is a separate question, so the flag is recomputed from
+             * whatever of those still stands (service review backlog plan, slice 3, 2026-12-10).
              */
             if (
                 $finalization === ChurchServiceCanonicalFinalization::Automatic
-                && $lockedService->review_reason === 'projection_requires_review'
+                && $lockedService->review_reason === ServiceReviewRecheck::PROJECTION_REASON
                 && ! $lockedService->mergeProposals()
                     ->where('status', ChurchServiceProposalStatus::Pending)
                     ->exists()
             ) {
-                $state['needs_review'] = false;
+                $state['needs_review'] = $this->reviewRecheck->remainingReasons($lockedService) !== [];
                 $state['review_reason'] = null;
             }
 
@@ -77,42 +85,11 @@ class ChurchServiceProjectionPersister
             }
 
             $beforeSnapshot = $this->canonicalStateService->snapshot($lockedService);
-            $items = $lockedService->items()->get();
-            $existingItems = $items->keyBy('canonical_identity');
-            $unassignedItems = $items->keyBy('id');
+            $claims = $this->claims($lockedService->items()->get(), $projection->items);
             $retainedIds = [];
 
-            foreach ($projection->items as $item) {
-                $identity = (string) $item['canonical_identity'];
-                // Only an unclaimed row is a candidate. A row already rebuilt for an
-                // earlier projected item must not be claimed again, or the second
-                // write silently overwrites the first and the service loses an item.
-                $existing = $unassignedItems->get($existingItems->get($identity)?->getKey());
-                $existing ??= $unassignedItems->first(function ($candidate) use ($item): bool {
-                    // A shared catalogue song is identity on its own; every weaker
-                    // signal is a title, and titles only mean the same item when the
-                    // items are the same kind of thing.
-                    if ($item['song_id'] !== null && $candidate->song_id === $item['song_id']) {
-                        return true;
-                    }
-
-                    if ($candidate->type !== $item['type']) {
-                        return false;
-                    }
-
-                    if (
-                        is_string($item['openlp_search_title'])
-                        && $item['openlp_search_title'] !== ''
-                        && $candidate->openlp_search_title === $item['openlp_search_title']
-                    ) {
-                        return true;
-                    }
-
-                    $candidateTitles = array_filter([$candidate->title, $candidate->source_title]);
-                    $projectedTitles = array_filter([$item['title'], $item['source_title']]);
-
-                    return array_intersect($candidateTitles, $projectedTitles) !== [];
-                });
+            foreach ($projection->items as $index => $item) {
+                $existing = $claims[$index] ?? null;
                 $values = [
                     ...$item,
                     'position' => 100000 + (int) $item['position'],
@@ -125,7 +102,6 @@ class ChurchServiceProjectionPersister
                 }
 
                 $retainedIds[] = $existing->getKey();
-                $unassignedItems->forget($existing->getKey());
             }
 
             $lockedService->items()
@@ -165,6 +141,94 @@ class ChurchServiceProjectionPersister
 
             return $freshService;
         });
+    }
+
+    /**
+     * Which existing row each projected item would be written into, keyed by the projected item's
+     * index. A projected item with no entry creates a row; a row no entry names is deleted.
+     *
+     * Read-only, so the ingest guard can ask which rows a projection would keep before it applies
+     * one ({@see IngestChurchServiceSourceRevision::unexplainedLegacyItems()}).
+     *
+     * @param  Collection<int, ChurchServiceItem>  $items
+     * @param  array<int, array<string, mixed>>  $projectedItems
+     * @return array<int, ChurchServiceItem>
+     */
+    public function claims(Collection $items, array $projectedItems): array
+    {
+        $existingItems = $items->keyBy('canonical_identity');
+        $unassignedItems = $items->keyBy('id');
+        $claims = [];
+
+        /*
+         * Strong identities claim first, across every projected item, so a weaker title match on
+         * an earlier item cannot take a row a later item owns. A row and an item built from the same
+         * livestream observation are one item whatever their titles or types now say: service 529's
+         * plan "Notices" was retyped `custom` when its section linked to it, and the archive calls
+         * it `images` (service review backlog plan, slice 3, 2026-12-10).
+         *
+         * The item must also carry evidence from the row's own source. Where the projector keeps a
+         * plan reading and the run's differently-named observation apart, the observation-only item
+         * would otherwise take the plan's row from the planned item that explains it: the same
+         * rehearsal raised 76 extra questions that way.
+         */
+        foreach ($projectedItems as $index => $item) {
+            $identity = (string) $item['canonical_identity'];
+            $sectionId = $item['livestream_service_section_id'] ?? null;
+            // Only an unclaimed row is a candidate. A row already rebuilt for an
+            // earlier projected item must not be claimed again, or the second
+            // write silently overwrites the first and the service loses an item.
+            $existing = $unassignedItems->get($existingItems->get($identity)?->getKey());
+            $sources = $item['metadata']['source_assertion_sources'] ?? [];
+            $existing ??= $sectionId === null ? null : $unassignedItems->first(
+                fn (ChurchServiceItem $candidate): bool => $candidate->livestream_service_section_id === $sectionId
+                    && in_array($candidate->source?->value, $sources, true),
+            );
+
+            if ($existing instanceof ChurchServiceItem) {
+                $claims[$index] = $existing;
+                $unassignedItems->forget($existing->getKey());
+            }
+        }
+
+        foreach ($projectedItems as $index => $item) {
+            if (isset($claims[$index])) {
+                continue;
+            }
+
+            $existing = $unassignedItems->first(function (ChurchServiceItem $candidate) use ($item): bool {
+                // A shared catalogue song is identity on its own; every weaker
+                // signal is a title, and titles only mean the same item when the
+                // items are the same kind of thing.
+                if ($item['song_id'] !== null && $candidate->song_id === $item['song_id']) {
+                    return true;
+                }
+
+                if ($candidate->type !== $item['type']) {
+                    return false;
+                }
+
+                if (
+                    is_string($item['openlp_search_title'])
+                    && $item['openlp_search_title'] !== ''
+                    && $candidate->openlp_search_title === $item['openlp_search_title']
+                ) {
+                    return true;
+                }
+
+                $candidateTitles = array_filter([$candidate->title, $candidate->source_title]);
+                $projectedTitles = array_filter([$item['title'], $item['source_title']]);
+
+                return array_intersect($candidateTitles, $projectedTitles) !== [];
+            });
+
+            if ($existing instanceof ChurchServiceItem) {
+                $claims[$index] = $existing;
+                $unassignedItems->forget($existing->getKey());
+            }
+        }
+
+        return $claims;
     }
 
     /**

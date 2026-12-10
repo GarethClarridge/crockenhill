@@ -20,6 +20,8 @@ touched `.env` or production data. It is a running list, not a complete audit.
 
 ## How to use this index
 
+**Post-round service review (2026-12-09).** The [service review backlog plan](SERVICE-REVIEW-BACKLOG-2026-12-09.md) owns the weekly pipeline and workbench changes to bring the local backlog of 1,948 attention entries below 100 outstanding human decisions.
+
 **Historic work (reconciled 2026-11-06):** start with the
 [video worklist](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md) for the next local
 round, or the [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16)

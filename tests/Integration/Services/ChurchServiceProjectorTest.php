@@ -16,6 +16,7 @@ use App\Models\ChurchServiceItemAssertion;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
+use App\Models\ServiceSection;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Services\ChurchService\ChurchServiceProjector;
 use App\Services\ChurchService\ChurchServiceSourceRevisionLineageInspector;
@@ -124,6 +125,32 @@ class ChurchServiceProjectorTest extends TestCase
         );
     }
 
+    /**
+     * Service 529 (2026-12-10 rehearsal): the run's sections carry positions but no timings. Items
+     * the plan did not have must keep their place in the recording, not fall to the end.
+     */
+    #[Test]
+    public function untimed_observed_items_the_plan_lacks_keep_their_place_in_the_recording(): void
+    {
+        $service = ChurchService::factory()->create();
+
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, [
+            $this->item(1, 'images', 'Notices', 'notices'),
+            $this->item(2, 'songs', 'O God Beyond All Praising', 'o god beyond all praising'),
+        ]);
+        $this->ingestItems($service, ChurchServiceSource::Livestream, [
+            $this->item(1, 'custom', 'Welcome', 'welcome'),
+            $this->item(2, 'images', 'Notices', 'notices'),
+            $this->item(3, 'custom', 'Opening prayer', 'opening prayer'),
+            $this->item(4, 'songs', 'O God Beyond All Praising', 'o god beyond all praising'),
+        ], ChurchServiceEvidenceKind::Observed);
+
+        $this->assertSame(
+            ['Welcome', 'Notices', 'Opening prayer', 'O God Beyond All Praising'],
+            $service->fresh()->items()->orderBy('position')->pluck('title')->all(),
+        );
+    }
+
     #[Test]
     public function untimed_livestream_items_follow_the_recording_section_order(): void
     {
@@ -200,6 +227,42 @@ class ChurchServiceProjectorTest extends TestCase
         $this->assertFalse($service->needs_review);
         $this->assertNull($service->review_reason);
         $this->assertSame([], $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->get()->all());
+    }
+
+    /**
+     * Settling the last proposal withdraws the projection's own reason, not the service's other
+     * questions. A flagged section of the service's run still needs a person, so the service stays
+     * flagged (service review backlog plan, slice 3, 2026-12-10).
+     */
+    #[Test]
+    public function a_projection_that_settles_the_last_proposal_keeps_a_service_flagged_for_its_flagged_section(): void
+    {
+        $service = ChurchService::factory()->create();
+        $emailFingerprint = [
+            'format' => 'email-plan',
+            'version' => 2,
+            'unattended_content_finalization' => false,
+        ];
+        $items = [
+            $this->item(1, 'songs', 'Come Thou Fount', 'come-thou-fount'),
+            $this->item(2, 'songs', 'Be Thou My Vision', 'be-thou-my-vision'),
+        ];
+        $run = MediaProcessingLog::factory()->create(['church_service_id' => $service->id]);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'needs_manual_review' => true,
+        ]);
+
+        $this->ingestItems($service, ChurchServiceSource::Email, $items, processingFingerprint: $emailFingerprint);
+        $this->assertSame('projection_requires_review', $service->refresh()->review_reason);
+
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, $items);
+
+        $service->refresh();
+        $this->assertSame(ChurchServiceCanonicalFinalization::Automatic, $service->canonical_finalization);
+        $this->assertNull($service->review_reason);
+        $this->assertSame([], $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->get()->all());
+        $this->assertTrue($service->needs_review);
     }
 
     /**

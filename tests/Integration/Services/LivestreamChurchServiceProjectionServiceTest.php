@@ -73,6 +73,101 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
     }
 
     /**
+     * A run projects more than once: provisionally before song matching, then the
+     * refining pass, then again on every re-detection. Each later pass must not
+     * read the items the run's own earlier pass wrote as legacy content.
+     */
+    #[Test]
+    public function test_a_run_projected_again_raises_no_proposal_against_its_own_items(): void
+    {
+        $log = $this->createProcessingLog('2026-03-23', SermonService::Morning);
+
+        [$song] = $this->createSections($log, [
+            ['type' => ServiceSectionType::Song, 'title' => 'Amazing Grace', 'confidence' => 0.95],
+            ['type' => ServiceSectionType::Sermon, 'title' => 'The Prodigal Son', 'confidence' => 0.9],
+        ]);
+
+        $first = $this->service->project($log, refining: false);
+        $song->forceFill(['title' => 'Amazing Grace (How Sweet the Sound)'])->save();
+        $this->service->project($log->fresh());
+
+        $churchService = ChurchService::query()->findOrFail($first['church_service_id']);
+
+        $this->assertSame(
+            [],
+            $churchService->mergeProposals()->where('status', 'pending')->get()->pluck('conflicts')->all(),
+            'The second projection staged a proposal against the run\'s own items.',
+        );
+        $this->assertFalse((bool) $churchService->fresh()->needs_review);
+    }
+
+    /**
+     * Service 391 (2026-12-09): the run's reading section merged into OpenLP's planned
+     * "1 Chronicles 17:16-27", while the livestream called it "David's prayer". The
+     * OpenLP item is not the run's own, so projecting the run again stages rather than
+     * replace the reading's title and reference with the livestream's.
+     */
+    #[Test]
+    public function test_a_planned_openlp_reading_the_run_merged_into_keeps_its_reference(): void
+    {
+        $churchService = ChurchService::factory()->create(['date' => '2023-01-01', 'service' => SermonService::Morning->value, 'source' => 'openlp']);
+        $planned = ChurchServiceItem::factory()->create([
+            'church_service_id' => $churchService->id,
+            'position' => 1,
+            'title' => '1 Chronicles 17:16-27',
+            'type' => 'bibles',
+            'source' => ChurchServiceItemSource::OpenLp,
+            'metadata' => ['scripture_reference' => '1 Chronicles 17:16-27', 'theme' => 'Christmas2022Bible'],
+        ]);
+        $log = $this->createProcessingLog('2023-01-01', SermonService::Morning);
+        [$reading, $song] = $this->createSections($log, [
+            ['type' => ServiceSectionType::BibleReading, 'title' => "David's prayer", 'confidence' => 0.9],
+            ['type' => ServiceSectionType::Song, 'title' => 'God Of The Ages', 'confidence' => 0.95],
+        ]);
+        $reading->forceFill(['metadata' => ['confidence_level' => 'high', 'reading_reference' => '1 Chronicles 17:16-27']])->save();
+        $this->service->project($log, refining: false);
+        $this->assertSame($planned->id, $reading->fresh()->church_service_item_id, 'The run did not merge its reading into the planned item.');
+
+        // Re-detection renames a section, so the run projects a changed revision.
+        $song->forceFill(['title' => 'God of the Ages'])->save();
+        $this->service->project($log->fresh());
+
+        $planned->refresh();
+        $this->assertSame($planned->id, $reading->fresh()->church_service_item_id);
+        $this->assertSame('1 Chronicles 17:16-27', $planned->title);
+        $this->assertSame('1 Chronicles 17:16-27', $planned->metadata['scripture_reference'] ?? null);
+        $this->assertSame(ChurchServiceItemSource::OpenLp, $planned->source);
+    }
+
+    /**
+     * A rerun follows the latest run through retirement (decided 2026-12-10). Once the earlier run
+     * is retired, the later run's projection withdraws its evidence and its items leave the
+     * service; nobody is asked. This replaces the earlier rule that any other run's items staged.
+     */
+    #[Test]
+    public function test_a_retired_earlier_runs_items_leave_when_the_latest_run_projects(): void
+    {
+        $earlier = $this->createProcessingLog('2026-03-23', SermonService::Morning);
+        $this->createSections($earlier, [
+            ['type' => ServiceSectionType::Song, 'title' => 'Amazing Grace', 'confidence' => 0.95],
+        ]);
+        $first = $this->service->project($earlier);
+        $earlier->putRetirement(['recorded_by' => 'operator', 'note' => 'test', 'lane' => 'historic']);
+        $earlier->forceFill(['superseded_at' => now()])->save();
+
+        $later = $this->createProcessingLog('2026-03-23', SermonService::Morning);
+        $this->createSections($later, [
+            ['type' => ServiceSectionType::Song, 'title' => 'How Great Thou Art', 'confidence' => 0.95],
+        ]);
+        $this->service->project($later);
+
+        $churchService = ChurchService::query()->findOrFail($first['church_service_id']);
+
+        $this->assertSame([], $churchService->mergeProposals()->where('status', 'pending')->get()->all());
+        $this->assertSame(['How Great Thou Art'], $churchService->items()->pluck('title')->all());
+    }
+
+    /**
      * The rule the pilot tripped is still right: a service holding items from
      * before the normalized-evidence regime must stage rather than project,
      * because projecting would delete items no source explains.

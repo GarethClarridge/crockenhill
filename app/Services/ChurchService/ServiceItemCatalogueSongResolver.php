@@ -17,10 +17,10 @@ use App\Services\Song\SongTitleResolver;
  * hand-typed "Amazng Grace" and OpenLP's "Amazing Grace" resolve to the same row
  * even though no string comparison would pair them.
  *
- * This runs ahead of both consumers that decide whether two items are the same —
- * {@see StructureMergePolicy} classifying a merge, and
- * {@see ChurchServiceItemSyncService} performing one — because a resolver only one
- * of them can see produces two different answers to the same question.
+ * This runs ahead of every consumer that decides whether two items are the same —
+ * {@see ChurchServiceAssertionNormalizer} storing planned evidence for the projector, and
+ * {@see ChurchServiceItemSyncService} writing rows — because a resolver only one of them
+ * can see produces two different answers to the same question.
  */
 class ServiceItemCatalogueSongResolver
 {

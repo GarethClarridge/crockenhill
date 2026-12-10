@@ -7,9 +7,7 @@ namespace App\Services\ChurchService;
 use App\Actions\IngestChurchServiceSourceRevision;
 use App\Data\OpenLpImportResult;
 use App\Data\OpenLpParseResult;
-use App\Data\StructureMergeResult;
 use App\Enums\ChurchServiceItemSource;
-use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\SermonService;
 use App\Models\ChurchService;
 use App\Services\ChurchService\SourceAdapters\OpenLpSourceAdapter;
@@ -29,10 +27,8 @@ class ImportChurchServiceFromOpenLp
     public function __construct(
         private readonly OpenLpServiceParser $parser,
         private readonly ChurchServiceSongLinker $songLinker,
-        private readonly ChurchServiceStructureMergeService $mergeService,
         private readonly IngestChurchServiceSourceRevision $ingestSourceRevision,
         private readonly OpenLpSourceAdapter $sourceAdapter,
-        private readonly ChurchServiceCompatibilityMergeDecision $compatibilityMerge,
         private readonly ChurchServiceIdentityResolver $identityResolver,
     ) {}
 
@@ -79,7 +75,7 @@ class ImportChurchServiceFromOpenLp
             'match_types' => [],
         ];
 
-        $mergeResult = DB::transaction(function () use ($uploadedFile, $parsed, $existingService, $batchHash, $approvedInputHash, &$linkResult): StructureMergeResult {
+        $churchService = DB::transaction(function () use ($uploadedFile, $parsed, $existingService, $batchHash, $approvedInputHash, &$linkResult): ChurchService {
             try {
                 $existingMetadata = $existingService->import_metadata?->toArray() ?? [];
                 $existingService->fill([
@@ -94,9 +90,12 @@ class ImportChurchServiceFromOpenLp
                     ->firstOrFail();
             }
 
-            $hadCanonicalItems = $existingService->items()->exists();
-            $usesCompatibilityMerge = $this->compatibilityMerge->usesCompatibilityMerge($existingService);
-            $ingestion = $this->ingestSourceRevision->execute(
+            /*
+             * Every plan projects through the evidence projector; the compatibility structure
+             * merge was retired on 2026-12-10 (service review backlog plan, slice 3). A plan that
+             * would delete rows no evidence explains is staged as a merge proposal by the ingest.
+             */
+            $this->ingestSourceRevision->execute(
                 $existingService,
                 $this->sourceAdapter->adapt(
                     $uploadedFile,
@@ -104,54 +103,25 @@ class ImportChurchServiceFromOpenLp
                     $batchHash,
                     $approvedInputHash,
                 ),
-                project: ! $usesCompatibilityMerge,
             );
 
-            if (! $usesCompatibilityMerge) {
-                $churchService = $existingService->fresh(['items']) ?? $existingService;
-                $wasStaged = $churchService->mergeProposals()
-                    ->where('trigger_source_record_id', $ingestion->sourceRecord->id)
-                    ->where('status', ChurchServiceProposalStatus::Pending)
-                    ->exists();
-                $linkResult = $this->songLinker->linkForService($churchService);
+            $churchService = $existingService->fresh(['items']) ?? $existingService;
+            $linkResult = $this->songLinker->linkForService($churchService);
 
-                return new StructureMergeResult(
-                    churchService: $churchService,
-                    incomingSource: ChurchServiceItemSource::OpenLp,
-                    wasMerged: ! $wasStaged,
-                    wasStaged: $wasStaged,
-                );
-            }
-
-            $mergeResult = $this->mergeService->merge(
-                $existingService,
-                $parsed->items,
-                ChurchServiceItemSource::OpenLp,
-            );
-
-            if ($mergeResult->wasMerged && ! $hadCanonicalItems) {
-                $mergeResult->churchService->forceFill([
-                    'source' => ChurchServiceItemSource::OpenLp->value,
-                ])->saveQuietly();
-            }
-
-            $linkResult = $this->songLinker->linkForService($mergeResult->churchService);
-
-            return $mergeResult;
+            return $churchService;
         });
 
         Log::warning('Church service imported from OpenLP (existing)', $this->sanitizeArrayForLog([
             'admin_id' => auth()->id(),
-            'church_service_id' => $existingService->id,
+            'church_service_id' => $churchService->id,
             'filename' => $uploadedFile->getClientOriginalName(),
-            'was_merged' => $mergeResult->wasMerged,
         ]));
 
         return new OpenLpImportResult(
-            churchService: $mergeResult->churchService,
+            churchService: $churchService,
             parseResult: $parsed,
             wasCreated: false,
-            syncResult: $mergeResult->syncResult,
+            syncResult: [],
             linkResult: $linkResult,
         );
     }

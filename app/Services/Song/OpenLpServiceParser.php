@@ -155,7 +155,7 @@ class OpenLpServiceParser
 
     /**
      * @param  array<int, mixed>  $decoded
-     * @return array<int, array{position:int,type:string,section_type:string,title:string,source_title:?string,openlp_search_title:?string,metadata:?array<string,mixed>}>
+     * @return array<int, array{position:int,type:string,section_type:string,title:string,source_title:?string,openlp_search_title:?string,scripture_reference:?string,metadata:?array<string,mixed>}>
      */
     private function extractItems(array $decoded): array
     {
@@ -190,6 +190,7 @@ class OpenLpServiceParser
             $sourceTitle = $this->cleanString($this->valueAsString($header['title'] ?? null));
             $title = $sourceTitle ?? 'Untitled';
             $openLpSearchTitle = null;
+            $scriptureReference = null;
 
             $metadata = [];
             $theme = $this->cleanString($this->valueAsString($header['theme'] ?? null));
@@ -216,6 +217,7 @@ class OpenLpServiceParser
                     $footerReference = $this->cleanString($this->valueAsString($footer[0] ?? null));
                     if ($footerReference !== null) {
                         $title = $footerReference;
+                        $scriptureReference = $footerReference;
                     }
                 }
             }
@@ -227,6 +229,7 @@ class OpenLpServiceParser
                 'title' => $title,
                 'source_title' => $sourceTitle,
                 'openlp_search_title' => $openLpSearchTitle,
+                'scripture_reference' => $scriptureReference,
                 'metadata' => $metadata !== [] ? $metadata : null,
             ];
 

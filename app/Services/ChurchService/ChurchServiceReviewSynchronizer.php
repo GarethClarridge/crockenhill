@@ -107,9 +107,12 @@ class ChurchServiceReviewSynchronizer
     }
 
     /**
+     * Whether the service's import confidence sits in the band that asks a person, a reason
+     * {@see self::sync()} keeps the service flagged for whatever else is settled.
+     *
      * @param  array<string, mixed>  $importMetadata
      */
-    private function hasImportReviewSignal(ChurchService $churchService, array $importMetadata): bool
+    public function hasImportReviewSignal(ChurchService $churchService, array $importMetadata): bool
     {
         if ($churchService->source === 'manual') {
             return false;

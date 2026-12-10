@@ -287,6 +287,30 @@ class OpenLpServiceParserTest extends TestCase
         $this->assertSame('Luke 15:1-32 New International Version (Anglicised), Copyright line', $result->items[0]['source_title']);
     }
 
+    /**
+     * The footer reference is the reading's identity. Without it the evidence is only the verbose
+     * header, copyright and all, so the projector cannot pair the planned reading with the one the
+     * recording observed, and the service gains the reading twice (2026-12-10 rehearsal: all 280
+     * OpenLP readings).
+     */
+    public function test_records_the_footer_reference_as_the_scripture_reference(): void
+    {
+        $upload = OpenLpArchiveFactory::makeUpload(
+            payload: OpenLpArchiveFactory::payload([
+                OpenLpArchiveFactory::serviceItem(
+                    OpenLpArchiveFactory::bibleHeader(
+                        verboseTitle: 'Luke 15:1-32 New International Version (Anglicised), Copyright line',
+                        reference: 'Luke 15:1-32',
+                    )
+                ),
+            ])
+        );
+
+        $result = $this->parser->parse($upload);
+
+        $this->assertSame('Luke 15:1-32', $result->items[0]['scripture_reference'] ?? null);
+    }
+
     #[Test]
     public function test_preserves_item_order(): void
     {

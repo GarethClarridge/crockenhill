@@ -9,9 +9,7 @@ use App\Data\OosEmailImportPlanOutcome;
 use App\Data\OosEmailImportResult;
 use App\Data\OosEmailParseResult;
 use App\Data\OosEmailServicePlan;
-use App\Data\StructureMergeResult;
 use App\Enums\ChurchServiceItemSource;
-use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\InboundEmailStatus;
 use App\Enums\OosEmailContentScope;
 use App\Enums\OosEmailImportOutcome;
@@ -21,11 +19,9 @@ use App\Enums\SermonService;
 use App\Models\ChurchService;
 use App\Models\InboundEmail;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
-use App\Services\ChurchService\ChurchServiceCompatibilityMergeDecision;
 use App\Services\ChurchService\ChurchServiceIdentityResolver;
 use App\Services\ChurchService\ChurchServiceReviewStateService;
 use App\Services\ChurchService\ChurchServiceSongLinker;
-use App\Services\ChurchService\ChurchServiceStructureMergeService;
 use App\Services\ChurchService\SourceAdapters\EmailSourceAdapter;
 use App\Services\Import\HistoricEmailEvidenceReleaseGate;
 use App\Traits\SanitizesLogData;
@@ -41,10 +37,8 @@ class InboundEmailImportService
 
     public function __construct(
         private readonly ChurchServiceSongLinker $songLinker,
-        private readonly ChurchServiceStructureMergeService $mergeService,
         private readonly IngestChurchServiceSourceRevision $ingestSourceRevision,
         private readonly EmailSourceAdapter $sourceAdapter,
-        private readonly ChurchServiceCompatibilityMergeDecision $compatibilityMerge,
         private readonly ChurchServiceIdentityResolver $identityResolver,
         private readonly ChurchServiceReviewStateService $reviewStateService,
     ) {}
@@ -726,8 +720,7 @@ class InboundEmailImportService
         ?int $reviewedByUserId,
         ?string $sourceInputHash,
     ): OosEmailImportPlanOutcome {
-        $usedProjector = false;
-        $mergeResult = DB::transaction(function () use ($inboundEmail, $plan, $existingService, $importMetadata, $reviewedByUserId, $sourceInputHash, &$usedProjector): StructureMergeResult {
+        $churchService = DB::transaction(function () use ($inboundEmail, $plan, $existingService, $importMetadata, $reviewedByUserId, $sourceInputHash): ChurchService {
             $existingMetadata = $existingService->import_metadata?->toArray() ?? [];
             $mergedMetadata = $this->reviewStateForMerge(
                 array_replace_recursive($existingMetadata, $importMetadata),
@@ -743,53 +736,25 @@ class InboundEmailImportService
             ]);
             $existingService->save();
 
-            $hadCanonicalItems = $existingService->items()->exists();
-            $usesCompatibilityMerge = $this->compatibilityMerge->usesCompatibilityMerge($existingService);
-            $ingestion = $this->ingestSourceRevision->execute(
+            /*
+             * Every plan projects through the evidence projector; the compatibility structure
+             * merge was retired on 2026-12-10 (service review backlog plan, slice 3).
+             */
+            $this->ingestSourceRevision->execute(
                 $existingService,
                 $this->sourceAdapter->adapt($inboundEmail, $plan, $sourceInputHash, $reviewedByUserId !== null),
-                project: ! $usesCompatibilityMerge,
             );
 
-            if (! $usesCompatibilityMerge) {
-                $usedProjector = true;
-                $churchService = $existingService->fresh(['items']) ?? $existingService;
-                $wasStaged = $churchService->mergeProposals()
-                    ->where('trigger_source_record_id', $ingestion->sourceRecord->id)
-                    ->where('status', ChurchServiceProposalStatus::Pending)
-                    ->exists();
-                $this->songLinker->linkForService($churchService);
+            $churchService = $existingService->fresh(['items']) ?? $existingService;
+            $this->songLinker->linkForService($churchService);
 
-                return new StructureMergeResult(
-                    churchService: $churchService,
-                    incomingSource: ChurchServiceItemSource::Email,
-                    wasMerged: ! $wasStaged,
-                    wasStaged: $wasStaged,
-                );
-            }
-
-            $mergeResult = $this->mergeService->merge(
-                $existingService,
-                $plan->items,
-                ChurchServiceItemSource::Email,
-            );
-
-            if ($mergeResult->wasMerged && ! $hadCanonicalItems) {
-                $mergeResult->churchService->forceFill([
-                    'source' => ChurchServiceItemSource::Email->value,
-                ])->saveQuietly();
-            }
-
-            $this->songLinker->linkForService($mergeResult->churchService);
-
-            return $mergeResult;
+            return $churchService;
         });
 
         Log::warning('Church service imported from email (existing)', $this->sanitizeArrayForLog([
             'admin_id' => $reviewedByUserId,
             'church_service_id' => $existingService->id,
             'plan_key' => $plan->key(),
-            'was_merged' => $mergeResult->wasMerged,
         ]));
 
         /*
@@ -801,18 +766,13 @@ class InboundEmailImportService
          * uncorroborated-dimension conflicts of §2.5 stage nearly every evidence-tier
          * plan. Reporting it as held made an imported source read as unstaged in the
          * RG-A expectation and stopped later entries superseding it.
-         *
-         * The compatibility-merge path keeps the older meaning: it stages a structure
-         * merge without ingesting a projected revision, so nothing merged.
          */
         return new OosEmailImportPlanOutcome(
             $plan->key(),
             $plan->service,
             $plan->date,
-            $mergeResult->wasStaged && ! $usedProjector
-                ? OosEmailImportOutcome::HeldForReview
-                : OosEmailImportOutcome::Merged,
-            $mergeResult->churchService,
+            OosEmailImportOutcome::Merged,
+            $churchService,
         );
     }
 

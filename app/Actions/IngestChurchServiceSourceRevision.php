@@ -9,17 +9,20 @@ use App\Data\ChurchServiceSourceIngestionResult;
 use App\Data\ChurchServiceSourceRevision;
 use App\Data\PortableChurchServiceSourceRevision;
 use App\Enums\ChurchServiceCanonicalFinalization;
+use App\Enums\ChurchServiceItemSource;
 use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\ChurchServiceSource;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\ChurchServiceMergeProposal;
 use App\Models\ChurchServiceSourceRecord;
+use App\Models\ServiceSection;
 use App\Services\ChurchService\ChurchServiceProjectionPersister;
 use App\Services\ChurchService\ChurchServiceProjector;
 use App\Services\ChurchService\ChurchServiceSourceRevisionLineageInspector;
 use App\Support\CanonicalJson;
 use App\Support\ChurchServiceSourceKey;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -122,11 +125,8 @@ class IngestChurchServiceSourceRevision
                 $records = $lockedService->sourceRecords()
                     ->with(['assertions', 'assertions.sourceRecord'])
                     ->get();
-                $hasUnnormalizedLegacyItems = $lockedService->items()
-                    ->get(['id', 'metadata'])
-                    ->contains(fn (ChurchServiceItem $item): bool => ! $item->hasNormalizedEvidence());
-
                 $projection = $this->projector->project($records);
+                $hasUnnormalizedLegacyItems = $this->hasUnexplainedLegacyItems($lockedService, $sourceRecord, $projection);
                 $stagingReasons = $this->stagingReasons(
                     $lockedService,
                     $revision,
@@ -346,6 +346,94 @@ class IngestChurchServiceSourceRevision
         }
 
         return [...$reasons, ...$projection->conflicts];
+    }
+
+    /**
+     * Whether the service holds items no source can account for.
+     *
+     * Only the projector writes `source_assertion_hashes`, and the livestream
+     * projection also writes the service's items directly, so every pass of a
+     * run leaves items without them. A run projects at least twice (provisional,
+     * then refining) and again on every re-detection, so its own earlier items
+     * are not legacy: livestream items its own sections link to. A section also
+     * links to a planned OpenLP or email item it merged into, and that item is
+     * not the run's to rewrite, so the source must be livestream as well.
+     *
+     * An item written before evidence was recorded is also explained once its own
+     * source's evidence is on record and the projection would rebuild that very
+     * row from it: an OpenLP row claimed by a projected item carrying OpenLP
+     * evidence keeps its plan reference and catalogue identity through the
+     * rebuild. Claimed only by another source's evidence, the row would take that
+     * source's values, so it still stages; a manual row is never machine-explained.
+     * A livestream row is explained the same way when the projection rebuilds it
+     * from its own observation (the same section). The guard does not count runs:
+     * which run a service follows is retirement's decision, which withdraws a run's
+     * evidence, so a retired run's row is rebuilt from nothing and still stages
+     * (service review backlog plan, slice 3, 2026-12-10).
+     *
+     * Any other unevidenced item still stages, which is the case this guard exists for.
+     */
+    public function hasUnexplainedLegacyItems(
+        ChurchService $churchService,
+        ChurchServiceSourceRecord $sourceRecord,
+        ?ChurchServiceProjection $projection = null,
+    ): bool {
+        return $this->unexplainedLegacyItems($churchService, $sourceRecord, $projection)->isNotEmpty();
+    }
+
+    /**
+     * The unevidenced items {@see self::hasUnexplainedLegacyItems()} cannot explain. Without a
+     * projection one is made from the service's active source records.
+     *
+     * @return Collection<int, ChurchServiceItem>
+     */
+    public function unexplainedLegacyItems(
+        ChurchService $churchService,
+        ChurchServiceSourceRecord $sourceRecord,
+        ?ChurchServiceProjection $projection = null,
+    ): Collection {
+        $items = $churchService->items()->get();
+        $unevidenced = $items
+            ->reject(fn (ChurchServiceItem $item): bool => $item->hasNormalizedEvidence())
+            ->values();
+
+        if ($unevidenced->isEmpty()) {
+            return $unevidenced;
+        }
+
+        $projection ??= $this->projector->project(
+            $churchService->sourceRecords()->with(['assertions', 'assertions.sourceRecord'])->get(),
+        );
+        $explainedIds = [];
+
+        foreach ($this->persister->claims($items, $projection->items) as $index => $claimed) {
+            $projected = $projection->items[$index];
+            $sources = $projected['metadata']['source_assertion_sources'] ?? [];
+
+            if (in_array($claimed->source, [ChurchServiceItemSource::OpenLp, ChurchServiceItemSource::Email], true)
+                && in_array($claimed->source->value, $sources, true)) {
+                $explainedIds[] = $claimed->id;
+            }
+
+            if ($claimed->source === ChurchServiceItemSource::Livestream
+                && $claimed->livestream_service_section_id !== null
+                && $claimed->livestream_service_section_id === ($projected['livestream_service_section_id'] ?? null)) {
+                $explainedIds[] = $claimed->id;
+            }
+        }
+
+        if ($sourceRecord->source === ChurchServiceSource::Livestream) {
+            $processingId = explode('|', $sourceRecord->source_key)[0];
+            $explainedIds = [...$explainedIds, ...ServiceSection::query()
+                ->whereHas('processingLog', fn (Builder $query): Builder => $query->where('processing_id', $processingId))
+                ->whereIn('church_service_item_id', $unevidenced
+                    ->filter(fn (ChurchServiceItem $item): bool => $item->source === ChurchServiceItemSource::Livestream)
+                    ->pluck('id'))
+                ->pluck('church_service_item_id')
+                ->all()];
+        }
+
+        return $unevidenced->reject(fn (ChurchServiceItem $item): bool => in_array($item->id, $explainedIds, true))->values();
     }
 
     /**

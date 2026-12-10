@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Actions\IngestChurchServiceSourceRevision;
+use App\Data\ChurchServiceSourceRevision;
 use App\Data\OosEmailParseResult;
 use App\Data\OosEmailServicePlan;
-use App\Data\StructureMergeResult;
+use App\Enums\ChurchServiceEvidenceKind;
 use App\Enums\ChurchServiceItemSource;
 use App\Enums\ChurchServiceReviewState;
+use App\Enums\ChurchServiceSource;
 use App\Enums\InboundEmailStatus;
 use App\Enums\OosEmailContentScope;
 use App\Enums\OosEmailParseDisposition;
@@ -19,7 +22,7 @@ use App\Models\InboundEmail;
 use App\Models\Sermon;
 use App\Models\Song;
 use App\Models\User;
-use App\Services\ChurchService\ChurchServiceStructureMergeService;
+use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Services\ChurchService\SourceAdapters\EmailSourceAdapter;
 use App\Services\Email\InboundEmailImportService;
 use App\Services\Import\HistoricEmailEvidenceReleaseGate;
@@ -791,45 +794,6 @@ class InboundEmailImportServiceTest extends TestCase
     }
 
     #[Test]
-    public function test_import_holds_an_existing_service_for_review_when_the_merge_is_staged(): void
-    {
-        $existing = ChurchService::factory()->create([
-            'date' => '2025-03-09',
-            'service' => SermonService::Morning,
-        ]);
-        $inboundEmail = InboundEmail::factory()->create();
-        $parseResult = new OosEmailParseResult(
-            date: '2025-03-09',
-            service: SermonService::Morning,
-            items: [
-                ['position' => 1, 'type' => 'songs', 'title' => 'Amazing Grace', 'source_title' => null, 'openlp_search_title' => null, 'metadata' => null],
-            ],
-            confidenceScore: 0.9,
-            needsReview: false,
-            shouldImport: true,
-            importMetadata: [],
-        );
-
-        $this->mock(ChurchServiceStructureMergeService::class, function ($mock) use ($existing): void {
-            $mock->shouldReceive('merge')
-                ->once()
-                ->andReturn(new StructureMergeResult(
-                    churchService: $existing,
-                    incomingSource: ChurchServiceItemSource::Email,
-                    wasMerged: false,
-                    wasStaged: true,
-                    stagedConflicts: [['type' => 'type_conflict']],
-                ));
-        });
-
-        $this->service = app(InboundEmailImportService::class);
-        $result = $this->service->import($inboundEmail, $parseResult);
-
-        $this->assertSame('held_for_review', $result->plans[0]->outcome->value);
-        $this->assertFalse($result->isFullyResolved());
-    }
-
-    #[Test]
     public function test_import_merges_into_an_existing_openlp_service_and_keeps_its_song_links(): void
     {
         // OpenLP is the identification authority — its song links are the trustworthy part of
@@ -842,13 +806,17 @@ class InboundEmailImportServiceTest extends TestCase
             'source' => 'openlp',
             'import_metadata' => ['original' => true],
         ]);
-        $existing->items()->create([
-            'position' => 1,
-            'type' => 'songs',
-            'title' => 'In Christ Alone',
-            'song_id' => $song->id,
-            'source' => ChurchServiceItemSource::OpenLp->value,
-        ]);
+        // The OpenLP plan arrives as evidence, as every plan has since the compatibility structure
+        // merge was retired (2026-12-10); a row with no evidence would be asked about instead.
+        app(IngestChurchServiceSourceRevision::class)->execute($existing, new ChurchServiceSourceRevision(
+            source: ChurchServiceSource::OpenLp,
+            sourceKey: '2025-03-09 AM.osz',
+            inputHash: hash('sha256', '2025-03-09 AM.osz'),
+            assertions: app(ChurchServiceAssertionNormalizer::class)->normalize([
+                ['position' => 1, 'type' => 'songs', 'title' => 'In Christ Alone', 'source_title' => null, 'openlp_search_title' => null, 'metadata' => null],
+            ], ChurchServiceEvidenceKind::Planned),
+            processingFingerprint: ['format' => 'openlp-osz', 'version' => 1],
+        ));
         $inboundEmail = InboundEmail::factory()->create(['status' => InboundEmailStatus::Pending]);
         $parseResult = new OosEmailParseResult(
             date: '2025-03-09',
@@ -869,7 +837,9 @@ class InboundEmailImportServiceTest extends TestCase
         $this->assertSame([], $result->created());
         $this->assertCount(1, $result->merged());
         $this->assertDatabaseCount('church_services', 1);
-        $this->assertSame('openlp', $existing->fresh()->source);
+        // Both plans now stand as evidence, so the projector summarises the service as mixed
+        // rather than letting the email claim it.
+        $this->assertSame('mixed', $existing->fresh()->source);
 
         // The email adds the sermon an OpenLP export structurally cannot carry, and the song
         // keeps the catalogue link it already had.

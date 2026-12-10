@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Actions\IngestChurchServiceSourceRevision;
 use App\Enums\ChurchServiceProposalStatus;
-use App\Enums\ChurchServiceSource;
 use App\Models\ChurchServiceItem;
 use App\Models\ChurchServiceMergeProposal;
-use App\Models\ServiceSection;
+use App\Services\ChurchService\ServiceReviewRecheck;
 use Illuminate\Console\Command;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Retires merge proposals a livestream projection raised against its own items.
@@ -26,11 +26,20 @@ use Illuminate\Support\Collection;
  * proposals. They are settled here instead, from the sections and source
  * revisions already stored and with no model spend.
  *
- * A proposal is only retired when every unevidenced item on its service is one
- * the triggering run's own sections link to. One genuine legacy item and the
- * proposal stands, because that is the case the guard exists for.
+ * A proposal is retired only when the ingest guard itself would no longer stage
+ * it ({@see IngestChurchServiceSourceRevision::hasUnexplainedLegacyItems()}): every
+ * unevidenced item is a livestream item the triggering run's own sections link to.
+ * One genuine legacy item, or a planned OpenLP or email item the run merged into,
+ * and the proposal stands, because that is the case the guard exists for. The
+ * guard has applied the same rule to new projections since 2026-12-09, so this
+ * settles the proposals raised before then.
  *
- * Delete once the pilot and canary proposals are settled.
+ * Retiring a proposal settles its question, not the service's: the service flag is
+ * then recomputed from every reason that remains ({@see ServiceReviewRecheck}), so a
+ * flagged section or another pending proposal keeps the service flagged. The dry
+ * run reports which services would clear and what keeps the others.
+ *
+ * Delete once the pilot, canary and final-round proposals are settled.
  */
 class ReconcileSelfProjectedMergeProposalsCommand extends Command
 {
@@ -39,7 +48,7 @@ class ReconcileSelfProjectedMergeProposalsCommand extends Command
 
     protected $description = 'Retire unnormalized_legacy_items proposals a livestream projection raised against its own items';
 
-    public function handle(): int
+    public function handle(IngestChurchServiceSourceRevision $ingest, ServiceReviewRecheck $recheck): int
     {
         $proposals = ChurchServiceMergeProposal::query()
             ->where('status', ChurchServiceProposalStatus::Pending)
@@ -55,14 +64,17 @@ class ReconcileSelfProjectedMergeProposalsCommand extends Command
         }
 
         $rows = [];
-        $retirable = [];
+        /** @var array<int, list<ChurchServiceMergeProposal>> $retirableByService */
+        $retirableByService = [];
 
         foreach ($proposals as $proposal) {
-            $unexplained = $this->unexplainedItems($proposal);
-            $selfInflicted = $unexplained->isEmpty();
+            $unexplained = $proposal->churchService !== null && $proposal->triggerSourceRecord !== null
+                ? $ingest->unexplainedLegacyItems($proposal->churchService, $proposal->triggerSourceRecord)
+                : null;
+            $selfInflicted = $unexplained !== null && $unexplained->isEmpty();
 
             if ($selfInflicted) {
-                $retirable[] = $proposal;
+                $retirableByService[$proposal->church_service_id][] = $proposal;
             }
 
             $rows[] = [
@@ -70,27 +82,62 @@ class ReconcileSelfProjectedMergeProposalsCommand extends Command
                 $proposal->church_service_id,
                 $this->identity($proposal),
                 $selfInflicted ? 'self-inflicted' : 'genuine legacy',
-                $selfInflicted ? '' : $unexplained->pluck('title')->implode('; '),
+                $unexplained === null ? 'no service or trigger' : $unexplained
+                    ->map(fn (ChurchServiceItem $item): string => sprintf('%s [%s]', $item->title, $item->source->value ?? 'none'))
+                    ->implode('; '),
             ];
         }
 
         $this->table(['Proposal', 'Service', 'Identity', 'Verdict', 'Unexplained items'], $rows);
 
+        $serviceRows = [];
+        $clearing = 0;
+
+        foreach ($retirableByService as $serviceProposals) {
+            $churchService = $serviceProposals[0]->churchService;
+            if ($churchService === null) {
+                continue;
+            }
+            $remaining = $recheck->remainingReasons($churchService, array_map(static fn (ChurchServiceMergeProposal $proposal): int => $proposal->id, $serviceProposals));
+            $clearing += $remaining === [] ? 1 : 0;
+            $serviceRows[] = [$churchService->id, $this->identity($serviceProposals[0]), $remaining === [] ? 'clears' : 'stays: '.implode('; ', $remaining)];
+        }
+
+        $retirableCount = array_sum(array_map(count(...), $retirableByService));
+        $this->table(['Service', 'Identity', 'Flag after retirement'], $serviceRows);
+
         if (! $this->option('apply')) {
             $this->info(sprintf(
-                '%d of %d proposals are self-inflicted. Re-run with --apply to retire them.',
-                count($retirable),
+                '%d of %d proposals are self-inflicted, on %d services; %d of those services would have no other reason for review. Re-run with --apply to retire them.',
+                $retirableCount,
                 $proposals->count(),
+                count($retirableByService),
+                $clearing,
             ));
 
             return self::SUCCESS;
         }
 
-        foreach ($retirable as $proposal) {
-            $proposal->forceFill(['status' => ChurchServiceProposalStatus::Stale->value])->save();
+        $stillFlagged = 0;
+
+        foreach ($retirableByService as $serviceProposals) {
+            DB::transaction(function () use ($serviceProposals, $recheck, &$stillFlagged): void {
+                foreach ($serviceProposals as $proposal) {
+                    $proposal->forceFill(['status' => ChurchServiceProposalStatus::Stale->value])->save();
+                }
+
+                if ($serviceProposals[0]->churchService !== null && $recheck->afterProposalsSettled($serviceProposals[0]->churchService)) {
+                    $stillFlagged++;
+                }
+            });
         }
 
-        $this->info(sprintf('Retired %d self-inflicted proposals.', count($retirable)));
+        $this->info(sprintf(
+            'Retired %d self-inflicted proposals on %d services; %d services stay flagged for another reason.',
+            $retirableCount,
+            count($retirableByService),
+            $stillFlagged,
+        ));
 
         return self::SUCCESS;
     }
@@ -127,38 +174,5 @@ class ReconcileSelfProjectedMergeProposalsCommand extends Command
         }
 
         return true;
-    }
-
-    /**
-     * Unevidenced items on the service that the triggering run did not write.
-     *
-     * @return Collection<int, ChurchServiceItem>
-     */
-    private function unexplainedItems(ChurchServiceMergeProposal $proposal): Collection
-    {
-        $items = $proposal->churchService?->items()->get(['id', 'title', 'metadata'])
-            ?? collect();
-        $unevidenced = $items->reject(
-            fn (ChurchServiceItem $item): bool => $item->hasNormalizedEvidence(),
-        );
-        $record = $proposal->triggerSourceRecord;
-
-        if ($unevidenced->isEmpty() || $record?->source !== ChurchServiceSource::Livestream) {
-            return $unevidenced->values();
-        }
-
-        $processingId = explode('|', (string) $record->source_key)[0];
-        $projected = ServiceSection::query()
-            ->whereHas(
-                'processingLog',
-                fn ($query) => $query->where('processing_id', $processingId),
-            )
-            ->whereIn('church_service_item_id', $unevidenced->pluck('id'))
-            ->pluck('church_service_item_id')
-            ->all();
-
-        return $unevidenced
-            ->reject(fn (ChurchServiceItem $item): bool => in_array($item->id, $projected, true))
-            ->values();
     }
 }

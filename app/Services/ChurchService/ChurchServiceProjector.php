@@ -906,8 +906,13 @@ class ChurchServiceProjector
     ): int {
         $sources = [ChurchServiceSource::OpenLp, ChurchServiceSource::Email];
 
+        /*
+         * The recording is the authority on what happened in what order, so untimed observed
+         * items follow its section order first; plan positions only break ties. Ranking the plan
+         * first sent every item the plan lacked to the end (service 529, 2026-12-10).
+         */
         if ($useLivestreamPosition) {
-            $sources[] = ChurchServiceSource::Livestream;
+            array_unshift($sources, ChurchServiceSource::Livestream);
         }
 
         foreach ($sources as $source) {
