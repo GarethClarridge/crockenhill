@@ -3047,6 +3047,10 @@ class CueSafeExtractionPlan
             // A start is not carried back into the sound of the song before it.
             $floor = max($floor, $this->songCutBefore($log, $cues, $original)['time'] ?? 0.0);
             $result = self::sentenceStartFor($words, $time, $floor, self::transcriptSentenceEndsAt($cues, $time));
+            // A decode that heard no speech never carries a start back or asks about it (1164, 12-10).
+            if ($result['kind'] !== 'kept' && ! self::leadInHeardSpeech($payload['words'])) {
+                continue;
+            }
             // A decode without punctuation shows no sentence start; the transcript's punctuation then says whether the
             // start already sits between sentences (1268, 1229, 1060; 12-01).
             if ($result['kind'] !== 'kept' && ! array_any($words, static fn (array $word): bool => self::closesSentence($word['word']))
@@ -3373,6 +3377,23 @@ class CueSafeExtractionPlan
         }
 
         return $to;
+    }
+
+    /**
+     * Whether a lead-in decode heard speech: at least one word at speaking pace ({@see self::LONGEST_SPOKEN_WORD}). 1164's
+     * lead-in over "…shows that it is just… Justice consists" decoded only "Thank" (5.4 s) and "you" (7.4 s), the
+     * decoder's usual invention over quiet. Read as words, the silence before "Thank" carried the start back inside the
+     * sentence the sound resumed in after a dropout (operator 12-10, against the 1101 ruling). Such a decode is no
+     * evidence of where a sentence begins, so it neither carries the start back nor asks about it; moving a kept start on to its first heard word still uses it.
+     * The decode is not checked against the transcript's words: a line can be the one that is wrong (1308's "God is
+     * prayer to the Lord." for "Colossians chapter 4").
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     */
+    public static function leadInHeardSpeech(array $words): bool
+    {
+        return array_any($words, static fn (array $word): bool => preg_match('/[\p{L}\p{N}]/u', $word['word']) === 1
+            && $word['end'] - $word['start'] <= self::LONGEST_SPOKEN_WORD);
     }
 
     /**

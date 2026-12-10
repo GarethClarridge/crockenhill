@@ -304,6 +304,22 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $this->assertLessThanOrEqual(2.0, $result['time']);
     }
 
+    /**
+     * 1164 (service 570, 2026-12-10): the sermon's lead-in decode heard only "Thank you." smeared over a window that holds
+     * "…shows that it is just… Justice consists in the superior ruling over". Read as words, the silence before "Thank"
+     * carried the start back to 1800.68, inside the sentence the sound resumes in after a dropout (operator 12-10, against
+     * the 1101 ruling). A decode with no word at speaking pace heard no speech, so it is no evidence of where a sentence
+     * begins and the start stays at "Justice consists".
+     */
+    #[Test]
+    public function a_lead_in_decode_with_no_word_at_speaking_pace_moves_no_start(): void
+    {
+        $plan = $this->planWithLeadIn('1164');
+
+        $this->assertSame([], $this->startEntries($plan), json_encode($this->startEntries($plan), JSON_THROW_ON_ERROR));
+        $this->assertGreaterThanOrEqual(1808.0, $plan['segments'][1]['start_time'], 'at "Justice consists", not inside the resumed sentence');
+    }
+
     /** @return array<string, mixed> */
     private function sermonStart(string $case): array
     {
