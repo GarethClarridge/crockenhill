@@ -63,8 +63,10 @@ class AcceptSermonRecutShortening
             return $metadata;
         });
 
-        $this->transitions->confirmManualReview($run, $userId);
-        $this->orchestrator->resumeAfterManualReview($run->refresh());
+        if (! $this->transitions->confirmManualReview($run->refresh(), $userId)) {
+            return false;
+        }
+        $this->orchestrator->resumeAfterManualReview($run);
 
         return true;
     }

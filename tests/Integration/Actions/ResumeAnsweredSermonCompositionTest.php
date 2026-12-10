@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Actions;
 
 use App\Actions\ServiceReview\ConfirmServiceSection;
+use App\Actions\ServiceReview\ResumeAnsweredSermonComposition;
 use App\Actions\ServiceReview\SetOutputEdge;
 use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
@@ -18,7 +19,9 @@ use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\SermonAutoExtractionPolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -131,6 +134,44 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
 
         $this->assertFalse($this->run->fresh()->requiresManualSermonReview());
         $this->assertSame(2390.0, OutputEdgeAnswers::recordsOf($this->sermon->fresh())['end']['time'] ?? null);
+    }
+
+    /**
+     * Service review backlog plan, December 10 journey 1: the answer confirms the hold before the chain
+     * is queued. A queue that refuses the chain must leave the run held, or the saved answer can never
+     * resume it again.
+     */
+    #[Test]
+    public function a_chain_the_queue_refuses_leaves_the_run_held_for_the_same_answer(): void
+    {
+        $this->composes(requiresReview: false);
+        Bus::shouldReceive('chain')->andThrow(new RuntimeException('Connection refused'));
+        $user = User::factory()->create();
+
+        try {
+            app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), $user->id);
+            $this->fail('The refused dispatch should reach the operator.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Connection refused', $exception->getMessage());
+        }
+
+        $run = $this->run->fresh();
+        $this->assertTrue($run->requiresManualSermonReview());
+        $this->assertSame('sermon_composition_review', $run->manualReviewMetadata()['reason_code'] ?? null);
+    }
+
+    /** Two requests that both saw the hold: only one may confirm it and queue an extraction. */
+    #[Test]
+    public function two_answers_that_both_saw_the_hold_queue_one_extraction(): void
+    {
+        $this->composes(requiresReview: false);
+        $this->mock(ProcessingRunOrchestrator::class)->shouldReceive('resumeAfterManualReview')->once();
+        $first = $this->run->fresh();
+        $second = $this->run->fresh();
+        $user = User::factory()->create();
+
+        $this->assertTrue(app(ResumeAnsweredSermonComposition::class)->recheck($first, $user->id));
+        $this->assertFalse(app(ResumeAnsweredSermonComposition::class)->recheck($second, $user->id));
     }
 
     #[Test]

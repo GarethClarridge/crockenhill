@@ -1,6 +1,6 @@
 # Reduce the service review backlog
 
-**Status, 2026-12-09.** Proposed delivery plan. The baseline was verified against the local database and the regular livestream pipeline. Production and future weekly volumes are unmeasured. This plan owns the reduction of review work through routine processing and the admin workbench. It supersedes no historic import or publication decision. The operator still decides ambiguous content, testimony publication and any proposed change to publication policy. [Historic post-round decisions, §4.8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#48-post-round-review-through-the-routine-review-pages-decided-2026-12-09)
+**Status, 2026-12-10.** Partly implemented. Start with the [December 10 delivery sequence](#december-10-delivery-sequence) for the next work. The December 9 baseline and original slices below preserve the scope and acceptance target. Production and future weekly volumes are unmeasured. The operator still decides ambiguous content, testimony publication and any proposed change to publication policy. [Historic post-round decisions, §4.8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#48-post-round-review-through-the-routine-review-pages-decided-2026-12-09)
 
 ## What success looks like
 
@@ -23,6 +23,8 @@ The first deliverable is an exact count of those decisions. Until then there is 
 The earlier inventory on the same day classified 706 processing-review sections. It assigned 478 to possible automatic repair, 226 to human review and only two to immediate removal. The 478 are candidates for investigation. Multiple reasons can affect one section, and a repair can succeed while another reason remains. The inventory also recorded 154 songs and 91 short talks awaiting publication. Use a fresh inventory for each before/after comparison. [Inbox counts](../../app/Queries/AdminAttentionCounts.php) · [Inbox rows](../../app/Queries/ReviewInboxQuery.php) · [Reason classification](../../app/Services/ChurchService/ReviewInventory/ReviewReasonRouter.php)
 
 ## Implementation handoff
+
+The following was the December 9 handoff. Commit `7e3992ab3` delivered the paginated held-run list, extraction-blocker capture and candidate checks at approval and publication. Commit `148a3533f` unified projection. The exact decision count, historic application and verified media outcomes remain outstanding.
 
 **Start with a reproducible publication defect alongside the baseline.** On 9 December the manual approval precheck returned no blocker for sections **1008, 3936 and 4480**, although all three had a recorded invalid cut with an unresolved edge. The automatic publication judgement explicitly checks for blocked extraction. The manual action checks for media, a speaker, a talk type and a held paired reading. Existing media can satisfy its media check while the replacement cut remains blocked. This was verified by calling the read-only precheck. Whether a later publish stage would ultimately refuse those files was not tested. [Manual approval](../../app/Actions/Publication/ApproveSectionForPublication.php) · [Automatic judgement](../../app/Services/ChurchService/SectionPublication/AutomaticPublicationJudgement.php)
 
@@ -118,6 +120,91 @@ Use these as independently testable additions to slices 4–6. The section count
 **Lower priority and policy limits.** Fourteen sections triggered the short-song duration rule, only two as their sole processing reason. Keep the existing 55-second ruling. Nineteen sections flag an uncorroborated partial recording, ten as their sole processing reason. That check reads a historic import grade, so those 19 provide no weekly savings forecast. Fresh OpenLP or email evidence can still trigger a normal provenance recheck when a plan changes. Twenty sections carry the talk-audio-dropout flag. The source limitation and accept-or-exclude decision survive detection; an automatically prepared excerpt can save listening time. Similarly the seven speech-near-noise flags warrant a comparison excerpt, with the operator retaining the decision on whether the passage is usable.
 
 See [candidate preparation](../../app/Jobs/PrepareSectionPublicationCandidates.php), [song extension and its known false matches](../../app/Services/ChurchService/Structure/SongLyricEdgeExtension.php), [song publication checks](../../app/Services/ChurchService/SectionPublication/SongPublicationReviewPolicy.php), [speaker detection](../../app/Services/Preacher/TalkSpeakerService.php), [email validator](../../app/Services/Email/OosEmailExtractionValidator.php), [section flag recalculation](../../app/Services/ChurchService/SectionReviewFlagRecalculator.php) and [recorded policy decisions](HISTORIC-IMPORT-DECISIONS-2026-09-03.md).
+
+## December 10 delivery sequence
+
+**Next implementation pass.** Start the decision inventory and the held-sermon investigation together. Use one named run from the inventory to connect the accounting to an actual operator action. The remaining journeys follow this first pass.
+
+| Deliverable | Evidence to record |
+|---|---|
+| Opening decision count | Reconcile the IDs behind each of the six queue totals on the same snapshot. Report distinct confirmed human decisions, machine repairs and unresolved classifications. For each group of flags counted as one decision, identify the answer that settles every member. |
+| One held-sermon journey | Record the run ID, original blocker, answer and resulting section and run state. Exercise interrupted dispatch and concurrent answers in fixtures. Verify recovery, one effective extraction and the resulting media. If a failure reproduces, keep its failing test and use it to verify the fix. |
+| Closing comparison | Trace every opening entry for the named run to its outcome. List the decisions that closed, survived or reopened and the evidence for each. Use the exact archive-wide human count to calculate the gap to 99 once all unresolved classifications are accounted for. |
+
+### 1. Establish what one answer actually settles
+
+The saved December 9 export at `storage/scratch/service-review-20261209T222642Z/` contains 1,370 reason records on 729 sections. Grouping by section ID and distinct reason plus detail, and setting aside publication approval, gives 707 processing-review sections. Of those, 456 have one reason and 251 have two or more. In this capture 479 sections were routed to possible automation, 226 retained a human reason and two could clear immediately. These are classifications before applying a repair.
+
+| Processing reason in that export | Sections | Sections where it is the only processing reason | What to investigate first |
+|---|---:|---:|---|
+| Type of short talk | 167 | 98 | Trace how an eligible talk gets assessed, confirmed and reassessed for publication. |
+| Song ending contains trailing content | 146 | 113 | Verify the delivered ending against the existing listening rulings. |
+| Structure ensemble disagrees | 111 | 75 | Trace a banked answer through section sync and recheck, including completed runs. |
+| Structure has low confidence | 73 | 8 | Resolve the underlying disputed structure and check which flags still apply. |
+| Speaker review | 53 | 2 | Trace type and publication purpose before requesting a speaker decision. |
+
+For example, 16 sections have the same three processing reasons: speaker review, the manual talk-speaker flag and talk-type review. Another 11 have just the two speaker reasons. Take a representative from each group and record the before/after reason set when a name is confirmed, then when a type is confirmed. Give two flags the same decision identity only after tracing both to the same operator answer. Keep publication consent separate where policy requires it.
+
+**First deliverable.** Produce a read-only, uncapped cohort export from one consistent local snapshot. Reuse the six predicates in [AdminAttentionCounts](../../app/Queries/AdminAttentionCounts.php), the [dashboard query](../../app/Queries/ServiceReviewDashboardQuery.php) and the per-reason [inventory](../../app/Queries/ServiceReviewInventoryQuery.php). Capture the revision, time and configured era boundary. Enumerate exact IDs for the six totals, plus historic service flags outside the configured era for the archive target. The merge badge counts services; retain the underlying proposal IDs and any older parked merge on each service. Record unlinked items and represent reasons whose meaning is still unknown explicitly.
+
+For each item record the question or repair, what evidence or asset it applies to, what other obligation it blocks, and how to verify its outcome. Reuse the inventory's existing section, run, source hash and output-generation fields. Start with an export and a comparison of two captures. A new persisted workflow model would need a demonstrated gap. Reconcile membership as well as totals. Test an older item beyond row 50, one service with two proposals, an independent service conflict, a pending clip with its own processing question, an excluded run and an email with no service. The first count should show remaining unknowns alongside confirmed human decisions. Resolve the unknowns before forecasting the gap to 99.
+
+**Opening count, 2026-12-10.** `historic-import:review-inventory` now also writes `cohort.json`: the exact members of the six totals, the code revision, the capture time and the era boundary. It fails if any membership differs from `AdminAttentionCounts`. `--compare=<earlier output>` writes which members, proposals and section reasons closed, survived or arrived. Outside tests it reads from one consistent MySQL snapshot. The first capture is `storage/scratch/service-review-cohort-20261210T131451Z/`. It was taken from the local database before the slice 3 apply, so merges and service flags are still in their pre-reconciliation state. `church.services.public_from` is unset locally, so every flagged service counts as current era and the historic list is empty.
+
+| Total | Members | Overlap with other totals | Classification |
+|---|---:|---|---|
+| Pending emails | 3 | none linked to a service | Machine repair candidates (journey 5) |
+| Held runs | 82 | all on flagged services; 72 have flagged sections | Unresolved: 47 composition, 25 ensemble, 4 failed structure validation, 3 content held, 1 unplaced hold, 1 recut much shorter, 1 multiple speech blocks |
+| Flagged sections | 707 | 223 also await approval | 226 keep a human answer · 479 automatic routes, unverified · 2 clear now |
+| Publication approvals | 245 | 22 approval-only | Unresolved: per-section or per-service batch answer not yet established |
+| Merges | 455 services, 455 proposals | every one is also a flagged service; no service has two proposals and none has a parked structure merge | Pending the local slice 3 apply (rehearsal: 26) |
+| Flagged services | 456 | 455 carry a merge | Pending the apply (rehearsal: 371); cause per remaining flag unmeasured (journey 2) |
+
+The six totals sum to 1,948, the rehearsal baseline, but they double-count. A service's merge and its flag are one obligation until journey 2 shows otherwise.
+
+Decision identity, proven through `SaveServiceSection` (`SaveServiceSectionTest::naming_the_speaker_settles_both_speaker_reasons_and_the_type_is_a_separate_answer`):
+
+- Naming the speaker settles both `speaker_review` and `talk_speaker_review`. All 42 talk-speaker flags sit on the 53 speaker-review sections, so they are 53 answers, not 95.
+- The talk type is a separate answer.
+- The short-talk form refuses to save without a speaker. Of the 131 sections that show only talk-type review, 38 have neither a recorded nor a predicted speaker, so each also asks for a name.
+- Saving confirms the section, and confirming clears every review flag on it. The same saves also settle the 113 automatic-route reasons on those 226 sections, including 24 low-confidence and 23 structure low-confidence flags. This is the existing confirm ruling, not a new grouping.
+
+The processing review on those 226 sections therefore needs at least **302 operator answers**:
+
+| Answer | Count |
+|---|---:|
+| Talk type | 167 |
+| Speaker name | 91 (53 prompted, 38 required by the form) |
+| Content-hold checks | 42 (25 source audio, 12 boundary, 3 decision, 1 judgement, 1 media measurement) |
+| Published reference contradicting the sermon | 2 |
+
+69 of the 131 have no stored type proposal; journey 3 owns that. The gap to 99 cannot be computed yet: the held runs, the approvals, and the 479 automatic routes are still unclassified, and the merge figures need the local apply.
+
+### 2. Exercise complete review journeys
+
+Use the following order for the first implementation passes. Each pass starts with one reproducing fixture and follows the ordinary action through its downstream job and final observable state. Reopen a diagnosis if a later transition changes the answer. Preserve the source evidence and the earlier output for comparison.
+
+1. **Held sermon → answer → one verified cut.** Reconstruct the blocker for the 37 older composition holds whose stored composition names exact parts and has no composition risk. New parks already record blockers; read the older plans without resuming them. The existing tests cover a flagged reading and a repeated answer. Extend the investigation to an interrupted handoff: the action confirms the hold, changes the run to pending, then asks the orchestrator to dispatch. Force a queue dispatch failure after confirmation and try two requests that both saw the original hold. Establish whether the run can recover with the saved answer and exactly one chain. This is a code-level exposure to test; no stranded or duplicate run was observed in this audit. Use an uncut ensemble hold as the weekly case and an already-cut historic run as the separate named re-extraction case. Verify the resulting spans and files before counting a release. [Composition recheck](../../app/Actions/ServiceReview/ResumeAnsweredSermonComposition.php) · [Run transition](../../app/Services/Processing/MediaProcessingRunTransitionService.php) · [Existing tests](../../tests/Integration/Actions/ResumeAnsweredSermonCompositionTest.php)
+   **Progress, 2026-12-10.** Both code-level exposures reproduced, and both are fixed in the shared mechanism rather than in one action.
+   - **Interrupted dispatch.** A refused dispatch left the run `pending` at `manual_review_confirmed`, no longer held, so the same answer could never resume it. `ProcessingRunOrchestrator::resumeAfterManualReview` now reinstates the hold, with its reason code and message, before rethrowing.
+   - **Concurrent answers.** A second answer that had seen the hold released and queued the run again. `WithoutOverlapping` on the chain head only serialises; it does not drop the duplicate. The three release transitions (`confirmManualReview`, `confirmSermonSegment`, `autoResolveManualReviewFromStructure`) now write only while the row is still `failed / manual_review_required`, and report whether they released it. The five unlocked callers queue only on a release: composition, ensemble, no-sermon, recut shortening and stale reconciliation. The two segment confirmations already lock the row.
+   - **Tests.** `ResumeAnsweredSermonCompositionTest::a_chain_the_queue_refuses_leaves_the_run_held_for_the_same_answer` and `two_answers_that_both_saw_the_hold_queue_one_extraction`.
+
+   **Older composition holds.** The 47 composition holds are all historic, and none recorded blockers. Their plans were resolved read-only, without resuming them, and no row changed. Output: `storage/scratch/service-review-cohort-20261210T131451Z/composition-blockers.json`. None would cut now.
+   - **No composition risk (37).** 33 wait on an unresolved sermon edge, one answer each, and 8 wait on a flagged section the cut selects; some runs have both.
+   - **Composition risk (10):** 4 reading membership, 3 prayer membership, 3 reading bounds.
+
+   The named-run media outcome is still owed. It needs one weekly ensemble hold and one cut historic run answered on the service page, then their spans and files verified. Both steps dispatch processing, so they wait for the operator.
+2. **Source revision → canonical service → remaining flag.** The isolated import took pending merges from 455 to 141, then reconciliation took them to 26. Across those steps, flagged services fell from 456 to 371. For each remaining flag derive its live cause and report any for which none can be found. Preserve an independent conflict when retiring a proposal. Exercise a reviewed email plan followed by an agreeing OpenLP upload and by a one-field disagreement. Compare canonical item IDs, reading reference, hymn catalogue ID, operator edits, source ownership and all open proposals. Include service 391, the existing duplicate readings on 540 and 1107, and the rehearsal counterexample where a recording observation claimed an OpenLP reading row. Test G19's item-ownership check on these fixtures before considering its use. Resolve the four recording choices and the outstanding withdrawal on 546 through their existing routes. [Ingest action](../../app/Actions/IngestChurchServiceSourceRevision.php) · [Withdrawal](../../app/Actions/WithdrawRetiredRunEvidence.php) · [Reconciliation command](../../app/Console/Commands/ReconcileSelfProjectedMergeProposalsCommand.php)
+3. **Talk assessment → current candidate → publication outcome.** First classify the 50 missing proposal statuses by checking job eligibility, inputs, phase reached and exhausted attempts. The proposer can return `ineligible` without persisting a proposal and the job logs a failed outcome. The cause for those 50 remains unmeasured. Then trace one of the three named, typed stale candidates (1574, 3798, 4288) and one failed replacement from edge repair to delivered media. Exercise an older queued publish after a different valid candidate has replaced the approved cut, as well as a changed paired reading and a testimony still awaiting consent. The job checks the current section and cut validity at execution; the fixture should establish which candidate the approval actually authorises. Preserve an existing public clip throughout a failed replacement. [Proposal job](../../app/Jobs/ProposeSectionTalkTypes.php) · [Proposer](../../app/Services/ChurchService/TalkTypeProposer.php) · [Publication job](../../app/Jobs/PublishApprovedServiceSection.php)
+4. **Song flag → repair → heard result.** Start with the 113 sections where trailing content is the only processing reason. Sample clean tails, truncated last lines, speech over accompaniment and the three previously rejected cut-short endings. Record the input ruling, candidate identity, last sung words and first following speech against the rendered file. Repeat preparation with unchanged evidence. Check both audio and video where delivered, the fate of any earlier published clip and every remaining reason. Widen to overlapping flags only after this sample demonstrates a correct release and a correct refusal. [Existing lyric tests](../../tests/Integration/Services/ChurchService/SongLyricEdgeExtensionTest.php) · [Candidate preparation](../../app/Jobs/PrepareSectionPublicationCandidates.php)
+5. **Inbound email → parse → service proposal.** Replay the three saved malformed annotations without a model call. The semantic parser attempts targeted repair before the outer parser runs its compatibility validation. Locate the first stage that sees each invalid reference, and establish whether it can reach a repair that accepts the relevant fields. Include the case with a duplicate assignment. On a valid correction, follow the actual import, repeat it and account for any service proposal it creates. This distinguishes a repaired email from a service that still needs a human answer. [Semantic repair](../../app/Services/Email/OosSemanticParserCandidate.php) · [Outer validation](../../app/Services/Email/OosEmailParserService.php) · [Import](../../app/Services/Email/InboundEmailImportService.php)
+
+### 3. Apply and measure
+
+First exercise the journeys above in fixtures or on an isolated copy. For source reconciliation, retain the December 10 decisions and the local backup and approval step in slice 3. For media work use the existing named-run routes and historic staging rules. Record what was actually rendered or persisted, which independent questions survived, and what happened on a second identical attempt. A queue entry disappearing during a failed job earns no closure.
+
+Compare each fixed cohort before and after, separating operator answers, applied rules, failures, new arrivals and reopenings. Track oldest age and unverified outputs. Advance a rule to further named services only when the intended effect and its counterexample both pass. Rank subsequent work by verified human decisions removed, then use slice 6's four weekly services to check that new work arrives more slowly than it clears. The isolated OpenLP result (1,948 to 1,434 queue entries) is a rehearsal, and the size of the remaining human workload is still unknown.
 
 ## Verification and ownership
 

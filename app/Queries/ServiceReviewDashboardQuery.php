@@ -250,10 +250,17 @@ class ServiceReviewDashboardQuery
 
     public function pendingPublicationApprovalCount(): int
     {
+        return $this->pendingPublicationApprovalsQuery()->count();
+    }
+
+    /**
+     * @return Builder<ServiceSection>
+     */
+    public function pendingPublicationApprovalsQuery(): Builder
+    {
         return ServiceSection::query()
             ->notSuperseded()
-            ->where('publication_status', ServiceSectionPublicationStatus::PendingApproval->value)
-            ->count();
+            ->where('publication_status', ServiceSectionPublicationStatus::PendingApproval->value);
     }
 
     /**

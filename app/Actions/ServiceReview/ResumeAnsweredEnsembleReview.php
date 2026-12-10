@@ -64,8 +64,10 @@ class ResumeAnsweredEnsembleReview
             return false;
         }
 
-        $this->transitions->confirmManualReview($run->refresh(), $userId);
-        $this->orchestrator->resumeAfterManualReview($run->refresh());
+        if (! $this->transitions->confirmManualReview($run->refresh(), $userId)) {
+            return false;
+        }
+        $this->orchestrator->resumeAfterManualReview($run);
 
         return true;
     }

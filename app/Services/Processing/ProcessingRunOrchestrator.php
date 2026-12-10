@@ -145,19 +145,28 @@ class ProcessingRunOrchestrator
      * @param  MediaProcessingLog  $processingLog  The log record awaiting resumption
      *
      * @throws \InvalidArgumentException If manual review is not supported for this profile
+     *                                   A chain the queue refuses puts the run's hold back before the failure is rethrown: the caller
+     *                                   has already released the hold, and a released run with no chain is otherwise never resumed by
+     *                                   the same answer again (service review backlog plan, December 10 journey 1).
      * @throws \Throwable If dispatching the resumed job chain fails
      */
     public function resumeAfterManualReview(MediaProcessingLog $processingLog): void
     {
         $stagingContext = $processingLog->historicStagingContext();
 
-        if ($stagingContext instanceof HistoricStagingContext) {
-            $this->stagingContextRegistry->within($stagingContext, fn () => $this->dispatchPostReviewChain($processingLog));
+        try {
+            if ($stagingContext instanceof HistoricStagingContext) {
+                $this->stagingContextRegistry->within($stagingContext, fn () => $this->dispatchPostReviewChain($processingLog));
 
-            return;
+                return;
+            }
+
+            $this->dispatchPostReviewChain($processingLog);
+        } catch (\Throwable $exception) {
+            $this->processingRunTransitions->reinstateManualReview($processingLog);
+
+            throw $exception;
         }
-
-        $this->dispatchPostReviewChain($processingLog);
     }
 
     /**

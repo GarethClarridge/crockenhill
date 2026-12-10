@@ -280,12 +280,7 @@ class MediaProcessingRunTransitionService
             confirmedAt: now()->toIso8601String(),
         ))->toArray();
 
-        return $processingLog->update([
-            'status' => ProcessingStatus::Pending,
-            'current_step' => 'manual_review_confirmed',
-            'error_message' => null,
-            'processing_metadata' => $metadata,
-        ]);
+        return $this->releaseHold($processingLog, $metadata);
     }
 
     /**
@@ -321,12 +316,7 @@ class MediaProcessingRunTransitionService
             confirmedAt: now()->toIso8601String(),
         ))->toArray();
 
-        return $processingLog->update([
-            'status' => ProcessingStatus::Pending,
-            'current_step' => 'manual_review_confirmed',
-            'error_message' => null,
-            'processing_metadata' => $metadata,
-        ]);
+        return $this->releaseHold($processingLog, $metadata);
     }
 
     /**
@@ -352,12 +342,70 @@ class MediaProcessingRunTransitionService
             confirmedAt: now()->toIso8601String(),
         ))->toArray();
 
-        return $processingLog->update([
+        return $this->releaseHold($processingLog, $metadata);
+    }
+
+    /**
+     * Put back the hold of a run whose release was never queued: the answer was saved and the run
+     * left held, but no chain took it on (service review backlog plan, December 10 journey 1). It
+     * keeps its reason code and message; a recheck restates its blockers.
+     */
+    public function reinstateManualReview(MediaProcessingLog $processingLog): bool
+    {
+        $manualReview = ProcessingManualReviewMetadata::fromArray($processingLog->refresh()->manualReviewMetadata());
+        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
+        $metadata['manual_review'] = (new ProcessingManualReviewMetadata(
+            status: 'required',
+            reasonCode: $manualReview?->reasonCode,
+            reasonMessage: $manualReview?->reasonMessage,
+            flaggedAt: $manualReview?->flaggedAt,
+            speechSegments: $manualReview instanceof ProcessingManualReviewMetadata ? $manualReview->speechSegments : [],
+        ))->toArray();
+        $processingLog->fill([
+            'status' => ProcessingStatus::Failed,
+            'current_step' => 'manual_review_required',
+            'error_message' => $manualReview?->reasonMessage,
+            'processing_metadata' => $metadata,
+        ]);
+
+        return $this->writeIfStill($processingLog, ProcessingStatus::Pending, 'manual_review_confirmed');
+    }
+
+    /**
+     * Release a held run to the pending state, once. The write is conditional on the run still being
+     * held, so of two answers that both saw the hold only the first releases it, and only a released
+     * run may be resumed: the loser's caller must not queue a second extraction.
+     *
+     * @param  array<string, mixed>  $metadata
+     */
+    private function releaseHold(MediaProcessingLog $processingLog, array $metadata): bool
+    {
+        $processingLog->fill([
             'status' => ProcessingStatus::Pending,
             'current_step' => 'manual_review_confirmed',
             'error_message' => null,
             'processing_metadata' => $metadata,
         ]);
+
+        return $this->writeIfStill($processingLog, ProcessingStatus::Failed, 'manual_review_required');
+    }
+
+    /**
+     * Write the model's pending changes only if the row is still in the expected state, then bring
+     * the model in line with the row whichever way it went.
+     */
+    private function writeIfStill(MediaProcessingLog $processingLog, ProcessingStatus $status, string $step): bool
+    {
+        $changes = $processingLog->getDirty();
+        $written = MediaProcessingLog::query()
+            ->whereKey($processingLog->getKey())
+            ->where('status', $status->value)
+            ->where('current_step', $step)
+            ->toBase()
+            ->update([...$changes, 'updated_at' => $processingLog->freshTimestampString()]) === 1;
+        $processingLog->refresh();
+
+        return $written;
     }
 
     /**

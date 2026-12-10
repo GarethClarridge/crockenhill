@@ -21,7 +21,11 @@ use App\Models\Preacher;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\SongVideo;
+use App\Models\SpeakerProfile;
 use App\Models\User;
+use App\Queries\ServiceReviewDashboardQuery;
+use App\Queries\ServiceReviewInventoryQuery;
+use App\Services\ChurchService\ReviewInventory\PendingApplication;
 use App\Services\ChurchService\TalkTypeInputBuilder;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -731,6 +735,41 @@ class SaveServiceSectionTest extends TestCase
         $this->assertSame('Names of God', $section->publicationTalkSeries());
         $this->assertSame(TalkType::ChildrensTalk, $section->publicationTalkType());
         $this->assertSame($signature, $section->classificationSignature());
+    }
+
+    /**
+     * Decision identity (service review backlog plan, December 10 §1): naming the speaker settles both
+     * speaker reasons and every review flag the save confirms; the talk type is a second answer.
+     */
+    #[Test]
+    public function naming_the_speaker_settles_both_speaker_reasons_and_the_type_is_a_separate_answer(): void
+    {
+        config(['media-processing.speaker_identification.provider' => 'resemblyzer', 'media-processing.speaker_identification.model_version' => 'v1.0']);
+        SpeakerProfile::factory()->create(['provider' => 'resemblyzer', 'model_version' => 'v1.0']);
+        $section = $this->shortTalk([
+            'review_flags' => ['talk_speaker_review', 'structure_ensemble_disagrees'],
+            'talk_speaker' => ['predicted' => ['outcome' => 'no_match']],
+            'talk_type' => ['proposed' => 'testimony'],
+        ]);
+        $reasons = fn (): array => collect(app(ServiceReviewInventoryQuery::class)->recordsFor($section->refresh(), PendingApplication::none()))
+            ->map(fn (array $record): string => $record['reason'].($record['detail'] === null ? '' : ':'.$record['detail']))->sort()->values()->all();
+        $this->assertSame(['needs_manual_review:structure_ensemble_disagrees', 'needs_manual_review:talk_speaker_review', 'speaker_review', 'talk_type_review'], $reasons());
+
+        $this->action->execute(
+            section: $section,
+            sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'A talk']],
+            speakerEdits: [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
+            userId: $this->admin->id,
+        );
+        $this->assertSame(['talk_type_review'], $reasons());
+
+        $this->action->execute(
+            section: $section,
+            sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'A talk', 'talk_type' => 'testimony']],
+            speakerEdits: [],
+            userId: $this->admin->id,
+        );
+        $this->assertFalse(app(ServiceReviewDashboardQuery::class)->isReviewCandidate($section->refresh()));
     }
 
     #[Test]

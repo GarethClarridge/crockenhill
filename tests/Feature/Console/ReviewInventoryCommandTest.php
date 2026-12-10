@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Console;
 
+use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\ProcessingStatus;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
+use App\Models\ChurchService;
+use App\Models\ChurchServiceMergeProposal;
+use App\Models\InboundEmail;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Queries\AdminAttentionCounts;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\Test;
@@ -87,6 +92,82 @@ class ReviewInventoryCommandTest extends TestCase
         $this->artisan('historic-import:review-inventory')->assertFailed();
         $this->artisan('historic-import:review-inventory', ['--replay' => $this->directory.'/replay', '--output' => $this->directory.'/out'])
             ->expectsOutputToContain('No replay rows')
+            ->assertFailed();
+    }
+
+    #[Test]
+    public function the_cohort_lists_every_member_behind_the_six_attention_totals(): void
+    {
+        config(['church.services.public_from' => '2020-01-01']);
+        $run = MediaProcessingLog::factory()->livestream()->create(['status' => ProcessingStatus::Completed]);
+        // Older than the dashboard's first fifty rows: the export is uncapped.
+        $flagged = ServiceSection::factory()->count(55)->create(['media_processing_log_id' => $run->id, 'section_type' => ServiceSectionType::Sermon,
+            'needs_manual_review' => true, 'metadata' => ['review_flags' => ['sermon_text_predates_evidence']]])->pluck('id')->all();
+        // A pending clip with its own processing question sits in both cohorts.
+        $pendingClip = ServiceSection::factory()->create(['media_processing_log_id' => $run->id, 'section_type' => ServiceSectionType::Sermon,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval, 'needs_manual_review' => true,
+            'metadata' => ['review_flags' => ['sermon_text_predates_evidence']]]);
+        $flagged[] = $pendingClip->id;
+        // One service with two proposals and its own review flag, counted once in merges.
+        $service = ChurchService::factory()->create(['date' => '2024-03-03', 'needs_review' => true]);
+        $proposals = ChurchServiceMergeProposal::factory()->count(2)->create(['church_service_id' => $service->id])->pluck('id')->all();
+        $historic = ChurchService::factory()->create(['date' => '2011-05-01', 'needs_review' => true]);
+        $awaiting = MediaProcessingLog::factory()->manualReviewRequired()->create();
+        $excluded = MediaProcessingLog::factory()->manualReviewRequired()->create();
+        $excluded->update(['processing_metadata' => [...$excluded->processing_metadata->toArray(), 'exclusion' => ['reason' => MediaProcessingLog::EXCLUSION_REASONS[0]]]]);
+        $email = InboundEmail::factory()->create();
+
+        $this->artisan('historic-import:review-inventory', ['--output' => $this->directory.'/out'])->assertSuccessful();
+
+        $cohort = json_decode((string) file_get_contents($this->directory.'/out/cohort.json'), true);
+        $this->assertSame('2020-01-01', $cohort['era_public_from']);
+        $this->assertNotNull($cohort['code_revision']);
+        $this->assertSame($flagged, $cohort['flagged_sections']);
+        $this->assertSame([$pendingClip->id], $cohort['pending_publication_approvals']);
+        $this->assertSame([['church_service_id' => $service->id, 'date' => '2024-03-03', 'parked_structure_merge_source' => null, 'pending_proposal_ids' => $proposals]], $cohort['pending_merges']);
+        $this->assertSame([$service->id], $cohort['services_needing_review']);
+        $this->assertSame([$historic->id], $cohort['historic_services_needing_review']);
+        $this->assertSame([$awaiting->id], array_column($cohort['awaiting_segment_runs'], 'id'));
+        $this->assertSame([['id' => $email->id, 'status' => 'pending', 'received_at' => $email->received_at->toIso8601String(), 'church_service_id' => null]], $cohort['pending_emails']);
+        $this->assertSame(app(AdminAttentionCounts::class)->counts(), $cohort['totals']);
+    }
+
+    #[Test]
+    public function a_comparison_reports_what_closed_survived_and_arrived(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->create(['status' => ProcessingStatus::Completed]);
+        $closes = ServiceSection::factory()->create(['media_processing_log_id' => $run->id, 'section_type' => ServiceSectionType::Sermon,
+            'needs_manual_review' => true, 'metadata' => ['review_flags' => ['sermon_text_predates_evidence']]]);
+        $narrows = ServiceSection::factory()->create(['media_processing_log_id' => $run->id, 'section_type' => ServiceSectionType::Sermon,
+            'needs_manual_review' => true, 'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'metadata' => ['review_flags' => ['sermon_text_predates_evidence']]]);
+        $service = ChurchService::factory()->create();
+        [$kept, $retired] = ChurchServiceMergeProposal::factory()->count(2)->create(['church_service_id' => $service->id])->all();
+        $this->artisan('historic-import:review-inventory', ['--output' => $this->directory.'/before'])->assertSuccessful();
+
+        $closes->update(['needs_manual_review' => false, 'metadata' => []]);
+        $narrows->update(['needs_manual_review' => false, 'metadata' => []]);
+        $retired->update(['status' => ChurchServiceProposalStatus::Rejected]);
+        $arrives = ServiceSection::factory()->create(['media_processing_log_id' => $run->id, 'section_type' => ServiceSectionType::Sermon,
+            'needs_manual_review' => true, 'metadata' => ['review_flags' => ['sermon_text_predates_evidence']]]);
+
+        $this->artisan('historic-import:review-inventory', ['--output' => $this->directory.'/after', '--compare' => $this->directory.'/before'])->assertSuccessful();
+
+        $comparison = json_decode((string) file_get_contents($this->directory.'/after/comparison.json'), true);
+        $this->assertSame(['closed' => [$closes->id, $narrows->id], 'survived' => [], 'arrived' => [$arrives->id]], $comparison['membership']['flagged_sections']);
+        // The service still awaits its other proposal: the merge total stays while one proposal closed.
+        $this->assertSame(['closed' => [], 'survived' => [$service->id], 'arrived' => []], $comparison['membership']['pending_merges']);
+        $this->assertSame(['closed' => [$retired->id], 'survived' => [$kept->id], 'arrived' => []], $comparison['membership']['pending_merge_proposals']);
+        $this->assertSame(['closed' => ['needs_manual_review:sermon_text_predates_evidence'], 'survived' => ['pending_approval'], 'arrived' => []],
+            $comparison['section_reason_changes'][$narrows->id]);
+        $this->assertSame([], $comparison['section_reason_changes'][$closes->id]['arrived']);
+    }
+
+    #[Test]
+    public function a_comparison_needs_an_earlier_capture(): void
+    {
+        $this->artisan('historic-import:review-inventory', ['--output' => $this->directory.'/out', '--compare' => $this->directory.'/missing'])
+            ->expectsOutputToContain('names no earlier capture')
             ->assertFailed();
     }
 

@@ -56,7 +56,8 @@ class ConfirmNoSermon
             $service->forceFill(['occasion_confirmed_at' => now()])->saveQuietly();
         }
 
-        $this->transitions->confirmManualReview($run->refresh(), $userId);
-        $this->orchestrator->resumeAfterManualReview($run->refresh());
+        if ($this->transitions->confirmManualReview($run->refresh(), $userId)) {
+            $this->orchestrator->resumeAfterManualReview($run);
+        }
     }
 }

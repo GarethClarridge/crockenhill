@@ -73,8 +73,11 @@ class ResumeAnsweredSermonComposition
             return false;
         }
 
-        $this->transitions->confirmManualReview($run->refresh(), $userId);
-        $this->orchestrator->resumeAfterManualReview($run->refresh());
+        // Of two answers that both saw the hold, only the one that releases it queues the extraction.
+        if (! $this->transitions->confirmManualReview($run->refresh(), $userId)) {
+            return false;
+        }
+        $this->orchestrator->resumeAfterManualReview($run);
 
         return true;
     }

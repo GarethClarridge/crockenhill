@@ -67,8 +67,9 @@ class ReconcileStaleSermonReview
             return 'cleared';
         }
 
-        $this->transitions->autoResolveManualReviewFromStructure($log);
-        $log->refresh();
+        if (! $this->transitions->autoResolveManualReviewFromStructure($log)) {
+            return 'skipped';
+        }
 
         Log::info('Stale sermon review auto-resolved from structure section', [
             'processing_id' => $log->processing_id,
