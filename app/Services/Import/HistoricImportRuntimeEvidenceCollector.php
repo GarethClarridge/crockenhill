@@ -371,7 +371,8 @@ class HistoricImportRuntimeEvidenceCollector
     private function algorithms(): array
     {
         $sources = [
-            'church_service_item_sync' => app_path('Services/ChurchService/ChurchServiceItemSyncService.php'),
+            'church_service_projector' => app_path('Services/ChurchService/ChurchServiceProjector.php'),
+            'church_service_projection_persister' => app_path('Services/ChurchService/ChurchServiceProjectionPersister.php'),
             'livestream_projection' => app_path('Services/ChurchService/LivestreamChurchServiceProjectionService.php'),
             'historic_video_curation' => app_path('Services/Media/Video/HistoricVideoCurationManifest.php'),
         ];

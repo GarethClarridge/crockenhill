@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Actions\IngestChurchServiceSourceRevision;
+use App\Data\ChurchServiceSourceRevision;
+use App\Enums\ChurchServiceEvidenceKind;
 use App\Enums\ChurchServiceItemSource;
 use App\Enums\ChurchServiceSource;
 use App\Enums\ProcessingStatus;
@@ -17,12 +20,11 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\User;
+use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Services\ChurchService\ChurchServiceEvidenceSet;
-use App\Services\ChurchService\ChurchServiceItemSyncService;
 use App\Services\ChurchService\ChurchServiceProjector;
 use App\Services\ChurchService\LivestreamChurchServiceProjectionService;
 use App\Services\Public\PublicSongUsageService;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
@@ -111,14 +113,10 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
     public function test_a_planned_openlp_reading_the_run_merged_into_keeps_its_reference(): void
     {
         $churchService = ChurchService::factory()->create(['date' => '2023-01-01', 'service' => SermonService::Morning->value, 'source' => 'openlp']);
-        $planned = ChurchServiceItem::factory()->create([
-            'church_service_id' => $churchService->id,
-            'position' => 1,
-            'title' => '1 Chronicles 17:16-27',
-            'type' => 'bibles',
-            'source' => ChurchServiceItemSource::OpenLp,
-            'metadata' => ['scripture_reference' => '1 Chronicles 17:16-27', 'theme' => 'Christmas2022Bible'],
+        $this->recordPlan($churchService, [
+            ['title' => '1 Chronicles 17:16-27', 'type' => 'bibles', 'metadata' => ['scripture_reference' => '1 Chronicles 17:16-27', 'theme' => 'Christmas2022Bible']],
         ]);
+        $planned = $this->plannedItem($churchService, '1 Chronicles 17:16-27');
         $log = $this->createProcessingLog('2023-01-01', SermonService::Morning);
         [$reading, $song] = $this->createSections($log, [
             ['type' => ServiceSectionType::BibleReading, 'title' => "David's prayer", 'confidence' => 0.9],
@@ -365,15 +363,15 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             'source' => ChurchServiceItemSource::Livestream->value,
         ]);
 
-        ChurchServiceItem::factory()->livestream()->create([
-            'church_service_id' => $churchService->id,
-            'position' => 1,
-            'type' => 'songs',
-            'title' => 'Old Song',
-        ]);
-
         $log = $this->createProcessingLog('2026-03-23', SermonService::Morning);
 
+        [$section] = $this->createSections($log, [
+            ['type' => ServiceSectionType::Song, 'title' => 'Old Song', 'confidence' => 0.9],
+        ]);
+        $this->service->project($log);
+
+        // Re-detection replaces the run's sections, and the run projects again.
+        $section->delete();
         $this->createSections($log, [
             ['type' => ServiceSectionType::Song, 'title' => 'New Song', 'confidence' => 0.9],
             ['type' => ServiceSectionType::Sermon, 'title' => 'New Sermon', 'confidence' => 0.85],
@@ -401,12 +399,8 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             'source' => 'openlp',
         ]);
 
-        ChurchServiceItem::factory()->create([
-            'church_service_id' => $churchService->id,
-            'position' => 1,
-            'type' => 'songs',
-            'title' => 'OpenLP Song',
-            'source' => ChurchServiceItemSource::OpenLp->value,
+        $this->recordPlan($churchService, [
+            ['type' => 'songs', 'title' => 'OpenLP Song'],
         ]);
 
         $log = $this->createProcessingLog('2026-03-23', SermonService::Morning);
@@ -451,12 +445,8 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             'needs_review' => false,
         ]);
 
-        ChurchServiceItem::factory()->create([
-            'church_service_id' => $churchService->id,
-            'position' => 1,
-            'type' => 'songs',
-            'title' => 'OpenLP Song',
-            'source' => ChurchServiceItemSource::OpenLp->value,
+        $this->recordPlan($churchService, [
+            ['type' => 'songs', 'title' => 'OpenLP Song'],
         ]);
 
         $log = $this->createProcessingLog('2026-03-23', SermonService::Morning);
@@ -548,15 +538,10 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             'needs_review' => false,
         ]);
 
-        foreach ([[1, 'Opening Song'], [2, 'Closing Song']] as [$position, $title]) {
-            ChurchServiceItem::factory()->create([
-                'church_service_id' => $churchService->id,
-                'position' => $position,
-                'type' => 'songs',
-                'title' => $title,
-                'source' => ChurchServiceItemSource::OpenLp->value,
-            ]);
-        }
+        $this->recordPlan($churchService, [
+            ['title' => 'Opening Song'],
+            ['title' => 'Closing Song'],
+        ]);
 
         // A genuinely clean run: it recognises both planned songs and adds only
         // the speech items the order of service never listed.
@@ -570,10 +555,11 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
         $result = $this->service->project($log);
 
         $this->assertTrue($result['projected']);
-        $this->assertTrue(
+        $this->assertFalse(
             $churchService->fresh()->needs_review,
-            'A staged evidence proposal must be visible in the attention inbox.',
+            'A run that agrees with the recorded plan leaves nothing for a person to decide.',
         );
+        $this->assertSame(0, $churchService->mergeProposals()->count());
     }
 
     #[Test]
@@ -588,15 +574,10 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             'needs_review' => false,
         ]);
 
-        $openLpItem = ChurchServiceItem::factory()->create([
-            'church_service_id' => $churchService->id,
-            'position' => 1,
-            'type' => 'songs',
-            'title' => 'Amazing Grace',
-            'openlp_search_title' => 'amazinggrace',
-            'song_id' => $song->id,
-            'source' => ChurchServiceItemSource::OpenLp->value,
+        $this->recordPlan($churchService, [
+            ['type' => 'songs', 'title' => 'Amazing Grace', 'openlp_search_title' => 'amazinggrace', 'song_id' => $song->id],
         ]);
+        $openLpItem = $this->plannedItem($churchService, 'Amazing Grace');
 
         $log = $this->createProcessingLog('2026-03-23', SermonService::Morning);
         $sections = $this->createSections($log, [
@@ -622,7 +603,8 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
         $this->assertSame($sections[0]->id, $openLpItem->livestream_service_section_id);
         $this->assertSame($openLpItem->id, $sections[0]->fresh()->church_service_item_id);
 
-        $this->assertTrue($churchService->fresh()->needs_review);
+        $this->assertFalse($churchService->fresh()->needs_review, 'Recognising a planned song is agreement, not a question.');
+        $this->assertNotEmpty($openLpItem->metadata['source_assertion_hashes'] ?? [], 'The matched row carries the evidence it came from.');
     }
 
     #[Test]
@@ -635,15 +617,10 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             'needs_review' => false,
         ]);
 
-        foreach (['First Planned Song', 'Second Planned Song'] as $index => $title) {
-            ChurchServiceItem::factory()->create([
-                'church_service_id' => $churchService->id,
-                'position' => $index + 1,
-                'type' => 'songs',
-                'title' => $title,
-                'source' => ChurchServiceItemSource::OpenLp->value,
-            ]);
-        }
+        $this->recordPlan($churchService, [
+            ['title' => 'First Planned Song'],
+            ['title' => 'Second Planned Song'],
+        ]);
 
         $log = $this->createProcessingLog('2026-03-23', SermonService::Morning);
         $this->createSections($log, [
@@ -679,13 +656,8 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             'needs_review' => false,
         ]);
 
-        ChurchServiceItem::factory()->create([
-            'church_service_id' => $churchService->id,
-            'position' => 1,
-            'type' => 'songs',
-            'title' => 'Amazing Grace',
-            'song_id' => $song->id,
-            'source' => ChurchServiceItemSource::OpenLp->value,
+        $this->recordPlan($churchService, [
+            ['type' => 'songs', 'title' => 'Amazing Grace', 'song_id' => $song->id],
         ]);
 
         $usageBefore = $this->publicSongUsageItemIds($song);
@@ -726,14 +698,10 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             'needs_review' => false,
         ]);
 
-        $planned = ChurchServiceItem::factory()->create([
-            'church_service_id' => $churchService->id,
-            'position' => 1,
-            'type' => 'songs',
-            'title' => 'Great Is Thy Faithfulness, O God My Father',
-            'song_id' => $song->id,
-            'source' => ChurchServiceItemSource::OpenLp->value,
+        $this->recordPlan($churchService, [
+            ['type' => 'songs', 'title' => 'Great Is Thy Faithfulness, O God My Father', 'song_id' => $song->id],
         ]);
+        $planned = $this->plannedItem($churchService, 'Great Is Thy Faithfulness, O God My Father');
 
         // First pass: song matching has not run, so the run only knows the text
         // it heard, which does not match the planned title.
@@ -785,14 +753,10 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
         ]);
 
         // OpenLP listed the song but never resolved it to the catalogue.
-        $planned = ChurchServiceItem::factory()->create([
-            'church_service_id' => $churchService->id,
-            'position' => 1,
-            'type' => 'songs',
-            'title' => 'In Christ Alone',
-            'song_id' => null,
-            'source' => ChurchServiceItemSource::OpenLp->value,
+        $this->recordPlan($churchService, [
+            ['type' => 'songs', 'title' => 'In Christ Alone', 'song_id' => null],
         ]);
+        $planned = $this->plannedItem($churchService, 'In Christ Alone');
 
         $log = $this->createProcessingLog('2026-03-23', SermonService::Morning, ProcessingStatus::Completed);
         [$section] = $this->createSections($log, [
@@ -964,12 +928,8 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             ],
         ]);
 
-        ChurchServiceItem::factory()->create([
-            'church_service_id' => $churchService->id,
-            'position' => 1,
-            'type' => 'songs',
-            'title' => 'Great Is Thy Faithfulness, O God My Father',
-            'source' => ChurchServiceItemSource::OpenLp->value,
+        $this->recordPlan($churchService, [
+            ['type' => 'songs', 'title' => 'Great Is Thy Faithfulness, O God My Father'],
         ]);
 
         $log = $this->createProcessingLog('2026-03-23', SermonService::Morning);
@@ -996,12 +956,8 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             'needs_review' => false,
         ]);
 
-        ChurchServiceItem::factory()->create([
-            'church_service_id' => $churchService->id,
-            'position' => 1,
-            'type' => 'songs',
-            'title' => 'Opening Song',
-            'source' => ChurchServiceItemSource::OpenLp->value,
+        $this->recordPlan($churchService, [
+            ['type' => 'songs', 'title' => 'Opening Song'],
         ]);
 
         $log = $this->createProcessingLog('2026-03-23', SermonService::Morning);
@@ -1019,12 +975,8 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
         $this->assertSame(['Opening Song', 'The faithfulness of God'], $firstPass);
         $this->assertSame($firstPass, $secondPass, 'A second projection of the same run must not duplicate or reorder items.');
 
-        /**
-         * An exact reprojection must not accumulate review work either. This
-         * service opens holding an evidence-free OpenLP item, so the first pass
-         * legitimately stages one proposal against it; the second adds nothing.
-         */
-        $this->assertCount(1, $churchService->mergeProposals()->get());
+        // An exact reprojection must not accumulate review work either.
+        $this->assertCount(0, $churchService->mergeProposals()->get());
     }
 
     /**
@@ -1217,9 +1169,8 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             'source' => 'openlp',
         ]);
 
-        ChurchServiceItem::factory()->create([
-            'church_service_id' => $churchService->id,
-            'source' => ChurchServiceItemSource::OpenLp->value,
+        $this->recordPlan($churchService, [
+            ['title' => 'Planned Song'],
         ]);
 
         $log = $this->createProcessingLog('2026-03-23', SermonService::Morning);
@@ -1418,58 +1369,6 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
     }
 
     /**
-     * The ordering-constraint catch is meant to skip this projection, not crash it.
-     *
-     * It returned `skipped()` — the method's *outer* contract — from inside the `DB::transaction`
-     * closure, whose consumer reads `$result['church_service']`. The intended graceful skip threw
-     * `Undefined array key "church_service"` instead, and because the job retries, a recoverable
-     * skip became a permanent failure. Regression guard for the historic calibration failure on
-     * 2024-01-14.
-     */
-    #[Test]
-    public function test_ordering_constraint_violation_skips_instead_of_crashing(): void
-    {
-        $log = $this->createProcessingLog('2026-03-23', SermonService::Morning);
-
-        $this->createSections($log, [
-            ['type' => ServiceSectionType::Song, 'title' => 'Amazing Grace', 'confidence' => 0.95],
-            ['type' => ServiceSectionType::Sermon, 'title' => 'The Prodigal Son', 'confidence' => 0.9],
-        ]);
-
-        $churchService = ChurchService::factory()->create([
-            'date' => '2026-03-23',
-            'service' => SermonService::Morning,
-            'source' => ChurchServiceItemSource::OpenLp->value,
-            'reviewed_canonical_revision' => null,
-        ]);
-
-        ChurchServiceItem::factory()->create([
-            'church_service_id' => $churchService->id,
-            'position' => 1,
-            'type' => 'songs',
-            'title' => 'Existing OpenLP Song',
-            'source' => ChurchServiceItemSource::OpenLp,
-        ]);
-
-        $sync = $this->mock(ChurchServiceItemSyncService::class);
-        $sync->shouldReceive('sync')->andThrow(new UniqueConstraintViolationException(
-            'mysql',
-            'update `church_service_items` set `position` = ?',
-            [1],
-            new \RuntimeException("Duplicate entry for key 'church_service_items_active_position_unique'"),
-        ));
-
-        $result = app(LivestreamChurchServiceProjectionService::class)->project($log);
-
-        $this->assertFalse($result['projected']);
-        $this->assertSame(
-            'Service item ordering constraint violated during livestream projection',
-            $result['reason'],
-        );
-        $this->assertSame($churchService->id, $result['church_service_id']);
-    }
-
-    /**
      * Reproduction of the historic calibration failure on 2024-01-14 morning (service 544).
      *
      * Both sides are the real data: 13 OpenLP items at contiguous positions 1-13 with
@@ -1530,15 +1429,10 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             ['songs', "Who Is On The Lord's Side #854"],
         ];
 
-        foreach ($existing as $index => [$type, $title]) {
-            ChurchServiceItem::factory()->create([
-                'church_service_id' => $churchService->id,
-                'position' => $index + 1,
-                'type' => $type,
-                'title' => $title,
-                'source' => ChurchServiceItemSource::OpenLp,
-            ]);
-        }
+        $this->recordPlan($churchService, array_map(
+            fn (array $item): array => ['type' => $item[0], 'title' => $item[1]],
+            $existing,
+        ));
 
         $result = $this->service->project($log);
 
@@ -1558,6 +1452,32 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             count(array_unique($positions)),
             'Live items must hold unique positions after the merge.',
         );
+    }
+
+    /**
+     * Record an order of service the way one arrives: as planned evidence, from which the
+     * projector writes the service's rows. Rows created directly would carry no evidence, and
+     * the ingest guard rightly refuses to project over rows no source accounts for.
+     *
+     * @param  list<array<string, mixed>>  $items
+     */
+    private function recordPlan(ChurchService $churchService, array $items, ChurchServiceSource $source = ChurchServiceSource::OpenLp): void
+    {
+        $items = array_map(fn (array $item, int $index): array => ['position' => $index + 1, 'type' => 'songs', ...$item], $items, array_keys($items));
+        $assertions = app(ChurchServiceAssertionNormalizer::class)->normalize($items, ChurchServiceEvidenceKind::Planned);
+
+        app(IngestChurchServiceSourceRevision::class)->execute($churchService, new ChurchServiceSourceRevision(
+            source: $source,
+            sourceKey: 'plan-'.$churchService->id.'.osz',
+            inputHash: hash('sha256', json_encode($assertions, JSON_THROW_ON_ERROR)),
+            assertions: $assertions,
+            processingFingerprint: ['format' => 'test-plan', 'version' => 1],
+        ));
+    }
+
+    private function plannedItem(ChurchService $churchService, string $title): ChurchServiceItem
+    {
+        return $churchService->items()->where('title', $title)->sole();
     }
 
     private function createProcessingLog(

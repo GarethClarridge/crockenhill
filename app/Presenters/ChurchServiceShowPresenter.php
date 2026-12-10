@@ -46,11 +46,6 @@ class ChurchServiceShowPresenter
             ? array_values(array_filter($importMetadata['warnings'], is_string(...)))
             : [];
         $confidenceScore = $importMetadata['confidence_score'] ?? null;
-        $pendingMerge = $churchService->import_metadata?->pendingStructureMerge;
-        $pendingMergeSource = is_string($churchService->pending_structure_merge_source)
-            ? trim($churchService->pending_structure_merge_source)
-            : null;
-        $hasPendingMerge = $pendingMerge !== null && $pendingMergeSource !== null && $pendingMergeSource !== '';
         $processingRuns = $this->processingRunQuery->forService($churchService);
 
         /** @var Collection<int, ChurchServiceItem> $items */
@@ -76,8 +71,6 @@ class ChurchServiceShowPresenter
             otherProcessingRunViews: array_values(collect($processingRunViews)
                 ->reject(fn (ChurchServiceProcessingRunView $view): bool => $view->run->id === $primaryRunId)
                 ->all()),
-            pendingMerge: $hasPendingMerge ? $pendingMerge : null,
-            pendingMergeSource: $hasPendingMerge ? $pendingMergeSource : null,
             pipelineSteps: $rollup['steps'],
             statusSummary: $this->statusSummary(
                 $churchService,

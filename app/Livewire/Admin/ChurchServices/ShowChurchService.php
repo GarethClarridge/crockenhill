@@ -8,7 +8,6 @@ use App\Actions\ConfirmLivestreamSermonSegment;
 use App\Actions\DeleteLivestreamUpload;
 use App\Actions\ServiceReview\AnswerServiceStructureEnsembleQuestion;
 use App\Actions\ServiceReview\ConfirmNoSermon;
-use App\Actions\ServiceReview\ResolvePendingStructureMerge;
 use App\Actions\ServiceReview\ResumeAnsweredEnsembleReview;
 use App\Actions\ServiceReview\ReviewChurchServiceEvidence;
 use App\Data\ServiceStructure;
@@ -590,20 +589,6 @@ class ShowChurchService extends Component
         $this->success('Sermon segment confirmed. Processing will resume shortly.');
     }
 
-    public function acceptIncomingMerge(): void
-    {
-        $this->authorizeAdmin();
-
-        $this->resolvePendingMerge('accept_incoming');
-    }
-
-    public function keepCurrentStructure(): void
-    {
-        $this->authorizeAdmin();
-
-        $this->resolvePendingMerge('keep_current');
-    }
-
     public function selectAllPendingEvidence(): void
     {
         $this->authorizeAdmin();
@@ -773,32 +758,6 @@ class ShowChurchService extends Component
         ));
 
         return null;
-    }
-
-    private function resolvePendingMerge(string $resolution): void
-    {
-        $userId = is_numeric(Auth::id()) ? (int) Auth::id() : 0;
-
-        $result = app(ResolvePendingStructureMerge::class)->execute(
-            $this->churchService,
-            $resolution,
-            $userId,
-            $this->churchService->canonical_revision,
-        );
-
-        if (! $result->applied) {
-            $this->error($result->reason);
-
-            return;
-        }
-
-        $this->churchService = ChurchService::query()
-            ->whereKey($result->churchService->getKey())
-            ->withOrderedItems(withSong: true)
-            ->firstOrFail();
-
-        $label = $resolution === 'accept_incoming' ? 'Incoming items applied' : 'Current structure preserved';
-        $this->success($label.'. Merge resolved.');
     }
 
     public function confirmNoSermon(int $processingLogId): void

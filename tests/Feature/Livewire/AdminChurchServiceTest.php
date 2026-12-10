@@ -1015,47 +1015,6 @@ class AdminChurchServiceTest extends TestCase
     }
 
     #[Test]
-    public function show_component_displays_pending_merge_panel_when_conflicts_exist(): void
-    {
-        $this->actingAs($this->admin);
-
-        $service = $this->churchServiceScenario()
-            ->livestream()
-            ->state([
-                'date' => '2026-03-23',
-                'service' => SermonService::Morning,
-                'needs_review' => true,
-                'pending_structure_merge_source' => ChurchServiceItemSource::OpenLp->value,
-                'import_metadata' => [
-                    'pending_structure_merge' => [
-                        'created_at' => now()->toIso8601String(),
-                        'confidence' => ['current' => 'high', 'incoming' => 'high'],
-                        'conflicts' => [
-                            [
-                                'type' => 'title_conflict',
-                                'current_item' => ['position' => 1, 'type' => 'songs', 'title' => 'Amazing Grace'],
-                                'incoming_item' => ['position' => 1, 'type' => 'songs', 'title' => 'How Great Thou Art'],
-                            ],
-                        ],
-                        'proposed_items' => [
-                            ['position' => 1, 'type' => 'songs', 'title' => 'How Great Thou Art'],
-                        ],
-                        'classification' => ['auto_merge' => [], 'review_required' => [0], 'unmatched_incoming' => []],
-                    ],
-                ],
-            ])
-            ->create();
-
-        Livewire::test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Pending Structure Merge')
-            ->assertSee('Title differs')
-            ->assertSee('Amazing Grace')
-            ->assertSee('How Great Thou Art')
-            ->assertSee('Accept incoming')
-            ->assertSee('Keep current');
-    }
-
-    #[Test]
     public function show_component_does_not_display_merge_panel_when_no_pending_merge(): void
     {
         $this->actingAs($this->admin);
@@ -1507,7 +1466,7 @@ class AdminChurchServiceTest extends TestCase
 
         $this->assertSame('Notices and welcome', $item->title);
         // The raw line is provenance, not a copy of the title: retitling an item must not
-        // erase the text ChurchServiceItemSyncService matches an OpenLP export against.
+        // erase the text the projector matches an OpenLP export against.
         $this->assertSame('Notices (see above)', $item->source_title);
     }
 

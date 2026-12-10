@@ -199,6 +199,50 @@ class IngestChurchServiceSourceRevisionStagingTest extends TestCase
     }
 
     /**
+     * Service 1105 (remove-the-old-item-sync rehearsal, 2026-12-10): the item sync rewrote a run's
+     * rows in place without their canonical identities, so the "Welcome" row carried the identity
+     * of the "Opening prayer" item. Claiming by identity first gave the projected "Welcome" the
+     * wrong row, and the guard staged rows the run's own evidence rebuilds exactly. A row built
+     * from an observation is that observation's row, whatever identity it was left holding.
+     */
+    #[Test]
+    public function a_row_is_claimed_by_its_own_observation_before_a_stale_identity(): void
+    {
+        $service = ChurchService::factory()->create();
+        [$welcomeSection, $prayerSection] = ServiceSection::factory()->count(2)->create();
+        app(IngestChurchServiceSourceRevision::class)->execute(
+            $service,
+            new ChurchServiceSourceRevision(
+                source: ChurchServiceSource::Livestream,
+                sourceKey: 'run-a|v1',
+                inputHash: CanonicalJson::hash(['run-a', $welcomeSection->id, $prayerSection->id]),
+                assertions: app(ChurchServiceAssertionNormalizer::class)->normalize([
+                    ['position' => 1, 'type' => 'custom', 'title' => 'Welcome', 'livestream_processing_id' => 'run-a', 'livestream_service_section_id' => $welcomeSection->id],
+                    ['position' => 2, 'type' => 'custom', 'title' => 'Opening prayer', 'livestream_processing_id' => 'run-a', 'livestream_service_section_id' => $prayerSection->id],
+                ], ChurchServiceEvidenceKind::Observed),
+                processingFingerprint: ['format' => 'livestream-projection', 'version' => 1],
+            ),
+            project: false,
+        );
+        $welcome = ChurchServiceItem::factory()->for($service, 'churchService')->create([
+            'position' => 1, 'type' => 'custom', 'title' => 'Welcome', 'source' => ChurchServiceItemSource::Livestream,
+            'livestream_service_section_id' => $welcomeSection->id, 'canonical_identity' => 'custom:opening prayer#1', 'metadata' => [],
+        ]);
+        $prayer = ChurchServiceItem::factory()->for($service, 'churchService')->create([
+            'position' => 2, 'type' => 'custom', 'title' => 'Opening prayer', 'source' => ChurchServiceItemSource::Livestream,
+            'livestream_service_section_id' => $prayerSection->id, 'canonical_identity' => 'custom:welcome#1', 'metadata' => [],
+        ]);
+
+        $this->ingest($service, ChurchServiceSource::OpenLp, [$this->item(1, 'images', 'Notices')]);
+
+        $this->assertSame([], $service->mergeProposals()->get()->all());
+        $this->assertSame('Welcome', $welcome->fresh()?->title);
+        $this->assertSame($welcomeSection->id, $welcome->fresh()?->livestream_service_section_id);
+        $this->assertSame('Opening prayer', $prayer->fresh()?->title);
+        $this->assertSame($prayerSection->id, $prayer->fresh()?->livestream_service_section_id);
+    }
+
+    /**
      * The 2026-12-10 rehearsal's counterexample: the run's section linked to the planned reading,
      * but the projector keeps the plan's reading and the run's differently-named observation apart.
      * The observation-only item carries no OpenLP evidence, so it must not take the OpenLP row from

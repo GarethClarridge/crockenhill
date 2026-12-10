@@ -202,8 +202,8 @@ class OosEmailParserServiceTest extends TestCase
         $this->assertSame('Family Talk – “Joel”', $result->items[1]['title']);
         $this->assertSame('Joshua 5:13-6:27', $result->items[2]['title']);
 
-        // The raw line survives untouched: it is what ChurchServiceItemSyncService matches
-        // an email item against an OpenLP export on.
+        // The raw line survives untouched: it is what the projector matches an email item
+        // against an OpenLP export on.
         $this->assertSame('Notices (see above)', $result->items[0]['source_title']);
         $this->assertSame('Family Talk – “Joel” (see PP)', $result->items[1]['source_title']);
         $this->assertSame('Bible Reading: Joshua 5:13-6:27', $result->items[2]['source_title']);

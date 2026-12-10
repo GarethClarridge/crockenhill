@@ -29,7 +29,7 @@ class ChurchServiceFormData extends Form
     /**
      * `source_title` is the line the originating source actually carried, held separately
      * from the editable title so cleaning or relabelling what a reviewer sees never costs
-     * the raw text that ChurchServiceItemSyncService matches sources on. Null means the item
+     * the raw text the projector matches sources on. Null means the item
      * has no external source — a hand-added row — and its title stands as its own provenance.
      *
      * @var array<int, array{key:string,section_type:string,title:string,source_title:?string,song_id:int|null,inferred_song_link:bool}>

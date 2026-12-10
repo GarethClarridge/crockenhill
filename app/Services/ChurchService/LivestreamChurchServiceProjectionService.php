@@ -17,7 +17,6 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\SourceAdapters\LivestreamSourceAdapter;
 use App\Services\Processing\MediaProcessingIdentityResolver;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -26,7 +25,6 @@ class LivestreamChurchServiceProjectionService
     public function __construct(
         private readonly MediaProcessingIdentityResolver $identityResolver,
         private readonly LivestreamSectionToServiceItemMapper $mapper,
-        private readonly ChurchServiceItemSyncService $itemSyncService,
         private readonly ChurchServiceCanonicalStateService $canonicalStateService,
         private readonly ChurchServiceCanonicalUpdateService $canonicalUpdateService,
         private readonly ChurchServiceReviewSynchronizer $reviewSynchronizer,
@@ -42,11 +40,10 @@ class LivestreamChurchServiceProjectionService
      * The pipeline projects twice. The first pass runs before song matching, so
      * its anchors rest on automated title text alone and it routinely produces
      * duplicates that the refining pass then collapses. Those are working
-     * guesses, not findings — raising merge conflicts from them would set
+     * guesses, not findings — recording a review verdict from them would set
      * needs_review permanently, and no later pass can clear it. So only the
-     * refining pass reports on the quality of the merge, and only it records a
-     * verdict: the provisional pass suppresses both the sync's conflicts and the
-     * review state finalisation would otherwise derive from its canonical changes.
+     * refining pass records a verdict: the provisional pass suppresses the review
+     * state finalisation would otherwise derive from its canonical changes.
      *
      * @return array{projected: bool, reason: string, church_service_id: int|null, items_projected: int}
      */
@@ -114,15 +111,8 @@ class LivestreamChurchServiceProjectionService
         $isNewService = $churchService === null;
         $beforeSnapshot = $this->canonicalStateService->snapshot($churchService);
 
-        /**
-         * `ordering_conflict` is the reason string when the item sync hit the active-position
-         * unique constraint, and null otherwise. It is carried out of the transaction rather than
-         * returned as a skip from inside it, because the closure and `projectItems()` have
-         * different contracts and returning one from the other is what crashed this method.
-         *
-         * @var array{church_service: ChurchService, sync_result: array{conflicts: array<int, array<string, mixed>>}, needs_review: bool, staged: bool, ordering_conflict: string|null} $result
-         */
-        $result = DB::transaction(function () use ($processingLog, $sections, $itemPayloads, $churchService, $identity, $isNewService, $structureContent, $refining): array {
+        /** @var array{church_service: ChurchService, needs_review: bool, staged: bool} $result */
+        $result = DB::transaction(function () use ($processingLog, $sections, $itemPayloads, $churchService, $identity, $isNewService, $structureContent): array {
             $projectionMetadata = [
                 'projected_at' => now()->toIso8601String(),
                 'confidence_summary' => $this->buildConfidenceSummary($itemPayloads),
@@ -162,77 +152,31 @@ class LivestreamChurchServiceProjectionService
             $this->linkProcessingLogToService($processingLog, $churchService);
             $this->persistDetectedOccasion($churchService, $processingLog);
 
-            if ($churchService->reviewed_canonical_revision !== null) {
-                $this->ingestSourceRevision->execute(
-                    $churchService,
-                    $this->sourceAdapter->adapt($processingLog, $itemPayloads, $structureContent),
-                );
-                $this->withdrawRetiredRunEvidence->forService($churchService);
-
-                return [
-                    'church_service' => $churchService->fresh() ?? $churchService,
-                    'sync_result' => [],
-                    'needs_review' => true,
-                    'staged' => true,
-                    'ordering_conflict' => null,
-                ];
-            }
-
             /**
-             * The source revision is ingested before the items are synchronised.
+             * The run's evidence is the only write. The projector rebuilds the item list from every
+             * source the service has, so each row it writes carries the evidence it came from. The
+             * item sync that used to rewrite the same rows afterwards dropped that evidence, which
+             * is why every livestream pass left rows the ingest guard then read as legacy content
+             * (remove the old item sync plan, 2026-12-10).
              *
-             * Only the projector writes `source_assertion_hashes`, so every item
-             * the sync creates is unevidenced at the moment it is written. With
-             * the ingest running second it read those brand-new items as legacy
-             * content no source explains and staged a proposal against evidence
-             * the same run had just produced — all 24 proposals the historic
-             * video pilot raised were this and nothing else.
-             *
-             * Ingesting first means the guard sees the service as it stood
-             * before this run touched it, which is the population it exists to
-             * protect, and the evidence is on record before the sync refines it.
+             * A reviewed service, or evidence that disagrees with what the service holds, stages
+             * a proposal instead and leaves the rows as they are.
              */
-            $this->ingestSourceRevision->execute(
+            $ingestion = $this->ingestSourceRevision->execute(
                 $churchService,
                 $this->sourceAdapter->adapt($processingLog, $itemPayloads, $structureContent),
+                // finalize() announces the list change once, measured across the whole projection.
+                dispatchEvents: false,
             );
             // This run replaces any retired run on the service, so their evidence leaves it (1130).
             $this->withdrawRetiredRunEvidence->forService($churchService);
 
-            try {
-                $syncResult = $this->itemSyncService->sync(
-                    $churchService,
-                    $itemPayloads,
-                    ChurchServiceItemSource::Livestream,
-                    ['emit_merge_evidence' => $refining],
-                );
-            } catch (UniqueConstraintViolationException $exception) {
-                if (str_contains($exception->getMessage(), 'church_service_items_active_position_unique')) {
-                    Log::warning('Church service item ordering constraint violated during projection', [
-                        'processing_id' => $processingLog->processing_id,
-                        'church_service_id' => $churchService->id,
-                    ]);
-
-                    /**
-                     * Return the *closure's* contract, not the method's.
-                     *
-                     * This previously returned {@see self::skipped()}, whose shape belongs to
-                     * `project()`'s caller. Inside the transaction that produced an array with no
-                     * `church_service` key, so the graceful skip this branch exists to perform
-                     * crashed with `Undefined array key "church_service"` — on every retry, turning
-                     * a recoverable skip into a permanently failed job. The conflict is carried out
-                     * of the transaction and translated below instead.
-                     */
-                    return [
-                        'church_service' => $churchService,
-                        'sync_result' => [],
-                        'needs_review' => false,
-                        'staged' => false,
-                        'ordering_conflict' => 'Service item ordering constraint violated during livestream projection',
-                    ];
-                }
-
-                throw $exception;
+            if ($ingestion->staged) {
+                return [
+                    'church_service' => $churchService->fresh() ?? $churchService,
+                    'needs_review' => true,
+                    'staged' => true,
+                ];
             }
 
             $freshService = $churchService->fresh() ?? $churchService;
@@ -253,20 +197,10 @@ class LivestreamChurchServiceProjectionService
 
             return [
                 'church_service' => $freshService,
-                'sync_result' => $syncResult,
                 'needs_review' => $needsReview,
                 'staged' => false,
-                'ordering_conflict' => null,
             ];
         });
-
-        // Translated here rather than inside the transaction, so the skip is reported on the
-        // contract `project()`'s caller expects while the committed work stays consistent.
-        if ($result['ordering_conflict'] !== null) {
-            // The closure's own service, not the outer nullable one: a conflict can only arise
-            // once items are being synced, so this is always the service that was written to.
-            return $this->skipped($result['ordering_conflict'], $result['church_service']->id);
-        }
 
         $churchService = $result['church_service'];
         $needsReview = $result['needs_review'];
@@ -276,7 +210,6 @@ class LivestreamChurchServiceProjectionService
                 $churchService,
                 $beforeSnapshot,
                 ChurchServiceItemSource::Livestream,
-                $result['sync_result'],
                 recordReviewState: $refining,
             );
         }
@@ -295,7 +228,7 @@ class LivestreamChurchServiceProjectionService
         return [
             'projected' => ! $result['staged'],
             'reason' => $result['staged']
-                ? 'Staged livestream evidence for review without changing the reviewed service'
+                ? 'Staged livestream evidence for review without changing the service'
                 : ($isNewService ? 'Created new service from livestream projection' : 'Refreshed existing livestream-only service'),
             'church_service_id' => $churchService->id,
             'items_projected' => $itemCount,

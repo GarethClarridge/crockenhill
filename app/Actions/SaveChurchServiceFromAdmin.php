@@ -9,12 +9,10 @@ use App\Models\ChurchService;
 use App\Models\InboundEmail;
 use App\Services\ChurchService\ChurchServiceCanonicalStateService;
 use App\Services\ChurchService\ChurchServiceCanonicalUpdateService;
-use App\Services\ChurchService\ChurchServiceItemSyncService;
 use App\Services\ChurchService\ChurchServiceSongLinker;
 use App\Services\ChurchService\SourceAdapters\ManualSourceAdapter;
 use App\Services\Email\InboundEmailImportService;
 use App\Traits\SanitizesLogData;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -26,7 +24,6 @@ class SaveChurchServiceFromAdmin
     public function __construct(
         private readonly ChurchServiceCanonicalStateService $canonicalStateService,
         private readonly ChurchServiceCanonicalUpdateService $canonicalUpdateService,
-        private readonly ChurchServiceItemSyncService $itemSyncService,
         private readonly ChurchServiceSongLinker $songLinker,
         private readonly InboundEmailImportService $inboundEmailImportService,
         private readonly IngestChurchServiceSourceRevision $ingestSourceRevision,
@@ -106,17 +103,13 @@ class SaveChurchServiceFromAdmin
             ]);
             $model->save();
 
-            try {
-                $syncResult = $this->itemSyncService->sync($model, $syncPayload, $incomingSource);
-            } catch (UniqueConstraintViolationException $exception) {
-                if (str_contains($exception->getMessage(), 'church_service_items_active_position_unique')) {
-                    throw new RuntimeException('Service item ordering conflict: the service could not be saved because two items share the same position. Please reload and try again.');
-                }
-
-                throw $exception;
-            }
-
-            $this->songLinker->linkForService($model);
+            /*
+             * The person's list is recorded as Manual evidence, and the projector writes the rows
+             * from it: Manual outranks every machine source, so the list on screen is the list
+             * saved, with the evidence it came from on every row. Songs are linked afterwards,
+             * because linking reads the rows the projection wrote. finalize() below announces
+             * the change once, measured across the whole save, so the ingest does not.
+             */
             $this->ingestSourceRevision->execute(
                 $model,
                 $this->manualSourceAdapter->adapt(
@@ -128,13 +121,14 @@ class SaveChurchServiceFromAdmin
                         'chapter_markers' => $model->chapter_markers,
                     ],
                 ),
+                dispatchEvents: false,
             );
+            $this->songLinker->linkForService($model);
 
             $model = $this->canonicalUpdateService->finalize(
                 $model,
                 $beforeSnapshot,
                 $incomingSource,
-                $syncResult,
             );
             $model->forceFill([
                 'reviewed_canonical_revision' => $model->canonical_revision,

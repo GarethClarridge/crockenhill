@@ -1034,8 +1034,7 @@ class ServiceStructureValidator
                  * Failing hard on it discarded six whole runs, every one of them
                  * an `other` section over an OoS `song`. It is flagged rather
                  * than silently resolved to the OoS type: adopting the item's
-                 * type would be defensible — {@see ChurchServiceItemSyncService::resolveMergedSectionType()}
-                 * already resolves the same disagreement that way — but it would
+                 * type would be defensible, but it would
                  * bank a type nothing had actually classified, and the operator
                  * should see that rather than inherit it.
                  *

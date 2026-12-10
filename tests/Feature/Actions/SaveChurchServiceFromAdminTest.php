@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Actions;
 
+use App\Actions\IngestChurchServiceSourceRevision;
 use App\Actions\SaveChurchServiceFromAdmin;
+use App\Data\ChurchServiceSourceRevision;
+use App\Enums\ChurchServiceEvidenceKind;
 use App\Enums\ChurchServiceItemSource;
+use App\Enums\ChurchServiceSource;
 use App\Enums\InboundEmailStatus;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionType;
@@ -15,8 +19,7 @@ use App\Models\ChurchServiceItem;
 use App\Models\InboundEmail;
 use App\Models\Song;
 use App\Models\User;
-use App\Services\ChurchService\ChurchServiceItemSyncService;
-use Illuminate\Database\UniqueConstraintViolationException;
+use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\Test;
@@ -376,31 +379,95 @@ class SaveChurchServiceFromAdminTest extends TestCase
         }
     }
 
+    /**
+     * Replaces the removed item sync's `test_a_manual_save_reorders_items_another_source_authored`
+     * and `test_human_source_deletes_unmatched_livestream_non_song_items`. A person's save is the
+     * whole list: rows a plan or a run wrote are reordered or removed to match it, and every row
+     * written carries the evidence it came from.
+     *
+     * It deliberately contradicts `test_human_source_preserves_unmatched_livestream_songs`: the
+     * sync kept a heard song the person had left out, and the projection that followed removed it
+     * anyway, so the person's list already won.
+     */
     #[Test]
-    public function it_throws_when_items_constraint_violation_escapes_sync(): void
+    public function a_save_reorders_and_removes_rows_other_sources_wrote(): void
     {
-        $churchService = ChurchService::factory()->create();
+        $service = ChurchService::factory()->create(['date' => '2026-07-05', 'service' => SermonService::Morning->value]);
+        $this->recordPlan($service, [
+            ['type' => 'songs', 'title' => 'Opening Song'],
+            ['type' => 'custom', 'title' => 'Notices'],
+            ['type' => 'songs', 'title' => 'Closing Song'],
+        ]);
 
-        $mock = $this->mock(ChurchServiceItemSyncService::class);
-        $previous = new \PDOException('Duplicate entry for key "church_service_items_active_position_unique"');
-        $mock->shouldReceive('sync')
-            ->once()
-            ->andThrow(new UniqueConstraintViolationException('default', 'INSERT INTO ...', [], $previous));
-
-        $this->app->instance(ChurchServiceItemSyncService::class, $mock);
-        $action = app(SaveChurchServiceFromAdmin::class);
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('ordering conflict');
-
-        $action->execute(
-            validated: [
-                'date' => '2026-04-23',
-                'service' => SermonService::Morning->value,
+        $saved = $this->action->execute(
+            validated: ['date' => '2026-07-05', 'service' => SermonService::Morning->value],
+            syncPayload: [
+                $this->manualItem(1, 'songs', 'Closing Song'),
+                $this->manualItem(2, 'songs', 'Opening Song'),
             ],
-            syncPayload: [],
-            churchService: $churchService,
+            churchService: $service->fresh(),
             userId: $this->admin->id,
         );
+
+        $items = $saved->items()->orderBy('position')->get();
+
+        $this->assertSame(['Closing Song', 'Opening Song'], $items->pluck('title')->all());
+        $this->assertTrue($items->every(fn (ChurchServiceItem $item): bool => $item->hasNormalizedEvidence()));
+    }
+
+    /** Replaces the removed item sync's `test_an_explicit_song_link_wins_over_the_link_an_earlier_source_authored`. */
+    #[Test]
+    public function a_song_the_person_chose_wins_over_the_plans_song(): void
+    {
+        $planned = Song::factory()->create(['title' => 'Amazing Grace', 'canonical_key' => 'amazing grace']);
+        $chosen = Song::factory()->create(['title' => 'A Deliberately Different Song', 'canonical_key' => 'a deliberately different song']);
+        $service = ChurchService::factory()->create(['date' => '2026-07-05', 'service' => SermonService::Morning->value]);
+        $this->recordPlan($service, [['type' => 'songs', 'title' => 'Amazing Grace', 'song_id' => $planned->id]]);
+
+        $saved = $this->action->execute(
+            validated: ['date' => '2026-07-05', 'service' => SermonService::Morning->value],
+            syncPayload: [[
+                ...$this->manualItem(1, 'songs', 'Amazing Grace'),
+                'song_id' => $chosen->id,
+                'metadata' => ['linked_song_canonical_key' => 'a deliberately different song'],
+            ]],
+            churchService: $service->fresh(),
+            userId: $this->admin->id,
+        );
+
+        $this->assertSame($chosen->id, $saved->items()->sole()->song_id);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     */
+    private function recordPlan(ChurchService $service, array $items): void
+    {
+        $items = array_map(fn (array $item, int $index): array => ['position' => $index + 1, ...$item], $items, array_keys($items));
+        $assertions = app(ChurchServiceAssertionNormalizer::class)->normalize($items, ChurchServiceEvidenceKind::Planned);
+
+        app(IngestChurchServiceSourceRevision::class)->execute($service, new ChurchServiceSourceRevision(
+            source: ChurchServiceSource::OpenLp,
+            sourceKey: 'plan.osz',
+            inputHash: hash('sha256', json_encode($assertions, JSON_THROW_ON_ERROR)),
+            assertions: $assertions,
+            processingFingerprint: ['format' => 'test-plan', 'version' => 1],
+        ));
+    }
+
+    /**
+     * @return array{position: int, type: string, title: string, source_title: string, openlp_search_title: null, song_id: null, metadata: null}
+     */
+    private function manualItem(int $position, string $type, string $title): array
+    {
+        return [
+            'position' => $position,
+            'type' => $type,
+            'title' => $title,
+            'source_title' => $title,
+            'openlp_search_title' => null,
+            'song_id' => null,
+            'metadata' => null,
+        ];
     }
 }

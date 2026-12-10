@@ -305,24 +305,11 @@ class ShowChurchServiceTest extends TestCase
         $churchService = ChurchService::factory()->create([
             'date' => '2026-05-03',
             'service' => SermonService::Morning->value,
-            'pending_structure_merge_source' => null,
             'import_metadata' => [
                 'confidence_score' => 0.52,
                 'warnings' => ['Check the incoming order before publishing.'],
                 'livestream_projection' => [
                     'processing_id' => $processingId,
-                ],
-                'pending_structure_merge' => [
-                    'incoming_source' => 'openlp',
-                    'created_at' => now()->toIso8601String(),
-                    'confidence' => ['current' => 'high', 'incoming' => 'medium'],
-                    'conflicts' => [
-                        ['type' => 'title_conflict'],
-                    ],
-                    'proposed_items' => [
-                        ['position' => 1, 'type' => 'songs', 'title' => 'Opening song'],
-                    ],
-                    'classification' => ['auto_merge' => [], 'review_required' => [0], 'unmatched_incoming' => []],
                 ],
             ],
         ]);
@@ -347,18 +334,6 @@ class ShowChurchServiceTest extends TestCase
         $this->assertSame(0.52, $readModel->confidenceScore);
         $this->assertCount(1, $readModel->processingRunViews);
         $this->assertTrue($readModel->processingRunViews[0]->run->is($run));
-        $this->assertNull($readModel->pendingMerge);
-        $this->assertNull($readModel->pendingMergeSource);
-
-        $churchService->forceFill(['pending_structure_merge_source' => 'openlp'])->save();
-
-        $freshChurchService = $churchService->fresh();
-        $this->assertInstanceOf(ChurchService::class, $freshChurchService);
-
-        $readModel = app(ChurchServiceShowPresenter::class)->present($freshChurchService);
-
-        $this->assertNotNull($readModel->pendingMerge);
-        $this->assertSame('openlp', $readModel->pendingMergeSource);
     }
 
     #[Test]

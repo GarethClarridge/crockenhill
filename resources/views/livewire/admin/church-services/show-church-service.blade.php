@@ -75,11 +75,6 @@
             'proposals' => $evidenceProposals,
             'changedSinceLoad' => $evidenceChangedSinceLoad,
         ])
-    @elseif($pendingMerge)
-        @include('livewire.admin.church-services.partials.pending-structure-merge', [
-            'pendingMerge' => $pendingMerge,
-            'pendingMergeSource' => $pendingMergeSource,
-        ])
     @endif
 
     @if($warnings !== [])

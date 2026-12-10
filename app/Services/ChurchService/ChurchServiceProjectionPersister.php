@@ -161,26 +161,48 @@ class ChurchServiceProjectionPersister
         $claims = [];
 
         /*
-         * Strong identities claim first, across every projected item, so a weaker title match on
-         * an earlier item cannot take a row a later item owns. A row and an item built from the same
-         * livestream observation are one item whatever their titles or types now say: service 529's
-         * plan "Notices" was retyped `custom` when its section linked to it, and the archive calls
-         * it `images` (service review backlog plan, slice 3, 2026-12-10).
+         * Strong matches claim first, across every projected item, so a weaker title match on an
+         * earlier item cannot take a row a later item owns.
          *
-         * The item must also carry evidence from the row's own source. Where the projector keeps a
-         * plan reading and the run's differently-named observation apart, the observation-only item
-         * would otherwise take the plan's row from the planned item that explains it: the same
-         * rehearsal raised 76 extra questions that way.
+         * Identity claims first, unless the row was built from a different livestream observation
+         * than the item: the removed item sync rewrote rows in place without their identities, so
+         * service 1105's "Welcome" row carried the identity of its "Opening prayer" (remove the old
+         * item sync plan, 2026-12-10). A row built from another observation is not this item's row.
          */
         foreach ($projectedItems as $index => $item) {
-            $identity = (string) $item['canonical_identity'];
-            $sectionId = $item['livestream_service_section_id'] ?? null;
             // Only an unclaimed row is a candidate. A row already rebuilt for an
             // earlier projected item must not be claimed again, or the second
             // write silently overwrites the first and the service loses an item.
-            $existing = $unassignedItems->get($existingItems->get($identity)?->getKey());
+            $existing = $unassignedItems->get($existingItems->get((string) $item['canonical_identity'])?->getKey());
+            $sectionId = $item['livestream_service_section_id'] ?? null;
+
+            if (
+                $existing instanceof ChurchServiceItem
+                && ($sectionId === null || $existing->livestream_service_section_id === null || $existing->livestream_service_section_id === $sectionId)
+            ) {
+                $claims[$index] = $existing;
+                $unassignedItems->forget($existing->getKey());
+            }
+        }
+
+        /*
+         * A row and an item built from the same livestream observation are one item whatever their
+         * titles or types now say: service 529's plan "Notices" was retyped `custom` when its
+         * section linked to it, and the archive calls it `images` (service review backlog plan,
+         * slice 3, 2026-12-10). The item must also carry evidence from the row's own source. Where
+         * the projector keeps a plan reading and the run's differently-named observation apart, the
+         * observation-only item would otherwise take the plan's row from the planned item that
+         * explains it: the same rehearsal raised 76 extra questions that way.
+         */
+        foreach ($projectedItems as $index => $item) {
+            $sectionId = $item['livestream_service_section_id'] ?? null;
+
+            if (isset($claims[$index]) || $sectionId === null) {
+                continue;
+            }
+
             $sources = $item['metadata']['source_assertion_sources'] ?? [];
-            $existing ??= $sectionId === null ? null : $unassignedItems->first(
+            $existing = $unassignedItems->first(
                 fn (ChurchServiceItem $candidate): bool => $candidate->livestream_service_section_id === $sectionId
                     && in_array($candidate->source?->value, $sources, true),
             );

@@ -14,6 +14,7 @@ use App\Models\ChurchServiceItemAssertion;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\LivestreamSegment;
 use App\Models\Song;
+use App\Services\Scripture\ScriptureReferenceResolver;
 use App\Support\CanonicalJson;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -38,8 +39,15 @@ class ChurchServiceProjector
      * 7 (2026-12-03): a livestream item's source segments hash by portable segment key rather than
      * local row id, so a bundle's pre-review hash reproduces on the destination (W10). Every
      * projection with livestream segment provenance changes hash; its items do not change.
+     *
+     * 8 (2026-12-10): a heard reading matches the planned reading whose passage contains it, or
+     * that it contains, as the removed item sync did ("Job 1:1-12" heard, "Job 1:1-22" planned).
+     * Planned readings from two plans still match only on the same reference. Services holding
+     * such a pair project one reading where version 7 projected two. An item's title has its
+     * whitespace collapsed, as the removed sync did: OpenLP catalogue titles carry double spaces
+     * ("May The Mind Of Christ  My Saviour #810") that song matching copies onto sections.
      */
-    public const int PROJECTION_POLICY_VERSION = 7;
+    public const int PROJECTION_POLICY_VERSION = 8;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -54,6 +62,7 @@ class ChurchServiceProjector
 
     public function __construct(
         private readonly ChurchServiceSourceRevisionLineageInspector $lineageInspector,
+        private readonly ScriptureReferenceResolver $scriptureResolver,
         private readonly int $policyVersion = self::PROJECTION_POLICY_VERSION,
     ) {}
 
@@ -468,6 +477,8 @@ class ChurchServiceProjector
             unset($group);
         }
 
+        $workingGroups = $this->joinHeardReadingsToPlannedReadings($workingGroups);
+
         /** @var array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}> $groups */
         $groups = [];
         $occurrenceNumbers = [];
@@ -582,6 +593,79 @@ class ChurchServiceProjector
         }
 
         return null;
+    }
+
+    /**
+     * Join a heard reading to the planned reading it is a different extent of.
+     *
+     * A detector names the passage it heard, which is often a part of the planned passage ("Job
+     * 1:1-12" of "Job 1:1-22") or the whole chapter around it. Either way round it is the planned
+     * reading, as long as neither side reads past the other: "Luke 18:40-50" against "Luke
+     * 18:31-43" is a second reading. The removed item sync merged these; without it every such
+     * pair projected twice.
+     *
+     * It runs after matching, so an exact reference always claims its own reading first, and it
+     * only pairs a reading nothing planned matched with a planned reading nothing heard matched.
+     * Where several planned readings lie inside one heard chapter, the heard reading joins the
+     * first in plan order. Two plans are never joined this way: a plan names its passage exactly,
+     * and a different one is a different reading.
+     *
+     * @param  list<array{assertions: list<ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}>  $workingGroups
+     * @return list<array{assertions: list<ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}>
+     */
+    private function joinHeardReadingsToPlannedReadings(array $workingGroups): array
+    {
+        $readingOf = function (array $group, ChurchServiceEvidenceKind $kind): ?string {
+            $assertions = $group['assertions'];
+
+            foreach ($assertions as $assertion) {
+                if ($assertion->evidence_kind !== $kind || $this->semanticType($assertion) !== 'scripture') {
+                    return null;
+                }
+            }
+
+            $reference = $assertions[0]->scripture_reference;
+
+            return filled($reference) ? (string) $reference : null;
+        };
+
+        $planned = [];
+
+        foreach ($workingGroups as $index => $group) {
+            $reference = $readingOf($group, ChurchServiceEvidenceKind::Planned);
+
+            if ($reference !== null) {
+                $planned[$index] = $reference;
+            }
+        }
+
+        foreach ($workingGroups as $index => $group) {
+            $heard = $readingOf($group, ChurchServiceEvidenceKind::Observed);
+
+            if ($heard === null) {
+                continue;
+            }
+
+            foreach ($planned as $plannedIndex => $plannedReference) {
+                if (! $this->scriptureResolver->referencesAgree($heard, $plannedReference)) {
+                    continue;
+                }
+
+                $target = $workingGroups[$plannedIndex];
+                $workingGroups[$plannedIndex] = [
+                    'assertions' => [...$target['assertions'], ...$group['assertions']],
+                    'base_identity' => $target['base_identity'],
+                    'match_tier' => 1,
+                    'match_method' => 'scripture_within',
+                    'created_index' => $target['created_index'],
+                ];
+                unset($workingGroups[$index], $planned[$plannedIndex]);
+
+                break;
+            }
+        }
+
+        return array_values($workingGroups);
     }
 
     /**
@@ -781,6 +865,7 @@ class ChurchServiceProjector
         $methods = [
             'song_identity' => 1,
             'scripture_reference' => 1,
+            'scripture_within' => 1,
             'normalized_title' => 2,
             'anchored_title' => 3,
             'anchored_position' => 4,
@@ -1028,7 +1113,7 @@ class ChurchServiceProjector
             'type' => $type,
             'section_type' => $sectionType,
             'source' => $selected->sourceRecord->source->value,
-            'title' => $selected->title,
+            'title' => Str::squish($selected->title),
             'source_title' => $sourceTitle,
             'openlp_search_title' => $this->openLpSearchTitle($assertions),
             'song_id' => $this->authoritativeSongId($assertions),

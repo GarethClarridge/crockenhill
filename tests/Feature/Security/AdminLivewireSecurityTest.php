@@ -5,13 +5,11 @@ declare(strict_types=1);
 namespace Tests\Feature\Security;
 
 use App\Livewire\Admin\ChurchServices\ListChurchServices;
-use App\Livewire\Admin\ChurchServices\ShowChurchService;
 use App\Livewire\Admin\Meetings\ListMeetings;
 use App\Livewire\Admin\Pages\ListPages;
 use App\Livewire\Admin\Preachers\ListPreachers;
 use App\Livewire\Admin\Sermons\EditSermon;
 use App\Livewire\Admin\Sermons\ListSermons;
-use App\Models\ChurchService;
 use App\Models\InboundEmail;
 use App\Models\Meeting;
 use App\Models\Page;
@@ -122,17 +120,6 @@ class AdminLivewireSecurityTest extends TestCase
 
         $this->mountAsAdminThenActAsUser(ListChurchServices::class)
             ->call('approveEmail', $email->id)
-            ->assertForbidden();
-    }
-
-    #[Test]
-    public function non_admins_cannot_resolve_structure_merges_via_livewire(): void
-    {
-        /** @var ChurchService $service */
-        $service = ChurchService::factory()->create();
-
-        $this->mountAsAdminThenActAsUser(ShowChurchService::class, ['churchService' => $service])
-            ->call('acceptIncomingMerge')
             ->assertForbidden();
     }
 

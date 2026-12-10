@@ -20,6 +20,7 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Services\ChurchService\ChurchServiceProjector;
 use App\Services\ChurchService\ChurchServiceSourceRevisionLineageInspector;
+use App\Services\Scripture\ScriptureReferenceResolver;
 use App\Support\CanonicalJson;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -633,6 +634,7 @@ class ChurchServiceProjectorTest extends TestCase
         $defaultProjector = app(ChurchServiceProjector::class);
         $changedPolicyProjector = new ChurchServiceProjector(
             app(ChurchServiceSourceRevisionLineageInspector::class),
+            app(ScriptureReferenceResolver::class),
             ChurchServiceProjector::PROJECTION_POLICY_VERSION + 1,
         );
 

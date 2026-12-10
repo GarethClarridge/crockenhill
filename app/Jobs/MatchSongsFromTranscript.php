@@ -437,9 +437,9 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
      * Which fields an automated match may write back to a canonical item.
      *
      * Only items the run itself authored. Writing to an order-of-service item
-     * here would put the merge decision in two places: ChurchServiceItemSyncService
-     * already fills a blank song_id from the confirmed section on the next
-     * projection, with the full authority model applied. Worse, writing an
+     * here would put the merge decision in two places: the projector already
+     * fills a blank song_id from the run's evidence on the next projection,
+     * with the full authority model applied. Worse, writing an
      * audio-derived song_id onto a planned item would then let the next
      * projection read that same id back as independent corroboration and anchor
      * on it — a wrong match quietly vouching for itself.
