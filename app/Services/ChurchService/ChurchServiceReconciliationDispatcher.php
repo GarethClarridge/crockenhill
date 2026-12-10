@@ -10,12 +10,14 @@ use App\Jobs\ReconcileServiceSections;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceMergeProposal;
 use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\Processing\MediaProcessingIdentityResolver;
 
 class ChurchServiceReconciliationDispatcher
 {
     public function __construct(
         private readonly MediaProcessingIdentityResolver $identityResolver,
+        private readonly EnsembleReviewGate $ensembleGate,
     ) {}
 
     /**
@@ -37,7 +39,8 @@ class ChurchServiceReconciliationDispatcher
             ->get();
 
         $listed = $churchService->items()->orderBy('position')->pluck('canonical_identity')->values()->all();
-        $matchingRuns = $matchingRuns->reject(fn (MediaProcessingLog $run): bool => $this->listIsRunsOwnProjection($churchService, $run, $listed));
+        $matchingRuns = $matchingRuns->reject(fn (MediaProcessingLog $run): bool => $this->listIsRunsOwnProjection($churchService, $run, $listed)
+            || $this->bankedInputIsCurrent($run));
 
         foreach ($matchingRuns as $processingLog) {
             $this->recordTriggerContext($processingLog, $triggerContext);
@@ -70,6 +73,20 @@ class ChurchServiceReconciliationDispatcher
 
         return $accepted instanceof ChurchServiceMergeProposal
             && array_column((array) $accepted->proposed_items, 'canonical_identity') === $listed;
+    }
+
+    /**
+     * Whether the run's latest banked detection input still matches what detection would read now:
+     * the planned items, the transcript, the timeline and the RMS log. Re-detecting it would pay to
+     * repeat its own draws. The OpenLP evidence apply (2026-12-10) parked 214 such re-detections,
+     * 152 of them on runs whose clips were already cut. A run that banked no input still reconciles.
+     */
+    private function bankedInputIsCurrent(MediaProcessingLog $run): bool
+    {
+        $bank = $run->processing_metadata?->raw['service_structure_ensemble'] ?? null;
+        $latest = is_array($bank) && $bank !== [] ? end($bank) : null;
+
+        return is_array($latest) && $this->ensembleGate->inputIsCurrent($run, $latest);
     }
 
     /**

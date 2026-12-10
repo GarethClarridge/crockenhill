@@ -210,7 +210,17 @@ reversed: a planned song unheard beside an unplanned song heard keeps both and a
 2. **Decided 2026-12-10 (operator): this plan lands before the 214 parked
    `ReconcileServiceSections` jobs are released.** Each of those jobs re-projects, and on the
    current code each one would write more rows without evidence.
-3. Step 5's apply waits for the operator to read the dry run.
+3. Step 5's apply waits for the operator to read the dry run. **Approved and run 2026-12-10.**
+4. **Decided 2026-12-10 (operator): a list change no longer re-detects a run whose detection input
+   is unchanged.** Every change to a service's item list queued paid structure re-detection for
+   every run on the service; that is how the 214 jobs were parked. Detection reads only the
+   planned items, transcript, timeline and RMS log, so
+   `ChurchServiceReconciliationDispatcher` now skips a run whose latest banked input
+   (`EnsembleReviewGate::inputIsCurrent()`) still matches. A plan that arrives or changes after
+   the run still re-detects it, which is what the trigger was built for (March 2026, "re-alignment
+   when OoS arrives after livestream processing").
+5. **Decided 2026-12-10 (operator):** the 26 pending questions are answered in the review page, one
+   by one; the code change is pushed.
 
 ## Hazards
 

@@ -17,8 +17,10 @@ use App\Models\ChurchServiceMergeProposal;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\ChurchServiceReconciliationDispatcher;
+use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -122,6 +124,36 @@ class ChurchServiceReconciliationDispatcherTest extends TestCase
         Bus::assertDispatched(ReconcileServiceSections::class, 1);
         Bus::assertDispatched(ReconcileServiceSections::class, fn (ReconcileServiceSections $job): bool => $job->processingLog->is($other));
         Bus::assertNotDispatched(ReconcileServiceSections::class, fn (ReconcileServiceSections $job): bool => $job->processingLog->is($own));
+    }
+
+    /**
+     * 2026-12-10: the OpenLP evidence apply changed 214 services' lists and parked 214 paid
+     * re-detections, 152 of them on runs whose clips are already cut. Detection reads only the
+     * planned items, the transcript, the timeline and the RMS log, so a run whose latest banked
+     * input is still current would be paid to repeat its own draws. A run whose input the change
+     * made stale, or that banked none, still reconciles.
+     */
+    #[Test]
+    public function a_run_whose_banked_detection_input_is_still_current_is_not_reconciled(): void
+    {
+        Bus::fake([ReconcileServiceSections::class]);
+        $service = ChurchService::factory()->create(['date' => '2024-06-02', 'service' => SermonService::Morning->value]);
+        $identity = ['extracted_date' => $service->date, 'extracted_service' => $service->service, 'processing_intent' => ProcessingIntent::WholeService];
+        $banked = fn (string $attempt): array => ['service_structure_ensemble' => [['attempt_id' => $attempt, 'input_path' => "ensemble/{$attempt}.json"]]];
+        $current = MediaProcessingLog::factory()->livestream()->completed()->create([...$identity, 'processing_metadata' => $banked('current')]);
+        $stale = MediaProcessingLog::factory()->livestream()->completed()->create([...$identity, 'processing_metadata' => $banked('stale')]);
+        $unbanked = MediaProcessingLog::factory()->livestream()->completed()->create($identity);
+        $this->mock(EnsembleReviewGate::class, function (MockInterface $gate): void {
+            $gate->shouldReceive('inputIsCurrent')
+                ->andReturnUsing(fn (MediaProcessingLog $log, array $evidence): bool => $evidence['attempt_id'] === 'current');
+        });
+
+        event(new ChurchServiceCanonicalListChanged($service->id, 'openlp', [['action' => 'updated']]));
+
+        Bus::assertDispatched(ReconcileServiceSections::class, 2);
+        Bus::assertNotDispatched(ReconcileServiceSections::class, fn (ReconcileServiceSections $job): bool => $job->processingLog->is($current));
+        Bus::assertDispatched(ReconcileServiceSections::class, fn (ReconcileServiceSections $job): bool => $job->processingLog->is($stale));
+        Bus::assertDispatched(ReconcileServiceSections::class, fn (ReconcileServiceSections $job): bool => $job->processingLog->is($unbanked));
     }
 
     #[Test]
