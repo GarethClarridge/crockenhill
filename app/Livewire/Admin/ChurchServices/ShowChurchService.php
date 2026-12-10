@@ -7,9 +7,9 @@ namespace App\Livewire\Admin\ChurchServices;
 use App\Actions\ConfirmLivestreamSermonSegment;
 use App\Actions\DeleteLivestreamUpload;
 use App\Actions\ServiceReview\AnswerServiceStructureEnsembleQuestion;
-use App\Actions\ServiceReview\ResumeAnsweredEnsembleReview;
 use App\Actions\ServiceReview\ConfirmNoSermon;
 use App\Actions\ServiceReview\ResolvePendingStructureMerge;
+use App\Actions\ServiceReview\ResumeAnsweredEnsembleReview;
 use App\Actions\ServiceReview\ReviewChurchServiceEvidence;
 use App\Data\ServiceStructure;
 use App\Enums\ChurchServiceProposalStatus;
@@ -27,6 +27,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\User;
 use App\Presenters\ChurchServiceShowPresenter;
+use App\Presenters\EnsembleAnswerWording;
 use App\Queries\ChurchServiceProcessingRunQuery;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\ChurchService\Structure\InteriorSpeechCoverage;
@@ -117,6 +118,7 @@ class ShowChurchService extends Component
         $readModel = app(ChurchServiceShowPresenter::class)->present($this->churchService);
         $evidenceProposals = $this->evidenceProposals();
         $latestProposalId = (int) ($evidenceProposals->max('id') ?? 0);
+        $ensembleReviewPanels = $this->ensembleReviewPanels();
 
         $dateHeading = $this->churchService->date->format('l j F Y');
         $serviceLabel = $this->churchService->service->label().' service';
@@ -130,7 +132,8 @@ class ShowChurchService extends Component
             'linkedSongTitles' => $this->edit ? $this->form->linkedSongTitles() : [],
             'evidenceProposals' => $evidenceProposals,
             'evidenceChangedSinceLoad' => $latestProposalId > $this->loadedProposalMaxId,
-            'ensembleReviewPanels' => $this->ensembleReviewPanels(),
+            'ensembleReviewPanels' => $ensembleReviewPanels,
+            'ensembleQuestionsBySection' => $this->ensembleQuestionsBySection($ensembleReviewPanels),
             'noSermonRunIds' => app(ChurchServiceProcessingRunQuery::class)->forService($this->churchService)
                 ->filter(fn (MediaProcessingLog $run): bool => app(ConfirmNoSermon::class)->offeredFor($run))
                 ->pluck('id')
@@ -161,9 +164,13 @@ class ShowChurchService extends Component
             }
 
             $composition = $evidence['composition'];
-            $questions = $composition['disputes'] ?? [];
+            $questions = is_array($composition['disputes'] ?? null) ? $composition['disputes'] : [];
+            $recorded = array_values(array_filter(
+                is_array($composition['applied_rulings'] ?? null) ? $composition['applied_rulings'] : [],
+                static fn (mixed $ruling): bool => is_array($ruling) && ($ruling['kind'] ?? null) !== 'defer',
+            ));
 
-            if (! is_array($questions) || $questions === []) {
+            if ($questions === [] && $recorded === []) {
                 continue;
             }
 
@@ -185,8 +192,19 @@ class ShowChurchService extends Component
             $hasServiceAudio = collect(ServiceArtifactStorage::recordedFor($run))
                 ->contains(static fn (array $entry): bool => $entry['kind'] === 'audio');
 
+            $mediaCut = app(AnswerServiceStructureEnsembleQuestion::class)->hasExtractedMedia($run);
+
             $panels[$run->id] = [
                 'current' => $current,
+                'processing_id' => $run->processing_id,
+                'media_cut' => $mediaCut,
+                // Answers on a cut run leave its sections alone (sections_synced false) until
+                // `sermons:re-extract --apply-answers` writes them and re-cuts.
+                'awaiting_recut' => $mediaCut && $recorded !== [] && ($composition['sections_synced'] ?? null) === false,
+                'recorded' => array_map(static fn (array $ruling): array => [
+                    'text' => EnsembleAnswerWording::recorded($ruling),
+                    'answered_at' => is_string($ruling['answered_at'] ?? null) ? $ruling['answered_at'] : null,
+                ], $recorded),
                 'service_audio_url' => $hasServiceAudio ? route('admin.recordings.service-audio', $run) : null,
                 'deferred_count' => count(array_filter($questions, static fn (array $question): bool => ($question['deferred'] ?? false) === true)),
                 'stale_count' => count($composition['stale_rulings'] ?? []),
@@ -209,6 +227,8 @@ class ShowChurchService extends Component
 
                     return [
                         ...$question,
+                        'anchor' => 'ensemble-question-'.$run->id.'-'.($question['question_id'] ?? ''),
+                        'sections' => $this->sectionsUnderQuestion($run, $question),
                         'clip' => $this->ensembleQuestionClip($question),
                         'context' => array_slice($nearby, 0, 12),
                         'uncovered_speech' => $uncovered[$question['question_id'] ?? ''] ?? [],
@@ -220,6 +240,61 @@ class ShowChurchService extends Component
         }
 
         return $panels;
+    }
+
+    /**
+     * The run's sections a question's span overlaps, so each can link to the other (run 1164,
+     * 12-10: the question sat apart from the section list, identified only by type and time).
+     *
+     * @param  array<string, mixed>  $question
+     * @return list<array{id: int, label: string}>
+     */
+    private function sectionsUnderQuestion(MediaProcessingLog $run, array $question): array
+    {
+        if (! is_numeric($question['start_time'] ?? null) || ! is_numeric($question['end_time'] ?? null)) {
+            return [];
+        }
+
+        $start = (float) $question['start_time'];
+        $end = (float) $question['end_time'];
+
+        return array_values($run->serviceSections
+            ->filter(static fn (ServiceSection $section): bool => min($end, (float) $section->end_time) - max($start, (float) $section->start_time) > 0)
+            ->sortBy('start_time')
+            ->map(static fn (ServiceSection $section): array => [
+                'id' => $section->id,
+                'label' => EnsembleAnswerWording::describe([
+                    'type' => $section->section_type->value,
+                    'title' => $section->title,
+                    'start_time' => (float) $section->start_time,
+                    'end_time' => (float) $section->end_time,
+                ]),
+            ])
+            ->all());
+    }
+
+    /**
+     * Open questions by the section they concern, for the section list's link to each.
+     *
+     * @param  array<int, array<string, mixed>>  $panels
+     * @return array<int, list<array{anchor: string, label: string}>>
+     */
+    private function ensembleQuestionsBySection(array $panels): array
+    {
+        $bySection = [];
+
+        foreach ($panels as $panel) {
+            foreach ($panel['questions'] as $question) {
+                foreach ($question['sections'] as $section) {
+                    $bySection[$section['id']][] = [
+                        'anchor' => $question['anchor'],
+                        'label' => EnsembleAnswerWording::describe($question),
+                    ];
+                }
+            }
+        }
+
+        return $bySection;
     }
 
     /**
@@ -321,7 +396,7 @@ class ShowChurchService extends Component
             $kind === 'defer' => 'Question deferred.',
             $released => 'Answer saved and structure replayed. Nothing is left to review, so the run carries on.',
             ($result['sections_synced'] ?? false) === true => 'Answer saved and structure replayed.',
-            default => 'Answer saved. This run already has extracted media, so its sections were left alone; the answer is applied by `sermons:re-extract --apply-answers`.',
+            default => 'Answer saved. This run\'s media is already cut, so its sections are unchanged and it stays held until it is re-cut with the answers applied.',
         });
     }
 

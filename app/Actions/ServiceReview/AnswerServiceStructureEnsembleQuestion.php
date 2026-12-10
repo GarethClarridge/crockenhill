@@ -511,7 +511,7 @@ class AnswerServiceStructureEnsembleQuestion
      * {@see ServiceSectionSyncService} matches rows by order and cleans up the assets of any
      * row whose signature changes.
      */
-    private function hasExtractedMedia(MediaProcessingLog $log): bool
+    public function hasExtractedMedia(MediaProcessingLog $log): bool
     {
         return $log->sermon_id !== null
             || ServiceSection::query()

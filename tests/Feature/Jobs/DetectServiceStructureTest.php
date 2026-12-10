@@ -31,11 +31,9 @@ use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
 use App\Models\SermonProcessingStep;
 use App\Models\ServiceSection;
-use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Models\User;
-use App\Services\Processing\MediaProcessingRunTransitionService;
-use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\ChurchService\ServiceSectionSyncService;
+use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\ChurchService\Structure\MockServiceStructureService;
 use App\Services\ChurchService\Structure\OutputEdgeReview;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
@@ -44,7 +42,9 @@ use App\Services\ChurchService\Structure\SilenceSnapService;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\TranscriptRepetitionRepair;
 use App\Services\Media\Audio\UntranscribedSpeechRecovery;
+use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingPipelineBuilder;
+use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Sermon\SermonCandidateConfidenceService;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\SermonAutoExtractionPolicy;
@@ -1921,6 +1921,85 @@ class DetectServiceStructureTest extends TestCase
             ->assertHasNoErrors();
 
         $this->assertFalse($log->fresh()->requiresManualSermonReview());
+    }
+
+    /** Run 1164 (12-10): the question and its section were only tied by type and time. */
+    #[Test]
+    public function a_flagged_section_and_its_structure_question_link_to_each_other(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
+        $reading = ServiceSection::query()->where('media_processing_log_id', $log->id)->where('section_type', 'bible_reading')->sole();
+        $anchor = "ensemble-question-{$log->id}-{$dispute['question_id']}";
+
+        Livewire::actingAs($admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSeeHtml('id="service-section-'.$reading->id.'"')
+            ->assertSeeHtml('href="#'.$anchor.'"')
+            ->assertSee('Open structure question: Bible Reading (7:00–9:50)')
+            ->assertSeeHtml('id="'.$anchor.'"')
+            ->assertSeeHtml('href="#service-section-'.$reading->id.'"');
+    }
+
+    /** Run 1164 (12-10): "Use this version" did not say which arrangement it recorded. */
+    #[Test]
+    public function each_answer_button_names_what_it_records_and_the_recorded_answer_reads_back_in_place(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
+        $luke = collect($dispute['alternatives'])->first(static fn (array $alternative): bool => $alternative['section']['reading_reference'] === 'Luke 15:1-10');
+        $this->assertIsArray($luke);
+
+        $component = Livewire::actingAs($admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Record it as Bible Reading “Psalm 23” (7:00–9:50)')
+            ->assertSee('Record it as Bible Reading “Luke 15:1-10” (7:00–9:50)')
+            ->assertDontSee('Use this version')
+            ->call('answerEnsembleQuestion', $log->id, $dispute['question_id'], 'choose', $luke['slots'][0])
+            ->assertHasNoErrors();
+
+        $ruling = $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble_rulings'][0] ?? null;
+        $this->assertIsArray($ruling);
+        $this->assertSame('Luke 15:1-10', $ruling['resolution']['sections'][0]['reading_reference']);
+
+        $component->assertSee('Structure answers')
+            ->assertSee('Recorded answers (1)')
+            ->assertSee('Record it as Bible Reading “Luke 15:1-10” (7:00–9:50)');
+    }
+
+    #[Test]
+    public function a_cut_run_with_every_question_answered_says_it_awaits_a_re_cut_and_how(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
+        ServiceSection::query()->where('media_processing_log_id', $log->id)->where('section_type', 'sermon')->firstOrFail()
+            ->forceFill(['extracted_video_path' => 'staging/sermon.mp4'])->save();
+
+        Livewire::actingAs($admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('media is already cut')
+            ->assertDontSeeHtml('data-ensemble-awaiting-recut')
+            ->call('answerEnsembleQuestion', $log->id, $dispute['question_id'], 'choose', 1)
+            ->assertHasNoErrors()
+            ->assertSeeHtml('data-ensemble-awaiting-recut')
+            ->assertSee('Every question is answered. This run stays held until it is re-cut with the answers applied.')
+            ->assertSee("sermons:re-extract {$log->processing_id} --apply-answers --dry-run");
+
+        $this->assertFalse($log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble'][0]['composition']['sections_synced']);
+    }
+
+    #[Test]
+    public function an_uncut_run_answered_on_the_page_does_not_claim_to_await_a_re_cut(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
+
+        Livewire::actingAs($admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->call('answerEnsembleQuestion', $log->id, $dispute['question_id'], 'choose', 1)
+            ->assertHasNoErrors()
+            ->assertDontSeeHtml('data-ensemble-awaiting-recut')
+            ->assertDontSee('media is already cut');
     }
 
     #[Test]

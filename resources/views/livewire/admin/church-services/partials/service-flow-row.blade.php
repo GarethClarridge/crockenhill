@@ -24,6 +24,9 @@
         || $interruptedTalkEndingId !== null
         || $canSplit
         || ($item['mismatch_reason'] ?? null) !== null;
+    $structureQuestions = ($item['section_id'] ?? null) !== null
+        ? (($ensembleQuestionsBySection ?? [])[$item['section_id']] ?? [])
+        : [];
     $detailsId = "service-row-details-{$rowIndex}";
     $summary = trim((string) ($item['description'] ?? ''));
     $excerpt = trim((string) ($item['transcript_excerpt'] ?? ''));
@@ -34,7 +37,8 @@
 @endphp
 
 <li
-    class="px-1 py-4 {{ $rowClasses }}"
+    @if(($item['section_id'] ?? null) !== null) id="service-section-{{ $item['section_id'] }}" @endif
+    class="scroll-mt-24 px-1 py-4 {{ $rowClasses }}"
     @if($hasDetails) x-data="{ expanded: {{ $reviewPanel !== null ? 'true' : 'false' }} }" @endif
     wire:key="service-record-row-{{ $rowIndex }}"
 >
@@ -52,6 +56,16 @@
         <div>
             @include('livewire.admin.church-services.partials.service-record-row-summary')
         </div>
+    @endif
+
+    @if($structureQuestions !== [])
+        <p class="mt-2 text-sm sm:ml-28" data-structure-question-link>
+            @foreach($structureQuestions as $structureQuestion)
+                <a href="#{{ $structureQuestion['anchor'] }}" class="inline-flex min-h-11 items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-900 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal">
+                    Open structure question: {{ $structureQuestion['label'] }} →
+                </a>
+            @endforeach
+        </p>
     @endif
 
     @if($summary !== '')

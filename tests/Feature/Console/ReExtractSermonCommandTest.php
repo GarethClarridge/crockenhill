@@ -18,6 +18,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\Media\Video\VideoStorageService;
+use App\Services\Sermon\SermonExtractionPlanResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
@@ -121,6 +122,145 @@ class ReExtractSermonCommandTest extends TestCase
             ->assertExitCode(0);
 
         Bus::assertDispatched(TranscribeOutputEdges::class);
+    }
+
+    #[Test]
+    public function apply_answers_dry_run_carries_on_to_the_plan_and_names_what_the_answers_change(): void
+    {
+        Bus::fake();
+        $log = $this->completedRunWithTrailingPrayer();
+        $sermonId = (int) $log->serviceSections()->where('section_type', ServiceSectionType::Sermon->value)->value('id');
+        $prayerId = (int) $log->serviceSections()->where('section_type', ServiceSectionType::Prayer->value)->value('id');
+        $this->mock(AnswerServiceStructureEnsembleQuestion::class, function (MockInterface $answers): void {
+            $answers->shouldReceive('previewRecorded')->once()->andReturn($this->preview());
+            $answers->shouldNotReceive('applyRecorded');
+        });
+
+        $this->artisan('sermons:re-extract', ['processing_id' => $log->processing_id, '--apply-answers' => true, '--dry-run' => true])
+            ->expectsOutputToContain("replace section {$prayerId} prayer 2110.0s - 2260.0s")
+            ->expectsOutputToContain('Planned:')
+            ->expectsOutputToContain("Sermon {$sermonId} (630.0s - 2100.0s) → Prayer {$prayerId}")
+            ->expectsOutputToContain("the answers replace section(s) {$prayerId} that it cuts from")
+            ->assertExitCode(0);
+
+        Bus::assertNothingDispatched();
+        $this->assertSame(2, $log->serviceSections()->count());
+    }
+
+    #[Test]
+    public function apply_answers_dry_run_warns_when_the_answers_replace_a_section_the_plan_cuts_from(): void
+    {
+        Bus::fake();
+        $log = $this->completedRunWithTrailingPrayer();
+        $sermonId = (int) $log->serviceSections()->where('section_type', ServiceSectionType::Sermon->value)->value('id');
+        $this->mock(AnswerServiceStructureEnsembleQuestion::class, function (MockInterface $answers): void {
+            $answers->shouldReceive('previewRecorded')->once()->andReturn([
+                ...$this->preview(),
+                'structure' => ['sections' => [
+                    ['type' => 'sermon', 'start_time' => 640.0, 'end_time' => 2100.0],
+                    ['type' => 'prayer', 'start_time' => 2110.0, 'end_time' => 2260.0],
+                ]],
+            ]);
+            $answers->shouldNotReceive('applyRecorded');
+        });
+
+        $this->artisan('sermons:re-extract', ['processing_id' => $log->processing_id, '--apply-answers' => true, '--dry-run' => true])
+            ->expectsOutputToContain('add sermon 640.0s - 2100.0s')
+            ->expectsOutputToContain("the answers replace section(s) {$sermonId} that it cuts from")
+            ->assertExitCode(0);
+
+        Bus::assertNothingDispatched();
+    }
+
+    /** 1164 (12-10): the real run wrote the answered sections before finding no source to cut from. */
+    #[Test]
+    public function apply_answers_refuses_a_missing_source_before_writing_any_section(): void
+    {
+        Bus::fake();
+        $log = $this->completedRunWithTrailingPrayer(withSource: false);
+        $this->mock(AnswerServiceStructureEnsembleQuestion::class, function (MockInterface $answers): void {
+            $answers->shouldNotReceive('previewRecorded');
+            $answers->shouldNotReceive('applyRecorded');
+        });
+
+        $this->artisan('sermons:re-extract', ['processing_id' => $log->processing_id, '--apply-answers' => true, '--yes' => true])
+            ->expectsOutputToContain('source media for this run is gone')
+            ->expectsOutputToContain('Nothing was changed')
+            ->assertExitCode(1);
+
+        Bus::assertNothingDispatched();
+    }
+
+    #[Test]
+    public function apply_answers_dry_run_fails_on_a_missing_source(): void
+    {
+        Bus::fake();
+        $log = $this->completedRunWithTrailingPrayer(withSource: false);
+        $this->mock(AnswerServiceStructureEnsembleQuestion::class, function (MockInterface $answers): void {
+            $answers->shouldNotReceive('previewRecorded');
+            $answers->shouldNotReceive('applyRecorded');
+        });
+
+        $this->artisan('sermons:re-extract', ['processing_id' => $log->processing_id, '--apply-answers' => true, '--dry-run' => true])
+            ->expectsOutputToContain('source media for this run is gone')
+            ->assertExitCode(1);
+    }
+
+    #[Test]
+    public function apply_answers_says_the_sections_were_written_when_the_plan_then_stops(): void
+    {
+        Bus::fake();
+        $log = $this->completedRunWithTrailingPrayer();
+        $this->mock(AnswerServiceStructureEnsembleQuestion::class, function (MockInterface $answers): void {
+            $answers->shouldReceive('previewRecorded')->once()->andReturn($this->preview());
+            $answers->shouldReceive('applyRecorded')->once()->andReturn(['sections_synced' => true]);
+        });
+        $this->mock(SermonExtractionPlanResolver::class, function (MockInterface $resolver): void {
+            $resolver->shouldReceive('resolve')->andReturn([
+                'mode' => 'single_span', 'source' => 'service_sections', 'segments' => [['start_time' => 630.0, 'end_time' => 2100.0]],
+                'metadata' => ['strategy' => 'identified_sections', 'requires_review' => true, 'reason' => 'sermon_edge_unresolved', 'selected_section_ids' => []],
+            ]);
+        });
+
+        $this->artisan('sermons:re-extract', ['processing_id' => $log->processing_id, '--apply-answers' => true, '--yes' => true])
+            ->expectsOutputToContain('requires review (sermon_edge_unresolved)')
+            ->expectsOutputToContain('were written to the sections; nothing was re-cut')
+            ->assertExitCode(1);
+
+        Bus::assertNothingDispatched();
+    }
+
+    /** 1164's reading-plus-sermon cut read as a change because only the sermon's own start was shown. */
+    #[Test]
+    public function a_dry_run_lists_every_segment_of_a_joined_plan_and_of_the_recorded_cut(): void
+    {
+        Bus::fake();
+        $log = $this->completedRunWithTrailingPrayer();
+        $log->forceFill([
+            'sermon_start_time' => 630.0,
+            'processing_metadata' => [
+                ...($log->processing_metadata?->toArray() ?? []),
+                'sermon_extraction_plan' => ['segments' => [
+                    ['start_time' => 500.0, 'end_time' => 600.0],
+                    ['start_time' => 630.0, 'end_time' => 2100.0],
+                ]],
+            ],
+        ])->save();
+        $ids = $log->serviceSections()->orderBy('start_time')->pluck('id')->all();
+        $this->mock(SermonExtractionPlanResolver::class, function (MockInterface $resolver) use ($ids): void {
+            $resolver->shouldReceive('resolve')->andReturn([
+                'mode' => 'concat_spans', 'source' => 'service_sections',
+                'segments' => [['start_time' => 500.0, 'end_time' => 600.0], ['start_time' => 630.0, 'end_time' => 2100.0]],
+                'metadata' => ['strategy' => 'identified_sections', 'requires_review' => false, 'reason' => null, 'selected_section_ids' => [$ids[0]]],
+            ]);
+        });
+
+        $this->artisan('sermons:re-extract', ['processing_id' => $log->processing_id, '--dry-run' => true])
+            ->expectsOutputToContain('Recorded: 500.0s - 600.0s + 630.0s - 2100.0s')
+            ->expectsOutputToContain('Planned:  500.0s - 600.0s + 630.0s - 2100.0s')
+            ->assertExitCode(0);
+
+        Bus::assertNothingDispatched();
     }
 
     /**
@@ -253,7 +393,7 @@ class ReExtractSermonCommandTest extends TestCase
             '--dry-run' => true,
         ])
             // The sermon runs on through the closing prayer, as for any sermon section.
-            ->expectsOutputToContain('2123.0s - 3800.0s')
+            ->expectsOutputToContain('Planned:  2123.0s - 3745.0s + 3745.0s - 3800.0s')
             ->expectsOutputToContain("Held:     section {$sermon->id} stays held")
             ->assertExitCode(0);
 
@@ -308,7 +448,7 @@ class ReExtractSermonCommandTest extends TestCase
             '--held-section' => $sermon->id,
             '--dry-run' => true,
         ])
-            ->expectsOutputToContain('2123.0s - 3800.0s')
+            ->expectsOutputToContain('Planned:  2123.0s - 3745.0s + 3745.0s - 3800.0s')
             ->expectsOutputToContain('edge words are decoded at TranscribeOutputEdges')
             ->expectsOutputToContain("Held:     section {$sermon->id} stays held")
             ->assertExitCode(0);
@@ -347,7 +487,7 @@ class ReExtractSermonCommandTest extends TestCase
         $log = $this->completedRunWithTrailingPrayer();
 
         $this->artisan('sermons:re-extract', ['processing_id' => $log->processing_id, '--yes' => true])
-            ->expectsOutputToContain('630.0s - 2260.0s')
+            ->expectsOutputToContain('Planned:  630.0s - 2110.0s + 2110.0s - 2260.0s')
             ->assertExitCode(0);
 
         Bus::assertDispatched(TranscribeOutputEdges::class);
@@ -420,7 +560,7 @@ class ReExtractSermonCommandTest extends TestCase
         $log->update(['processing_metadata' => ['manual_review' => ['confirmed_segment_id' => $segment->id]]]);
 
         $this->artisan('sermons:re-extract', ['processing_id' => $log->processing_id, '--dry-run' => true])
-            ->expectsOutputToContain('630.0s - 2260.0s')
+            ->expectsOutputToContain('Planned:  630.0s - 2110.0s + 2110.0s - 2260.0s')
             ->assertExitCode(0);
 
         Bus::assertNothingDispatched();

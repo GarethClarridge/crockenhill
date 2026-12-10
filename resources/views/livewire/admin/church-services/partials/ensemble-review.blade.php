@@ -1,11 +1,37 @@
+@php
+    use App\Presenters\EnsembleAnswerWording;
+@endphp
+
 <section class="space-y-4 rounded-lg border border-amber-200 bg-amber-50/50 p-4" aria-labelledby="ensemble-review-{{ $run->id }}">
     <div>
-        <h3 id="ensemble-review-{{ $run->id }}" class="font-display text-xl text-gray-900">Structure questions</h3>
-        <p class="mt-1 text-sm text-gray-700">Review each contested claim against the recording and transcript. Answers update the section proposal without resuming processing. Once a run has extracted media, answers are recorded and apply at its next re-detection.</p>
+        <h3 id="ensemble-review-{{ $run->id }}" class="font-display text-xl text-gray-900">{{ $panel['questions'] === [] ? 'Structure answers' : 'Structure questions' }}</h3>
+        @if($panel['media_cut'])
+            <p class="mt-1 text-sm text-gray-700">This run's media is already cut. Answers are recorded without changing its sections, and the run stays held until it is re-cut with them applied.</p>
+        @elseif($panel['questions'] !== [])
+            <p class="mt-1 text-sm text-gray-700">Review each contested claim against the recording and transcript. Each answer updates the sections straight away; once every question is answered, a held run carries on.</p>
+        @endif
         <p class="mt-1 text-xs text-gray-600">
             {{ count($panel['questions']) }} open · {{ $panel['deferred_count'] }} deferred · {{ $panel['stale_count'] }} stale answers · {{ $panel['applied_count'] }} applied answers
         </p>
     </div>
+
+    @if($panel['awaiting_recut'])
+        <div class="space-y-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900" role="status" data-ensemble-awaiting-recut>
+            <p class="font-medium">
+                @if($panel['questions'] === [])
+                    Every question is answered. This run stays held until it is re-cut with the answers applied.
+                @else
+                    The answers so far are recorded. This run stays held until the rest are answered and it is re-cut with them applied.
+                @endif
+            </p>
+            <details>
+                <summary class="min-h-11 cursor-pointer text-cbc-teal-dark underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal">For the maintainer: how to re-cut</summary>
+                <p class="text-xs">Check the plan and the source recording first, then apply the answers and re-cut:</p>
+                <pre class="mt-1 overflow-x-auto whitespace-pre-wrap break-all rounded bg-white p-2 font-mono text-xs text-gray-800">vendor/bin/sail artisan sermons:re-extract {{ $panel['processing_id'] }} --apply-answers --dry-run
+vendor/bin/sail artisan sermons:re-extract {{ $panel['processing_id'] }} --apply-answers</pre>
+            </details>
+        </div>
+    @endif
 
     @unless($panel['current'])
         <p class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">
@@ -19,7 +45,7 @@
             $start = isset($question['start_time']) ? gmdate('H:i:s', (int) $question['start_time']) : null;
             $end = isset($question['end_time']) ? gmdate('H:i:s', (int) $question['end_time']) : null;
         @endphp
-        <article wire:key="ensemble-question-{{ $run->id }}-{{ $questionId }}" class="space-y-3 rounded-lg border border-gray-200 bg-white p-4">
+        <article id="{{ $question['anchor'] }}" wire:key="ensemble-question-{{ $run->id }}-{{ $questionId }}" class="scroll-mt-24 space-y-3 rounded-lg border border-gray-200 bg-white p-4">
             <div class="flex flex-wrap items-center gap-2">
                 <h4 class="font-semibold text-gray-900">{{ str_replace('_', ' ', ucfirst($question['type'] ?? 'Disagreement')) }}</h4>
                 @if($start && $end)
@@ -29,6 +55,15 @@
                     <span class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Cannot tell yet</span>
                 @endif
             </div>
+
+            @if(($question['sections'] ?? []) !== [])
+                <p class="text-sm text-gray-700">
+                    Sections here:
+                    @foreach($question['sections'] as $covered)
+                        <a href="#service-section-{{ $covered['id'] }}" class="text-cbc-teal-dark underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal">{{ $covered['label'] }}</a>@if(! $loop->last), @endif
+                    @endforeach
+                </p>
+            @endif
 
             @if(($question['uncovered_speech'] ?? []) !== [])
                 <div class="space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="note">
@@ -78,22 +113,17 @@
                 <div class="space-y-2">
                     <p class="text-sm font-medium text-gray-800">Recorded alternatives</p>
                     @foreach($question['alternatives'] as $alternative)
-                        @php $section = $alternative['section'] ?? []; @endphp
-                        <div class="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 px-3 py-2 text-sm">
-                            <span>
-                                {{ str_replace('_', ' ', $section['type'] ?? 'Section') }}
-                                {{ gmdate('H:i:s', (int) ($section['start_time'] ?? 0)) }}–{{ gmdate('H:i:s', (int) ($section['end_time'] ?? 0)) }}
-                                @if($section['reading_reference'] ?? null) · {{ $section['reading_reference'] }} @endif
-                                @if($section['song_title'] ?? null) · {{ $section['song_title'] }} @endif
-                            </span>
-                            @if($panel['current'] && $questionId !== '' && isset($alternative['slots'][0]))
-                                <x-form-button type="button" variant="outline" size="xs"
-                                    wire:click="answerEnsembleQuestion({{ $run->id }}, '{{ $questionId }}', 'choose', {{ $alternative['slots'][0] }})"
-                                    wire:loading.attr="disabled">
-                                    Use this version
-                                </x-form-button>
-                            @endif
-                        </div>
+                        @php $section = is_array($alternative['section'] ?? null) ? $alternative['section'] : []; @endphp
+                        @if($panel['current'] && $questionId !== '' && isset($alternative['slots'][0]))
+                            <x-form-button type="button" variant="outline" size="xs" class="w-full justify-start text-left"
+                                wire:click="answerEnsembleQuestion({{ $run->id }}, '{{ $questionId }}', 'choose', {{ $alternative['slots'][0] }})"
+                                wire:loading.attr="disabled"
+                                data-ensemble-choice="choose-{{ $alternative['slots'][0] }}">
+                                {{ EnsembleAnswerWording::choose($question, $section) }}
+                            </x-form-button>
+                        @else
+                            <p class="rounded border border-gray-200 px-3 py-2 text-sm">{{ EnsembleAnswerWording::describe($section) }}</p>
+                        @endif
                     @endforeach
                 </div>
             @endif
@@ -103,12 +133,14 @@
                     @unless(($question['type'] ?? '') === 'sermon_absence')
                         <x-form-button type="button" variant="outline" size="xs"
                             wire:click="answerEnsembleQuestion({{ $run->id }}, '{{ $questionId }}', 'accept')"
-                            wire:loading.attr="disabled">Accept proposal</x-form-button>
+                            wire:loading.attr="disabled"
+                            data-ensemble-choice="accept">{{ EnsembleAnswerWording::accept($question) }}</x-form-button>
                     @endunless
                     @unless(in_array($question['type'] ?? '', ['degraded_coverage', 'sermon_absence'], true))
                         <x-form-button type="button" variant="outline" size="xs"
                             wire:click="answerEnsembleQuestion({{ $run->id }}, '{{ $questionId }}', 'remove')"
-                            wire:loading.attr="disabled">Remove claim</x-form-button>
+                            wire:loading.attr="disabled"
+                            data-ensemble-choice="remove">{{ EnsembleAnswerWording::remove($question) }}</x-form-button>
                     @endunless
                     <x-form-button type="button" variant="outline" size="xs"
                         wire:click="answerEnsembleQuestion({{ $run->id }}, '{{ $questionId }}', 'defer')"
@@ -163,4 +195,20 @@
             @endif
         </article>
     @endforeach
+
+    @if($panel['recorded'] !== [])
+        <details class="text-sm" @if($panel['questions'] !== [] || $panel['awaiting_recut']) open @endif>
+            <summary class="min-h-11 cursor-pointer font-medium text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal">Recorded answers ({{ count($panel['recorded']) }})</summary>
+            <ul class="space-y-1" data-ensemble-recorded>
+                @foreach($panel['recorded'] as $answer)
+                    <li class="rounded border border-gray-200 bg-white px-3 py-2">
+                        {{ $answer['text'] }}
+                        @if($answer['answered_at'])
+                            <span class="text-xs text-gray-500">· answered {{ \Illuminate\Support\Carbon::parse($answer['answered_at'])->format('j M Y H:i') }}</span>
+                        @endif
+                    </li>
+                @endforeach
+            </ul>
+        </details>
+    @endif
 </section>
