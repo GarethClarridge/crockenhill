@@ -1,5 +1,7 @@
 <?php
 
+use Pdo\Mysql;
+
 return [
 
     /*
@@ -56,7 +58,7 @@ return [
             // the 256 KB default sort buffer. MySQL 8.0.12+ grows the buffer only
             // as a sort needs it, so this raises the ceiling, not the usual cost.
             'options' => [
-                Pdo\Mysql::ATTR_INIT_COMMAND => 'SET SESSION sort_buffer_size = '.(8 * 1024 * 1024),
+                Mysql::ATTR_INIT_COMMAND => 'SET SESSION sort_buffer_size = '.(8 * 1024 * 1024),
             ],
             // Read by spatie/laravel-backup's db-dumper: all tables are InnoDB,
             // so a single-transaction dump avoids locking the live site's tables
