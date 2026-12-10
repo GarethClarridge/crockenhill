@@ -1,7 +1,7 @@
 # Remove the old item sync: every item write goes through the projector
 
-*Written 2026-12-10. Status: steps 1–4 done and step 5's dry run read on 2026-12-10 (not
-committed to production yet); step 5's apply waits for the operator. Follows slice 3 of the
+*Written 2026-12-10. Status: steps 1–5 done locally on 2026-12-10; step 6 (production) not
+started. Follows slice 3 of the
 [service review backlog plan](SERVICE-REVIEW-BACKLOG-2026-12-09.md), which moved OpenLP and email
 plans onto the evidence projector ("one reconciliation path").*
 
@@ -181,6 +181,18 @@ Same procedure as the slice 3 rehearsal (`storage/scratch/service-review-openlp-
 
 `storage/app/private/service-review/rebuild-unevidenced-rows-dry-run-20261210.json`, identical
 to the rehearsal: 114 rebuildable, 31 held as above.
+
+### Step 5: apply on local (approved by the operator, 2026-12-10)
+
+Backup first: `storage/scratch/rebuild-apply-local-20261210/crockenhill-before-apply.sql.gz`.
+114 services rebuilt, 1,100 rows given their evidence. Every item id, position, type, title, song,
+section and source matched the snapshot taken before; no job was queued (214 parked, as before);
+pending proposals stayed at 26; a second dry run found nothing to rebuild. 434 rows without
+evidence remain, all in the 31 held services.
+
+**The guard's "rebuilt from its own evidence" rule stays** until those 31 are settled. It is what
+lets a held service's run explain its own rows on the next projection (784 and 1012 settled that
+way in the rehearsal); removing it now would keep the 26 with pending proposals stuck.
 
 ### Tests
 
