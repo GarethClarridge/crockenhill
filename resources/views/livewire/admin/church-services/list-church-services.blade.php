@@ -28,6 +28,12 @@
                         </p>
                     @endif
                 </div>
+                @if($heldRunCount > 0)
+                    <a href="{{ route('admin.services.held') }}" wire:navigate class="inline-flex items-center gap-1 text-sm font-medium text-cbc-teal-dark hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal rounded">
+                        All {{ $heldRunCount }} {{ Str::plural('run', $heldRunCount) }} held for sermon review
+                        <span aria-hidden="true">→</span>
+                    </a>
+                @endif
 
                 <div class="space-y-3" wire:loading.class.delay.200ms="opacity-50" aria-busy="false" wire:loading.attr="aria-busy">
                     @forelse($attentionGroups as $group)

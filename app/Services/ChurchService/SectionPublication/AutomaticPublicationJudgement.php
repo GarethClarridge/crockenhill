@@ -57,12 +57,8 @@ class AutomaticPublicationJudgement
             return 'the current publication assessment requires approval';
         }
 
-        if (isset($section->metadata?->raw['publication_candidate_extraction_blocked'])) {
-            return 'the candidate extraction is blocked';
-        }
-
-        if (($stale = PublicationCandidate::staleReason($section, $handler->audioProfile())) !== null) {
-            return 'the candidate '.$stale;
+        if (($invalid = PublicationCandidate::invalidReason($section, $handler->audioProfile())) !== null) {
+            return 'the candidate '.$invalid;
         }
 
         if (! $this->mediaChecker->hasExtractedMedia($section)) {

@@ -8,6 +8,7 @@ use App\Actions\HoldSectionForContentReview;
 use App\Actions\Publication\ApproveSectionForPublication;
 use App\Data\HistoricStagingContext;
 use App\Data\ServiceSectionMetadata;
+use App\Enums\AudioProfile;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Jobs\PublishApprovedServiceSection;
@@ -22,6 +23,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
+use Tests\Support\PublicationCandidateFixture;
 use Tests\TestCase;
 
 class ApproveSectionForPublicationTest extends TestCase
@@ -43,6 +45,14 @@ class ApproveSectionForPublicationTest extends TestCase
     private function makePendingSection(array $attributes = []): ServiceSection
     {
         $run = MediaProcessingLog::factory()->livestream()->create();
+        $type = ServiceSectionType::from(($attributes['section_type'] ?? null) instanceof ServiceSectionType
+            ? $attributes['section_type']->value
+            : (string) ($attributes['section_type'] ?? ServiceSectionType::Welcome->value));
+        // Preparation records how each candidate was cut; approval refuses one without that record.
+        $attributes['metadata'] = [
+            'publication_candidate_extraction' => PublicationCandidateFixture::current($type === ServiceSectionType::Song ? AudioProfile::Music : AudioProfile::Speech),
+            ...($attributes['metadata'] ?? []),
+        ];
 
         return ServiceSection::factory()->create(array_merge([
             'media_processing_log_id' => $run->id,
@@ -442,6 +452,91 @@ class ApproveSectionForPublicationTest extends TestCase
     }
 
     /**
+     * Sections 1008, 3936 and 4480 (2026-12-09): a named, typed talk awaiting approval kept its earlier
+     * files while its replacement cut failed validation, and the manual precheck found no blocker.
+     */
+    #[Test]
+    public function a_talk_whose_replacement_cut_is_blocked_is_not_approved_and_queues_no_publication(): void
+    {
+        Queue::fake();
+        $talk = $this->readyShortTalk(['reviewed' => ['value' => 'childrens_talk']]);
+        $this->blockReplacement($talk);
+
+        $expected = 'The latest cut of this section failed validation (edge unresolved). Resolve the edge in the workbench, then prepare candidates again.';
+        $this->assertSame($expected, $this->action->approvalBlocker($talk->refresh()));
+        $this->assertSame($expected, $this->action->execute($talk));
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $talk->refresh()->publication_status);
+        $this->assertArrayNotHasKey('publication', $talk->metadata?->raw ?? []);
+        Queue::assertNotPushed(PublishApprovedServiceSection::class);
+    }
+
+    /** The automatic advance approves through the same action, and is refused the same way. */
+    #[Test]
+    public function an_automatic_approval_of_a_blocked_replacement_is_refused_too(): void
+    {
+        Queue::fake();
+        $talk = $this->readyShortTalk(['reviewed' => ['value' => 'childrens_talk']]);
+        $this->blockReplacement($talk);
+
+        $this->assertNotNull($this->action->execute($talk->refresh(), ['source' => 'automatic', 'action' => 'advance_clean_pending_section']));
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $talk->refresh()->publication_status);
+        Queue::assertNotPushed(PublishApprovedServiceSection::class);
+    }
+
+    /** A candidate the publish step would refuse as stale is refused at approval, with the repair named. */
+    #[Test]
+    public function a_talk_cut_under_older_media_processing_is_not_approved(): void
+    {
+        Queue::fake();
+        $talk = $this->readyShortTalk(['reviewed' => ['value' => 'childrens_talk']]);
+        $metadata = $talk->metadata?->toArray() ?? [];
+        $metadata['publication_candidate_extraction']['media_processing'] = ['version' => 'superseded'];
+        $talk->update(['metadata' => $metadata]);
+
+        $this->assertSame(
+            'The candidate was cut under older media processing. Prepare candidates again before approving.',
+            $this->action->execute($talk->refresh()),
+        );
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $talk->refresh()->publication_status);
+        Queue::assertNotPushed(PublishApprovedServiceSection::class);
+    }
+
+    /** A replacement that passes clears the blocker; the usual editorial rules then apply. */
+    #[Test]
+    public function a_successful_replacement_clears_the_blocker_and_follows_the_usual_rules(): void
+    {
+        Queue::fake();
+        $talk = $this->readyShortTalk(['proposed' => 'childrens_talk']);
+        $this->blockReplacement($talk);
+
+        $metadata = $talk->refresh()->metadata?->toArray() ?? [];
+        unset($metadata['publication_candidate_extraction_blocked']);
+        $metadata['publication_candidate_extraction'] = PublicationCandidateFixture::current(AudioProfile::Speech);
+        $talk->update(['metadata' => $metadata]);
+
+        $this->assertSame('Choose the talk type before approving publication.', $this->action->execute($talk->refresh()));
+
+        $metadata = $talk->metadata?->toArray() ?? [];
+        $metadata['talk_type'] = ['proposed' => 'childrens_talk', 'reviewed' => ['value' => 'childrens_talk']];
+        $talk->update(['metadata' => $metadata]);
+
+        $this->assertNull($this->action->execute($talk->refresh()));
+        $this->assertSame(ServiceSectionPublicationStatus::Approved, $talk->refresh()->publication_status);
+        Queue::assertPushed(PublishApprovedServiceSection::class);
+    }
+
+    private function blockReplacement(ServiceSection $section): void
+    {
+        $metadata = $section->refresh()->metadata?->toArray() ?? [];
+        $metadata['publication_candidate_extraction_blocked'] = [
+            'reason' => 'cut_plan_invalid',
+            'plan_violations' => [['kind' => 'edge_unresolved', 'section_ids' => [$section->id]]],
+            'detail' => 'cut_plan_invalid: [{"kind":"edge_unresolved","section_ids":['.$section->id.']}]',
+        ];
+        $section->update(['metadata' => $metadata]);
+    }
+
+    /**
      * @param  array<string, mixed>  $talkType
      */
     private function readyShortTalk(array $talkType): ServiceSection
@@ -456,6 +551,7 @@ class ApproveSectionForPublicationTest extends TestCase
             'metadata' => [
                 'talk_speaker' => ['reviewed' => ['preacher_id' => null, 'preacher_name' => 'Visiting Speaker', 'source' => 'manual', 'confidence' => null]],
                 'talk_type' => $talkType,
+                'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
             ],
         ]);
     }

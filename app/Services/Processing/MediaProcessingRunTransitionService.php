@@ -193,13 +193,15 @@ class MediaProcessingRunTransitionService
      * @param  string  $reasonCode  Machine-readable code for the review reason
      * @param  string  $reasonMessage  Human-readable explanation of why review is needed
      * @param  array<int, array{segment_id: int, start_time: float, end_time: float, duration: float}>  $speechSegments  Candidate segments for review
+     * @param  list<array<string, mixed>>  $blockers  The checks that stopped the run, each naming what answers it
      * @return bool True if the transition was successful
      */
     public function markForManualReview(
         MediaProcessingLog $processingLog,
         string $reasonCode,
         string $reasonMessage,
-        array $speechSegments = []
+        array $speechSegments = [],
+        array $blockers = [],
     ): bool {
         if ($this->isCancelled($processingLog)) {
             return false;
@@ -212,6 +214,7 @@ class MediaProcessingRunTransitionService
             reasonMessage: $reasonMessage,
             flaggedAt: now()->toIso8601String(),
             speechSegments: array_values($speechSegments),
+            raw: $blockers === [] ? [] : ['blockers' => $blockers],
         ))->toArray();
 
         return $processingLog->update([
@@ -221,6 +224,30 @@ class MediaProcessingRunTransitionService
             'processing_metadata' => $metadata,
             'dedup_key' => $processingLog->historicImportJobKey(),
         ]);
+    }
+
+    /**
+     * Restate why a held run is still held, after a recheck on new evidence found another check open.
+     * The run stays held under its reason code; only what the operator is told to answer changes.
+     *
+     * @param  list<array<string, mixed>>  $blockers
+     */
+    public function restateManualReview(MediaProcessingLog $processingLog, string $reasonMessage, array $blockers): bool
+    {
+        if (! $processingLog->requiresManualSermonReview()) {
+            return false;
+        }
+
+        $processingLog->writeProcessingMetadata(static function (array $metadata) use ($reasonMessage, $blockers): array {
+            $review = is_array($metadata['manual_review'] ?? null) ? $metadata['manual_review'] : [];
+            $review['reason_message'] = $reasonMessage;
+            $review['blockers'] = $blockers;
+            $metadata['manual_review'] = $review;
+
+            return $metadata;
+        });
+
+        return $processingLog->update(['error_message' => $reasonMessage]);
     }
 
     /**

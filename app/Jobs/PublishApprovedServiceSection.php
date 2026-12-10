@@ -7,6 +7,8 @@ namespace App\Jobs;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
+use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
+use App\Support\PublicationCandidate;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -86,6 +88,19 @@ class PublishApprovedServiceSection implements ShouldQueue
             $handler = $handlerFactory->forSection($section);
             if ($handler === null) {
                 throw new \RuntimeException('No publication handler registered for section type: '.$section->section_type->value);
+            }
+
+            // Approved earlier, but its cut has since failed or gone stale: the files it names are not the
+            // candidate any more. It goes back to approval, where the precheck names the repair.
+            if (($invalid = PublicationCandidate::invalidReason($section, $handler->audioProfile())) !== null) {
+                app(ServiceSectionPublicationTransitionService::class)->revokeApproval($section);
+                $section->save();
+                Log::warning('Returned an approved section to approval: its candidate is no longer valid', [
+                    'service_section_id' => $section->id,
+                    'reason' => 'the candidate '.$invalid,
+                ]);
+
+                return;
             }
 
             $handler->publish($section);

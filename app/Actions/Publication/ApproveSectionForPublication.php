@@ -11,10 +11,12 @@ use App\Jobs\AutoPublishServiceSection;
 use App\Jobs\PublishApprovedServiceSection;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\ExtractedSectionMediaChecker;
+use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use App\Services\ChurchService\TalkReadingPairing;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Preacher\TalkSpeakerService;
+use App\Support\PublicationCandidate;
 
 class ApproveSectionForPublication
 {
@@ -22,6 +24,7 @@ class ApproveSectionForPublication
         private readonly TalkSpeakerService $speakerService,
         private readonly ServiceSectionPublicationTransitionService $publicationTransitions,
         private readonly ExtractedSectionMediaChecker $mediaChecker,
+        private readonly SectionPublicationHandlerFactory $handlerFactory,
     ) {}
 
     /**
@@ -95,6 +98,10 @@ class ApproveSectionForPublication
             return 'Section media is missing. Reclassify and prepare candidates again.';
         }
 
+        if (($invalid = $this->candidateBlocker($section)) !== null) {
+            return $invalid;
+        }
+
         if (! $this->speakerService->hasResolvedSpeaker($section)) {
             return 'Choose a speaker for this short talk before approving publication.';
         }
@@ -108,5 +115,31 @@ class ApproveSectionForPublication
         }
 
         return null;
+    }
+
+    /**
+     * Why the files on the section are not a candidate that may be approved, with the repair named.
+     * Present media does not settle it: a failed re-cut keeps the earlier files.
+     */
+    private function candidateBlocker(ServiceSection $section): ?string
+    {
+        $handler = $this->handlerFactory->forSection($section);
+        if ($handler === null || PublicationCandidate::invalidReason($section, $handler->audioProfile()) === null) {
+            return null;
+        }
+
+        $blocked = PublicationCandidate::blockedCut($section);
+        if ($blocked === null) {
+            $stale = (string) PublicationCandidate::staleReason($section, $handler->audioProfile());
+
+            return "The candidate {$stale}. Prepare candidates again before approving.";
+        }
+
+        $failure = str_replace('_', ' ', implode(', ', $blocked['violations'] !== [] ? $blocked['violations'] : [$blocked['reason']]));
+        $repair = in_array('edge_unresolved', $blocked['violations'], true) || $blocked['reason'] === 'edge_word_timings_missing'
+            ? 'Resolve the edge in the workbench, then prepare candidates again.'
+            : 'Settle that in the workbench, then prepare candidates again.';
+
+        return "The latest cut of this section failed validation ({$failure}). {$repair}";
     }
 }

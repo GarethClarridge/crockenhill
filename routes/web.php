@@ -23,6 +23,7 @@ use App\Livewire\Admin\CalendarEvents\EditCalendarEvent;
 use App\Livewire\Admin\CalendarEvents\ListCalendarEvents;
 use App\Livewire\Admin\ChurchServices\AddToService;
 use App\Livewire\Admin\ChurchServices\ListChurchServices;
+use App\Livewire\Admin\ChurchServices\ListHeldSermonRuns;
 use App\Livewire\Admin\ChurchServices\ListSongs;
 use App\Livewire\Admin\ChurchServices\ManageChurchService;
 use App\Livewire\Admin\ChurchServices\ReviewChurchServiceProposalQueue;
@@ -223,6 +224,7 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
     // Church Services
     Route::middleware('service-tracking.enabled')->group(function () {
         Route::get('/services', ListChurchServices::class)->name('services.index');
+        Route::get('/services/held', ListHeldSermonRuns::class)->name('services.held');
         Route::get('/services/proposals', ReviewChurchServiceProposalQueue::class)->name('services.proposals');
         Route::redirect('/services/inbox', '/admin/services')->name('services.inbox');
         Route::get('/services/add', AddToService::class)->name('services.add');

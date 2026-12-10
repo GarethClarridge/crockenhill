@@ -179,6 +179,48 @@ final class PublicationCandidate
             && ($recorded['instruments'] ?? null) == ($planned['instruments'] ?? null);
     }
 
+    /**
+     * Why the section's candidate may be neither approved nor published, or null when it may.
+     *
+     * A failed re-cut leaves the earlier files in place, so present media is no evidence of a valid
+     * candidate: sections 1008, 3936 and 4480 passed the manual precheck on 2026-12-09 that way.
+     * Approval, automatic judgement and the publish job all ask this one question.
+     */
+    public static function invalidReason(ServiceSection $section, AudioProfile $profile): ?string
+    {
+        if (self::blockedCut($section) !== null) {
+            return 'extraction is blocked';
+        }
+
+        return self::staleReason($section, $profile);
+    }
+
+    /**
+     * What preparation recorded when the section's latest cut failed, or null when it succeeded.
+     *
+     * @return array{reason: string, violations: list<string>}|null
+     */
+    public static function blockedCut(ServiceSection $section): ?array
+    {
+        $blocked = $section->metadata?->raw['publication_candidate_extraction_blocked'] ?? null;
+
+        if ($blocked === null) {
+            return null;
+        }
+
+        $violations = [];
+        foreach (is_array($blocked) && is_array($blocked['plan_violations'] ?? null) ? $blocked['plan_violations'] : [] as $violation) {
+            if (is_array($violation) && is_string($violation['kind'] ?? null)) {
+                $violations[] = $violation['kind'];
+            }
+        }
+
+        return [
+            'reason' => is_array($blocked) && is_string($blocked['reason'] ?? null) ? $blocked['reason'] : 'unknown',
+            'violations' => array_values(array_unique($violations)),
+        ];
+    }
+
     /** Why the section's candidate may not publish as it is, or null when it may. */
     public static function staleReason(ServiceSection $section, AudioProfile $profile): ?string
     {

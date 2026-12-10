@@ -34,6 +34,7 @@ use App\Services\Processing\SermonMetadataIntegrationService;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\BetterSermonRecording;
 use App\Services\Sermon\SermonExtractionPlanResolver;
+use App\Services\Sermon\SermonHoldBlockers;
 use App\Support\ChurchServiceProcessingTimeline;
 use App\Support\MediaProcessingVersion;
 use App\Traits\DetectsStorageType;
@@ -670,8 +671,10 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
         }
 
         if (($extractionPlan['metadata']['requires_review'] ?? false) === true || $extractionPlan['segments'] === []) {
-            $reason = 'Resolve the identified sermon sections and uncovered speech before extraction.';
-            $this->markProcessingRunForManualReview($this->processingLog, 'sermon_composition_review', $reason);
+            // Named, so the operator is sent to the check that failed: most of these holds have a
+            // settled composition and an unresolved cut edge (slice 2, 2026-12-09).
+            ['message' => $reason, 'blockers' => $blockers] = SermonHoldBlockers::fromPlan($extractionPlan['metadata'], count($extractionPlan['segments']));
+            $this->processingRunTransitions()->markForManualReview($this->processingLog, 'sermon_composition_review', $reason, blockers: $blockers);
             $this->processingLog->refresh();
             $this->notifyManualReviewRequired($reason, []);
             $this->keepSectionCandidatePreparation();

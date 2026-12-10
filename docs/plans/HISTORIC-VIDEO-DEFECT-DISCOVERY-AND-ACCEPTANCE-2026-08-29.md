@@ -3300,6 +3300,22 @@ Also check when reached: 1382 is bound to church service id 1, which looks wrong
   sort needs it. Checked on local data: the inbox, the Source sort, proposals, and every held run's segment
   page and service workbench (167 pages) all render. Production will meet the same rows once the historic
   import lands there.
+- **F8 — a run's own second projection staged a proposal against its own items. Fixed 12-09.** The inbox
+  showed 1,948 items, not the 82 holds. 455 of them were pending structure proposals, all
+  `unnormalized_legacy_items`, 432 raised on 12-06/12-08. The livestream chain projects at least twice (provisional,
+  then refining) and again on every re-detection. Each pass writes items directly without
+  `source_assertion_hashes`, so the next pass's ingest guard read the run's own items as legacy. `e8fc05a88`
+  (08-29) had covered only the first projection. A weekly run would hit this whenever its refining pass changed
+  anything. Now `IngestChurchServiceSourceRevision::hasUnexplainedLegacyItems()` exempts livestream items linked
+  to the ingesting run's own sections. A planned OpenLP or email item the run merged into still stages: the first
+  cut of the rule rewrote such an item as livestream (caught by `test_refining_projection_fills_a_blank_song_link_on_a_planned_item`).
+  `service:reconcile-self-projected-proposals` now calls the same rule; its dry run finds 146 of 450 self-inflicted.
+  The other 303 stand on unevidenced OpenLP/email/manual items from the May–July legacy imports, and 1 on another
+  run's items.
+  **G19 must not be applied to those 303 as it stands.** It checks source records, and those items have none, so
+  its 12-09 dry run "accepts" 249 of them. Accepting replaces OpenLP's identities with the run's guesses (391:
+  "1 Chronicles 17:16-27" → "David's prayer", song numbers dropped). That is contrary to its own "OpenLP source is
+  left for review". G19 needs the same item check before it is applied (open).
   Local access from the phone needed `APP_URL=http://Gs-MacBook-Pro.local` in `.env`, because
   `UrlServiceProvider` pins every generated URL to `APP_URL`. That is a local setting, not a finding.
 

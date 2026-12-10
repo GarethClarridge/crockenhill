@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Tests\Integration\Actions;
 
 use App\Actions\ServiceReview\ConfirmServiceSection;
+use App\Actions\ServiceReview\SetOutputEdge;
 use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\User;
+use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Sermon\SermonExtractionPlanResolver;
@@ -74,19 +77,60 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
         $this->assertTrue($this->run->fresh()->requiresManualSermonReview());
     }
 
+    /**
+     * Slice 2 (2026-12-10): any section can be what the cut waits on, so confirming a song rechecks the
+     * plan too. It resumes nothing while the plan still needs review.
+     */
     #[Test]
-    public function confirming_a_song_resumes_nothing(): void
+    public function confirming_a_song_while_the_plan_still_needs_review_resumes_nothing(): void
     {
         $song = ServiceSection::factory()->create([
             'media_processing_log_id' => $this->run->id, 'section_type' => 'song', 'needs_manual_review' => true,
             'metadata' => ['confidence_level' => 'high', 'review_flags' => ['some_other_flag']],
         ]);
-        $this->composes(requiresReview: false);
+        $this->composes(requiresReview: true);
         $this->mock(ProcessingRunOrchestrator::class)->shouldNotReceive('resumeAfterManualReview');
 
         app(ConfirmServiceSection::class)->execute($song->fresh(), User::factory()->create()->id);
 
         $this->assertTrue($this->run->fresh()->requiresManualSermonReview());
+    }
+
+    /** The answer that settles a held cut is often on another section: the flagged reading the sermon cut selects. */
+    #[Test]
+    public function confirming_the_flagged_section_the_cut_waits_on_resumes_the_run_once(): void
+    {
+        $reading = $this->settledCompositionWaitingOnAFlaggedReading();
+        $user = User::factory()->create();
+        app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), $user->id);
+        $this->assertTrue($this->run->fresh()->requiresManualSermonReview());
+        $this->mock(ProcessingRunOrchestrator::class)->shouldReceive('resumeAfterManualReview')->once();
+
+        app(ConfirmServiceSection::class)->execute($reading->fresh(), $user->id);
+        // Replaying the same answer neither dispatches a second extraction nor loses the confirmation.
+        app(ConfirmServiceSection::class)->execute($reading->fresh(), $user->id);
+
+        $run = $this->run->fresh();
+        $this->assertFalse($run->requiresManualSermonReview());
+        $this->assertSame('confirmed', $run->manualReviewMetadata()['status'] ?? null);
+        $this->assertFalse($reading->fresh()->needs_manual_review);
+    }
+
+    /** A sermon edge set by ear on a held run is an answer the plan reads, so it rechecks the run. */
+    #[Test]
+    public function setting_the_held_sermons_edge_rechecks_the_run(): void
+    {
+        $this->run->update(['duration' => 3600.0]);
+        $this->sermon->update(['start_time' => 600.0, 'end_time' => 2400.0, 'duration' => 1800.0]);
+        $this->composes(requiresReview: false);
+        $this->mock(ProcessingRunOrchestrator::class)->shouldReceive('resumeAfterManualReview')->once();
+        $user = User::factory()->create();
+
+        app(SetOutputEdge::class)->execute($this->sermon->fresh(), 'end', '2390', $user->id);
+        app(SetOutputEdge::class)->execute($this->sermon->fresh(), 'end', '2390', $user->id);
+
+        $this->assertFalse($this->run->fresh()->requiresManualSermonReview());
+        $this->assertSame(2390.0, OutputEdgeAnswers::recordsOf($this->sermon->fresh())['end']['time'] ?? null);
     }
 
     #[Test]
@@ -101,10 +145,43 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
         $this->assertTrue($this->run->fresh()->requiresManualSermonReview());
     }
 
+    /**
+     * Slice 2 (2026-12-09): a settled composition can still fail a later extraction check. Resuming it
+     * re-ran extraction only to park again on the same check; the hold now names that check instead.
+     */
+    #[Test]
+    public function a_settled_composition_whose_cut_still_fails_stays_held_and_names_the_blocker(): void
+    {
+        $reading = $this->settledCompositionWaitingOnAFlaggedReading();
+        $this->mock(ProcessingRunOrchestrator::class)->shouldNotReceive('resumeAfterManualReview');
+
+        app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), User::factory()->create()->id);
+
+        $run = $this->run->fresh();
+        $this->assertFalse(app(SermonExtractionPlanResolver::class)->compose($run, persist: false)['requires_review']);
+        $this->assertTrue($run->requiresManualSermonReview());
+        $this->assertStringContainsString("Section {$reading->id} (bible reading) is flagged for review", $run->manualReviewMetadata()['reason_message']);
+        $this->assertSame($reading->id, $run->manualReviewMetadata()['blockers'][0]['section_id'] ?? null);
+    }
+
+    /** A sermon whose composition selects a reading the ensemble disagrees on: the real resolver holds the cut on that reading. */
+    private function settledCompositionWaitingOnAFlaggedReading(): ServiceSection
+    {
+        $this->run->update(['duration' => 3600.0]);
+        $this->sermon->update(['start_time' => 600.0, 'end_time' => 2400.0, 'duration' => 1800.0]);
+
+        return ServiceSection::factory()->create([
+            'media_processing_log_id' => $this->run->id, 'section_type' => 'bible_reading', 'needs_manual_review' => true,
+            'start_time' => 400.0, 'end_time' => 600.0, 'duration' => 200.0,
+            'metadata' => ['confidence_level' => 'high', 'review_flags' => [ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES]],
+        ]);
+    }
+
     private function composes(bool $requiresReview): void
     {
         $this->mock(SermonExtractionPlanResolver::class)
-            ->shouldReceive('compose')
-            ->andReturn(['requires_review' => $requiresReview]);
+            ->shouldReceive('resolve')
+            ->andReturn(['mode' => 'single_span', 'source' => 'service_sections', 'segments' => [['start_time' => 0.0, 'end_time' => 60.0]],
+                'metadata' => ['requires_review' => $requiresReview, 'reason' => $requiresReview ? 'sermon_composition_review' : null, 'risks' => []]]);
     }
 }

@@ -32,7 +32,7 @@ class ConfirmServiceSection
         // Confirming a sermon held as a much shorter re-cut accepts the re-cut and resumes its run.
         app(AcceptSermonRecutShortening::class)->execute($section, $flags, $userId);
 
-        // Confirming the sermon of an answered composition releases its held run (plan §4.8, F3).
+        // Any confirmation rechecks a run held for its sermon cut and releases it once the cut would pass (plan §4.8, F3; slice 2).
         app(ResumeAnsweredSermonComposition::class)->execute($section, $userId);
     }
 

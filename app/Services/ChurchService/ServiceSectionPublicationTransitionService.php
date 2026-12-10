@@ -55,6 +55,21 @@ class ServiceSectionPublicationTransitionService
         return in_array($target, $allowed, true);
     }
 
+    /**
+     * Withdraw an approval whose candidate failed or went stale before it published, so the section
+     * awaits approval again. Not an operator transition: requeue stays a route back from rejection only.
+     */
+    public function revokeApproval(ServiceSection $section): bool
+    {
+        if ($section->publication_status !== ServiceSectionPublicationStatus::Approved) {
+            return false;
+        }
+
+        $section->publication_status = ServiceSectionPublicationStatus::PendingApproval;
+
+        return true;
+    }
+
     public function transition(ServiceSection $section, ServiceSectionPublicationStatus $target): bool
     {
         if (! $this->canTransition($section, $target)) {

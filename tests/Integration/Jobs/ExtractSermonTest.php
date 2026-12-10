@@ -676,6 +676,40 @@ class ExtractSermonTest extends TestCase
         @unlink($extractedAudioFile);
     }
 
+    /**
+     * A settled composition held by a selected section's own flag says which section and flag,
+     * rather than asking the operator to "resolve the identified sermon sections" (slice 2).
+     */
+    #[Test]
+    public function a_park_names_the_selected_section_whose_review_state_stopped_the_cut(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create([
+            'sermon_start_time' => 300.0,
+            'sermon_end_time' => 2100.0,
+            'source_file_path' => 'livestreams/flagged-sermon.mp4',
+        ]);
+        $sermon = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => 'sermon',
+            'start_time' => 900.0,
+            'end_time' => 1800.0,
+            'duration' => 900.0,
+            'needs_manual_review' => true,
+            'metadata' => ['review_flags' => [ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES]],
+        ]);
+
+        $extractor = $this->createMock(VideoExtractionService::class);
+        $extractor->expects($this->never())->method('extractMedia');
+        Mail::fake();
+        $this->runJob(new ExtractSermon($log), $extractor, $this->createStub(VideoStorageService::class));
+
+        $review = $log->refresh()->manualReviewMetadata();
+        $this->assertSame('sermon_composition_review', $review['reason_code']);
+        $this->assertEquals([['check' => 'section_review_state', 'section_id' => $sermon->id, 'flags' => [ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES]]], $review['blockers']);
+        $this->assertStringContainsString("Section {$sermon->id} (sermon) is flagged for review (structure ensemble disagrees)", $review['reason_message']);
+        $this->assertSame($review['reason_message'], $log->error_message);
+    }
+
     #[Test]
     public function a_service_with_no_moving_picture_is_cut_as_its_mp3_alone(): void
     {
@@ -1433,7 +1467,7 @@ class ExtractSermonTest extends TestCase
         $log->refresh();
         $this->assertSame('failed', $log->status->value);
         $this->assertSame('manual_review_required', $log->current_step);
-        $this->assertStringContainsString('Resolve the identified sermon sections and uncovered speech', $log->error_message ?? '');
+        $this->assertStringContainsString('Identify one sermon section before extraction.', $log->error_message ?? '');
         Mail::assertNothingQueued();
         $this->assertDatabaseHas('historic_import_alerts', [
             'historic_import_operation_id' => $operation->id,
@@ -1583,7 +1617,7 @@ class ExtractSermonTest extends TestCase
         $log->refresh();
         $this->assertSame('failed', $log->status->value);
         $this->assertSame('manual_review_required', $log->current_step);
-        $this->assertStringContainsString('Resolve the identified sermon sections and uncovered speech', $log->error_message ?? '');
+        $this->assertStringContainsString('Identify one sermon section before extraction.', $log->error_message ?? '');
         Mail::assertQueued(ManualReviewRequired::class);
     }
 
@@ -1632,7 +1666,7 @@ class ExtractSermonTest extends TestCase
         $log->refresh();
         $this->assertSame('failed', $log->status->value);
         $this->assertSame('manual_review_required', $log->current_step);
-        $this->assertStringContainsString('Resolve the identified sermon sections and uncovered speech', $log->error_message ?? '');
+        $this->assertStringContainsString('Identify one sermon section before extraction.', $log->error_message ?? '');
         Mail::assertQueued(ManualReviewRequired::class);
     }
 

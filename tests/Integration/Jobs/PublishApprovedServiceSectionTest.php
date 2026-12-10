@@ -171,6 +171,50 @@ class PublishApprovedServiceSectionTest extends TestCase
         $this->assertDatabaseMissing('song_videos', ['service_section_id' => $section->id]);
     }
 
+    /**
+     * An approval queued before the section's re-cut failed (or made from a page opened before it)
+     * must not publish the earlier files: the section goes back to approval with the repair outstanding.
+     */
+    #[Test]
+    public function an_approved_talk_whose_replacement_cut_then_failed_returns_to_approval_unpublished(): void
+    {
+        Storage::fake('public');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+        Storage::disk('public')->put('section-publications/31/video.mp4', 'video');
+        Storage::disk('public')->put('section-publications/31/section-31.mp3', 'audio');
+        $run = MediaProcessingLog::factory()->livestream()->create(['extracted_date' => '2026-05-10', 'extracted_service' => SermonService::Morning->value]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'publication_status' => ServiceSectionPublicationStatus::Approved,
+            'extracted_video_path' => 'section-publications/31/video.mp4',
+            'extracted_audio_path' => 'section-publications/31/section-31.mp3',
+            'metadata' => [
+                'talk_speaker' => ['reviewed' => ['preacher_id' => null, 'preacher_name' => 'Visiting Speaker', 'source' => 'manual', 'confidence' => null]],
+                'talk_type' => ['reviewed' => ['value' => TalkType::ChildrensTalk->value]],
+                'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
+                'publication_candidate_extraction_blocked' => ['reason' => 'cut_plan_invalid', 'plan_violations' => [['kind' => 'edge_unresolved', 'section_ids' => [31]]]],
+            ],
+        ]);
+        $section->metadata = array_merge($section->metadata?->toArray() ?? [], [
+            'publication' => ['approved_signature' => $section->classificationSignature(), 'approved_at' => now()->toIso8601String()],
+        ]);
+        $section->save();
+
+        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+
+        $section->refresh();
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->publication_status);
+        $this->assertNull($section->published_sermon_id);
+        $this->assertSame(0, Sermon::query()->count());
+        Storage::disk('public')->assertExists('section-publications/31/video.mp4');
+
+        // Replaying the job publishes nothing either: the section is no longer approved.
+        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->refresh()->publication_status);
+        $this->assertSame(0, Sermon::query()->count());
+    }
+
     #[Test]
     public function it_is_a_no_op_for_non_approved_sections(): void
     {

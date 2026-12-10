@@ -161,6 +161,7 @@ class ListChurchServices extends Component
             'attentionGroups' => $this->summariseAttentionGroups($attention['groups']),
             'attentionShown' => $attention['counts']['all'],
             'attentionTotal' => $attentionCounts->total($attentionTotals),
+            'heldRunCount' => $attentionTotals['awaiting_segment_runs'],
             'heroService' => $heroService,
             'heroRollup' => $heroService !== null ? ($rollups[$heroService->id] ?? null) : null,
             'heroIsCurrent' => $heroService !== null && $this->isWithinHeroWindow($heroService),

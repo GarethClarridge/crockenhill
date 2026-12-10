@@ -818,6 +818,8 @@ class SermonExtractionPlanResolver
         $previousEnd = 0.0;
         $seen = [];
         $selectedSections = [];
+        /** @var list<array{section_id: int, section_type: string, flags: list<string>, needs_manual_review: bool}> $stateBlocked selected sections whose own review state stops the cut */
+        $stateBlocked = [];
         foreach ($composition['selected_section_ids'] ?? [] as $id) {
             $section = is_int($id) ? $byId->get($id) : null;
             if (! $section instanceof ServiceSection || in_array($id, $seen, true)) {
@@ -844,6 +846,7 @@ class SermonExtractionPlanResolver
                 $requiresReview = true;
             } elseif (! $authorised && ! $this->reviewStatePermitsTheCut($section, $flags, $sections[0] ?? null, ($composition['selection_source'] ?? null) === 'operator_review')) {
                 $requiresReview = true;
+                $stateBlocked[] = ['section_id' => $section->id, 'section_type' => $section->section_type->value, 'flags' => $flags, 'needs_manual_review' => (bool) $section->needs_manual_review];
             }
             $spans[] = ['start_time' => $start, 'end_time' => $end];
         }
@@ -870,6 +873,7 @@ class SermonExtractionPlanResolver
                     },
                     'structure_segments' => $spans,
                     'held_sermon_section_ids' => $held,
+                    'review_state_blocked_sections' => $stateBlocked,
                     'held_span_authorised_section_id' => $authority['section_id'] ?? null]];
         }
         $excision = app(DeadFeedExcision::class)->apply($processingLog, $selectedSections, $cuePlan['segments']);
@@ -915,6 +919,7 @@ class SermonExtractionPlanResolver
                     default => null,
                 },
                 'held_sermon_section_ids' => $held,
+                'review_state_blocked_sections' => $stateBlocked,
                 'crossed_held_section_ids' => $crossed,
                 'plan_violations' => $violations,
                 'ended_before_section_ids' => array_map(static fn (ServiceSection $section): int => $section->id, $endedBefore),

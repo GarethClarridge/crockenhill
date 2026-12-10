@@ -27,13 +27,15 @@ use Illuminate\Validation\ValidationException;
  * edge confirms nothing and releases no content hold. Like the talk recut {@see SaveServiceSection}
  * already offers, a talk's clip is returned to candidate preparation. A song's goes back to it
  * as it is: the edge is part of its media signature, so the clip re-cuts, and a published one
- * is refreshed in place. A sermon's re-cut stays explicit (`sermons:re-extract`).
+ * is refreshed in place. A sermon's re-cut stays explicit (`sermons:re-extract`); a sermon never
+ * cut because its run is held on the cut is rechecked ({@see ResumeAnsweredSermonComposition}).
  */
 class SetOutputEdge
 {
     public function __construct(
         private readonly TalkReadingPairing $talkReadings,
         private readonly ReturnTalkCandidateForRecut $returnForRecut,
+        private readonly ResumeAnsweredSermonComposition $resumeHeldSermon,
     ) {}
 
     /**
@@ -104,6 +106,8 @@ class SetOutputEdge
 
         if ($section->section_type === ServiceSectionType::Sermon) {
             $section->save();
+            // An uncut sermon held on its edge carries on once the answer lets the plan cut.
+            $this->resumeHeldSermon->recheck($section->processingLog, $userId);
 
             return;
         }
