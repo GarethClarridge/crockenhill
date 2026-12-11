@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature\Console;
 
 use App\Enums\ChurchServiceItemSource;
-use App\Enums\ChurchServiceSource;
 use App\Enums\ChurchServiceProposalStatus;
+use App\Enums\ChurchServiceSource;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionType;
 use App\Events\ChurchServiceCanonicalListChanged;
