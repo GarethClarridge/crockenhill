@@ -13,6 +13,7 @@ use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Models\ChurchServiceItem;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\ExtractedSectionMediaChecker;
+use App\Services\ChurchService\SectionPublication\AnsweredTalkPublication;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
@@ -294,6 +295,7 @@ class SaveServiceSection
 
         $section->save();
         $this->recomposeIfChanged($section, $compositionChanged);
+        app(AnsweredTalkPublication::class)->afterAnswer($section);
     }
 
     /**

@@ -8,8 +8,10 @@ use App\Contracts\TalkTypeClassifier;
 use App\Data\TalkTypeInput;
 use App\Data\TalkTypeProposal;
 use App\Enums\ProcessingStatus;
+use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
+use App\Jobs\AutoPublishServiceSection;
 use App\Jobs\ProposeSectionTalkTypes;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
@@ -352,6 +354,39 @@ class ProposeTalkTypesCommandTest extends TestCase
     }
 
     #[Test]
+    public function an_automatic_confirmation_outside_the_chain_hands_a_pending_talk_to_automatic_publication(): void
+    {
+        $section = $this->namedPendingTalk();
+        $this->mock(TalkTypeClassifier::class)->shouldReceive('classify')->once()
+            ->andReturn(new TalkTypeProposal(proposed: TalkType::ChildrensTalk, disposition: 'proposed', confidence: 0.97, decidedBy: 'model', reasons: ['family']));
+        Bus::fake([AutoPublishServiceSection::class]);
+
+        $this->artisan('service:propose-talk-types', ['--section' => [$section->id], '--apply' => true])
+            ->expectsOutputToContain('confirmed_automatically=childrens_talk')->assertSuccessful();
+        Bus::assertDispatchedTimes(AutoPublishServiceSection::class, 1);
+
+        // An explicit re-run of an unchanged, confirmed proposal hands it over again; the job re-judges.
+        $this->artisan('service:propose-talk-types', ['--section' => [$section->id], '--apply' => true])->expectsOutputToContain('unchanged')->assertSuccessful();
+        Bus::assertDispatchedTimes(AutoPublishServiceSection::class, 2);
+    }
+
+    /** In the chain, candidate preparation comes next and decides publication; a queued publish would race its re-cut. */
+    #[Test]
+    public function the_chain_leaves_publication_to_candidate_preparation(): void
+    {
+        $section = $this->namedPendingTalk();
+        $section->processingLog->update(['status' => ProcessingStatus::Processing]);
+        $this->mock(TalkTypeClassifier::class)->shouldReceive('classify')->once()
+            ->andReturn(new TalkTypeProposal(proposed: TalkType::ChildrensTalk, disposition: 'proposed', confidence: 0.97, decidedBy: 'model', reasons: ['family']));
+        Bus::fake([AutoPublishServiceSection::class]);
+
+        (new ProposeSectionTalkTypes($section->processingLog->fresh()))->handle(app(TalkTypeProposer::class));
+
+        $this->assertSame(TalkType::ChildrensTalk, $section->fresh()->publicationTalkType());
+        Bus::assertNotDispatched(AutoPublishServiceSection::class);
+    }
+
+    #[Test]
     public function mixed_explicit_selection_reports_each_superseded_id(): void
     {
         $kept = $this->section();
@@ -360,6 +395,17 @@ class ProposeTalkTypesCommandTest extends TestCase
         $this->mock(TalkTypeClassifier::class)->shouldNotReceive('classify');
         $this->artisan('service:propose-talk-types', ['--section' => [$kept->id, $old->id]])
             ->expectsOutputToContain($old->id.' skipped: missing_or_superseded')->assertSuccessful();
+    }
+
+    private function namedPendingTalk(): ServiceSection
+    {
+        $section = $this->section();
+        $section->update([
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'metadata' => [...$section->metadata->toArray(), 'talk_speaker' => ['reviewed' => ['preacher_id' => null, 'preacher_name' => 'Visiting Speaker', 'source' => 'manual', 'confidence' => null]]],
+        ]);
+
+        return $section->refresh();
     }
 
     private function section(): ServiceSection

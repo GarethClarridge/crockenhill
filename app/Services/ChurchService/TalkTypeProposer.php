@@ -12,6 +12,7 @@ use App\Enums\ProcessingStatus;
 use App\Enums\TalkType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\SectionPublication\AnsweredTalkPublication;
 use App\Services\Processing\ProcessingPhaseRegistry;
 use Illuminate\Support\Sleep;
 use Throwable;
@@ -29,6 +30,7 @@ class TalkTypeProposer
         private readonly TalkTypeClassifier $classifier,
         private readonly ProposeTalkType $persistence,
         private readonly ProcessingPhaseRegistry $phases,
+        private readonly AnsweredTalkPublication $answeredTalks,
     ) {}
 
     public function input(ServiceSection $section, ?string $refreshReason = null): TalkTypeInput
@@ -114,6 +116,7 @@ class TalkTypeProposer
         if (($current['input_hash'] ?? null) === $input->inputHash()
             && in_array($current['proposal_status'] ?? null, ['completed', 'unresolved'], true)) {
             $this->persistence->confirmStored($section->id);
+            $this->handOverAnsweredTalk($section, $settledInChain);
 
             return 'unchanged';
         }
@@ -135,7 +138,7 @@ class TalkTypeProposer
             );
         }
 
-        return $section->getConnection()->transaction(function () use ($input, $proposal, $settledInChain, $failed): string {
+        $outcome = $section->getConnection()->transaction(function () use ($input, $proposal, $settledInChain, $failed): string {
             MediaProcessingLog::query()->whereKey($input->provenance['run_id'])->lockForUpdate()->firstOrFail();
             if ($this->ineligibleReasons($input, $settledInChain) !== []) {
                 return 'ineligible';
@@ -144,6 +147,23 @@ class TalkTypeProposer
 
             return $outcome === 'stored' && $failed ? 'failed' : $outcome;
         });
+        if (in_array($outcome, ['stored', 'unchanged'], true)) {
+            $this->handOverAnsweredTalk($section, $settledInChain);
+        }
+
+        return $outcome;
+    }
+
+    /**
+     * Outside the chain nothing else revisits publication after an automatic confirmation. In the
+     * chain candidate preparation comes next and decides it; a publish queued from here would race
+     * that preparation's re-cut.
+     */
+    private function handOverAnsweredTalk(ServiceSection $section, bool $settledInChain): void
+    {
+        if (! $settledInChain && ($fresh = $section->fresh()) instanceof ServiceSection) {
+            $this->answeredTalks->afterAnswer($fresh);
+        }
     }
 
     /**
