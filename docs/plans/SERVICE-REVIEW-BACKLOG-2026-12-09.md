@@ -95,6 +95,7 @@ vendor/bin/sail artisan historic-import:review-inventory --output="storage/scrat
 - Of 167 short talks in processing review without a confirmed type, 50 lacked a stored proposal status, 63 had a completed proposed answer, 32 recorded unresolved insufficient evidence and 22 had other dispositions. Establish why the 50 missed assessment. Run the existing proposer when eligible inputs arrive and record a reason when it cannot proceed. Retry insufficient evidence only when relevant input changes.
 - Apply the existing automatic confirmation rules to eligible proposals. Present unresolved type and speaker questions together with the evidence, preserving each independent answer. Re-evaluate publication after classification or speaker resolution. A testimony still needs publication approval even when its type is known.
 - **Acceptance:** account for every eligible talk lacking an assessment, preserve operator answers on retry, and record how many of the 91 pending talk approvals clear under current policy. Across songs and talks, every pending publication must be linked to an outstanding prerequisite, an automatic publish operation or an explicit approval decision. [Talk confirmation rules](../../app/Services/ChurchService/TalkTypeAutomaticConfirmation.php) · [Talk publication rules](../../app/Services/ChurchService/SectionPublication/TalkPublicationHandler.php)
+- **Status 2026-12-11 (local; see journey 3 below):** the missing assessments are accounted for (an edge-overlap refusal, now fixed), a chain refusal records its reasons, and `--unassessed` re-proposes changed inputs. 172 talks were proposed, keeping operator answers. Publication is now re-evaluated after an answer. Of 87 pending talk approvals, 22 cleared and published (19 handed over, 3 re-cut); the remaining 65 each wait on a named prerequisite (61 answers, 3 blocked cuts, 1 hold). **Still open:** the songs half of the acceptance (no song equivalent was checked), presenting type and speaker questions together (UX slice), and the production run of `service:propose-talk-types --unassessed --apply` after deploy.
 
 ### 6. Work the remainder below 100 and keep it there
 
@@ -223,7 +224,7 @@ The processing review on those 226 sections therefore needs at least **302 opera
 | Content-hold checks | 42 (25 source audio, 12 boundary, 3 decision, 1 judgement, 1 media measurement) |
 | Published reference contradicting the sermon | 2 |
 
-69 of the 131 have no stored type proposal; journey 3 owns that. The gap to 99 cannot be computed yet: the held runs, the approvals, and the 479 automatic routes are still unclassified, and the merge figures need the local apply.
+69 of the 131 had no stored type proposal; journey 3 assessed them on 2026-12-11 (local), and talk-type review fell from 175 to 136 sections. The gap to 99 cannot be computed yet: the held runs, the approvals, and the 479 automatic routes are still unclassified, and the merge figures need the local apply.
 
 ### 2. Exercise complete review journeys
 
