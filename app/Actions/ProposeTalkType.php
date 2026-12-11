@@ -72,11 +72,36 @@ class ProposeTalkType
                 'classifier_version' => $fresh->versions['classifier'] ?? null,
                 'input_provenance' => $fresh->provenance, 'proposed_at' => now()->toIso8601String(),
             ]);
+            unset($metadata['talk_type_assessment']);
             $section->metadata = ServiceSectionMetadata::fromArray($metadata);
             $section->save();
             $this->storeConfirmation($section);
 
             return 'stored';
+        });
+    }
+
+    /**
+     * Records why a chain attempt could not assess the talk, and against which input, so a
+     * refusal is visible on the section rather than only in a completed step.
+     *
+     * @param  list<string>  $reasons
+     */
+    public function recordRefusal(int $sectionId, array $reasons, string $inputHash): void
+    {
+        (new ServiceSection)->getConnection()->transaction(function () use ($sectionId, $reasons, $inputHash): void {
+            $section = ServiceSection::query()->lockForUpdate()->find($sectionId);
+            if ($section === null) {
+                return;
+            }
+            $metadata = $section->metadata?->toArray() ?? [];
+            $previous = $metadata['talk_type_assessment'] ?? null;
+            if (is_array($previous) && ($previous['skipped_reasons'] ?? null) === $reasons && ($previous['input_hash'] ?? null) === $inputHash) {
+                return;
+            }
+            $metadata['talk_type_assessment'] = ['skipped_reasons' => $reasons, 'input_hash' => $inputHash, 'at' => now()->toIso8601String()];
+            $section->metadata = ServiceSectionMetadata::fromArray($metadata);
+            $section->save();
         });
     }
 

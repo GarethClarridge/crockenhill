@@ -16,6 +16,7 @@ class ProposeTalkTypesCommand extends Command
     protected $signature = 'service:propose-talk-types
         {--section=* : Explicit section IDs (repeatable; mutually exclusive with --run)}
         {--run= : Select this run\'s settled short-talk sections}
+        {--unassessed : Select every unanswered short talk whose input changed since its last attempt, or that was never attempted}
         {--apply : Persist proposals; the default is a read-only preview}
         {--refresh-reason= : Changed-input explanation or named evaluation sample, included in input identity}';
 
@@ -25,17 +26,20 @@ class ProposeTalkTypesCommand extends Command
     {
         $ids = $this->option('section');
         $run = $this->option('run');
+        $unassessed = (bool) $this->option('unassessed');
         $refresh = $this->option('refresh-reason');
-        if (($ids === []) === ($run === null)
+        if (count(array_filter([$ids !== [], $run !== null, $unassessed])) !== 1
             || collect([...$ids, ...($run === null ? [] : [$run])])->contains(fn (mixed $id): bool => ! ctype_digit((string) $id) || (int) $id < 1)
             || ($refresh !== null && trim((string) $refresh) === '')) {
-            $this->error('Supply either explicit positive --section IDs or one --run; a refresh reason must be nonblank.');
+            $this->error('Supply exactly one of explicit positive --section IDs, one --run or --unassessed; a refresh reason must be nonblank.');
 
             return self::FAILURE;
         }
         $refresh = $refresh === null ? null : trim((string) $refresh);
         $query = ServiceSection::query()->notSuperseded();
-        if ($run !== null) {
+        if ($unassessed) {
+            $query->where('section_type', ServiceSectionType::ShortTalk->value);
+        } elseif ($run !== null) {
             $query->where('media_processing_log_id', (int) $run)->where('section_type', ServiceSectionType::ShortTalk->value);
         } else {
             $query->whereKey(array_map(intval(...), $ids));
@@ -44,6 +48,9 @@ class ProposeTalkTypesCommand extends Command
         $count = 0;
         $seen = [];
         foreach ($query->orderBy('id')->lazyById() as $section) {
+            if ($unassessed && ! $this->awaitsAssessment($proposer, $section, $refresh)) {
+                continue;
+            }
             $count++;
             $seen[] = $section->id;
             try {
@@ -67,7 +74,7 @@ class ProposeTalkTypesCommand extends Command
                 $this->error($section->id.' failed: '.$exception->getMessage());
             }
         }
-        if ($run === null) {
+        if ($run === null && ! $unassessed) {
             foreach (array_diff(array_unique(array_map(intval(...), $ids)), $seen) as $missingId) {
                 $this->line($missingId.' skipped: missing_or_superseded');
             }
@@ -78,6 +85,22 @@ class ProposeTalkTypesCommand extends Command
         $this->info(($this->option('apply') ? 'Apply' : 'Preview').' finished: '.$count.' selected section(s).');
 
         return $failed ? self::FAILURE : self::SUCCESS;
+    }
+
+    /**
+     * An unanswered talk awaits assessment until it has been attempted against its current
+     * input. A build failure selects it, so the attempt reports the error.
+     */
+    private function awaitsAssessment(TalkTypeProposer $proposer, ServiceSection $section, ?string $refresh): bool
+    {
+        if ($section->hasResolvedTalkType() || $section->isWithheldTalk()) {
+            return false;
+        }
+        try {
+            return $proposer->lastAttemptedInputHash($section) !== $proposer->input($section, $refresh)->inputHash();
+        } catch (Throwable) {
+            return true;
+        }
     }
 
     private function automaticOutcome(ServiceSection $section): string

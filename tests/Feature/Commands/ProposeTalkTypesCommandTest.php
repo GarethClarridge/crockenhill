@@ -16,6 +16,7 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\TalkTypeProposer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
@@ -250,6 +251,104 @@ class ProposeTalkTypesCommandTest extends TestCase
         $before = $section->fresh()->getRawOriginal();
         $this->artisan('service:propose-talk-types', ['--section' => [$section->id], '--apply' => true])->assertSuccessful();
         $this->assertSame($before, $section->fresh()->getRawOriginal());
+    }
+
+    /**
+     * Settled edge work (a song's musical introduction, lyric edge extension, publication
+     * boundaries) deliberately leaves neighbours overlapping at their shared edge. That is a
+     * settled outline, not an unstable one; 73 talks went unassessed locally because of it.
+     */
+    #[Test]
+    public function an_edge_overlap_left_by_settled_edge_work_does_not_block_a_proposal(): void
+    {
+        $section = $this->section();
+        ServiceSection::factory()->create(['media_processing_log_id' => $section->media_processing_log_id, 'church_service_item_id' => null, 'section_order' => 2, 'section_type' => ServiceSectionType::Song, 'start_time' => 150, 'end_time' => 400]);
+        $this->mock(TalkTypeClassifier::class)->shouldReceive('classify')->once()->andReturn($this->answer());
+
+        $this->artisan('service:propose-talk-types', ['--section' => [$section->id], '--apply' => true])
+            ->expectsOutputToContain($section->id.' stored')->assertSuccessful();
+
+        $this->assertSame('church_update', $section->fresh()->metadata->talkType->raw['proposed']);
+    }
+
+    #[Test]
+    public function a_refused_chain_attempt_records_why_and_against_which_input(): void
+    {
+        $section = $this->section();
+        ServiceSection::factory()->create(['media_processing_log_id' => $section->media_processing_log_id, 'church_service_item_id' => null, 'section_order' => 2, 'section_type' => ServiceSectionType::Sermon, 'start_time' => 120, 'end_time' => 900]);
+        $section->processingLog->update(['status' => ProcessingStatus::Processing]);
+        $this->mock(TalkTypeClassifier::class)->shouldNotReceive('classify');
+        Log::spy();
+
+        (new ProposeSectionTalkTypes($section->processingLog->fresh()))->handle(app(TalkTypeProposer::class));
+
+        $record = $section->fresh()->metadata->toArray()['talk_type_assessment'] ?? null;
+        $this->assertSame(['unstable_outline'], $record['skipped_reasons'] ?? null);
+        $this->assertSame(app(TalkTypeProposer::class)->input($section)->inputHash(), $record['input_hash']);
+        $this->assertNull($section->fresh()->metadata->talkType);
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => $message === 'Talk-type assessment refused for a section'
+            && $context['section_id'] === $section->id && $context['reasons'] === ['unstable_outline']);
+    }
+
+    #[Test]
+    public function a_stored_proposal_clears_an_earlier_refusal_record(): void
+    {
+        $section = $this->section();
+        $section->update(['metadata' => [...$section->metadata->toArray(), 'talk_type_assessment' => ['skipped_reasons' => ['unstable_outline'], 'input_hash' => 'old', 'at' => now()->toIso8601String()]]]);
+        $this->mock(TalkTypeClassifier::class)->shouldReceive('classify')->once()->andReturn($this->answer());
+
+        app(TalkTypeProposer::class)->propose($section);
+
+        $this->assertArrayNotHasKey('talk_type_assessment', $section->fresh()->metadata->toArray());
+    }
+
+    /**
+     * Outlines change through many routes (merges, ensemble answers, edge work, re-detection);
+     * the sweep catches every one by comparing each talk's current input with its last attempt.
+     */
+    #[Test]
+    public function the_unassessed_sweep_proposes_only_talks_whose_input_changed_since_their_last_attempt(): void
+    {
+        $this->mock(TalkTypeClassifier::class)->shouldReceive('classify')->times(4)->andReturn($this->answer());
+        $proposer = app(TalkTypeProposer::class);
+        $missing = $this->section();
+        $current = $this->section();
+        $changed = $this->section();
+        $answered = $this->section();
+        $refused = $this->section();
+        ServiceSection::factory()->create(['media_processing_log_id' => $refused->media_processing_log_id, 'church_service_item_id' => null, 'section_order' => 2, 'section_type' => ServiceSectionType::Sermon, 'start_time' => 120, 'end_time' => 900]);
+        $proposer->propose($current);
+        $proposer->propose($changed);
+        $answered->update(['metadata' => [...$answered->metadata->toArray(), 'talk_type' => ['proposed' => 'church_update', 'reviewed' => ['value' => 'testimony', 'source' => 'operator']]]]);
+        ServiceSection::factory()->create(['media_processing_log_id' => $changed->media_processing_log_id, 'church_service_item_id' => null, 'section_order' => 2, 'section_type' => ServiceSectionType::Song, 'start_time' => 200, 'end_time' => 260]);
+        $currentBefore = $current->fresh()->getRawOriginal();
+        $answeredBefore = $answered->fresh()->getRawOriginal();
+        $refusedBefore = $refused->fresh()->getRawOriginal();
+
+        $this->artisan('service:propose-talk-types', ['--unassessed' => true])
+            ->expectsOutputToContain($missing->id.' eligible new')
+            ->expectsOutputToContain($changed->id.' eligible changed')
+            ->expectsOutputToContain($refused->id.' skipped: unstable_outline')
+            ->doesntExpectOutputToContain($current->id.' eligible')
+            ->doesntExpectOutputToContain($answered->id.' eligible')
+            ->assertSuccessful();
+        $this->assertNull($missing->fresh()->metadata->talkType);
+
+        $this->artisan('service:propose-talk-types', ['--unassessed' => true, '--apply' => true])->assertSuccessful();
+
+        $this->assertSame('church_update', $missing->fresh()->metadata->talkType->raw['proposed']);
+        $this->assertCount(1, $changed->fresh()->metadata->talkType->raw['proposal_history']);
+        $this->assertSame($currentBefore, $current->fresh()->getRawOriginal());
+        $this->assertSame($answeredBefore, $answered->fresh()->getRawOriginal());
+        $this->assertSame($refusedBefore, $refused->fresh()->getRawOriginal());
+    }
+
+    #[Test]
+    public function the_unassessed_sweep_excludes_explicit_selection(): void
+    {
+        $section = $this->section();
+        $this->artisan('service:propose-talk-types', ['--unassessed' => true, '--section' => [$section->id]])->assertFailed();
+        $this->artisan('service:propose-talk-types', ['--unassessed' => true, '--run' => $section->media_processing_log_id])->assertFailed();
     }
 
     #[Test]

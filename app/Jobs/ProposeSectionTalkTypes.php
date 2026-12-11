@@ -56,6 +56,10 @@ class ProposeSectionTalkTypes extends ProcessingJob implements ShouldQueue
                 if ($result === 'failed') {
                     Log::warning('Talk-type assessment exhausted its attempts', ['section_id' => $section->id]);
                 }
+                if ($result === 'ineligible') {
+                    $reasons = $proposer->recordRefusal($section, settledInChain: true);
+                    Log::warning('Talk-type assessment refused for a section', ['section_id' => $section->id, 'reasons' => $reasons]);
+                }
             } catch (Throwable $exception) {
                 Log::warning('Talk-type proposal failed for a section', ['section_id' => $section->id, 'exception' => $exception]);
             }
