@@ -10,7 +10,6 @@ use App\Enums\SermonService;
 use App\Events\ChurchServiceCanonicalListChanged;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
-use App\Models\User;
 use App\Services\ChurchService\ChurchServiceCanonicalStateService;
 use App\Services\ChurchService\ChurchServiceCanonicalUpdateService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
