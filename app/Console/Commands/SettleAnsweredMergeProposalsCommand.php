@@ -142,7 +142,7 @@ class SettleAnsweredMergeProposalsCommand extends Command
             return [...$result, 'standing_reasons' => $standing, 'reason' => 'A staging reason still stands.'];
         }
 
-        $described = $rowChanges->describe($service->items()->get(), $projection);
+        $described = $rowChanges->describe($service, $service->items()->get(), $projection);
         $result = [...$result, ...$described];
         $changesRows = ProjectionRowChanges::changesAnything($described);
 

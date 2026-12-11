@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Actions\IngestChurchServiceSourceRevision;
 use App\Enums\ChurchServiceProposalStatus;
+use App\Enums\ChurchServiceSource;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
@@ -157,6 +158,10 @@ class WithdrawOldSyncConflictFlagsCommand extends Command
             return [...$result, 'reason' => 'The projection raises '.count($projection->conflicts).' conflict(s).'];
         }
 
+        if ($projection->sourceSummary === ChurchServiceSource::Manual->value) {
+            return [...$result, 'reason' => 'The projection is manual, and only an automatic projection withdraws this reason.'];
+        }
+
         $unexplained = $ingest->unexplainedLegacyItems($service, $projection);
 
         if ($unexplained->isNotEmpty()) {
@@ -167,7 +172,7 @@ class WithdrawOldSyncConflictFlagsCommand extends Command
             ];
         }
 
-        $described = $rowChanges->describe($items, $projection);
+        $described = $rowChanges->describe($service, $items, $projection);
         $result = [...$result, ...$described];
         $changesRows = ProjectionRowChanges::changesAnything($described);
 

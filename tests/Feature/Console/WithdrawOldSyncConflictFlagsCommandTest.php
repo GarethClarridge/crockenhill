@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Tests\Feature\Console;
 
 use App\Enums\ChurchServiceItemSource;
+use App\Enums\ChurchServiceSource;
 use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionType;
 use App\Events\ChurchServiceCanonicalListChanged;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
+use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\LivestreamChurchServiceProjectionService;
@@ -144,6 +146,39 @@ class WithdrawOldSyncConflictFlagsCommandTest extends TestCase
         $this->assertSame('withdrawn', $this->report()['services'][0]['outcome']);
         $this->assertNull(ChurchServiceItem::query()->find($duplicate->id));
         $this->assertFalse($churchService->fresh()?->needs_review);
+    }
+
+    #[Test]
+    public function a_stale_hash_whose_projection_would_rewrite_the_service_summary_holds_the_service(): void
+    {
+        $churchService = $this->flaggedByTheOldSync($this->serviceProjectedByARun());
+        $churchService->forceFill(['summary' => 'A summary written by hand.', 'canonical_hash' => hash('sha256', 'older projection')])->saveQuietly();
+
+        $this->artisan('service:withdraw-old-sync-conflict-flags', ['--apply' => true, '--report' => self::REPORT])->assertSuccessful();
+
+        $entry = $this->report()['services'][0];
+        $this->assertSame('held', $entry['outcome']);
+        $this->assertSame('Re-applying the projection would change what the service shows.', $entry['reason']);
+        $this->assertSame(['Service summary: "A summary written by hand." → null'], $entry['changes']);
+        $this->assertSame('A summary written by hand.', $churchService->fresh()?->summary);
+        $this->assertSame(ServiceReviewRecheck::OLD_SYNC_CONFLICT_REASON, $churchService->fresh()?->review_reason);
+    }
+
+    #[Test]
+    public function a_manual_projection_holds_the_service_because_only_an_automatic_one_withdraws_the_reason(): void
+    {
+        $churchService = $this->flaggedByTheOldSync($this->serviceProjectedByARun());
+        ChurchServiceSourceRecord::factory()->create([
+            'church_service_id' => $churchService->id,
+            'source' => ChurchServiceSource::Manual,
+        ]);
+
+        $this->artisan('service:withdraw-old-sync-conflict-flags', ['--apply' => true, '--report' => self::REPORT])->assertSuccessful();
+
+        $entry = $this->report()['services'][0];
+        $this->assertSame('held', $entry['outcome']);
+        $this->assertSame('The projection is manual, and only an automatic projection withdraws this reason.', $entry['reason']);
+        $this->assertSame(ServiceReviewRecheck::OLD_SYNC_CONFLICT_REASON, $churchService->fresh()?->review_reason);
     }
 
     #[Test]

@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Services\ChurchService;
 
 use App\Data\ChurchServiceProjection;
+use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
- * What applying a projection would change on a service's rows, in words an operator can check:
- * rows added, rows removed, and the title, type, song, section or order of the rows it keeps.
+ * What applying a projection would change on a service, in words an operator can check: rows
+ * added, rows removed, the title, type, song, section or order of the rows it keeps, and the
+ * service's summary, notices and chapter markers, which the persister rewrites whenever the
+ * projection's hash differs from the stored one.
  * Read-only; the one-shot settlement commands hold a service whose list would change.
  */
 class ProjectionRowChanges
@@ -21,13 +24,16 @@ class ProjectionRowChanges
      * @param  Collection<int, ChurchServiceItem>  $items
      * @return array{changes: list<string>, added: list<string>, removed: list<string>}
      */
-    public function describe(Collection $items, ChurchServiceProjection $projection): array
+    public function describe(ChurchService $churchService, Collection $items, ChurchServiceProjection $projection): array
     {
         $claims = $this->persister->claims($items, $projection->items);
         $claimedIds = collect($claims)->map(fn (ChurchServiceItem $item): int => $item->id)->all();
 
         return [
-            'changes' => $this->contentChanges($items, $claims, $projection->items),
+            'changes' => [
+                ...$this->serviceContentChanges($churchService, $projection),
+                ...$this->contentChanges($items, $claims, $projection->items),
+            ],
             'added' => array_values(collect($projection->items)
                 ->reject(fn (array $item, int $index): bool => isset($claims[$index]))
                 ->map(fn (array $item): string => "{$item['title']} [{$item['source']}]")
@@ -86,6 +92,31 @@ class ProjectionRowChanges
 
         if ($projectedOrder !== $currentOrder) {
             $changes[] = 'The order of the rows changes.';
+        }
+
+        return $changes;
+    }
+
+    /**
+     * The persister leaves service content alone while the stored hash matches the projection's.
+     *
+     * @return list<string>
+     */
+    private function serviceContentChanges(ChurchService $churchService, ChurchServiceProjection $projection): array
+    {
+        if ($churchService->canonical_hash === $projection->hash) {
+            return [];
+        }
+
+        $changes = [];
+
+        foreach (['summary' => 'summary', 'notices' => 'notices', 'chapter_markers' => 'chapter markers'] as $field => $label) {
+            $before = $churchService->getAttribute($field);
+            $after = $projection->serviceContent[$field] ?? null;
+
+            if (json_encode($before) !== json_encode($after)) {
+                $changes[] = "Service {$label}: ".json_encode($before).' → '.json_encode($after);
+            }
         }
 
         return $changes;
