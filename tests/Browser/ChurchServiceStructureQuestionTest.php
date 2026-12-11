@@ -74,7 +74,7 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
                 ->assertSeeIn('[data-ensemble-recorded]', $promised);
         });
 
-        $ruling = $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble_rulings'][0] ?? null;
+        $ruling = $log->fresh()?->processing_metadata?->raw['service_structure_ensemble_rulings'][0] ?? null;
         $this->assertIsArray($ruling);
         $this->assertSame('Luke 15:1-10', $ruling['resolution']['sections'][0]['reading_reference']);
         $this->assertSame($promised, EnsembleAnswerWording::recorded($ruling));

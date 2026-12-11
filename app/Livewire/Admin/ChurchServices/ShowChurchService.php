@@ -89,6 +89,9 @@ class ShowChurchService extends Component
     /** @var array<int, string> What happened instead of a sermon, by held processing run */
     public array $noSermonExplanation = [];
 
+    /** The run whose structure question was just answered, so its recorded answers stay open to read back. */
+    public ?int $ensembleAnsweredRunId = null;
+
     #[Url(except: false)]
     public bool $edit = false;
 
@@ -386,6 +389,7 @@ class ShowChurchService extends Component
 
         unset($this->ensembleCorrections[$questionId]);
         unset($this->ensembleAbsenceExplanation[$questionId]);
+        $this->ensembleAnsweredRunId = $log->id;
 
         $released = $kind !== 'defer'
             && ($result['sections_synced'] ?? false) === true

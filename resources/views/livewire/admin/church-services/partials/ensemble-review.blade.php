@@ -197,7 +197,7 @@ vendor/bin/sail artisan sermons:re-extract {{ $panel['processing_id'] }} --apply
     @endforeach
 
     @if($panel['recorded'] !== [])
-        <details class="text-sm" @if($panel['questions'] !== [] || $panel['awaiting_recut']) open @endif>
+        <details class="text-sm" @if($panel['questions'] !== [] || $panel['awaiting_recut'] || $ensembleAnsweredRunId === $run->id) open @endif>
             <summary class="min-h-11 cursor-pointer font-medium text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal">Recorded answers ({{ count($panel['recorded']) }})</summary>
             <ul class="space-y-1" data-ensemble-recorded>
                 @foreach($panel['recorded'] as $answer)
