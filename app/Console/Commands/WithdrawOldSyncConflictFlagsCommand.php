@@ -11,10 +11,10 @@ use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\ChurchServiceProjectionPersister;
 use App\Services\ChurchService\ChurchServiceProjector;
+use App\Services\ChurchService\ProjectionRowChanges;
 use App\Services\ChurchService\ServiceReviewRecheck;
 use App\Support\CanonicalJson;
 use Illuminate\Console\Command;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -50,6 +50,7 @@ class WithdrawOldSyncConflictFlagsCommand extends Command
         ChurchServiceProjectionPersister $persister,
         IngestChurchServiceSourceRevision $ingest,
         ServiceReviewRecheck $recheck,
+        ProjectionRowChanges $rowChanges,
     ): int {
         $reportPath = ltrim((string) $this->option('report'), '/');
 
@@ -78,6 +79,7 @@ class WithdrawOldSyncConflictFlagsCommand extends Command
                 $persister,
                 $ingest,
                 $recheck,
+                $rowChanges,
             ));
         }
 
@@ -116,6 +118,7 @@ class WithdrawOldSyncConflictFlagsCommand extends Command
         ChurchServiceProjectionPersister $persister,
         IngestChurchServiceSourceRevision $ingest,
         ServiceReviewRecheck $recheck,
+        ProjectionRowChanges $rowChanges,
     ): array {
         $service = ChurchService::query()->whereKey($churchService->id)->lockForUpdate()->firstOrFail();
         $items = $service->items()->get();
@@ -160,23 +163,13 @@ class WithdrawOldSyncConflictFlagsCommand extends Command
             return [
                 ...$result,
                 'reason' => 'Rows no source evidence accounts for.',
-                'unexplained' => array_values($unexplained->map(fn (ChurchServiceItem $item): string => $this->label($item))->all()),
+                'unexplained' => array_values($unexplained->map(fn (ChurchServiceItem $item): string => $rowChanges->label($item))->all()),
             ];
         }
 
-        $claims = $persister->claims($items, $projection->items);
-        $claimedIds = collect($claims)->map(fn (ChurchServiceItem $item): int => $item->id)->all();
-        $added = array_values(collect($projection->items)
-            ->reject(fn (array $item, int $index): bool => isset($claims[$index]))
-            ->map(fn (array $item): string => "{$item['title']} [{$item['source']}]")
-            ->all());
-        $removed = array_values($items
-            ->reject(fn (ChurchServiceItem $item): bool => in_array($item->id, $claimedIds, true))
-            ->map(fn (ChurchServiceItem $item): string => $this->label($item))
-            ->all());
-        $changes = $this->contentChanges($items, $claims, $projection->items);
-        $result = [...$result, 'changes' => $changes, 'added' => $added, 'removed' => $removed];
-        $changesRows = $changes !== [] || $added !== [] || $removed !== [];
+        $described = $rowChanges->describe($items, $projection);
+        $result = [...$result, ...$described];
+        $changesRows = ProjectionRowChanges::changesAnything($described);
 
         if ($changesRows && ! $acceptChanges) {
             return [...$result, 'reason' => 'Re-applying the projection would change what the service shows.'];
@@ -198,47 +191,5 @@ class WithdrawOldSyncConflictFlagsCommand extends Command
         }
 
         return $result;
-    }
-
-    /**
-     * What re-applying would change on the rows it keeps.
-     *
-     * @param  Collection<int, ChurchServiceItem>  $items
-     * @param  array<int, ChurchServiceItem>  $claims
-     * @param  list<array<string, mixed>>  $projectedItems
-     * @return list<string>
-     */
-    private function contentChanges(Collection $items, array $claims, array $projectedItems): array
-    {
-        $changes = [];
-
-        foreach ($claims as $index => $row) {
-            $projected = $projectedItems[$index];
-
-            foreach (['title', 'type', 'song_id', 'livestream_service_section_id'] as $field) {
-                $before = $row->getAttribute($field);
-                $after = $projected[$field] ?? null;
-
-                if ((string) $before !== (string) $after) {
-                    $changes[] = "{$this->label($row)} {$field}: ".json_encode($before).' → '.json_encode($after);
-                }
-            }
-        }
-
-        ksort($claims);
-        $projectedOrder = collect($claims)->map(fn (ChurchServiceItem $row): int => $row->id)->values()->all();
-        $currentOrder = $items->sortBy('position')->pluck('id')
-            ->filter(fn (int $id): bool => in_array($id, $projectedOrder, true))->values()->all();
-
-        if ($projectedOrder !== $currentOrder) {
-            $changes[] = 'The order of the rows changes.';
-        }
-
-        return $changes;
-    }
-
-    private function label(ChurchServiceItem $item): string
-    {
-        return "{$item->title} [{$item->source?->value}]";
     }
 }

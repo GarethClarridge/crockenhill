@@ -308,6 +308,23 @@ class IngestChurchServiceSourceRevision
             return [];
         }
 
+        return $this->standingReasons($churchService, $records, $projection, $hasUnnormalizedLegacyItems);
+    }
+
+    /**
+     * Why machine evidence on this service would stage rather than apply, judged on the evidence
+     * now on record. Empty means a new machine revision would apply directly.
+     *
+     * @param  Collection<int, ChurchServiceSourceRecord>  $records
+     * @return list<array<string, mixed>>
+     */
+    public function standingReasons(
+        ChurchService $churchService,
+        Collection $records,
+        ChurchServiceProjection $projection,
+        ?bool $hasUnnormalizedLegacyItems = null,
+    ): array {
+        $hasUnnormalizedLegacyItems ??= $this->hasUnexplainedLegacyItems($churchService, $projection);
         $reasons = [];
 
         if ($churchService->reviewed_canonical_revision !== null) {
@@ -395,8 +412,9 @@ class IngestChurchServiceSourceRevision
             $churchService->sourceRecords()->with(['assertions', 'assertions.sourceRecord'])->get(),
         );
         $explainedIds = [];
+        $claims = $this->persister->claims($items, $projection->items);
 
-        foreach ($this->persister->claims($items, $projection->items) as $index => $claimed) {
+        foreach ($claims as $index => $claimed) {
             $projected = $projection->items[$index];
             $sources = $projected['metadata']['source_assertion_sources'] ?? [];
 
@@ -412,7 +430,46 @@ class IngestChurchServiceSourceRevision
             }
         }
 
-        return $unevidenced->reject(fn (ChurchServiceItem $item): bool => in_array($item->id, $explainedIds, true))->values();
+        return $unevidenced
+            ->reject(fn (ChurchServiceItem $item): bool => in_array($item->id, $explainedIds, true)
+                || $this->isCollapsedPlannedCopy($item, $claims, $projection->items))
+            ->values();
+    }
+
+    /**
+     * Whether a planned row is the second copy of an item the projection builds from its own source
+     * and another row takes. The July import wrote the plan's "He Is Exalted #485" and the run wrote
+     * the heard "He is exalted"; the projection joins plan and observation into one item, and the
+     * heard row keeps it by its section (service 415 and five others, journey 2, 2026-12-10). The
+     * planned row is rebuilt from its own evidence into that row, so removing it loses nothing.
+     *
+     * @param  array<int, ChurchServiceItem>  $claims
+     * @param  array<int, array<string, mixed>>  $projectedItems
+     */
+    private function isCollapsedPlannedCopy(ChurchServiceItem $row, array $claims, array $projectedItems): bool
+    {
+        if (! in_array($row->source, [ChurchServiceItemSource::OpenLp, ChurchServiceItemSource::Email], true)) {
+            return false;
+        }
+
+        foreach ($claims as $index => $claimed) {
+            $item = $projectedItems[$index];
+
+            if ($claimed->is($row) || ! in_array($row->source->value, $item['metadata']['source_assertion_sources'] ?? [], true)) {
+                continue;
+            }
+
+            if ($row->song_id !== null && $row->song_id === ($item['song_id'] ?? null)) {
+                return true;
+            }
+
+            if ($row->type === $item['type']
+                && array_intersect(array_filter([$row->title, $row->source_title]), array_filter([$item['title'], $item['source_title'] ?? null])) !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -442,6 +499,10 @@ class IngestChurchServiceSourceRevision
             return;
         }
 
+        if ($this->repeatsWhatWasReviewed($stagingReasons, $triggerSourceRecord, $machineRecords, $projection)) {
+            return;
+        }
+
         $churchService->forceFill([
             'needs_review' => true,
             'review_reason' => 'projection_requires_review',
@@ -463,6 +524,62 @@ class IngestChurchServiceSourceRevision
             'conflicts' => $stagingReasons,
             'status' => ChurchServiceProposalStatus::Pending,
         ]);
+    }
+
+    /**
+     * Whether a revision on a reviewed service only repeats what its machine evidence already said.
+     *
+     * A person's review is a manual record, and the projection then follows that record alone, so
+     * the machine projection never hashes like the canonical list: every later upload looked like a
+     * disagreement, and an OpenLP file that agreed with the reviewed email reopened the review
+     * (service review backlog plan, journey 2, 2026-12-10). The person ruled on the machine evidence
+     * as it stood, so the question is whether this revision changes what that evidence says. Only
+     * the reviewed-service reason may be waived this way; a conflict, rows no evidence explains or
+     * an incomplete audit still stage.
+     *
+     * @param  list<array<string, mixed>>  $stagingReasons
+     * @param  Collection<int, ChurchServiceSourceRecord>  $machineRecords
+     */
+    private function repeatsWhatWasReviewed(
+        array $stagingReasons,
+        ChurchServiceSourceRecord $trigger,
+        Collection $machineRecords,
+        ChurchServiceProjection $projection,
+    ): bool {
+        if (array_column($stagingReasons, 'kind') !== ['reviewed_service']) {
+            return false;
+        }
+
+        $earlierRecords = $machineRecords
+            ->reject(fn (ChurchServiceSourceRecord $record): bool => $record->is($trigger))
+            ->values();
+
+        if ($earlierRecords->isEmpty()) {
+            return false;
+        }
+
+        $earlier = $this->projector->project($earlierRecords);
+
+        return $earlier->conflicts === []
+            && $this->visibleContent($earlier) === $this->visibleContent($projection);
+    }
+
+    /**
+     * What a projection would show: each item's place, kind, title, song and reading, without the
+     * provenance a new source adds to an item it agrees with.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function visibleContent(ChurchServiceProjection $projection): array
+    {
+        return array_map(static fn (array $item): array => [
+            'position' => $item['position'] ?? null,
+            'type' => $item['type'] ?? null,
+            'section_type' => $item['section_type'] ?? null,
+            'title' => $item['title'] ?? null,
+            'song_id' => $item['song_id'] ?? null,
+            'canonical_identity' => $item['canonical_identity'] ?? null,
+        ], $projection->items);
     }
 
     /**

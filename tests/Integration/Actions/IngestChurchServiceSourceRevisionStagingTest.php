@@ -88,6 +88,58 @@ class IngestChurchServiceSourceRevisionStagingTest extends TestCase
         $this->assertTrue($service->items()->sole()->hasNormalizedEvidence());
     }
 
+    /**
+     * Service 415: the July import's planned "He Is Exalted #485" row and the run's heard "He is
+     * exalted" row are one song, and the projection builds one item from the plan and the
+     * observation. The heard row takes that item by its section, so the planned row is the copy
+     * the projection collapses, not a row no evidence explains (service review backlog plan,
+     * journey 2, 2026-12-10). Six services were held on exactly this.
+     */
+    #[Test]
+    public function a_planned_row_the_projection_merges_into_the_heard_row_is_explained(): void
+    {
+        $service = ChurchService::factory()->create();
+        $planned = ChurchServiceItem::factory()->for($service, 'churchService')->create([
+            'position' => 1,
+            'type' => 'songs',
+            'title' => 'He Is Exalted',
+            'source' => ChurchServiceItemSource::OpenLp,
+        ]);
+        $heard = $this->livestreamRow($service, 'run-415', 'He Is Exalted', 'song', 'songs');
+
+        $this->ingest($service, ChurchServiceSource::OpenLp, [
+            $this->item(1, 'songs', 'He Is Exalted'),
+        ]);
+
+        $service->refresh();
+        $this->assertSame([], $service->mergeProposals()->get()->all());
+        $this->assertSame([$heard->id], $service->items()->pluck('id')->all(), 'The heard row keeps its section link.');
+        $this->assertSoftDeleted($planned);
+        $this->assertSame(['livestream', 'openlp'], collect($service->items()->sole()->metadata['source_assertion_sources'])->sort()->values()->all());
+    }
+
+    #[Test]
+    public function a_planned_row_with_a_different_title_from_the_merged_item_still_stages(): void
+    {
+        $service = ChurchService::factory()->create();
+        ChurchServiceItem::factory()->for($service, 'churchService')->create([
+            'position' => 1,
+            'type' => 'songs',
+            'title' => 'Before The Throne',
+            'source' => ChurchServiceItemSource::OpenLp,
+        ]);
+        $this->livestreamRow($service, 'run-416', 'He Is Exalted', 'song', 'songs');
+
+        $this->ingest($service, ChurchServiceSource::OpenLp, [
+            $this->item(1, 'songs', 'He Is Exalted'),
+        ]);
+
+        $this->assertContains(
+            'unnormalized_legacy_items',
+            array_column($service->mergeProposals()->firstOrFail()->conflicts, 'kind'),
+        );
+    }
+
     #[Test]
     public function a_legacy_row_claimed_only_by_another_sources_evidence_still_stages(): void
     {
@@ -441,7 +493,7 @@ class IngestChurchServiceSourceRevisionStagingTest extends TestCase
      * A row a livestream run projected directly, with that run's observation recorded unprojected,
      * as the livestream projection leaves it.
      */
-    private function livestreamRow(ChurchService $service, string $processingId, string $title = 'Welcome', ?string $sectionType = null): ChurchServiceItem
+    private function livestreamRow(ChurchService $service, string $processingId, string $title = 'Welcome', ?string $sectionType = null, string $type = 'custom'): ChurchServiceItem
     {
         $section = ServiceSection::factory()->create();
         app(IngestChurchServiceSourceRevision::class)->execute(
@@ -453,7 +505,7 @@ class IngestChurchServiceSourceRevisionStagingTest extends TestCase
                 assertions: app(ChurchServiceAssertionNormalizer::class)->normalize(
                     [[
                         'position' => 1,
-                        'type' => 'custom',
+                        'type' => $type,
                         'title' => $title,
                         'section_type' => $sectionType,
                         'livestream_processing_id' => $processingId,
@@ -468,7 +520,7 @@ class IngestChurchServiceSourceRevisionStagingTest extends TestCase
 
         return ChurchServiceItem::factory()->for($service, 'churchService')->create([
             'position' => $service->items()->count() + 1,
-            'type' => 'custom',
+            'type' => $type,
             'title' => $title,
             'source' => ChurchServiceItemSource::Livestream,
             'livestream_service_section_id' => $section->id,
