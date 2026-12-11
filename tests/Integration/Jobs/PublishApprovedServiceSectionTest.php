@@ -300,14 +300,11 @@ class PublishApprovedServiceSectionTest extends TestCase
         $sermonCreationService->expects($this->never())->method('createSermon');
         $this->instance(SermonCreationService::class, $sermonCreationService);
 
-        $job = new PublishApprovedServiceSection($section->id);
+        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Section classification changed since approval');
-
-        $job->handle(
-            app(SectionPublicationHandlerFactory::class),
-        );
+        // Back to approval rather than a failed job that leaves it approved with nothing to retry it.
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->fresh()->publication_status);
+        $this->assertNull($section->fresh()->published_sermon_id);
     }
 
     #[Test]
@@ -459,13 +456,76 @@ class PublishApprovedServiceSectionTest extends TestCase
         Storage::disk('public')->put('sermons/sections/14/video.mp4', 'video');
         Storage::disk('public')->put('sermons/audio/section-14.mp3', 'audio');
 
-        $job = new PublishApprovedServiceSection($section->id);
+        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Short talk speaker must be reviewed before publication');
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->fresh()->publication_status);
+        $this->assertSame(0, Sermon::query()->count());
+    }
 
-        $job->handle(
-            app(SectionPublicationHandlerFactory::class),
-        );
+    /**
+     * The reading cut with a talk publishes inside it, so a hold placed on the reading after the
+     * talk's approval must stop the talk too, and leave it where the operator will see why.
+     */
+    #[Test]
+    public function an_approved_talk_whose_paired_reading_was_then_held_returns_to_approval_unpublished(): void
+    {
+        $talk = $this->approvedTalk();
+        $reading = ServiceSection::factory()->create(['media_processing_log_id' => $talk->media_processing_log_id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 380.0, 'end_time' => 499.0]);
+        $talk->metadata = [...$talk->metadata->toArray(), 'reading_pairing' => ['include' => true, 'reading_section_id' => $reading->id, 'answered_by' => 'operator']];
+        $talk->save();
+        $this->approve($talk);
+        $reading->update(['metadata' => ['review_flags' => ['content_defect_hold']]]);
+
+        (new PublishApprovedServiceSection($talk->id))->handle(app(SectionPublicationHandlerFactory::class));
+
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $talk->fresh()->publication_status);
+        $this->assertSame(0, Sermon::query()->count());
+        Storage::disk('public')->assertExists('section-publications/41/section-41.mp3');
+    }
+
+    /** A testimony publishes only on the operator's consent, which an approval given to another type is not. */
+    #[Test]
+    public function an_approved_talk_retyped_as_a_testimony_returns_to_approval_unpublished(): void
+    {
+        $talk = $this->approve($this->approvedTalk());
+        $talk->metadata = [...$talk->metadata->toArray(), 'talk_type' => ['reviewed' => ['value' => TalkType::Testimony->value, 'source' => 'manual']]];
+        $talk->save();
+
+        (new PublishApprovedServiceSection($talk->id))->handle(app(SectionPublicationHandlerFactory::class));
+
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $talk->fresh()->publication_status);
+        $this->assertSame(0, Sermon::query()->count());
+    }
+
+    private function approvedTalk(): ServiceSection
+    {
+        Storage::fake('public');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+        Storage::disk('public')->put('section-publications/41/video.mp4', 'video');
+        Storage::disk('public')->put('section-publications/41/section-41.mp3', 'audio');
+        $run = MediaProcessingLog::factory()->livestream()->create(['extracted_date' => '2026-05-10', 'extracted_service' => SermonService::Morning->value]);
+
+        return ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'publication_status' => ServiceSectionPublicationStatus::Approved,
+            'extracted_video_path' => 'section-publications/41/video.mp4',
+            'extracted_audio_path' => 'section-publications/41/section-41.mp3',
+            'start_time' => 500.0,
+            'end_time' => 700.0,
+            'metadata' => [
+                'talk_speaker' => ['reviewed' => ['preacher_id' => null, 'preacher_name' => 'Visiting Speaker', 'source' => 'manual', 'confidence' => null]],
+                'talk_type' => ['reviewed' => ['value' => TalkType::ChildrensTalk->value, 'source' => 'manual']],
+                'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
+            ],
+        ]);
+    }
+
+    private function approve(ServiceSection $section): ServiceSection
+    {
+        $section->metadata = [...$section->metadata->toArray(), 'publication' => ['approved_signature' => $section->classificationSignature(), 'approved_at' => now()->toIso8601String()]];
+        $section->save();
+
+        return $section;
     }
 }
