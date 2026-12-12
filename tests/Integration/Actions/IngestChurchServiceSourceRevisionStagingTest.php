@@ -30,6 +30,47 @@ class IngestChurchServiceSourceRevisionStagingTest extends TestCase
     use DatabaseTransactions;
 
     #[Test]
+    public function an_email_reading_matches_the_same_passage_under_a_different_title(): void
+    {
+        $service = ChurchService::factory()->create();
+        $this->ingest($service, ChurchServiceSource::OpenLp, [
+            ['position' => 5, 'type' => 'bibles', 'title' => 'Joshua 1:1-9', 'source_title' => 'Joshua 1:1-9 New International Version', 'scripture_reference' => 'Joshua 1:1-9'],
+        ]);
+        $this->ingest($service, ChurchServiceSource::Email, [
+            [
+                'type' => 'bibles',
+                'section_type' => 'bible_reading',
+                'title' => 'Joshua 1:1-9',
+                'source_title' => 'Bible Reading: Joshua 1:1-9',
+                'metadata' => ['reading_reference' => 'Joshua 1:1-9'],
+            ],
+        ]);
+
+        $this->assertSame(['email', 'openlp'], $service->items()->sole()->metadata['source_assertion_sources']);
+    }
+
+    #[Test]
+    public function an_email_reprojection_does_not_restore_a_deleted_section_link(): void
+    {
+        $service = ChurchService::factory()->create();
+        $welcome = $this->livestreamRow($service, 'run-a');
+        $sectionId = $welcome->livestream_service_section_id;
+        $this->ingest($service, ChurchServiceSource::OpenLp, [$this->item(1, 'custom', 'Welcome')]);
+        ServiceSection::query()->findOrFail($sectionId)->delete();
+        $this->assertNull($welcome->refresh()->livestream_service_section_id);
+
+        $email = [$this->item(1, 'custom', 'Welcome'), $this->item(2, 'images', 'Notices')];
+        $this->ingest($service, ChurchServiceSource::Email, $email);
+        $this->ingest($service, ChurchServiceSource::Email, $email);
+
+        $this->assertSame(['Welcome', 'Notices'], $service->items()->orderBy('position')->pluck('title')->all());
+        $this->assertNull($welcome->refresh()->livestream_service_section_id);
+        $this->assertNull($welcome->metadata['livestream_service_section_id'] ?? null);
+        $record = $service->sourceRecords()->where('source', ChurchServiceSource::Livestream)->sole();
+        $this->assertSame($sectionId, $record->assertions()->sole()->metadata['livestream_service_section_id']);
+    }
+
+    #[Test]
     public function legacy_items_with_no_normalized_evidence_stage_a_proposal_instead_of_vanishing(): void
     {
         $service = ChurchService::factory()->create();
