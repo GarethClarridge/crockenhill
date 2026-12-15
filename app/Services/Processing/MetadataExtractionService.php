@@ -202,8 +202,7 @@ class MetadataExtractionService
     {
         try {
             $track = new GetId3($file);
-            $rawInfo = $track->extractInfo();
-            $info = is_array($rawInfo) ? $rawInfo : [];
+            $info = $track->extractInfo();
 
             // getID3 signals file-open failures via an 'error' key rather than throwing
             if (! empty($info['error'])) {
@@ -244,8 +243,7 @@ class MetadataExtractionService
     {
         try {
             $track = new GetId3($filePath);
-            $rawInfo = $track->extractInfo();
-            $info = is_array($rawInfo) ? $rawInfo : [];
+            $info = $track->extractInfo();
 
             $format = $this->extractFormat($info);
 
@@ -648,8 +646,7 @@ class MetadataExtractionService
     {
         try {
             $track = new GetId3($file);
-            $rawInfo = $track->extractInfo();
-            $info = is_array($rawInfo) ? $rawInfo : [];
+            $info = $track->extractInfo();
 
             $title = $track->getTitle();
             $preacher = $track->getArtist();
@@ -703,8 +700,7 @@ class MetadataExtractionService
     {
         try {
             $track = new GetId3($filePath);
-            $rawInfo = $track->extractInfo();
-            $info = is_array($rawInfo) ? $rawInfo : [];
+            $info = $track->extractInfo();
             $comments = isset($info['comments']) && is_array($info['comments'])
                 ? $info['comments']
                 : [];
