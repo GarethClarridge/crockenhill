@@ -20,7 +20,7 @@
   "author": "Gareth Clarridge",
   "license": "BSD-2-Clause",
   "devDependencies": {
-    "@lhci/cli": "^0.16.1",
+    "@lhci/cli": "^0.17.0",
     "@playwright/test": "1.66.0",
     "@tailwindcss/forms": "^0.5.11",
     "@tailwindcss/typography": "^0.5.20",
