@@ -135,9 +135,9 @@ class MediaProcessingRunTransitionServiceTest extends TestCase
     #[Test]
     public function it_confirms_a_manual_reviewed_sermon_segment(): void
     {
-        $log = MediaProcessingLog::factory()->livestream()->create();
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create();
 
-        $this->service->markForManualReview($log, 'no_qualifying_speech_block', 'Needs review.');
+        $this->assertTrue($this->service->markForManualReview($log, 'no_qualifying_speech_block', 'Needs review.'));
         $log->refresh();
 
         $this->assertTrue($this->service->confirmSermonSegment($log, 42, 7));
