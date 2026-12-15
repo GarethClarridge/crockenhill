@@ -4,11 +4,11 @@
 
 <section class="space-y-4 rounded-lg border border-amber-200 bg-amber-50/50 p-4" aria-labelledby="ensemble-review-{{ $run->id }}">
     <div>
-        <h3 id="ensemble-review-{{ $run->id }}" class="font-display text-xl text-gray-900">{{ $panel['questions'] === [] ? 'Structure answers' : 'Structure questions' }}</h3>
+        <h3 id="ensemble-review-{{ $run->id }}" class="font-display text-xl text-gray-900">{{ $panel['questions'] === [] ? 'Your answers' : 'Check the order of events' }}</h3>
         @if($panel['media_cut'])
-            <p class="mt-1 text-sm text-gray-700">This run's media is already cut. Answers are recorded without changing its sections, and the run stays held until it is re-cut with them applied.</p>
+            <p class="mt-1 text-sm text-gray-700">The clips are already prepared. We’ll save your answers. The administrator will need to make new clips before processing continues.</p>
         @elseif($panel['questions'] !== [])
-            <p class="mt-1 text-sm text-gray-700">Review each contested claim against the recording and transcript. Each answer updates the sections straight away; once every question is answered, a held run carries on.</p>
+            <p class="mt-1 text-sm text-gray-700">Choose the version you remember or listen below. Your answers update the order immediately. Processing can continue once you’ve answered them all.</p>
         @endif
         <p class="mt-1 text-xs text-gray-600">
             {{ count($panel['questions']) }} open · {{ $panel['deferred_count'] }} deferred · {{ $panel['stale_count'] }} stale answers · {{ $panel['applied_count'] }} applied answers

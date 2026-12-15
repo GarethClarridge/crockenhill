@@ -601,6 +601,63 @@ class SongEndEdgesTest extends TestCase
     }
 
     /**
+     * Journey 4, 1274 §3430 (heard 12-12, "includes 'please sit down'"): a song ending at a silence read no
+     * stems, so talking under the dying outro played on. With the cut's separation banked under the tail's
+     * window, the voice after the singing is taken out; the cut and its fade stay as they were.
+     */
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function voice_left_before_a_silence_cut_is_taken_out_without_moving_the_cut(bool $talking): void
+    {
+        $section = $this->smearedBenediction();
+        $before = app(CueSafeExtractionPlan::class)->forSection($section);
+        $cut = (float) $this->endEdge($before)['time'];
+        $this->bankStems($section, $cut,
+            $talking ? [[-60, -12, -22.0], [-12, -1.5, -90.0], [-1.5, 30, -55.0]] : [[-60, -12, -22.0], [-12, 30, -90.0]],
+            [[-60, 30, -30.0]], tailEnd: 4292.58);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $this->assertSame('song_end_silence', $this->endEdge($plan)['reason']);
+        $this->assertSame($before['segments'], $plan['segments']);
+        $this->assertSame($before['audio_fade_out'], $plan['audio_fade_out']);
+        if (! $talking) {
+            $this->assertNull($plan['audio_voice_removal']);
+
+            return;
+        }
+        $this->assertNotNull($plan['audio_voice_removal']);
+        $this->assertLessThanOrEqual($cut - 1.5, $plan['audio_voice_removal']['from']);
+        $this->assertGreaterThanOrEqual($cut - 12.0, $plan['audio_voice_removal']['from']);
+    }
+
+    /** The 1108 §4948 benediction above, whose song ends at the silence before it. */
+    private function smearedBenediction(): ServiceSection
+    {
+        $sung = ['start' => 4271.58, 'end' => 4276.58, 'text' => 'His wounds have made my answer.'];
+        $intro = ['start' => 4276.58, 'end' => 4292.58, 'text' => 'May I close the benediction.'];
+        $benediction = ['start' => 4292.58, 'end' => 4295.58, 'text' => 'May the grace of the Lord Jesus Christ'];
+        $section = $this->song(4122.57, 4292.58, [$sung, $intro, $benediction],
+            [[4100, 4288.7, self::LOUD], [4288.7, 4290.1, self::SILENT], [4290.1, 4290.6, -44.0], [4290.6, 4291.3, self::SILENT],
+                [4291.3, 4291.6, -44.0], [4291.6, 4293.4, self::SILENT], [4293.4, 4300, -35.0]],
+            timeline: [[4100, 4290, ...self::MUSIC], [4290, 4300, ...self::SPEECH]]);
+        $this->bank($section, 4292.58, [
+            ['start' => 4275.72, 'end' => 4280.09, 'word' => ' Let'],
+            ['start' => 4280.09, 'end' => 4282.51, 'word' => ' me'],
+            ['start' => 4283.09, 'end' => 4290.52, 'word' => ' close'],
+            ['start' => 4290.52, 'end' => 4290.65, 'word' => ' the'],
+            ['start' => 4291.14, 'end' => 4291.94, 'word' => ' benediction.'],
+            ['start' => 4292.22, 'end' => 4292.46, 'word' => ' In'],
+            ['start' => 4292.46, 'end' => 4292.82, 'word' => ' the'],
+            ['start' => 4293.36, 'end' => 4293.42, 'word' => ' grace'],
+            ['start' => 4293.42, 'end' => 4293.66, 'word' => ' of'],
+        ]);
+
+        return $section;
+    }
+
+    /**
      * Canary 12, 1108 §1896: "Thank you, Aled." is one 15 s cue ending at the section's end, its
      * words smeared over the silence after the singing. The song ends at that silence.
      */

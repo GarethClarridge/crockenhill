@@ -77,6 +77,50 @@ class SongTailLastLyric
         return $this->protectWords($words, $windows, $cut, $fadeOut, $lyrics, $nextLine, $timeline->windows, $start);
     }
 
+    /**
+     * Whether a song tail's decodes heard the song's own words between `$from` and `$to`: the voice there is
+     * singing, which no voice removal takes out (E28). Unlike {@see self::protect()} this places no cut, so a
+     * smeared word with no length of its own counts by where it sits (1959's "be our stronghold and our rock",
+     * replay 12-12, which a 15.7 s removal would have taken out of a silence end).
+     */
+    public function singsBetween(MediaProcessingLog $log, float $end, float $from, float $to, ?string $lyrics): bool
+    {
+        if ($lyrics === null || trim($lyrics) === '') {
+            return false;
+        }
+        $phrases = $this->phrases($this->terms($lyrics));
+        $evidence = app(OutputEdgeWordTimings::class);
+
+        try {
+            foreach (app(SongTailSpeechOnset::class)->windows($end, $log->duration) as $window) {
+                if ($this->singsIn($phrases, $evidence->read($log, $window)['words'], $from, $to)) {
+                    return true;
+                }
+            }
+        } catch (OutputEdgeTimingsMissing) {
+            return false;
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<string, list<string>>  $phrases
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     */
+    public function singsIn(array $phrases, array $words, float $from, float $to): bool
+    {
+        $lexical = $this->normaliseWords($words);
+        foreach ($lexical as $index => $word) {
+            if ($index >= 2 && $word['end'] >= $from && $word['start'] <= $to
+                && $this->sung($phrases, $this->term($lexical[$index - 2]['word']), $this->term($lexical[$index - 1]['word']), $this->term($word['word']))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** A final lyric corroborated by the existing two-window/music checks refutes earlier voice removal.
      *
      * @param  Ownership  $ownership

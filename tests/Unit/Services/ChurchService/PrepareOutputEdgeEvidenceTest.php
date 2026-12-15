@@ -67,22 +67,40 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
 
     /** WP19 R3: T stems use the replaced cut even when it was silence, and survive an outro move. */
     #[Test]
-    public function fade_cuts_include_a_tail_ends_replaced_cut(): void
+    public function song_end_cuts_include_a_tail_ends_replaced_cut(): void
     {
         $reader = (new \ReflectionClass(PrepareOutputEdgeEvidence::class))->newInstanceWithoutConstructor();
-        $method = new \ReflectionMethod($reader, 'fadeCuts');
+        $method = new \ReflectionMethod($reader, 'songEndCuts');
         $entry = ['edge' => 'end', 'reason' => SongTailSpeechOnset::REASON,
             'time' => 3775.26, 'original_time' => 3779.0,
             'replaced' => ['time' => 3772.51, 'reason' => 'song_end_silence']];
 
-        self::assertSame([['cut' => 3772.51, 'tail_end' => 3779.0]], $method->invoke($reader, [$entry]));
+        self::assertSame([['cut' => 3772.51, 'tail_end' => 3779.0, 'faded' => true]], $method->invoke($reader, [$entry]));
         $entry['time'] = 3773.8;
         $entry['song_end_outro'] = 'silence';
-        self::assertSame([['cut' => 3772.51, 'tail_end' => 3779.0]], $method->invoke($reader, [$entry]));
+        self::assertSame([['cut' => 3772.51, 'tail_end' => 3779.0, 'faded' => true]], $method->invoke($reader, [$entry]));
         $entry['replaced'] = null;
-        self::assertSame([['cut' => 3779.0, 'tail_end' => 3779.0]], $method->invoke($reader, [$entry]));
+        self::assertSame([['cut' => 3779.0, 'tail_end' => 3779.0, 'faded' => true]], $method->invoke($reader, [$entry]));
         $entry['edge'] = 'start';
         self::assertSame([], $method->invoke($reader, [$entry]));
+    }
+
+    /**
+     * Journey 4: every song end is separated, not only ends that fade into speech. A silence keeps the tail's
+     * stem window, so a later tail reading of it reuses the separation; only a fade into speech is decoded again.
+     */
+    #[Test]
+    public function song_end_cuts_separate_every_song_end_with_the_tail_window(): void
+    {
+        $reader = (new \ReflectionClass(PrepareOutputEdgeEvidence::class))->newInstanceWithoutConstructor();
+        $method = new \ReflectionMethod($reader, 'songEndCuts');
+
+        self::assertSame([['cut' => 734.407, 'tail_end' => 742.16]], $method->invoke($reader, [
+            ['edge' => 'end', 'reason' => 'song_end_silence', 'time' => 734.407, 'original_time' => 742.16],
+        ]));
+        self::assertSame([['cut' => 417.91, 'faded' => true]], $method->invoke($reader, [
+            ['edge' => 'end', 'reason' => 'song_end_speech', 'time' => 417.91, 'original_time' => 421.0],
+        ]));
     }
 
     #[Test]

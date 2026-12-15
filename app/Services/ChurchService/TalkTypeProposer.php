@@ -12,6 +12,7 @@ use App\Enums\ProcessingStatus;
 use App\Enums\TalkType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\SectionPublication\AnsweredTalkPublication;
 use App\Services\Processing\ProcessingPhaseRegistry;
 use Illuminate\Support\Sleep;
 use Throwable;
@@ -29,6 +30,7 @@ class TalkTypeProposer
         private readonly TalkTypeClassifier $classifier,
         private readonly ProposeTalkType $persistence,
         private readonly ProcessingPhaseRegistry $phases,
+        private readonly AnsweredTalkPublication $answeredTalks,
     ) {}
 
     public function input(ServiceSection $section, ?string $refreshReason = null): TalkTypeInput
@@ -73,18 +75,34 @@ class TalkTypeProposer
         } elseif (! $this->settledStandaloneRun($run)) {
             $reasons[] = 'unstable_run';
         }
-        $previousEnd = null;
-        $previousOrder = null;
+        $previous = null;
         foreach ($input->evidence['outline'] ?? [] as $entry) {
-            if (($previousEnd !== null && $entry['start'] < $previousEnd - 0.001)
-                || ($previousOrder !== null && $entry['section_order'] <= $previousOrder)) {
+            if ($previous !== null && ($entry['section_order'] <= $previous['section_order'] || $this->overlapsPastAnEdge($previous, $entry))) {
                 $reasons[] = 'unstable_outline';
             }
-            $previousEnd = $entry['end'];
-            $previousOrder = $entry['section_order'];
+            $previous = $entry;
         }
 
         return array_values(array_unique($reasons));
+    }
+
+    /**
+     * Settled edge work (a song's musical introduction, lyric edge extension, publication and
+     * sermon boundaries) leaves neighbours sharing an edge: all 39 distinct overlaps on the
+     * 2026-12-11 local corpus, 0–15 s, stayed short of both midpoints. An outline is unstable
+     * only when a neighbour reaches the middle of the other section.
+     *
+     * @param  array{start: float, end: float}  $earlier
+     * @param  array{start: float, end: float}  $later
+     */
+    private function overlapsPastAnEdge(array $earlier, array $later): bool
+    {
+        if ($later['start'] >= $earlier['end'] - 0.001) {
+            return false;
+        }
+
+        return $later['start'] <= ($earlier['start'] + $earlier['end']) / 2
+            || $earlier['end'] >= ($later['start'] + $later['end']) / 2;
     }
 
     /** @return 'stored'|'unchanged'|'stale'|'ineligible'|'failed' */
@@ -98,6 +116,7 @@ class TalkTypeProposer
         if (($current['input_hash'] ?? null) === $input->inputHash()
             && in_array($current['proposal_status'] ?? null, ['completed', 'unresolved'], true)) {
             $this->persistence->confirmStored($section->id);
+            $this->handOverAnsweredTalk($section, $settledInChain);
 
             return 'unchanged';
         }
@@ -119,7 +138,7 @@ class TalkTypeProposer
             );
         }
 
-        return $section->getConnection()->transaction(function () use ($input, $proposal, $settledInChain, $failed): string {
+        $outcome = $section->getConnection()->transaction(function () use ($input, $proposal, $settledInChain, $failed): string {
             MediaProcessingLog::query()->whereKey($input->provenance['run_id'])->lockForUpdate()->firstOrFail();
             if ($this->ineligibleReasons($input, $settledInChain) !== []) {
                 return 'ineligible';
@@ -128,6 +147,51 @@ class TalkTypeProposer
 
             return $outcome === 'stored' && $failed ? 'failed' : $outcome;
         });
+        if (in_array($outcome, ['stored', 'unchanged'], true)) {
+            $this->handOverAnsweredTalk($section, $settledInChain);
+        }
+
+        return $outcome;
+    }
+
+    /**
+     * Outside the chain nothing else revisits publication after an automatic confirmation. In the
+     * chain candidate preparation comes next and decides it; a publish queued from here would race
+     * that preparation's re-cut.
+     */
+    private function handOverAnsweredTalk(ServiceSection $section, bool $settledInChain): void
+    {
+        if (! $settledInChain && ($fresh = $section->fresh()) instanceof ServiceSection) {
+            $this->answeredTalks->afterAnswer($fresh);
+        }
+    }
+
+    /**
+     * Records on the section why it cannot be assessed now; returns the reasons recorded.
+     *
+     * @return list<string>
+     */
+    public function recordRefusal(ServiceSection $section, bool $settledInChain = false): array
+    {
+        $input = $this->input($section);
+        $reasons = $this->ineligibleReasons($input, $settledInChain);
+        if ($reasons !== []) {
+            $this->persistence->recordRefusal($section->id, $reasons, $input->inputHash());
+        }
+
+        return $reasons;
+    }
+
+    /**
+     * The input a talk was last attempted against: its stored proposal's, else a recorded
+     * refusal's. Null when it has never been attempted.
+     */
+    public function lastAttemptedInputHash(ServiceSection $section): ?string
+    {
+        $metadata = $section->metadata?->toArray() ?? [];
+        $hash = $metadata['talk_type']['input_hash'] ?? $metadata['talk_type_assessment']['input_hash'] ?? null;
+
+        return is_string($hash) ? $hash : null;
     }
 
     private function settledStandaloneRun(MediaProcessingLog $run): bool

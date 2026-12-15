@@ -77,7 +77,30 @@ class SongPublicationHandler implements SectionPublicationHandler
      */
     public function hasReusableExtractedMedia(ServiceSection $section): bool
     {
-        return app(ExtractedSectionMediaChecker::class)->hasExtractedMedia($section, $this->requiresAudioExtraction());
+        return app(ExtractedSectionMediaChecker::class)->hasExtractedMedia($section, $this->requiresAudioExtraction())
+            && ! $this->refusedAtTheBarePath($section);
+    }
+
+    /**
+     * Whether the section's cut waits on staging at its bare path, where quarantine already keeps a different cut
+     * beside the song's own-path cuts: promotion refuses it, so reusing it would refuse it again (2026-12-14).
+     */
+    private function refusedAtTheBarePath(ServiceSection $section): bool
+    {
+        $path = $section->extracted_video_path;
+        $quarantine = config('media-processing.storage.historic_quarantine_disk');
+        $item = $section->churchServiceItem;
+
+        if (! is_string($path) || ! is_string($quarantine) || $quarantine === '' || $item === null
+            || $section->extractedAssetDisk() === $quarantine) {
+            return false;
+        }
+
+        $barePath = 'sermons/songs/'.$item->song_id.'/'.$section->id.'.'.pathinfo($path, PATHINFO_EXTENSION);
+
+        return $path === $barePath
+            && Storage::disk($quarantine)->exists($barePath)
+            && $this->keepsCutsBesideTheBarePath($section, $barePath);
     }
 
     /**
@@ -431,17 +454,40 @@ class SongPublicationHandler implements SectionPublicationHandler
         ]));
     }
 
+    /**
+     * Whether quarantine keeps a cut of this section at a path of its own, so the song has left its bare path even
+     * where its song video no longer says so: a publish refused at promotion rewrites the row to the bare path first
+     * (the eight songs of 2026-12-14).
+     */
+    private function keepsCutsBesideTheBarePath(ServiceSection $section, string $barePath): bool
+    {
+        $quarantine = config('media-processing.storage.historic_quarantine_disk');
+        if (! is_string($quarantine) || $quarantine === '') {
+            return false;
+        }
+
+        $kept = '#/'.$section->id.'-[0-9a-f-]{36}\\.'.pathinfo($barePath, PATHINFO_EXTENSION).'$#';
+
+        return collect(Storage::disk($quarantine)->files(dirname($barePath)))
+            ->contains(static fn (string $path): bool => preg_match($kept, $path) === 1);
+    }
+
     private function promoteExtractedVideo(ServiceSection $section, string $sourcePath): string
     {
         /** @var ChurchServiceItem $item validated in publish() */
         $item = $section->churchServiceItem;
         // A corpus re-run keeps every earlier cut, so each of its candidates publishes to a path of its own.
+        // A song that has left its bare path keeps doing so: the bare path holds a kept earlier cut, which
+        // a later re-cut would collide with (journey 4 re-cut, 2026-12-14: eight songs refused at promotion).
         $candidate = $section->metadata?->raw['publication_candidate_extraction'] ?? [];
         $candidateId = $candidate['candidate_id'] ?? null;
-        $ownPath = isset($candidate['corpus_generation']) && is_string($candidateId) && Str::isUuid($candidateId);
-        $targetPath = 'sermons/songs/'.$item->song_id.'/'.$section->id
-            .($ownPath ? '-'.$candidateId : '')
-            .'.'.($section->outputMediaKind() === MediaOutputKind::Audio ? 'mp3' : 'mp4');
+        $extension = '.'.($section->outputMediaKind() === MediaOutputKind::Audio ? 'mp3' : 'mp4');
+        $barePath = 'sermons/songs/'.$item->song_id.'/'.$section->id.$extension;
+        $published = SongVideo::query()->where('service_section_id', $section->id)->value('video_file_path');
+        $ownPath = is_string($candidateId) && Str::isUuid($candidateId)
+            && (isset($candidate['corpus_generation']) || (is_string($published) && $published !== $barePath)
+                || $this->keepsCutsBesideTheBarePath($section, $barePath));
+        $targetPath = $ownPath ? 'sermons/songs/'.$item->song_id.'/'.$section->id.'-'.$candidateId.$extension : $barePath;
 
         $sourceDisk = $section->extractedAssetDisk();
         $targetDisk = $this->songVideoService->storageDisk();

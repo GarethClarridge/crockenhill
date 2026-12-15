@@ -422,6 +422,30 @@ class SongEndOutroTest extends TestCase
     }
 
     /**
+     * Journey 4 (replay 12-12): at a silence cut, voice that comes back and runs into the cut is talking the
+     * cut plays (3430, 1725), so it is taken out from 0.3 s before it came back. A cough or breath followed
+     * by quiet is not (1291's −47 dB blip 9 s before its cut, 3528's): nothing is taken out.
+     */
+    #[Test]
+    public function only_voice_that_runs_into_a_silence_cut_is_taken_out(): void
+    {
+        $talking = $this->stems(
+            voice: [[-8, -6, -30.0], [-6, -2, -80.0], [-2, 16, -55.0]],
+            instruments: [[-8, 16, -40.0]],
+        );
+        $blip = $this->stems(
+            voice: [[-8, -6, -30.0], [-6, -4, -80.0], [-4, -3.7, -47.0], [-3.7, 16, -80.0]],
+            instruments: [[-8, 16, -40.0]],
+        );
+
+        $removal = (new SongEndOutro)->voiceLeftBeforeTheCut($talking, self::CUT);
+
+        $this->assertNotNull($removal);
+        $this->assertEqualsWithDelta(self::CUT - 2.3, $removal['from'], 0.001);
+        $this->assertNull((new SongEndOutro)->voiceLeftBeforeTheCut($blip, self::CUT));
+    }
+
+    /**
      * Frames every 0.1 s from the cut − 8 s to the cut + 16 s, each span at one level.
      *
      * @param  list<array{0: float|int, 1: float|int, 2: float}>  $voice

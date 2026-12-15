@@ -34,6 +34,7 @@ use App\Services\ChurchService\Structure\SplitSermonParts;
 use App\Services\ChurchService\Structure\TranscriptCueBoundaries;
 use App\Services\ChurchService\Structure\ValidationContext;
 use App\Services\ChurchService\Structure\ValidationResult;
+use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\TranscriptRepetitionRepair;
@@ -50,6 +51,7 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -374,6 +376,7 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         // Questions remain on their affected sections. Extraction gates each output separately.
         if ($this->reconcile) {
             $this->openServiceReviewFromSyncedSections();
+            $this->matchSongsAgain();
         }
 
         $this->writeBackSermonBounds($classified);
@@ -624,6 +627,32 @@ class DetectServiceStructure extends ProcessingJob implements ShouldQueue
         if (! app(EnsembleReviewGate::class)->snapshotIsCurrent($this->processingLog, $input)) {
             throw new \RuntimeException('Service structure ensemble input changed while draws were running.');
         }
+    }
+
+    /**
+     * The sync clears every song match an operator has not reviewed, and a reconcile re-run skips the
+     * chain that matches songs again, so its song steps follow here in the chain's order (2026-12-15:
+     * 30 of the 48 runs re-detected on 12-11 lost every song match, so their songs could not be re-cut
+     * and their song items left the public service pages).
+     */
+    private function matchSongsAgain(): void
+    {
+        $throughput = app(HistoricProcessingThroughput::class);
+        $jobs = array_map(static function (MatchSongsFromTranscript|MergeSongContinuations|ExtendSongsOverOwnLyrics|MarkPlayedRecordings $job) use ($throughput): object {
+            $queue = $throughput->historicQueueFor($job::class);
+            if ($queue !== null) {
+                $job->onQueue($queue);
+            }
+
+            return $job;
+        }, [
+            new MatchSongsFromTranscript($this->processingLog, reconcile: true),
+            new MergeSongContinuations($this->processingLog),
+            new ExtendSongsOverOwnLyrics($this->processingLog),
+            new MarkPlayedRecordings($this->processingLog),
+        ]);
+
+        Bus::chain($jobs)->dispatch();
     }
 
     /**

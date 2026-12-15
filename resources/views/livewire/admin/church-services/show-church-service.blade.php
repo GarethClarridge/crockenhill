@@ -1,14 +1,9 @@
 <x-admin.page
     :title="$churchService->date->format('l j F Y')"
     :description="$churchService->service->label().' service'"
-    :show-heading="false"
+    x-data="{ paused: [] }"
+    x-on:review-paused="paused = $event.detail.later ? [...paused, $event.detail.key] : paused.filter(key => key !== $event.detail.key)"
 >
-    @php
-        $confirmableSectionCount = collect($sectionReviewPanels)->filter(
-            static fn (array $panel): bool => (bool) ($panel['confirmable'] ?? false)
-        )->count();
-    @endphp
-
     <x-slot:actions>
         @unless($edit)
             <x-form-button
@@ -23,59 +18,71 @@
         @endunless
     </x-slot:actions>
 
-    <x-card class="py-4">
-        <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div class="space-y-2">
-                <div class="flex flex-wrap items-center gap-2">
-                    <span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold {{ $statusSummary->status->badgeClasses() }}">
-                        {{ $statusSummary->status->label() }}
-                    </span>
-                    <span class="text-sm text-gray-500">{{ $planSourceLabel }}</span>
-                    <span class="text-sm text-gray-400">Last updated {{ $churchService->updated_at?->format('j F Y, H:i') }}</span>
-                </div>
-                <p class="max-w-3xl text-sm text-gray-700" @if($statusSummary->status === \App\Enums\ChurchServiceRollupStatus::Processing) wire:poll.5s @endif>
-                    {{ $statusSummary->explanation }}
-                </p>
-            </div>
+    @php
+        $held = $primaryProcessingRunView?->needsSermonReview ?? false;
+        $complete = $checks === [] && in_array($statusSummary->status, [
+            \App\Enums\ChurchServiceRollupStatus::Ready, \App\Enums\ChurchServiceRollupStatus::Published,
+        ], true);
+    @endphp
 
-            @if($statusSummary->actionUrl)
-                <x-button :link="$statusSummary->actionUrl" variant="primary" size="sm" icon="arrow-up-tray" inline wire:navigate>
-                    {{ $statusSummary->actionLabel }}
-                </x-button>
-            @elseif($statusSummary->attentionTarget)
-                <x-button :link="'#'.$statusSummary->attentionTarget" variant="outline" size="sm" inline>
-                    {{ $statusSummary->actionLabel }}
-                </x-button>
+    <x-card>
+        <div class="flex flex-wrap items-center justify-between gap-3" role="status">
+            <div @if($statusSummary->status === \App\Enums\ChurchServiceRollupStatus::Processing) wire:poll.5s @endif>
+                @if($checks)
+                    <h2 class="font-display text-2xl"><span class="sr-only">Needs review · </span>{{ count($checks) === 1 ? 'One thing to check' : count($checks).' things to check' }}</h2>
+                    @if(count($reviewKeys) > 1)
+                        <p>{{ count($reviewKeys) - count($checks) }} of {{ count($reviewKeys) }} checks complete this visit</p>
+                    @endif
+                @elseif($complete)
+                    <h2 class="font-display text-2xl text-cbc-teal-dark">All checks complete</h2>
+                    <p>You’ve finished reviewing this service.</p>
+                    @foreach($primaryProcessingRunView?->run->serviceSections ?? [] as $part)
+                        @if(in_array($part->publication_status, [\App\Enums\ServiceSectionPublicationStatus::Approved, \App\Enums\ServiceSectionPublicationStatus::Published], true))
+                            <p>{{ $part->title }} · {{ $part->publication_status === \App\Enums\ServiceSectionPublicationStatus::Approved ? 'Approved, waiting for publication' : 'Published' }}</p>
+                        @endif
+                    @endforeach
+                @endif
+                @if($held)
+                    <p>Processing is paused until the sermon has been checked.</p>
+                    @if(!$checks)
+                        <x-button :link="route('admin.services.held')" variant="outline" inline wire:navigate>Review held sermons</x-button>
+                    @endif
+                @elseif($statusSummary->status === \App\Enums\ChurchServiceRollupStatus::ProcessingFailed)
+                    <h2 class="font-display text-2xl">Processing failed</h2>
+                @endif
+                @if(!$held && (!$checks || $statusSummary->actionUrl || $statusSummary->status === \App\Enums\ChurchServiceRollupStatus::Processing))
+                    <p class="text-sm text-gray-700">{{ $statusSummary->explanation }}</p>
+                @endif
+            </div>
+            @if(!$held && $statusSummary->actionUrl)
+                <x-button :link="$statusSummary->actionUrl" variant="primary" inline wire:navigate>{{ $statusSummary->actionLabel }}</x-button>
+            @elseif($complete)
+                <x-button :link="route('admin.services.index').'#needs-attention-heading'" variant="outline" inline wire:navigate>Choose another service to review</x-button>
             @endif
         </div>
-
-        @if($confirmableSectionCount > 0)
-            <div class="mt-4 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-4">
-                @if($confirmableSectionCount > 0)
-                    <x-form-button
-                        type="button"
-                        variant="primary"
-                        size="sm"
-                        wire:click="confirmAllSections({{ $churchService->id }})"
-                        wire:target="confirmAllSections({{ $churchService->id }})"
-                        wire:loading.attr="disabled"
-                        loading-label="Confirming..."
-                    >
-                        Confirm all remaining ({{ $confirmableSectionCount }})
-                    </x-form-button>
-                @endif
-
-
-            </div>
+        @if(count($checks) > 1)
+            <nav aria-label="Outstanding checks" class="mt-3 flex flex-wrap gap-x-4">
+                @foreach($checks as $key => $check)
+                    <a class="inline-flex min-h-11 items-center text-sm text-cbc-teal-dark underline" href="#{{ $key }}">
+                        {{ $loop->iteration }}. {{ isset($check['section']) ? ($sectionReviewPanels[$check['section']]['section']->title ?: $check['question']) : $check['question'] }}
+                    </a>
+                @endforeach
+            </nav>
+        @endif
+        @if($confirmableIds !== [] && count($sectionReviewPanels) > 1)
+            <details x-show="!paused.length" class="mt-3">
+                <summary class="min-h-11 cursor-pointer py-2">Confirm several items together</summary>
+                <ul class="mb-2 list-disc pl-5">
+                    @foreach($confirmableIds as $confirmableId)
+                        <li>{{ $sectionReviewPanels[$confirmableId]['section']->title }}</li>
+                    @endforeach
+                </ul>
+                <x-form-button type="button" variant="outline" wire:click="confirmAllSections({{ $churchService->id }})" loading-label="Confirming...">
+                    Confirm these items are correct ({{ count($confirmableIds) }})
+                </x-form-button>
+            </details>
         @endif
     </x-card>
-
-    @if($evidenceProposals->isNotEmpty())
-        @include('livewire.admin.church-services.partials.evidence-review', [
-            'proposals' => $evidenceProposals,
-            'changedSinceLoad' => $evidenceChangedSinceLoad,
-        ])
-    @endif
 
     @if($warnings !== [])
         <div class="space-y-2" role="alert">
@@ -110,10 +117,11 @@
         </section>
     @endif
 
+    @include('livewire.admin.church-services.partials.review-questions')
+
     <section id="service-record" class="space-y-3 scroll-mt-6" aria-labelledby="service-record-heading">
         <div>
-            <h2 id="service-record-heading" class="font-display text-2xl text-gray-900">Service record</h2>
-            <p class="mt-1 max-w-4xl text-sm text-gray-600">{{ $planSourceNote }}</p>
+            <h2 id="service-record-heading" class="font-display text-2xl text-gray-900">Order of service</h2>
         </div>
 
         <x-card>
@@ -129,6 +137,14 @@
             @endif
         </x-card>
     </section>
+
+    <details id="service-plan" class="rounded-lg bg-white p-4">
+        <summary class="min-h-11 cursor-pointer py-2 font-semibold">{{ $primaryProcessingRunView ? 'Compare with the service plan' : 'About the plan' }}</summary>
+        <p>{{ $planSourceLabel }} · {{ $planSourceNote }}</p>
+        @if($primaryProcessingRunView)
+            @include('livewire.admin.church-services.partials.planned-only-list', ['items' => $churchService->items])
+        @endif
+    </details>
 
     @if($otherProcessingRunViews !== [])
         <details class="rounded-lg border border-gray-200 bg-white">
@@ -151,6 +167,10 @@
             Import details
         </summary>
         <dl class="grid gap-4 border-t border-gray-200 p-4 text-sm sm:grid-cols-3">
+            <div>
+                <dt class="text-gray-500">Service record last updated</dt>
+                <dd>{{ $churchService->updated_at?->format('j F Y, H:i') }} · {{ $statusSummary->status->label() }}</dd>
+            </div>
             <div>
                 <dt class="text-gray-500">Parse method</dt>
                 <dd class="font-medium text-gray-900">{{ $importMetadata['parse_method'] ?? 'Unknown' }}</dd>

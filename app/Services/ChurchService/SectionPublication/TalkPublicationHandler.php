@@ -12,6 +12,7 @@ use App\Enums\MediaOutputKind;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
+use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\ExtractedSectionMediaChecker;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
@@ -26,7 +27,6 @@ use App\Traits\SanitizesLogData;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 /**
  * Handler for promoting and publishing sermon segments extracted from livestreams.
@@ -218,10 +218,11 @@ class TalkPublicationHandler implements SectionPublicationHandler
         // deleted only after that commits, so a failure at any step leaves it to publish again.
         $sourceDisk = $section->extractedAssetDisk();
         $targetDisk = (string) config('media-processing.storage.sermon_disk', config('filesystems.default', 'local'));
-        // A corpus re-run keeps every earlier cut, so each of its candidates publishes to paths of its own.
-        $candidate = $section->metadata?->raw['publication_candidate_extraction'] ?? [];
-        $candidateId = $candidate['candidate_id'] ?? null;
-        $ownId = isset($candidate['corpus_generation']) && is_string($candidateId) && Str::isUuid($candidateId) ? $candidateId : null;
+        // A corpus re-run keeps every earlier cut, so each of its candidates publishes to paths of its own,
+        // and so does every later cut of a talk the round left at paths of its own.
+        $keptTalkId = $section->published_sermon_id ?? ($section->metadata?->raw['superseded']['previous_published_sermon_id'] ?? null);
+        $keptTalk = is_int($keptTalkId) ? Sermon::query()->find($keptTalkId) : null;
+        $ownId = PublicationCandidate::talkPublishesToOwnPaths($section, $keptTalk) ? PublicationCandidate::id($section) : null;
         $publishedVideoPath = $videoPath === null ? null : 'sermons/sections/'.$section->id
             .($ownId === null ? '' : '/'.$ownId)
             .'/video.'.pathinfo($videoPath, PATHINFO_EXTENSION);

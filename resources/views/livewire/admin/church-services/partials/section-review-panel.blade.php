@@ -4,7 +4,7 @@
     $section = $panel['section'];
     $publicationSpeaker = $section->publicationTalkSpeaker();
     $predictedSpeaker = $section->predictedTalkSpeaker();
-    $speakerOutcome = is_array($predictedSpeaker) ? ($predictedSpeaker['outcome'] ?? null) : null;
+    $isTalk = $section->section_type === \App\Enums\ServiceSectionType::ShortTalk;
     $reviewReasons = is_array($panel['reasons'] ?? null) ? $panel['reasons'] : [];
     $boundaryEvidence = $section->metadata?->toArray()['short_talk_boundary'] ?? null;
     $boundaryTail = is_array($boundaryEvidence['tail'] ?? null) ? $boundaryEvidence['tail'] : [];
@@ -16,37 +16,204 @@
     // (unmatched songs and pending speaker reviews are resolved via their own
     // controls, not by Confirm).
     $hasManualReviewAction = (bool) ($panel['confirmable'] ?? false);
+    $awaitingApproval = $sectionPublishingEnabled && $section->publication_status === \App\Enums\ServiceSectionPublicationStatus::PendingApproval;
+    $detailsConfirmed = $section->hasResolvedTalkType() && $section->hasResolvedTalkSpeaker();
+    $needsDetails = ! $hasManualReviewAction && ! ($awaitingApproval && $detailsConfirmed);
+    $hasDetailErrors = $errors->has("sectionEdits.{$section->id}.*") || $errors->has("outputEdgeTimes.{$section->id}.*");
 @endphp
 
-<div id="section-{{ $section->id }}" class="rounded-lg border border-amber-200 bg-amber-50/40 p-3 space-y-3" wire:key="section-review-panel-{{ $section->id }}">
+<div class="space-y-4" x-data="{ edited: false }"
+     x-on:input="if (!$event.target.closest('[data-output-times]')) edited = true"
+     x-on:details-saved.window="if ($event.detail.sectionId === {{ $section->id }}) edited = false"
+     wire:key="section-review-panel-{{ $section->id }}">
+    <h3 class="text-lg font-semibold">{{ $section->title ?: $section->section_type->label() }}</h3>
+    <p class="text-sm text-gray-600">
+        {{ $publicationSpeaker['preacher_name'] ?? $section->section_type->label() }}
+        · {{ \App\Support\ServiceTimestamp::format((float) $section->start_time) }}–{{ \App\Support\ServiceTimestamp::format((float) $section->end_time) }}
+        @if(!empty($item['duration_formatted'])) · {{ $item['duration_formatted'] }} long @endif
+    </p>
+    @if(!empty($item['description']) && $item['description'] !== 'No description available' && $item['description'] !== $section->title)
+        <p class="max-w-3xl">{{ $item['description'] }}</p>
+    @endif
+    @if(!empty($item['title_suffix']) && $item['title_suffix'] !== $section->title)
+        <p class="font-semibold">{{ $item['title_suffix'] }}</p>
+    @endif
+    @foreach($reviewReasons as $reason)
+        @if($reason['key'] === 'song_publication_review')
+            <p class="text-amber-900">{{ str($reason['label'])->after('Song boundary review: ') }}</p>
+        @elseif($reason['key'] === 'unmatched_song')
+            <p>We couldn’t identify the song. Check its title and choose the right item from the plan if you recognise it.</p>
+        @endif
+    @endforeach
+    @include('livewire.admin.church-services.partials.clip-preview')
+    @if($isTalk)
+        <div class="grid gap-3 rounded-lg border border-cbc-teal/20 bg-cbc-teal-light/10 p-3 md:grid-cols-2">
+            <x-select
+                label="Talk type"
+                wire:model="sectionEdits.{{ $section->id }}.talk_type"
+                :options="collect(\App\Enums\TalkType::nonSermon())->map(fn ($type) => ['id' => $type->value, 'name' => $type->label()])->push(['id' => 'none', 'name' => 'None of these types (do not publish)'])->all()"
+                placeholder="Choose the talk type..."
+                :hint="$section->publicationTalkType() ? 'Confirmed: '.$section->publicationTalkType()->label() : 'Choose the type you remember.'"
+                dusk="talk-type-{{ $section->id }}"
+            />
+
+            <x-input
+                label="Who spoke?"
+                wire:model="speakerEdits.{{ $section->id }}.speaker_name"
+                list="speakers-{{ $section->id }}" maxlength="255"
+                hint="Enter the speaker's name directly if they are not in the list."
+            />
+
+            <datalist id="speakers-{{ $section->id }}">
+                @foreach($preacherOptions as $speaker)
+                    <option value="{{ $speaker['name'] }}"></option>
+                @endforeach
+            </datalist>
+        </div>
+        <p class="text-sm text-gray-600">Choose Family Talk for a talk aimed at children and families, Partner Update for news from a mission partner, Testimony for a personal story of faith or Church Update for church news and other short reports.</p>
+        @if($section->metadata?->talkType?->proposed)
+            <p class="text-sm">Suggested type · {{ $section->metadata->talkType->proposed->label() }}</p>
+        @endif
+        @if(!$publicationSpeaker && !empty($predictedSpeaker['preacher_name']))
+            <p class="text-sm">Possible speaker · {{ $predictedSpeaker['preacher_name'] }}</p>
+        @endif
+        @if(is_array($boundaryEvidence))
+            <h3 class="font-semibold">Does the recording end in the right place?</h3>
+            @if($boundaryTailText !== '')
+                <blockquote class="border-l-2 border-gray-300 pl-3">“{{ \Illuminate\Support\Str::length($boundaryTailText) > 280 ? '…'.\Illuminate\Support\Str::substr($boundaryTailText, -280) : $boundaryTailText }}”</blockquote>
+            @endif
+            @if(!empty($followingSections[0]['title']))
+                <p>Next in the service · {{ $followingSections[0]['title'] }}</p>
+            @endif
+        @endif
+        <x-input label="Where should the talk finish?"
+            wire:model="sectionEdits.{{ $section->id }}.end_time"
+            hint="Use minutes:seconds from the service recording. Shortening the clip creates a new version for you to check before publication." />
+    @endif
+    @if($section->section_type === \App\Enums\ServiceSectionType::Sermon && is_array($section->metadata?->raw['sermon_boundary'] ?? null))
+        <x-card heading="Include in the sermon recording">
+            <p class="mb-3 text-sm">Choose the reading, sermon and closing prayer where appropriate. We’ll join them in service order.</p>
+            @foreach($section->metadata->raw['sermon_boundary']['risks'] ?? [] as $risk)
+                <p class="text-sm text-amber-800" role="alert">{{ $risk['detail'] }}</p>
+            @endforeach
+            <div x-data="{
+                selected() {
+                    return String(this.$wire.sectionEdits[{{ $section->id }}].sermon_section_ids || '').split(',').map(value => value.trim()).filter(Boolean)
+                },
+                choose() {
+                    const ids = Array.from(this.$root.querySelectorAll('input:checked'), input => input.value)
+                    this.$wire.set('sectionEdits.{{ $section->id }}.sermon_section_ids', ids.join(', '), false)
+                }
+            }">
+                @foreach($panel['composition_sections'] ?? [] as $candidate)
+                    <div class="min-h-11">
+                        <x-checkbox id="include-{{ $section->id }}-{{ $candidate->id }}" value="{{ $candidate->id }}"
+                            label="{{ $candidate->section_type->label() }} · {{ $candidate->title }} ({{ \App\Support\ServiceTimestamp::format((float) $candidate->start_time) }})"
+                            x-bind:checked="selected().includes('{{ $candidate->id }}')" x-on:change="choose()"
+                            dusk="include-{{ $section->id }}-{{ $candidate->id }}" />
+                    </div>
+                @endforeach
+            </div>
+            @error("sectionEdits.{$section->id}.sermon_section_ids")
+                <p role="alert" class="text-cbc-crimson">{{ $message }}</p>
+            @enderror
+        </x-card>
+    @endif
+
+    @php
+        $edgePanel = $this->outputEdgePanelFor($section);
+    @endphp
+    <details @if((!$isTalk && $needsDetails) || $hasDetailErrors) open @endif>
+        <summary class="min-h-11 cursor-pointer py-2 font-medium text-cbc-teal-dark">Change details or timing</summary>
+        @if($edgePanel !== null)
+            <div data-output-times>
+                @include('livewire.admin.church-services.partials.output-edges', ['section' => $section, 'edgePanel' => $edgePanel])
+            </div>
+        @endif
+
+        <div class="grid gap-3 py-3 md:grid-cols-[12rem_minmax(0,1fr)]">
+            <x-select
+                label="What happened?"
+                wire:model="sectionEdits.{{ $section->id }}.section_type"
+                :options="$sectionTypeOptions"
+            />
+
+            <x-input
+                label="Title"
+                wire:model="sectionEdits.{{ $section->id }}.title"
+                maxlength="255"
+            />
+        </div>
+
+        @php
+            $serviceItemOptions = $this->serviceItemOptionsFor($section);
+        @endphp
+        @if($serviceItemOptions !== [])
+            <x-select
+                label="Which part of the plan does this belong to?"
+                wire:model="sectionEdits.{{ $section->id }}.church_service_item_id"
+                :options="$serviceItemOptions"
+                placeholder="None"
+                hint="Saving moves the item here from any other section of this recording."
+                dusk="section-item-{{ $section->id }}"
+            />
+        @endif
+
+    </details>
+    <details>
+        <summary class="min-h-11 cursor-pointer py-2 text-sm">Why am I being asked?</summary>
+        <p>{{ collect($reviewReasons)->pluck('label')->implode(' · ') }}</p>
+    </details>
+    <p x-cloak x-show="edited" class="text-sm">Save your changes to confirm the updated details.</p>
+    <div class="flex items-end" @unless($needsDetails) x-show="edited" @endunless>
+        <x-form-button
+            type="button"
+            class="min-h-11"
+            variant="primary"
+            wire:click="saveSection({{ $section->id }})"
+            dusk="save-section-{{ $section->id }}"
+            wire:target="saveSection({{ $section->id }})"
+        >
+            Save and confirm details
+        </x-form-button>
+    </div>
+    @if($awaitingApproval)
+        <p class="text-sm text-gray-600">Saving details won’t publish this clip. Approval sends it for publication.</p>
+    @endif
     @if($hasManualReviewAction || $sectionPublishingEnabled)
-        <div class="flex justify-end">
-            <div class="flex flex-wrap gap-2">
+        <div>
+            <div x-show="!edited" class="flex flex-wrap gap-2">
                 @if($hasManualReviewAction)
                     <x-form-button
                         type="button"
-                        size="xs"
+                        class="min-h-11"
                         variant="primary"
                         icon="check"
                         wire:click="confirmSection({{ $section->id }})"
                         wire:target="confirmSection({{ $section->id }})"
                         loading-label="Confirming..."
                     >
-                        Confirm
+                        This is correct
                     </x-form-button>
                 @endif
 
                 @if($sectionPublishingEnabled)
-                    @if($section->publication_status === \App\Enums\ServiceSectionPublicationStatus::PendingApproval)
-                        <x-form-button
-                            type="button"
-                            size="xs"
-                            variant="primary"
-                            wire:click="approve({{ $section->id }})"
-                            wire:target="approve({{ $section->id }})"
-                        >
-                            Approve
-                        </x-form-button>
+                    @if($awaitingApproval)
+                        @if(!$panel['audio_url'] && !$panel['video_url'])
+                            <p class="text-sm">The clip isn’t ready for publication. Check again when the recording is available.</p>
+                        @elseif(!$detailsConfirmed)
+                            <p class="text-sm">Save the talk type and speaker before approving publication.</p>
+                        @else
+                            <x-form-button
+                                type="button"
+                                class="min-h-11"
+                                variant="primary"
+                                wire:click="approve({{ $section->id }})"
+                                wire:target="approve({{ $section->id }})"
+                            >
+                                Approve for publication
+                            </x-form-button>
+                        @endif
                     @endif
 
                     @if(in_array($section->publication_status, [
@@ -55,24 +222,24 @@
                     ], true))
                         <x-form-button
                             type="button"
-                            size="xs"
+                            class="min-h-11"
                             variant="outline"
                             wire:click="reject({{ $section->id }})"
                             wire:target="reject({{ $section->id }})"
                         >
-                            Reject
+                            Don’t publish this clip
                         </x-form-button>
                     @endif
 
                     @if($section->publication_status === \App\Enums\ServiceSectionPublicationStatus::Rejected)
                         <x-form-button
                             type="button"
-                            size="xs"
+                            class="min-h-11"
                             variant="outline"
                             wire:click="requeue({{ $section->id }})"
                             wire:target="requeue({{ $section->id }})"
                         >
-                            Requeue
+                            Send for review again
                         </x-form-button>
                     @endif
                 @endif
@@ -80,211 +247,4 @@
         </div>
     @endif
 
-    @if($section->section_type === \App\Enums\ServiceSectionType::Sermon && is_array($section->metadata?->raw['sermon_boundary'] ?? null))
-        <x-card heading="Sermon composition">
-            <p class="text-sm text-gray-700">Include the separate sermon reading, the sermon parts and the concluding prayer before the closing song. Each selected section is cut at its own boundaries.</p>
-            <p class="text-sm text-gray-700">Selected sections: {{ implode(', ', $section->metadata->raw['sermon_boundary']['selected_section_ids'] ?? []) ?: 'None' }}.</p>
-            @foreach($section->metadata->raw['sermon_boundary']['risks'] ?? [] as $risk)
-                <p class="text-sm text-amber-800" role="alert">{{ $risk['detail'] }}</p>
-            @endforeach
-            <ul class="space-y-1 text-sm text-gray-700" aria-label="Detected sections">
-                @foreach($panel['composition_sections'] ?? [] as $candidate)
-                    <li><span class="font-medium">{{ $candidate->id }}</span>: {{ $candidate->section_type->label() }} — {{ $candidate->title }} ({{ \App\Services\ChurchService\ServiceRecordTimeline::formatTimestamp((float) $candidate->start_time) }}–{{ \App\Services\ChurchService\ServiceRecordTimeline::formatTimestamp((float) $candidate->end_time) }})</li>
-                @endforeach
-            </ul>
-            <x-input label="Sermon section IDs" wire:model.blur="sectionEdits.{{ $section->id }}.sermon_section_ids" dusk="sermon-composition-{{ $section->id }}" />
-            <p class="text-sm text-gray-600">Separate IDs with commas. Saving confirms this membership and resolves the coverage questions shown above. Correct section boundaries first if any speech is missing.</p>
-        </x-card>
-    @endif
-
-    @php
-        $edgePanel = $this->outputEdgePanelFor($section);
-    @endphp
-    @if($edgePanel !== null)
-        @include('livewire.admin.church-services.partials.output-edges', ['section' => $section, 'edgePanel' => $edgePanel])
-    @endif
-
-    <div class="grid gap-3 md:grid-cols-[12rem_minmax(0,1fr)_auto]">
-        <x-select
-            label="Section type"
-            wire:model.blur="sectionEdits.{{ $section->id }}.section_type"
-            :options="$sectionTypeOptions"
-        />
-
-        <x-input
-            label="Section title"
-            wire:model.blur="sectionEdits.{{ $section->id }}.title"
-            maxlength="255"
-        />
-
-        <div class="flex items-end">
-            <x-form-button
-                type="button"
-                size="sm"
-                variant="primary"
-                wire:click="saveSection({{ $section->id }})"
-                dusk="save-section-{{ $section->id }}"
-                wire:target="saveSection({{ $section->id }})"
-            >
-                Save
-            </x-form-button>
-        </div>
-    </div>
-
-    @php
-        $serviceItemOptions = $this->serviceItemOptionsFor($section);
-    @endphp
-    @if($serviceItemOptions !== [])
-        <x-select
-            label="Order of service item"
-            wire:model.blur="sectionEdits.{{ $section->id }}.church_service_item_id"
-            :options="$serviceItemOptions"
-            placeholder="None"
-            hint="Saving moves the item here from any other section of this recording."
-            dusk="section-item-{{ $section->id }}"
-        />
-    @endif
-
-    @if($section->section_type === \App\Enums\ServiceSectionType::ShortTalk)
-        @if(is_array($boundaryEvidence))
-            <div class="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-900">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <p class="font-medium">Boundary evidence</p>
-                    <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Approval required</span>
-                </div>
-
-                <p>
-                    The candidate remains inclusive at
-                    <span class="font-medium tabular-nums">{{ \App\Services\ChurchService\ServiceRecordTimeline::formatTimestamp((float) ($boundaryEvidence['candidate']['start_time'] ?? $section->start_time)) }}–{{ \App\Services\ChurchService\ServiceRecordTimeline::formatTimestamp((float) ($boundaryEvidence['candidate']['end_time'] ?? $section->end_time)) }}</span>.
-                    Following material is not trimmed automatically.
-                </p>
-
-                @if($boundaryTailText !== '')
-                    <p>
-                        <span class="font-medium">Transcript near the candidate end:</span>
-                        “{{ \Illuminate\Support\Str::limit($boundaryTailText, 280) }}”
-                    </p>
-                @elseif(($boundaryTail['status'] ?? null) === 'no_cues')
-                    <p class="text-amber-800">No timed transcript cues were found near the candidate end.</p>
-                @else
-                    <p class="text-amber-800">Timed transcript evidence is {{ str_replace('_', ' ', (string) ($boundaryTail['status'] ?? 'unavailable')) }}.</p>
-                @endif
-
-                @if($followingSections !== [])
-                    @php $nextSection = $followingSections[0]; @endphp
-                    <p>
-                        <span class="font-medium">Next detected section:</span>
-                        {{ \Illuminate\Support\Str::headline((string) ($nextSection['section_type'] ?? 'section')) }}
-                        @if(is_string($nextSection['title'] ?? null) && trim($nextSection['title']) !== '')
-                            — {{ $nextSection['title'] }}
-                        @endif
-                        <span class="tabular-nums text-amber-800">({{ \App\Services\ChurchService\ServiceRecordTimeline::formatTimestamp((float) ($nextSection['start_time'] ?? 0.0)) }}–{{ \App\Services\ChurchService\ServiceRecordTimeline::formatTimestamp((float) ($nextSection['end_time'] ?? 0.0)) }})</span>
-                    </p>
-                @endif
-
-                <p class="text-xs text-amber-800">
-                    If the tail is separate, shorten the end time below and save. The clip will be re-extracted and returned to mandatory approval.
-                </p>
-            </div>
-        @endif
-
-        <div class="grid gap-3 rounded-lg border border-cbc-teal/20 bg-cbc-teal-light/10 p-3 md:grid-cols-2">
-            <x-select
-                label="Talk type"
-                wire:model.blur="sectionEdits.{{ $section->id }}.talk_type"
-                :options="collect(\App\Enums\TalkType::nonSermon())->map(fn ($type) => ['id' => $type->value, 'name' => $type->label()])->push(['id' => 'none', 'name' => 'None of these types (do not publish)'])->all()"
-                placeholder="Choose the talk type..."
-                :hint="$section->publicationTalkType() ? 'Confirmed: '.$section->publicationTalkType()->label() : 'Not confirmed yet; choose the type to confirm it.'"
-                dusk="talk-type-{{ $section->id }}"
-            />
-
-            <x-input
-                label="Speaker name (recommended)"
-                wire:model.blur="speakerEdits.{{ $section->id }}.speaker_name"
-                maxlength="255"
-                hint="Enter the speaker's name directly if they are not in the list."
-            />
-
-            <x-select
-                label="Existing speaker (optional)"
-                wire:model.blur="speakerEdits.{{ $section->id }}.preacher_id"
-                :options="$preacherOptions"
-                placeholder="Choose from the speaker list..."
-                hint="Use this when the speaker is already in the list."
-            />
-
-            <x-input
-                type="number"
-                label="Candidate end (seconds)"
-                wire:model.blur="sectionEdits.{{ $section->id }}.end_time"
-                min="{{ $section->start_time }}"
-                max="{{ $section->end_time }}"
-                step="0.001"
-                hint="Optional: shorten only within this inclusive candidate."
-            />
-        </div>
-
-        <div class="rounded-lg border border-cbc-teal/15 bg-white px-3 py-2 text-xs text-gray-600">
-            @if($publicationSpeaker)
-                <p>
-                    Publication speaker:
-                    <span class="font-semibold text-gray-900">{{ $publicationSpeaker['preacher_name'] }}</span>
-                    @if(($publicationSpeaker['confidence'] ?? null) !== null)
-                        <span class="text-gray-500">· {{ number_format($publicationSpeaker['confidence'] * 100, 0) }}%</span>
-                    @endif
-                </p>
-            @endif
-
-            @php
-                $proposedTalkType = $section->metadata?->talkType?->proposed;
-                $oosKind = $section->churchServiceItem?->metadata['semantic_kind'] ?? null;
-            @endphp
-            <p class="mb-1" data-talk-type-proposal>
-                Detector proposed:
-                <span class="font-semibold text-gray-900">{{ $proposedTalkType?->label() ?? 'No talk type' }}</span>
-                @if(is_string($oosKind) && $oosKind !== '')
-                    <span class="text-gray-500">· OoS item: {{ \Illuminate\Support\Str::lower(\Illuminate\Support\Str::headline($oosKind)) }}</span>
-                @endif
-            </p>
-
-            @if($predictedSpeaker)
-                <p @class(['mt-1' => $publicationSpeaker])>
-                    Detected speaker:
-                    @if(is_string($predictedSpeaker['preacher_name'] ?? null) && trim((string) $predictedSpeaker['preacher_name']) !== '')
-                        <span class="font-semibold text-gray-900">{{ $predictedSpeaker['preacher_name'] }}</span>
-                    @else
-                        <span class="font-semibold text-gray-900">{{ \Illuminate\Support\Str::headline((string) $speakerOutcome) }}</span>
-                    @endif
-                    @if(($predictedSpeaker['confidence'] ?? null) !== null)
-                        <span class="text-gray-500">· {{ number_format($predictedSpeaker['confidence'] * 100, 0) }}%</span>
-                    @endif
-                </p>
-
-                @if(is_string($predictedSpeaker['reason'] ?? null) && $predictedSpeaker['reason'] !== '')
-                    <p class="mt-1 text-gray-500">{{ $predictedSpeaker['reason'] }}</p>
-                @endif
-            @elseif(!$publicationSpeaker)
-                <p>No speaker has been confirmed for this talk yet.</p>
-            @endif
-        </div>
-    @endif
-
-    @if($panel['audio_url'] || $panel['video_url'])
-        <div class="grid gap-3 md:grid-cols-2">
-            @if($panel['audio_url'])
-                <div>
-                    <p class="mb-1 text-xs text-gray-500">Audio preview</p>
-                    <audio src="{{ $panel['audio_url'] }}" class="w-full" controls preload="none">
-                        Your browser does not support audio playback.
-                    </audio>
-                </div>
-            @endif
-            @if($panel['video_url'])
-                <div>
-                    <p class="mb-1 text-xs text-gray-500">Video preview</p>
-                    <video src="{{ $panel['video_url'] }}" class="w-full rounded-md bg-black" controls preload="none"></video>
-                </div>
-            @endif
-        </div>
-    @endif
 </div>

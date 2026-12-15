@@ -159,6 +159,96 @@ class RecutPublishedSongPromotionTest extends TestCase
     }
 
     /**
+     * Journey 4 re-cut (2026-12-14): eight songs last published by the final round, at paths of their
+     * corpus generation, were re-cut by `sections:recut` outside any generation. The handler published
+     * them to their bare song paths, where the copies from before the round are kept in quarantine, and
+     * promotion refused the differing bytes. A song that has left its bare path never returns to it: the
+     * re-cut publishes beside every earlier cut, all of which are kept.
+     */
+    #[Test]
+    public function an_ordinary_recut_after_a_corpus_generation_promotes_beside_every_earlier_cut(): void
+    {
+        [$log, $section, $barePath] = $this->promotedSong('the cut before the round');
+        $log->markAsReExtraction(corpusRerun: true);
+        $this->recutAndRepublish($section, 'the round\'s cut', 'generation');
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+        $roundPath = SongVideo::query()->where('service_section_id', $section->id)->sole()->video_file_path;
+
+        $log->fresh()->markAsReExtraction();
+        $this->recutAndRepublish($section, 'the re-cut after the round');
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $recutPath = SongVideo::query()->where('service_section_id', $section->id)->sole()->video_file_path;
+        $this->assertNotContains($recutPath, [$barePath, $roundPath]);
+        $this->assertSame('the cut before the round', Storage::disk('historic_quarantine')->get($barePath));
+        $this->assertSame('the round\'s cut', Storage::disk('historic_quarantine')->get($roundPath));
+        $this->assertSame('the re-cut after the round', Storage::disk('historic_quarantine')->get($recutPath));
+    }
+
+    /**
+     * The eight songs refused on 2026-12-14 were left with their song video rewritten to the bare path before
+     * promotion refused it, so the row no longer says the song had left it. The kept copy of the round's cut in
+     * quarantine still does, and a re-cut must not replace the copy from before the round.
+     */
+    #[Test]
+    public function a_recut_after_a_refused_promotion_still_keeps_the_copy_at_the_bare_path(): void
+    {
+        [$log, $section, $barePath] = $this->promotedSong('the cut before the round');
+        $log->markAsReExtraction(corpusRerun: true);
+        $this->recutAndRepublish($section, 'the round\'s cut', 'generation');
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+        $roundPath = SongVideo::query()->where('service_section_id', $section->id)->sole()->video_file_path;
+        SongVideo::query()->where('service_section_id', $section->id)
+            ->update(['video_file_path' => $barePath, 'asset_disk' => 'historic_staging']);
+
+        $log->fresh()->markAsReExtraction();
+        $this->recutAndRepublish($section, 'the re-cut after the round');
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $recutPath = SongVideo::query()->where('service_section_id', $section->id)->sole()->video_file_path;
+        $this->assertNotContains($recutPath, [$barePath, $roundPath]);
+        $this->assertSame('the cut before the round', Storage::disk('historic_quarantine')->get($barePath));
+        $this->assertSame('the round\'s cut', Storage::disk('historic_quarantine')->get($roundPath));
+        $this->assertSame('the re-cut after the round', Storage::disk('historic_quarantine')->get($recutPath));
+    }
+
+    /**
+     * A re-cut whose plan is unchanged reuses the extracted file, so the eight refused songs could not be repaired
+     * by re-cutting them: each reused the refused file at its bare path and promotion refused it again (2026-12-14,
+     * 21:30). A cut stuck on staging at a bare path that quarantine already keeps, beside the song's own-path cuts,
+     * is not reused, so the re-cut publishes it afresh.
+     */
+    #[Test]
+    public function a_cut_refused_at_the_bare_path_is_not_reused(): void
+    {
+        [$log, $section, $barePath] = $this->promotedSong('the cut before the round');
+        $log->markAsReExtraction(corpusRerun: true);
+        $this->recutAndRepublish($section, 'the round\'s cut', 'generation');
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+        $handler = app(SongPublicationHandler::class);
+        $this->assertTrue($handler->hasReusableExtractedMedia($section->fresh()));
+
+        Storage::disk('historic_staging')->put($barePath, 'the refused re-cut');
+        SongVideo::query()->where('service_section_id', $section->id)
+            ->update(['video_file_path' => $barePath, 'asset_disk' => 'historic_staging']);
+        $section->fresh()->update(['extracted_video_path' => $barePath, 'asset_disk' => 'historic_staging']);
+
+        $this->assertFalse($handler->hasReusableExtractedMedia($section->fresh()));
+    }
+
+    /** A first cut waiting on staging for its first promotion collides with nothing, so it is reused. */
+    #[Test]
+    public function a_first_cut_waiting_for_promotion_is_reused(): void
+    {
+        [, $section, $barePath] = $this->promotedSong('the first cut');
+        Storage::disk('historic_quarantine')->delete($barePath);
+        Storage::disk('historic_staging')->put($barePath, 'the first cut');
+        $section->update(['extracted_video_path' => $barePath, 'asset_disk' => 'historic_staging']);
+
+        $this->assertTrue(app(SongPublicationHandler::class)->hasReusableExtractedMedia($section->fresh()));
+    }
+
+    /**
      * A historic run whose song was published and promoted once.
      *
      * @return array{0: MediaProcessingLog, 1: ServiceSection, 2: string}

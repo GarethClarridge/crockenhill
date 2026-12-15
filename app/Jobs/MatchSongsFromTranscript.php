@@ -54,8 +54,13 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
     /** @var array{0: ChurchServiceTranscript|null}|null Read once per run, and only if a match needs it. */
     private ?array $serviceTranscript = null;
 
+    /**
+     * @param  bool  $reconcile  Matching after a reconcile re-detection, which runs on a completed run:
+     *                           the run is not re-opened, since nothing downstream would complete it again.
+     */
     public function __construct(
-        private MediaProcessingLog $processingLog
+        private MediaProcessingLog $processingLog,
+        public readonly bool $reconcile = false,
     ) {
         $this->onQueue((string) config('media-processing.queues.audio', 'audio-processing'));
     }
@@ -115,7 +120,9 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             return;
         }
 
-        $this->markProcessingRunAsProcessing($this->processingLog, ProcessingStep::MatchSongsFromTranscript->value);
+        if (! $this->reconcile) {
+            $this->markProcessingRunAsProcessing($this->processingLog, ProcessingStep::MatchSongsFromTranscript->value);
+        }
         $this->logStepStart(ChurchServiceProcessingTimeline::MATCH_SONGS_FROM_TRANSCRIPT);
 
         /** @var EloquentCollection<int, ServiceSection> $sections */

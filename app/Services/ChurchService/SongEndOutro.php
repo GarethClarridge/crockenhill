@@ -23,7 +23,10 @@ namespace App\Services\ChurchService;
  * - Taking the talking out leaves a trace of it, louder the louder the talking. The song ends once
  *   that trace would be heard through the fade, even if the outro plays on (3926, 3811, 2331).
  * - Ending at a silence, any voice left after the last sung word (a breath, a murmur) is taken out
- *   the same way (2858, 3586, 907).
+ *   the same way (2858, 3586, 907), including at a silence cut the planner placed without reading the
+ *   outro (3430, heard 12-12).
+ * - A removal that would start inside held voice starts where that voice came back after a quiet: the
+ *   talking was read as the last sung word (4642, heard 12-12). The cut does not move.
  * - A sudden noise breaking into the dying outro (a breath into the microphone, a knock) lands in
  *   the instrument track, which taking the voice out cannot touch: the song ends before it (173622).
  * - Where the recording itself cuts out of the music to digital silence, the song fades into the
@@ -47,6 +50,12 @@ class SongEndOutro
 
     /** And always below this. */
     private const VOICE_QUIET_DB = -60.0;
+
+    /**
+     * Voice this loud, held {@see self::TALKING_HELD} s after a quiet below it, is heard over a dying outro
+     * (journey 4, heard 12-12: 1725's "please sit down" ran −55 to −64 dB, 3430's −55).
+     */
+    private const VOICE_HEARD_DB = -62.0;
 
     /** A pause between singing and talking lasts at least this long. */
     private const PAUSE_SECONDS = 0.3;
@@ -87,6 +96,26 @@ class SongEndOutro
 
     /** The talking taken out is heard above this, through the fade (11-08). */
     private const TALKING_HEARD_DB = -42.0;
+
+    /** The song's sound has died away below this (journey 4, heard 12-13 and 12-14)... */
+    private const SOUND_GONE_DB = -65.0;
+
+    /** ...once nothing holds at or above it for this long; a shorter burst does not hold the end open (1289). */
+    private const SOUND_HELD = 0.6;
+
+    /** The sound is audibly ending while it holds at or above this for {@see self::AUDIBLE_HELD} s; the fade starts after. */
+    private const AUDIBLE_DB = -50.0;
+
+    private const AUDIBLE_HELD = 0.5;
+
+    /** The end comes this long after the sound has died away... */
+    private const SOUND_GONE_MARGIN = 0.3;
+
+    /** ...and moves only when that is more than this earlier than the cut. */
+    private const SOUND_GONE_MOVE = 0.3;
+
+    /** The shortest fade at a sound that has died away. */
+    private const SOUND_GONE_FADE = 0.5;
 
     /** The fade starts no earlier than this before the speech (operator, 11-08). */
     private const LEAD_IN = 4.0;
@@ -166,7 +195,7 @@ class SongEndOutro
             $found['noise'] = $noise;
             $outroEnd = $noise;
         }
-        $removal = ['from' => $lastSung, 'instruments' => $stems['instruments'], 'instruments_start' => $stems['start']];
+        $removal = ['from' => $this->whereTheVoiceCameBack($stems, $lastSung), 'instruments' => $stems['instruments'], 'instruments_start' => $stems['start']];
         $voiceLeft = $outroEnd < $speech && $this->voiceAfterTheSinging($stems, $lastSung, $outroEnd, $speech);
         if ($outroEnd < $speech && $this->recordingCutAt($stems, $outroEnd)) {
             $fadeFrom = max($outroEnd - self::RECORDING_CUT_FADE, min($lastSung, $outroEnd));
@@ -261,6 +290,138 @@ class SongEndOutro
         return [...$decision, 'time' => $time,
             'fade_out' => round(max(self::CLICK, min(1.5, $time - ($decision['last_sound'] ?? $time))), 3),
             'fade_speech' => ['time' => $decision['time'], 'talking' => $talking]];
+    }
+
+    /**
+     * Voice left before a cut placed at a silence, where the planner read no outro (journey 4, heard 12-12:
+     * 3430 kept "please sit down" at −55 dB under a dying outro, 35 dB below the singing). After the last sung
+     * phrase, voice held at {@see self::VOICE_HEARD_DB} or above for {@see self::TALKING_HELD} s, following a
+     * {@see self::PAUSE_SECONDS} s quiet, is taken out from {@see self::PAUSE_SECONDS} s before it comes back, as
+     * at an outro's silence (2858, 3586, 907). Starting there, not where the quiet began, keeps the instruments
+     * stem from replacing a whole outro the voice is silent in (3430's would have started 25 s before its cut).
+     * The cut is not moved. Null when nothing is heard there (1435).
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments: array{disk: string, path: string}}  $stems
+     * @return array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null
+     */
+    public function voiceLeftBeforeTheCut(array $stems, float $cut): ?array
+    {
+        $voice = $stems['voice_db'];
+        $step = $stems['frame_seconds'];
+        $end = max(0, min(count($voice), (int) floor(($cut - $stems['start']) / $step + 1e-6)));
+        $sungRuns = [];
+        $lastSung = $this->lastSung($voice, 0, $end, $step, $sungRuns);
+        $pause = (int) round(self::PAUSE_SECONDS / $step);
+        $held = (int) round(self::TALKING_HELD / $step);
+        $quiet = 0;
+        for ($index = $lastSung; $index + $held <= $end; $index++) {
+            if ($voice[$index] < self::VOICE_HEARD_DB) {
+                $quiet++;
+
+                continue;
+            }
+            if ($quiet >= $pause && array_all(array_slice($voice, $index, $held), static fn (float $db): bool => $db >= self::VOICE_HEARD_DB)
+                && $this->runsOnToTheCut($voice, $index, $end, $pause)) {
+                return ['from' => round($stems['start'] + ($index - $pause) * $step, 3), 'instruments' => $stems['instruments'], 'instruments_start' => $stems['start']];
+            }
+            $quiet = 0;
+        }
+
+        return null;
+    }
+
+    /**
+     * Where a song's sound has died away before its cut (journey 4): the end comes {@see self::SOUND_GONE_MARGIN} s
+     * after the voice it keeps and the instruments last held at {@see self::SOUND_GONE_DB} dB, and fades from where
+     * they last held at {@see self::AUDIBLE_DB} dB, so the fade follows the sound's own decay. Voice the plan takes
+     * out from `$removalFrom` holds nothing open.
+     *
+     * Heard 12-13: an end 0.3 s after the last sound at −50 dB was better over near silence, but clipped a held last
+     * note or word still dying away (1648, 1030, 2484) and a short fade over a natural decay was "too sudden"
+     * (336104). Heard 12-14 at this rule's point: 22 of 25 ends better, 3 either.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>}  $stems
+     * @return array{time: float, fade_out: float, audible_until: float}|null Null where the end would move by {@see self::SOUND_GONE_MOVE} s or less
+     */
+    public function whereTheSoundDiesAway(array $stems, float $cut, ?float $removalFrom): ?array
+    {
+        $step = $stems['frame_seconds'];
+        $end = max(0, min(count($stems['voice_db']), count($stems['instruments_db']), (int) floor(($cut - $stems['start']) / $step + 1e-6)));
+        $held = (int) round(self::SOUND_HELD / $step);
+        $audible = (int) round(self::AUDIBLE_HELD / $step);
+        $run = $audibleRun = 0;
+        $soundUntil = $audibleUntil = null;
+        for ($index = 0; $index < $end; $index++) {
+            $time = $stems['start'] + $index * $step;
+            $voice = $removalFrom !== null && $time >= $removalFrom - 1e-6 ? -INF : $stems['voice_db'][$index];
+            $sound = max($stems['instruments_db'][$index], $voice);
+            $run = $sound >= self::SOUND_GONE_DB ? $run + 1 : 0;
+            $audibleRun = $sound >= self::AUDIBLE_DB ? $audibleRun + 1 : 0;
+            $soundUntil = $run >= $held ? $index + 1 : $soundUntil;
+            $audibleUntil = $audibleRun >= $audible ? $index + 1 : $audibleUntil;
+        }
+        if ($soundUntil === null) {
+            return null;
+        }
+        $time = round(min($cut, $stems['start'] + $soundUntil * $step + self::SOUND_GONE_MARGIN), 3);
+        if ($cut - $time <= self::SOUND_GONE_MOVE + 1e-6) {
+            return null;
+        }
+        $fadeFrom = $audibleUntil === null ? $time - self::SOUND_GONE_FADE : $stems['start'] + $audibleUntil * $step;
+
+        return ['time' => $time, 'fade_out' => round(max(self::SOUND_GONE_FADE, $time - $fadeFrom), 3), 'audible_until' => round($fadeFrom, 3)];
+    }
+
+    /**
+     * Whether voice that came back at `$from` is still there at the cut: no {@see self::PAUSE_SECONDS} s quiet
+     * after it. Talking the cut runs into is (3430, 1725); a cough or breath followed by quiet is not (1291,
+     * 3528 and 1289, heard right with theirs, replay 12-12).
+     *
+     * @param  list<float>  $voice
+     */
+    private function runsOnToTheCut(array $voice, int $from, int $end, int $pause): bool
+    {
+        $quiet = 0;
+        for ($index = $from; $index < $end; $index++) {
+            $quiet = $voice[$index] < self::VOICE_HEARD_DB ? $quiet + 1 : 0;
+            if ($quiet >= $pause) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Where the voice that removal would start inside came back (journey 4, heard 12-12): 4642's talking ("do
+     * please") came back at 1286.23 s after a quiet, and the last sung word was placed 0.3 s into it, so the
+     * removal let "do" through. A removal starting in held voice starts instead where that voice came back,
+     * after {@see self::PAUSE_SECONDS} s below {@see self::VOICE_QUIET_DB}, if that is within
+     * {@see self::PAUSE_TO_SPEECH} s. A removal starting in quiet, or singing running unbroken into talking
+     * (4451), is left as it is.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>}  $stems
+     */
+    private function whereTheVoiceCameBack(array $stems, float $from): float
+    {
+        $voice = $stems['voice_db'];
+        $step = $stems['frame_seconds'];
+        $at = (int) floor(($from - $stems['start']) / $step + 1e-6);
+        if (! isset($voice[$at]) || $voice[$at] <= self::VOICE_QUIET_DB) {
+            return $from;
+        }
+        $back = $at;
+        while ($back > 0 && $voice[$back - 1] > self::VOICE_QUIET_DB) {
+            $back--;
+        }
+        $pause = (int) round(self::PAUSE_SECONDS / $step);
+        $quiet = array_slice($voice, max(0, $back - $pause), min($pause, $back));
+        if ($back === $at || ($at - $back) * $step > self::PAUSE_TO_SPEECH + 1e-6 || count($quiet) < $pause
+            || ! array_all($quiet, static fn (float $db): bool => $db <= self::VOICE_QUIET_DB)) {
+            return $from;
+        }
+
+        return round($stems['start'] + $back * $step, 3);
     }
 
     /**

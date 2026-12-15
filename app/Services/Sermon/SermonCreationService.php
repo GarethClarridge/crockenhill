@@ -29,6 +29,7 @@ use App\Services\Preacher\PreacherResolutionService;
 use App\Support\MediaAssetPath;
 use App\Support\NonPersonPreacherName;
 use App\Support\PlaceholderSermonTitle;
+use App\Support\PublicationCandidate;
 use App\Support\SeedSignature;
 use App\Traits\SanitizesLogData;
 use Illuminate\Database\Eloquent\Builder;
@@ -328,7 +329,8 @@ class SermonCreationService
         string $outputDisk,
     ): bool {
         // Asked of the candidate, which keeps it: promotion spends the run's re-extraction marker.
-        return isset($options->publishingSection?->metadata?->raw['publication_candidate_extraction']['corpus_generation'])
+        return $options->publishingSection instanceof ServiceSection
+            && PublicationCandidate::talkPublishesToOwnPaths($options->publishingSection, $sermon)
             && $this->findSectionTalk($options)?->is($sermon) === true
             && $sermon->publication_state === SermonPublicationState::Quarantined
             && $sermon->historic_import_operation_id === $processingLog->historic_import_operation_id

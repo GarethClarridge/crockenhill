@@ -10,7 +10,9 @@
   <article>
 
     {{-- Page Header --}}
-    <x-page-header :heading="$heading ?? 'Admin'" />
+    @unless($inlineHeading ?? false)
+      <x-page-header :heading="$heading ?? 'Admin'" />
+    @endunless
 
     <x-content-wrapper class="mx-auto max-w-7xl px-6 md:px-8">
 

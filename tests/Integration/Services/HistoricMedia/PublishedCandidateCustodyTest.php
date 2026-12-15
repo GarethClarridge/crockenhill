@@ -144,6 +144,37 @@ class PublishedCandidateCustodyTest extends TestCase
         app(TalkPublicationHandler::class)->publish($section);
     }
 
+    /**
+     * A talk the round published to paths of its own keeps doing so. An ordinary re-cut of it then has paths
+     * of its own too, so it replaces nothing and may publish over the quarantined row, as a corpus re-cut does
+     * (run 947, 2026-12-15: talk 694 refused, which failed its run before its songs promoted).
+     */
+    #[Test]
+    public function an_ordinary_recut_of_a_talk_kept_at_its_own_paths_publishes_beside_it(): void
+    {
+        $generation = (string) Str::uuid();
+        [$log, $section] = $this->talk('round video', 'round audio', $generation);
+        app(TalkPublicationHandler::class)->publish($section);
+        $round = Sermon::findOrFail($section->fresh()->published_sermon_id);
+        [$roundVideo, $roundAudio] = [$round->video_file_path, $round->audio_file_path];
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $log->fresh()->markAsReExtraction();
+        $section = $this->recut($log, $section->fresh(), 'recut video', 'recut audio', null);
+        $this->supersede($section, $round);
+        app(TalkPublicationHandler::class)->publish($section);
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $recut = Sermon::findOrFail($round->id);
+        $this->assertNotSame($roundVideo, $recut->video_file_path);
+        $this->assertNotSame($roundAudio, $recut->audio_file_path);
+        $this->assertSame('recut video', Storage::disk('historic_quarantine')->get($recut->video_file_path));
+        $this->assertSame('recut audio', Storage::disk('historic_quarantine')->get($recut->audio_file_path));
+        $this->assertSame('round video', Storage::disk('historic_quarantine')->get($roundVideo));
+        $this->assertSame('round audio', Storage::disk('historic_quarantine')->get($roundAudio));
+        $this->assertSame('historic_quarantine', $recut->asset_disk);
+    }
+
     #[Test]
     public function a_published_talk_cut_again_does_not_stop_its_run_promoting(): void
     {

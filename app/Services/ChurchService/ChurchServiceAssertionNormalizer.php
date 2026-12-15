@@ -132,6 +132,9 @@ class ChurchServiceAssertionNormalizer
     private function scriptureReference(array $item, ?array $metadata): ?string
     {
         $value = $item['scripture_reference'] ?? $metadata['scripture_reference'] ?? null;
+        if ($value === null && ($item['section_type'] ?? null) === 'bible_reading') {
+            $value = $metadata['reading_reference'] ?? null;
+        }
 
         return $this->scalarOrNull($value);
     }

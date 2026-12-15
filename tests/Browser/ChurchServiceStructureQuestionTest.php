@@ -38,11 +38,15 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
     /** @var list<string> */
     private array $storedFiles = [];
 
+    /** @var list<string> */
+    private array $ensembleFiles = [];
+
     protected function tearDown(): void
     {
         MockServiceStructureService::useStructure(null);
         Storage::disk((string) config('media-processing.storage.temp_disk'))->delete($this->storedFiles);
 
+        Storage::disk('public')->delete($this->ensembleFiles);
         parent::tearDown();
     }
 
@@ -50,7 +54,9 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
     public function a_flagged_section_leads_to_its_question_and_the_answer_reads_back_as_the_button_said(): void
     {
         [$service, $log, $reading] = $this->disputedReadingRun();
-        $dispute = collect($log->processing_metadata?->toArray()['service_structure_ensemble'][0]['composition']['disputes'] ?? [])
+        $attempt = $log->processing_metadata?->toArray()['service_structure_ensemble'][0];
+        $this->ensembleFiles = [$attempt['input_path'], ...array_column($attempt['slots'], 'path')];
+        $dispute = collect($attempt['composition']['disputes'] ?? [])
             ->firstWhere('type', 'bible_reading');
         $this->assertIsArray($dispute);
         $anchor = "#ensemble-question-{$log->id}-{$dispute['question_id']}";
@@ -87,6 +93,13 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
      */
     private function disputedReadingRun(): array
     {
+        config([
+            // Match the Dusk web process even if the calling shell inherited historic storage.
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.service_artifact_disk' => 'public',
+            'media-processing.service_structure.detector' => 'mock',
+            'media-processing.service_structure.mode' => 'primary',
+        ]);
         $service = ChurchService::factory()->create();
         $log = MediaProcessingLog::factory()->livestream()->pending()->create(['church_service_id' => $service->id]);
         $disk = Storage::disk((string) config('media-processing.storage.temp_disk'));

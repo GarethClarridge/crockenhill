@@ -17,8 +17,12 @@ use App\Enums\ServiceSectionType;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\ClassifyServiceAudio;
 use App\Jobs\DetectServiceStructure;
+use App\Jobs\ExtendSongsOverOwnLyrics;
 use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateRmsLog;
+use App\Jobs\MarkPlayedRecordings;
+use App\Jobs\MatchSongsFromTranscript;
+use App\Jobs\MergeSongContinuations;
 use App\Jobs\ProposeSectionTalkTypes;
 use App\Jobs\TranscribeFullService;
 use App\Jobs\TranscribeOutputEdges;
@@ -49,6 +53,7 @@ use App\Services\Sermon\SermonCandidateConfidenceService;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\SermonAutoExtractionPolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
@@ -1863,7 +1868,7 @@ class DetectServiceStructureTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Structure questions')
+            ->assertSee('Check the order of events')
             ->assertSee('Recorded alternatives');
 
         $transcriptPath = $log->serviceTranscriptPath();
@@ -1891,7 +1896,7 @@ class DetectServiceStructureTest extends TestCase
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->call('answerEnsembleQuestion', $log->id, $dispute['question_id'], 'choose', 1)
             ->assertHasNoErrors()
-            ->assertDontSee('Structure questions');
+            ->assertDontSee('Check the order of events');
 
         $metadata = $log->fresh()?->processing_metadata?->toArray() ?? [];
         $answer = app(ServiceStructureEnsembleReplay::class)->replay(
@@ -1936,7 +1941,7 @@ class DetectServiceStructureTest extends TestCase
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->assertSeeHtml('id="service-section-'.$reading->id.'"')
             ->assertSeeHtml('href="#'.$anchor.'"')
-            ->assertSee('Open structure question: Bible Reading (7:00–9:50)')
+            ->assertSee('Check what happened here · Bible Reading (7:00–9:50)')
             ->assertSeeHtml('id="'.$anchor.'"')
             ->assertSeeHtml('href="#service-section-'.$reading->id.'"');
     }
@@ -1962,7 +1967,7 @@ class DetectServiceStructureTest extends TestCase
         $this->assertIsArray($ruling);
         $this->assertSame('Luke 15:1-10', $ruling['resolution']['sections'][0]['reading_reference']);
 
-        $component->assertSee('Structure answers')
+        $component->assertSee('Your answers')
             ->assertSee('Recorded answers (1)')
             ->assertSee('Record it as Bible Reading “Luke 15:1-10” (7:00–9:50)');
     }
@@ -1977,7 +1982,7 @@ class DetectServiceStructureTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('media is already cut')
+            ->assertSee('The clips are already prepared')
             ->assertDontSeeHtml('data-ensemble-awaiting-recut')
             ->call('answerEnsembleQuestion', $log->id, $dispute['question_id'], 'choose', 1)
             ->assertHasNoErrors()
@@ -1999,7 +2004,7 @@ class DetectServiceStructureTest extends TestCase
             ->call('answerEnsembleQuestion', $log->id, $dispute['question_id'], 'choose', 1)
             ->assertHasNoErrors()
             ->assertDontSeeHtml('data-ensemble-awaiting-recut')
-            ->assertDontSee('media is already cut');
+            ->assertDontSee('The clips are already prepared');
     }
 
     #[Test]
@@ -2372,6 +2377,55 @@ class DetectServiceStructureTest extends TestCase
             ['welcome', 'bible_reading', 'sermon', 'song'],
             $sections->pluck('section_type')->map(fn ($type) => $type->value)->all()
         );
+    }
+
+    /**
+     * The sync clears every song match the operator has not reviewed, and a reconcile re-run skips the chain
+     * that matches songs again: 30 of the 48 runs re-detected on 2026-12-11 lost every song match, so their
+     * songs could not be re-cut and their song items left the public service pages. The song steps of the
+     * chain follow the sync, in the chain's order.
+     */
+    #[Test]
+    public function a_reconcile_run_matches_its_songs_again_after_the_sync(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        Bus::fake();
+
+        $log = MediaProcessingLog::factory()->livestream()->completed()->create(['current_step' => 'completed']);
+        $this->storeTranscript($log);
+        $this->coveringSegments($log);
+        MockServiceStructureService::useStructure($this->validStructure());
+
+        $this->runJob($log, reconcile: true);
+
+        Bus::assertChained([
+            MatchSongsFromTranscript::class,
+            MergeSongContinuations::class,
+            ExtendSongsOverOwnLyrics::class,
+            MarkPlayedRecordings::class,
+        ]);
+    }
+
+    /** A re-detection that changed nothing cleared nothing, so it has nothing to match again. */
+    #[Test]
+    public function a_reconcile_run_that_keeps_its_sections_matches_nothing_again(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        Config::set('media-processing.email.admin_email', 'admin@example.com');
+        Mail::fake();
+        Bus::fake();
+
+        $log = MediaProcessingLog::factory()->livestream()->completed()->create(['current_step' => 'completed']);
+        $this->storeTranscript($log);
+        $this->coveringSegments($log);
+        MockServiceStructureService::useStructure(ServiceStructure::fromSections([
+            $this->section('sermon', 0.0, 100.0),
+            $this->section('other', 100.0, 2300.0),
+        ], model: 'mock'));
+
+        $this->runJob($log, reconcile: true);
+
+        Bus::assertNotDispatched(MatchSongsFromTranscript::class);
     }
 
     #[Test]

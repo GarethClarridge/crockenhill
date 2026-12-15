@@ -13,6 +13,7 @@ use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
+use App\Jobs\AutoPublishServiceSection;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
@@ -772,6 +773,44 @@ class SaveServiceSectionTest extends TestCase
         $this->assertFalse(app(ServiceReviewDashboardQuery::class)->isReviewCandidate($section->refresh()));
     }
 
+    /** G14: a talk with a confirmed non-testimony type and a named speaker needs no approval. */
+    #[Test]
+    public function answering_the_last_question_on_a_pending_talk_hands_it_to_automatic_publication(): void
+    {
+        $section = $this->pendingTalk();
+
+        $this->action->execute(
+            section: $section,
+            sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'A talk', 'talk_type' => 'childrens_talk']],
+            speakerEdits: [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
+            userId: $this->admin->id,
+        );
+
+        Bus::assertDispatched(AutoPublishServiceSection::class, fn (AutoPublishServiceSection $job): bool => $job->serviceSectionId === $section->id && ! $job->publishWithinChain);
+    }
+
+    #[Test]
+    public function an_answer_that_still_needs_approval_leaves_a_pending_talk_for_approval(): void
+    {
+        $testimony = $this->pendingTalk();
+        $untyped = $this->pendingTalk();
+
+        $this->action->execute(
+            section: $testimony,
+            sectionEdits: [$testimony->id => ['section_type' => 'short_talk', 'title' => 'A talk', 'talk_type' => 'testimony']],
+            speakerEdits: [$testimony->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
+            userId: $this->admin->id,
+        );
+        $this->action->execute(
+            section: $untyped,
+            sectionEdits: [$untyped->id => ['section_type' => 'short_talk', 'title' => 'A talk']],
+            speakerEdits: [$untyped->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
+            userId: $this->admin->id,
+        );
+
+        Bus::assertNotDispatched(AutoPublishServiceSection::class);
+    }
+
     #[Test]
     public function saving_without_a_talk_type_leaves_it_unconfirmed(): void
     {
@@ -879,6 +918,15 @@ class SaveServiceSectionTest extends TestCase
     /**
      * @param  array<string, mixed>  $metadata
      */
+    private function pendingTalk(): ServiceSection
+    {
+        $section = $this->shortTalk(['talk_type' => ['proposed' => 'childrens_talk']]);
+        Bus::fake([PrepareSectionPublicationCandidates::class, AutoPublishServiceSection::class]);
+        $section->update(['publication_status' => ServiceSectionPublicationStatus::PendingApproval, 'needs_manual_review' => false]);
+
+        return $section->refresh();
+    }
+
     private function shortTalk(array $metadata = []): ServiceSection
     {
         Bus::fake([PrepareSectionPublicationCandidates::class]);

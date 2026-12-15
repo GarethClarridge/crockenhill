@@ -8,11 +8,13 @@ use App\Enums\AudioProfile;
 use App\Enums\MediaOutputKind;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\SongVideo;
 use App\Services\ChurchService\DeadFeedExcision;
 use App\Services\Media\Audio\AudioTreatmentSettings;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * Whether a section's publication candidate still sounds as publication would.
@@ -270,6 +272,30 @@ final class PublicationCandidate
     }
 
     /** The identity of the cut a section's candidate holds, given to it when it was cut. */
+    /**
+     * Whether the section's talk candidate publishes to paths of its own, keeping every earlier cut.
+     *
+     * A corpus re-run's candidate does. So does any later candidate of a talk whose kept cut already sits
+     * at its own paths: the bare paths are not that talk's, and an ordinary re-cut that went back to them
+     * would be refused at publication (talk 694, run 947, 2026-12-15).
+     */
+    public static function talkPublishesToOwnPaths(ServiceSection $section, ?Sermon $keptTalk): bool
+    {
+        $candidateId = self::id($section);
+        if ($candidateId === null || ! Str::isUuid($candidateId)) {
+            return false;
+        }
+
+        if (isset($section->metadata?->raw['publication_candidate_extraction']['corpus_generation'])) {
+            return true;
+        }
+
+        $video = $keptTalk?->video_file_path;
+
+        return is_string($video)
+            && preg_match('#^sermons/sections/'.$section->id.'/[0-9a-f-]{36}/#', $video) === 1;
+    }
+
     public static function id(ServiceSection $section): ?string
     {
         $id = $section->metadata?->raw['publication_candidate_extraction']['candidate_id'] ?? null;

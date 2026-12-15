@@ -12,6 +12,7 @@ use App\Enums\ChurchServiceSource;
 use App\Events\ChurchServiceCanonicalListChanged;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
+use App\Models\ServiceSection;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -91,8 +92,26 @@ class ChurchServiceProjectionPersister
             $claims = $this->claims($lockedService->items()->get(), $projection->items);
             $retainedIds = [];
 
+            /*
+             * Re-detection can delete a section after the run recorded its observations.
+             * The foreign key then sets the item link to null. Keep the original assertion
+             * intact, but only restore links that still exist when we write the list.
+             */
+            $sectionIds = array_filter(array_column($projection->items, 'livestream_service_section_id'));
+            $liveSections = $sectionIds === [] ? [] : ServiceSection::query()
+                ->whereKey($sectionIds)
+                ->sharedLock()
+                ->pluck('id', 'id')
+                ->all();
+
             foreach ($projection->items as $index => $item) {
                 $existing = $claims[$index] ?? null;
+                $sectionId = $item['livestream_service_section_id'] ?? null;
+                if ($sectionId !== null && ! isset($liveSections[$sectionId])) {
+                    $item['livestream_service_section_id'] = null;
+                    unset($item['metadata']['livestream_service_section_id']);
+                }
+
                 $values = [
                     ...$item,
                     'position' => 100000 + (int) $item['position'],

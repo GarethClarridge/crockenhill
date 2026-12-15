@@ -119,11 +119,12 @@ class PrepareOutputEdgeEvidence
             }
             // A song faded into speech is decoded again on its cut (RA3, heard 11-07), so the speech's
             // agreed first words can move the cut past the outro's last note.
-            foreach ($this->fadeCuts($plan['cue_edge_widening']) as $entry) {
+            foreach ($this->songEndCuts($plan['cue_edge_widening']) as $entry) {
                 $fadeCuts[] = $entry;
-                $cut = $entry['cut'];
-                foreach (app(SongEndSpeechOnset::class)->windows($cut, $run->duration) as $window) {
-                    $fadeCutWindows[$evidence->kind($evidence->identity($run, $window))] = $window;
+                if ($entry['faded'] ?? false) {
+                    foreach (app(SongEndSpeechOnset::class)->windows($entry['cut'], $run->duration) as $window) {
+                        $fadeCutWindows[$evidence->kind($evidence->identity($run, $window))] = $window;
+                    }
                 }
             }
         }
@@ -135,7 +136,8 @@ class PrepareOutputEdgeEvidence
             $summary['song_fade_cuts'] = $this->prepare->prepareWindows($run, $fadeCutWindows);
             $run->refresh();
         }
-        // Each such cut's voice and instruments, separated: how the song's outro ends (E29).
+        // Every song end's voice and instruments, separated: how the song's outro ends (E29), and what voice a
+        // silence cut still plays (journey 4).
         if ($fadeCuts !== []) {
             $summary['song_end_stems'] = ['cuts' => 0, 'separated' => 0, 'compute_seconds' => 0.0];
             foreach (array_unique($fadeCuts, SORT_REGULAR) as $entry) {
@@ -219,14 +221,16 @@ class PrepareOutputEdgeEvidence
     }
 
     /**
-     * Where each song end fades into speech, as the rules before {@see SongEndSpeechOnset} place it:
-     * a cut it or the voice track already moved is decoded at the cut it replaced, so its windows stay the same.
-     * T also uses its replaced cut, including a silence, with a stem window covering the whole tail search.
+     * Every song end's cut, as the rules before {@see SongEndSpeechOnset} place it. Where the end fades into
+     * speech or is a tail end (`faded`), its cut is also decoded again; a cut it or the voice track already moved is decoded at
+     * the cut it replaced, so its windows stay the same. T uses its replaced cut, including a silence, with a
+     * stem window covering the whole tail search; every other end is separated with that same window, so a
+     * later tail reading of the end reuses it (journey 4: 29 of 96 flagged ends had no stems).
      *
      * @param  list<array<string, mixed>>  $audit
-     * @return list<array{cut: float, tail_end?: float}>
+     * @return list<array{cut: float, tail_end?: float, faded?: true}>
      */
-    private function fadeCuts(array $audit): array
+    private function songEndCuts(array $audit): array
     {
         $cuts = [];
 
@@ -236,14 +240,14 @@ class PrepareOutputEdgeEvidence
             }
             if (($entry['reason'] ?? null) === SongTailSpeechOnset::REASON) {
                 $cuts[] = ['cut' => (float) ($entry['replaced']['time'] ?? $entry['original_time']),
-                    'tail_end' => (float) $entry['original_time']];
+                    'tail_end' => (float) $entry['original_time'], 'faded' => true];
 
                 continue;
             }
             $decision = CueSafeExtractionPlan::cutBeforeTheMove($entry);
-            if (in_array($decision['reason'] ?? null, ['song_end_speech', CueSafeExtractionPlan::SONG_END_FADE], true)) {
-                $cuts[] = ['cut' => (float) $decision['time']];
-            }
+            $cuts[] = in_array($decision['reason'] ?? null, ['song_end_speech', CueSafeExtractionPlan::SONG_END_FADE], true)
+                ? ['cut' => (float) $decision['time'], 'faded' => true]
+                : ['cut' => (float) $decision['time'], 'tail_end' => (float) $entry['original_time']];
         }
 
         return $cuts;

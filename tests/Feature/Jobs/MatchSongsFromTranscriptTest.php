@@ -9,6 +9,7 @@ use App\Data\ChurchServiceTranscript;
 use App\Data\SuspectTranscriptBlock;
 use App\Enums\ChurchServiceItemSource;
 use App\Enums\ContentHoldCheck;
+use App\Enums\ProcessingStatus;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Jobs\MatchSongsFromTranscript;
@@ -111,6 +112,43 @@ class MatchSongsFromTranscriptTest extends TestCase
             'media_processing_log_id' => $log->id,
             'song_match_type' => ServiceSectionSongMatchType::Confirmed->value,
         ]);
+    }
+
+    /**
+     * A reconcile re-detection clears every unreviewed song match on a completed run, so matching
+     * runs after it (2026-12-15: 159 songs left unmatched, 118 public song items hidden). It must
+     * restore the match without re-opening the run: nothing downstream would complete it again.
+     */
+    #[Test]
+    public function a_reconcile_match_restores_the_song_without_reopening_the_completed_run(): void
+    {
+        $song = Song::factory()->create([
+            'title' => 'Be Thou My Vision',
+            'canonical_key' => 'be thou my vision',
+            'lyrics_plain' => null,
+        ]);
+        $log = MediaProcessingLog::factory()->livestream()->completed()->create(['current_step' => 'completed']);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::Song->value,
+            'song_match_type' => null,
+            'start_time' => 100.0,
+            'end_time' => 300.0,
+            'metadata' => ['classification_mode' => 'audio_only', 'song_title_hint' => 'Be Thou My Vision'],
+        ]);
+        $this->planSong($log, $song->id);
+
+        (new MatchSongsFromTranscript($log, reconcile: true))->handle(
+            app(SongLyricsMatchingService::class),
+            app(StorageAdapterHelper::class),
+            app(SongLyricOcrService::class),
+            app(UnmatchedSongReviewApplicator::class),
+        );
+
+        $this->assertSame(ServiceSectionSongMatchType::Confirmed, $section->fresh()->song_match_type);
+        $log->refresh();
+        $this->assertSame(ProcessingStatus::Completed, $log->status);
+        $this->assertSame('completed', $log->current_step);
     }
 
     // ---- Title-hint matching via canonical key ----
