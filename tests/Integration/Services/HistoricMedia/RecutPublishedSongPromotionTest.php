@@ -236,6 +236,40 @@ class RecutPublishedSongPromotionTest extends TestCase
         $this->assertFalse($handler->hasReusableExtractedMedia($section->fresh()));
     }
 
+    /**
+     * 731 and 3447 (2026-12-15): published and promoted in September, then withdrawn, so no song video names the
+     * cut quarantine keeps at the bare path. Released by the stem-based end hold, their re-cuts published to the bare
+     * path and promotion refused them. A song whose bare path quarantine already keeps, under no live publication
+     * of it, publishes beside it.
+     */
+    #[Test]
+    public function a_withdrawn_songs_recut_promotes_beside_the_cut_kept_at_its_bare_path(): void
+    {
+        [$log, $section, $barePath] = $this->promotedSong('the September cut');
+        $this->withdraw($section);
+
+        $log->fresh()->markAsReExtraction();
+        $this->recutAndRepublish($section, 'the re-cut after the hold was released');
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $recutPath = SongVideo::query()->where('service_section_id', $section->id)->sole()->video_file_path;
+        $this->assertNotSame($barePath, $recutPath);
+        $this->assertSame('the September cut', Storage::disk('historic_quarantine')->get($barePath));
+        $this->assertSame('the re-cut after the hold was released', Storage::disk('historic_quarantine')->get($recutPath));
+    }
+
+    /** The same withdrawn song's cut, already refused at the bare path, is cut again rather than reused. */
+    #[Test]
+    public function a_withdrawn_songs_cut_refused_at_the_bare_path_is_not_reused(): void
+    {
+        [, $section, $barePath] = $this->promotedSong('the September cut');
+        $this->withdraw($section);
+        Storage::disk('historic_staging')->put($barePath, 'the refused re-cut');
+        $section->fresh()->update(['extracted_video_path' => $barePath, 'asset_disk' => 'historic_staging']);
+
+        $this->assertFalse(app(SongPublicationHandler::class)->hasReusableExtractedMedia($section->fresh()));
+    }
+
     /** A first cut waiting on staging for its first promotion collides with nothing, so it is reused. */
     #[Test]
     public function a_first_cut_waiting_for_promotion_is_reused(): void
@@ -299,6 +333,13 @@ class RecutPublishedSongPromotionTest extends TestCase
         Storage::disk('historic_staging')->assertMissing($songPath);
 
         return [$log, $section->fresh(), $songPath];
+    }
+
+    /** A published song taken down for review: its song video goes, the cut it published stays in quarantine. */
+    private function withdraw(ServiceSection $section): void
+    {
+        SongVideo::query()->where('service_section_id', $section->id)->delete();
+        $section->fresh()->update(['publication_status' => ServiceSectionPublicationStatus::NotApplicable->value, 'published_at' => null, 'published_sermon_id' => null]);
     }
 
     /** What `sections:recut` does to a published song whose cut changed: a new candidate, published in place. */

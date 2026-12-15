@@ -83,7 +83,9 @@ class SongPublicationHandler implements SectionPublicationHandler
 
     /**
      * Whether the section's cut waits on staging at its bare path, where quarantine already keeps a different cut
-     * beside the song's own-path cuts: promotion refuses it, so reusing it would refuse it again (2026-12-14).
+     * and nothing authorises replacing it: promotion refuses it, so reusing it would refuse it again. The cut kept
+     * there sits beside the song's own-path cuts (2026-12-14) or belongs to a publication since withdrawn (731 and
+     * 3447, 2026-12-15).
      */
     private function refusedAtTheBarePath(ServiceSection $section): bool
     {
@@ -100,7 +102,32 @@ class SongPublicationHandler implements SectionPublicationHandler
 
         return $path === $barePath
             && Storage::disk($quarantine)->exists($barePath)
-            && $this->keepsCutsBesideTheBarePath($section, $barePath);
+            && ($this->keepsCutsBesideTheBarePath($section, $barePath) || ! $this->mayReplaceAtTheBarePath($section, $barePath));
+    }
+
+    /** Whether this section's own publication recorded the authority to replace the cut quarantine keeps at its bare path. */
+    private function mayReplaceAtTheBarePath(ServiceSection $section, string $barePath): bool
+    {
+        $authority = $section->metadata?->raw['song_video_extraction'][self::PROMOTION_REPLACEMENT] ?? null;
+
+        return is_array($authority) && ($authority['path'] ?? null) === $barePath;
+    }
+
+    /**
+     * Whether quarantine keeps a cut at the bare path that no live publication of this song stands on: the song's
+     * video is not the promoted file there, because it was withdrawn or its publication was refused at promotion
+     * (731 and 3447, published in September, withdrawn, re-cut 2026-12-15). Republishing there would replace a
+     * kept cut, so the re-cut publishes beside it.
+     */
+    private function barePathKeepsAnotherCut(ServiceSection $section, string $barePath): bool
+    {
+        $quarantine = config('media-processing.storage.historic_quarantine_disk');
+        if (! is_string($quarantine) || $quarantine === '' || ! Storage::disk($quarantine)->exists($barePath)) {
+            return false;
+        }
+        $video = SongVideo::query()->where('service_section_id', $section->id)->first(['video_file_path', 'asset_disk']);
+
+        return $video === null || $video->video_file_path !== $barePath || $video->asset_disk !== $quarantine;
     }
 
     /**
@@ -486,7 +513,7 @@ class SongPublicationHandler implements SectionPublicationHandler
         $published = SongVideo::query()->where('service_section_id', $section->id)->value('video_file_path');
         $ownPath = is_string($candidateId) && Str::isUuid($candidateId)
             && (isset($candidate['corpus_generation']) || (is_string($published) && $published !== $barePath)
-                || $this->keepsCutsBesideTheBarePath($section, $barePath));
+                || $this->keepsCutsBesideTheBarePath($section, $barePath) || $this->barePathKeepsAnotherCut($section, $barePath));
         $targetPath = $ownPath ? 'sermons/songs/'.$item->song_id.'/'.$section->id.'-'.$candidateId.$extension : $barePath;
 
         $sourceDisk = $section->extractedAssetDisk();
