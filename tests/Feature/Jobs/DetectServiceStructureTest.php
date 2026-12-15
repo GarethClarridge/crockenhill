@@ -1330,8 +1330,8 @@ class DetectServiceStructureTest extends TestCase
         $log->forceFill(['processing_metadata' => $metadata])->save();
 
         Livewire::actingAs($admin)->test(ShowChurchService::class, ['churchService' => $log->churchService])
-            ->assertSee('Speech no section covers')
-            ->assertSee('Correct it myself');
+            ->assertSee('Speech that no part of the order covers')
+            ->assertSeeHtml('data-ensemble-choice="correct"');
     }
 
     /** D25 A1 second check: a question over silence is not annotated. */
@@ -1342,7 +1342,7 @@ class DetectServiceStructureTest extends TestCase
         [$log, $admin] = $this->songDisputeRun(speechAt: []);
 
         Livewire::actingAs($admin)->test(ShowChurchService::class, ['churchService' => $log->churchService])
-            ->assertDontSee('Speech no section covers');
+            ->assertDontSee('Speech that no part of the order covers');
     }
 
     /**
@@ -1715,7 +1715,8 @@ class DetectServiceStructureTest extends TestCase
 
         $component = Livewire::actingAs($admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee(route('admin.recordings.service-audio', $log).'#t=410,600', false)
+            ->assertSeeHtml('src="'.route('admin.recordings.service-audio', $log).'"')
+            ->assertSeeHtml('data-ensemble-preview="whole" data-start="415" data-end="595"')
             ->assertDontSee('Replacement sections as JSON')
             ->call('startEnsembleCorrection', $log->id, $dispute['question_id'])
             ->assertSet("ensembleCorrections.{$dispute['question_id']}.0.start", '7:00')
@@ -1868,8 +1869,8 @@ class DetectServiceStructureTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Check the order of events')
-            ->assertSee('Recorded alternatives');
+            ->assertSee('Which passage was read?')
+            ->assertSee('Luke 15:1-10');
 
         $transcriptPath = $log->serviceTranscriptPath();
         $originalTranscript = Storage::disk('local')->get($transcriptPath);
@@ -1896,7 +1897,7 @@ class DetectServiceStructureTest extends TestCase
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->call('answerEnsembleQuestion', $log->id, $dispute['question_id'], 'choose', 1)
             ->assertHasNoErrors()
-            ->assertDontSee('Check the order of events');
+            ->assertDontSee('Which passage was read?');
 
         $metadata = $log->fresh()?->processing_metadata?->toArray() ?? [];
         $answer = app(ServiceStructureEnsembleReplay::class)->replay(
@@ -1946,30 +1947,108 @@ class DetectServiceStructureTest extends TestCase
             ->assertSeeHtml('href="#service-section-'.$reading->id.'"');
     }
 
-    /** Run 1164 (12-10): "Use this version" did not say which arrangement it recorded. */
+    /**
+     * Run 1164 (12-10): "Use this version" did not say which arrangement it recorded. The review
+     * question redesign (15 Dec) asks the specific disagreement and says what each answer changes.
+     */
     #[Test]
-    public function each_answer_button_names_what_it_records_and_the_recorded_answer_reads_back_in_place(): void
+    public function each_answer_says_what_it_changes_and_the_recorded_answer_reads_back_in_the_same_words(): void
     {
         Config::set('media-processing.service_structure.mode', 'primary');
         [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
         $luke = collect($dispute['alternatives'])->first(static fn (array $alternative): bool => $alternative['section']['reading_reference'] === 'Luke 15:1-10');
         $this->assertIsArray($luke);
+        $anchor = "ensemble-question-{$log->id}-{$dispute['question_id']}";
+        $lukeKey = 'alt'.array_search($luke, $dispute['alternatives'], true);
 
         $component = Livewire::actingAs($admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Record it as Bible Reading “Psalm 23” (7:00–9:50)')
-            ->assertSee('Record it as Bible Reading “Luke 15:1-10” (7:00–9:50)')
+            ->assertSeeHtml('id="'.$anchor.'"')
+            ->assertSee('Which passage was read?')
+            ->assertSeeInOrder(['Psalm 23', 'Keep a Bible reading “Psalm 23” at 7:00–9:50, as proposed'])
+            ->assertSeeInOrder(['Luke 15:1-10', 'Record a Bible reading “Luke 15:1-10” at 7:00–9:50'])
+            ->assertSee('I’m not sure')
+            ->assertSee('Skip for now without saving')
             ->assertDontSee('Use this version')
-            ->call('answerEnsembleQuestion', $log->id, $dispute['question_id'], 'choose', $luke['slots'][0])
+            ->call('answerEnsembleChoice', $log->id, $dispute['question_id'], $lukeKey)
             ->assertHasNoErrors();
 
         $ruling = $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble_rulings'][0] ?? null;
         $this->assertIsArray($ruling);
+        $this->assertSame('choose', $ruling['kind']);
         $this->assertSame('Luke 15:1-10', $ruling['resolution']['sections'][0]['reading_reference']);
 
         $component->assertSee('Your answers')
             ->assertSee('Recorded answers (1)')
-            ->assertSee('Record it as Bible Reading “Luke 15:1-10” (7:00–9:50)');
+            ->assertSee('Luke 15:1-10 — record a Bible reading “Luke 15:1-10” at 7:00–9:50')
+            ->assertDontSeeHtml('id="'.$anchor.'"');
+    }
+
+    /**
+     * Step 4 of the redesign: a reading that is exactly the stretch a sermon question is about is
+     * one decision, so the page counts and asks it once, and with no recording says so.
+     */
+    #[Test]
+    public function a_reading_that_settles_a_sermon_stretch_is_counted_and_asked_once(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$service, $log, , $admin] = $this->disputedReadingRun();
+        $section = static fn (string $type, float $start, float $end, array $fields = []): array => [
+            'type' => $type, 'start_time' => $start, 'end_time' => $end, 'title' => null, 'song_title' => null,
+            'reading_reference' => null, 'sermon_reference' => null, 'oos_item_id' => null, ...$fields,
+        ];
+        $metadata = $log->processing_metadata->toArray();
+        $metadata['service_structure_ensemble'][0]['composition']['disputes'] = [
+            [
+                'question_id' => 'sermon-q', 'type' => 'sermon', 'written' => true, 'start_time' => 600.0, 'end_time' => 2200.0,
+                'absent_slots' => [], 'supporting_slots' => [0, 1],
+                'alternatives' => [
+                    ['slots' => [0, 1], 'section' => $section('sermon', 600.0, 2200.0)],
+                    ['slots' => [2, 3], 'section' => $section('sermon', 700.0, 2200.0)],
+                ],
+            ],
+            [
+                'question_id' => 'reading-q', 'type' => 'bible_reading', 'written' => false, 'start_time' => 610.0, 'end_time' => 690.0,
+                'absent_slots' => [0, 1], 'supporting_slots' => [2, 3],
+                'alternatives' => [['slots' => [2, 3], 'section' => $section('bible_reading', 610.0, 690.0, ['reading_reference' => 'Luke 15:1-10'])]],
+            ],
+        ];
+        $log->forceFill(['processing_metadata' => $metadata])->save();
+
+        Livewire::actingAs($admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSeeHtml('id="ensemble-question-'.$log->id.'-sermon-q"')
+            ->assertDontSeeHtml('id="ensemble-question-'.$log->id.'-reading-q"')
+            ->assertSee('Is a Bible reading “Luke 15:1-10”, 10:10–11:30 part of the sermon?')
+            ->assertSee('Yes, the sermon carries on through it')
+            ->assertSee('No, it’s separate from the sermon')
+            ->assertSee('There’s no recording to play for this part of the service. Judge from the transcript.');
+    }
+
+    /** Step 4 of the redesign: "not sure" is saved and stays outstanding; a stale choice is refused. */
+    #[Test]
+    public function not_sure_is_saved_and_leaves_the_question_open_and_an_unknown_choice_records_nothing(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
+        $anchor = "ensemble-question-{$log->id}-{$dispute['question_id']}";
+
+        Livewire::actingAs($admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->call('answerEnsembleChoice', $log->id, $dispute['question_id'], 'alt9')
+            ->assertHasNoErrors();
+
+        $this->assertSame([], $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble_rulings'] ?? []);
+
+        Livewire::actingAs($admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->call('answerEnsembleChoice', $log->id, $dispute['question_id'], 'unsure')
+            ->assertHasNoErrors()
+            ->assertSeeHtml('id="'.$anchor.'"')
+            ->assertSee('Someone wasn’t sure about this. It’s still open.');
+
+        $ruling = $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble_rulings'][0] ?? null;
+        $this->assertSame('defer', $ruling['kind'] ?? null);
     }
 
     #[Test]

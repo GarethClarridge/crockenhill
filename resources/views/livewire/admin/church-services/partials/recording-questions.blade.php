@@ -28,10 +28,3 @@
             wire:loading.attr="disabled">Confirm no sermon</x-form-button>
     </section>
 @endif
-
-@if(isset($ensembleReviewPanels[$run->id]))
-    @include('livewire.admin.church-services.partials.ensemble-review', [
-        'panel' => $ensembleReviewPanels[$run->id],
-        'run' => $run,
-    ])
-@endif

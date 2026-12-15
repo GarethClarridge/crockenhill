@@ -62,8 +62,9 @@ class EnsembleAnswerWordingTest extends TestCase
 
         $this->assertSame(EnsembleAnswerWording::choose(self::INTRODUCTION_QUESTION, self::INTRODUCTION), EnsembleAnswerWording::recorded($chosen));
         $this->assertSame(
-            EnsembleAnswerWording::remove(self::INTRODUCTION_QUESTION),
+            'No, it was part of the item around it — remove the item at 1:01:33–1:02:21 from the order',
             EnsembleAnswerWording::recorded(['kind' => 'remove', 'question' => self::INTRODUCTION_QUESTION, 'resolution' => ['absent' => true]]),
+            'A removal reads back in the words of the focused choice that saves it.',
         );
         $this->assertSame(
             'Keep the proposed “Song introduction” (1:01:33–1:02:21)',

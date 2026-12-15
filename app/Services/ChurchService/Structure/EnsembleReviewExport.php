@@ -32,15 +32,6 @@ class EnsembleReviewExport
 
     private const LETTERS = 'ABCDEFGH';
 
-    /** The items a sermon is merged across ({@see SilenceSnapService}). */
-    private const INTERRUPTION_TYPES = ['bible_reading', 'prayer'];
-
-    /** The spoken items whose edge dispute can be decided by an item inside the disputed stretch. */
-    private const STRETCH_OWNER_TYPES = ['sermon', 'short_talk'];
-
-    /** Seconds two versions' edges may differ by and still be the same edge. */
-    private const STRETCH_TOLERANCE = 2.0;
-
     public function __construct(private readonly ServiceStructureEnsembleReplay $replay) {}
 
     /**
@@ -67,7 +58,7 @@ class EnsembleReviewExport
 
         foreach ($disputes as $index => $dispute) {
             foreach ($disputes as $innerIndex => $inner) {
-                if (! isset($grouped[$index]) && ! isset($grouped[$innerIndex]) && $this->settlesStretch($dispute, $inner)) {
+                if (! isset($grouped[$index]) && ! isset($grouped[$innerIndex]) && EnsembleQuestionFocus::settlesStretch($dispute, $inner)) {
                     $grouped[$index] = $innerIndex;
                     $grouped[$innerIndex] = $index;
                     $items[] = $this->groupedItem($log, $dispute, $inner, "{$log->id}-q".count($items), $cues, $heading);
@@ -207,80 +198,6 @@ class EnsembleReviewExport
     }
 
     /**
-     * Whether a sermon or talk question and a reading or prayer question settle one decision: the
-     * drafts split two ways over where the sermon (or talk) starts or ends, and the item is
-     * exactly what lies in the stretch between, present in the drafts that stop short of it and
-     * absent in those that run through it. 949 in canary 12 asked both and was answered
-     * inconsistently (operator, 2026-10-06: "It's really one question"); 964 in canary 13 did the
-     * same over a children's talk. Overlap alone is not enough: an item the same drafts do not
-     * split over is its own question.
-     *
-     * @param  array<string, mixed>  $owner
-     * @param  array<string, mixed>  $inner
-     */
-    private function settlesStretch(array $owner, array $inner): bool
-    {
-        $stretch = $this->disputedStretch($owner);
-
-        if ($stretch === null || ! in_array($inner['type'] ?? null, self::INTERRUPTION_TYPES, true)
-            || ! is_numeric($inner['start_time'] ?? null) || ! is_numeric($inner['end_time'] ?? null)
-            || (float) $inner['start_time'] < $stretch['from'] - self::STRETCH_TOLERANCE
-            || (float) $inner['end_time'] > $stretch['to'] + self::STRETCH_TOLERANCE) {
-            return false;
-        }
-
-        $present = array_merge(...array_map(static fn (array $alternative): array => $alternative['slots'], array_values(array_filter($inner['alternatives'] ?? [], 'is_array'))));
-        $absent = $inner['absent_slots'] ?? [];
-        sort($present);
-        sort($absent);
-
-        return $present === $stretch['excluding_slots'] && $absent === $stretch['including_slots'];
-    }
-
-    /**
-     * The stretch a two-way sermon or talk question is about: between the two versions' differing
-     * start (or end), with the drafts that include it in the item and those that leave it out.
-     *
-     * @param  array<string, mixed>  $owner
-     * @return array{from: float, to: float, including: int, excluding: int, including_slots: list<int>, excluding_slots: list<int>}|null
-     */
-    private function disputedStretch(array $owner): ?array
-    {
-        $alternatives = array_values(array_filter($owner['alternatives'] ?? [], 'is_array'));
-
-        if (! in_array($owner['type'] ?? null, self::STRETCH_OWNER_TYPES, true) || count($alternatives) !== 2 || ($owner['absent_slots'] ?? []) !== []) {
-            return null;
-        }
-
-        [$a, $b] = array_map(static fn (array $alternative): array => [(float) $alternative['section']['start_time'], (float) $alternative['section']['end_time']], $alternatives);
-        $startsDiffer = abs($a[0] - $b[0]) > self::STRETCH_TOLERANCE;
-        $endsDiffer = abs($a[1] - $b[1]) > self::STRETCH_TOLERANCE;
-
-        if ($startsDiffer === $endsDiffer) {
-            return null;
-        }
-
-        // The version reaching further over the stretch includes it.
-        $including = $startsDiffer ? ($a[0] < $b[0] ? 0 : 1) : ($a[1] > $b[1] ? 0 : 1);
-        $edge = $startsDiffer ? 0 : 1;
-        $slots = static function (array $alternative): array {
-            $slots = array_map(intval(...), (array) $alternative['slots']);
-            sort($slots);
-
-            return $slots;
-        };
-
-        return [
-            'from' => min($a[$edge], $b[$edge]),
-            'to' => max($a[$edge], $b[$edge]),
-            'including' => $including,
-            'excluding' => 1 - $including,
-            'including_slots' => $slots($alternatives[$including]),
-            'excluding_slots' => $slots($alternatives[1 - $including]),
-        ];
-    }
-
-    /**
      * One question for a sermon question and the item it decides, offered as whole-stretch
      * versions; each answer is the pair of answers the apply command records, so the two can
      * never be answered inconsistently.
@@ -292,7 +209,7 @@ class EnsembleReviewExport
      */
     private function groupedItem(MediaProcessingLog $log, array $sermon, array $inner, string $id, array $cues, string $heading): array
     {
-        $stretch = $this->disputedStretch($sermon);
+        $stretch = EnsembleQuestionFocus::disputedStretch($sermon);
         assert($stretch !== null);
         $owner = $this->noun((string) $sermon['type']);
         $alternatives = array_values(array_filter($sermon['alternatives'], 'is_array'));
@@ -424,7 +341,7 @@ class EnsembleReviewExport
 
         $total = $this->voterCount($dispute, $alternatives);
         $written = ($dispute['written'] ?? false) === true;
-        $differences = $this->differences($alternatives);
+        $differences = EnsembleQuestionFocus::differences($alternatives);
         $supporting = $dispute['supporting_slots'] ?? [];
 
         foreach ($alternatives as $index => $alternative) {
@@ -536,7 +453,7 @@ class EnsembleReviewExport
         $absent = count($dispute['absent_slots'] ?? []);
         $found = $total - $absent;
         $written = ($dispute['written'] ?? false) === true;
-        $differences = $this->differences($alternatives);
+        $differences = EnsembleQuestionFocus::differences($alternatives);
         $what = $differences === [] ? 'details' : implode(', ', array_map(static fn (string $field): string => match ($field) {
             'song_title' => 'song',
             'oos_item_id' => 'order-of-service item',
@@ -565,39 +482,6 @@ class EnsembleReviewExport
         }
 
         return $sentence;
-    }
-
-    /**
-     * The fields the versions disagree on, in the composer's terms (free-text titles never are).
-     *
-     * @param  list<array<string, mixed>>  $alternatives
-     * @return list<string>
-     */
-    private function differences(array $alternatives): array
-    {
-        if (count($alternatives) < 2) {
-            return [];
-        }
-
-        $sections = array_column($alternatives, 'section');
-        $differences = [];
-
-        foreach (['start_time' => 'start', 'end_time' => 'end'] as $field => $name) {
-            $values = array_map(static fn (array $section): float => (float) $section[$field], $sections);
-            sort($values);
-
-            if (end($values) - reset($values) >= 1.0) {
-                $differences[] = $name;
-            }
-        }
-
-        foreach (['type', 'song_title', 'oos_item_id', 'reading_reference', 'sermon_reference'] as $field) {
-            if (count(array_unique(array_map(static fn (array $section): string => json_encode($section[$field] ?? null, JSON_THROW_ON_ERROR), $sections))) > 1) {
-                $differences[] = $field;
-            }
-        }
-
-        return $differences;
     }
 
     /**

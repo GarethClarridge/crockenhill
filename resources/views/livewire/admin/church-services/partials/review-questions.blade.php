@@ -41,11 +41,16 @@
                     <p>{{ $panel['section']->title }} needs checking. Finish any edits, then reload to see the latest details.</p>
                     <x-button :link="route('admin.services.show', $churchService)" variant="outline" inline wire:navigate>Reload review</x-button>
                 @endif
+            @elseif(isset($check['ensemble']))
+                @include('livewire.admin.church-services.partials.ensemble-question', [
+                    'panel' => $ensembleReviewPanels[$run->id],
+                    'question' => $ensembleReviewPanels[$run->id]['questions'][$check['ensemble']],
+                ])
             @else
                 @include('livewire.admin.church-services.partials.recording-questions', ['processingRunView' => $recording])
             @endif
         </div>
-        <p x-cloak x-show="later" role="status" class="mt-2 text-gray-700">Still to check. This will stay on your list.</p>
+        <p x-cloak x-show="later" role="status" class="mt-2 text-gray-700">{{ isset($check['ensemble']) ? 'Skipped for this visit. Nothing was saved, so it stays on your list.' : 'Still to check. This will stay on your list.' }}</p>
         <x-form-button type="button" variant="ghost" class="mt-2 min-h-11" x-on:click="
             later = !later
             $el.closest('[data-check]').querySelectorAll('audio,video').forEach(player => player.pause())
@@ -54,12 +59,12 @@
                 if (next?.matches('[data-check]')) $nextTick(() => next.focus())
             }
         ">
-            <span x-text="later ? 'Return to this question' : 'I’m not sure — leave for later'">Leave for later</span>
+            <span x-text="later ? 'Return to this question' : @js(isset($check['ensemble']) ? 'Skip for now without saving' : 'I’m not sure — leave for later')">Leave for later</span>
         </x-form-button>
     </section>
 @endforeach
 @foreach($ensembleReviewPanels as $runId => $answers)
-    @if(empty($answers['questions']) && !isset($checks['recording-'.$runId]))
+    @if($answers['recorded'] !== [] || $answers['awaiting_recut'])
         @include('livewire.admin.church-services.partials.ensemble-review', ['panel' => $answers, 'run' => $byRun[$runId]->run])
     @endif
 @endforeach

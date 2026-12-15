@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Presenters;
 
 use App\Enums\ServiceSectionType;
+use App\Services\ChurchService\Structure\EnsembleQuestionFocus;
 use App\Support\ServiceTimestamp;
 
 /**
@@ -43,7 +44,8 @@ final class EnsembleAnswerWording
     }
 
     /**
-     * What an applied ruling recorded, in the words its button used.
+     * What an applied ruling recorded, in the words its button used: the focused choice that
+     * saves the same thing ({@see EnsembleQuestionFocus}), otherwise the version it settled on.
      *
      * @param  array<string, mixed>  $ruling
      */
@@ -53,7 +55,10 @@ final class EnsembleAnswerWording
         $resolution = is_array($ruling['resolution'] ?? null) ? $ruling['resolution'] : null;
         $sections = array_values(array_filter((array) ($resolution['sections'] ?? []), 'is_array'));
 
+        $chosen = EnsembleQuestionFocus::recordedLabel($ruling);
+
         return match (true) {
+            $chosen !== null => $chosen,
             ($ruling['kind'] ?? null) === 'absent' => 'No sermon at this service'.(is_string($ruling['explanation'] ?? null) && $ruling['explanation'] !== '' ? ': '.$ruling['explanation'] : ''),
             ($ruling['kind'] ?? null) === 'defer' => 'Cannot tell yet',
             ($resolution['absent'] ?? false) === true => self::remove($question),

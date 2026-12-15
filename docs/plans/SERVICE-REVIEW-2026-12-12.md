@@ -41,6 +41,23 @@ Separate the recording from its source records. Read through the events in order
 
 Proposed on 15 December 2026. Ask volunteers what they heard. Show the part of the recording that distinguishes the answers and explain what each answer will change.
 
+### Delivery status — 15 December 2026
+
+The page side of steps 1, 2 and 4 is built, with step 3 for the structure questions. `EnsembleQuestionFocus` holds the shared comparison and the question, previews and choices. `EnsembleReviewExport` now uses its comparison and sermon-stretch grouping. The export's own clip windows are unchanged.
+
+- Each structure question is its own check, headed by the question it asks. A reading or prayer that is exactly a disputed sermon stretch is asked and counted once, and both answers are saved together.
+- Previews cover the disputed stretch with ten seconds either side, clamped to the recording. Candidates more than 60 seconds apart also get a preview each. Marks show each candidate. The transcript shows only the cues in the preview, with the disputed words highlighted. Playback stops at the preview's end. Replay, five-second steps, 30 seconds more context and the whole section are offered. Without the archived recording, the prepared clip is used on its own clock and the page says what it can't play.
+- Choices are one per distinct outcome, each with its consequence. The page looks the answers up on the server, so it never sends an answer kind or a version. Removal sits under "Other corrections". Where an identity choice leaves several endings, the question asks in stages; otherwise each choice names both. A correction can be listened to before it is saved. Uncovered speech can be played.
+- "Skip for now" saves nothing. "I'm not sure" saves a deferral. Both leave the question outstanding. Recorded answers read back in the words of the choice that saved them.
+
+Verified on 15 December:
+- The 120 focused tests passed, including fixtures from 1025, 930, 938 and 967 and a sermon-stretch pair.
+- All 69 Dusk tests passed. The new browser test, at 390 px wide, checks that playback starts at the preview and stops at its end. It also checks replay, a keyboard step back and the pause on skipping.
+- PHPStan reported zero errors.
+- The parallel run reported 12,824 tests, two skipped and 199 PHPUnit notices. Seven failed in `WatchHistoricRerunCommandTest`, and the same seven fail on the committed tree without this change.
+
+**Not yet done.** Step 3 for the section checks: speaker, song identification, incomplete songs and missing sermon. Step 4's settling of references that can't exist on the server, so 1092 still asks about its reading. The volunteer walkthrough.
+
 ### What needs fixing
 
 The latest stored structure results for 74 local recordings contained 102 open disputes. In 61, at least one interpretation omitted the section. Of the remainder, 13 differed at the end, 10 at the start, 15 at both ends and three had identical timings. Some timing differences also involved identity or plan links. These counts describe local data only. The examples below describe the choices, without assuming which interpretation is correct.

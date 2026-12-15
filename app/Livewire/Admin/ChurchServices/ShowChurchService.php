@@ -29,6 +29,7 @@ use App\Models\User;
 use App\Presenters\ChurchServiceShowPresenter;
 use App\Presenters\EnsembleAnswerWording;
 use App\Queries\ChurchServiceProcessingRunQuery;
+use App\Services\ChurchService\Structure\EnsembleQuestionFocus;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\ChurchService\Structure\InteriorSpeechCoverage;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
@@ -176,7 +177,7 @@ class ShowChurchService extends Component
      * Count each decision form once, even if several flags describe the same clip.
      *
      * @param  array<int, array<string, mixed>>  $ensembleReviewPanels
-     * @return array<string, array{question: string, run?: int, section?: int, noSermon?: bool}>
+     * @return array<string, array{question: string, run?: int, section?: int, noSermon?: bool, ensemble?: int}>
      */
     private function reviewChecks(ChurchServiceShowReadModel $readModel, array $ensembleReviewPanels, bool $hasProposals): array
     {
@@ -187,15 +188,20 @@ class ShowChurchService extends Component
         foreach ($readModel->processingRunViews as $recording) {
             $run = $recording->run;
             $noSermon = app(ConfirmNoSermon::class)->offeredFor($run);
-            if ($noSermon || $recording->offersSegmentConfirmation || ($ensembleReviewPanels[$run->id]['questions'] ?? []) !== []) {
+            if ($noSermon || $recording->offersSegmentConfirmation) {
                 $checks["recording-{$run->id}"] = [
-                    'question' => match (true) {
-                        $noSermon => 'Was there a sermon?',
-                        $recording->offersSegmentConfirmation => 'Which part of the recording is the sermon?',
-                        default => 'What happened in this recording?',
-                    },
+                    'question' => $noSermon ? 'Was there a sermon?' : 'Which part of the recording is the sermon?',
                     'run' => $run->id,
                     'noSermon' => $noSermon,
+                ];
+            }
+
+            // Each independently answerable question is one check, headed by what it asks.
+            foreach ($ensembleReviewPanels[$run->id]['questions'] ?? [] as $index => $question) {
+                $checks[$question['anchor']] = [
+                    'question' => $question['focus']['heading'],
+                    'run' => $run->id,
+                    'ensemble' => $index,
                 ];
             }
 
@@ -273,21 +279,34 @@ class ShowChurchService extends Component
 
             $current = app(EnsembleReviewGate::class)->inputIsCurrent($run, $evidence);
             $cues = [];
+            $duration = null;
+            $planItems = [];
 
             if ($current) {
                 try {
                     $snapshot = app(ServiceStructureEnsembleReplay::class)->snapshot($evidence);
-                    $cues = is_array($snapshot['transcript']['cues'] ?? null) ? $snapshot['transcript']['cues'] : [];
+                    $cues = is_array($snapshot['transcript']['cues'] ?? null) ? array_values(array_filter($snapshot['transcript']['cues'], 'is_array')) : [];
+                    $duration = is_numeric($snapshot['transcript']['duration'] ?? null) && (float) $snapshot['transcript']['duration'] > 0
+                        ? (float) $snapshot['transcript']['duration']
+                        : null;
+                    $planItems = array_values(array_map(
+                        static fn (array $item): array => ['id' => (int) ($item['id'] ?? 0), 'title' => is_string($item['title'] ?? null) ? $item['title'] : null],
+                        array_filter(is_array($snapshot['oos_items'] ?? null) ? $snapshot['oos_items'] : [], 'is_array'),
+                    ));
                 } catch (\Throwable) {
                     $current = false;
                 }
             }
+
+            $questions = array_values(array_filter($questions, 'is_array'));
+            $settledBy = $this->questionsSettledTogether($questions);
 
             $uncovered = $current ? $this->uncoveredSpeechByQuestion($run, $composition, $cues) : [];
             $hasServiceAudio = collect(ServiceArtifactStorage::recordedFor($run))
                 ->contains(static fn (array $entry): bool => $entry['kind'] === 'audio');
 
             $mediaCut = app(AnswerServiceStructureEnsembleQuestion::class)->hasExtractedMedia($run);
+            $serviceAudioUrl = $hasServiceAudio ? route('admin.recordings.service-audio', $run) : null;
 
             $panels[$run->id] = [
                 'current' => $current,
@@ -300,37 +319,48 @@ class ShowChurchService extends Component
                     'text' => EnsembleAnswerWording::recorded($ruling),
                     'answered_at' => is_string($ruling['answered_at'] ?? null) ? $ruling['answered_at'] : null,
                 ], $recorded),
-                'service_audio_url' => $hasServiceAudio ? route('admin.recordings.service-audio', $run) : null,
+                'service_audio_url' => $serviceAudioUrl,
                 'deferred_count' => count(array_filter($questions, static fn (array $question): bool => ($question['deferred'] ?? false) === true)),
                 'stale_count' => count($composition['stale_rulings'] ?? []),
                 'applied_count' => count($composition['applied_rulings'] ?? []),
-                'questions' => array_map(function (array $question) use ($cues, $run, $uncovered): array {
-                    $nearby = [];
+                'questions' => array_values(array_filter(array_map(function (array $question) use ($cues, $run, $uncovered, $duration, $planItems, $questions, $settledBy, $serviceAudioUrl): ?array {
+                    $questionId = (string) ($question['question_id'] ?? '');
 
-                    if (is_numeric($question['start_time'] ?? null) && is_numeric($question['end_time'] ?? null)) {
-                        $start = (float) $question['start_time'];
-                        $end = (float) $question['end_time'];
-                        $nearby = array_values(array_filter($cues, static fn (mixed $cue): bool => is_array($cue)
-                            && (float) ($cue['end'] ?? 0) >= $start - 20
-                            && (float) ($cue['start'] ?? 0) <= $end + 20));
+                    // Answered with the sermon or talk question it settles, so not counted twice.
+                    if (in_array($questionId, $settledBy, true)) {
+                        return null;
+                    }
+
+                    $inner = null;
+
+                    foreach ($settledBy as $ownerId => $innerId) {
+                        if ($ownerId === $questionId) {
+                            $inner = array_values(array_filter($questions, static fn (array $candidate): bool => ($candidate['question_id'] ?? null) === $innerId))[0] ?? null;
+                        }
                     }
 
                     $section = $run->serviceSections->first(static fn (ServiceSection $candidate): bool => $candidate->section_type->value === ($question['type'] ?? null)
                         && abs((float) $candidate->start_time - (float) ($question['start_time'] ?? -1000)) < 1
                         && abs((float) $candidate->end_time - (float) ($question['end_time'] ?? -1000)) < 1);
                     $media = $section instanceof ServiceSection ? $this->dashboardQuery->reviewEntryFor($section) : null;
+                    $clipUrl = $media === null ? null : ($media['audio_url'] ?? $media['video_url']);
+                    $clip = $section instanceof ServiceSection && is_string($clipUrl) ? [
+                        'url' => $clipUrl,
+                        'video' => ! is_string($media['audio_url'] ?? null),
+                        'start' => (float) $section->start_time,
+                        'end' => (float) $section->end_time,
+                    ] : null;
+                    $focus = EnsembleQuestionFocus::focus($question, $cues, $duration, $planItems, $inner);
 
                     return [
                         ...$question,
-                        'anchor' => 'ensemble-question-'.$run->id.'-'.($question['question_id'] ?? ''),
+                        'anchor' => 'ensemble-question-'.$run->id.'-'.$questionId,
                         'sections' => $this->sectionsUnderQuestion($run, $question),
-                        'clip' => $this->ensembleQuestionClip($question),
-                        'context' => array_slice($nearby, 0, 12),
-                        'uncovered_speech' => $uncovered[$question['question_id'] ?? ''] ?? [],
-                        'audio_url' => $media['audio_url'] ?? null,
-                        'video_url' => $media['video_url'] ?? null,
+                        'focus' => $focus,
+                        'player' => $this->ensemblePlayer($focus['previews'], $serviceAudioUrl, $clip),
+                        'uncovered_speech' => $uncovered[$questionId] ?? [],
                     ];
-                }, $questions),
+                }, $questions))),
             ];
         }
 
@@ -496,6 +526,86 @@ class ShowChurchService extends Component
         });
     }
 
+    /**
+     * Record the answers behind one focused choice, looked up from the question as it stands
+     * now so the page never sends an answer kind or version itself. A choice that settles two
+     * questions records both together or neither.
+     */
+    public function answerEnsembleChoice(int $processingLogId, string $questionId, string $choiceKey): void
+    {
+        $this->authorizeAdmin();
+
+        $log = MediaProcessingLog::query()->findOrFail($processingLogId);
+
+        if (! $this->processingLogMatchesService($log)) {
+            abort(404);
+        }
+
+        $focus = null;
+
+        foreach ($this->ensembleReviewPanels()[$log->id]['questions'] ?? [] as $open) {
+            if (($open['question_id'] ?? null) === $questionId) {
+                $focus = $open['focus'];
+            }
+        }
+
+        $choice = null;
+
+        if (is_array($focus)) {
+            $choice = match ($choiceKey) {
+                'unsure' => $focus['unsure'] ?? null,
+                'removal' => $focus['removal'] ?? null,
+                default => array_values(array_filter(
+                    is_array($focus['choices'] ?? null) ? $focus['choices'] : [],
+                    static fn (mixed $candidate): bool => is_array($candidate) && ($candidate['key'] ?? null) === $choiceKey,
+                ))[0] ?? null,
+            };
+        }
+
+        $answers = [];
+
+        foreach (is_array($choice) && is_array($choice['answers'] ?? null) ? $choice['answers'] : [] as $answer) {
+            if (is_array($answer) && is_string($answer['question_id'] ?? null) && is_string($answer['kind'] ?? null)) {
+                $answers[] = ['question_id' => $answer['question_id'], 'kind' => $answer['kind'], 'slot' => is_int($answer['slot'] ?? null) ? $answer['slot'] : null];
+            }
+        }
+
+        if ($answers === []) {
+            $this->error('This question has changed or been answered. Reload the page to see it as it stands.');
+
+            return;
+        }
+
+        /** @var User $user */
+        $user = Auth::user();
+
+        try {
+            $result = app(AnswerServiceStructureEnsembleQuestion::class)->executeAll($log->id, $answers, $user);
+        } catch (\InvalidArgumentException|\RuntimeException $exception) {
+            $this->error($exception->getMessage());
+
+            return;
+        }
+
+        $deferred = array_diff(array_column($answers, 'kind'), ['defer']) === [];
+
+        foreach ($answers as $answer) {
+            unset($this->ensembleCorrections[$answer['question_id']]);
+        }
+
+        $this->ensembleAnsweredRunId = $log->id;
+        $released = ! $deferred
+            && ($result['sections_synced'] ?? false) === true
+            && app(ResumeAnsweredEnsembleReview::class)->execute($log, (int) $user->getKey());
+
+        $this->success(match (true) {
+            $deferred => 'Saved as not sure. The question stays open.',
+            $released => 'Answer saved. Nothing else is left to check for this recording, so processing carries on.',
+            ($result['sections_synced'] ?? false) === true => 'Answer saved and the order updated.',
+            default => 'Answer saved. The clips are already prepared, so an administrator must remake them before the change takes effect.',
+        });
+    }
+
     /** Open the correction rows for a question, starting from the version the proposal wrote. */
     public function startEnsembleCorrection(int $processingLogId, string $questionId): void
     {
@@ -515,8 +625,16 @@ class ShowChurchService extends Component
             return;
         }
 
-        $alternatives = is_array($question['alternatives'] ?? null) ? $question['alternatives'] : [];
-        $section = $alternatives[0]['section'] ?? [
+        $alternatives = array_values(array_filter(is_array($question['alternatives'] ?? null) ? $question['alternatives'] : [], 'is_array'));
+        $supporting = array_map(intval(...), (array) ($question['supporting_slots'] ?? []));
+        sort($supporting);
+        $proposed = array_values(array_filter($alternatives, static function (array $alternative) use ($supporting): bool {
+            $slots = array_map(intval(...), (array) ($alternative['slots'] ?? []));
+            sort($slots);
+
+            return $slots === $supporting;
+        }));
+        $section = ($proposed[0] ?? $alternatives[0] ?? [])['section'] ?? [
             'type' => $question['type'] ?? ServiceSectionType::Other->value,
             'start_time' => $question['start_time'] ?? 0,
             'end_time' => $question['end_time'] ?? 0,
@@ -551,26 +669,102 @@ class ShowChurchService extends Component
     }
 
     /**
-     * @param  array<string, mixed>  $question
-     * @return array{start: float, end: float}|null
+     * Owner question id => the reading or prayer question it settles, for each pair whose answers
+     * are one decision ({@see EnsembleQuestionFocus::settlesStretch()}), as the export pairs them.
+     *
+     * @param  list<array<string, mixed>>  $questions
+     * @return array<string, string>
      */
-    private function ensembleQuestionClip(array $question): ?array
+    private function questionsSettledTogether(array $questions): array
     {
-        $starts = [];
-        $ends = [];
+        $pairs = [];
+        $taken = [];
 
-        foreach ([$question, ...array_column($question['alternatives'] ?? [], 'section')] as $span) {
-            if (is_array($span) && is_numeric($span['start_time'] ?? null) && is_numeric($span['end_time'] ?? null)) {
-                $starts[] = (float) $span['start_time'];
-                $ends[] = (float) $span['end_time'];
+        foreach ($questions as $owner) {
+            foreach ($questions as $inner) {
+                $ownerId = (string) ($owner['question_id'] ?? '');
+                $innerId = (string) ($inner['question_id'] ?? '');
+
+                if ($ownerId !== '' && $innerId !== '' && ! isset($taken[$ownerId]) && ! isset($taken[$innerId])
+                    && EnsembleQuestionFocus::settlesStretch($owner, $inner)) {
+                    $pairs[$ownerId] = $innerId;
+                    $taken[$ownerId] = $taken[$innerId] = true;
+                }
             }
         }
 
-        if ($starts === [] || $ends === []) {
-            return null;
+        return $pairs;
+    }
+
+    /**
+     * What each preview can play: the archived service recording on the recording clock, or
+     * else the section's prepared clip, which starts partway through the recording and cannot
+     * supply anything outside itself.
+     *
+     * @param  list<array<string, mixed>>  $previews
+     * @param  array{url: string, video: bool, start: float, end: float}|null  $clip
+     * @return array{url: ?string, video: bool, offset: float, bounds: array{0: float, 1: float|null}, source: string, previews: list<array<string, mixed>>}
+     */
+    private function ensemblePlayer(array $previews, ?string $serviceAudioUrl, ?array $clip): array
+    {
+        if ($serviceAudioUrl !== null) {
+            return [
+                'url' => $serviceAudioUrl,
+                'video' => false,
+                'offset' => 0.0,
+                'bounds' => [0.0, null],
+                'source' => 'recording',
+                'previews' => array_map(static fn (array $preview): array => [...$preview, 'playable' => true, 'note' => null], $previews),
+            ];
         }
 
-        return ['start' => max(0.0, min($starts) - 10.0), 'end' => max($ends) + 10.0];
+        if ($clip === null) {
+            return [
+                'url' => null,
+                'video' => false,
+                'offset' => 0.0,
+                'bounds' => [0.0, null],
+                'source' => 'none',
+                'previews' => array_map(static fn (array $preview): array => [
+                    ...$preview,
+                    'playable' => false,
+                    'note' => 'There’s no recording to play for this part of the service. Judge from the transcript.',
+                ], $previews),
+            ];
+        }
+
+        return [
+            'url' => $clip['url'],
+            'video' => $clip['video'],
+            'offset' => $clip['start'],
+            'bounds' => [$clip['start'], $clip['end']],
+            'source' => 'clip',
+            'previews' => array_map(static function (array $preview) use ($clip): array {
+                $start = max((float) $preview['start'], $clip['start']);
+                $end = min((float) $preview['end'], $clip['end']);
+                $covers = $clip['start'] <= (float) $preview['from'] && $clip['end'] >= (float) $preview['to'];
+
+                return [
+                    ...$preview,
+                    'start' => $start,
+                    'end' => $end,
+                    'playable' => $end > $start,
+                    'note' => match (true) {
+                        $end <= $start => sprintf(
+                            'The prepared clip runs from %s to %s, so it doesn’t include this part of the recording, and the full recording isn’t archived. Judge from the transcript.',
+                            ServiceTimestamp::format(round($clip['start'])),
+                            ServiceTimestamp::format(round($clip['end'])),
+                        ),
+                        ! $covers => sprintf(
+                            'Only part of this can be played: the prepared clip runs from %s to %s.',
+                            ServiceTimestamp::format(round($clip['start'])),
+                            ServiceTimestamp::format(round($clip['end'])),
+                        ),
+                        default => null,
+                    },
+                ];
+            }, $previews),
+        ];
     }
 
     /**

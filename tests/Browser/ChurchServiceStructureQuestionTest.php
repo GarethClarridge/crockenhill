@@ -51,7 +51,7 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
     }
 
     #[Test]
-    public function a_flagged_section_leads_to_its_question_and_the_answer_reads_back_as_the_button_said(): void
+    public function a_flagged_section_leads_to_its_question_and_the_answer_reads_back_as_the_choice_said(): void
     {
         [$service, $log, $reading] = $this->disputedReadingRun();
         $attempt = $log->processing_metadata?->toArray()['service_structure_ensemble'][0];
@@ -60,30 +60,78 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
             ->firstWhere('type', 'bible_reading');
         $this->assertIsArray($dispute);
         $anchor = "#ensemble-question-{$log->id}-{$dispute['question_id']}";
-        $luke = collect($dispute['alternatives'])->first(static fn (array $alternative): bool => $alternative['section']['reading_reference'] === 'Luke 15:1-10');
-        $this->assertIsArray($luke);
-        $choice = "{$anchor} [data-ensemble-choice=\"choose-{$luke['slots'][0]}\"]";
-        $promised = EnsembleAnswerWording::choose($dispute, $luke['section']);
+        $luke = collect($dispute['alternatives'])->search(static fn (array $alternative): bool => $alternative['section']['reading_reference'] === 'Luke 15:1-10');
+        $this->assertIsInt($luke);
+        $choice = "{$anchor} [data-ensemble-choice=\"alt{$luke}\"]";
 
-        $this->browse(function (Browser $browser) use ($service, $reading, $anchor, $choice, $promised): void {
+        $this->browse(function (Browser $browser) use ($service, $reading, $anchor, $choice): void {
             $browser->loginAs(User::factory()->crockenhillAdmin()->create())
                 ->visit("/admin/services/{$service->id}")
                 ->waitFor("#service-section-{$reading->id}")
                 ->click("#service-section-{$reading->id} [data-structure-question-link] a")
                 ->waitFor($anchor)
                 ->assertFragmentIs(ltrim($anchor, '#'))
-                ->assertSeeIn($anchor, 'Bible Reading')
+                ->assertSeeIn($anchor, 'Which passage was read?')
                 ->assertPresent("{$anchor} a[href=\"#service-section-{$reading->id}\"]")
-                ->assertSeeIn($choice, $promised)
+                ->assertSeeIn($choice, 'Luke 15:1-10')
+                ->assertSeeIn($choice, 'Record a Bible reading “Luke 15:1-10” at 7:00–9:50')
                 ->click($choice)
                 ->waitForText('Recorded answers (1)')
-                ->assertSeeIn('[data-ensemble-recorded]', $promised);
+                ->assertSeeIn('[data-ensemble-recorded]', 'Luke 15:1-10 — record a Bible reading “Luke 15:1-10” at 7:00–9:50');
         });
 
         $ruling = $log->fresh()?->processing_metadata?->raw['service_structure_ensemble_rulings'][0] ?? null;
         $this->assertIsArray($ruling);
         $this->assertSame('Luke 15:1-10', $ruling['resolution']['sections'][0]['reading_reference']);
-        $this->assertSame($promised, EnsembleAnswerWording::recorded($ruling));
+        $this->assertSame('Luke 15:1-10 — record a Bible reading “Luke 15:1-10” at 7:00–9:50', EnsembleAnswerWording::recorded($ruling));
+    }
+
+    /**
+     * The review question redesign: the preview plays from just before the disputed stretch and
+     * stops just after it, replays, steps by keyboard, and pauses when the reviewer moves on.
+     */
+    #[Test]
+    public function the_question_plays_only_its_stretch_on_a_narrow_screen_and_pauses_when_skipped(): void
+    {
+        [$service, $log] = $this->disputedReadingRun();
+        $attempt = $log->processing_metadata?->toArray()['service_structure_ensemble'][0];
+        $this->ensembleFiles = [$attempt['input_path'], ...array_column($attempt['slots'], 'path')];
+        $dispute = collect($attempt['composition']['disputes'] ?? [])->firstWhere('type', 'bible_reading');
+        $this->assertIsArray($dispute);
+        $anchor = "#ensemble-question-{$log->id}-{$dispute['question_id']}";
+
+        // Ten minutes of silent 8 kHz PCM, archived as the run's service audio.
+        $path = 'service-audio/dusk-'.$log->processing_id.'.wav';
+        $bytes = 8000 * 620;
+        Storage::disk('public')->put($path, 'RIFF'.pack('V', $bytes + 36).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 8000, 8000, 1, 8)
+            .'data'.pack('V', $bytes).str_repeat(chr(128), $bytes));
+        $this->ensembleFiles[] = $path;
+        $metadata = $log->processing_metadata?->toArray() ?? [];
+        $metadata['service_artifacts'][] = ['kind' => 'audio', 'disk' => 'public', 'path' => $path];
+        $log->forceFill(['processing_metadata' => $metadata])->save();
+        $audio = "document.querySelector('{$anchor} audio')";
+
+        $this->browse(function (Browser $browser) use ($service, $anchor, $audio): void {
+            $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit("/admin/services/{$service->id}{$anchor}")
+                ->waitFor("{$anchor} [data-ensemble-play=\"whole\"]")
+                ->assertSeeIn($anchor, 'recording 6:55–9:55')
+                ->click("{$anchor} [data-ensemble-play=\"whole\"]")
+                ->waitUntil("!{$audio}.paused && {$audio}.currentTime >= 415 && {$audio}.currentTime < 420");
+            // Near the preview's end (9:55, five seconds after the section), playback stops on its own.
+            $browser->script("{$audio}.currentTime = 592");
+            $browser->waitUntil("{$audio}.paused && {$audio}.currentTime >= 594.5 && {$audio}.currentTime < 596.5", 15)
+                ->press('Replay')
+                ->waitUntil("!{$audio}.paused && {$audio}.currentTime >= 417 && {$audio}.currentTime < 420")
+                ->keys("{$anchor} [aria-label=\"Back 5 seconds\"]", '{enter}')
+                ->waitUntil("{$audio}.currentTime >= 411 && {$audio}.currentTime < 415.5")
+                ->press('Skip for now without saving')
+                ->waitUntil("{$audio}.paused")
+                ->waitForText('Skipped for this visit. Nothing was saved, so it stays on your list.')
+                ->assertScript('document.documentElement.scrollWidth <= window.innerWidth');
+        });
+
+        $this->assertSame([], $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble_rulings'] ?? []);
     }
 
     /**
