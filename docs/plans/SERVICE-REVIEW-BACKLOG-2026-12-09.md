@@ -314,7 +314,11 @@ Use the following order for the first implementation passes. Each pass starts wi
        - Without a recorded cut the plan reproduces, without banked stems, or for class B, the transcript rule still judges.
        - Tests: `SongEndHeardAtTheCutTest` (banked stems of the 12-12 Song Tail Check plus 939, 2500 and 4616) and four cases in `SongPublicationReviewPolicyTest`.
      - **Live replay** (`assess-now.jsonl`, 384 ends): releases 83 holds (71 pending approval), newly holds 19 (18 already published, so only at a re-cut) and keeps 25.
-     - **To apply:** re-assess the pending songs through candidate preparation so the released ones publish.
+     - **Applied (12-15, operator go; 7bafa6f01).** `sections:recut` ran on the 64 runs holding the 71 released songs (`trailing-hold-20261215/release-processing-ids.txt`).
+       - 62 published at once. 8 stay pending on reasons they already carried (closing missing, short clip, moved introduction, quiet introduction). 4189 became not applicable.
+       - Two promotions were refused: 731 and 3447. Both were published and promoted in September and withdrawn since, so quarantine kept their September cuts at the bare path with no live publication standing on them. The re-cut published over that path and promotion refused it before writing anything.
+       - Fixed in c29882783. A song whose bare path quarantine keeps, while its video is not the promoted file there, publishes beside it. A cut refused there without replacement authority is cut again rather than reused. Both runs were re-cut with no failures, and both songs are now at their own paths with the September cuts kept.
+     - **Measured after (`service-review-cohort-20261215T171038Z`).** Sections with a human decision fell from 342 to 279. Songs waiting only on approval fell from 135 to 72. 65 approvals closed and none arrived.
    - **Open.**
      - 26 restored songs have no plan because their moved edges were never transcribed (`edge_word_timings_missing`). Neither a reconcile nor `sections:recut` transcribes edge windows, so their published clips stay as they are.
      - Talk 874 lost its `superseded` link to sermon 1319 at a 12-06 sync. If approved, publication would refuse it before writing anything and the run would fail.
