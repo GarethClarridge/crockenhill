@@ -714,7 +714,7 @@ class CueSafeExtractionPlan
         }
 
         $ending = array_values(array_filter($audit, static fn (array $entry): bool => ($entry['span_index'] ?? null) === $lastSpan
-            && $entry['edge'] === 'end' && isset($entry['fade_out'])))[0] ?? [];
+            && $entry['edge'] === 'end' && (isset($entry['fade_out']) || isset($entry['voice_removal']))))[0] ?? [];
 
         $plan = ['segments' => $merged, 'cue_edge_widening' => $audit, 'audio_fade_out' => $songEnds ? ($ending['fade_out'] ?? null) : null,
             'audio_voice_removal' => $songEnds ? ($ending['voice_removal'] ?? null) : null, 'ended_before' => $endedBefore,
@@ -1692,9 +1692,9 @@ class CueSafeExtractionPlan
                 return $spans;
             }
             $previousEnd = $previousPlan['segments'] === [] ? null : end($previousPlan['segments'])['end_time'];
-            $endsAtDip = $previousEnd !== null && abs($previousEnd - $dip['time']) <= self::CUE_BOUNDARY_TOLERANCE
-                && array_any($previousPlan['cue_edge_widening'], static fn (array $entry): bool => $entry['edge'] === 'end'
-                    && $entry['reason'] === 'song_change_dip' && abs($entry['time'] - $dip['time']) <= self::CUE_BOUNDARY_TOLERANCE);
+            // A song ended at the dip may end earlier where its sound died away before it; the dip still places the start.
+            $endsAtDip = $previousEnd !== null && array_any($previousPlan['cue_edge_widening'], static fn (array $entry): bool => $entry['edge'] === 'end'
+                && $entry['reason'] === 'song_change_dip' && abs((float) self::cutBeforeTheMove($entry)['time'] - $dip['time']) <= self::CUE_BOUNDARY_TOLERANCE);
             // A song ending at speech over its last music, before the dip, leaves the dip as where the
             // next song's introduction starts: 1272's "Bless you." (heard 10-30) and §3404 at 885.5 (10-21).
             // Speech the song ends at otherwise keeps the next song's own start (977 §1005).
@@ -1706,13 +1706,17 @@ class CueSafeExtractionPlan
             }
         }
 
-        $spans[$index] = $start
-            ? ['start_time' => $dip['time'], 'end_time' => $span['end_time']]
-            : ['start_time' => $span['start_time'], 'end_time' => $dip['time']];
         $entry = array_key_first(array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === $edge));
         $original = $entry === null ? (float) $sectionSpans[$index][$edge.'_time'] : (float) $audit[$entry]['original_time'];
-        $moved = ['time' => $dip['time'], 'seconds_moved' => $dip['time'] - $original, 'seconds_added' => abs($dip['time'] - $original),
-            'reason' => 'song_change_dip', 'fade_out' => null, 'song_change_dip' => ['placed_time' => $placed, ...$dip]];
+        $moved = ['time' => $dip['time'], 'reason' => 'song_change_dip', 'fade_out' => null, 'song_change_dip' => ['placed_time' => $placed, ...$dip]];
+        if (! $start) {
+            $moved = $this->afterTheSoundDiesAway($log, $end, $moved, [$placed]);
+        }
+        $time = (float) $moved['time'];
+        $moved = [...$moved, 'seconds_moved' => $time - $original, 'seconds_added' => abs($time - $original)];
+        $spans[$index] = $start
+            ? ['start_time' => $time, 'end_time' => $span['end_time']]
+            : ['start_time' => $span['start_time'], 'end_time' => $time];
         if ($entry === null) {
             $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $original, 'window' => null, 'cue' => null, 'cues' => [],
                 'chosen_pause' => null, 'word_before' => null, 'word_after' => null, 'text_disagreement' => false, ...$moved];
@@ -3668,14 +3672,46 @@ class CueSafeExtractionPlan
     {
         $stems = null;
         $decision = $this->songEndBeforeFadeSpeech($log, $cues, $window, $end, $levels, $timeline, $requireSustainedReturn, $start, $lyrics, $stems);
+        // Whichever rule placed a silence end, the voice left before it is taken out (3430's stands before agreed speech).
+        $decision = $this->withVoiceLeftAtSilence($log, $end, $start, $lyrics, $timeline, $decision);
         if ($decision === null || $stems === null || ($decision['fade_out'] ?? 0.0) <= 0.1 + 1e-6 || isset($decision['voice_removal'])
             || ! in_array($decision['reason'], [self::SONG_END_FADE, 'song_end_speech', self::SONG_END_SPEECH_OVER_MUSIC,
                 SongEndSpeechOnset::REASON, self::SONG_END_VOICE_TRACK_TALKING, SongTailSpeechOnset::REASON], true)) {
-            return $decision;
+            return $decision === null ? null : $this->afterTheSoundDiesAway($log, $end, $decision);
         }
 
-        return app(SongEndOutro::class)->beforeFadeSpeech($stems, $decision,
-            app(OutputEdgeWordTimings::class)->bankedWindows($log, includeWide: true), $lyrics) ?? $decision;
+        return $this->afterTheSoundDiesAway($log, $end, app(SongEndOutro::class)->beforeFadeSpeech($stems, $decision,
+            app(OutputEdgeWordTimings::class)->bankedWindows($log, includeWide: true), $lyrics) ?? $decision);
+    }
+
+    /**
+     * Whichever rule placed a song's end, the song ends once its sound has died away before it
+     * ({@see SongEndOutro::whereTheSoundDiesAway()}, journey 4, heard 12-13 and 12-14). The stems are those banked
+     * for the cut the evidence was prepared at ({@see self::cutBeforeTheMove()}), with or without the tail's window,
+     * and the next item still starts at that cut. No lyric guard: nothing in the part cut holds at −65 dB in either
+     * track, and the decoder's lyric words there were heard as not sung (1648, 2994, heard better cut, 12-14).
+     *
+     * @param  array<string, mixed>  $decision
+     * @param  list<float>  $preparedAt  Other cuts the evidence may have been prepared at
+     * @return array<string, mixed>
+     */
+    private function afterTheSoundDiesAway(MediaProcessingLog $log, float $end, array $decision, array $preparedAt = []): array
+    {
+        $cut = (float) $decision['time'];
+        $reader = app(SongEndStems::class);
+        $stems = null;
+        foreach (array_unique([$cut, (float) self::cutBeforeTheMove($decision)['time'], ...$preparedAt]) as $preparedCut) {
+            $stems ??= $reader->read($log, $preparedCut, $end) ?? $reader->read($log, $preparedCut);
+        }
+        $removal = $decision['voice_removal'] ?? null;
+        $ending = $stems === null ? null : app(SongEndOutro::class)->whereTheSoundDiesAway($stems, $cut, $removal['from'] ?? null);
+        if ($ending === null) {
+            return $decision;
+        }
+        $moved = [...array_diff_key($decision, ['voice_removal' => true]), 'time' => $ending['time'], 'fade_out' => $ending['fade_out'],
+            'sound_died_away' => ['audible_until' => $ending['audible_until'], 'replaced_time' => $cut, 'replaced_fade_out' => $decision['fade_out'] ?? null]];
+
+        return $removal !== null && (float) $removal['from'] < $ending['time'] - 1e-6 ? [...$moved, 'voice_removal' => $removal] : $moved;
     }
 
     /**
@@ -3763,6 +3799,35 @@ class CueSafeExtractionPlan
             ...($lyric === null ? [] : ['last_lyric' => $lyric['last_lyric'], 'tail_cut' => $split['time']])];
     }
 
+    /**
+     * A song that ends at a silence keeps its cut, but voice left before it is taken out (journey 4, heard
+     * 12-12: 3430 and 1725 kept "please sit down" under the dying outro). The stems are those banked for the
+     * cut with the tail's window ({@see PrepareOutputEdgeEvidence}), so a later tail reading of the same end
+     * reads the same separation. A last sung word its lyrics place is never taken out (E28).
+     *
+     * @param  array<string, mixed>|null  $decision
+     * @return array<string, mixed>|null
+     */
+    private function withVoiceLeftAtSilence(MediaProcessingLog $log, float $end, float $start, ?string $lyrics, ?AudioTimeline $timeline, ?array $decision): ?array
+    {
+        if (($decision['reason'] ?? null) !== 'song_end_silence' || isset($decision['voice_removal']) || isset($decision['split_line'])) {
+            return $decision;
+        }
+        $cut = (float) $decision['time'];
+        $stems = app(SongEndStems::class)->read($log, $cut, $end);
+        $removal = $stems === null ? null : app(SongEndOutro::class)->voiceLeftBeforeTheCut($stems, $cut);
+        if ($removal === null || app(SongTailLastLyric::class)->singsBetween($log, $end, $removal['from'], $cut, $lyrics)) {
+            return $decision;
+        }
+        $lyric = app(SongTailLastLyric::class)->protect($log, $end, $cut, $cut - $removal['from'], $lyrics,
+            $decision['speech_cue']['text'] ?? null, $timeline, $start);
+        if ($lyric !== null) {
+            $removal['from'] = max($removal['from'], $lyric['last_lyric']['end']);
+        }
+
+        return $removal['from'] < $cut - 1e-6 ? [...$decision, 'voice_removal' => $removal] : $decision;
+    }
+
     /** The lyrics of the song a section is bound to, if any. */
     private function lyricsOf(ServiceSection $section): ?string
     {
@@ -3781,6 +3846,9 @@ class CueSafeExtractionPlan
      */
     public static function cutBeforeTheMove(array $entry): array
     {
+        if (isset($entry['sound_died_away'])) {
+            $entry = [...$entry, 'time' => $entry['sound_died_away']['replaced_time'], 'fade_out' => $entry['sound_died_away']['replaced_fade_out']];
+        }
         if (isset($entry['fade_speech'])) {
             $entry['time'] = $entry['fade_speech']['time'];
         }

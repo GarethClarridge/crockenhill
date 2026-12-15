@@ -1440,6 +1440,96 @@ if ruling['choice'] != 'c' or not ruling['note'].startswith('A or C.'):
 add('sentence-stop-1204-20261205', ruling, run=1204, edge='end', output='section', section_id=2541,
     section_type='bible_reading', heard=81.9, heard_range=[80.1, 81.9])
 
+# 12-12 "Song Tail Check" (journey 4): 20 song ends the trailing-content hold flagged, heard as rendered at the
+# planned cut. "speech" keeps the cut: every note says the end is in the right place and asks for the words to be
+# taken out of the audio, not for an earlier cut. 4623's "either" also refuses an earlier cut.
+TAIL_EXPECT = {'right': 'keep', 'speech': 'keep', 'either': 'keep', 'short': 'outward'}
+answers = saved('song-tail-check-20261212/answers/rulings')
+if len(answers) != 20:
+    sys.exit('song-tail-check-20261212: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    if ruling['choice'] not in TAIL_EXPECT:
+        raise ValueError((question_id, ruling['choice']))
+    add('song-tail-check-20261212', ruling, run=ruling['run'], edge='end', output='section', section_id=ruling['section_id'],
+        section_type='song', heard=ruling['heard'], expect=TAIL_EXPECT[ruling['choice']])
+
+# 12-13 "Song End Changes" (journey 4 step 6): the 28 song ends the voice-check planner changes. A is the end as it
+# publishes, B the planner's. Where both cut at the same point the answer is about the voice taken out of the audio, so
+# the cut is kept whatever the choice. Two answers ask for an earlier cut with no time named: 1289 ("a silent gap and
+# then come back for a split second") and 4653 ("cut earlier and fade from the end of the last word").
+CHANGES_INWARD = {'c-1012-1289', 'c-1307-4653'}
+answers = saved('song-end-changes-20261213/answers/rulings')
+if len(answers) != 28:
+    sys.exit('song-end-changes-20261213: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    prior, planned, choice = ruling['a']['cut'], ruling['b']['cut'], ruling['choice']
+    where = {'run': ruling['run'], 'edge': 'end', 'output': 'section', 'section_id': ruling['section_id'], 'section_type': 'song'}
+    if question_id in CHANGES_INWARD:
+        add('song-end-changes-20261213', ruling, heard=planned, expect='inward', **where)
+    elif abs(prior - planned) < 0.01 and choice in ('a', 'b', 'either'):
+        add('song-end-changes-20261213', ruling, heard=planned, expect='keep', **where)
+    elif choice in ('a', 'b'):
+        add('song-end-changes-20261213', ruling, heard=prior if choice == 'a' else planned, expect='keep', **where)
+    elif choice == 'either':
+        add('song-end-changes-20261213', ruling, heard=planned, heard_range=[prior, planned], **where)
+    else:
+        raise ValueError((question_id, choice))
+
+# 12-13 "Song Sound End": a sample of 18 of the 105 song ends that carry on past their last sound above -50 dB, six
+# per loudness band of the part left out. A is the planner's end, B 0.3 s after that last sound with a 0.5 s fade.
+# 335851's B ("still includes \"Well let's continue\"") asks for an earlier cut with no time named.
+SOUND_END_INWARD = {'s-18422-335851'}
+answers = saved('song-sound-end-20261213/answers/rulings')
+if len(answers) != 18:
+    sys.exit('song-sound-end-20261213: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    prior, shorter, choice = ruling['a']['cut'], ruling['b']['cut'], ruling['choice']
+    where = {'run': ruling['run'], 'edge': 'end', 'output': 'section', 'section_id': ruling['section_id'], 'section_type': 'song'}
+    if question_id in SOUND_END_INWARD:
+        add('song-sound-end-20261213', ruling, heard=shorter, expect='inward', **where)
+    elif choice in ('a', 'b'):
+        add('song-sound-end-20261213', ruling, heard=prior if choice == 'a' else shorter, expect='keep', **where)
+    elif choice == 'either':
+        add('song-sound-end-20261213', ruling, heard=shorter, heard_range=[prior, shorter], **where)
+    else:
+        raise ValueError((question_id, choice))
+
+# 12-14 "Song Sound End 2": the 25 song ends the decay rule moves that were not heard at its point. A is the planner's
+# end, B 0.3 s after the sound last holds at -65 dB, fading from the last sound above -50 dB. 4616's B ("Still includes
+# a lot of speech") asks for an earlier cut with no time named.
+answers = saved('song-sound-end-2-20261214/answers/rulings')
+if len(answers) != 25:
+    sys.exit('song-sound-end-2-20261214: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    prior, shorter, choice = ruling['a']['cut'], ruling['b']['cut'], ruling['choice']
+    where = {'run': ruling['run'], 'edge': 'end', 'output': 'section', 'section_id': ruling['section_id'], 'section_type': 'song'}
+    if question_id == 'v-1378-4616':
+        add('song-sound-end-2-20261214', ruling, heard=shorter, expect='inward', **where)
+    elif choice in ('a', 'b'):
+        add('song-sound-end-2-20261214', ruling, heard=prior if choice == 'a' else shorter, expect='keep', **where)
+    elif choice == 'either':
+        add('song-sound-end-2-20261214', ruling, heard=shorter, heard_range=[prior, shorter], **where)
+    else:
+        raise ValueError((question_id, choice))
+
+# 12-14 "Song Sound End 3": 1262 §3283, the one end the built rule moves to a point not heard. A is its 12-13 end
+# (heard better then), B the rule's.
+answers = saved('song-sound-end-3-20261214/answers/rulings')
+if set(answers) != {'w-1262-3283'} or answers['w-1262-3283']['choice'] != 'b':
+    sys.exit('song-sound-end-3-20261214: answers do not match the listening page')
+ruling = answers['w-1262-3283']
+add('song-sound-end-3-20261214', ruling, run=1262, edge='end', output='section', section_id=3283, section_type='song',
+    heard=ruling['b']['cut'], expect='keep')
+
+# 12-14 "Song Sound End 4": the 16 riskiest of the 69 published or pending ends the sound-dies-away rule moves to a
+# point not heard (the 8 largest moves, the 8 loudest trims). A is the planner's end before the rule, B the rule's.
+answers = saved('song-sound-end-4-20261214/answers/rulings')
+if len(answers) != 16 or any(answer['choice'] != 'b' for answer in answers.values()):
+    sys.exit('song-sound-end-4-20261214: answers do not match the listening page')
+for ruling in answers.values():
+    add('song-sound-end-4-20261214', ruling, run=ruling['run'], edge='end', output='section',
+        section_id=ruling['section_id'], section_type='song', heard=ruling['b']['cut'], expect='keep')
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'

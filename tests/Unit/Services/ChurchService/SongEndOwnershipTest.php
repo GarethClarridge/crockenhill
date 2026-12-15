@@ -151,4 +151,24 @@ class SongEndOwnershipTest extends TestCase
 
         return array_find($rows, static fn (array $row): bool => $row['key'] === $key);
     }
+
+    /**
+     * 1117 §1959 (replay 12-12): the decoder smeared "be our stronghold and our rock" onto one instant inside a
+     * silence end's 15.7 s of voice. The song's own words there mean the voice is singing, so nothing removes
+     * it; "Let's pray together" is no line of the song, so talking there still counts as talking.
+     */
+    #[Test]
+    public function the_songs_own_words_in_the_voice_mark_it_as_singing(): void
+    {
+        $lyric = new SongTailLastLyric;
+        $phrases = $lyric->phrases($lyric->terms("Jesus, guardian of your flock,\nbe our stronghold and our rock!"));
+        $smeared = array_map(static fn (string $word): array => ['start' => 703.6, 'end' => 703.6, 'word' => $word],
+            ['God,', 'be', 'our', 'stronghold', 'and', 'our', 'rock,']);
+        $prayer = [['start' => 669.0, 'end' => 670.0, 'word' => "Let's"], ['start' => 670.0, 'end' => 671.0, 'word' => 'pray'],
+            ['start' => 671.0, 'end' => 672.9, 'word' => 'together.']];
+
+        $this->assertTrue($lyric->singsIn($phrases, $smeared, 698.72, 714.4));
+        $this->assertFalse($lyric->singsIn($phrases, $smeared, 704.0, 714.4), 'only words inside the removal count');
+        $this->assertFalse($lyric->singsIn($phrases, $prayer, 669.68, 673.2));
+    }
 }
