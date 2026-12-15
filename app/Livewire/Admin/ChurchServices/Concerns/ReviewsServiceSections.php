@@ -129,6 +129,19 @@ trait ReviewsServiceSections
         $this->splitAction = $splitAction;
     }
 
+    public function updatedSpeakerEdits(mixed $value, string $key): void
+    {
+        $this->authorizeAdmin();
+        if (! is_string($value) || trim($value) === '' || ! preg_match('/^(\d+)\.speaker_name$/', $key, $matches)) {
+            return;
+        }
+
+        $speakers = collect($this->preacherOptions())->whereStrict('name', trim($value));
+        $this->speakerEdits[(int) $matches[1]]['preacher_id'] = $speakers->count() === 1
+            ? $speakers->sole()['id']
+            : '';
+    }
+
     public function saveSection(int $sectionId): void
     {
         $this->authorizeAdmin();
@@ -146,10 +159,16 @@ trait ReviewsServiceSections
             return;
         }
 
+        $edits = $this->sectionEdits;
+        $end = $edits[$sectionId]['end_time'] ?? null;
+        if (is_string($end) && str_contains($end, ':')) {
+            $edits[$sectionId]['end_time'] = (string) (ServiceTimestamp::parse($end) ?? $end);
+        }
+
         try {
             $this->saveSectionAction->execute(
                 section: $section,
-                sectionEdits: $this->sectionEdits,
+                sectionEdits: $edits,
                 speakerEdits: $this->speakerEdits,
                 userId: $this->reviewingUserId(),
             );
@@ -157,8 +176,8 @@ trait ReviewsServiceSections
             // The action names fields plainly; each control shows the errors bound to its own model.
             $scoped = [];
             foreach ($exception->errors() as $field => $messages) {
-                $edits = in_array($field, ['preacher_id', 'speaker_name'], true) ? 'speakerEdits' : 'sectionEdits';
-                $scoped["{$edits}.{$section->id}.{$field}"] = $messages;
+                $group = in_array($field, ['preacher_id', 'speaker_name'], true) ? 'speakerEdits' : 'sectionEdits';
+                $scoped["{$group}.{$section->id}.{$field}"] = $messages;
             }
 
             throw ValidationException::withMessages([...$exception->errors(), ...$scoped]);
@@ -173,6 +192,7 @@ trait ReviewsServiceSections
             'speaker_name' => $publicationSpeaker['preacher_name'] ?? '',
         ];
 
+        $this->dispatch('details-saved', sectionId: $section->id);
         $this->success('Section changes saved.');
     }
 
@@ -310,7 +330,7 @@ trait ReviewsServiceSections
             return;
         }
 
-        $result = $this->confirmSectionsAction->execute($service, $this->reviewingUserId());
+        $result = $this->confirmSectionsAction->execute($service, $this->reviewingUserId(), $this->confirmableIds);
         $confirmedCount = $result['confirmed_count'];
         $skippedReasons = $result['skipped_reasons'];
 
@@ -360,6 +380,7 @@ trait ReviewsServiceSections
             return;
         }
 
+        $this->churchService->refresh();
         $this->success('Service marked as reviewed.');
     }
 
@@ -454,10 +475,10 @@ trait ReviewsServiceSections
     {
         $this->authorizeAdmin();
 
-        $at = trim($this->splitTimes[$sectionId] ?? '');
+        $at = ServiceTimestamp::parse($this->splitTimes[$sectionId] ?? '');
 
-        if (! is_numeric($at)) {
-            $this->error('Enter the split time in seconds into the recording.');
+        if ($at === null) {
+            $this->error('Enter a recording time such as 12:30 or 750 seconds.');
 
             return;
         }
@@ -470,7 +491,7 @@ trait ReviewsServiceSections
             return;
         }
 
-        $error = $this->splitAction->execute($section, (float) $at, $this->reviewingUserId());
+        $error = $this->splitAction->execute($section, $at, $this->reviewingUserId());
 
         if ($error !== null) {
             $this->error($error);
@@ -567,7 +588,7 @@ trait ReviewsServiceSections
         $state = [
             'section_type' => $section->section_type->value,
             'title' => (string) ($section->title ?? ''),
-            'end_time' => (string) $section->end_time,
+            'end_time' => sprintf('%d:%06.3f', intdiv((int) $section->end_time, 60), fmod((float) $section->end_time, 60)),
             'talk_type' => $section->metadata?->talkType?->reviewed['value'] ?? '',
             'church_service_item_id' => (string) ($section->church_service_item_id ?? ''),
         ];
@@ -585,6 +606,7 @@ trait ReviewsServiceSections
     protected function seedSectionEditsForSections(iterable $sections): void
     {
         foreach ($sections as $section) {
+            $this->outputEdgeTimes[$section->id] ??= ['start' => '', 'end' => ''];
             if (! array_key_exists($section->id, $this->sectionEdits)) {
                 $this->sectionEdits[$section->id] = $this->sectionEditState($section);
             }

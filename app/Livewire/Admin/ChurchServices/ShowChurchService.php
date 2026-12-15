@@ -10,6 +10,7 @@ use App\Actions\ServiceReview\AnswerServiceStructureEnsembleQuestion;
 use App\Actions\ServiceReview\ConfirmNoSermon;
 use App\Actions\ServiceReview\ResumeAnsweredEnsembleReview;
 use App\Actions\ServiceReview\ReviewChurchServiceEvidence;
+use App\Data\ChurchServiceShowReadModel;
 use App\Data\ServiceStructure;
 use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\ServiceSectionType;
@@ -39,6 +40,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\Features\SupportRedirects\Redirector;
@@ -95,6 +97,14 @@ class ShowChurchService extends Component
     #[Url(except: false)]
     public bool $edit = false;
 
+    /** @var list<string> */
+    #[Locked]
+    public array $reviewKeys = [];
+
+    /** @var list<int> */
+    #[Locked]
+    public array $confirmableIds = [];
+
     public function mount(ChurchService $churchService): void
     {
         $this->churchService = ChurchService::query()
@@ -122,6 +132,13 @@ class ShowChurchService extends Component
         $latestProposalId = (int) ($evidenceProposals->max('id') ?? 0);
         $ensembleReviewPanels = $this->ensembleReviewPanels();
 
+        $this->confirmableIds = array_keys(array_filter(
+            $readModel->sectionReviewPanels,
+            fn (array $panel): bool => $panel['confirmable'] && isset($this->sectionEdits[$panel['section']->id]),
+        ));
+        $checks = $this->reviewChecks($readModel, $ensembleReviewPanels, $evidenceProposals->isNotEmpty());
+        $this->reviewKeys = array_values(array_unique([...$this->reviewKeys, ...array_keys($checks)]));
+
         $dateHeading = $this->churchService->date->format('l j F Y');
         $serviceLabel = $this->churchService->service->label().' service';
 
@@ -136,9 +153,11 @@ class ShowChurchService extends Component
             'evidenceChangedSinceLoad' => $latestProposalId > $this->loadedProposalMaxId,
             'ensembleReviewPanels' => $ensembleReviewPanels,
             'ensembleQuestionsBySection' => $this->ensembleQuestionsBySection($ensembleReviewPanels),
-            'noSermonRunIds' => app(ChurchServiceProcessingRunQuery::class)->forService($this->churchService)
-                ->filter(fn (MediaProcessingLog $run): bool => app(ConfirmNoSermon::class)->offeredFor($run))
-                ->pluck('id')
+            'checks' => $checks,
+            'recordingAudio' => collect($readModel->processingRunViews)
+                ->pluck('run')
+                ->filter(fn (MediaProcessingLog $run): bool => collect(ServiceArtifactStorage::recordedFor($run))->contains('kind', 'audio'))
+                ->mapWithKeys(fn (MediaProcessingLog $run): array => [$run->id => route('admin.recordings.service-audio', $run)])
                 ->all(),
             'ensembleSectionTypes' => array_map(
                 static fn (ServiceSectionType $type): array => ['id' => $type->value, 'name' => $type->label()],
@@ -148,8 +167,82 @@ class ShowChurchService extends Component
             ->layout('layouts.admin', [
                 'title' => "{$dateHeading} — {$serviceLabel}",
                 'heading' => $dateHeading,
+                'inlineHeading' => true,
                 'breadcrumbHeading' => $this->churchService->date->format('j F Y'),
             ]);
+    }
+
+    /**
+     * Count each decision form once, even if several flags describe the same clip.
+     *
+     * @param  array<int, array<string, mixed>>  $ensembleReviewPanels
+     * @return array<string, array{question: string, run?: int, section?: int, noSermon?: bool}>
+     */
+    private function reviewChecks(ChurchServiceShowReadModel $readModel, array $ensembleReviewPanels, bool $hasProposals): array
+    {
+        $checks = [];
+        if ($hasProposals) {
+            $checks['plan'] = ['question' => 'Which changes belong in the plan?'];
+        }
+        foreach ($readModel->processingRunViews as $recording) {
+            $run = $recording->run;
+            $noSermon = app(ConfirmNoSermon::class)->offeredFor($run);
+            if ($noSermon || $recording->offersSegmentConfirmation || ($ensembleReviewPanels[$run->id]['questions'] ?? []) !== []) {
+                $checks["recording-{$run->id}"] = [
+                    'question' => match (true) {
+                        $noSermon => 'Was there a sermon?',
+                        $recording->offersSegmentConfirmation => 'Which part of the recording is the sermon?',
+                        default => 'What happened in this recording?',
+                    },
+                    'run' => $run->id,
+                    'noSermon' => $noSermon,
+                ];
+            }
+
+            foreach ($run->serviceSections as $section) {
+                $panel = $readModel->sectionReviewPanels[$section->id] ?? null;
+                if ($panel === null) {
+                    continue;
+                }
+
+                $checks["section-{$section->id}"] = [
+                    'question' => $this->sectionQuestion($section, array_column($panel['reasons'], 'key')),
+                    'run' => $run->id,
+                    'section' => $section->id,
+                ];
+            }
+        }
+        if ($this->churchService->needs_review || $this->churchService->pending_structure_merge_source !== null) {
+            $checks['service'] = ['question' => 'Does the plan reflect what happened?'];
+        }
+
+        return $checks;
+    }
+
+    /** @param list<string> $reasons */
+    private function sectionQuestion(ServiceSection $section, array $reasons): string
+    {
+        if (in_array('talk_type_review', $reasons, true)) {
+            return 'What kind of talk was this?';
+        }
+        if (in_array('speaker_review', $reasons, true)
+            || ($section->section_type === ServiceSectionType::ShortTalk && $section->publicationTalkSpeaker() === null)) {
+            return 'Who gave this talk?';
+        }
+        if (in_array('song_publication_review', $reasons, true)) {
+            return 'Does this clip include the whole song?';
+        }
+        if ($reasons === ['pending_approval']) {
+            return 'Should we publish this clip?';
+        }
+
+        return match ($section->section_type) {
+            ServiceSectionType::Song => 'Which song was sung?',
+            ServiceSectionType::BibleReading => 'Which passage was read?',
+            ServiceSectionType::Sermon => 'Which parts belong in the sermon?',
+            ServiceSectionType::ShortTalk => 'Are the talk details correct?',
+            default => 'Is this part of the service correct?',
+        };
     }
 
     /** @return array<int, array<string, mixed>> */

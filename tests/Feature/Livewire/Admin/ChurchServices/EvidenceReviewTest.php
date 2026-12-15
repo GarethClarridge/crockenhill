@@ -67,11 +67,11 @@ class EvidenceReviewTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Review source evidence')
+            ->assertSee('Compare the plans')
             ->assertSee('Email item')
             ->assertSee('Observed item')
             ->assertSee('Planned And Observed')
-            ->assertSee('Select source assertion')
+            ->assertSee('Choose an item')
             ->assertSee('Current service content')
             ->assertSee('Proposed service content');
     }

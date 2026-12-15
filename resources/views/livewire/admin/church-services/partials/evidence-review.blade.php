@@ -1,9 +1,9 @@
 <section id="evidence-review" class="space-y-4 scroll-mt-6" aria-labelledby="evidence-review-heading">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-            <h2 id="evidence-review-heading" class="font-display text-2xl text-gray-900">Review source evidence</h2>
+            <h2 id="evidence-review-heading" class="font-display text-2xl text-gray-900">Compare the plans</h2>
             <p class="mt-1 max-w-3xl text-sm text-gray-600">
-                Compare the current service with every pending source revision. Completing a review creates a new Manual revision; evidence and proposal history remain available.
+                Choose what to keep from each update. Saving creates a new plan and keeps the previous versions.
             </p>
         </div>
         <x-form-button
@@ -14,14 +14,14 @@
             wire:target="selectAllPendingEvidence"
             wire:loading.attr="disabled"
         >
-            Review all currently pending evidence
+            Select all updates
         </x-form-button>
     </div>
 
     @if($changedSinceLoad)
         <div class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alert">
             <strong>New evidence arrived after this screen loaded.</strong>
-            Reload before submitting so the new proposal is included in your decisions.
+            Reload before saving to include the latest update.
         </div>
     @endif
 
@@ -37,7 +37,7 @@
                 <div class="flex flex-col gap-2 border-b border-gray-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <h3 class="text-lg font-semibold text-gray-900">{{ str($source)->headline() }}</h3>
-                        <p class="text-sm text-gray-500">{{ $sourceProposals->count() }} proposal {{ str('revision')->plural($sourceProposals->count()) }}</p>
+                        <p class="text-sm text-gray-500">{{ $sourceProposals->count() }} {{ str('update')->plural($sourceProposals->count()) }}</p>
                     </div>
                 </div>
 
@@ -57,7 +57,7 @@
                                     </div>
                                     <p class="mt-1 text-sm text-gray-500">
                                         Captured {{ $record->captured_at?->format('j F Y, H:i') ?? 'at an unknown time' }}
-                                        · artifact {{ str($record->input_hash)->limit(12, '') }}
+
                                     </p>
                                 </div>
 
@@ -72,9 +72,9 @@
                                         wire:model="proposalResolutions.{{ $proposal->id }}"
                                         :options="[
                                             ['id' => '', 'name' => 'Choose a decision'],
-                                            ['id' => 'accepted', 'name' => 'Accept into Manual review'],
-                                            ['id' => 'rejected', 'name' => 'Reject, preserve as history'],
-                                            ['id' => 'replaced', 'name' => 'Replace with Manual value'],
+                                            ['id' => 'accepted', 'name' => 'Use this update'],
+                                            ['id' => 'rejected', 'name' => 'Keep the current version'],
+                                            ['id' => 'replaced', 'name' => 'Enter a correction below'],
                                         ]"
                                     />
                                 </div>
@@ -82,7 +82,7 @@
 
                             @if(filled($proposal->conflicts))
                                 <div class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alert">
-                                    <strong>This proposal needs a decision the projector would not make for you.</strong>
+                                    <strong>These versions disagree. Which one is right?</strong>
                                     <ul class="mt-2 list-disc space-y-1 pl-5">
                                         @foreach($proposal->conflicts as $conflict)
                                             <li wire:key="conflict-{{ $proposal->id }}-{{ $loop->index }}">
@@ -98,10 +98,10 @@
                                 <table class="min-w-full divide-y divide-gray-200 text-sm">
                                     <thead class="bg-gray-50 text-left text-xs uppercase tracking-wider text-gray-500">
                                         <tr>
-                                            <th scope="col" class="px-3 py-2">Source assertion</th>
+                                            <th scope="col" class="px-3 py-2">Proposed item</th>
                                             <th scope="col" class="px-3 py-2">Evidence</th>
-                                            <th scope="col" class="px-3 py-2">Current canonical value</th>
-                                            <th scope="col" class="px-3 py-2">Authority / match</th>
+                                            <th scope="col" class="px-3 py-2">Current plan</th>
+                                            <th scope="col" class="px-3 py-2">Why these items were paired</th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-gray-200 bg-white">
@@ -148,7 +148,7 @@
                                                         <p>{{ $decision['explanation'] }}</p>
                                                         <p class="mt-1 text-xs text-gray-500">
                                                             {{ str($decision['match_method'])->replace('_', ' ')->ucfirst() }}
-                                                            · {{ $decision['canonical_identity'] }}
+
                                                         </p>
                                                     @endif
                                                 </td>
@@ -188,7 +188,7 @@
         @endforeach
     </div>
 
-    <x-card heading="Final Manual revision">
+    <x-card heading="Your updated plan">
         <div class="space-y-5">
             <div class="space-y-3">
                 @foreach($evidenceReviewItems as $index => $item)
@@ -206,19 +206,19 @@
                     <div class="grid gap-3 rounded-lg border border-gray-200 p-4 lg:grid-cols-[auto_1fr_1fr_1fr]" wire:key="manual-review-item-{{ $index }}">
                         <x-toggle label="Include" wire:model="evidenceReviewItems.{{ $index }}.included" />
                         <x-select
-                            label="Select source assertion"
-                            placeholder="Custom Manual value"
+                            label="Choose an item"
+                            placeholder="Enter your own title"
                             wire:model="evidenceReviewItems.{{ $index }}.selected_assertion_id"
                             :options="$assertionOptions"
                         />
                         <x-input
-                            label="Final Manual title"
+                            label="Title to keep"
                             dusk="final-manual-title-{{ $index }}"
                             wire:model="evidenceReviewItems.{{ $index }}.title"
                             maxlength="255"
                         />
                         <x-input
-                            label="Decision rationale"
+                            label="Why did you change this?"
                             wire:model="evidenceReviewItems.{{ $index }}.rationale"
                             maxlength="2000"
                             placeholder="Optional explanation"
@@ -229,13 +229,15 @@
 
             <div class="grid gap-4 lg:grid-cols-3">
                 <x-textarea label="Final summary" wire:model="evidenceSummary" autogrow />
+                <details><summary class="min-h-11 cursor-pointer">Advanced editing</summary>
                 <x-textarea label="Final notices (JSON)" wire:model="evidenceNotices" rows="6" />
                 <x-textarea label="Final chapter markers (JSON)" wire:model="evidenceChapterMarkers" rows="6" />
+                </details>
             </div>
 
             <div class="flex flex-col gap-3 border-t border-gray-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
                 <p class="text-sm text-gray-600">
-                    Only selected proposals are resolved. Unselected and newly arrived proposals stay pending.
+                    Only the updates you select will be reviewed. The rest stay on your list.
                 </p>
                 <x-form-button
                     type="button"
@@ -244,11 +246,11 @@
                     wire:click="reviewSelectedEvidence"
                     wire:target="reviewSelectedEvidence"
                     wire:loading.attr="disabled"
-                    wire:confirm="Complete this review and create a new Manual revision?"
+                    wire:confirm="Save this plan and finish reviewing the selected updates?"
                     loading-label="Saving review..."
                     :disabled="$changedSinceLoad"
                 >
-                    Complete evidence review
+                    Save updated plan
                 </x-form-button>
             </div>
         </div>

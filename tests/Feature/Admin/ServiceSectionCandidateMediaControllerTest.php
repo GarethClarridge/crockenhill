@@ -68,6 +68,23 @@ class ServiceSectionCandidateMediaControllerTest extends TestCase
     }
 
     #[Test]
+    public function a_browser_can_seek_within_a_local_candidate_clip(): void
+    {
+        Storage::fake(self::CANDIDATE_DISK);
+        $path = 'section-publications/1-abcdef0123456789/audio.mp3';
+        Storage::disk(self::CANDIDATE_DISK)->put($path, 'audio');
+        $section = ServiceSection::factory()->create([
+            'publication_status' => ServiceSectionPublicationStatus::Approved,
+            'extracted_audio_path' => $path,
+        ]);
+
+        $this->actingAs(User::factory()->crockenhillAdmin()->create())
+            ->get(route('admin.services.section-publications.preview-audio', $section), ['Range' => 'bytes=2-4'])
+            ->assertStatus(206)
+            ->assertHeader('Content-Range', 'bytes 2-4/5');
+    }
+
+    #[Test]
     public function video_preview_redirects_an_admin_to_the_candidate_storage_url(): void
     {
         Storage::fake(self::CANDIDATE_DISK);

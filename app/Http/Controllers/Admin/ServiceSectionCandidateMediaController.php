@@ -11,15 +11,16 @@ use App\Services\HistoricMedia\HistoricStagingUrlGuard;
 use App\Support\Path;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ServiceSectionCandidateMediaController extends Controller
 {
-    public function serveAudio(ServiceSection $serviceSection): RedirectResponse
+    public function serveAudio(ServiceSection $serviceSection): RedirectResponse|BinaryFileResponse
     {
         return $this->serveAsset($serviceSection, $serviceSection->extracted_audio_path);
     }
 
-    public function serveVideo(ServiceSection $serviceSection): RedirectResponse
+    public function serveVideo(ServiceSection $serviceSection): RedirectResponse|BinaryFileResponse
     {
         return $this->serveAsset($serviceSection, $serviceSection->extracted_video_path);
     }
@@ -34,7 +35,7 @@ class ServiceSectionCandidateMediaController extends Controller
      * and the keys carry a component that cannot be derived from the section id
      * so they cannot be walked (see PrepareSectionPublicationCandidates).
      */
-    private function serveAsset(ServiceSection $serviceSection, ?string $path): RedirectResponse
+    private function serveAsset(ServiceSection $serviceSection, ?string $path): RedirectResponse|BinaryFileResponse
     {
         abort_if(
             $serviceSection->publication_status === ServiceSectionPublicationStatus::Published
@@ -63,6 +64,12 @@ class ServiceSectionCandidateMediaController extends Controller
 
         if (! Storage::disk($disk)->exists($path)) {
             abort(404, 'Candidate media not found.');
+        }
+
+        // Sail's static server ignores byte ranges. Let Symfony handle local seeks.
+        if ($disk === 'public' && config('filesystems.disks.public.driver') === 'local' && request()->hasHeader('Range')) {
+            return response()->file(Storage::disk($disk)->path($path), ['Cache-Control' => 'private, no-store'])
+                ->setPrivate();
         }
 
         return redirect()

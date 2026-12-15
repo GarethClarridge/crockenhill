@@ -1868,7 +1868,7 @@ class DetectServiceStructureTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Structure questions')
+            ->assertSee('Check the order of events')
             ->assertSee('Recorded alternatives');
 
         $transcriptPath = $log->serviceTranscriptPath();
@@ -1896,7 +1896,7 @@ class DetectServiceStructureTest extends TestCase
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->call('answerEnsembleQuestion', $log->id, $dispute['question_id'], 'choose', 1)
             ->assertHasNoErrors()
-            ->assertDontSee('Structure questions');
+            ->assertDontSee('Check the order of events');
 
         $metadata = $log->fresh()?->processing_metadata?->toArray() ?? [];
         $answer = app(ServiceStructureEnsembleReplay::class)->replay(
@@ -1941,7 +1941,7 @@ class DetectServiceStructureTest extends TestCase
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->assertSeeHtml('id="service-section-'.$reading->id.'"')
             ->assertSeeHtml('href="#'.$anchor.'"')
-            ->assertSee('Open structure question: Bible Reading (7:00–9:50)')
+            ->assertSee('Check what happened here · Bible Reading (7:00–9:50)')
             ->assertSeeHtml('id="'.$anchor.'"')
             ->assertSeeHtml('href="#service-section-'.$reading->id.'"');
     }
@@ -1967,7 +1967,7 @@ class DetectServiceStructureTest extends TestCase
         $this->assertIsArray($ruling);
         $this->assertSame('Luke 15:1-10', $ruling['resolution']['sections'][0]['reading_reference']);
 
-        $component->assertSee('Structure answers')
+        $component->assertSee('Your answers')
             ->assertSee('Recorded answers (1)')
             ->assertSee('Record it as Bible Reading “Luke 15:1-10” (7:00–9:50)');
     }
@@ -1982,7 +1982,7 @@ class DetectServiceStructureTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('media is already cut')
+            ->assertSee('The clips are already prepared')
             ->assertDontSeeHtml('data-ensemble-awaiting-recut')
             ->call('answerEnsembleQuestion', $log->id, $dispute['question_id'], 'choose', 1)
             ->assertHasNoErrors()
@@ -2004,7 +2004,7 @@ class DetectServiceStructureTest extends TestCase
             ->call('answerEnsembleQuestion', $log->id, $dispute['question_id'], 'choose', 1)
             ->assertHasNoErrors()
             ->assertDontSeeHtml('data-ensemble-awaiting-recut')
-            ->assertDontSee('media is already cut');
+            ->assertDontSee('The clips are already prepared');
     }
 
     #[Test]

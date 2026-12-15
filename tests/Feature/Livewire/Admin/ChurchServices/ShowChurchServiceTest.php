@@ -90,6 +90,52 @@ class ShowChurchServiceTest extends TestCase
     }
 
     #[Test]
+    public function an_earlier_upload_stays_in_the_checks_until_its_question_is_answered(): void
+    {
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Welcome,
+            'title' => 'First welcome',
+            'needs_manual_review' => true,
+        ]);
+        MediaProcessingLog::factory()->livestream()->completed()->create([
+            'church_service_id' => $service->id,
+            'extracted_date' => $service->date,
+            'extracted_service' => $service->service->value,
+            'created_at' => $run->created_at?->addMinute(),
+        ]);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSeeInOrder(['One thing to check', 'Earlier recording', 'First welcome', 'Order of service'])
+            ->assertDontSee('All checks complete')
+            ->call('confirmSection', $section->id)
+            ->assertSee('All checks complete');
+    }
+
+    #[Test]
+    public function a_plan_check_and_a_reading_show_progress_without_claiming_the_plan_is_checked(): void
+    {
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $service->update(['needs_review' => true]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::BibleReading,
+            'needs_manual_review' => true,
+        ]);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSeeInOrder(['0 of 2 checks complete', 'Which passage was read?', 'Does the plan reflect what happened?'])
+            ->call('confirmSection', $section->id)
+            ->assertSee('1 of 2 checks complete')
+            ->assertDontSee('All checks complete')
+            ->call('markServiceReviewed', $service->id)
+            ->assertSee('All checks complete');
+    }
+
+    #[Test]
     public function it_presents_one_unified_service_record(): void
     {
         [$service] = $this->workbenchServiceWithRun();
@@ -102,8 +148,8 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Service record')
-            ->assertDontSee('Order of service')
+            ->assertSee('Order of service')
+            ->assertDontSee('Jump to first attention row')
             ->assertDontSee('Classified livestream runs');
     }
 
@@ -122,7 +168,7 @@ class ShowChurchServiceTest extends TestCase
 
         $this->assertSame(1, substr_count($html, '<h1'));
         $this->assertStringContainsString('Sunday 14 June 2026', $html);
-        $this->assertStringContainsString('py-24 text-center font-display text-6xl', $html);
+        $this->assertStringNotContainsString('py-24 text-center font-display text-6xl', $html);
         $this->assertStringContainsString('Morning service', $html);
         $this->assertStringNotContainsString('Back to services', $html);
     }
@@ -353,7 +399,7 @@ class ShowChurchServiceTest extends TestCase
             ->html();
 
         $this->assertStringContainsString('Needs review', $html);
-        $this->assertStringContainsString('Jump to first attention row', $html);
+        $this->assertStringContainsString('Which song was sung?', $html);
         $this->assertStringNotContainsString('pipeline-step-3-Review', $html);
     }
 
@@ -529,7 +575,7 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('No classified sections are available for this upload.')
+            ->assertSee('We couldn’t identify any parts of this recording.')
             ->assertSee('Unproduced planned item')
             ->assertSee('Plan only');
     }
@@ -565,7 +611,9 @@ class ShowChurchServiceTest extends TestCase
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->html();
 
-        $this->assertStringContainsString('Plan only', $html);
+        $this->assertStringContainsString('Compare other entries', $html);
+        $this->assertStringContainsString('1 unmatched', $html);
+        $this->assertMatchesRegularExpression('/Detected welcome.*?<details[^>]*>\s*<summary[^>]*>Compare other entries.*?Unmatched planned item.*?<\/details>/s', $html);
         $this->assertStringNotContainsString('Not detected', $html);
     }
 
@@ -654,8 +702,8 @@ class ShowChurchServiceTest extends TestCase
             ->assertSee('Talk type review')
             ->assertSee('Church Update')
             ->assertSee('None of these types (do not publish)')
-            ->assertSee('Detector proposed:')
-            ->assertSee('Not confirmed yet; choose the type to confirm it.')
+            ->assertSee('Suggested type ·')
+            ->assertSee('Choose the type you remember.')
             ->assertSet('sectionEdits.'.$section->id.'.talk_type', '');
     }
 
@@ -696,8 +744,8 @@ class ShowChurchServiceTest extends TestCase
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->assertSee('Manual review')
-            ->assertSee('Section type')
-            ->assertSee('Section title')
+            ->assertSee('What happened?')
+            ->assertSee('Title')
             ->assertSeeHtml('id="section-'.$section->id.'"')
             ->assertSeeHtml('wire:click="saveSection('.$section->id.')"')
             ->assertSet('sectionEdits.'.$section->id.'.title', 'Flagged Song');
@@ -739,12 +787,12 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Boundary evidence')
-            ->assertSee('Approval required')
+            ->assertSee('Does the recording end in the right place?')
+            ->assertSee('before publication')
             ->assertSee('Let us pray together now.')
-            ->assertSee('Candidate end (seconds)')
-            ->assertSeeHtml('max="'.$section->end_time.'"')
-            ->assertSet('sectionEdits.'.$section->id.'.end_time', (string) $section->end_time);
+            ->assertSee('Where should the talk finish?')
+            ->assertSee('Use minutes:seconds')
+            ->assertSet('sectionEdits.'.$section->id.'.end_time', sprintf('%d:%06.3f', intdiv((int) $section->end_time, 60), fmod((float) $section->end_time, 60)));
     }
 
     #[Test]
@@ -765,10 +813,12 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Confirm')
+            ->assertSeeInOrder(['Is this part of the service correct?', 'Confirmed welcome', 'Leave for later', 'Order of service'])
+            ->assertSee('This is correct')
             ->call('confirmSection', $section->id)
             ->assertDispatched('notify', type: 'success', message: 'Section confirmed.')
-            ->assertDontSee('Confirm all remaining');
+            ->assertSee('All checks complete')
+            ->assertDontSee('Confirm these items are correct');
 
         $fresh = $section->fresh();
         $metadata = $fresh?->metadata?->toArray() ?? [];
@@ -801,7 +851,7 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Confirm all remaining')
+            ->assertSee('Confirm these items are correct')
             ->call('confirmAllSections', $service->id)
             ->assertDispatched('notify', type: 'success', message: 'Confirmed 1 section. Skipped 1 section: unmatched song (1).');
 
@@ -826,7 +876,7 @@ class ShowChurchServiceTest extends TestCase
 
         $html = Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertDontSee('Confirm all remaining')
+            ->assertDontSee('Confirm these items are correct')
             ->html();
 
         // The panel still renders (the song is flagged), but Confirm is withheld
@@ -984,7 +1034,7 @@ class ShowChurchServiceTest extends TestCase
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->assertSee('Split this section at')
-            ->set("splitTimes.{$talk->id}", '916')
+            ->set("splitTimes.{$talk->id}", '15:16')
             ->call('splitSection', $talk->id)
             ->assertDispatched('notify', type: 'success', message: 'Section split in two at 15:16.');
 
@@ -1015,7 +1065,7 @@ class ShowChurchServiceTest extends TestCase
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->set("splitTimes.{$talk->id}", 'soon')
             ->call('splitSection', $talk->id)
-            ->assertDispatched('notify', type: 'error', message: 'Enter the split time in seconds into the recording.');
+            ->assertDispatched('notify', type: 'error', message: 'Enter a recording time such as 12:30 or 750 seconds.');
 
         $this->assertSame(1198.0, (float) $talk->refresh()->end_time);
     }
@@ -1054,18 +1104,39 @@ class ShowChurchServiceTest extends TestCase
     }
 
     #[Test]
+    public function a_clip_awaiting_replacement_cannot_be_approved_from_the_page(): void
+    {
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Song,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'extracted_video_path' => null,
+            'extracted_audio_path' => null,
+        ]);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('The clip isn’t ready for publication.')
+            ->assertDontSeeHtml('wire:click="approve('.$section->id.')"');
+    }
+
+    #[Test]
     public function it_keeps_individual_approval_without_a_batch_approval_button(): void
     {
         [$service, $run] = $this->workbenchServiceWithRun();
 
         ServiceSection::factory()->create([
             'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Song,
+            'extracted_video_path' => 'sermons/sections/ready.mp4',
             'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
         ]);
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->assertDontSee('Approve pending publications')
+            ->assertSeeInOrder(['Play last 20 seconds', 'Approve for publication', 'Order of service'])
             ->assertSee('wire:click="approve(', false);
 
         $this->assertFalse(method_exists(ShowChurchService::class, 'approvePendingPublications'));
@@ -1113,7 +1184,8 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Confirm the sermon segment')
+            ->assertDontSee('Upload replacement recording')
+            ->assertSee('Which part of the recording is the sermon?')
             ->assertSee('This is the sermon')
             ->assertSeeHtml('confirmRunSegment('.$run->id.', '.$speechSegment->id.')');
     }
@@ -1142,7 +1214,7 @@ class ShowChurchServiceTest extends TestCase
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->assertSee('Resolve the identified sermon sections and uncovered speech before extraction.')
-            ->assertDontSee('Confirm the sermon segment')
+            ->assertDontSee('Which part of the recording is the sermon?')
             ->assertDontSee('Pick the correct sermon segment below')
             ->assertDontSeeHtml('confirmRunSegment('.$run->id.', '.$speechSegment->id.')');
     }
@@ -1362,6 +1434,9 @@ class ShowChurchServiceTest extends TestCase
             ->assertSee('New review row');
 
         $this->assertArrayNotHasKey($newSection->id, $component->get('sectionEdits'));
+        $component->assertSee('Reload review')->call('confirmAllSections', $service->id);
+        $this->assertTrue($newSection->refresh()->needs_manual_review);
+        $this->assertFalse($existingSection->refresh()->needs_manual_review);
     }
 
     #[Test]
@@ -1440,14 +1515,14 @@ class ShowChurchServiceTest extends TestCase
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->assertDontSeeHtml('section-review-panel-'.$section->id)
-            ->assertSee('This section was rejected. Requeue it to send it back for approval.')
-            ->assertSee('Requeue');
+            ->assertSee('You chose not to publish this clip.')
+            ->assertSee('Send for review again');
 
         config(['media-processing.section_publishing.enabled' => false]);
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertDontSee('Requeue');
+            ->assertDontSee('Send for review again');
     }
 
     #[Test]
@@ -1531,6 +1606,7 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSet('outputEdgeTimes.'.$sermon->id, ['start' => '', 'end' => ''])
             ->assertSee('Where this sermon starts and ends')
             ->assertSee('Section end: 1:06:47.2')
             ->set("outputEdgeTimes.{$sermon->id}.end", '1:06:47.6')
@@ -1805,6 +1881,8 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
+            ->set("speakerEdits.{$section->id}.speaker_name", $preacher->name)
+            ->assertSet("speakerEdits.{$section->id}.preacher_id", (string) $preacher->id)
             ->set("speakerEdits.{$section->id}.preacher_id", (string) $preacher->id)
             ->set("speakerEdits.{$section->id}.speaker_name", '')
             ->call('saveSection', $section->id)
@@ -1841,7 +1919,7 @@ class ShowChurchServiceTest extends TestCase
             ->html();
 
         $this->assertStringContainsString('Rev Suitable Speaker', $html);
-        $this->assertStringContainsString('Speaker name (recommended)', $html);
+        $this->assertStringContainsString('Who spoke?', $html);
         $this->assertStringContainsString('Enter the speaker&#039;s name directly if they are not in the list.', $html);
 
         foreach ([$inactivePreacher->name, '081A', 'God Is With Us', 'Palm Sunday', 'The Gospel Of John'] as $excludedName) {

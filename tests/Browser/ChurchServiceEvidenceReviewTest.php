@@ -17,6 +17,7 @@ use App\Models\ServiceSection;
 use App\Models\User;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Dusk\Browser;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\DuskTestCase;
@@ -24,6 +25,81 @@ use Tests\DuskTestCase;
 class ChurchServiceEvidenceReviewTest extends DuskTestCase
 {
     use DatabaseTruncation;
+
+    #[Test]
+    public function a_volunteer_can_leave_a_question_and_return_without_resolving_it(): void
+    {
+        $service = ChurchService::factory()->create(['needs_review' => false]);
+        $log = MediaProcessingLog::factory()->livestream()->completed()->create(['church_service_id' => $service->id]);
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'needs_manual_review' => true,
+            'title' => 'A family talk',
+        ]);
+
+        $this->browse(function (Browser $browser) use ($service, $talk): void {
+            $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit("/admin/services/{$service->id}")
+                ->waitForText('What kind of talk was this?')
+                ->press('I’m not sure — leave for later')
+                ->waitForText('Still to check')
+                ->assertMissing("@talk-type-{$talk->id}")
+                ->press('Return to this question')
+                ->waitFor("@talk-type-{$talk->id}")
+                ->assertSee('A family talk')
+                ->assertDontSee('All checks complete');
+        });
+
+        $this->assertTrue($talk->refresh()->needs_manual_review);
+    }
+
+    #[Test]
+    public function a_talk_ending_can_be_chosen_by_ear_without_publishing_or_saving(): void
+    {
+        $service = ChurchService::factory()->create(['needs_review' => false]);
+        $log = MediaProcessingLog::factory()->livestream()->completed()->create(['church_service_id' => $service->id]);
+        $path = 'sermons/audio/dusk-'.$log->processing_id.'.wav';
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'title' => 'The keys of the kingdom',
+            'start_time' => 720,
+            'end_time' => 750,
+            'needs_manual_review' => true,
+            'extracted_audio_path' => $path,
+            'asset_disk' => 'public',
+        ]);
+
+        // Thirty seconds of silent 8 kHz PCM, so the browser can seek without a network fixture.
+        $bytes = 8000 * 30;
+        $wav = 'RIFF'.pack('V', $bytes + 36).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 8000, 8000, 1, 8)
+            .'data'.pack('V', $bytes).str_repeat(chr(128), $bytes);
+        Storage::disk('public')->put($path, $wav);
+
+        try {
+            $this->browse(function (Browser $browser) use ($service, $talk): void {
+                $field = "#sectionEdits-{$talk->id}-end_time";
+                $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
+                    ->visit("/admin/services/{$service->id}")
+                    ->waitFor($field)
+                    ->assertInputValue($field, '12:30.000')
+                    ->press('Play last 20 seconds')
+                    ->waitUntil("document.querySelector('[data-check] audio').currentTime >= 10")
+                    ->click("@adjust-{$talk->id}")
+                    ->press('End here')
+                    ->waitUntil("document.querySelector('$field').value.startsWith('12:1')")
+                    ->press('Preview new ending')
+                    ->waitUntil("document.querySelector('[data-check] audio').currentTime < 5")
+                    ->assertDontSee('Approve for publication')
+                    ->assertScript('document.documentElement.scrollWidth <= window.innerWidth');
+            });
+        } finally {
+            Storage::disk('public')->delete($path);
+        }
+
+        $this->assertSame(750.0, (float) $talk->refresh()->end_time);
+    }
 
     public function test_keyboard_review_supports_accept_reject_and_custom_values(): void
     {
@@ -89,14 +165,13 @@ class ChurchServiceEvidenceReviewTest extends DuskTestCase
 
         $this->browse(function (Browser $browser) use ($admin, $service, $reading, $sermon): void {
             $browser->resize(390, 844)->loginAs($admin)->visit("/admin/services/{$service->id}")
-                ->waitFor("@sermon-composition-{$sermon->id}")
-                ->scrollIntoView("@sermon-composition-{$sermon->id}")
-                ->click("@sermon-composition-{$sermon->id}")
-                ->assertFocused("@sermon-composition-{$sermon->id}")
-                ->clear("@sermon-composition-{$sermon->id}")
-                ->type("@sermon-composition-{$sermon->id}", "{$reading->id}, {$sermon->id}")
+                ->waitFor("@include-{$sermon->id}-{$reading->id}")
+                ->scrollIntoView("@include-{$sermon->id}-{$reading->id}")
+                ->keys("@include-{$sermon->id}-{$reading->id}", '{space}')
+                ->assertFocused("@include-{$sermon->id}-{$reading->id}")
+                ->assertChecked("@include-{$sermon->id}-{$reading->id}")
                 ->click("@save-section-{$sermon->id}")
-                ->waitUntilMissing("@sermon-composition-{$sermon->id}");
+                ->waitUntilMissing("@include-{$sermon->id}-{$reading->id}");
         });
         $this->assertSame([$reading->id, $sermon->id], $log->fresh()->processing_metadata->raw['sermon_composition']['selected_section_ids']);
         $this->assertFalse(app(SermonExtractionPlanResolver::class)->resolve($log->fresh())['metadata']['requires_review']);

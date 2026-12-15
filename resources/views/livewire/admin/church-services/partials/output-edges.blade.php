@@ -12,8 +12,7 @@
 <x-card heading="Where this {{ $outputLabel }} starts and ends" dusk="output-edges-{{ $section->id }}">
     <div class="space-y-4">
         <p class="text-sm text-gray-700">
-            Listen around each edge and set the time you hear the {{ $outputLabel }} start or end. The next cut uses it after every
-            automatic edge rule. Nothing is cut when you save, and a content hold stays until it is released on the release page.
+            Listen to the recording and set the time you hear the {{ $outputLabel }} start or end. These times apply when the next clip is made. Saving won’t publish or release the recording.
         </p>
 
         @foreach(['start' => 'Start', 'end' => 'End'] as $edge => $edgeLabel)
@@ -43,7 +42,7 @@
                             edge: {{ $edgeData['around'] }},
                             position: {{ $edgeData['clip']['start'] }},
                             playing: false,
-                            rate: (() => { try { return Number(localStorage.getItem('cbc-listening-rate')) || 3 } catch (error) { return 3 } })(),
+                            rate: (() => { try { return Number(localStorage.getItem('cbc-listening-rate')) || 1 } catch (error) { return 1 } })(),
                             toggle() {
                                 const audio = this.$refs.audio;
                                 if (! audio.paused) { audio.pause(); return; }
@@ -83,6 +82,8 @@
                                 <span x-text="playing ? 'Pause' : 'Play'">Play</span>
                             </x-form-button>
                             <x-form-button type="button" size="sm" variant="outline" class="min-h-11" x-on:click="seek(position - 5)" aria-label="Back five seconds">−5 s</x-form-button>
+                            <x-form-button type="button" size="sm" variant="outline" class="min-h-11" x-on:click="seek(position - 1)" aria-label="Back one second">−1 s</x-form-button>
+                            <x-form-button type="button" size="sm" variant="outline" class="min-h-11" x-on:click="seek(position + 1)" aria-label="Forward one second">+1 s</x-form-button>
                             <x-form-button type="button" size="sm" variant="outline" class="min-h-11" x-on:click="seek(position + 5)" aria-label="Forward five seconds">+5 s</x-form-button>
                             <x-form-button type="button" size="sm" variant="outline" class="min-h-11" x-on:click="seek(edge - 5)">From 5 s before the {{ $edge }}</x-form-button>
                             <span class="font-mono text-sm tabular-nums text-gray-900" aria-live="off" x-text="format(position)">{{ \App\Support\ServiceTimestamp::format($edgeData['clip']['start']) }}</span>
@@ -96,7 +97,7 @@
                             </div>
                             <x-form-button type="button" size="sm" variant="secondary" class="min-h-11"
                                 x-on:click="$wire.set('{{ $timeField }}', format(position))">
-                                Use <span class="ml-1 font-mono tabular-nums" x-text="format(position)"></span>
+                                {{ $edgeLabel }} here <span class="ml-1 font-mono tabular-nums" x-text="format(position)"></span>
                             </x-form-button>
                         </div>
                         <p class="text-xs text-gray-600">Plays the recording from {{ \App\Support\ServiceTimestamp::format($edgeData['clip']['start']) }} to {{ \App\Support\ServiceTimestamp::format($edgeData['clip']['end']) }}. Choose a line to hear it.</p>
@@ -125,7 +126,7 @@
                     </div>
                     <x-form-button type="button" size="sm" variant="primary" class="min-h-11"
                         wire:click="setOutputEdge({{ $section->id }}, '{{ $edge }}')" dusk="output-edge-set-{{ $section->id }}-{{ $edge }}">
-                        {{ $edgeLabel }} here
+                        Save {{ $edge }} time
                     </x-form-button>
                     @if($answer)
                         <x-form-button type="button" size="sm" variant="outline" class="min-h-11"
@@ -152,7 +153,7 @@
                 Check against the plan
             </x-form-button>
             @if(is_array($check) && $check['status'] === 'decode_pending')
-                <p class="text-sm text-gray-600" role="status">The edge words are not decoded yet, so the plan cannot be checked. The cut decodes them first, then applies these edges.</p>
+                <p class="text-sm text-gray-600" role="status">We’ll check these times against the words in the recording when the clip is prepared.</p>
             @elseif(is_array($check) && $check['reason'])
                 <p class="text-sm text-gray-600" role="status">Plan status: {{ \Illuminate\Support\Str::of($check['reason'])->replace('_', ' ')->ucfirst() }}.</p>
             @endif

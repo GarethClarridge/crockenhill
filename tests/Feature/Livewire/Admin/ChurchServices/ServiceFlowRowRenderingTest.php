@@ -55,9 +55,9 @@ class ServiceFlowRowRenderingTest extends TestCase
             'mismatch_reason' => 'expected_type_mismatch',
         ]);
 
-        $this->assertStringContainsString('aria-controls="service-row-details-3"', $rendered);
-        $this->assertStringContainsString('id="service-row-details-3"', $rendered);
-        $this->assertStringContainsString(':aria-expanded="expanded.toString()"', $rendered);
+        $this->assertMatchesRegularExpression('/<details[^>]*>\s*<summary[^>]*>\s*Details.*?<\/summary>.*?Plan and recording differ.*?<\/details>/s', $rendered);
+        $this->assertStringNotContainsString('aria-controls=', $rendered);
+        $this->assertStringNotContainsString('x-show="expanded"', $rendered);
         $this->assertStringNotContainsString('aria-expanded="false"', $rendered);
     }
 
