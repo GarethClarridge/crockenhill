@@ -10,7 +10,7 @@ The recorded order and plan comparison share one page. Reviewers can seek within
 
 Verification on 15 December completed step 5. All 171 focused tests and 68 Dusk tests passed, including narrow-screen review and keyboard interaction. Pint passed and PHPStan reported zero errors. The parallel run reported 12,789 tests with two skips, 199 PHPUnit notices and no failures.
 
-**Still open** — run the walkthrough below with someone unfamiliar with the page before signing off volunteer usability.
+**Still open** — deliver the [review question redesign](#review-question-redesign) and run the walkthrough below with someone unfamiliar with the page before signing off volunteer usability. The verification above covers the original delivery only.
 
 ## Delivery
 
@@ -37,9 +37,72 @@ Open the date and service, then read the outstanding questions. With several che
 
 Separate the recording from its source records. Read through the events in order, reveal introductions when useful, open a row for the transcript or corrections, and compare other entries separately. Shortening an extracted talk is distinct from setting the start and end of a future cut in the full recording. Only offer playback from the media the existing admin routes can serve.
 
+## Review question redesign
+
+Proposed on 15 December 2026. Ask volunteers what they heard. Show the part of the recording that distinguishes the answers and explain what each answer will change.
+
+### What needs fixing
+
+The latest stored structure results for 74 local recordings contained 102 open disputes. In 61, at least one interpretation omitted the section. Of the remainder, 13 differed at the end, 10 at the start, 15 at both ends and three had identical timings. Some timing differences also involved identity or plan links. These counts describe local data only. The examples below describe the choices, without assuming which interpretation is correct.
+
+The admin page spans every alternative plus ten seconds either side. It takes the first 12 transcript cues around the proposed section, so an ending question can show the introduction. Reviewers must compare nearly identical timestamps and work out whether choosing a version differs from keeping the proposal. Removing the whole section appears alongside routine timing choices.
+
+### First acceptance case — service 720, recording 1025
+
+Both versions of *Make Every Effort* (2 Peter 1:5–11) start at 32:29.16. They end at 1:05:41.33 and 1:06:25. The disputed 43.67 seconds may contain the conclusion or the introduction to the next hymn.
+
+**Where does the sermon finish?** Show the title and passage once. Play 1:05:31–1:06:35 by default, marking both possible endings on the recording clock. Show the matching transcript inline with the disputed words highlighted. Keep precise source times for playback and saving.
+
+**What do you hear after 1:05:41?**
+
+| Answer | Result |
+| --- | --- |
+| The sermon or closing prayer continues to 1:06:25 | Use the later ending |
+| The next part of the service begins | Use the earlier ending |
+| The sermon finishes somewhere in between | Open the ending correction at this passage and preview before saving |
+| I’m not sure | Leave the decision open |
+
+Offer replay, five-second steps, more context, the whole section and other corrections. Explain that the answer is saved and an administrator must remake the prepared clips. A volunteer should be able to decide after about a minute of listening without seeking through a 34-minute sermon.
+
+### Delivery order
+
+1. **Focus timing questions.** Compare the proposed section and alternatives. For one disputed boundary, play from ten seconds before the earliest candidate to ten seconds after the latest. For widely separated candidates, offer short labelled previews at each point and continuous playback between them. For two disputed boundaries, provide separate start and end previews. Select transcript cues overlapping each preview, keeping the disputed words visible. Clamp playback to available media and distinguish recording time from elapsed clip time. If the clip omits the disputed interval, use the archived recording where available or explain the gap and show available transcript evidence.
+2. **Ask about the specific disagreement.** Use the question as the card and navigation heading. Show one choice per distinct outcome. Keep exceptional actions such as removing a sermon under other corrections. Where identity and timing both differ, ask in stages and show only compatible choices. Offer manual correction for other combinations. Keep the consequence visible and put processing counts and diagnostics in details.
+3. **Apply the same approach to other checks.** For a missing sermon, present likely speeches with identifying words and playable excerpts. For speaker checks, start at an introduction or clear speech. For song identification, play recognisable lyrics. For incomplete songs, preview the suspect transition. For suspected loops, play both occurrences. For uncovered speech, play the gap itself. Use neutral wording and retain wider context whenever the evidence is inconclusive.
+4. **Reduce unnecessary questions and clarify progress.** Resolve reference differences before raising a dispute. A reference that cannot exist, such as Hosea 11:12–14 when Hosea 11 has 12 verses, makes no claim. It no longer falls back to its raw text, so formatting differences in it cannot create a dispute. Preserve meaningful chapter, verse, plan and occurrence differences. Count each independently answerable question once, even when several share a recording. Distinguish skipping for this visit from saving an unresolved answer. Both remain outstanding. Keep recorded answers readable in the same terms as the original choices.
+
+### Additional cases to verify
+
+| Local recording | Decision and evidence |
+| --- | --- |
+| 930 | Where does Luke 1:39–56 begin? Preview 15:24 and 18:10 with opening words. Both versions finish at 20:11. |
+| 938 | Was *Trusting God in difficult times* a separate talk? Preview the transitions at 0:56 and 6:03. Allow a separate talk, part of another activity, a different activity or uncertainty. |
+| 1092 | Ask nothing about the reading. Both shorter references (Hosea 11:12–14) cannot exist and every version shares the reading's times, so step 4 resolves it to Hosea 11:12–12:14. The sermon question remains: does it end at 30:41.9 or 34:16.8? |
+| 967 | Which planned talk was this, and where did it finish? Name the plan entries, then preview the disputed ending. Verify that choosing an ending cannot silently change the plan link. |
+
+### Implementation and verification
+
+Share deterministic comparison and preview selection between `EnsembleReviewExport` and the admin page. Start with the export’s difference and boundary handling. Replace the broad range and cue selection in `ShowChurchService` and use the resulting question, previews and choices in `EnsembleAnswerWording` and `ensemble-review.blade.php`. No new AI call is needed.
+
+Map choices to existing answer actions and exact alternatives. Only combine choices when their saved effects agree. Preserve original evidence, stale-answer checks, uncovered speech safeguards, manual corrections, re-extraction holds and separate publication approval. Keep plan matching changes in the separate investigation below.
+
+Write regression fixtures from the examples above. Verify preview bounds, cue selection, missing media, equivalent labels with different saved effects, answer readback and progress after skipping or deferring. Use Dusk on narrow screens and with keyboard controls to check playback starts and stops at the intended points, replay works and leaving a question pauses audio. Run the project quality gates before sign-off.
+
 ## Walkthrough before sign-off
 
 Give someone who attended the service the page without instructions. Within ten seconds, can they say what needs checking and why? Can they find the relevant audio, decide what will happen if they approve, and tell when they are finished? Repeat with a service with several questions, a missing recording and a service where all checks are complete. Try leaving the first question open while resolving the second. Check the result on a phone and with the keyboard alone.
+
+For the redesigned questions, check whether the volunteer can explain each choice before pressing it. Record listening time, manual seeking and how often they need the full correction form. Compare with the current page on the same examples and check that the saved answers reflect what the volunteer intended.
+
+## Sermon endings over a hymn announcement — automation for a separate change
+
+Seven of the 102 disputes (974, 1020, 1025, 1042, 1104, 1154 and 1197) arise in `SongSpeechEdges::sermonsAskedAboutExposedSpeech()`. When a trim moves a song's start later, a sermon or concluding prayer before it is extended to the new start. Some versions trimmed the song and some did not, so the sermon end differs.
+
+The local transcripts were read on 15 December 2026. In all seven, the extended stretch is the hymn announcement, sometimes with quoted lyrics, or silence. None contains sermon content. The preacher's Amen sits before the stretch in 1025, 1042 and 1154. It opens the stretch only in 974. In 1197 the stretch opens with the congregation's answering "Amen. Amen.", and in 1154 a later "Amen" follows the announcement. 1104's prayer ends without an Amen. In 1020 the stretch is silence after an announcement both versions already include.
+
+The extension predates the 28 October ruling that a sermon ends on the preacher's Amen and that song introductions are excluded. Extend only through a preacher's Amen that opens the stretch, using `SermonSongIntroductionCheck`'s rule that an answering Amen does not count. Otherwise keep the existing end. Six disputes should then agree. In 974 the versions should then differ only by the 1.9-second Amen. Check whether K16 restores the Amen at extraction before deciding whether 974 still needs asking.
+
+Write failing fixtures from these seven first. Recompose the saved bundles with `structure:ensemble-replay` and confirm which disputes close, without provider calls. Check whether the change needs an evidence version, and whether a version change would mark saved answers stale.
 
 ## Matching investigation for a separate change
 
