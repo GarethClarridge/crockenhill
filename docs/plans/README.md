@@ -126,6 +126,8 @@ None of these lanes blocks the public product sequence except where a plan expli
 
 ## Active plans
 
+[Deployment improvements](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) covers release safety, CI time, rollback and media worker continuity.
+
 **Historic video:** the [focused video plan](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md)
 owns execution and acceptance; the [rulings register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md) holds
 every ruling in force; the [round runbook](HISTORIC-ROUND-RUNBOOK.md) is the procedure.
