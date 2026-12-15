@@ -102,6 +102,34 @@ class TalkTypeProposalTest extends TestCase
         Storage::disk('talk_type_test')->delete($path);
     }
 
+    /**
+     * Section edges are set finer than transcript cues, so a re-cut talk usually ends a few
+     * milliseconds inside a cue. Only a cue with a material part outside the talk makes its
+     * text incomplete (41 historic talks were refused on crossings as small as 0.001 s).
+     */
+    #[Test]
+    public function a_cue_crossing_the_edge_by_under_a_second_is_not_a_boundary_overlap(): void
+    {
+        $section = $this->section();
+        config(['filesystems.disks.talk_type_test' => ['driver' => 'local', 'root' => storage_path('scratch/talk-type-build-20261115-b1/test-artifacts')], 'media-processing.storage.service_artifact_disk' => 'talk_type_test']);
+        $path = 'service-transcripts/edge-noise.json';
+        $section->processingLog->update(['processing_metadata' => ['service_transcript_path' => $path]]);
+        $builder = app(TalkTypeInputBuilder::class);
+        $cases = [
+            'float noise at the end' => [[['start' => 100, 'end' => 120, 'text' => 'Opening.'], ['start' => 120, 'end' => 140.001, 'text' => 'Ending.']], false],
+            'just under a second at both edges' => [[['start' => 99.1, 'end' => 120, 'text' => 'Opening.'], ['start' => 120, 'end' => 140.9, 'text' => 'Ending.']], false],
+            'over a second at the start' => [[['start' => 98.5, 'end' => 120, 'text' => 'Opening.'], ['start' => 120, 'end' => 140, 'text' => 'Ending.']], true],
+            'over a second at the end' => [[['start' => 100, 'end' => 120, 'text' => 'Opening.'], ['start' => 120, 'end' => 141.5, 'text' => 'Ending.']], true],
+        ];
+        foreach ($cases as $name => [$cues, $overlap]) {
+            Storage::disk('talk_type_test')->put($path, json_encode(['cues' => $cues, 'duration' => 200, 'source' => 'sidecar', 'unobservable_windows' => []], JSON_THROW_ON_ERROR));
+            $input = $builder->build($section->fresh(), ['classifier' => 'fixture-v1']);
+            $this->assertSame($overlap, $input->evidence['transcript']['boundary_overlap'], $name);
+            $this->assertSame('Opening. Ending.', $input->evidence['text'], $name);
+        }
+        Storage::disk('talk_type_test')->delete($path);
+    }
+
     #[Test]
     public function changed_item_neighbour_or_run_state_refuses_the_result(): void
     {

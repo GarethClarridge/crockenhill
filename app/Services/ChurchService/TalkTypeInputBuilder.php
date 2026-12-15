@@ -18,6 +18,16 @@ use Illuminate\Support\Facades\Storage;
 class TalkTypeInputBuilder
 {
     /**
+     * How far a cue may run past the talk's edge before the talk's text counts as incomplete.
+     *
+     * Section edges are set finer than transcript cues, so a re-cut talk usually ends inside a
+     * cue. Measured 2026-12-15: 41 talks were refused for crossings of 0.001 s to 30 s; 32 of
+     * them crossed by under a second (a word or two of a neighbour), which does not change what
+     * kind of talk it is. Larger crossings stay refused.
+     */
+    public const float BOUNDARY_OVERLAP_TOLERANCE_SECONDS = 1.0;
+
+    /**
      * Locking is only used inside the persistence transaction, never during classification.
      *
      * @param  array<string, mixed>  $versions
@@ -81,7 +91,8 @@ class TalkTypeInputBuilder
                 'section_index' => $index, 'item' => $itemEvidence, 'outline' => $outline,
                 'service' => $identityConflict ? null : ($serviceValues[0] ?? null), 'identity_conflict' => $identityConflict,
                 'transcript' => ['status' => $transcriptProvenance['status'], 'excerpt_only' => $transcript === null,
-                    'boundary_overlap' => count(array_filter($cues, fn (array $cue): bool => $cue['start'] < $section->start_time || $cue['end'] > $section->end_time)) > 0,
+                    'boundary_overlap' => count(array_filter($cues, fn (array $cue): bool => $cue['start'] < $section->start_time - self::BOUNDARY_OVERLAP_TOLERANCE_SECONDS
+                        || $cue['end'] > $section->end_time + self::BOUNDARY_OVERLAP_TOLERANCE_SECONDS)) > 0,
                     'cues' => $cues, 'unobservable_windows' => $transcript->unobservableWindows ?? []],
                 'held_state' => ['needs_manual_review' => $section->needs_manual_review, 'review_flags' => $metadata['review_flags'] ?? [],
                     'content_holds' => $metadata['content_holds'] ?? [],
