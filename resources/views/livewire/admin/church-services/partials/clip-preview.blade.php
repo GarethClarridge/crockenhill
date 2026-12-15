@@ -1,8 +1,56 @@
-<div class="space-y-3" x-data="{
+@php
+    // Section candidates encode video and public MP3 from the same executed spans.
+    // The separate audio_segments plan is used by the main sermon extractor, not this encoder.
+    $clipSpans = $isTalk ? ($section->metadata?->raw['publication_candidate_extraction']['segments'] ?? null) : null;
+@endphp
+<div class="space-y-3" data-clip-spans="{{ json_encode($clipSpans, JSON_THROW_ON_ERROR) }}" x-data="{
     player: null, stop: null, error: '',
     selectPlayer(media) {
         if (this.player && this.player !== media) this.player.pause()
         this.player = media
+    },
+    spans() {
+        const spans = JSON.parse(this.$root.dataset.clipSpans)
+        if (!Array.isArray(spans) || !spans.length) return []
+        let previousEnd = 0
+        for (const span of spans) {
+            if (!Number.isFinite(span?.start_time) || !Number.isFinite(span?.end_time)
+                || span.start_time < previousEnd || span.end_time <= span.start_time) return []
+            previousEnd = span.end_time
+        }
+        return spans
+    },
+    recordingTime(clipTime) {
+        if (!Number.isFinite(clipTime) || clipTime < 0) return null
+        for (const span of this.spans()) {
+            const duration = span.end_time - span.start_time
+            if (clipTime <= duration) return span.start_time + clipTime
+            clipTime -= duration
+        }
+        return null
+    },
+    clipTime(recordingTime) {
+        let elapsed = 0
+        for (const span of this.spans()) {
+            if (recordingTime < span.start_time) return null
+            if (recordingTime <= span.end_time) return elapsed + recordingTime - span.start_time
+            elapsed += span.end_time - span.start_time
+        }
+        return null
+    },
+    captureEnding() {
+        this.error = ''
+        this.player.pause()
+        this.stop = null
+        const end = this.recordingTime(this.player.currentTime)
+        if (end === null) {
+            this.error = 'That point is outside the recorded clip.'
+            return
+        }
+        const millis = Math.round(end * 1000)
+        const seconds = ((millis % 60000) / 1000).toFixed(3).padStart(6, '0')
+        this.$wire.set('sectionEdits.{{ $section->id }}.end_time', Math.floor(millis / 60000) + ':' + seconds, false)
+        return true
     },
     stopAtEnd(media) {
         if (this.stop !== null && media === this.player && media.currentTime >= this.stop) {
@@ -26,9 +74,13 @@
             }
             if (preview) {
                 const value = this.$wire.sectionEdits[{{ $section->id }}].end_time
-                this.stop = String(value).split(':').reduce((total, part) => total * 60 + Number(part), 0) - {{ (float) $section->start_time }}
-                if (!(this.stop > 0 && this.stop <= media.duration + 1)) {
-                    this.error = 'Choose an ending within the clip.'
+                const time = String(value ?? '').trim()
+                this.stop = /^[0-9]+(?::[0-9]+){0,2}(?:[.][0-9]+)?$/.test(time)
+                    ? this.clipTime(time.split(':').reduce((total, part) => total * 60 + Number(part), 0))
+                    : null
+                if (!(this.stop > 0 && this.stop <= media.duration)) {
+                    media.pause()
+                    this.error = 'Choose an ending within a part of the recording included in this clip.'
                     this.stop = null
                     return
                 }
@@ -75,15 +127,17 @@
                         x-on:click="player.currentTime = Math.max(0, player.currentTime + ({{ $step }}))">{{ $step > 0 ? '+' : '' }}{{ $step }} s</x-form-button>
                 @endforeach
                 @if($isTalk)
-                    <x-form-button type="button" variant="outline" x-bind:disabled="!player"
-                        x-on:click="player.pause(); edited = true
-                            const time = {{ (float) $section->start_time }} + player.currentTime
-                            $wire.set('sectionEdits.{{ $section->id }}.end_time', Math.floor(time / 60) + ':' + (time % 60).toFixed(3).padStart(6, '0'), false)">
-                        End here
-                    </x-form-button>
-                    <x-form-button type="button" variant="outline" x-on:click="play(-20, true)">Preview new ending</x-form-button>
+                    <x-form-button type="button" variant="outline" x-bind:disabled="!player || !spans().length"
+                        x-on:click="if (captureEnding()) edited = true">End here</x-form-button>
+                    <x-form-button type="button" variant="outline" x-bind:disabled="!spans().length"
+                        x-on:click="play(-20, true)">Preview new ending</x-form-button>
                 @endif
             </div>
+            @if($isTalk)
+                <p class="mt-2 text-sm text-gray-600" x-show="!spans().length" x-cloak>
+                    This clip has no verified timing. Enter the ending using the full service recording time below.
+                </p>
+            @endif
         </details>
         <p role="alert" x-text="error" class="text-sm text-cbc-crimson"></p>
     @elseif(isset($recordingAudio[$run->id]))

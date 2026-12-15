@@ -69,6 +69,10 @@ class ChurchServiceEvidenceReviewTest extends DuskTestCase
             'needs_manual_review' => true,
             'extracted_audio_path' => $path,
             'asset_disk' => 'public',
+            'metadata' => ['publication_candidate_extraction' => ['segments' => [
+                ['start_time' => 710, 'end_time' => 720], // Preceding reading.
+                ['start_time' => 725, 'end_time' => 745], // Five seconds removed at the join.
+            ]]],
         ]);
 
         // Thirty seconds of silent 8 kHz PCM, so the browser can seek without a network fixture.
@@ -86,11 +90,16 @@ class ChurchServiceEvidenceReviewTest extends DuskTestCase
                     ->assertInputValue($field, '12:30.000')
                     ->press('Play last 20 seconds')
                     ->waitUntil("document.querySelector('[data-check] audio').currentTime >= 10")
-                    ->click("@adjust-{$talk->id}")
+                    ->click("@adjust-{$talk->id}");
+                $browser->script("const audio = document.querySelector('[data-check] audio'); audio.pause(); audio.currentTime = 25");
+                $browser->waitUntil("document.querySelector('[data-check] audio').currentTime === 25")
                     ->press('End here')
-                    ->waitUntil("document.querySelector('$field').value.startsWith('12:1')")
+                    ->assertInputValue($field, '12:20.000') // 10 seconds in the first span, 15 into the second.
                     ->press('Preview new ending')
-                    ->waitUntil("document.querySelector('[data-check] audio').currentTime < 5")
+                    ->waitUntil("document.querySelector('[data-check] audio').currentTime >= 5 && document.querySelector('[data-check] audio').currentTime < 8")
+                    ->clear($field)->type($field, '12:02')
+                    ->press('Preview new ending')
+                    ->waitForText('Choose an ending within a part of the recording included in this clip.')
                     ->assertDontSee('Approve for publication')
                     ->assertScript('document.documentElement.scrollWidth <= window.innerWidth');
             });
