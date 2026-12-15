@@ -119,7 +119,7 @@ class PrepareOutputEdgeEvidence
             }
             // A song faded into speech is decoded again on its cut (RA3, heard 11-07), so the speech's
             // agreed first words can move the cut past the outro's last note.
-            foreach ($this->songEndCuts($plan['cue_edge_widening']) as $entry) {
+            foreach (self::songEndCuts($plan['cue_edge_widening']) as $entry) {
                 $fadeCuts[] = $entry;
                 if ($entry['faded'] ?? false) {
                     foreach (app(SongEndSpeechOnset::class)->windows($entry['cut'], $run->duration) as $window) {
@@ -230,7 +230,7 @@ class PrepareOutputEdgeEvidence
      * @param  list<array<string, mixed>>  $audit
      * @return list<array{cut: float, tail_end?: float, faded?: true}>
      */
-    private function songEndCuts(array $audit): array
+    public static function songEndCuts(array $audit): array
     {
         $cuts = [];
 

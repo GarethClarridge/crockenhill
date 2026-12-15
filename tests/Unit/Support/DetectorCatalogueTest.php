@@ -336,6 +336,7 @@ class DetectorCatalogueTest extends TestCase
                 'song_boundary_evidence_unreadable',
                 'song_boundary_trailing_content',
                 'song_closing_missing',
+                'song_cut_while_singing',
                 'song_lyrics_outside_section',
                 'song_opening_missing',
                 'song_possible_quiet_introduction',

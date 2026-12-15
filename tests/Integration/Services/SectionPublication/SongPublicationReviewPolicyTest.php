@@ -22,6 +22,7 @@ use App\Services\ChurchService\SectionPublication\SongPublicationBoundaryEvidenc
 use App\Services\ChurchService\SectionPublication\SongPublicationReviewPolicy;
 use App\Services\ChurchService\SectionPublication\SongQuietIntroduction;
 use App\Services\ChurchService\SectionPublication\SongSectionWithoutMusic;
+use App\Services\ChurchService\SongEndStems;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\SongMusicalIntroduction;
 use Database\Factories\SongFactory;
@@ -636,6 +637,60 @@ class SongPublicationReviewPolicyTest extends TestCase
         $this->assertSame(295.0, $assessment['boundary_evidence']['published_cut']['end_time']);
     }
 
+    /**
+     * Journey 4 step 5 (12-15): with stems banked for the planned cut, the clip is judged on what it plays. The
+     * last pause before 35 s of tail held the cut above; the stems hear the song to its end, so it is released.
+     */
+    #[Test]
+    public function it_judges_a_recorded_cut_with_banked_stems_on_what_it_plays(): void
+    {
+        $section = $this->recordCandidate($this->spokenTailSection(), 100.0, 295.0, 'song_end_silence');
+        $this->bankStems(295.0, talking: false, singingOn: false);
+        $assessment = $this->policy->assess($section);
+
+        $kinds = array_column($assessment['reasons'], 'kind');
+        $this->assertNotContains('song_boundary_trailing_content', $kinds);
+        $this->assertNotContains(SongPublicationBoundaryEvidenceService::SINGING_PAST_THE_CUT_KIND, $kinds);
+        $this->assertSame('separated_stems_at_the_planned_cut', $assessment['boundary_evidence']['end_evidence']['basis']);
+        $this->assertSame('keep_inclusive', $assessment['boundary_evidence']['end_evidence']['decision']);
+    }
+
+    #[Test]
+    public function it_holds_a_recorded_cut_whose_stems_hear_talking_before_it_ends(): void
+    {
+        $section = $this->recordCandidate($this->spokenTailSection(), 100.0, 295.0, 'song_end_silence');
+        $this->bankStems(295.0, talking: true, singingOn: false);
+        $assessment = $this->policy->assess($section);
+
+        $this->assertContains('song_boundary_trailing_content', array_column($assessment['reasons'], 'kind'));
+        $this->assertEqualsWithDelta(294.0, $assessment['boundary_evidence']['end_evidence']['talking_from'], 0.001);
+    }
+
+    /** 4652, heard 12-12: the clip ended with the church still singing. */
+    #[Test]
+    public function it_holds_a_recorded_cut_made_while_the_church_is_still_singing(): void
+    {
+        $section = $this->recordCandidate($this->spokenTailSection(), 100.0, 295.0, 'song_end_silence');
+        $this->bankStems(295.0, talking: false, singingOn: true);
+        $assessment = $this->policy->assess($section);
+
+        $kinds = array_column($assessment['reasons'], 'kind');
+        $this->assertContains(SongPublicationBoundaryEvidenceService::SINGING_PAST_THE_CUT_KIND, $kinds);
+        $this->assertNotContains('song_boundary_trailing_content', $kinds);
+    }
+
+    /** Class B keeps its stored-bounds guard whatever the stems hear. */
+    #[Test]
+    public function a_voice_track_talking_end_keeps_its_guard_with_stems_banked(): void
+    {
+        $section = $this->recordCandidate($this->shortSpokenTailSection(), 100.0, 293.3, 'song_end_voice_track_talking');
+        $this->bankStems(293.3, talking: false, singingOn: false);
+        $assessment = $this->policy->assess($section);
+
+        $this->assertContains('song_boundary_trailing_content', array_column($assessment['reasons'], 'kind'));
+        $this->assertSame('class_b_voice_track_talking', $assessment['boundary_evidence']['published_cut']['guard']);
+    }
+
     /** 4134: the cut runs past the stored end into speech that the stored bounds never saw. */
     #[Test]
     public function it_holds_a_cut_that_runs_past_the_stored_end_into_speech(): void
@@ -1026,6 +1081,24 @@ class SongPublicationReviewPolicyTest extends TestCase
         ], 400.0);
 
         return $section->fresh();
+    }
+
+    /**
+     * Banks separated stems for the planned cut: a song at its own level up to a second before the cut, then quiet
+     * accompaniment with the voice silent or, with `talking`, the voice back; with `singingOn` the song carries on.
+     */
+    private function bankStems(float $cut, bool $talking, bool $singingOn): void
+    {
+        $start = $cut - 15.0;
+        $voice = $instruments = [];
+        for ($frame = 0; $frame < 200; $frame++) {
+            $time = $start + $frame * 0.1;
+            $song = $singingOn || $time < $cut - 2.0;
+            $voice[] = $song ? -30.0 : ($talking && $time >= $cut - 1.0 ? -35.0 : -80.0);
+            $instruments[] = $song ? -25.0 : -60.0;
+        }
+        $this->mock(SongEndStems::class)->shouldReceive('forPlannedEnd')->andReturn(['start' => $start, 'frame_seconds' => 0.1,
+            'voice_db' => $voice, 'instruments_db' => $instruments, 'instruments' => ['disk' => 'local', 'path' => 'stems/instruments.wav']]);
     }
 
     /** Records the cut the planner chose, as `PrepareSectionPublicationCandidates` does. */

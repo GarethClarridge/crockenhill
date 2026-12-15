@@ -145,6 +145,26 @@ class SongEndOutro
     /** ...when it comes back above this for half a second. */
     private const DROPOUT_RETURN_DB = -60.0;
 
+    /** The song's own level is read from this far before a cut... */
+    private const SONG_LEVEL_FROM = 8.0;
+
+    /** ...to this far before it, clear of whatever the cut itself lands on. */
+    private const SONG_LEVEL_TO = 1.5;
+
+    /** Sound within this of the song's level is still the song; the accompaniment this far below it is not singing. */
+    private const BELOW_THE_SONG = 10.0;
+
+    /** Talking is looked for in this last stretch of a clip. */
+    private const TALKING_WINDOW = 2.5;
+
+    /** A voice that rises this far above the quietest of the {@see self::TALKING_QUIET_BEFORE} s before it has come back. */
+    private const TALKING_RISE = 15.0;
+
+    private const TALKING_QUIET_BEFORE = 1.5;
+
+    /** Singing that carries on this long past a cut was cut short (4652, heard 12-12: "needs an extra 7 seconds or so"). */
+    public const SINGING_PAST_THE_CUT = 3.0;
+
     /**
      * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}}  $stems
      * @param  Ownership|null  $ownership
@@ -370,6 +390,103 @@ class SongEndOutro
         $fadeFrom = $audibleUntil === null ? $time - self::SOUND_GONE_FADE : $stems['start'] + $audibleUntil * $step;
 
         return ['time' => $time, 'fade_out' => round(max(self::SOUND_GONE_FADE, $time - $fadeFrom), 3), 'audible_until' => round($fadeFrom, 3)];
+    }
+
+    /**
+     * Where talking comes back inside the last {@see self::TALKING_WINDOW} s of a clip, before any voice removal
+     * starts (journey 4 step 5, replayed 12-15). It is a voice held at {@see self::VOICE_HEARD_DB} dB or above for
+     * {@see self::TALKING_HELD} s, {@see self::TALKING_RISE} dB above the quietest of the
+     * {@see self::TALKING_QUIET_BEFORE} s before it, while the accompaniment is more than
+     * {@see self::BELOW_THE_SONG} dB below the song's own level. A singer's next line rises the same way but over the
+     * music: without the accompaniment condition 16 of 144 ends heard fine at their cut were caught, with it 8,
+     * while all three heard keeping speech (939, 2500, 4616) still are. Null when no talking is in the clip.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>}  $stems
+     */
+    public function talkingInTheClip(array $stems, float $cut, ?float $removalFrom): ?float
+    {
+        $voice = $stems['voice_db'];
+        $instruments = $stems['instruments_db'];
+        $song = $this->songLevel($stems, $cut);
+        if ($song === null) {
+            return null;
+        }
+        $step = $stems['frame_seconds'];
+        $frames = min(count($voice), count($instruments));
+        $at = static fn (float $time): int => max(0, min($frames, (int) floor(($time - $stems['start']) / $step + 1e-6)));
+        $held = (int) round(self::TALKING_HELD / $step);
+        $before = (int) round(self::TALKING_QUIET_BEFORE / $step);
+        for ($index = max($before, $at($cut - self::TALKING_WINDOW)); $index + $held <= $at($cut); $index++) {
+            $time = $stems['start'] + $index * $step;
+            if ($removalFrom !== null && $time >= $removalFrom - 1e-6) {
+                break;
+            }
+            $voiced = array_slice($voice, $index, $held);
+            $quietBefore = array_slice($voice, $index - $before, $before);
+            $music = array_slice($instruments, $index, $held);
+            if ($voiced === [] || $quietBefore === [] || $music === []) {
+                break;
+            }
+            $level = min($voiced);
+            if ($level >= self::VOICE_HEARD_DB && min($quietBefore) <= $level - self::TALKING_RISE
+                && max($music) < $song['instruments'] - self::BELOW_THE_SONG) {
+                return round($time, 3);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * How long the singing carries on past a cut: voice and accompaniment both within {@see self::BELOW_THE_SONG} dB of
+     * the song's own level, through dips of up to {@see self::PAUSE_SECONDS} s. Speech after a song has no
+     * accompaniment under it, so it does not count (journey 4, replayed 12-15).
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>}  $stems
+     */
+    public function singingPastTheCut(array $stems, float $cut): float
+    {
+        $song = $this->songLevel($stems, $cut);
+        $voice = $stems['voice_db'];
+        $instruments = $stems['instruments_db'];
+        $frames = min(count($voice), count($instruments));
+        if ($song === null || $frames === 0) {
+            return 0.0;
+        }
+        $step = $stems['frame_seconds'];
+        $first = max(0, min($frames - 1, (int) floor(($cut - $stems['start']) / $step + 1e-6)));
+        $last = $first;
+        $missed = 0.0;
+        for ($index = $first; $index < $frames; $index++) {
+            if ($voice[$index] >= $song['voice'] - self::BELOW_THE_SONG && $instruments[$index] >= $song['instruments'] - self::BELOW_THE_SONG) {
+                $last = $index;
+                $missed = 0.0;
+            } elseif (($missed += $step) > self::PAUSE_SECONDS + 1e-6) {
+                break;
+            }
+        }
+
+        return round(($last - $first) * $step, 2);
+    }
+
+    /**
+     * The song's voice and accompaniment levels before a cut, or null when the stems do not reach back that far.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>}  $stems
+     * @return array{voice: float, instruments: float}|null
+     */
+    private function songLevel(array $stems, float $cut): ?array
+    {
+        $frames = min(count($stems['voice_db']), count($stems['instruments_db']));
+        $at = static fn (float $time): int => max(0, min($frames, (int) floor(($time - $stems['start']) / $stems['frame_seconds'] + 1e-6)));
+        $from = $at($cut - self::SONG_LEVEL_FROM);
+        $length = $at($cut - self::SONG_LEVEL_TO) - $from;
+        if ($length <= 0) {
+            return null;
+        }
+
+        return ['voice' => $this->median(array_slice($stems['voice_db'], $from, $length)),
+            'instruments' => $this->median(array_slice($stems['instruments_db'], $from, $length))];
     }
 
     /**

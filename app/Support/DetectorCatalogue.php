@@ -1026,6 +1026,16 @@ class DetectorCatalogue
                 owningClass: SongPublicationBoundaryEvidenceService::class,
             ),
             new DetectorEntry(
+                id: 'song-cut-while-singing',
+                surface: DetectorSurface::SongBoundaryEvidence,
+                signals: [SongPublicationBoundaryEvidenceService::SINGING_PAST_THE_CUT_KIND],
+                status: DetectorStatus::Promoted,
+                severity: DetectorSeverity::ContentLost,
+                unit: DetectorUnit::Section,
+                summary: 'The church is still singing when the clip ends, so the song is cut short.',
+                owningClass: SongPublicationBoundaryEvidenceService::class,
+            ),
+            new DetectorEntry(
                 id: 'song-boundary-evidence-unavailable',
                 surface: DetectorSurface::SongBoundaryEvidence,
                 signals: SongBoundaryEvidenceSignals::UNASSESSABLE_KINDS,

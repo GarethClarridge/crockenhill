@@ -79,6 +79,29 @@ class SongEndStems
     }
 
     /**
+     * The separation banked for a planned clip's last song end, under the identity evidence preparation banked it by
+     * ({@see PrepareOutputEdgeEvidence::songEndCuts()}); null when the plan has no song end or none is banked.
+     *
+     * @param  list<array<string, mixed>>  $audit  The plan's `cue_edge_widening`
+     * @return array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}}|null
+     */
+    public function forPlannedEnd(MediaProcessingLog $log, array $audit): ?array
+    {
+        $ends = array_values(array_filter($audit, static fn (array $entry): bool => ($entry['edge'] ?? null) === 'end'));
+        if ($ends === []) {
+            return null;
+        }
+        foreach (PrepareOutputEdgeEvidence::songEndCuts([$ends[array_key_last($ends)]]) as $cut) {
+            $stems = $this->read($log, $cut['cut'], $cut['tail_end'] ?? null);
+            if ($stems !== null) {
+                return $stems;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * The banked separation around a cut; null when none is banked for this version.
      *
      * @return array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}}|null

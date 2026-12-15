@@ -12,6 +12,8 @@ use App\Exceptions\OutputSpanCrossesHeldSection;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\SongEndOutro;
+use App\Services\ChurchService\SongEndStems;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\RmsAnalysisService;
 use App\Services\Media\Audio\SustainedSound;
@@ -22,7 +24,8 @@ use Illuminate\Support\Facades\Storage;
 use League\Flysystem\UnableToReadFile;
 
 /**
- * @phpstan-type PublishedCutSelection array{status: string, cut: array{start_time: float, end_time: float, end_reason: string|null}|null}
+ * @phpstan-type PlannedEndStems array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}}
+ * @phpstan-type PublishedCutSelection array{status: string, cut: array{start_time: float, end_time: float, end_reason: string|null}|null, voice_removal_from?: float|null, stems?: PlannedEndStems|null}
  * @phpstan-type BoundaryEvidenceInputs array{
  *     transcript: ChurchServiceTranscript|null,
  *     transcript_input: array{path: string|null, status: string},
@@ -122,8 +125,14 @@ final class SongPublicationBoundaryEvidenceService
      * `published_cut`. Evidence banked under an earlier version is stale, and the backfill
      * re-assesses it. Only a recorded cut matching the current banked-evidence plan is accepted;
      * otherwise the stored-bounds judgement stands, with the selection status fingerprinted.
+     * 14 (2026-12-15): a recorded cut with banked stems is judged by ear's proxies, talking left in the clip or
+     * singing past the cut ({@see self::judgeOnStems()}), not by the last wordless gap. The stems are
+     * fingerprinted, so evidence banked before them is stale.
      */
-    public const VERSION = 13;
+    public const VERSION = 14;
+
+    /** The clip ends while the church is still singing (4652, heard 12-12). */
+    public const SINGING_PAST_THE_CUT_KIND = 'song_cut_while_singing';
 
     private const LEADING_CUE_WINDOW_SECONDS = 5.0;
 
@@ -253,9 +262,13 @@ final class SongPublicationBoundaryEvidenceService
             }
         }
 
-        [$trailing, $guard] = $this->judgeTrailing($inputs, $cues, $gaps, $end, $publishedCut);
+        $heard = $this->judgeOnStems($selection);
+        [$trailing, $guard] = $heard === null ? $this->judgeTrailing($inputs, $cues, $gaps, $end, $publishedCut) : [null, null];
 
-        if ($trailing !== null) {
+        if ($heard !== null) {
+            $endEvidence = $heard['evidence'];
+            array_push($risks, ...$heard['risks']);
+        } elseif ($trailing !== null) {
             $endEvidence = $trailing['evidence'];
 
             if ($trailing['risk'] === true) {
@@ -832,11 +845,16 @@ final class SongPublicationBoundaryEvidenceService
             return ['status' => 'stale_plan', 'cut' => null];
         }
 
+        $removalFrom = $planned['audio_voice_removal']['from'] ?? null;
+
         return ['status' => 'used', 'cut' => [
             'start_time' => $segments[0]['start_time'],
             'end_time' => $segments[array_key_last($segments)]['end_time'],
             'end_reason' => $reason,
-        ]];
+        ], 'voice_removal_from' => is_numeric($removalFrom) ? (float) $removalFrom : null,
+            'stems' => $reason === CueSafeExtractionPlan::SONG_END_VOICE_TRACK_TALKING
+                ? null
+                : app(SongEndStems::class)->forPlannedEnd($section->processingLog, $planned['cue_edge_widening'])];
     }
 
     /**
@@ -850,6 +868,56 @@ final class SongPublicationBoundaryEvidenceService
         return ['status' => $selection['status'], ...($cut === null
             ? ['source' => 'stored_bounds', 'start_time' => $start, 'end_time' => $end, 'end_reason' => null, 'guard' => $guard]
             : ['source' => 'recorded_candidate', ...$cut, 'guard' => $guard])];
+    }
+
+    /**
+     * The clip's end as it is heard (journey 4 step 5, decided 12-15): judged on the separation banked for the
+     * planned cut, it is held when talking comes back before any voice removal starts
+     * ({@see SongEndOutro::talkingInTheClip()}) or the singing carries on past the cut
+     * ({@see SongEndOutro::singingPastTheCut()}). This replaces the last-wordless-gap rule, which fired on the pause
+     * between a hymn's verses: 12 of the 20 ends it held were heard right on 12-12. Replayed over 352 planned ends and
+     * the rulings register it releases no end heard to need something it would have held for.
+     *
+     * Null, leaving the transcript rule to judge, without a recorded cut the current plan produces, without banked
+     * stems, or on the voice track's own talking, whose class B guard stands.
+     *
+     * @param  PublishedCutSelection  $selection
+     * @return array{evidence: array<string, mixed>, risks: list<array{kind: string, detail: string}>}|null
+     */
+    private function judgeOnStems(array $selection): ?array
+    {
+        $cut = $selection['cut'];
+        $stems = $selection['stems'] ?? null;
+        if ($cut === null || $stems === null || $cut['end_reason'] === CueSafeExtractionPlan::SONG_END_VOICE_TRACK_TALKING) {
+            return null;
+        }
+
+        $outro = app(SongEndOutro::class);
+        $removalFrom = $selection['voice_removal_from'] ?? null;
+        $talking = $outro->talkingInTheClip($stems, $cut['end_time'], $removalFrom);
+        $singing = $outro->singingPastTheCut($stems, $cut['end_time']);
+        $risks = [];
+        if ($talking !== null) {
+            $risks[] = ['kind' => 'song_boundary_trailing_content', 'detail' => sprintf(
+                'Talking comes back at %.2fs, before the clip ends at %.2fs%s; the clip is held for review.',
+                $talking, $cut['end_time'], $removalFrom === null ? ' with nothing taking it out' : sprintf(' and before the voice is taken out from %.2fs', $removalFrom),
+            )];
+        }
+        if ($singing >= SongEndOutro::SINGING_PAST_THE_CUT) {
+            $risks[] = ['kind' => self::SINGING_PAST_THE_CUT_KIND, 'detail' => sprintf(
+                'The singing carries on for %.1fs past the cut at %.2fs; the clip may end before the song does.',
+                $singing, $cut['end_time'],
+            )];
+        }
+
+        return ['evidence' => [
+            'basis' => 'separated_stems_at_the_planned_cut',
+            'candidate_end_time' => $cut['end_time'],
+            'voice_removal_from' => $removalFrom,
+            'talking_from' => $talking,
+            'singing_past_the_cut_seconds' => $singing,
+            'decision' => $risks === [] ? 'keep_inclusive' : 'review',
+        ], 'risks' => $risks];
     }
 
     /**
