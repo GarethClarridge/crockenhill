@@ -6,8 +6,11 @@ namespace Tests\Integration\Services;
 
 use App\Data\SpeakerNamingVerdict;
 use App\Enums\PreacherSource;
+use App\Enums\ServiceSectionType;
+use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
+use App\Models\ServiceSection;
 use App\Models\SpeakerEmbedding;
 use App\Models\SpeakerNameExtraction;
 use App\Models\SpeakerNameMention;
@@ -437,6 +440,60 @@ class SpeakerNamingTest extends TestCase
         $ranked = app(SpeakerVoiceLibrary::class)->rank($this->embeddingOf($this->subject('2024-05-12', 'evening', [1.0, 0.0])));
 
         $this->assertSame([], $ranked);
+    }
+
+    /** P15 (12-16): a talk named by hand is a reference exactly as a sermon with a hand-set preacher is. */
+    #[Test]
+    public function a_hand_named_talk_is_a_reference_voice_and_counts_toward_the_speaker(): void
+    {
+        $ann = Preacher::factory()->create();
+        $this->libraryEntry($ann, [0.0, 1.0], '2010-01-03', PreacherSource::Id3);
+        $this->namedTalk($ann, [1.0, 0.0], '2011-02-06', PreacherSource::Manual);
+        $this->namedTalk($ann, [1.0, 0.0], '2011-02-13', PreacherSource::SpeakerModel);
+
+        $sermonSubject = app(SpeakerVoiceLibrary::class)->rank($this->embeddingOf($this->subject('2024-05-12', 'morning', [1.0, 0.0])));
+        $this->assertSame([['preacher_id' => $ann->id, 'similarity' => 1.0, 'recordings' => 2]], $sermonSubject);
+
+        $talkSubject = $this->talkEmbedding([1.0, 0.0], '2024-06-02');
+        $this->assertSame([['preacher_id' => $ann->id, 'similarity' => 1.0, 'recordings' => 2]], app(SpeakerVoiceLibrary::class)->rank($talkSubject));
+    }
+
+    /** A recording never vouches for itself, and the same-day rule holds for a talk reference too. */
+    #[Test]
+    public function a_named_talk_does_not_vouch_for_itself_or_its_own_service_day(): void
+    {
+        $ann = Preacher::factory()->create();
+        $talk = $this->namedTalk($ann, [1.0, 0.0], '2024-05-12', PreacherSource::Manual);
+
+        $this->assertSame([], app(SpeakerVoiceLibrary::class)->rank($talk));
+        $this->assertSame([], app(SpeakerVoiceLibrary::class)->rank($this->embeddingOf($this->subject('2024-05-12', 'evening', [1.0, 0.0]))));
+    }
+
+    /**
+     * A talk whose speaker was set in review, with its voice embedding.
+     *
+     * @param  list<float>  $vector
+     */
+    private function namedTalk(Preacher $preacher, array $vector, string $date, PreacherSource $source): SpeakerEmbedding
+    {
+        return $this->talkEmbedding($vector, $date, ['talk_speaker' => ['reviewed' => [
+            'preacher_id' => $preacher->id, 'preacher_name' => $preacher->name, 'source' => $source->value,
+        ]]]);
+    }
+
+    /**
+     * @param  list<float>  $vector
+     * @param  array<string, mixed>  $metadata
+     */
+    private function talkEmbedding(array $vector, string $date, array $metadata = []): SpeakerEmbedding
+    {
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create(['extracted_date' => $date])->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'metadata' => $metadata,
+        ]);
+
+        return SpeakerEmbedding::factory()->create(['sermon_id' => null, 'service_section_id' => $section->id, 'embedding' => $vector]);
     }
 
     // ── A sermon's verdict ───────────────────────────────────────────────────

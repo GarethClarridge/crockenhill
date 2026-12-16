@@ -113,7 +113,8 @@ class ProposeTalkType
         if (! is_array($metadata['talk_type'] ?? null)) {
             return;
         }
-        $applied = $this->confirmation->apply($metadata['talk_type']);
+        $transcript = $metadata['transcript'] ?? null;
+        $applied = $this->confirmation->apply($metadata['talk_type'], is_string($transcript) ? str_word_count($transcript) : null);
         if ($applied !== $metadata['talk_type']) {
             $metadata['talk_type'] = $applied;
             $section->metadata = ServiceSectionMetadata::fromArray($metadata);

@@ -843,6 +843,23 @@ class SaveServiceSectionTest extends TestCase
         $this->assertFalse($this->isCandidate($onlySpeaker));
     }
 
+    /** T13: the stored proposal is confirmed from the section's own recorded words. */
+    #[Test]
+    public function a_stored_partner_update_is_confirmed_only_with_a_recorded_report(): void
+    {
+        $proposal = ['proposed' => 'partner_update', 'structure_proposed' => 'partner_update', 'confidence' => 0.99, 'proposal_status' => 'completed',
+            'disposition' => 'proposed', 'signals' => ['conflicts' => [], 'role_features' => ['separate_main_address' => true]]];
+        $report = $this->shortTalk(['talk_type' => $proposal, 'transcript' => str_repeat('News from the mission field today. ', 30)]);
+        $introduction = $this->shortTalk(['talk_type' => $proposal, 'transcript' => 'Malcolm will now give us an update, so we need to cut the streaming. Thank you.']);
+
+        app(ProposeTalkType::class)->confirmStored($report->id);
+        app(ProposeTalkType::class)->confirmStored($introduction->id);
+
+        $this->assertSame(TalkType::PartnerUpdate, $report->refresh()->publicationTalkType());
+        $this->assertSame('T13', $report->metadata->talkType->reviewed['rule']);
+        $this->assertNull($introduction->refresh()->publicationTalkType());
+    }
+
     /** G14: a talk with a confirmed non-testimony type and a named speaker needs no approval. */
     #[Test]
     public function answering_the_last_question_on_a_pending_talk_hands_it_to_automatic_publication(): void

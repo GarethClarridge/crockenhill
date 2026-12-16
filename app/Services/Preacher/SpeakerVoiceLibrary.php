@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Preacher;
 
 use App\Enums\PreacherSource;
+use App\Enums\ServiceSectionType;
 use App\Models\Sermon;
+use App\Models\ServiceSection;
 use App\Models\SpeakerEmbedding;
 
 /**
@@ -15,6 +17,7 @@ use App\Models\SpeakerEmbedding;
  * an ID3 tag or set by hand (production's hand-entered names arrive as the latter). A model's
  * guess, a placeholder and a historic-video name are not evidence of whose voice this is, and
  * the operator treats the last as wrong (10-23). Nor is a recording that is mostly silence.
+ * A talk named by hand is a reference on the same terms (P15, 12-16): sermons are one kind of talk.
  *
  * Matching is cosine similarity to each speaker's closest recording. A recording from the
  * subject's own day is skipped: a morning and evening pair share a preacher, so one cannot
@@ -22,7 +25,7 @@ use App\Models\SpeakerEmbedding;
  */
 class SpeakerVoiceLibrary
 {
-    /** @var list<array{sermon_id: int, preacher_id: int, date: string, vector: list<float>}>|null */
+    /** @var list<array{sermon_id: int|null, section_id: int|null, preacher_id: int, date: string|null, vector: list<float>}>|null */
     private ?array $entries = null;
 
     /**
@@ -49,11 +52,14 @@ class SpeakerVoiceLibrary
         $counts = [];
 
         foreach ($this->entries() as $entry) {
-            if ($entry['sermon_id'] !== $subjectSermon?->id) {
-                $counts[$entry['preacher_id']] = ($counts[$entry['preacher_id']] ?? 0) + 1;
+            $itself = ($entry['sermon_id'] !== null && $entry['sermon_id'] === $subjectSermon?->id)
+                || ($entry['section_id'] !== null && $entry['section_id'] === $subject->service_section_id);
+            if ($itself) {
+                continue;
             }
+            $counts[$entry['preacher_id']] = ($counts[$entry['preacher_id']] ?? 0) + 1;
 
-            if ($entry['date'] === $subjectDate || $entry['preacher_id'] === $excludingPreacherId) {
+            if (($subjectDate !== null && $entry['date'] === $subjectDate) || $entry['preacher_id'] === $excludingPreacherId) {
                 continue;
             }
 
@@ -81,7 +87,7 @@ class SpeakerVoiceLibrary
     }
 
     /**
-     * @return list<array{sermon_id: int, preacher_id: int, date: string, vector: list<float>}>
+     * @return list<array{sermon_id: int|null, section_id: int|null, preacher_id: int, date: string|null, vector: list<float>}>
      */
     private function entries(): array
     {
@@ -108,8 +114,37 @@ class SpeakerVoiceLibrary
                 if ($sermon instanceof Sermon && $sermon->preacher_id !== null && $vector !== null) {
                     $entries[] = [
                         'sermon_id' => $sermon->id,
+                        'section_id' => null,
                         'preacher_id' => $sermon->preacher_id,
                         'date' => $sermon->date->toDateString(),
+                        'vector' => $vector,
+                    ];
+                }
+            });
+
+        // P15 (12-16): talks and sermons are one kind of recording. A talk named by hand is a reference as a
+        // sermon with a hand-set preacher is; an automatic name, by voice or written evidence, is not.
+        SpeakerEmbedding::query()
+            ->where('status', SpeakerEmbedding::STATUS_EMBEDDED)
+            ->where('model_version', EcapaSpeakerIdentificationService::MODEL_VERSION)
+            ->where('audible_share', '>=', (float) config('media-processing.speaker_identification.naming.reference_min_audible_share', 0.70))
+            ->whereHas('serviceSection', fn ($query) => $query
+                ->where('section_type', ServiceSectionType::ShortTalk->value)
+                ->where('metadata->talk_speaker->reviewed->source', PreacherSource::Manual->value)
+                ->whereNotNull('metadata->talk_speaker->reviewed->preacher_id'))
+            ->with('serviceSection.processingLog:id,extracted_date')
+            ->lazyById(200)
+            ->each(function (SpeakerEmbedding $row) use (&$entries): void {
+                $section = $row->serviceSection;
+                $preacherId = $section?->publicationTalkSpeaker()['preacher_id'] ?? null;
+                $vector = $row->embedding;
+
+                if ($section instanceof ServiceSection && is_numeric($preacherId) && $vector !== null) {
+                    $entries[] = [
+                        'sermon_id' => null,
+                        'section_id' => $section->id,
+                        'preacher_id' => (int) $preacherId,
+                        'date' => $section->processingLog->extracted_date?->toDateString(),
                         'vector' => $vector,
                     ];
                 }
