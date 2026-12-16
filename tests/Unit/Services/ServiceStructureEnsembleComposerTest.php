@@ -157,6 +157,40 @@ class ServiceStructureEnsembleComposerTest extends TestCase
     }
 
     /**
+     * Review question redesign step 4 (1092): Hosea 11 has 12 verses, so "Hosea 11:12-14" cannot
+     * exist and makes no claim, exactly as a missing reference makes none. Compared as raw text it
+     * disputed the reading every draw timed identically. Two impossible spellings of one passage
+     * dispute nothing either, and a section only impossible draws cite keeps no reference.
+     */
+    #[Test]
+    public function a_reference_that_cannot_exist_makes_no_claim(): void
+    {
+        $draw = fn (?string $readingReference): ServiceStructure => $this->structure(
+            $this->section(ServiceSectionType::BibleReading, 0, 165, $readingReference),
+            new ServiceStructureSection(ServiceSectionType::Sermon, null, 400.0, 2400.0, 0.9, null, null, null, 'Hosea 12'),
+        );
+        $composer = app(ServiceStructureEnsembleComposer::class);
+
+        $recording1092 = $composer->compose([
+            0 => $this->vote($draw('Hosea 11:12-14')),
+            1 => $this->vote($draw('Hosea 11:12-14')),
+            2 => $this->vote($draw('Hosea 11:12–12:14')),
+            3 => $this->vote($draw('Hosea 11:12–12:14')),
+        ]);
+        $onlyImpossible = $composer->compose([
+            0 => $this->vote($draw('Hosea 11:12-14')),
+            1 => $this->vote($draw('Hosea 11:12–14')),
+            2 => $this->vote($draw('Hosea 11:12-14')),
+            3 => $this->vote($draw(null)),
+        ]);
+
+        $this->assertSame([], $recording1092->disputes);
+        $this->assertSame('Hosea 11:12–12:14', $recording1092->structure->sectionsOfType(ServiceSectionType::BibleReading)[0]->readingReference);
+        $this->assertSame([], $onlyImpossible->disputes);
+        $this->assertNull($onlyImpossible->structure->sectionsOfType(ServiceSectionType::BibleReading)[0]->readingReference);
+    }
+
+    /**
      * The merge adds votes and a citation, never edges (1268's replay, 2026-12-02: the merged
      * draws' widest sermon moved §4736's ruled end 2.6 s). The section keeps the shape of the
      * variant that would have won alone: here the uncited pair, which holds slot 0.

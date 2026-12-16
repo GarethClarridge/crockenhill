@@ -56,7 +56,12 @@ Verified on 15 December:
 - PHPStan reported zero errors.
 - The parallel run reported 12,824 tests, two skipped and 199 PHPUnit notices. Seven failed in `WatchHistoricRerunCommandTest`, and the same seven fail on the committed tree without this change.
 
-**Not yet done.** Step 3 for the section checks: speaker, song identification, incomplete songs and missing sermon. Step 4's settling of references that can't exist on the server, so 1092 still asks about its reading. The volunteer walkthrough.
+**Step 4's impossible references, done 16 December.** The composer drops a reference no passage answers where draws become claims, so it makes no claim, like a missing one, and joins the one citing variant. Of 1,827 references banked on 457 local runs, 10 do not parse, in five runs. Replayed against HEAD (`storage/scratch/impossible-references-20261216/`):
+- 1092 no longer asks about its reading (Hosea 11:12–12:14). Draws 0 and 1 now form one variant instead of splitting over two spellings, so the composed sermon runs to 34:16.8. The prayer inside the disputed stretch is stored as its own disputed section, but the page asks it with the sermon ending as one question. Two questions become one.
+- 1327's vague "Genesis 45 and a second passage not identifiable from the transcript" joins "Genesis 45; 2 Corinthians 5", which covers the same span. The same two questions remain.
+- 1042, 1211 and 1324 are unchanged.
+
+**Not yet done.** Step 3 for the section checks: speaker, song identification, incomplete songs and missing sermon. The "This is a judgement call" choice. The volunteer walkthrough.
 
 **Added 15 December: judgement calls (register Q17, K23).** The choices give no way to say an answer has no repeatable answer. The reviewer can only pick one or press "I'm not sure", which defers the question, so a 50:50 call gets saved as a firm ruling. Add "This is a judgement call". It closes the question, saves `either` with both points and lists the question's class as needing a class default. Outcomes settled by a class default record that fact and stay out of the ruled regression set. Where a question asks whether speech belongs to an item, ask instead what the speech says ("does the speaker sum up the sermon, or only announce the hymn?") and let the rule map the answer to a cut. K23's recap rule for sermon endings before a hymn is a separate change under K21.
 

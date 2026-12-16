@@ -190,7 +190,7 @@ class ServiceStructureEnsembleComposer
 
         foreach ($eligible as $slot => $draw) {
             foreach ($draw->structure->sections as $index => $section) {
-                $claims[] = ['slot' => $slot, 'index' => $index, 'section' => $section];
+                $claims[] = ['slot' => $slot, 'index' => $index, 'section' => $this->withoutImpossibleReferences($section)];
             }
         }
 
@@ -1303,6 +1303,26 @@ class ServiceStructureEnsembleComposer
         }
 
         return true;
+    }
+
+    /**
+     * A reference no passage answers makes no claim, as a missing one makes none (review question
+     * redesign step 4, 2026-12-16): 1092's "Hosea 11:12-14" names verses Hosea 11 does not have,
+     * and compared as raw text it disputed a reading every draw timed identically. Dropped here, it
+     * joins the one citing variant ({@see self::withUncitedVariantsMerged()}), and a section only
+     * such drafts cite keeps no reference.
+     */
+    private function withoutImpossibleReferences(ServiceStructureSection $section): ServiceStructureSection
+    {
+        $possible = fn (?string $reference): ?string => $reference !== null && $this->scriptureReferences->normalizeAll($reference) === null ? null : $reference;
+        $reading = $possible($section->readingReference);
+        $sermon = $possible($section->sermonReference);
+
+        if ($reading === $section->readingReference && $sermon === $section->sermonReference) {
+            return $section;
+        }
+
+        return ServiceStructureSection::fromArray([...$section->toArray(), 'reading_reference' => $reading, 'sermon_reference' => $sermon]) ?? $section;
     }
 
     private function normalizedReference(string $reference): string
