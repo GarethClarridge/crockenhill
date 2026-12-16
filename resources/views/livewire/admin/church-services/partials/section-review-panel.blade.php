@@ -24,7 +24,8 @@
         ? \App\Services\ChurchService\Structure\SongCheckQuestion::for(array_values(array_filter(array_column(
             $section->metadata?->toArray()['song_publication_review']['reasons'] ?? [], 'kind'), 'is_string')))
         : null;
-    $canPublish = $awaitingApproval && ($panel['audio_url'] || $panel['video_url']) && $detailsConfirmed;
+    $refusedEdge = $this->refusedEdgeFor($section);
+    $canPublish = $refusedEdge === null && $awaitingApproval && ($panel['audio_url'] || $panel['video_url']) && $detailsConfirmed;
 @endphp
 
 <div class="space-y-4" x-data="{ edited: false }"
@@ -52,7 +53,7 @@
             <p>We couldn’t identify the song. Check its title and choose the right item from the plan if you recognise it.</p>
         @endif
     @endforeach
-    @if(isset($sectionCheckFocus[$section->id]) && $sectionCheckFocus[$section->id]['player']['previews'] !== [])
+    @if($refusedEdge === null && isset($sectionCheckFocus[$section->id]) && $sectionCheckFocus[$section->id]['player']['previews'] !== [])
         @php
             $checkPlayer = $sectionCheckFocus[$section->id]['player'];
             $checkWhole = $sectionCheckFocus[$section->id]['focus']['whole'];
@@ -101,7 +102,7 @@
         @if(!$publicationSpeaker && !empty($predictedSpeaker['preacher_name']))
             <p class="text-sm">Possible speaker · {{ $predictedSpeaker['preacher_name'] }}</p>
         @endif
-        @if(is_array($boundaryEvidence))
+        @if(is_array($boundaryEvidence) && $refusedEdge === null)
             <h3 class="font-semibold">Does the recording end in the right place?</h3>
             @if($boundaryTailText !== '')
                 <blockquote class="border-l-2 border-gray-300 pl-3">“{{ \Illuminate\Support\Str::length($boundaryTailText) > 280 ? '…'.\Illuminate\Support\Str::substr($boundaryTailText, -280) : $boundaryTailText }}”</blockquote>
@@ -110,9 +111,11 @@
                 <p>Next in the service · {{ $followingSections[0]['title'] }}</p>
             @endif
         @endif
-        <x-input label="Where should the talk finish?"
-            wire:model="sectionEdits.{{ $section->id }}.end_time"
-            hint="Use minutes:seconds from the service recording. Shortening the clip creates a new version for you to check before publication." />
+        @if($refusedEdge === null)
+            <x-input label="Where should the talk finish?"
+                wire:model="sectionEdits.{{ $section->id }}.end_time"
+                hint="Use minutes:seconds from the service recording. Shortening the clip creates a new version for you to check before publication." />
+        @endif
     @endif
     @if($section->section_type === \App\Enums\ServiceSectionType::Sermon && is_array($section->metadata?->raw['sermon_boundary'] ?? null))
         <x-card heading="Include in the sermon recording">
@@ -147,9 +150,22 @@
     @php
         $edgePanel = $this->outputEdgePanelFor($section);
     @endphp
+    @if($refusedEdge !== null && $edgePanel !== null)
+        <div class="space-y-3" data-refused-edge="{{ $section->id }}">
+            <p>{{ match (true) {
+                $isTalk && $refusedEdge['edge'] === 'start' => 'We couldn’t tell which of the first words belong to the talk.',
+                $isTalk => 'We couldn’t tell where the talk’s last thought finishes.',
+                $section->section_type === \App\Enums\ServiceSectionType::Song => 'We couldn’t tell where the singing '.($refusedEdge['edge'] === 'start' ? 'starts.' : 'ends.'),
+                default => 'We couldn’t place the clip’s '.$refusedEdge['edge'].' from its words.',
+            } }} Choose the line it {{ $refusedEdge['edge'] === 'start' ? 'starts on' : 'ends on' }}, or keep it where it is. Saving cuts the clip again.</p>
+            <div data-output-times>
+                @include('livewire.admin.church-services.partials.output-edges', ['section' => $section, 'edgePanel' => $edgePanel, 'onlyEdge' => $refusedEdge['edge'], 'keepTime' => $refusedEdge['time']])
+            </div>
+        </div>
+    @endif
     <details x-ref="details" @if((!$isTalk && $needsDetails) || $hasDetailErrors) open @endif>
         <summary class="min-h-11 cursor-pointer py-2 font-medium text-cbc-teal-dark">Change details or timing</summary>
-        @if($edgePanel !== null)
+        @if($edgePanel !== null && $refusedEdge === null)
             <div data-output-times>
                 @include('livewire.admin.church-services.partials.output-edges', ['section' => $section, 'edgePanel' => $edgePanel])
             </div>
@@ -238,7 +254,9 @@
 
                 @if($sectionPublishingEnabled)
                     @if($awaitingApproval)
-                        @if(!$panel['audio_url'] && !$panel['video_url'])
+                        @if($refusedEdge !== null)
+                            {{-- The refused edge is the question; the clip publishes once its new cut passes. --}}
+                        @elseif(!$panel['audio_url'] && !$panel['video_url'])
                             <p class="text-sm">The clip isn’t ready for publication. Check again when the recording is available.</p>
                         @elseif(!$detailsConfirmed)
                             <p class="text-sm">Save the talk type and speaker before approving publication.</p>

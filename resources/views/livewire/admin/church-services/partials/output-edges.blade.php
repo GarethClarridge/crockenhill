@@ -9,13 +9,19 @@
     };
 @endphp
 
-<x-card heading="Where this {{ $outputLabel }} starts and ends" dusk="output-edges-{{ $section->id }}">
+@php
+    $onlyEdge ??= null;
+    $keepTime ??= null;
+@endphp
+<x-card :heading="$onlyEdge === null ? 'Where this '.$outputLabel.' starts and ends' : null" dusk="output-edges-{{ $section->id }}">
     <div class="space-y-4">
-        <p class="text-sm text-gray-700">
-            Listen to the recording and set the time you hear the {{ $outputLabel }} start or end. These times apply when the next clip is made. Saving won’t publish or release the recording.
-        </p>
+        @if($onlyEdge === null)
+            <p class="text-sm text-gray-700">
+                Listen to the recording and set the time you hear the {{ $outputLabel }} start or end. These times apply when the next clip is made. Saving won’t publish or release the recording.
+            </p>
+        @endif
 
-        @foreach(['start' => 'Start', 'end' => 'End'] as $edge => $edgeLabel)
+        @foreach(array_filter(['start' => 'Start', 'end' => 'End'], static fn (string $label, string $key): bool => $onlyEdge === null || $key === $onlyEdge, ARRAY_FILTER_USE_BOTH) as $edge => $edgeLabel)
             @php
                 $edgeData = $edgePanel['edges'][$edge];
                 $answer = $edgeData['answer'];
@@ -132,6 +138,12 @@
                         wire:click="setOutputEdge({{ $section->id }}, '{{ $edge }}')" dusk="output-edge-set-{{ $section->id }}-{{ $edge }}">
                         Save {{ $edge }} time
                     </x-form-button>
+                    @if($onlyEdge === $edge && $keepTime !== null)
+                        <x-form-button type="button" size="sm" variant="outline" class="min-h-11"
+                            wire:click="keepOutputEdge({{ $section->id }}, '{{ $edge }}')" dusk="output-edge-keep-{{ $section->id }}-{{ $edge }}">
+                            Keep it at {{ \App\Support\ServiceTimestamp::format((float) $keepTime) }}
+                        </x-form-button>
+                    @endif
                     @if($answer)
                         <x-form-button type="button" size="sm" variant="outline" class="min-h-11"
                             wire:click="clearOutputEdge({{ $section->id }}, '{{ $edge }}')">

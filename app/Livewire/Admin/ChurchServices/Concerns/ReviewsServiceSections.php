@@ -18,11 +18,13 @@ use App\Models\ChurchServiceItem;
 use App\Models\Preacher;
 use App\Models\ServiceSection;
 use App\Queries\ServiceReviewDashboardQuery;
+use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdgeCheck;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Media\Audio\ServiceArtifactStorage;
+use App\Support\PublicationCandidate;
 use App\Support\ServiceTimestamp;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -92,6 +94,9 @@ trait ReviewsServiceSections
      * @var array<int, array<string, mixed>>
      */
     public array $outputEdgeChecks = [];
+
+    /** @var array<int, array{edge: 'start'|'end', time: float, reason: string}|null> One plan per section per request. */
+    private array $refusedEdges = [];
 
     protected ServiceReviewDashboardQuery $dashboardQuery;
 
@@ -203,6 +208,56 @@ trait ReviewsServiceSections
     public function setOutputEdge(int $sectionId, string $edge): void
     {
         $this->recordOutputEdge($sectionId, $edge, $this->outputEdgeTimes[$sectionId][$edge] ?? '');
+    }
+
+    /** Keep a refused edge where the planner put it: the answer the cut needed (1008, 17 December). */
+    public function keepOutputEdge(int $sectionId, string $edge): void
+    {
+        $this->authorizeAdmin();
+
+        $section = ServiceSection::query()->find($sectionId);
+        $refused = $section instanceof ServiceSection ? $this->refusedEdgeFor($section) : null;
+
+        if ($refused === null || $refused['edge'] !== $edge) {
+            $this->error('This edge is no longer in question. Reload the page.');
+
+            return;
+        }
+
+        $this->recordOutputEdge($sectionId, $edge, ServiceTimestamp::format($refused['time']));
+    }
+
+    /**
+     * The edge a pending clip's last cut was refused at, where the planner put it, or null. Its cut
+     * cannot be approved as it stands, so the check asks this edge instead (5bf5b0f26 routed it;
+     * the operator on 1008: "The UI for the talk end times doesn't really make sense").
+     *
+     * @return array{edge: 'start'|'end', time: float, reason: string}|null
+     */
+    public function refusedEdgeFor(ServiceSection $section): ?array
+    {
+        if (array_key_exists($section->id, $this->refusedEdges)) {
+            return $this->refusedEdges[$section->id];
+        }
+
+        $blocked = PublicationCandidate::blockedCut($section);
+        $refused = null;
+
+        if ($blocked !== null && array_intersect($blocked['violations'], ['edge_unresolved', 'operator_edge_refused']) !== []) {
+            try {
+                $audit = app(CueSafeExtractionPlan::class)->forSection($section)['cue_edge_widening'];
+                $unresolved = CueSafeExtractionPlan::unresolvedEdges($audit)[0] ?? null;
+
+                if ($unresolved !== null && in_array($unresolved['edge'], ['start', 'end'], true)) {
+                    $entry = collect($audit)->first(static fn (array $entry): bool => $entry['span_index'] === $unresolved['span_index'] && $entry['edge'] === $unresolved['edge']);
+                    $refused = ['edge' => $unresolved['edge'], 'time' => (float) ($entry['time'] ?? $unresolved['original_time']), 'reason' => (string) ($entry['reason'] ?? '')];
+                }
+            } catch (\Throwable) {
+                $refused = null;
+            }
+        }
+
+        return $this->refusedEdges[$section->id] = $refused;
     }
 
     public function clearOutputEdge(int $sectionId, string $edge): void

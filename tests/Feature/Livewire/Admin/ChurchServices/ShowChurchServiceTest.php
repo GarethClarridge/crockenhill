@@ -26,6 +26,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\User;
 use App\Presenters\ChurchServiceShowPresenter;
+use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -1731,6 +1732,72 @@ class ShowChurchServiceTest extends TestCase
             ->assertSee('Where this song starts and ends')
             ->assertSee('set the time you hear the song start or end')
             ->assertDontSee('Where this sermon starts and ends');
+    }
+
+    /**
+     * 1008, 17 December ("The UI for the talk end times doesn't really make sense"): its cut was
+     * refused because the planner could not tell which first words belong to the talk. The check asks
+     * that, shows only the start, and offers no publishing until it is answered.
+     */
+    #[Test]
+    public function a_talk_whose_cut_was_refused_at_its_start_asks_where_it_starts(): void
+    {
+        Queue::fake();
+        [$service, $run, $talk] = $this->talkRefusedAt('start', 601.2);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSeeInOrder(['Where does this talk start?', 'We couldn’t tell which of the first words belong to the talk.', 'Keep it at 10:01.2'])
+            ->assertSeeHtml('dusk="output-edge-time-'.$talk->id.'-start"')
+            ->assertDontSeeHtml('dusk="output-edge-time-'.$talk->id.'-end"')
+            ->assertDontSee('Where should the talk finish?')
+            ->assertDontSee('Does the recording end in the right place?')
+            ->assertDontSeeHtml('wire:click="approve('.$talk->id.')"')
+            ->call('keepOutputEdge', $talk->id, 'start')
+            ->assertHasNoErrors();
+
+        $this->assertSame(601.2, OutputEdgeAnswers::recordsOf($talk->fresh())['start']['time']);
+    }
+
+    #[Test]
+    public function a_talk_whose_cut_was_refused_at_its_end_asks_where_it_ends(): void
+    {
+        [$service, $run, $talk] = $this->talkRefusedAt('end', 679.5);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSeeInOrder(['Where does this talk end?', 'We couldn’t tell where the talk’s last thought finishes.', 'Keep it at 11:19.5'])
+            ->assertSeeHtml('dusk="output-edge-time-'.$talk->id.'-end"')
+            ->assertDontSeeHtml('dusk="output-edge-time-'.$talk->id.'-start"');
+    }
+
+    /** @return array{0: ChurchService, 1: MediaProcessingLog, 2: ServiceSection} */
+    private function talkRefusedAt(string $edge, float $time): array
+    {
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $run->update(['church_service_id' => $service->id, 'duration' => 1800]);
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'title' => 'Why Christians need to pray',
+            'start_time' => 600.0,
+            'end_time' => 680.0,
+            'extracted_video_path' => 'sermons/sections/refused-talk.mp4',
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
+            'metadata' => [
+                'short_talk_boundary' => ['tail' => ['text' => 'Let us pray.'], 'following_sections' => [['title' => 'Prayer']]],
+                'publication_candidate_extraction_blocked' => ['reason' => 'cut_plan_invalid',
+                    'plan_violations' => [['kind' => 'edge_unresolved', 'section_ids' => []]]],
+            ],
+        ]);
+        $this->partialMock(CueSafeExtractionPlan::class, function ($mock) use ($edge, $time): void {
+            $mock->shouldReceive('forSection')->andReturn(['segments' => [], 'cue_edge_widening' => [[
+                'span_index' => 0, 'edge' => $edge, 'original_time' => $edge === 'start' ? 600.0 : 680.0, 'time' => $time,
+                'reason' => $edge === 'start' ? CueSafeExtractionPlan::SPOKEN_START_UNRESOLVED : CueSafeExtractionPlan::SPOKEN_END_UNRESOLVED,
+            ]]]);
+        });
+
+        return [$service, $run, $talk];
     }
 
     #[Test]

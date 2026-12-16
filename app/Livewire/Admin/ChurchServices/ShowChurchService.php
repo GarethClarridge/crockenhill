@@ -286,6 +286,15 @@ class ShowChurchService extends Component
     /** @param list<string> $reasons */
     private function sectionQuestion(ServiceSection $section, array $reasons): string
     {
+        if (($refused = $this->refusedEdgeFor($section)) !== null) {
+            return sprintf('Where does this %s %s?', match ($section->section_type) {
+                ServiceSectionType::ShortTalk => 'talk',
+                ServiceSectionType::Song => 'song',
+                ServiceSectionType::Sermon => 'sermon',
+                default => 'clip',
+            }, $refused['edge']);
+        }
+
         if (in_array('talk_type_review', $reasons, true)) {
             return 'What kind of talk was this?';
         }
