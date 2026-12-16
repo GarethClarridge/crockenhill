@@ -13,6 +13,7 @@ use App\Actions\ServiceReview\ReviewChurchServiceEvidence;
 use App\Data\ChurchServiceShowReadModel;
 use App\Data\ServiceStructure;
 use App\Enums\ChurchServiceProposalStatus;
+use App\Enums\SectionReviewQuestion;
 use App\Enums\ServiceSectionType;
 use App\Livewire\Admin\ChurchServices\Concerns\EditsPlannedItems;
 use App\Livewire\Admin\ChurchServices\Concerns\ManagesSectionPublication;
@@ -286,7 +287,9 @@ class ShowChurchService extends Component
     /** @param list<string> $reasons */
     private function sectionQuestion(ServiceSection $section, array $reasons): string
     {
-        if (($refused = $this->refusedEdgeFor($section)) !== null) {
+        $question = $this->currentQuestionFor($section);
+
+        if ($question === SectionReviewQuestion::Edge && ($refused = $this->refusedEdgeFor($section)) !== null) {
             return sprintf('Where does this %s %s?', match ($section->section_type) {
                 ServiceSectionType::ShortTalk => 'talk',
                 ServiceSectionType::Song => 'song',
@@ -294,31 +297,14 @@ class ShowChurchService extends Component
                 default => 'clip',
             }, $refused['edge']);
         }
-
-        if (in_array('talk_type_review', $reasons, true)) {
-            return 'What kind of talk was this?';
-        }
-        if (in_array('speaker_review', $reasons, true)
-            || ($section->section_type === ServiceSectionType::ShortTalk && $section->publicationTalkSpeaker() === null)) {
-            return 'Who gave this talk?';
-        }
-        if (in_array('song_publication_review', $reasons, true)) {
+        if ($question === SectionReviewQuestion::SongCheck) {
             $risks = data_get($section->metadata?->toArray() ?? [], 'song_publication_review.reasons');
             $kinds = is_array($risks) ? array_values(array_filter(array_column(array_filter($risks, 'is_array'), 'kind'), 'is_string')) : [];
 
-            return SongCheckQuestion::for($kinds)['question'] ?? 'Should we publish this clip?';
-        }
-        if ($reasons === ['pending_approval']) {
-            return 'Should we publish this clip?';
+            return SongCheckQuestion::for($kinds)['question'] ?? $question->asked($section->section_type);
         }
 
-        return match ($section->section_type) {
-            ServiceSectionType::Song => 'Which song was sung?',
-            ServiceSectionType::BibleReading => 'Which passage was read?',
-            ServiceSectionType::Sermon => 'Which parts belong in the sermon?',
-            ServiceSectionType::ShortTalk => 'Are the talk details correct?',
-            default => 'Is this part of the service correct?',
-        };
+        return ($question ?? SectionReviewQuestion::Placement)->asked($section->section_type);
     }
 
     /** @return array<int, array<string, mixed>> */

@@ -12,20 +12,22 @@
         ? $boundaryEvidence['following_sections']
         : [];
     $boundaryTailText = is_string($boundaryTail['text'] ?? null) ? trim($boundaryTail['text']) : '';
-    // Only offer Confirm when a one-click confirm will actually clear the section
-    // (unmatched songs and pending speaker reviews are resolved via their own
-    // controls, not by Confirm).
-    $hasManualReviewAction = (bool) ($panel['confirmable'] ?? false);
+    // One question at a time (17 December 2026): the page asks the first open question and shows
+    // only the controls that answer it; each answer settles that question alone.
+    $openQuestions = $this->openQuestionsFor($section);
+    $question = $openQuestions[0] ?? null;
+    $Q = \App\Enums\SectionReviewQuestion::class;
+    $hasManualReviewAction = $this->canAnswerYes($section, $question);
     $awaitingApproval = $sectionPublishingEnabled && $section->publication_status === \App\Enums\ServiceSectionPublicationStatus::PendingApproval;
-    $detailsConfirmed = $section->hasResolvedTalkType() && $section->hasResolvedTalkSpeaker();
-    $needsDetails = ! $hasManualReviewAction && ! ($awaitingApproval && $detailsConfirmed);
+    $savesAnswer = in_array($question, [$Q::TalkType, $Q::Speaker, $Q::SermonParts], true)
+        || ($question === $Q::SongIdentity && ! $hasManualReviewAction);
     $hasDetailErrors = $errors->has("sectionEdits.{$section->id}.*") || $errors->has("outputEdgeTimes.{$section->id}.*");
     $songQuestion = $awaitingApproval && $section->section_type === \App\Enums\ServiceSectionType::Song
         ? \App\Services\ChurchService\Structure\SongCheckQuestion::for(array_values(array_filter(array_column(
             $section->metadata?->toArray()['song_publication_review']['reasons'] ?? [], 'kind'), 'is_string')))
         : null;
     $refusedEdge = $this->refusedEdgeFor($section);
-    $canPublish = $refusedEdge === null && $awaitingApproval && ($panel['audio_url'] || $panel['video_url']) && $detailsConfirmed;
+    $canPublish = in_array($question, [$Q::SongCheck, $Q::Publication], true) && $awaitingApproval && ($panel['audio_url'] || $panel['video_url']);
 @endphp
 
 <div class="space-y-4" x-data="{ edited: false }"
@@ -38,6 +40,9 @@
         · {{ \App\Support\ServiceTimestamp::format((float) $section->start_time) }}–{{ \App\Support\ServiceTimestamp::format((float) $section->end_time) }}
         @if(!empty($item['duration_formatted'])) · {{ $item['duration_formatted'] }} long @endif
     </p>
+    @if(count($openQuestions) > 1)
+        <p class="text-sm text-gray-600" data-questions-left="{{ $section->id }}">{{ count($openQuestions) - 1 }} more {{ \Illuminate\Support\Str::plural('question', count($openQuestions) - 1) }} about this after this one.</p>
+    @endif
     @if(!empty($item['description']) && $item['description'] !== 'No description available' && $item['description'] !== $section->title)
         <p class="max-w-3xl">{{ $item['description'] }}</p>
     @endif
@@ -49,7 +54,7 @@
             {{-- Asked beside its answers below, so both are on screen together. --}}
         @elseif($reason['key'] === 'song_publication_review')
             <p class="text-amber-900">{{ str($reason['label'])->after('Song boundary review: ') }}</p>
-        @elseif($reason['key'] === 'unmatched_song')
+        @elseif($reason['key'] === 'unmatched_song' && $question === $Q::SongIdentity)
             <p>We couldn’t identify the song. Check its title and choose the right item from the plan if you recognise it.</p>
         @endif
     @endforeach
@@ -71,8 +76,8 @@
         <p class="text-sm font-medium text-gray-900">The clip as it will be published</p>
     @endif
     @include('livewire.admin.church-services.partials.clip-preview')
-    @if($isTalk)
-        <div class="grid gap-3 rounded-lg border border-cbc-teal/20 bg-cbc-teal-light/10 p-3 md:grid-cols-2">
+    @if($isTalk && $question === $Q::TalkType)
+        <div class="rounded-lg border border-cbc-teal/20 bg-cbc-teal-light/10 p-3">
             <x-select
                 label="Talk type"
                 wire:model="sectionEdits.{{ $section->id }}.talk_type"
@@ -81,7 +86,14 @@
                 :hint="$section->publicationTalkType() ? 'Confirmed: '.$section->publicationTalkType()->label() : 'Choose the type you remember.'"
                 dusk="talk-type-{{ $section->id }}"
             />
-
+        </div>
+        <p class="text-sm text-gray-600">Choose Family Talk for a talk aimed at children and families, Partner Update for news from a mission partner, Testimony for a personal story of faith or Church Update for church news and other short reports.</p>
+        @if($section->metadata?->talkType?->proposed)
+            <p class="text-sm">Suggested type · {{ $section->metadata->talkType->proposed->label() }}</p>
+        @endif
+    @endif
+    @if($isTalk && $question === $Q::Speaker)
+        <div class="rounded-lg border border-cbc-teal/20 bg-cbc-teal-light/10 p-3">
             <x-input
                 label="Who spoke?"
                 wire:model="speakerEdits.{{ $section->id }}.speaker_name"
@@ -95,29 +107,11 @@
                 @endforeach
             </datalist>
         </div>
-        <p class="text-sm text-gray-600">Choose Family Talk for a talk aimed at children and families, Partner Update for news from a mission partner, Testimony for a personal story of faith or Church Update for church news and other short reports.</p>
-        @if($section->metadata?->talkType?->proposed)
-            <p class="text-sm">Suggested type · {{ $section->metadata->talkType->proposed->label() }}</p>
-        @endif
         @if(!$publicationSpeaker && !empty($predictedSpeaker['preacher_name']))
             <p class="text-sm">Possible speaker · {{ $predictedSpeaker['preacher_name'] }}</p>
         @endif
-        @if(is_array($boundaryEvidence) && $refusedEdge === null)
-            <h3 class="font-semibold">Does the recording end in the right place?</h3>
-            @if($boundaryTailText !== '')
-                <blockquote class="border-l-2 border-gray-300 pl-3">“{{ \Illuminate\Support\Str::length($boundaryTailText) > 280 ? '…'.\Illuminate\Support\Str::substr($boundaryTailText, -280) : $boundaryTailText }}”</blockquote>
-            @endif
-            @if(!empty($followingSections[0]['title']))
-                <p>Next in the service · {{ $followingSections[0]['title'] }}</p>
-            @endif
-        @endif
-        @if($refusedEdge === null)
-            <x-input label="Where should the talk finish?"
-                wire:model="sectionEdits.{{ $section->id }}.end_time"
-                hint="Use minutes:seconds from the service recording. Shortening the clip creates a new version for you to check before publication." />
-        @endif
     @endif
-    @if($section->section_type === \App\Enums\ServiceSectionType::Sermon && is_array($section->metadata?->raw['sermon_boundary'] ?? null))
+    @if($question === $Q::SermonParts && $section->section_type === \App\Enums\ServiceSectionType::Sermon && is_array($section->metadata?->raw['sermon_boundary'] ?? null))
         <x-card heading="Include in the sermon recording">
             <p class="mb-3 text-sm">Choose the reading, sermon and closing prayer where appropriate. We’ll join them in service order.</p>
             @foreach($section->metadata->raw['sermon_boundary']['risks'] ?? [] as $risk)
@@ -150,7 +144,7 @@
     @php
         $edgePanel = $this->outputEdgePanelFor($section);
     @endphp
-    @if($refusedEdge !== null && $edgePanel !== null)
+    @if($question === $Q::Edge && $refusedEdge !== null && $edgePanel !== null)
         <div class="space-y-3" data-refused-edge="{{ $section->id }}">
             <p>{{ match (true) {
                 $isTalk && $refusedEdge['edge'] === 'start' => 'We couldn’t tell which of the first words belong to the talk.',
@@ -163,7 +157,7 @@
             </div>
         </div>
     @endif
-    <details x-ref="details" @if((!$isTalk && $needsDetails) || $hasDetailErrors) open @endif>
+    <details x-ref="details" @if(($question === $Q::SongIdentity && $savesAnswer) || $hasDetailErrors) open @endif>
         <summary class="min-h-11 cursor-pointer py-2 font-medium text-cbc-teal-dark">Change details or timing</summary>
         @if($edgePanel !== null && $refusedEdge === null)
             <div data-output-times>
@@ -199,13 +193,29 @@
             />
         @endif
 
+        @if($isTalk && $question !== $Q::Edge && ! ($panel['audio_url'] || $panel['video_url']))
+            @if(is_array($boundaryEvidence))
+                <h3 class="font-semibold">How the recording ends</h3>
+                @if($boundaryTailText !== '')
+                    <blockquote class="border-l-2 border-gray-300 pl-3">“{{ \Illuminate\Support\Str::length($boundaryTailText) > 280 ? '…'.\Illuminate\Support\Str::substr($boundaryTailText, -280) : $boundaryTailText }}”</blockquote>
+                @endif
+                @if(!empty($followingSections[0]['title']))
+                    <p>Next in the service · {{ $followingSections[0]['title'] }}</p>
+                @endif
+            @endif
+            <x-input label="Where should the talk finish?"
+                    wire:model="sectionEdits.{{ $section->id }}.end_time"
+                    hint="Use minutes:seconds from the service recording. Shortening the clip creates a new version for you to check before publication." />
+        @endif
     </details>
     <details>
         <summary class="min-h-11 cursor-pointer py-2 text-sm">Why am I being asked?</summary>
         <p>{{ collect($reviewReasons)->pluck('label')->implode(' · ') }}</p>
+        @if(count($openQuestions) > 1)
+            <p>Still to ask: {{ collect(array_slice($openQuestions, 1))->map(fn ($open) => $open->asked($section->section_type))->implode(' · ') }}</p>
+        @endif
     </details>
-    <p x-cloak x-show="edited" class="text-sm">Save your changes to confirm the updated details.</p>
-    <div class="flex items-end" @unless($needsDetails) x-show="edited" @endunless>
+    <div class="flex items-end" @unless($savesAnswer) x-cloak x-show="edited" @endunless>
         <x-form-button
             type="button"
             class="min-h-11"
@@ -214,11 +224,11 @@
             dusk="save-section-{{ $section->id }}"
             wire:target="saveSection({{ $section->id }})"
         >
-            Save and confirm details
+            {{ $savesAnswer || $question?->answeredBySaving() ? $question->saveLabel() : 'Save the changes' }}
         </x-form-button>
     </div>
-    @if($awaitingApproval && $isTalk)
-        <p class="text-sm text-gray-600">Saving the talk type and speaker publishes the clip, unless it’s a testimony or something else still needs checking.</p>
+    @if($awaitingApproval && $question === $Q::Speaker && count($openQuestions) === 2)
+        <p class="text-sm text-gray-600">Saving the speaker publishes the clip, unless it’s a testimony.</p>
     @elseif($awaitingApproval)
         <p x-cloak x-show="edited" class="text-sm text-gray-600">Saving details won’t publish this clip.</p>
     @endif
@@ -237,8 +247,7 @@
                 </div>
             @endif
             <div x-show="!edited" class="flex flex-wrap gap-2">
-                {{-- Publishing confirms the section as well, so a clip ready to publish has one answer, not two. --}}
-                @if($hasManualReviewAction && ! $canPublish)
+                @if($hasManualReviewAction)
                     <x-form-button
                         type="button"
                         class="min-h-11"
@@ -248,18 +257,16 @@
                         wire:target="confirmSection({{ $section->id }})"
                         loading-label="Confirming..."
                     >
-                        This is correct
+                        {{ $question->yesLabel() }}
                     </x-form-button>
                 @endif
 
                 @if($sectionPublishingEnabled)
                     @if($awaitingApproval)
-                        @if($refusedEdge !== null)
-                            {{-- The refused edge is the question; the clip publishes once its new cut passes. --}}
+                        @if(! in_array($question, [$Q::SongCheck, $Q::Publication], true))
+                            {{-- Another question comes first; the clip is offered for publishing once it is the question. --}}
                         @elseif(!$panel['audio_url'] && !$panel['video_url'])
                             <p class="text-sm">The clip isn’t ready for publication. Check again when the recording is available.</p>
-                        @elseif(!$detailsConfirmed)
-                            <p class="text-sm">Save the talk type and speaker before approving publication.</p>
                         @else
                             <x-form-button
                                 type="button"
@@ -284,10 +291,9 @@
                         @endif
                     @endif
 
-                    @if(in_array($section->publication_status, [
-                        \App\Enums\ServiceSectionPublicationStatus::PendingApproval,
-                        \App\Enums\ServiceSectionPublicationStatus::Approved,
-                    ], true))
+                    @if(($section->publication_status === \App\Enums\ServiceSectionPublicationStatus::PendingApproval
+                            && in_array($question, [$Q::Edge, $Q::SongCheck, $Q::Publication], true))
+                        || $section->publication_status === \App\Enums\ServiceSectionPublicationStatus::Approved)
                         <x-form-button
                             type="button"
                             class="min-h-11"

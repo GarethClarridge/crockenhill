@@ -8,6 +8,7 @@ use App\Actions\FlagSermonRecutShortening;
 use App\Actions\ServiceReview\ConfirmServiceSection;
 use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
+use App\Enums\SectionReviewQuestion;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\User;
@@ -54,7 +55,7 @@ class AcceptSermonRecutShorteningTest extends TestCase
         $user = User::factory()->create();
         $this->mock(ProcessingRunOrchestrator::class)->shouldReceive('resumeAfterManualReview')->once();
 
-        app(ConfirmServiceSection::class)->execute($this->section->fresh(), $user->id);
+        app(ConfirmServiceSection::class)->execute($this->section->fresh(), SectionReviewQuestion::SermonParts, $user->id);
 
         $run = $this->run->fresh();
         $acceptance = $run->processing_metadata->toArray()[FlagSermonRecutShortening::ACCEPTANCE_KEY];
@@ -71,7 +72,7 @@ class AcceptSermonRecutShorteningTest extends TestCase
         $this->section->update(['metadata' => ['confidence_level' => 'high', 'review_flags' => ['some_other_flag']]]);
         $this->mock(ProcessingRunOrchestrator::class)->shouldNotReceive('resumeAfterManualReview');
 
-        app(ConfirmServiceSection::class)->execute($this->section->fresh(), User::factory()->create()->id);
+        app(ConfirmServiceSection::class)->execute($this->section->fresh(), SectionReviewQuestion::SermonParts, User::factory()->create()->id);
 
         $this->assertArrayNotHasKey(FlagSermonRecutShortening::ACCEPTANCE_KEY, $this->run->fresh()->processing_metadata->toArray());
     }

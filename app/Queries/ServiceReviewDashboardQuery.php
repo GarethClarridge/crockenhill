@@ -696,7 +696,8 @@ class ServiceReviewDashboardQuery
                             ->where(function (Builder $query): void {
                                 $query->whereNull('metadata->manual_review->confirmed_at')
                                     ->orWhere('metadata->manual_review->confirmed_at', '');
-                            });
+                            })
+                            ->whereNull('metadata->manual_review->answers->placement');
                     })
                     ->orWhereJsonLength('metadata->song_publication_review->reasons', '>', 0)
                     ->orWhere(function (Builder $query): void {
@@ -764,7 +765,10 @@ class ServiceReviewDashboardQuery
 
     private function hasManualConfirmation(ServiceSection $section): bool
     {
-        return filled(data_get($section->metadata?->toArray() ?? [], 'manual_review.confirmed_at'));
+        $metadata = $section->metadata?->toArray() ?? [];
+
+        // A whole-section confirmation from before 17 December 2026, or an answer that the section is in the right place.
+        return filled(data_get($metadata, 'manual_review.confirmed_at')) || filled(data_get($metadata, 'manual_review.answers.placement.at'));
     }
 
     private function hasSongMatchReview(ServiceSection $section): bool

@@ -7,6 +7,7 @@ namespace Tests\Integration\Services;
 use App\Actions\HoldSectionForContentReview;
 use App\Actions\ServiceReview\ConfirmServiceSection;
 use App\Enums\ContentHoldCheck;
+use App\Enums\SectionReviewQuestion;
 use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
@@ -1298,7 +1299,7 @@ class ServiceSectionSyncServiceTest extends TestCase
     {
         $processingLog = MediaProcessingLog::factory()->livestream()->create();
         $section = $this->heldSection($processingLog, ServiceSectionType::Sermon, sectionOrder: 1, startTime: 600.0, endTime: 1800.0);
-        app(ConfirmServiceSection::class)->execute($section->refresh(), User::factory()->create()->id);
+        app(ConfirmServiceSection::class)->execute($section->refresh(), SectionReviewQuestion::ContentHold, User::factory()->create()->id);
 
         $this->service->sync($processingLog, [
             $this->sectionData(null, 1, ServiceSectionType::Sermon->value, startTime: 590.0, endTime: 1810.0, duration: 1220.0),
@@ -1320,7 +1321,7 @@ class ServiceSectionSyncServiceTest extends TestCase
     {
         $processingLog = MediaProcessingLog::factory()->livestream()->create();
         $section = $this->heldSection($processingLog, ServiceSectionType::Sermon, sectionOrder: 1, startTime: 600.0, endTime: 1800.0);
-        app(ConfirmServiceSection::class)->execute($section->refresh(), User::factory()->create()->id);
+        app(ConfirmServiceSection::class)->execute($section->refresh(), SectionReviewQuestion::ContentHold, User::factory()->create()->id);
 
         $this->service->sync($processingLog, [
             $this->sectionData(null, 1, ServiceSectionType::Song->value, startTime: 60.0, endTime: 180.0, duration: 120.0),
@@ -1424,7 +1425,7 @@ class ServiceSectionSyncServiceTest extends TestCase
     {
         $processingLog = MediaProcessingLog::factory()->livestream()->create();
         $sermon = $this->heldSection($processingLog, ServiceSectionType::Sermon, sectionOrder: 1, startTime: 600.0, endTime: 1800.0);
-        app(ConfirmServiceSection::class)->execute($sermon->refresh(), User::factory()->create()->id);
+        app(ConfirmServiceSection::class)->execute($sermon->refresh(), SectionReviewQuestion::ContentHold, User::factory()->create()->id);
 
         // A prayer is inserted before the sermon, so the sermon moves to order 2.
         $this->service->sync($processingLog, [

@@ -8,6 +8,7 @@ use App\Actions\HoldSectionForContentReview;
 use App\Actions\ReleaseSectionContentHold;
 use App\Actions\ServiceReview\ConfirmServiceSection;
 use App\Enums\ContentHoldCheck;
+use App\Enums\SectionReviewQuestion;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchServiceItem;
@@ -250,7 +251,7 @@ class HoldSectionForContentReviewTest extends TestCase
         $section = $this->section(ServiceSectionType::Sermon);
         app(HoldSectionForContentReview::class)($section, self::REASON, self::EVIDENCE, ContentHoldCheck::Judgement);
 
-        app(ConfirmServiceSection::class)->execute($section->refresh(), User::factory()->create()->id);
+        app(ConfirmServiceSection::class)->execute($section->refresh(), SectionReviewQuestion::ContentHold, User::factory()->create()->id);
 
         $section->refresh();
         $metadata = $section->metadata?->toArray() ?? [];

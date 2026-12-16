@@ -8,6 +8,7 @@ use App\Actions\HoldSectionForContentReview;
 use App\Actions\ServiceReview\ConfirmServiceSection;
 use App\Actions\ServiceReview\MergeAdjacentServiceSections;
 use App\Enums\ContentHoldCheck;
+use App\Enums\SectionReviewQuestion;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Jobs\PrepareSectionPublicationCandidates;
@@ -160,7 +161,7 @@ class MergeAdjacentServiceSectionsTest extends TestCase
         $secondary = $this->songSection($log, 2, 201.0, 260.0);
 
         app(HoldSectionForContentReview::class)($secondary, 'Clip opens on a prayer', 'plan §3.2', ContentHoldCheck::Judgement);
-        app(ConfirmServiceSection::class)->execute($secondary->refresh(), $this->admin->id);
+        app(ConfirmServiceSection::class)->execute($secondary->refresh(), SectionReviewQuestion::ContentHold, $this->admin->id);
 
         $this->action->execute($primary, $secondary->refresh(), $this->admin->id);
 

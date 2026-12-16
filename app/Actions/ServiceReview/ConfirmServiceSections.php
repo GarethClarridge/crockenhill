@@ -6,6 +6,7 @@ namespace App\Actions\ServiceReview;
 
 use App\Models\ChurchService;
 use App\Queries\ServiceReviewDashboardQuery;
+use App\Support\SectionReviewQuestions;
 
 class ConfirmServiceSections
 {
@@ -36,7 +37,15 @@ class ConfirmServiceSections
                 continue;
             }
 
-            $this->confirmSection->execute($section, $userId);
+            // Each section answers only the question it is being asked, and only one a Yes can answer.
+            $question = SectionReviewQuestions::open($section, array_column($this->query->reviewReasons($section), 'key'))[0] ?? null;
+            if ($question === null || $question->yesLabel() === null) {
+                $skippedReasons['asks something else first'] = ($skippedReasons['asks something else first'] ?? 0) + 1;
+
+                continue;
+            }
+
+            $this->confirmSection->execute($section, $question, $userId);
             $confirmedCount++;
         }
 

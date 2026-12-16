@@ -12,6 +12,7 @@ use App\Actions\ServiceReview\MergeInterruptedTalk;
 use App\Actions\ServiceReview\SaveServiceSection;
 use App\Actions\ServiceReview\SetOutputEdge;
 use App\Actions\ServiceReview\SplitServiceSection;
+use App\Enums\SectionReviewQuestion;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
@@ -25,6 +26,7 @@ use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Support\PublicationCandidate;
+use App\Support\SectionReviewQuestions;
 use App\Support\ServiceTimestamp;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -176,6 +178,7 @@ trait ReviewsServiceSections
                 sectionEdits: $edits,
                 speakerEdits: $this->speakerEdits,
                 userId: $this->reviewingUserId(),
+                answering: ($question = $this->currentQuestionFor($section))?->answeredBySaving() ? $question : null,
             );
         } catch (ValidationException $exception) {
             // The action names fields plainly; each control shows the errors bound to its own model.
@@ -225,6 +228,32 @@ trait ReviewsServiceSections
         }
 
         $this->recordOutputEdge($sectionId, $edge, ServiceTimestamp::format($refused['time']));
+    }
+
+    /**
+     * The section's open questions in the order they are asked; the page asks only the first.
+     *
+     * @return list<SectionReviewQuestion>
+     */
+    public function openQuestionsFor(ServiceSection $section): array
+    {
+        return SectionReviewQuestions::open(
+            $section,
+            array_column($this->dashboardQuery->reviewReasons($section), 'key'),
+            $this->refusedEdgeFor($section) !== null,
+        );
+    }
+
+    public function currentQuestionFor(ServiceSection $section): ?SectionReviewQuestion
+    {
+        return $this->openQuestionsFor($section)[0] ?? null;
+    }
+
+    /** Whether Yes on the page answers this question: an unmatched song has no song to say yes to. */
+    public function canAnswerYes(ServiceSection $section, ?SectionReviewQuestion $question): bool
+    {
+        return $question?->yesLabel() !== null
+            && ! ($question === SectionReviewQuestion::SongIdentity && $section->hasUnmatchedSongMatch());
     }
 
     /**
@@ -362,16 +391,18 @@ trait ReviewsServiceSections
 
         $section->loadMissing('churchServiceItem');
 
-        $skipReason = $this->dashboardQuery->confirmationSkipReason($section);
-        if ($skipReason !== null) {
-            $this->warning($this->formatConfirmationSkipReason($skipReason));
+        $question = $this->currentQuestionFor($section);
+        if ($question === null || ! $this->canAnswerYes($section, $question)) {
+            $this->warning($question === null
+                ? 'Nothing is waiting to be answered here.'
+                : 'Answer “'.$question->asked($section->section_type).'” with its own controls.');
 
             return;
         }
 
-        $this->confirmSectionAction->execute($section, $this->reviewingUserId());
+        $this->confirmSectionAction->execute($section, $question, $this->reviewingUserId());
 
-        $this->success('Section confirmed.');
+        $this->success('Answer saved.');
     }
 
     public function confirmAllSections(int $serviceId): void
@@ -700,15 +731,6 @@ trait ReviewsServiceSections
             Str::plural('section', $totalSkipped),
             $reasons
         );
-    }
-
-    protected function formatConfirmationSkipReason(string $skipReason): string
-    {
-        return match ($skipReason) {
-            'speaker review required' => 'Choose a speaker before confirming this section.',
-            'unmatched song' => 'Resolve the song match before confirming this section.',
-            default => 'This section is no longer awaiting manual review.',
-        };
     }
 
     protected function reviewingUserId(): int

@@ -135,8 +135,23 @@
             </div>
             @if($isTalk)
                 <p class="mt-2 text-sm text-gray-600" x-show="!spans().length" x-cloak>
-                    This clip has no verified timing. Enter the ending using the full service recording time below.
+                    This clip has no verified timing. Enter the ending using the full service recording time.
                 </p>
+            @endif
+            {{-- A correction, kept beside the controls that set it rather than asked as a question of its own. --}}
+            @if($isTalk && $question !== $Q::Edge)
+                @if(is_array($boundaryEvidence))
+                    <h3 class="font-semibold">How the recording ends</h3>
+                    @if($boundaryTailText !== '')
+                        <blockquote class="border-l-2 border-gray-300 pl-3">“{{ \Illuminate\Support\Str::length($boundaryTailText) > 280 ? '…'.\Illuminate\Support\Str::substr($boundaryTailText, -280) : $boundaryTailText }}”</blockquote>
+                    @endif
+                    @if(!empty($followingSections[0]['title']))
+                        <p>Next in the service · {{ $followingSections[0]['title'] }}</p>
+                    @endif
+                @endif
+                <x-input label="Where should the talk finish?"
+                        wire:model="sectionEdits.{{ $section->id }}.end_time"
+                        hint="Use minutes:seconds from the service recording. Shortening the clip creates a new version for you to check before publication." />
             @endif
         </details>
         <p role="alert" x-text="error" class="text-sm text-cbc-crimson"></p>

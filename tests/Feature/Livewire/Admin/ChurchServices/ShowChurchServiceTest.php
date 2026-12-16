@@ -130,7 +130,7 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSeeInOrder(['0 of 2 checks complete', 'Which passage was read?', 'Does the plan reflect what happened?'])
+            ->assertSeeInOrder(['0 of 2 checks complete', 'Is this part of the service correct?', 'Does the plan reflect what happened?'])
             ->call('confirmSection', $section->id)
             ->assertSee('1 of 2 checks complete')
             ->assertDontSee('All checks complete')
@@ -402,7 +402,7 @@ class ShowChurchServiceTest extends TestCase
             ->html();
 
         $this->assertStringContainsString('Needs review', $html);
-        $this->assertStringContainsString('Which song was sung?', $html);
+        $this->assertStringContainsString('Is this part of the service correct?', $html);
         $this->assertStringNotContainsString('pipeline-step-3-Review', $html);
     }
 
@@ -728,7 +728,7 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Confirmed: Partner Update')
+            ->assertDontSee('What kind of talk was this?')
             ->assertSet('sectionEdits.'.$section->id.'.talk_type', 'partner_update');
     }
 
@@ -790,7 +790,7 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Does the recording end in the right place?')
+            ->assertSee('How the recording ends')
             ->assertSee('before publication')
             ->assertSee('Let us pray together now.')
             ->assertSee('Where should the talk finish?')
@@ -817,9 +817,9 @@ class ShowChurchServiceTest extends TestCase
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->assertSeeInOrder(['Is this part of the service correct?', 'Confirmed welcome', 'Leave for later', 'Order of service'])
-            ->assertSee('This is correct')
+            ->assertSee('Yes, it’s correct')
             ->call('confirmSection', $section->id)
-            ->assertDispatched('notify', type: 'success', message: 'Section confirmed.')
+            ->assertDispatched('notify', type: 'success', message: 'Answer saved.')
             ->assertSee('All checks complete')
             ->assertDontSee('Confirm these items are correct');
 
@@ -829,6 +829,71 @@ class ShowChurchServiceTest extends TestCase
         $this->assertFalse($fresh?->needs_manual_review);
         $this->assertArrayNotHasKey('review_flags', $metadata);
         $this->assertSame('Confirmed welcome', $fresh?->title);
+    }
+
+    #[Test]
+    public function a_talk_doubted_in_two_ways_is_asked_one_question_at_a_time_and_each_answer_settles_only_its_own(): void
+    {
+        Queue::fake();
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'title' => 'The holy catholic church',
+            'needs_manual_review' => true,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => [
+                'review_reason' => 'talk_speaker_no_match',
+                'review_flags' => ['structure_ensemble_disagrees', 'talk_speaker_review'],
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
+            ],
+        ]);
+
+        $page = Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Is this part of the service correct?')
+            ->assertSee('1 more question about this after this one.')
+            ->assertSee('Yes, it’s correct')
+            ->assertDontSee('Who spoke?')
+            ->assertDontSee('Talk type');
+
+        $page->call('confirmSection', $talk->id)
+            ->assertSee('Who gave this talk?')
+            ->assertSee('Who spoke?')
+            ->assertSee('Save the speaker')
+            ->assertDontSee('Yes, it’s correct');
+        $talk->refresh();
+        $this->assertTrue($talk->needs_manual_review);
+        $this->assertSame(['talk_speaker_review'], $talk->metadata?->toArray()['review_flags']);
+
+        $page->set("speakerEdits.{$talk->id}.speaker_name", 'Visiting Speaker')
+            ->call('saveSection', $talk->id);
+        $talk->refresh();
+        $this->assertSame('Visiting Speaker', $talk->publicationTalkSpeaker()['preacher_name'] ?? null);
+        $this->assertFalse($talk->needs_manual_review);
+        $this->assertEqualsCanonicalizing(['placement', 'speaker'], array_keys($talk->metadata?->toArray()['manual_review']['answers']));
+    }
+
+    #[Test]
+    public function publishing_waits_for_the_questions_before_it(): void
+    {
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'needs_manual_review' => false,
+            'extracted_video_path' => 'sermons/sections/talk.mp4',
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
+        ]);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertDontSee('Publish this clip')
+            ->assertDontSee('Don’t publish this clip')
+            ->call('approve', $talk->id)
+            ->assertDispatched('notify', type: 'error', message: 'Answer “What kind of talk was this?” first.');
+
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $talk->fresh()?->publication_status);
     }
 
     #[Test]
@@ -1182,19 +1247,31 @@ class ShowChurchServiceTest extends TestCase
     }
 
     #[Test]
-    public function a_pending_talk_says_saving_its_type_and_speaker_publishes_it(): void
+    public function a_pending_talk_asks_its_type_then_says_saving_its_speaker_publishes_it(): void
     {
         [$service, $run] = $this->workbenchServiceWithRun();
-        ServiceSection::factory()->create([
+        $talk = ServiceSection::factory()->create([
             'media_processing_log_id' => $run->id,
             'section_type' => ServiceSectionType::ShortTalk,
+            'needs_manual_review' => false,
             'extracted_video_path' => 'sermons/sections/talk.mp4',
             'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
         ]);
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Saving the talk type and speaker publishes the clip, unless it’s a testimony or something else still needs checking.')
+            ->assertSee('What kind of talk was this?')
+            ->assertSee('Save the talk type')
+            ->assertDontSee('Who spoke?')
+            ->assertDontSee('Saving the speaker publishes the clip');
+
+        $talk->update(['metadata' => ['talk_type' => ['reviewed' => ['value' => 'childrens_talk']]]]);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Who spoke?')
+            ->assertDontSee('Talk type')
+            ->assertSee('Saving the speaker publishes the clip, unless it’s a testimony.')
             ->assertDontSee('Saving details won’t publish this clip.');
     }
 
@@ -2026,6 +2103,7 @@ class ShowChurchServiceTest extends TestCase
             'extracted_audio_path' => 'sermons/audio/speaker-test.mp3',
             'metadata' => [
                 'review_reason' => 'talk_speaker_ambiguous',
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
                 'talk_speaker' => [
                     'predicted' => ['outcome' => 'ambiguous', 'preacher_name' => 'Unknown', 'confidence' => 0.5, 'reason' => 'Too close to call.'],
                 ],
@@ -2068,6 +2146,7 @@ class ShowChurchServiceTest extends TestCase
             'section_type' => ServiceSectionType::ShortTalk->value,
             'title' => "Children's Talk",
             'needs_manual_review' => true,
+            'metadata' => ['review_reason' => 'talk_speaker_no_match', 'talk_type' => ['reviewed' => ['value' => 'childrens_talk']]],
         ]);
 
         $html = Livewire::actingAs($this->admin)

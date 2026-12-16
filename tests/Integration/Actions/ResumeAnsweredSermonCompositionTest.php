@@ -9,6 +9,7 @@ use App\Actions\ServiceReview\ResumeAnsweredSermonComposition;
 use App\Actions\ServiceReview\SetOutputEdge;
 use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
+use App\Enums\SectionReviewQuestion;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\User;
@@ -62,7 +63,7 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
         $this->mock(ProcessingRunOrchestrator::class)->shouldReceive('resumeAfterManualReview')->once();
         $user = User::factory()->create();
 
-        app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), $user->id);
+        app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), SectionReviewQuestion::SermonParts, $user->id);
 
         $run = $this->run->fresh();
         $this->assertSame(ProcessingStatus::Pending, $run->status);
@@ -75,7 +76,7 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
         $this->composes(requiresReview: true);
         $this->mock(ProcessingRunOrchestrator::class)->shouldNotReceive('resumeAfterManualReview');
 
-        app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), User::factory()->create()->id);
+        app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), SectionReviewQuestion::SermonParts, User::factory()->create()->id);
 
         $this->assertTrue($this->run->fresh()->requiresManualSermonReview());
     }
@@ -94,7 +95,7 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
         $this->composes(requiresReview: true);
         $this->mock(ProcessingRunOrchestrator::class)->shouldNotReceive('resumeAfterManualReview');
 
-        app(ConfirmServiceSection::class)->execute($song->fresh(), User::factory()->create()->id);
+        app(ConfirmServiceSection::class)->execute($song->fresh(), SectionReviewQuestion::Placement, User::factory()->create()->id);
 
         $this->assertTrue($this->run->fresh()->requiresManualSermonReview());
     }
@@ -105,13 +106,13 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
     {
         $reading = $this->settledCompositionWaitingOnAFlaggedReading();
         $user = User::factory()->create();
-        app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), $user->id);
+        app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), SectionReviewQuestion::SermonParts, $user->id);
         $this->assertTrue($this->run->fresh()->requiresManualSermonReview());
         $this->mock(ProcessingRunOrchestrator::class)->shouldReceive('resumeAfterManualReview')->once();
 
-        app(ConfirmServiceSection::class)->execute($reading->fresh(), $user->id);
+        app(ConfirmServiceSection::class)->execute($reading->fresh(), SectionReviewQuestion::Placement, $user->id);
         // Replaying the same answer neither dispatches a second extraction nor loses the confirmation.
-        app(ConfirmServiceSection::class)->execute($reading->fresh(), $user->id);
+        app(ConfirmServiceSection::class)->execute($reading->fresh(), SectionReviewQuestion::Placement, $user->id);
 
         $run = $this->run->fresh();
         $this->assertFalse($run->requiresManualSermonReview());
@@ -149,7 +150,7 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
         $user = User::factory()->create();
 
         try {
-            app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), $user->id);
+            app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), SectionReviewQuestion::SermonParts, $user->id);
             $this->fail('The refused dispatch should reach the operator.');
         } catch (RuntimeException $exception) {
             $this->assertSame('Connection refused', $exception->getMessage());
@@ -181,7 +182,7 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
         $this->composes(requiresReview: false);
         $this->mock(ProcessingRunOrchestrator::class)->shouldNotReceive('resumeAfterManualReview');
 
-        app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), User::factory()->create()->id);
+        app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), SectionReviewQuestion::SermonParts, User::factory()->create()->id);
 
         $this->assertTrue($this->run->fresh()->requiresManualSermonReview());
     }
@@ -196,7 +197,7 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
         $reading = $this->settledCompositionWaitingOnAFlaggedReading();
         $this->mock(ProcessingRunOrchestrator::class)->shouldNotReceive('resumeAfterManualReview');
 
-        app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), User::factory()->create()->id);
+        app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), SectionReviewQuestion::SermonParts, User::factory()->create()->id);
 
         $run = $this->run->fresh();
         $this->assertFalse(app(SermonExtractionPlanResolver::class)->compose($run, persist: false)['requires_review']);

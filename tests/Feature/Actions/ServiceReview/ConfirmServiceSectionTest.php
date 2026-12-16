@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Actions\ServiceReview;
 
+use App\Actions\HoldSectionForContentReview;
 use App\Actions\ServiceReview\ConfirmServiceSection;
+use App\Enums\SectionReviewQuestion;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
@@ -47,7 +49,7 @@ class ConfirmServiceSectionTest extends TestCase
             ],
         ]);
 
-        $this->action->execute($section, $this->admin->id);
+        $this->action->execute($section, SectionReviewQuestion::Placement, $this->admin->id);
 
         $fresh = $section->fresh();
         $metadata = $fresh?->metadata?->toArray() ?? [];
@@ -56,8 +58,9 @@ class ConfirmServiceSectionTest extends TestCase
         $this->assertArrayNotHasKey('review_reason', $metadata);
         $this->assertArrayNotHasKey('review_flags', $metadata);
         $this->assertSame('value', $metadata['manual_review']['previous'] ?? null);
-        $this->assertSame($this->admin->id, $metadata['manual_review']['confirmed_by_user_id'] ?? null);
-        $this->assertNotEmpty($metadata['manual_review']['confirmed_at'] ?? null);
+        $this->assertSame($this->admin->id, $metadata['manual_review']['answers']['placement']['by_user_id'] ?? null);
+        $this->assertNotEmpty($metadata['manual_review']['answers']['placement']['at'] ?? null);
+        $this->assertArrayNotHasKey('confirmed_at', $metadata['manual_review']);
     }
 
     #[Test]
@@ -73,7 +76,7 @@ class ConfirmServiceSectionTest extends TestCase
             'metadata' => ['review_flags' => ['song_alignment_inferred']],
         ]);
 
-        $this->action->execute($section, $this->admin->id);
+        $this->action->execute($section, SectionReviewQuestion::SongIdentity, $this->admin->id);
 
         $fresh = $section->fresh();
         $metadata = $fresh?->metadata?->toArray() ?? [];
@@ -95,7 +98,7 @@ class ConfirmServiceSectionTest extends TestCase
             'needs_manual_review' => true,
         ]);
 
-        $this->action->execute($section, $this->admin->id);
+        $this->action->execute($section, SectionReviewQuestion::SongIdentity, $this->admin->id);
 
         $fresh = $section->fresh();
         $metadata = $fresh?->metadata?->toArray() ?? [];
@@ -123,6 +126,68 @@ class ConfirmServiceSectionTest extends TestCase
         app(SermonExtractionPlanResolver::class)->compose($log);
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('Resolve the sermon membership');
-        $this->action->execute($sermon->fresh(), $this->admin->id);
+        $this->action->execute($sermon->fresh(), SectionReviewQuestion::SermonParts, $this->admin->id);
+    }
+
+    #[Test]
+    public function answering_who_spoke_leaves_a_doubt_about_the_talks_placement_open(): void
+    {
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'needs_manual_review' => true,
+            'metadata' => [
+                'review_reason' => 'talk_speaker_no_match',
+                'review_flags' => ['structure_ensemble_disagrees', 'talk_speaker_review'],
+            ],
+        ]);
+
+        $this->action->execute($talk, SectionReviewQuestion::Speaker, $this->admin->id);
+
+        $fresh = $talk->fresh();
+        $metadata = $fresh?->metadata?->toArray() ?? [];
+        $this->assertTrue($fresh?->needs_manual_review);
+        $this->assertSame(['structure_ensemble_disagrees'], $metadata['review_flags']);
+        $this->assertSame('structure_ensemble_disagrees', $metadata['review_reason']);
+        $this->assertNotEmpty($metadata['manual_review']['answers']['speaker']['at'] ?? null);
+        $this->assertArrayNotHasKey('placement', $metadata['manual_review']['answers']);
+    }
+
+    #[Test]
+    public function saying_a_section_is_in_the_right_place_never_releases_a_proven_content_defect(): void
+    {
+        $sermon = ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
+            'section_type' => ServiceSectionType::Sermon->value,
+            'needs_manual_review' => true,
+            'metadata' => ['review_flags' => ['structure_ensemble_disagrees', HoldSectionForContentReview::FLAG]],
+        ]);
+
+        $this->action->execute($sermon, SectionReviewQuestion::Placement, $this->admin->id);
+
+        $fresh = $sermon->fresh();
+        $this->assertTrue($fresh?->needs_manual_review);
+        $this->assertSame([HoldSectionForContentReview::FLAG], $fresh?->metadata?->toArray()['review_flags']);
+    }
+
+    #[Test]
+    public function saying_a_song_is_in_the_right_place_does_not_answer_its_song_check(): void
+    {
+        $song = ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
+            'section_type' => ServiceSectionType::Song->value,
+            'needs_manual_review' => true,
+            'metadata' => [
+                'review_flags' => ['structure_low_confidence'],
+                'song_publication_review' => [
+                    'decided_at' => now()->subDay()->toIso8601String(),
+                    'reasons' => [['kind' => 'song_quiet_introduction', 'detail' => 'Quiet start.']],
+                ],
+            ],
+        ]);
+
+        $this->action->execute($song, SectionReviewQuestion::Placement, $this->admin->id);
+
+        $this->assertTrue($song->fresh()?->needs_manual_review);
     }
 }

@@ -86,11 +86,11 @@ class ChurchServiceEvidenceReviewTest extends DuskTestCase
                 $field = "#sectionEdits-{$talk->id}-end_time";
                 $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
                     ->visit("/admin/services/{$service->id}")
+                    ->click("@adjust-{$talk->id}")
                     ->waitFor($field)
                     ->assertInputValue($field, '12:30.000')
                     ->press('Play last 20 seconds')
-                    ->waitUntil("document.querySelector('[data-check] audio').currentTime >= 10")
-                    ->click("@adjust-{$talk->id}");
+                    ->waitUntil("document.querySelector('[data-check] audio').currentTime >= 10");
                 $browser->script("const audio = document.querySelector('[data-check] audio'); audio.pause(); audio.currentTime = 25");
                 $browser->waitUntil("document.querySelector('[data-check] audio').currentTime === 25")
                     ->press('End here')

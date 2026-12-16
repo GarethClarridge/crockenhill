@@ -26,9 +26,11 @@ use Throwable;
  * first. A song awaiting approval without the boolean is held by its status, as
  * publication holds it, and is not this rule's concern.
  *
- * The reasons stay on the section after an operator answers it — confirming the section
+ * The reasons stay on the section after an operator answers it — answering its song check
  * and approving the clip both leave them — so a reason decided before the operator's
- * latest answer has been answered and keeps nothing.
+ * latest answer has been answered and keeps nothing. Answers to the section's other
+ * questions (where it is, which song) do not answer its check; a whole-section
+ * confirmation from before 17 December 2026 still does.
  */
 final class SongPublicationReviewHold
 {
@@ -56,6 +58,7 @@ final class SongPublicationReviewHold
 
         $answeredAt = array_filter([
             self::instant(data_get($metadata, 'manual_review.confirmed_at')),
+            self::instant(data_get($metadata, 'manual_review.answers.song_check.at')),
             self::instant(data_get($metadata, 'publication.approved_at')),
         ]);
 

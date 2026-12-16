@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Actions\ServiceReview;
 
-use App\Actions\HoldSectionForContentReview;
 use App\Data\ServiceSectionMetadata;
+use App\Enums\SectionReviewQuestion;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
@@ -44,6 +44,9 @@ class SaveServiceSection
      *
      * @param  array<int, array{section_type:string,title:string,end_time?:string|int|float|null,talk_type?:string|null,talk_series?:string|null,church_service_item_id?:string|null}>  $sectionEdits
      * @param  array<int, array{preacher_id:string,speaker_name:string}>  $speakerEdits
+     * @param  SectionReviewQuestion|null  $answering  The question on screen that this save answers. Only its flags
+     *                                                 clear, and a talk's type or speaker is stored only when it is the
+     *                                                 question; null saves corrections and answers nothing.
      *
      * @throws ValidationException
      */
@@ -52,6 +55,7 @@ class SaveServiceSection
         array $sectionEdits,
         array $speakerEdits,
         int $userId,
+        ?SectionReviewQuestion $answering = null,
     ): void {
         $section->loadMissing('churchServiceItem');
 
@@ -113,6 +117,7 @@ class SaveServiceSection
             $originalEndTime,
             $originalStartTime,
             $itemChanged,
+            $answering,
         ): void {
             $targetType = ServiceSectionType::tryFrom($payload['section_type']);
             $item = ($itemChanged || $targetType !== $originalSectionType) && is_numeric($payload['church_service_item_id']) ? ChurchServiceItem::query()->find((int) $payload['church_service_item_id']) : null;
@@ -127,7 +132,7 @@ class SaveServiceSection
                 ));
             }
 
-            if ($targetType === ServiceSectionType::ShortTalk) {
+            if ($targetType === ServiceSectionType::ShortTalk && $answering === SectionReviewQuestion::Speaker) {
                 $existingSpeaker = $section->publicationTalkSpeaker();
                 $speakerName = trim($payload['speaker_name']);
                 $preacherId = $payload['preacher_id'];
@@ -218,35 +223,36 @@ class SaveServiceSection
             $section->metadata = ServiceSectionMetadata::fromArray($metadata);
         }
 
-        if ($section->section_type === ServiceSectionType::ShortTalk) {
+        if ($section->section_type === ServiceSectionType::ShortTalk && $answering === SectionReviewQuestion::Speaker) {
             $this->speakerService->storeManualReview(
                 $section,
                 $this->normalizeSpeakerPreacherId($validated['preacher_id']),
                 $validated['speaker_name'],
                 $userId
             );
-        } else {
+        } elseif ($section->section_type !== ServiceSectionType::ShortTalk) {
             unset($metadata['talk_speaker']);
             $section->metadata = ServiceSectionMetadata::fromArray($metadata);
         }
 
-        $section->metadata = ServiceSectionMetadata::fromArray($this->withReviewedTalkType(
-            $section->metadata?->toArray() ?? [],
-            $section->section_type,
-            $validated['talk_type'] ?? null,
-            $userId,
-            $validated['talk_series'] ?? null,
-        ));
+        if ($section->section_type !== ServiceSectionType::ShortTalk || $answering === SectionReviewQuestion::TalkType) {
+            $section->metadata = ServiceSectionMetadata::fromArray($this->withReviewedTalkType(
+                $section->metadata?->toArray() ?? [],
+                $section->section_type,
+                $validated['talk_type'] ?? null,
+                $userId,
+                $validated['talk_series'] ?? null,
+            ));
+        }
 
-        $compositionOnly = is_string($validated['sermon_section_ids'] ?? null);
-        $heldFlags = $section->metadata->reviewFlags;
-        $held = $compositionOnly && HoldSectionForContentReview::isHeld($heldFlags);
-        $this->confirmSection->apply($section, $userId);
-        if ($held) {
-            $metadata = $section->metadata?->toArray() ?? [];
-            $metadata['review_flags'] = $heldFlags;
-            $section->metadata = ServiceSectionMetadata::fromArray($metadata);
-            $section->needs_manual_review = true;
+        // One save answers one question: the one on screen. A content hold, a doubt about the
+        // section's place or a speaker still to name stays open for its own turn (17 December 2026).
+        if ($answering !== null) {
+            $this->confirmSection->apply($section, $answering, $userId);
+        }
+        // "Not a talk" publishes nothing, so who gave it is no longer a question: it is withdrawn, not answered.
+        if ($answering === SectionReviewQuestion::TalkType && $section->isWithheldTalk()) {
+            $this->confirmSection->apply($section, SectionReviewQuestion::Speaker, $userId);
         }
 
         if ($boundaryChanged) {
@@ -295,7 +301,9 @@ class SaveServiceSection
 
         $section->save();
         $this->recomposeIfChanged($section, $compositionChanged);
-        app(AnsweredTalkPublication::class)->afterAnswer($section);
+        if (! $section->needs_manual_review) {
+            app(AnsweredTalkPublication::class)->afterAnswer($section);
+        }
     }
 
     /**

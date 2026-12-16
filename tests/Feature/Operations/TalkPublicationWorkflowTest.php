@@ -7,6 +7,7 @@ namespace Tests\Feature\Operations;
 use App\Actions\Publication\ApproveSectionForPublication;
 use App\Actions\ServiceReview\SaveServiceSection;
 use App\Enums\AudioProfile;
+use App\Enums\SectionReviewQuestion;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionStatus;
@@ -146,6 +147,7 @@ class TalkPublicationWorkflowTest extends TestCase
             [$section->id => ['section_type' => ServiceSectionType::ShortTalk->value, 'title' => 'Short talk', 'talk_type' => $talkType->value]],
             [$section->id => ['preacher_id' => (string) $preacher->id, 'speaker_name' => '']],
             $operator->id,
+            SectionReviewQuestion::TalkType,
         );
         $section->refresh();
         $this->assertSame($talkType, $section->publicationTalkType());

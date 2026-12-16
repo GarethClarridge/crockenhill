@@ -8,6 +8,7 @@ use App\Actions\HoldSectionForContentReview;
 use App\Actions\ProposeTalkType;
 use App\Actions\ServiceReview\SaveServiceSection;
 use App\Data\TalkTypeProposal;
+use App\Enums\SectionReviewQuestion;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -63,8 +64,51 @@ class SaveServiceSectionTest extends TestCase
             sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'Conference report', 'talk_type' => 'church_update']],
             speakerEdits: [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::TalkType,
         );
         $this->assertSame(TalkType::ChurchUpdate, $section->refresh()->publicationTalkType());
+    }
+
+    #[Test]
+    public function saving_who_spoke_answers_only_that_and_records_no_talk_type(): void
+    {
+        $section = $this->shortTalk([
+            'review_reason' => 'talk_speaker_no_match',
+            'review_flags' => ['structure_ensemble_disagrees', 'talk_speaker_review'],
+        ]);
+
+        $this->action->execute(
+            section: $section,
+            sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'The creed', 'talk_type' => 'childrens_talk']],
+            speakerEdits: [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
+            userId: $this->admin->id,
+            answering: SectionReviewQuestion::Speaker,
+        );
+
+        $section->refresh();
+        $this->assertSame('Visiting Speaker', $section->publicationTalkSpeaker()['preacher_name'] ?? null);
+        $this->assertNull($section->metadata?->talkType?->reviewed);
+        $this->assertTrue($section->needs_manual_review);
+        $this->assertSame(['structure_ensemble_disagrees'], $section->metadata?->toArray()['review_flags']);
+    }
+
+    #[Test]
+    public function saving_the_talk_type_records_no_speaker(): void
+    {
+        $section = $this->shortTalk(['review_flags' => ['talk_speaker_review']]);
+
+        $this->action->execute(
+            section: $section,
+            sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'News', 'talk_type' => 'church_update']],
+            speakerEdits: [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
+            userId: $this->admin->id,
+            answering: SectionReviewQuestion::TalkType,
+        );
+
+        $section->refresh();
+        $this->assertSame(TalkType::ChurchUpdate, $section->publicationTalkType());
+        $this->assertNull($section->publicationTalkSpeaker());
+        $this->assertSame(['talk_speaker_review'], $section->metadata?->toArray()['review_flags']);
     }
 
     #[Test]
@@ -76,6 +120,7 @@ class SaveServiceSectionTest extends TestCase
             sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'Undecided talk', 'talk_type' => 'none']],
             speakerEdits: [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::TalkType,
         );
         $section->refresh();
         $this->assertSame('none', $section->metadata?->talkType?->reviewed['value']);
@@ -104,6 +149,7 @@ class SaveServiceSectionTest extends TestCase
             sectionEdits: [$section->id => ['section_type' => ServiceSectionType::Prayer->value, 'title' => 'Pastoral Prayer']],
             speakerEdits: [],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::Placement,
         );
 
         $section->refresh();
@@ -383,6 +429,7 @@ class SaveServiceSectionTest extends TestCase
             sectionEdits: [$section->id => ['section_type' => ServiceSectionType::ShortTalk->value, 'title' => "Children's Talk"]],
             speakerEdits: [$section->id => ['preacher_id' => (string) $preacher->id, 'speaker_name' => '']],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::Speaker,
         );
 
         $section->refresh();
@@ -526,6 +573,7 @@ class SaveServiceSectionTest extends TestCase
             sectionEdits: [$section->id => ['section_type' => ServiceSectionType::ShortTalk->value, 'title' => "Children's Talk"]],
             speakerEdits: [$section->id => ['preacher_id' => (string) $preacher->id, 'speaker_name' => '']],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::Placement,
         );
 
         $section->refresh();
@@ -553,6 +601,7 @@ class SaveServiceSectionTest extends TestCase
             sectionEdits: [$section->id => ['section_type' => ServiceSectionType::ShortTalk->value, 'title' => "Children's Talk"]],
             speakerEdits: [$section->id => ['preacher_id' => '', 'speaker_name' => '']],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::Speaker,
         );
     }
 
@@ -621,6 +670,7 @@ class SaveServiceSectionTest extends TestCase
             sectionEdits: [$section->id => ['section_type' => ServiceSectionType::ShortTalk->value, 'title' => 'Mission update', 'talk_type' => 'partner_update']],
             speakerEdits: [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::TalkType,
         );
 
         $talkType = $section->refresh()->metadata?->talkType;
@@ -642,6 +692,7 @@ class SaveServiceSectionTest extends TestCase
             sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'El Shaddai', 'talk_type' => 'childrens_talk', 'talk_series' => '  Names of God ']],
             speakerEdits: [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::TalkType,
         );
 
         $section->refresh();
@@ -697,14 +748,14 @@ class SaveServiceSectionTest extends TestCase
         $section = $this->shortTalk(['talk_type' => ['reviewed' => ['value' => 'childrens_talk', 'series' => 'Names of God']]]);
         $edit = ['section_type' => 'short_talk', 'title' => 'El Shaddai'];
 
-        $this->action->execute($section, [$section->id => $edit], [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']], $this->admin->id);
+        $this->action->execute($section, [$section->id => $edit], [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']], $this->admin->id, SectionReviewQuestion::TalkType);
         $this->assertSame('Names of God', $section->refresh()->publicationTalkSeries());
         $signature = $section->classificationSignature();
 
-        $this->action->execute($section, [$section->id => $edit + ['talk_series' => 'Names of God']], [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']], $this->admin->id);
+        $this->action->execute($section, [$section->id => $edit + ['talk_series' => 'Names of God']], [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']], $this->admin->id, SectionReviewQuestion::TalkType);
         $unchanged = $section->refresh()->classificationSignature();
 
-        $this->action->execute($section, [$section->id => $edit + ['talk_series' => '']], [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']], $this->admin->id);
+        $this->action->execute($section, [$section->id => $edit + ['talk_series' => '']], [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']], $this->admin->id, SectionReviewQuestion::TalkType);
         $this->assertNull($section->refresh()->publicationTalkSeries());
         $this->assertNotSame($unchanged, $section->classificationSignature());
         $this->assertSame($signature, $unchanged);
@@ -720,6 +771,7 @@ class SaveServiceSectionTest extends TestCase
             sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'El Shaddai', 'talk_type' => 'childrens_talk', 'talk_series' => 'Names of God']],
             speakerEdits: [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::TalkType,
         );
         $section->refresh();
         $signature = $section->classificationSignature();
@@ -743,7 +795,7 @@ class SaveServiceSectionTest extends TestCase
      * speaker reasons and every review flag the save confirms; the talk type is a second answer.
      */
     #[Test]
-    public function naming_the_speaker_settles_both_speaker_reasons_and_the_type_is_a_separate_answer(): void
+    public function naming_the_speaker_settles_both_speaker_reasons_and_the_type_and_placement_are_separate_answers(): void
     {
         config(['media-processing.speaker_identification.provider' => 'resemblyzer', 'media-processing.speaker_identification.model_version' => 'v1.0']);
         SpeakerProfile::factory()->create(['provider' => 'resemblyzer', 'model_version' => 'v1.0']);
@@ -761,14 +813,25 @@ class SaveServiceSectionTest extends TestCase
             sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'A talk']],
             speakerEdits: [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::Speaker,
         );
-        $this->assertSame(['talk_type_review'], $reasons());
+        $this->assertSame(['needs_manual_review:structure_ensemble_disagrees', 'talk_type_review'], $reasons());
 
         $this->action->execute(
             section: $section,
             sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'A talk', 'talk_type' => 'testimony']],
             speakerEdits: [],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::TalkType,
+        );
+        $this->assertSame(['needs_manual_review:structure_ensemble_disagrees'], $reasons());
+
+        $this->action->execute(
+            section: $section,
+            sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'A talk']],
+            speakerEdits: [],
+            userId: $this->admin->id,
+            answering: SectionReviewQuestion::Placement,
         );
         $this->assertFalse(app(ServiceReviewDashboardQuery::class)->isReviewCandidate($section->refresh()));
     }
@@ -790,6 +853,7 @@ class SaveServiceSectionTest extends TestCase
             sectionEdits: [$notATalk->id => ['section_type' => 'short_talk', 'title' => 'Show and tell', 'talk_type' => 'none']],
             speakerEdits: [$notATalk->id => ['preacher_id' => '', 'speaker_name' => '']],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::TalkType,
         );
 
         $notATalk->refresh();
@@ -798,12 +862,21 @@ class SaveServiceSectionTest extends TestCase
         $this->assertSame('no_match', $notATalk->metadata->toArray()['talk_speaker']['predicted']['outcome'], 'the prediction is kept');
         $this->assertFalse($this->isCandidate($notATalk));
 
+        $this->action->execute(
+            section: $familyTalk,
+            sectionEdits: [$familyTalk->id => ['section_type' => 'short_talk', 'title' => "Children's talk", 'talk_type' => 'childrens_talk']],
+            speakerEdits: [$familyTalk->id => ['preacher_id' => '', 'speaker_name' => '']],
+            userId: $this->admin->id,
+            answering: SectionReviewQuestion::TalkType,
+        );
+
         try {
             $this->action->execute(
                 section: $familyTalk,
-                sectionEdits: [$familyTalk->id => ['section_type' => 'short_talk', 'title' => "Children's talk", 'talk_type' => 'childrens_talk']],
+                sectionEdits: [$familyTalk->id => ['section_type' => 'short_talk', 'title' => "Children's talk"]],
                 speakerEdits: [$familyTalk->id => ['preacher_id' => '', 'speaker_name' => '']],
                 userId: $this->admin->id,
+                answering: SectionReviewQuestion::Speaker,
             );
             $this->fail('A family talk still needs a speaker.');
         } catch (ValidationException $exception) {
@@ -869,8 +942,18 @@ class SaveServiceSectionTest extends TestCase
         $this->action->execute(
             section: $section,
             sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'A talk', 'talk_type' => 'childrens_talk']],
+            speakerEdits: [],
+            userId: $this->admin->id,
+            answering: SectionReviewQuestion::TalkType,
+        );
+        Bus::assertNotDispatched(AutoPublishServiceSection::class);
+
+        $this->action->execute(
+            section: $section->refresh(),
+            sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'A talk']],
             speakerEdits: [$section->id => ['preacher_id' => '', 'speaker_name' => 'Visiting Speaker']],
             userId: $this->admin->id,
+            answering: SectionReviewQuestion::Speaker,
         );
 
         Bus::assertDispatched(AutoPublishServiceSection::class, fn (AutoPublishServiceSection $job): bool => $job->serviceSectionId === $section->id && ! $job->publishWithinChain);
