@@ -45,6 +45,23 @@
             <p>We couldn’t identify the song. Check its title and choose the right item from the plan if you recognise it.</p>
         @endif
     @endforeach
+    @if(isset($sectionCheckFocus[$section->id]) && $sectionCheckFocus[$section->id]['player']['previews'] !== [])
+        @php
+            $checkPlayer = $sectionCheckFocus[$section->id]['player'];
+            $checkWhole = $sectionCheckFocus[$section->id]['focus']['whole'];
+            $checkKey = 'section-'.$section->id;
+        @endphp
+        <div class="space-y-3" data-section-check-previews="{{ $section->id }}"
+            x-data="{ @include('livewire.admin.church-services.partials.recording-player-state', ['player' => $checkPlayer, 'playerKey' => $checkKey]) }"
+            x-on:ensemble-playing.window="if ($event.detail !== @js($checkKey)) pause()">
+            @include('livewire.admin.church-services.partials.recording-previews', [
+                'player' => $checkPlayer,
+                'whole' => $checkWhole,
+                'canPlayWhole' => $checkPlayer['source'] === 'recording',
+            ])
+        </div>
+        <p class="text-sm font-medium text-gray-900">The clip as it will be published</p>
+    @endif
     @include('livewire.admin.church-services.partials.clip-preview')
     @if($isTalk)
         <div class="grid gap-3 rounded-lg border border-cbc-teal/20 bg-cbc-teal-light/10 p-3 md:grid-cols-2">

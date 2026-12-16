@@ -29,9 +29,11 @@ use App\Models\User;
 use App\Presenters\ChurchServiceShowPresenter;
 use App\Presenters\EnsembleAnswerWording;
 use App\Queries\ChurchServiceProcessingRunQuery;
+use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\Structure\EnsembleQuestionFocus;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\ChurchService\Structure\InteriorSpeechCoverage;
+use App\Services\ChurchService\Structure\SectionCheckFocus;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Support\ServiceTimestamp;
@@ -140,6 +142,12 @@ class ShowChurchService extends Component
         $checks = $this->reviewChecks($readModel, $ensembleReviewPanels, $evidenceProposals->isNotEmpty());
         $this->reviewKeys = array_values(array_unique([...$this->reviewKeys, ...array_keys($checks)]));
 
+        $recordingAudio = collect($readModel->processingRunViews)
+            ->pluck('run')
+            ->filter(fn (MediaProcessingLog $run): bool => collect(ServiceArtifactStorage::recordedFor($run))->contains('kind', 'audio'))
+            ->mapWithKeys(fn (MediaProcessingLog $run): array => [$run->id => route('admin.recordings.service-audio', $run)])
+            ->all();
+
         $dateHeading = $this->churchService->date->format('l j F Y');
         $serviceLabel = $this->churchService->service->label().' service';
 
@@ -155,11 +163,8 @@ class ShowChurchService extends Component
             'ensembleReviewPanels' => $ensembleReviewPanels,
             'ensembleQuestionsBySection' => $this->ensembleQuestionsBySection($ensembleReviewPanels),
             'checks' => $checks,
-            'recordingAudio' => collect($readModel->processingRunViews)
-                ->pluck('run')
-                ->filter(fn (MediaProcessingLog $run): bool => collect(ServiceArtifactStorage::recordedFor($run))->contains('kind', 'audio'))
-                ->mapWithKeys(fn (MediaProcessingLog $run): array => [$run->id => route('admin.recordings.service-audio', $run)])
-                ->all(),
+            'recordingAudio' => $recordingAudio,
+            'sectionCheckFocus' => $this->sectionCheckFocus($readModel, $checks, $recordingAudio),
             'ensembleSectionTypes' => array_map(
                 static fn (ServiceSectionType $type): array => ['id' => $type->value, 'name' => $type->label()],
                 ServiceSectionType::cases(),
@@ -223,6 +228,58 @@ class ShowChurchService extends Component
         }
 
         return $checks;
+    }
+
+    /**
+     * The stretches of recording that answer each section check, played from the archived
+     * recording; without it, the transcript alone. Review question redesign step 3.
+     *
+     * @param  array<string, array<string, mixed>>  $checks
+     * @param  array<int, string>  $recordingAudio
+     * @return array<int, array{focus: array<string, mixed>, player: array<string, mixed>}>
+     */
+    private function sectionCheckFocus(ChurchServiceShowReadModel $readModel, array $checks, array $recordingAudio): array
+    {
+        $byRun = collect($readModel->processingRunViews)->keyBy(static fn ($recording): int => $recording->run->id);
+        $cuesByRun = [];
+        $result = [];
+
+        foreach ($checks as $check) {
+            $sectionId = $check['section'] ?? null;
+            $panel = is_int($sectionId) ? ($readModel->sectionReviewPanels[$sectionId] ?? null) : null;
+            $run = $byRun->get($check['run'] ?? null)?->run;
+
+            if ($panel === null || ! $run instanceof MediaProcessingLog) {
+                continue;
+            }
+
+            if (! array_key_exists($run->id, $cuesByRun)) {
+                try {
+                    $cuesByRun[$run->id] = app(OutputEdgeWordTimings::class)->cues($run);
+                } catch (\Throwable) {
+                    $cuesByRun[$run->id] = [];
+                }
+            }
+
+            /** @var ServiceSection $section */
+            $section = $panel['section'];
+            $metadata = $section->metadata?->toArray() ?? [];
+            $songRisks = data_get($metadata, 'song_publication_review.reasons');
+            $focus = SectionCheckFocus::focus(
+                ['type' => $section->section_type->value, 'start' => (float) $section->start_time, 'end' => (float) $section->end_time],
+                array_map('strval', array_column($panel['reasons'], 'key')),
+                is_array($songRisks) ? array_values(array_filter($songRisks, 'is_array')) : [],
+                $cuesByRun[$run->id],
+                null,
+            );
+
+            $result[$section->id] = [
+                'focus' => $focus,
+                'player' => $this->ensemblePlayer($focus['previews'], $recordingAudio[$run->id] ?? null, null),
+            ];
+        }
+
+        return $result;
     }
 
     /** @param list<string> $reasons */

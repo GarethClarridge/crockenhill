@@ -1945,4 +1945,71 @@ class ShowChurchServiceTest extends TestCase
             ->assertDontSee('Approve all pending publications')
             ->assertDontSeeHtml('wire:click="approve('.$section->id.')"');
     }
+
+    /**
+     * Review question redesign step 3: a talk check plays its introduction and opening words from
+     * the archived recording instead of leaving the reviewer to seek through the clip.
+     */
+    #[Test]
+    public function a_talk_check_plays_its_introduction_and_opening_words_from_the_recording(): void
+    {
+        $section = $this->talkCheckWithTranscript(withRecording: true);
+
+        $html = Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $this->serviceForTalkCheck])
+            ->html();
+
+        $this->assertStringContainsString('data-section-check-previews="'.$section->id.'"', $html);
+        $this->assertStringContainsString('data-ensemble-preview="opening"', $html);
+        $this->assertStringContainsString('Its introduction and opening words', $html);
+        $this->assertStringNotContainsString('Highlighted words fall between the possible answers.', $html);
+        $this->assertStringContainsString('Andy is going to come and tell us about the mission.', $html);
+        $this->assertStringNotContainsString('Much later in the talk.', $html);
+        $this->assertStringContainsString(route('admin.recordings.service-audio', $section->processingLog), $html);
+        $this->assertStringContainsString('The clip as it will be published', $html);
+    }
+
+    #[Test]
+    public function a_talk_check_without_the_archived_recording_shows_the_words_but_cannot_play_them(): void
+    {
+        $section = $this->talkCheckWithTranscript(withRecording: false);
+
+        $html = Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $this->serviceForTalkCheck])
+            ->html();
+
+        $this->assertStringContainsString('data-section-check-previews="'.$section->id.'"', $html);
+        $this->assertStringContainsString('Andy is going to come and tell us about the mission.', $html);
+        $this->assertStringContainsString('There’s no recording to play for this part of the service. Judge from the transcript.', $html);
+        $this->assertStringNotContainsString('data-ensemble-play="opening"', $html);
+    }
+
+    private ChurchService $serviceForTalkCheck;
+
+    private function talkCheckWithTranscript(bool $withRecording): ServiceSection
+    {
+        Storage::fake('local');
+        config()->set('media-processing.storage.transcript_disk', 'local');
+        Storage::disk('local')->put('service-transcripts/run.json', json_encode(['cues' => [
+            ['start' => 584.0, 'end' => 590.0, 'text' => 'Andy is going to come and tell us about the mission.'],
+            ['start' => 600.0, 'end' => 610.0, 'text' => 'Good morning everyone.'],
+            ['start' => 700.0, 'end' => 710.0, 'text' => 'Much later in the talk.'],
+        ], 'duration' => 1800.0], JSON_THROW_ON_ERROR));
+
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $this->serviceForTalkCheck = $service;
+        $run->forceFill(['processing_metadata' => [
+            'service_transcript_path' => 'service-transcripts/run.json',
+            ...($withRecording ? ['service_artifacts' => [['kind' => 'audio', 'disk' => 'local', 'path' => 'service-audio/run.m4a']]] : []),
+        ]])->save();
+
+        return ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'title' => 'Mission update',
+            'start_time' => 600.0,
+            'end_time' => 900.0,
+            'needs_manual_review' => true,
+        ]);
+    }
 }

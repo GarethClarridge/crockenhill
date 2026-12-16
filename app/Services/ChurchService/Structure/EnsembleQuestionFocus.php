@@ -713,7 +713,7 @@ final class EnsembleQuestionFocus
      *
      * @return list<array{key: string, label: string, start: float, end: float, from: float, to: float, marks: list<array{at: float, label: string}>}>
      */
-    private static function spanPreviews(float $start, float $end, ?float $duration): array
+    public static function spanPreviews(float $start, float $end, ?float $duration): array
     {
         if ($end - $start <= self::WHOLE_SPAN_SECONDS) {
             return self::listOf(self::preview('whole', 'The whole stretch', $start, $end, [['at' => $start, 'label' => 'Starts'], ['at' => $end, 'label' => 'Ends']], $duration, 5.0));
@@ -741,7 +741,7 @@ final class EnsembleQuestionFocus
      * @param  list<array{at: float, label: string}>  $marks
      * @return array{key: string, label: string, start: float, end: float, from: float, to: float, marks: list<array{at: float, label: string}>}|null
      */
-    private static function preview(string $key, string $label, float $from, float $to, array $marks, ?float $duration, float $context = self::CONTEXT_SECONDS): ?array
+    public static function preview(string $key, string $label, float $from, float $to, array $marks, ?float $duration, float $context = self::CONTEXT_SECONDS): ?array
     {
         $start = max(0.0, $from - $context);
         $end = $to + $context;
@@ -771,7 +771,7 @@ final class EnsembleQuestionFocus
      * @param  list<array<string, mixed>>  $cues
      * @return list<array{start: float, end: float, text: string, disputed: bool}>
      */
-    private static function cuesFor(array $cues, float $start, float $end, float $from, float $to): array
+    public static function cuesFor(array $cues, float $start, float $end, float $from, float $to): array
     {
         $within = [];
 

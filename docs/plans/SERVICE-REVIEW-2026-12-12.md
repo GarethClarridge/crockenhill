@@ -43,7 +43,7 @@ Proposed on 15 December 2026. Ask volunteers what they heard. Show the part of t
 
 ### Delivery status — 15 December 2026
 
-The page side of steps 1, 2 and 4 is built, with step 3 for the structure questions. `EnsembleQuestionFocus` holds the shared comparison and the question, previews and choices. `EnsembleReviewExport` now uses its comparison and sermon-stretch grouping. The export's own clip windows are unchanged.
+The page side of steps 1, 2 and 4 is built, with step 3 for the structure questions and (16 December) the talk and song section checks. `EnsembleQuestionFocus` holds the shared comparison and the question, previews and choices. `EnsembleReviewExport` now uses its comparison and sermon-stretch grouping. The export's own clip windows are unchanged.
 
 - Each structure question is its own check, headed by the question it asks. A reading or prayer that is exactly a disputed sermon stretch is asked and counted once, and both answers are saved together.
 - Previews cover the disputed stretch with ten seconds either side, clamped to the recording. Candidates more than 60 seconds apart also get a preview each. Marks show each candidate. The transcript shows only the cues in the preview, with the disputed words highlighted. Playback stops at the preview's end. Replay, five-second steps, 30 seconds more context and the whole section are offered. Without the archived recording, the prepared clip is used on its own clock and the page says what it can't play.
@@ -63,7 +63,14 @@ Verified on 15 December:
 
 **Judgement calls, built 16 December.** Each structure question except a missing sermon or reduced coverage offers "This is a judgement call" beside "I'm not sure". It saves an acceptance, so the proposal stands and the question closes, marked `judgement_call` with the question's class: the check, the section type and what the versions disagree on (`sermon:end`, `bible_reading:presence`). Where a reading or prayer settles a sermon stretch, both questions are saved together. The ruling reads back as "A judgement call: the proposal was kept". The question snapshot keeps both candidate points. `structure:ensemble-batch-report` counts judgement calls by class, apart from confirmations and corrections; that is the list of classes needing a default. Page answers never feed the ruled regression set, which `scripts/rulings/gather.py` builds from the listening pages. Asking what the speech says, rather than where it belongs, is part of step 3.
 
-**Not yet done.** Step 3 for the section checks: speaker, song identification, incomplete songs and missing sermon. The volunteer walkthrough.
+**Step 3 for the section checks, built 16 December.** `SectionCheckFocus` picks the stretch that answers each section check. Previews play from the archived recording on the same player as the structure questions (`recording-player-state` and `recording-previews` partials), above the clip as it will be published. Local human checks, 15 December inventory: 114 talk type, 77 talk speaker, 96 held songs.
+- Talk type and speaker: 20 seconds before the talk to 45 seconds in. Of 147 talk checks, the speaker was named 12.5–18 s before three talks and within 6 s of three more. Matching proposed names found only those and matched a prayer for an eight-way "John" tie, so it was dropped for the fixed lead-in.
+- Held songs: the edge the review reasons doubt, ten seconds either side. End: trailing content, singing past the cut, closing missing. Start: introduction moved, quiet introduction, opening missing. Lyrics outside the clip: the side they lie on. Other reasons: both edges, or the whole of a clip of three minutes or less. Local split: 32 end, 21 start, 18 both, 24 whole or both by length.
+- Song identification: the 25 seconds with the most transcribed words, else the opening. No local check needs a person (all 0 human; RA4 repairs them).
+- No words are marked as disputed on a section check.
+- Not built: missing sermon. No local run is offered "Was there a sermon?" and no banked composition has a `sermon_absence` question. Build it when one exists.
+
+**Not yet done.** The volunteer walkthrough.
 
 **Added 15 December: judgement calls (register Q17, K23).** The choices give no way to say an answer has no repeatable answer. The reviewer can only pick one or press "I'm not sure", which defers the question, so a 50:50 call gets saved as a firm ruling. Add "This is a judgement call". It closes the question, saves `either` with both points and lists the question's class as needing a class default. Outcomes settled by a class default record that fact and stay out of the ruled regression set. Where a question asks whether speech belongs to an item, ask instead what the speech says ("does the speaker sum up the sermon, or only announce the hymn?") and let the rule map the answer to a cut. K23's recap rule for sermon endings before a hymn is a separate change under K21.
 
