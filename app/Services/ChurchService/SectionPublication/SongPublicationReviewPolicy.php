@@ -9,6 +9,8 @@ use App\Enums\ServiceSectionType;
 use App\Models\ChurchServiceItem;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdgeWordTimings;
+use App\Services\ChurchService\Structure\MovedIntroductionTranscript;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\SongMusicalIntroduction;
 use App\Support\ServiceTimestamp;
@@ -93,6 +95,25 @@ class SongPublicationReviewPolicy
         ];
     }
 
+    /** Why a moved start still needs hearing, or null when the transcript settles it ({@see MovedIntroductionTranscript}). */
+    private function whyAskAboutMovedIntroduction(ServiceSection $section, float $start, float $firstSung): ?string
+    {
+        try {
+            $cues = app(OutputEdgeWordTimings::class)->cues($section->processingLog);
+        } catch (\Throwable) {
+            return 'its transcript could not be read';
+        }
+
+        $otherSongs = array_values($section->processingLog->serviceSections()
+            ->where('section_type', ServiceSectionType::Song->value)
+            ->whereKeyNot($section->id)
+            ->get(['start_time', 'end_time'])
+            ->map(static fn (ServiceSection $song): array => ['start' => (float) $song->start_time, 'end' => (float) $song->end_time])
+            ->all());
+
+        return app(MovedIntroductionTranscript::class)->reasonToAsk($start, $firstSung, $cues, $otherSongs);
+    }
+
     /**
      * @return list<array{kind: string, detail: string}>
      */
@@ -112,14 +133,19 @@ class SongPublicationReviewPolicy
         // A start set by ear answers the move: the cut uses it after every edge rule (796, 17 December).
         if (is_array($introduction) && $introduction !== [] && ! isset(OutputEdgeAnswers::recordsOf($section)['start'])) {
             $moved = end($introduction);
-            $reasons[] = [
-                'kind' => 'song_musical_introduction_moved',
-                'detail' => sprintf(
-                    'The start moved from %s to %s over the music before the song (register D6): check it keeps the introduction and nothing else.',
-                    ServiceTimestamp::format((float) ($moved['from'] ?? 0.0)),
-                    ServiceTimestamp::format((float) ($moved['to'] ?? 0.0)),
-                ),
-            ];
+            $why = $this->whyAskAboutMovedIntroduction($section, (float) ($moved['to'] ?? 0.0), (float) ($moved['from'] ?? 0.0));
+
+            if ($why !== null) {
+                $reasons[] = [
+                    'kind' => 'song_musical_introduction_moved',
+                    'detail' => sprintf(
+                        'The start moved from %s to %s over the music before the song (register D6), and %s: check it keeps the introduction and nothing else.',
+                        ServiceTimestamp::format((float) ($moved['from'] ?? 0.0)),
+                        ServiceTimestamp::format((float) ($moved['to'] ?? 0.0)),
+                        $why,
+                    ),
+                ];
+            }
         }
 
         $duration = (float) $section->duration;

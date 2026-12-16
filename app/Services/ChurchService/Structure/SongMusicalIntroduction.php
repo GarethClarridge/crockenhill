@@ -11,6 +11,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeDecodeWindow;
+use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\Media\Audio\AudioTimeline;
 use UnexpectedValueException;
 
@@ -183,6 +184,13 @@ final class SongMusicalIntroduction
 
         if ($levels !== null && self::isQuietSinging($first)) {
             $to = $this->afterDropout($levels, $to, $first['end']) ?? $to;
+        }
+
+        // The sound windows are 5 s wide; a start inside a spoken line moves to its end (17 December).
+        try {
+            $to = min($start, app(MovedIntroductionTranscript::class)->outsideSpeech($to, app(OutputEdgeWordTimings::class)->cues($processingLog)));
+        } catch (\Throwable) {
+            // No readable transcript: the window start stands, and the review check asks.
         }
 
         $introduction = ['from' => $start, 'to' => $to, 'windows' => $count];

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services\ChurchService;
 
+use App\Data\ChurchServiceTranscript;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Jobs\ExtendSongsOverOwnLyrics;
@@ -53,6 +54,25 @@ class SongMusicalIntroductionTest extends TestCase
             static fn (array $record): array => array_diff_key($record, ['extended_at' => true]),
             $section->fresh()->metadata->raw[SongMusicalIntroduction::METADATA_KEY],
         ));
+    }
+
+    /** 17 December: the 5 s windows may begin inside the invitation; the start moves to where it ends. */
+    #[Test]
+    public function it_never_starts_a_song_inside_a_spoken_line(): void
+    {
+        config(['media-processing.storage.transcript_disk' => 'local', 'media-processing.storage.temp_disk' => 'local']);
+        $path = 'temp/service_transcript_'.$this->run->processing_id.'.json';
+        Storage::disk('local')->put($path, (string) json_encode(ChurchServiceTranscript::fromCues([
+            ['start' => 246.0, 'end' => 252.5, 'text' => "So let's stand and sing."],
+            ['start' => 273.0, 'end' => 279.0, 'text' => 'Come people of the risen King'],
+        ], 5000.0, ChurchServiceTranscript::SOURCE_MOCK)));
+        $this->run->forceFill(['processing_metadata' => ['service_transcript_path' => $path]])->save();
+        $section = $this->song(273.0, 480.0);
+        $this->timeline([[0, 250, 0.02, 0.85], [250, 480, 0.7, 0.03]]);
+
+        $this->assertSame(1, $this->introduction()->extend($this->run));
+
+        $this->assertEqualsWithDelta(252.5, (float) $section->fresh()->start_time, 0.01);
     }
 
     /**

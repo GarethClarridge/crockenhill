@@ -1169,6 +1169,38 @@ class SongPublicationReviewPolicyTest extends TestCase
     }
 
     /**
+     * 17 December, replayed over the corpus: an invitation to sing, then nothing said until the
+     * singing, settles a moved start (nine heard or set by ear, all within 3 s); 1329's broken-off
+     * sentence and 1232's start after another song are still asked.
+     */
+    #[Test]
+    public function a_move_the_transcript_settles_is_not_asked_about(): void
+    {
+        $settled = $this->lyricSection('Come people of the risen King who delight to bring him praise');
+        $settled->update(['metadata' => [...$settled->metadata->toArray(),
+            SongMusicalIntroduction::METADATA_KEY => [['from' => 615.0, 'to' => 600.0, 'windows' => 3, 'extended_at' => '2026-12-06T23:12:52+00:00']]]]);
+        $this->storeLyricArtifacts($settled, [
+            ['start' => 594.0, 'end' => 599.5, 'text' => "Let's stand, shall we, and sing together."],
+            ['start' => 615.0, 'end' => 621.0, 'text' => 'Come people of the risen King'],
+        ], [[594, 600, 'spoken'], [600, 840, 'sung']]);
+
+        $this->assertNotContains('song_musical_introduction_moved', array_column($this->policy->assess($settled->fresh())['reasons'], 'kind'));
+
+        $broken = $this->lyricSection('Thine be the glory risen conquering Son');
+        $broken->update(['metadata' => [...$broken->metadata->toArray(),
+            SongMusicalIntroduction::METADATA_KEY => [['from' => 615.0, 'to' => 600.0, 'windows' => 3, 'extended_at' => '2026-12-06T23:12:52+00:00']]]]);
+        $this->storeLyricArtifacts($broken, [
+            ['start' => 590.0, 'end' => 595.0, 'text' => "We'll sing that lovely Easter hymn."],
+            ['start' => 595.0, 'end' => 598.0, 'text' => 'But even over in the graveyard, we need...'],
+            ['start' => 615.0, 'end' => 621.0, 'text' => 'Thine be the glory, risen conquering Son'],
+        ], [[590, 600, 'spoken'], [600, 840, 'sung']]);
+
+        $reasons = collect($this->policy->assess($broken->fresh())['reasons'])->keyBy('kind');
+
+        $this->assertStringContainsString('the words before the new start break off mid-sentence', $reasons['song_musical_introduction_moved']['detail']);
+    }
+
+    /**
      * 796, 17 December: the start set by ear on 10-24 (4:18) is the answer to a moved
      * introduction, and the cut already uses it, so the move is not asked again.
      */
