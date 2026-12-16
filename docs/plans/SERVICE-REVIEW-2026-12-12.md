@@ -2,7 +2,7 @@
 
 A volunteer who attended should be able to name the first decision, find the clip, explain what approval does and recognise completion without training. Test this with an unfamiliar volunteer before treating the design as validated.
 
-## Status on 15 December 2026
+## Status on 16 December 2026
 
 Delivery steps 1–4 are implemented. The page groups questions by decision across uploads. Leaving a question for later keeps it open. Bulk confirmation is limited to eligible sections shown to the reviewer. Saving corrections, approving a clip and publishing it remain separate actions.
 
@@ -10,7 +10,9 @@ The recorded order and plan comparison share one page. Reviewers can seek within
 
 Verification on 15 December completed step 5. All 171 focused tests and 68 Dusk tests passed, including narrow-screen review and keyboard interaction. Pint passed and PHPStan reported zero errors. The parallel run reported 12,789 tests with two skips, 199 PHPUnit notices and no failures.
 
-**Still open** — deliver the [review question redesign](#review-question-redesign) and run the walkthrough below with someone unfamiliar with the page before signing off volunteer usability. The verification above covers the original delivery only.
+The [review question redesign](#review-question-redesign) now covers structure, talk and song checks. Missing-sermon previews await a real example. The verification above covers the original delivery only.
+
+**Next work.** Follow the [December 16 backlog sequence](SERVICE-REVIEW-BACKLOG-2026-12-09.md#december-16-delivery-sequence) to remove unnecessary questions before further interface work. The local inventory still lists 246 sections with a human decision (251 before step 1). Run the [walkthrough](#walkthrough-before-sign-off) with someone unfamiliar with the page before signing off volunteer usability.
 
 ## Delivery
 

@@ -1,12 +1,94 @@
 # Reduce the service review backlog
 
-**Status, 2026-12-10.** Partly implemented. Start with the [December 10 delivery sequence](#december-10-delivery-sequence) for the next work. The December 9 baseline and original slices below preserve the scope and acceptance target. Production and future weekly volumes are unmeasured. The operator still decides ambiguous content, testimony publication and any proposed change to publication policy. [Historic post-round decisions, §4.8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#48-post-round-review-through-the-routine-review-pages-decided-2026-12-09)
+**Status, 16 December 2026.** Start with the [December 16 delivery sequence](#december-16-delivery-sequence). The local inventory still lists 246 sections with a human decision (251 before step 1). The exact number of independent answers remains open. The [December 10 sequence](#december-10-delivery-sequence) records the work so far. Production and future weekly volumes are unmeasured. The operator still decides ambiguous content, testimony publication and any proposed change to publication policy. [Historic post-round decisions, §4.8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#48-post-round-review-through-the-routine-review-pages-decided-2026-12-09)
 
 ## What success looks like
 
 Bring the whole archive below **100 outstanding decisions that require a person**, including approval to publish. Keep the original six uncapped queue counts alongside that figure. Track held runs separately so that the operator can reach every stopped recording. A service with three independent questions counts three times. Two flags count once only when the same answer demonstrably settles both. A grouped page, a date filter and a smaller badge each earn zero resolved decisions.
 
 The first deliverable is an exact count of those decisions. Until then there is no defensible forecast for reaching 99 solely through automation. If the measured remainder exceeds 99, the plan includes answering genuine questions through the workbench. Every original item must still have an outcome or a route to resolution. Record automated work waiting to run, failed repairs and policy-withheld outputs separately so a move between queues stays visible.
+
+## December 16 delivery sequence
+
+Prioritise removing unnecessary questions before further work on the [volunteer review page](SERVICE-REVIEW-2026-12-12.md). The volunteer walkthrough remains open. The investigations below are proposed work. No saving is credited until the answer or repair has been applied and verified.
+
+### Local progress
+
+| Uncapped queue | 10 Dec | 16 Dec | Reduction |
+|---|---:|---:|---:|
+| Pending emails | 3 | 3 | 0% |
+| Held recordings | 82 | 55 | 33% |
+| Flagged sections | 707 | 583 | 18% |
+| Publication approvals | 245 | 110 | 55% |
+| Pending merges | 455 | 25 | 95% |
+| Services needing review | 456 | 258 | 43% |
+| **Overlapping entries** | **1,948** | **1,034** | **47%** |
+
+Count distinct `section_id` values with any `human_decision` record in `inventory.jsonl`, including approval. This fell from **387 on 10 December to 342 on 15 December at 13:51 UTC and 251 on 16 December at 18:54 UTC** (down 27% since the afternoon of the 15th). The 251 comprise 147 short talks, 94 songs and 10 sermons. A section can still ask several questions.
+
+The summary's `human_sections` counts processing review only. Of 583 flagged sections, 183 retain a human decision, 398 have an automatic route still to verify and two can clear on current evidence. A further 68 sections have approval as their only human obligation, including some with outstanding machine repairs. The capture used no replay, so it gives no credit for unapplied fixes.
+
+Local evidence under `storage/scratch/` comes from `service-review-cohort-20261210T131451Z/`, `service-review-cohort-20261215T135134Z/` and `service-review-assessment-20261216/`. The last directory's `comparison.json` compares against `service-review-cohort-20261215T183458Z/` (252 sections), a shorter interval than the table. Use `cohort.json` for the six totals and `inventory.jsonl` for the reasons.
+
+### 1. Reuse the operator's earlier answers
+
+Twelve of the 114 open talk-type questions have an operator answer in `storage/scratch/talk-type-rules-20261111/operator-answers-202611{11,12}.json`. Ten still match the run and exact span. Nine also match the archived transcript SHA-256.
+
+- **Seven candidates for reuse.** Sections 733, 1075, 1312, 2597, 4548 and 246167 were answered as children's talks and 735 as a partner update.
+- **Changed choices.** Sections 798 and 232944 were answered “none of four” before church updates existed. Keep both open. That answer cannot establish “not a talk”.
+- **Changed evidence.** Section 1558 has a different transcript hash. Sections 1025 and 4782 have different times and hashes. Keep all three open.
+
+First produce a read-only comparison. Check the original question, meaning of the choices, run, section, boundaries, transcript hash and any later human correction. Distinguish the operator's answers from study labels and model proposals. Record provenance and replay eligible answers through the normal save and publication checks. Prove a repeat changes nothing and that changed evidence or a later ruling prevents reuse. Check earlier listening exercises for the same opportunity where the evidence identifies the exact clip and decision. Reusing a type answer grants no separate publication approval.
+
+**Done locally, 16 December.** `talk-types:reuse-earlier-answers` compares each answer with the current section and applies it only with `--apply --user=`. It requires the same run, the exact span (±1 ms), the same service-transcript SHA-256 and a choice whose meaning is unchanged, and it refuses any section already answered. The answer is stored as the reviewed type with `source: earlier_answer`, the file, the original save time and the transcript hash. Automatic confirmation (T11, T12) leaves it alone. Publication goes through the same handoff as a fresh answer.
+
+- The comparison matched the seven candidates above and refused the other 15: six changed spans, one changed transcript, two already answered, two "none of four", three deleted sections and one section no longer a talk.
+- Applying the seven published 4548, 735, 1075 and 1312 through the existing automatic handoff. Sections 733, 2597 and 246167 stay open for structure or speaker reasons. A second run reported all seven `unchanged`.
+- The later talk listening pages (`talk-voice-check{,2,3}-20261126`) answered speakers only, and none of their sections is still open. No other earlier talk-type answers exist.
+- Inventory `service-review-cohort-20261216T190522Z` (compared with the assessment capture): human-decision sections **251 → 246** (142 talks, 94 songs, 10 sermons), publication approvals 110 → 106. Undo snapshot: `storage/scratch/talk-answer-reuse-20261216/undo-before.json`.
+
+### 2. Settle talk type before asking for a speaker
+
+Of 77 speaker questions, 49 also ask for the type. Five others already have a confirmed type of `none`. The dashboard still asks for a name and the save action requires one for a short talk. Allow a withholding answer without inventing a speaker. Clear only attribution work that served publication alone, preserving existing names, predictions and independent holds. Test a withheld non-talk beside a genuine unnamed family talk.
+
+When a confirmed voice reference becomes available, retry affected unresolved talks against the changed evidence. Measure how many additional recordings one confirmed name resolves. Preserve manual names and the [P9–P14 speaker rules](HISTORIC-IMPORT-DECISIONS-2026-09-03.md). Leave ambiguous voices open and avoid retrying unchanged evidence.
+
+**Reconcile the 46 pending talk approvals.** Forty-two still need a type. When the type and speaker are settled, verify the existing automatic handoff for eligible talks and retain explicit testimony approval. The other four (1008, 3936, 4480 and 4639) have confirmed children's talk types and speakers but invalid cuts. Route those to edge repair, revalidate the rendered replacement and check the final publication outcome. Count only approvals that still require an independent answer.
+
+### 3. Verify song openings and lyrics outside the clip
+
+Of 94 songs with a human decision, 64 await approval. The following are sole recorded publication concerns on 44 of those 64. Other songs may have several concerns or lack a recorded reason.
+
+| Sole concern | Songs |
+|---|---:|
+| Lyrics outside the section | 11 |
+| Trailing content | 10 |
+| Musical introduction moved | 7 |
+| Closing missing | 7 |
+| Short clip | 5 |
+| Possible quiet introduction | 4 |
+
+Start with the **22** lyric, moved-introduction and quiet-introduction cases. Check whether the existing lyric extension ran, refused or left the problem unresolved. Two matching word pairs in a neighbouring prayer or welcome can trigger a warning. Compare the separated voice and accompaniment with the timed words on both sides of the cut. Test spoken quotations, quiet instrumental openings, actual omitted singing and adjacent different hymns. Missing evidence leaves the check open.
+
+Follow the [song-ending work](#december-10-delivery-sequence). Replay against heard examples, inspect changed edges and verify the delivered clips before crediting any closure. Keep genuine speech and cut-short endings held. Account separately for the remaining 20 approvals and the 30 songs with human checks outside the approval queue.
+
+### 4. Test whether a partner update was actually recorded
+
+Of 36 partner-update proposals, 29 agree with the structure proposal, reach 0.95 confidence, report no conflicts and have a full-length address elsewhere. **Three known errors still pass** (3281, 3752 and 175518). The first two contain only introductions to confidential updates that were never recorded.
+
+Test for a substantive report in the recorded speech. Include introductions without a report, fundraising notice 690 and main address 1032 as counterexamples. Replay against the November study (`storage/scratch/talk-types-20261117-wp11/report.md`) and current questions. Report errors and genuine decisions avoided, including cases still needing a speaker. Keep T12 unchanged pending evidence and an operator decision. Agreement and confidence alone are insufficient.
+
+### 5. Apply repeatable defaults to structure questions
+
+Use `structure:ensemble-batch-report` to group judgement calls by class, then inspect the cause before choosing a default under Q17. Start with the agreed K23 rule using K21's evidence mechanism. Keep a recap leading into a hymn, including borderline sentences. Exclude bare announcements and read-out lyrics. Test against the heard K16 examples and the December hymn-announcement fix. Keep class defaults distinct from firm human rulings in the regression set.
+
+Replay the banked runs, identify missing edge timings and compare questions closed, opened or changed alongside actual cut changes. Preserve hand edits, existing answers and media safeguards. A replay alone earns no closure. See the [sermon-ending results](SERVICE-REVIEW-2026-12-12.md#sermon-endings-over-a-hymn-announcement--automation-for-a-separate-change).
+
+### 6. Recount independent decisions and work the remainder
+
+Repeat the inventory after each change in a fresh directory with `--compare` against the preceding capture. Trace each question to the answer that settles it. Reconcile section decisions with the 55 held recordings (32 composition, 17 ensemble, three content holds, two validation failures and one multiple-speech-block hold), 25 merges, three pending emails and service flags. Use the held queue's membership rather than the broader stopped-run report.
+
+Report verified automatic closures, operator answers, unverified repairs, failures, withheld outputs, arrivals and reopenings separately. Retain all six totals. Check that a second identical attempt creates no new work. Then work genuine outstanding questions through the review page to reach **at most 99**, including any independent publication decisions. Measure review minutes and new questions on the four weekly services in slice 6. Automation alone has no defensible forecast yet.
 
 ## Starting point
 
@@ -169,7 +251,7 @@ Record where a first-time reviewer hesitates or needs a prompt. Use Dusk to prot
 
 ## December 10 delivery sequence
 
-**Next implementation pass.** Start the decision inventory and the held-sermon investigation together. Use one named run from the inventory to connect the accounting to an actual operator action. The remaining journeys follow this first pass.
+**December 10 handoff.** The first pass paired the decision inventory with the held-sermon investigation and used a named run to connect the accounting to an operator action. The [December 16 sequence](#december-16-delivery-sequence) sets the next priorities.
 
 | Deliverable | Evidence to record |
 |---|---|
