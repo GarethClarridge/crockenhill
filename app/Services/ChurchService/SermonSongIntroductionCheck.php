@@ -87,7 +87,7 @@ class SermonSongIntroductionCheck
     private const FINISHED = '/[.!?][\s"\'\x{201D}\x{2019})]*$/u';
 
     /** A line whose last word is "Amen". */
-    private const ENDS_ON_AMEN = '/(?:^|[^\p{L}\p{N}])amen[\s\p{P}]*$/iu';
+    public const ENDS_ON_AMEN = '/(?:^|[^\p{L}\p{N}])amen[\s\p{P}]*$/iu';
 
     /** A cue whose first word is "Amen". */
     private const OPENS_ON_AMEN = '/^[\s\p{P}]*amen(?:[^\p{L}\p{N}]|$)/iu';

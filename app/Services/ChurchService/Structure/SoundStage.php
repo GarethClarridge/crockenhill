@@ -53,7 +53,7 @@ final readonly class SoundStage
             $audioTimeline,
             $this->deadFeed->dropouts($rmsLogContent),
         );
-        $structure = $this->speechEdges->apply($structure, $rmsLogContent, $recordingOmitsSongs);
+        $structure = $this->speechEdges->apply($structure, $rmsLogContent, $transcript, $recordingOmitsSongs);
         $structure = $this->mistypedSung->apply($structure, $rmsLogContent, $transcript);
 
         $structure = $this->sungSpanInsideSermon->apply($structure, $rmsLogContent, $transcript);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceStructure;
 use App\Data\ServiceStructureSection;
 use App\Enums\ServiceSectionType;
@@ -45,7 +46,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        $song = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections[1];
+        $song = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false)->sections[1];
 
         $this->assertEqualsWithDelta(330.0, $song->startTime, 5.0);
         $this->assertLessThanOrEqual(340.0, $song->startTime);
@@ -64,7 +65,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        $song = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections[1];
+        $song = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false)->sections[1];
 
         $this->assertSame(300.0, $song->startTime);
         $this->assertEqualsWithDelta(565.0, $song->endTime, 5.0);
@@ -74,27 +75,82 @@ class SongSpeechEdgesTest extends TestCase
 
     /**
      * Canary 11 listening (operator, 2026-10-06): speech a trim leaves between the sermon and the
-     * song after it held the end of the closing prayer or its "Amen" in 4 of 6 services, and the
-     * rest was the hymn announcement, which may go either way. Leaving it unowned silently drops
-     * the sermon's last words, so the sermon takes it, up to where the singing starts, unasked.
+     * song after it held the end of the closing prayer or its "Amen" in 4 of 6 services (1028's
+     * "Here then our prayer, we ask it in Jesus' name." then "Amen."). Leaving it unowned silently
+     * drops the preacher's Amen, which ends the sermon (operator, 2026-10-28), so the sermon takes
+     * it unasked.
      */
     #[Test]
-    public function speech_trimmed_off_a_song_after_the_sermon_joins_the_sermon(): void
+    public function the_preachers_amen_trimmed_off_a_song_after_the_sermon_joins_the_sermon(): void
     {
-        $rmsLog = $this->rmsLog([[0, 340, 'speech'], [340, 600, 'sung'], [600, 700, 'speech'], [700, 900, 'sung']]);
-        $structure = ServiceStructure::fromSections([
-            $this->section('sermon', 0.0, 300.0),
-            $this->section('song', 300.0, 600.0),
-            $this->section('song', 700.0, 900.0),
-        ]);
+        [$sermon, $song] = $this->service->apply($this->sermonThenSong(), $this->sermonThenSongRms(), transcript: $this->transcript([
+            [290.0, 299.5, "Here then our prayer, we ask it in Jesus' name."],
+            [300.3, 300.7, 'Amen.'],
+            [302.0, 306.0, "Let's stand, shall we, and sing together our concluding hymn."],
+        ]), recordingOmitsSongs: false)->sections;
 
-        [$sermon, $song] = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections;
+        $this->assertGreaterThan(306.0, $song->startTime);
+        $this->assertSame([0.0, 300.7], [$sermon->startTime, $sermon->endTime]);
+        $this->assertSame([], $sermon->reviewFlags);
+        $this->assertStringContainsString('End extended to 300.7s', implode(' ', $sermon->notes));
+        $this->assertSame([], array_filter($sermon->notes, SongSpeechEdges::isExposedSpeechNote(...)));
+    }
+
+    /**
+     * 1025's sermon (service 720, 2026-12-15): the preacher's Amen closes the sermon, and the trimmed
+     * stretch is the closing hymn's announcement. Song introductions are not the sermon (operator,
+     * 2026-10-28), so the end stays where it is and nothing is asked: the extension once ran it to
+     * the singing in some draws and not others, which raised a dispute over the announcement.
+     */
+    #[Test]
+    public function a_hymn_announcement_trimmed_off_a_song_after_the_sermon_stays_out_of_it(): void
+    {
+        [$sermon, $song] = $this->service->apply($this->sermonThenSong(), $this->sermonThenSongRms(), transcript: $this->transcript([
+            [290.0, 299.6, 'And we pray this through Jesus Christ, our only Lord and Saviour. Amen.'],
+            [305.0, 312.0, "We're going to stand and sing our closing hymn this morning."],
+        ]), recordingOmitsSongs: false)->sections;
 
         $this->assertGreaterThan(300.0, $song->startTime);
-        $this->assertSame([0.0, $song->startTime], [$sermon->startTime, $sermon->endTime]);
+        $this->assertSame([0.0, 300.0], [$sermon->startTime, $sermon->endTime]);
         $this->assertSame([], $sermon->reviewFlags);
-        $this->assertStringContainsString(sprintf('End extended to %.1fs', $song->startTime), implode(' ', $sermon->notes));
         $this->assertSame([], array_filter($sermon->notes, SongSpeechEdges::isExposedSpeechNote(...)));
+        $this->assertStringNotContainsString('End extended', implode(' ', $sermon->notes));
+    }
+
+    /**
+     * 1197: the congregation's "Amen. Amen." answers the preacher's and opens the stretch. Their
+     * answering Amen is not the sermon (operator, 2026-10-28), in one cue or several.
+     */
+    #[Test]
+    public function the_congregations_answering_amen_does_not_extend_the_sermon(): void
+    {
+        [$sermon] = $this->service->apply($this->sermonThenSong(), $this->sermonThenSongRms(), transcript: $this->transcript([
+            [290.0, 298.0, "Hear our prayer. We ask it in Jesus' name. Amen."],
+            [300.2, 301.5, 'Amen. Amen.'],
+            [302.0, 307.0, "Let's stand, shall we, and sing our concluding carol."],
+        ]), recordingOmitsSongs: false)->sections;
+
+        $this->assertSame([0.0, 300.0], [$sermon->startTime, $sermon->endTime]);
+        $this->assertSame([], $sermon->reviewFlags);
+    }
+
+    /**
+     * 1154: an "Amen" after the announcement is not the preacher's; only the speech that opens the
+     * stretch can be the prayer's end.
+     */
+    #[Test]
+    public function an_amen_after_the_hymn_announcement_does_not_extend_the_sermon(): void
+    {
+        [$sermon] = $this->service->apply($this->sermonThenSong(), $this->sermonThenSongRms(), transcript: $this->transcript([
+            [290.0, 298.0, "And we ask these things in Jesus' name."],
+            [298.5, 299.0, 'Amen.'],
+            [301.0, 306.0, "Let's stand shall we and sing together as we continue service."],
+            [307.0, 309.0, "We'll stand as we sing."],
+            [310.0, 311.0, 'Amen.'],
+        ]), recordingOmitsSongs: false)->sections;
+
+        $this->assertSame([0.0, 300.0], [$sermon->startTime, $sermon->endTime]);
+        $this->assertSame([], $sermon->reviewFlags);
     }
 
     #[Test]
@@ -107,7 +163,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        [$song, $sermon] = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections;
+        [$song, $sermon] = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false)->sections;
 
         $this->assertLessThan(600.0, $song->endTime);
         $this->assertSame([ServiceStructureValidator::FLAG_SERMON_ADJACENT_SPEECH_UNOWNED], $sermon->reviewFlags);
@@ -128,7 +184,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        [$reading, $song, $sermon] = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections;
+        [$reading, $song, $sermon] = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false)->sections;
 
         $this->assertGreaterThan(300.0, $song->startTime);
         $this->assertSame([0.0, 300.0], [$reading->startTime, $reading->endTime]);
@@ -148,7 +204,7 @@ class SongSpeechEdgesTest extends TestCase
         ]);
         $rmsLog = $this->rmsLog([[0, 340, 'speech'], [340, 560, 'sung'], [560, 700, 'speech'], [700, 900, 'sung']]);
 
-        [, $song, $sermon] = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections;
+        [, $song, $sermon] = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false)->sections;
 
         $this->assertContains(ServiceStructureValidator::FLAG_SERMON_ADJACENT_SPEECH_UNOWNED, $sermon->reviewFlags);
         $this->assertContains(SongSpeechEdges::exposedSpeechNote(300.0, $song->startTime, ServiceSectionType::BibleReading), $sermon->notes);
@@ -161,9 +217,9 @@ class SongSpeechEdgesTest extends TestCase
      * and its "Amen" is what the canary 11 services lost.
      */
     #[Test]
-    public function speech_trimmed_off_a_song_after_the_concluding_prayer_joins_the_prayer(): void
+    public function the_preachers_amen_trimmed_off_a_song_after_the_concluding_prayer_joins_the_prayer(): void
     {
-        $rmsLog = $this->rmsLog([[0, 340, 'speech'], [340, 600, 'sung'], [600, 700, 'speech'], [700, 900, 'sung']]);
+        $rmsLog = $this->sermonThenSongRms();
         $structure = ServiceStructure::fromSections([
             $this->section('sermon', 0.0, 250.0),
             $this->section('prayer', 250.0, 300.0),
@@ -171,10 +227,14 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        [$sermon, $prayer, $song] = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections;
+        [$sermon, $prayer, $song] = $this->service->apply($structure, $rmsLog, transcript: $this->transcript([
+            [290.0, 299.9, 'Hear our prayer.'],
+            [300.1, 300.6, 'Amen.'],
+            [303.0, 307.0, "Well, let's stand and sing our final hymn."],
+        ]), recordingOmitsSongs: false)->sections;
 
-        $this->assertGreaterThan(300.0, $song->startTime);
-        $this->assertSame([250.0, $song->startTime], [$prayer->startTime, $prayer->endTime]);
+        $this->assertGreaterThan(307.0, $song->startTime);
+        $this->assertSame([250.0, 300.6], [$prayer->startTime, $prayer->endTime]);
         $this->assertSame([], $prayer->reviewFlags);
         $this->assertSame([], $sermon->reviewFlags);
     }
@@ -195,7 +255,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        [$reading, $song] = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections;
+        [$reading, $song] = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false)->sections;
 
         $this->assertSame([0.0, 300.0], [$reading->startTime, $reading->endTime]);
         $this->assertGreaterThan(300.0, $song->startTime);
@@ -214,7 +274,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        $sections = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections;
+        $sections = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false)->sections;
 
         $this->assertGreaterThan(300.0, $sections[1]->startTime);
         $this->assertSame([], $sections[3]->reviewFlags);
@@ -231,7 +291,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        $sections = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections;
+        $sections = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false)->sections;
 
         $this->assertGreaterThan(300.0, $sections[2]->startTime);
         $this->assertSame([], $sections[0]->reviewFlags);
@@ -251,7 +311,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        $applied = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false);
+        $applied = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false);
 
         $this->assertSame($structure->toArray(), $applied->toArray());
     }
@@ -270,7 +330,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        $applied = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false);
+        $applied = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false);
 
         $this->assertSame($structure->toArray(), $applied->toArray());
     }
@@ -290,7 +350,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        $song = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections[1];
+        $song = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false)->sections[1];
 
         $this->assertSame(300.0, $song->startTime);
         $this->assertSame(600.0, $song->endTime);
@@ -309,7 +369,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        $song = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections[1];
+        $song = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false)->sections[1];
 
         $this->assertSame([ServiceStructureValidator::FLAG_SONG_SWALLOWS_SPEECH], $song->reviewFlags);
     }
@@ -325,7 +385,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        $applied = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false);
+        $applied = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false);
 
         $this->assertSame($structure->toArray(), $applied->toArray());
     }
@@ -340,7 +400,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('sermon', 600.0, 900.0),
         ]);
 
-        $applied = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false);
+        $applied = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false);
 
         $this->assertSame($structure->toArray(), $applied->toArray());
     }
@@ -355,7 +415,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        $other = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: false)->sections[0];
+        $other = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: false)->sections[0];
 
         $this->assertSame(300.0, $other->startTime);
     }
@@ -369,7 +429,7 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        $applied = $this->service->apply($structure, $rmsLog, recordingOmitsSongs: true);
+        $applied = $this->service->apply($structure, $rmsLog, transcript: $this->transcript(), recordingOmitsSongs: true);
 
         $this->assertSame($structure->toArray(), $applied->toArray());
     }
@@ -382,9 +442,36 @@ class SongSpeechEdgesTest extends TestCase
             $this->section('song', 700.0, 900.0),
         ]);
 
-        $applied = $this->service->apply($structure, '', recordingOmitsSongs: false);
+        $applied = $this->service->apply($structure, '', transcript: $this->transcript(), recordingOmitsSongs: false);
 
         $this->assertSame($structure->toArray(), $applied->toArray());
+    }
+
+    private function sermonThenSong(): ServiceStructure
+    {
+        return ServiceStructure::fromSections([
+            $this->section('sermon', 0.0, 300.0),
+            $this->section('song', 300.0, 600.0),
+            $this->section('song', 700.0, 900.0),
+        ]);
+    }
+
+    /** Speech to 340 s, then the song: a trim moves the song's start to about 330 s. */
+    private function sermonThenSongRms(): string
+    {
+        return $this->rmsLog([[0, 340, 'speech'], [340, 600, 'sung'], [600, 700, 'speech'], [700, 900, 'sung']]);
+    }
+
+    /**
+     * @param  list<array{0: float, 1: float, 2: string}>  $cues
+     */
+    private function transcript(array $cues = []): ChurchServiceTranscript
+    {
+        return ChurchServiceTranscript::fromCues(
+            array_map(static fn (array $cue): array => ['start' => $cue[0], 'end' => $cue[1], 'text' => $cue[2]], $cues),
+            900.0,
+            ChurchServiceTranscript::SOURCE_WHISPER_API,
+        );
     }
 
     private function section(string $type, float $start, float $end, ?string $readingReference = null, ?string $sermonReference = null): ServiceStructureSection

@@ -58,6 +58,8 @@ Verified on 15 December:
 
 **Not yet done.** Step 3 for the section checks: speaker, song identification, incomplete songs and missing sermon. Step 4's settling of references that can't exist on the server, so 1092 still asks about its reading. The volunteer walkthrough.
 
+**Added 15 December: judgement calls (register Q17, K23).** The choices give no way to say an answer has no repeatable answer. The reviewer can only pick one or press "I'm not sure", which defers the question, so a 50:50 call gets saved as a firm ruling. Add "This is a judgement call". It closes the question, saves `either` with both points and lists the question's class as needing a class default. Outcomes settled by a class default record that fact and stay out of the ruled regression set. Where a question asks whether speech belongs to an item, ask instead what the speech says ("does the speaker sum up the sermon, or only announce the hymn?") and let the rule map the answer to a cut. K23's recap rule for sermon endings before a hymn is a separate change under K21.
+
 ### What needs fixing
 
 The latest stored structure results for 74 local recordings contained 102 open disputes. In 61, at least one interpretation omitted the section. Of the remainder, 13 differed at the end, 10 at the start, 15 at both ends and three had identical timings. Some timing differences also involved identity or plan links. These counts describe local data only. The examples below describe the choices, without assuming which interpretation is correct.
@@ -120,6 +122,15 @@ The local transcripts were read on 15 December 2026. In all seven, the extended 
 The extension predates the 28 October ruling that a sermon ends on the preacher's Amen and that song introductions are excluded. Extend only through a preacher's Amen that opens the stretch, using `SermonSongIntroductionCheck`'s rule that an answering Amen does not count. Otherwise keep the existing end. Six disputes should then agree. In 974 the versions should then differ only by the 1.9-second Amen. Check whether K16 restores the Amen at extraction before deciding whether 974 still needs asking.
 
 Write failing fixtures from these seven first. Recompose the saved bundles with `structure:ensemble-replay` and confirm which disputes close, without provider calls. Check whether the change needs an evidence version, and whether a version change would mark saved answers stale.
+
+**Built 16 December.** The section now takes the stretch only through the cue that opens it, when that cue ends on an Amen that is not the congregation answering. Otherwise it keeps its end, and nothing is asked. Canary 11 still holds on current transcripts: in 949, 1028 and 1304 the Amen opens or straddles the stretch. Fixtures from 1025, 1028, 1154 and 1197 cover it. The rule reads the transcript, so the change alters `SoundStage`'s evidence version. Only a four-draw run in flight would notice, and none was running. Saved answers are not version-checked.
+
+Measured by replaying all 457 banked runs with the new code and with HEAD's (`storage/scratch/sermon-hymn-announcement-20261215/`):
+- The sermon end no longer disputes in 974, 1025, 1104, 1154 or 1197. 1042 and 1315 keep only their existing question about where the sermon starts. In 1020, three draws now end on the preacher's Amen. The fourth draw's own output runs through the announcement, so the dispute stays, now 3 to 1 for the Amen.
+- 18 runs opened a dispute over a short announcement or prayer stretch that some draws mark and others leave empty. HEAD's extension had hidden these. Each waited only on edge words around the new, earlier sermon end: the cut-aware composer asks a filler dispute whenever it cannot plan the cut. Gathering that evidence closed all of them: local Whisper, plus the song-introduction check's OpenAI calls, banked on the runs. Detection gathers it as standard.
+- Also closed: 1238's song question. Nothing else changed.
+
+A replay reads only banked evidence. Before trusting a dispute count from one, check for `edge_word_timings_missing`.
 
 ## Matching investigation for a separate change
 

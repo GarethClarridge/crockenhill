@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\Structure;
 
+use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceStructure;
 use App\Data\ServiceStructureSection;
 use App\Enums\ServiceSectionType;
 use App\Exceptions\SegmentationException;
+use App\Services\ChurchService\SermonSongIntroductionCheck;
+use App\Services\ChurchService\TranscriptCueEvidence;
 use App\Services\Media\Audio\RmsAnalysisService;
 use App\Services\Media\Audio\SustainedSound;
 use App\Services\Scripture\ScriptureReferenceResolver;
@@ -75,9 +78,10 @@ class SongSpeechEdges
 
     /**
      * @param  string  $rmsLogContent  Raw contents of the rms_log_path artifact
+     * @param  ChurchServiceTranscript  $transcript  Where the speech a trim exposes after the sermon is read
      * @param  bool  $recordingOmitsSongs  A concatenated recording had its songs cut out before assembly
      */
-    public function apply(ServiceStructure $structure, string $rmsLogContent, bool $recordingOmitsSongs): ServiceStructure
+    public function apply(ServiceStructure $structure, string $rmsLogContent, ChurchServiceTranscript $transcript, bool $recordingOmitsSongs): ServiceStructure
     {
         if ($recordingOmitsSongs || $structure->isEmpty()) {
             return $structure;
@@ -113,7 +117,7 @@ class SongSpeechEdges
             return $structure;
         }
 
-        $sections = $this->sermonsAskedAboutExposedSpeech($structure->sections, $sections);
+        $sections = $this->sermonsAskedAboutExposedSpeech($structure->sections, $sections, $transcript);
 
         return ServiceStructure::fromSections(
             array_values($sections),
@@ -151,18 +155,22 @@ class SongSpeechEdges
      * from, that stretch is either its own opening or conclusion, swallowed by the song, or an
      * announcement rightly excluded (D1).
      *
-     * After the sermon or its concluding prayer, the section before the song takes the stretch up
-     * to where the singing starts: canary 11's listening (operator, 2026-10-06) heard the end of the
-     * closing prayer or its "Amen" there in 4 of 6 services, and the hymn announcement may go
-     * either way. Everywhere else the sound cannot tell which, so the sermon is asked about it and
-     * nothing absorbs it or changes bounds. Under K17, reading-side speech is only
-     * noted; sermon-side speech still raises the ownership question.
+     * After the sermon or its concluding prayer, the stretch is the prayer's Amen or the hymn
+     * announcement: canary 11's listening (operator, 2026-10-06) heard the end of the closing
+     * prayer or its "Amen" there in 4 of 6 services, and the announcement in the rest. The sermon
+     * ends on the preacher's Amen and leaves song introductions out (operator, 2026-10-28), so
+     * the section takes the stretch only through a preacher's Amen that opens it
+     * ({@see self::preachersAmenOpening()}) and otherwise keeps its end, unasked. Running it to the
+     * singing instead put the announcement in some draws and not others, a dispute in seven of 74
+     * runs (2026-12-15). Everywhere else the sound cannot tell which, so the sermon is asked about
+     * it and nothing absorbs it or changes bounds. Under K17, reading-side speech is only noted;
+     * sermon-side speech still raises the ownership question.
      *
      * @param  list<ServiceStructureSection>  $before
      * @param  array<int, ServiceStructureSection>  $after  Indexed alike, one trimmed or held song at a time
      * @return array<int, ServiceStructureSection>
      */
-    private function sermonsAskedAboutExposedSpeech(array $before, array $after): array
+    private function sermonsAskedAboutExposedSpeech(array $before, array $after, ChurchServiceTranscript $transcript): array
     {
         $output = $this->sermonOutput($before);
 
@@ -179,10 +187,14 @@ class SongSpeechEdges
                 $previous = $after[$index - 1];
 
                 if (in_array($previous->type, [ServiceSectionType::Sermon, ServiceSectionType::Prayer], true)) {
-                    $after[$index - 1] = $previous->withTimes($previous->startTime, $song->startTime, [sprintf(
-                        'End extended to %.1fs: the speech trimmed off the song after it is this section\'s conclusion or the hymn announcement.',
-                        $song->startTime,
-                    )]);
+                    $amenEnd = $this->preachersAmenOpening($previous->endTime, $song->startTime, $transcript);
+
+                    if ($amenEnd !== null) {
+                        $after[$index - 1] = $previous->withTimes($previous->startTime, $amenEnd, [sprintf(
+                            'End extended to %.1fs: the speech trimmed off the song after it opens on this section\'s closing Amen.',
+                            $amenEnd,
+                        )]);
+                    }
                 } else {
                     $exposed[] = [$output[$index - 1], $before[$index - 1]->type, $original->startTime, $song->startTime];
                 }
@@ -203,6 +215,39 @@ class SongSpeechEdges
         }
 
         return $after;
+    }
+
+    /**
+     * The end of the cue that opens the exposed stretch, when that cue ends on the preacher's Amen.
+     *
+     * Only the opening cue: an "Amen" after the announcement is not the prayer's (1154). A cue of
+     * Amens alone straight after a line ending on one is the congregation answering (1197's
+     * "Amen. Amen."), as {@see SermonSongIntroductionCheck} reads it, though that also takes the
+     * answer as one cue at a time.
+     */
+    private function preachersAmenOpening(float $sectionEnd, float $songStart, ChurchServiceTranscript $transcript): ?float
+    {
+        $before = null;
+
+        foreach ($transcript->cues as $cue) {
+            if ($cue['end'] <= $sectionEnd) {
+                $before = $cue;
+
+                continue;
+            }
+
+            if ($cue['start'] >= $songStart || preg_match(SermonSongIntroductionCheck::ENDS_ON_AMEN, $cue['text']) !== 1) {
+                return null;
+            }
+
+            $answering = $before !== null
+                && preg_match(SermonSongIntroductionCheck::ENDS_ON_AMEN, $before['text']) === 1
+                && array_unique(TranscriptCueEvidence::tokens($cue['text'])) === ['amen'];
+
+            return $answering ? null : min($cue['end'], $songStart);
+        }
+
+        return null;
     }
 
     /**
