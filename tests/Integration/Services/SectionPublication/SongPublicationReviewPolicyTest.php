@@ -1169,6 +1169,21 @@ class SongPublicationReviewPolicyTest extends TestCase
     }
 
     /**
+     * 796, 17 December: the start set by ear on 10-24 (4:18) is the answer to a moved
+     * introduction, and the cut already uses it, so the move is not asked again.
+     */
+    #[Test]
+    public function a_start_set_by_ear_answers_a_moved_introduction(): void
+    {
+        $section = $this->section('full', ['livestream'], metadata: [
+            SongMusicalIntroduction::METADATA_KEY => [['from' => 615.0, 'to' => 600.0, 'windows' => 3, 'extended_at' => '2026-12-06T23:12:52+00:00']],
+            OutputEdgeAnswers::METADATA_KEY => ['start' => ['time' => 603.0, 'set_by_user_id' => 1, 'set_at' => '2026-10-24T11:29:30+00:00', 'from_time' => 615.0, 'section_span' => ['start_time' => 615.0, 'end_time' => 840.0]]],
+        ]);
+
+        $this->assertNotContains('song_musical_introduction_moved', array_column($this->policy->assess($section)['reasons'], 'kind'));
+    }
+
+    /**
      * 1235 §2918, heard 10-24: the clip opened on the first words after 21 s with no words, and
      * the classifier heard no music there; the introduction was quiet ("First notes at 15:19").
      */

@@ -100,14 +100,18 @@
                                 {{ $edgeLabel }} here <span class="ml-1 font-mono tabular-nums" x-text="format(position)"></span>
                             </x-form-button>
                         </div>
-                        <p class="text-xs text-gray-600">Plays the recording from {{ \App\Support\ServiceTimestamp::format($edgeData['clip']['start']) }} to {{ \App\Support\ServiceTimestamp::format($edgeData['clip']['end']) }}. Choose a line to hear it.</p>
+                        <p class="text-xs text-gray-600">Plays the recording from {{ \App\Support\ServiceTimestamp::format($edgeData['clip']['start']) }} to {{ \App\Support\ServiceTimestamp::format($edgeData['clip']['end']) }}. {{ $edge === 'start' ? 'Choose the first line that belongs in it: its start goes in the box below.' : 'Choose the last line that belongs in it: the end goes in the box below, just before the next words.' }} The line plays so you can check it.</p>
 
                         @if($edgeData['cues'] !== [])
                             <ol class="max-h-56 space-y-1 overflow-y-auto rounded bg-gray-50 p-2 text-sm text-gray-700" aria-label="Transcript around the {{ $edge }}">
-                                @foreach($edgeData['cues'] as $cue)
+                                @foreach($edgeData['cues'] as $index => $cue)
+                                    @php
+                                        $lineTime = $edge === 'start' ? $cue['start'] : ($edgeData['cues'][$index + 1]['start'] ?? $cue['end']);
+                                    @endphp
                                     <li>
                                         <button type="button" class="flex min-h-11 w-full items-baseline gap-2 rounded px-2 py-1 text-left hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal"
-                                            x-on:click="seek({{ $cue['start'] }})">
+                                            x-bind:class="$wire.outputEdgeTimes?.[{{ $section->id }}]?.['{{ $edge }}'] === format({{ $lineTime }}) ? 'bg-cbc-teal-light/30 font-semibold' : ''"
+                                            x-on:click="$wire.set('{{ $timeField }}', format({{ $lineTime }}), false); seek({{ $cue['start'] }})">
                                             <span class="shrink-0 font-mono text-xs tabular-nums text-gray-500">{{ \App\Support\ServiceTimestamp::format($cue['start']) }}</span>
                                             <span class="break-words">{{ $cue['text'] }}</span>
                                         </button>

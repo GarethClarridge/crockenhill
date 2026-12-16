@@ -118,6 +118,25 @@ class ChurchServiceSectionCheckTest extends DuskTestCase
         });
     }
 
+    /** Choosing a transcript line sets the time: a start at the line, an end just before the next words. */
+    #[Test]
+    public function choosing_a_transcript_line_sets_the_edge_time(): void
+    {
+        [$service, $section] = $this->talkAwaitingCheck();
+
+        $this->browse(function (Browser $browser) use ($service, $section): void {
+            $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit("/admin/services/{$service->id}")
+                ->waitForText('Change details or timing')
+                ->script("document.querySelector('details[x-ref=details]').open = true");
+            $browser->waitFor("@output-edge-time-{$section->id}-start")
+                ->within("[aria-label='Transcript around the start']", fn (Browser $lines) => $lines->press('Good morning everyone.'))
+                ->waitUntil("document.querySelector('[dusk=\"output-edge-time-{$section->id}-start\"]').value === '10:00'")
+                ->within("[aria-label='Transcript around the end']", fn (Browser $lines) => $lines->press('And that is our news.'))
+                ->waitUntil("document.querySelector('[dusk=\"output-edge-time-{$section->id}-end\"]').value === '11:21.5'");
+        });
+    }
+
     /**
      * A talk awaiting review in a service whose archived audio and transcript the check plays.
      *
@@ -137,6 +156,8 @@ class ChurchServiceSectionCheckTest extends DuskTestCase
         Storage::disk('local')->put($transcriptPath, (string) json_encode(ChurchServiceTranscript::fromCues([
             ['start' => 584.0, 'end' => 590.0, 'text' => 'I am going to hand over to Laurie.'],
             ['start' => 600.0, 'end' => 610.0, 'text' => 'Good morning everyone.'],
+            ['start' => 668.0, 'end' => 674.0, 'text' => 'And that is our news.'],
+            ['start' => 681.5, 'end' => 684.0, 'text' => 'Let us pray.'],
         ], 700.0, ChurchServiceTranscript::SOURCE_MOCK)));
         $this->localFiles[] = $transcriptPath;
 

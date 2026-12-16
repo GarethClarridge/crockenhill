@@ -8,6 +8,7 @@ use App\Enums\HistoricVideoCorroborationGrade;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchServiceItem;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\SongMusicalIntroduction;
 use App\Support\ServiceTimestamp;
@@ -108,7 +109,8 @@ class SongPublicationReviewPolicy
 
         $introduction = $section->metadata?->raw[SongMusicalIntroduction::METADATA_KEY] ?? null;
 
-        if (is_array($introduction) && $introduction !== []) {
+        // A start set by ear answers the move: the cut uses it after every edge rule (796, 17 December).
+        if (is_array($introduction) && $introduction !== [] && ! isset(OutputEdgeAnswers::recordsOf($section)['start'])) {
             $moved = end($introduction);
             $reasons[] = [
                 'kind' => 'song_musical_introduction_moved',
