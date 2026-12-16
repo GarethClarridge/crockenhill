@@ -1121,6 +1121,69 @@ class ShowChurchServiceTest extends TestCase
             ->assertDontSeeHtml('wire:click="approve('.$section->id.')"');
     }
 
+    /**
+     * Operator, 17 December, on 692: "I don't understand what I'm supposed to do with this
+     * interface". A held song asks its doubt as a question, and its answers publish or adjust it.
+     */
+    #[Test]
+    public function a_held_song_asks_its_doubt_as_a_question_whose_answers_publish_or_adjust_it(): void
+    {
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $quiet = $this->heldSong($run, ['song_possible_quiet_introduction']);
+        $both = $this->heldSong($run, ['song_boundary_trailing_content', 'song_musical_introduction_moved']);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSeeInOrder(['Is any music left out before the singing starts?', 'Play last 20 seconds', 'No, it’s silence: publish it', 'Yes, set the start earlier'])
+            ->assertSeeInOrder(['Is the clip right?', 'It starts with this song’s introduction, and nothing else.', 'It ends when the song ends.', 'Yes, publish it', 'No, adjust it'])
+            ->assertSeeHtml('wire:click="approve('.$quiet->id.')"')
+            ->assertSeeHtml('wire:click="approve('.$both->id.')"')
+            ->assertDontSee('Approve for publication');
+    }
+
+    #[Test]
+    public function a_held_song_whose_doubt_timing_cannot_fix_answers_no_by_not_publishing(): void
+    {
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $song = $this->heldSong($run, ['song_section_without_song']);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSeeInOrder(['Is the clip a song?', 'Yes, publish it', 'No, don’t publish it'])
+            ->assertSeeHtml('wire:click="reject('.$song->id.')"')
+            ->assertDontSee('Don’t publish this clip');
+    }
+
+    #[Test]
+    public function a_pending_talk_says_saving_its_type_and_speaker_publishes_it(): void
+    {
+        [$service, $run] = $this->workbenchServiceWithRun();
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'extracted_video_path' => 'sermons/sections/talk.mp4',
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
+        ]);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Saving the talk type and speaker publishes the clip, unless it’s a testimony or something else still needs checking.')
+            ->assertDontSee('Saving details won’t publish this clip.');
+    }
+
+    /** @param list<string> $kinds */
+    private function heldSong(MediaProcessingLog $run, array $kinds): ServiceSection
+    {
+        return ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Song,
+            'extracted_video_path' => 'sermons/sections/song-'.count($kinds).'.mp4',
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
+            'metadata' => ['song_publication_review' => ['decision' => 'review',
+                'reasons' => array_map(static fn (string $kind): array => ['kind' => $kind, 'detail' => 'Detail for '.$kind.'.'], $kinds)]],
+        ]);
+    }
+
     #[Test]
     public function it_keeps_individual_approval_without_a_batch_approval_button(): void
     {
@@ -1136,7 +1199,7 @@ class ShowChurchServiceTest extends TestCase
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->assertDontSee('Approve pending publications')
-            ->assertSeeInOrder(['Play last 20 seconds', 'Approve for publication', 'Order of service'])
+            ->assertSeeInOrder(['Play last 20 seconds', 'Publish this clip', 'Order of service'])
             ->assertSee('wire:click="approve(', false);
 
         $this->assertFalse(method_exists(ShowChurchService::class, 'approvePendingPublications'));

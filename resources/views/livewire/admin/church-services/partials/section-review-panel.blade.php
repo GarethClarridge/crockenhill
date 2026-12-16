@@ -20,6 +20,10 @@
     $detailsConfirmed = $section->hasResolvedTalkType() && $section->hasResolvedTalkSpeaker();
     $needsDetails = ! $hasManualReviewAction && ! ($awaitingApproval && $detailsConfirmed);
     $hasDetailErrors = $errors->has("sectionEdits.{$section->id}.*") || $errors->has("outputEdgeTimes.{$section->id}.*");
+    $songQuestion = $awaitingApproval && $section->section_type === \App\Enums\ServiceSectionType::Song
+        ? \App\Services\ChurchService\Structure\SongCheckQuestion::for(array_values(array_filter(array_column(
+            $section->metadata?->toArray()['song_publication_review']['reasons'] ?? [], 'kind'), 'is_string')))
+        : null;
 @endphp
 
 <div class="space-y-4" x-data="{ edited: false }"
@@ -39,7 +43,15 @@
         <p class="font-semibold">{{ $item['title_suffix'] }}</p>
     @endif
     @foreach($reviewReasons as $reason)
-        @if($reason['key'] === 'song_publication_review')
+        @if($reason['key'] === 'song_publication_review' && $songQuestion !== null)
+            @if($songQuestion['checks'] !== [])
+                <ul class="list-disc pl-5" data-song-checks="{{ $section->id }}">
+                    @foreach($songQuestion['checks'] as $check)
+                        <li>{{ $check }}</li>
+                    @endforeach
+                </ul>
+            @endif
+        @elseif($reason['key'] === 'song_publication_review')
             <p class="text-amber-900">{{ str($reason['label'])->after('Song boundary review: ') }}</p>
         @elseif($reason['key'] === 'unmatched_song')
             <p>We couldn’t identify the song. Check its title and choose the right item from the plan if you recognise it.</p>
@@ -140,7 +152,7 @@
     @php
         $edgePanel = $this->outputEdgePanelFor($section);
     @endphp
-    <details @if((!$isTalk && $needsDetails) || $hasDetailErrors) open @endif>
+    <details x-ref="details" @if((!$isTalk && $needsDetails) || $hasDetailErrors) open @endif>
         <summary class="min-h-11 cursor-pointer py-2 font-medium text-cbc-teal-dark">Change details or timing</summary>
         @if($edgePanel !== null)
             <div data-output-times>
@@ -194,8 +206,10 @@
             Save and confirm details
         </x-form-button>
     </div>
-    @if($awaitingApproval)
-        <p class="text-sm text-gray-600">Saving details won’t publish this clip. Approval sends it for publication.</p>
+    @if($awaitingApproval && $isTalk)
+        <p class="text-sm text-gray-600">Saving the talk type and speaker publishes the clip, unless it’s a testimony or something else still needs checking.</p>
+    @elseif($awaitingApproval)
+        <p class="text-sm text-gray-600">Saving details won’t publish this clip.</p>
     @endif
     @if($hasManualReviewAction || $sectionPublishingEnabled)
         <div>
@@ -228,8 +242,19 @@
                                 wire:click="approve({{ $section->id }})"
                                 wire:target="approve({{ $section->id }})"
                             >
-                                Approve for publication
+                                {{ $songQuestion['yes'] ?? 'Publish this clip' }}
                             </x-form-button>
+                            @if(($songQuestion['no']['action'] ?? null) === 'timing')
+                                <x-form-button
+                                    type="button"
+                                    class="min-h-11"
+                                    variant="outline"
+                                    x-on:click="$refs.details.open = true; $nextTick(() => $refs.details.scrollIntoView({ block: 'start' }))"
+                                    dusk="adjust-song-{{ $section->id }}"
+                                >
+                                    {{ $songQuestion['no']['label'] }}
+                                </x-form-button>
+                            @endif
                         @endif
                     @endif
 
@@ -244,7 +269,7 @@
                             wire:click="reject({{ $section->id }})"
                             wire:target="reject({{ $section->id }})"
                         >
-                            Don’t publish this clip
+                            {{ ($songQuestion['no']['action'] ?? null) === 'reject' ? $songQuestion['no']['label'] : 'Don’t publish this clip' }}
                         </x-form-button>
                     @endif
 

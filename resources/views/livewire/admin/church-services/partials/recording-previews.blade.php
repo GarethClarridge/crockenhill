@@ -34,7 +34,8 @@
                         x-bind:min="previews[{{ $index }}].start" x-bind:max="previews[{{ $index }}].end"
                         x-bind:value="active === {{ $index }} && now !== null ? now : previews[{{ $index }}].start"
                         x-bind:aria-valuetext="'Recording ' + clock(active === {{ $index }} ? now : previews[{{ $index }}].start)"
-                        x-on:change="seek({{ $index }}, Number($event.target.value))"
+                        x-on:input.stop
+                        x-on:change.stop="seek({{ $index }}, Number($event.target.value))"
                         aria-label="Position in {{ mb_strtolower($preview['label']) }}">
                     <div class="pointer-events-none relative h-3" aria-hidden="true">
                         @foreach($preview['marks'] as $mark)

@@ -35,6 +35,7 @@ use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\ChurchService\Structure\InteriorSpeechCoverage;
 use App\Services\ChurchService\Structure\SectionCheckFocus;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
+use App\Services\ChurchService\Structure\SongCheckQuestion;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Support\ServiceTimestamp;
 use Illuminate\Database\Eloquent\Collection;
@@ -293,7 +294,10 @@ class ShowChurchService extends Component
             return 'Who gave this talk?';
         }
         if (in_array('song_publication_review', $reasons, true)) {
-            return 'Does this clip include the whole song?';
+            $risks = data_get($section->metadata?->toArray() ?? [], 'song_publication_review.reasons');
+            $kinds = is_array($risks) ? array_values(array_filter(array_column(array_filter($risks, 'is_array'), 'kind'), 'is_string')) : [];
+
+            return SongCheckQuestion::for($kinds)['question'] ?? 'Should we publish this clip?';
         }
         if ($reasons === ['pending_approval']) {
             return 'Should we publish this clip?';

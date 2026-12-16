@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Browser;
 
 use App\Data\ChurchServiceTranscript;
+use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
@@ -39,6 +40,82 @@ class ChurchServiceSectionCheckTest extends DuskTestCase
 
     #[Test]
     public function a_talk_check_plays_from_twenty_seconds_before_the_talk_and_stops_after_its_opening(): void
+    {
+        [$service, $section] = $this->talkAwaitingCheck();
+        $panel = "[data-section-check-previews=\"{$section->id}\"]";
+        $audio = "document.querySelector('{$panel} audio')";
+
+        $this->browse(function (Browser $browser) use ($service, $panel, $audio): void {
+            $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit("/admin/services/{$service->id}")
+                ->waitFor("{$panel} [data-ensemble-play=\"opening\"]")
+                ->assertSeeIn($panel, 'Its introduction and opening words')
+                ->assertSeeIn($panel, 'I am going to hand over to Laurie.')
+                ->click("{$panel} [data-ensemble-play=\"opening\"]")
+                ->waitUntil("!{$audio}.paused && {$audio}.currentTime >= 580 && {$audio}.currentTime < 584");
+            // Near the preview's end (10:45, 45 seconds into the talk), playback stops on its own.
+            $browser->script("{$audio}.currentTime = 642");
+            $browser->waitUntil("{$audio}.paused && {$audio}.currentTime >= 644.5 && {$audio}.currentTime < 646.5", 15)
+                ->assertScript('document.documentElement.scrollWidth <= window.innerWidth');
+        });
+    }
+
+    /**
+     * 692, 17 December: moving a check's position slider counted as editing the section, so the
+     * panel hid Approve and asked to "Save and confirm details", which never publishes.
+     */
+    #[Test]
+    public function moving_a_checks_position_slider_is_not_an_edit_to_the_section(): void
+    {
+        [$service, $section] = $this->talkAwaitingCheck();
+        $panel = "[data-section-check-previews=\"{$section->id}\"]";
+
+        $this->browse(function (Browser $browser) use ($service, $panel): void {
+            $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit("/admin/services/{$service->id}")
+                ->waitFor("{$panel} input[type=range]");
+            $browser->script("const slider = document.querySelector('{$panel} input[type=range]'); slider.value = 620;"
+                ."slider.dispatchEvent(new Event('input', {bubbles: true})); slider.dispatchEvent(new Event('change', {bubbles: true}));");
+            $browser->pause(300)->assertDontSee('Save your changes to confirm the updated details.');
+        });
+    }
+
+    /** A held song's No answer opens its timing, where the start or end is set. */
+    #[Test]
+    public function a_held_songs_no_answer_opens_its_timing(): void
+    {
+        $service = ChurchService::factory()->create();
+        $log = MediaProcessingLog::factory()->livestream()->completed()->create(['church_service_id' => $service->id]);
+        $song = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::Song->value,
+            'title' => 'Who has held the oceans',
+            'start_time' => 258.0,
+            'end_time' => 420.0,
+            'extracted_video_path' => 'sermons/sections/dusk-song.mp4',
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
+            'metadata' => ['song_publication_review' => ['decision' => 'review',
+                'reasons' => [['kind' => 'song_possible_quiet_introduction', 'detail' => 'A quiet introduction may be left out.']]]],
+        ]);
+
+        $this->browse(function (Browser $browser) use ($service, $song): void {
+            $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit("/admin/services/{$service->id}")
+                ->waitForText('Is any music left out before the singing starts?')
+                ->assertSee('No, it’s silence: publish it')
+                ->assertScript("document.querySelector('details[x-ref=details]').open", false)
+                ->click("@adjust-song-{$song->id}")
+                ->waitUntil("document.querySelector('details[x-ref=details]').open")
+                ->assertScript('document.documentElement.scrollWidth <= window.innerWidth');
+        });
+    }
+
+    /**
+     * A talk awaiting review in a service whose archived audio and transcript the check plays.
+     *
+     * @return array{0: ChurchService, 1: ServiceSection}
+     */
+    private function talkAwaitingCheck(): array
     {
         config([
             'media-processing.storage.temp_disk' => 'local',
@@ -75,21 +152,7 @@ class ChurchServiceSectionCheckTest extends DuskTestCase
             'end_time' => 680.0,
             'needs_manual_review' => true,
         ]);
-        $panel = "[data-section-check-previews=\"{$section->id}\"]";
-        $audio = "document.querySelector('{$panel} audio')";
 
-        $this->browse(function (Browser $browser) use ($service, $panel, $audio): void {
-            $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
-                ->visit("/admin/services/{$service->id}")
-                ->waitFor("{$panel} [data-ensemble-play=\"opening\"]")
-                ->assertSeeIn($panel, 'Its introduction and opening words')
-                ->assertSeeIn($panel, 'I am going to hand over to Laurie.')
-                ->click("{$panel} [data-ensemble-play=\"opening\"]")
-                ->waitUntil("!{$audio}.paused && {$audio}.currentTime >= 580 && {$audio}.currentTime < 584");
-            // Near the preview's end (10:45, 45 seconds into the talk), playback stops on its own.
-            $browser->script("{$audio}.currentTime = 642");
-            $browser->waitUntil("{$audio}.paused && {$audio}.currentTime >= 644.5 && {$audio}.currentTime < 646.5", 15)
-                ->assertScript('document.documentElement.scrollWidth <= window.innerWidth');
-        });
+        return [$service, $section];
     }
 }

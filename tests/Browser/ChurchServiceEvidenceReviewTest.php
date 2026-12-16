@@ -100,7 +100,7 @@ class ChurchServiceEvidenceReviewTest extends DuskTestCase
                     ->clear($field)->type($field, '12:02')
                     ->press('Preview new ending')
                     ->waitForText('Choose an ending within a part of the recording included in this clip.')
-                    ->assertDontSee('Approve for publication')
+                    ->assertDontSee('Publish this clip')
                     ->assertScript('document.documentElement.scrollWidth <= window.innerWidth');
             });
         } finally {
