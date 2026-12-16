@@ -25,7 +25,20 @@ trait ManagesSectionPublication
             return;
         }
 
-        $error = app(ApproveSectionForPublication::class)->execute($section);
+        $approval = app(ApproveSectionForPublication::class);
+        $error = $approval->approvalBlocker($section);
+        if ($error !== null) {
+            $this->error($error);
+
+            return;
+        }
+
+        // Publishing a clip answers its review too: the page asks one question, not a confirmation beside it (17 December).
+        if ($section->needs_manual_review && $this->dashboardQuery->confirmationSkipReason($section->loadMissing('churchServiceItem')) === null) {
+            $this->confirmSectionAction->execute($section, $this->reviewingUserId());
+        }
+
+        $error = $approval->execute($section);
         if ($error !== null) {
             $this->error($error);
 

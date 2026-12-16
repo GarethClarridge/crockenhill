@@ -7,6 +7,7 @@ namespace Tests\Feature\Livewire\Admin\ChurchServices;
 use App\Actions\ConfirmLivestreamSermonSegment;
 use App\Actions\HoldSectionForContentReview;
 use App\Actions\SaveChurchServiceFromAdmin;
+use App\Enums\AudioProfile;
 use App\Enums\ChurchServiceItemSource;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
@@ -32,6 +33,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\PublicationCandidateFixture;
 use Tests\TestCase;
 
 class ShowChurchServiceTest extends TestCase
@@ -1134,11 +1136,35 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSeeInOrder(['Is any music left out before the singing starts?', 'Play last 20 seconds', 'No, it’s silence: publish it', 'Yes, set the start earlier'])
-            ->assertSeeInOrder(['Is the clip right?', 'It starts with this song’s introduction, and nothing else.', 'It ends when the song ends.', 'Yes, publish it', 'No, adjust it'])
+            ->assertSeeInOrder(['Play last 20 seconds', 'Is it silent before the singing starts?', 'Yes, it’s silent: publish it', 'No, there’s music: set the start earlier'])
+            ->assertSeeInOrder(['Play last 20 seconds', 'Is the clip right?', 'It starts with this song’s introduction, and nothing else.', 'It ends when the song ends.', 'Yes, publish it', 'No, adjust it'])
             ->assertSeeHtml('wire:click="approve('.$quiet->id.')"')
             ->assertSeeHtml('wire:click="approve('.$both->id.')"')
             ->assertDontSee('Approve for publication');
+    }
+
+    #[Test]
+    public function a_held_song_flagged_for_review_is_answered_once_and_yes_clears_the_flag_as_it_publishes(): void
+    {
+        Queue::fake();
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $song = $this->heldSong($run, ['song_possible_quiet_introduction']);
+        Storage::disk('public')->put('sermons/sections/song-1.mp4', 'video');
+        Storage::disk('public')->put('sermons/audio/held-song.mp3', 'audio');
+        $song->forceFill(['needs_manual_review' => true, 'extracted_audio_path' => 'sermons/audio/held-song.mp3',
+            'metadata' => [...$song->metadata->toArray(), 'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Music)]])->save();
+        $song = PublicationCandidateFixture::recordDigests($song);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertDontSee('This is correct')
+            ->assertSeeHtml('x-cloak x-show="edited" class="text-sm text-gray-600">Saving details won’t publish this clip.')
+            ->call('approve', $song->id)
+            ->assertDispatched('notify', type: 'success', message: 'Section approved and publish job queued.');
+
+        $song->refresh();
+        $this->assertSame(ServiceSectionPublicationStatus::Approved, $song->publication_status);
+        $this->assertFalse($song->needs_manual_review);
     }
 
     #[Test]

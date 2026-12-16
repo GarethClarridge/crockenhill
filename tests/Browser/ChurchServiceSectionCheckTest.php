@@ -101,8 +101,16 @@ class ChurchServiceSectionCheckTest extends DuskTestCase
         $this->browse(function (Browser $browser) use ($service, $song): void {
             $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
                 ->visit("/admin/services/{$service->id}")
-                ->waitForText('Is any music left out before the singing starts?')
-                ->assertSee('No, it’s silence: publish it')
+                ->waitForText('Is it silent before the singing starts?')
+                ->assertSee('Yes, it’s silent: publish it')
+                ->script("document.querySelector('[data-song-question=\"{$song->id}\"]').scrollIntoView({ block: 'start' })");
+            $browser->assertScript(<<<JS
+                    (() => {
+                        const question = document.querySelector('[data-song-question="{$song->id}"]').getBoundingClientRect();
+                        const no = document.querySelector('[dusk="adjust-song-{$song->id}"]').getBoundingClientRect();
+                        return question.top >= 0 && no.bottom <= window.innerHeight;
+                    })()
+                    JS)
                 ->assertScript("document.querySelector('details[x-ref=details]').open", false)
                 ->click("@adjust-song-{$song->id}")
                 ->waitUntil("document.querySelector('details[x-ref=details]').open")

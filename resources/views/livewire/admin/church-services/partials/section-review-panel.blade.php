@@ -24,6 +24,7 @@
         ? \App\Services\ChurchService\Structure\SongCheckQuestion::for(array_values(array_filter(array_column(
             $section->metadata?->toArray()['song_publication_review']['reasons'] ?? [], 'kind'), 'is_string')))
         : null;
+    $canPublish = $awaitingApproval && ($panel['audio_url'] || $panel['video_url']) && $detailsConfirmed;
 @endphp
 
 <div class="space-y-4" x-data="{ edited: false }"
@@ -44,13 +45,7 @@
     @endif
     @foreach($reviewReasons as $reason)
         @if($reason['key'] === 'song_publication_review' && $songQuestion !== null)
-            @if($songQuestion['checks'] !== [])
-                <ul class="list-disc pl-5" data-song-checks="{{ $section->id }}">
-                    @foreach($songQuestion['checks'] as $check)
-                        <li>{{ $check }}</li>
-                    @endforeach
-                </ul>
-            @endif
+            {{-- Asked beside its answers below, so both are on screen together. --}}
         @elseif($reason['key'] === 'song_publication_review')
             <p class="text-amber-900">{{ str($reason['label'])->after('Song boundary review: ') }}</p>
         @elseif($reason['key'] === 'unmatched_song')
@@ -209,12 +204,25 @@
     @if($awaitingApproval && $isTalk)
         <p class="text-sm text-gray-600">Saving the talk type and speaker publishes the clip, unless it’s a testimony or something else still needs checking.</p>
     @elseif($awaitingApproval)
-        <p class="text-sm text-gray-600">Saving details won’t publish this clip.</p>
+        <p x-cloak x-show="edited" class="text-sm text-gray-600">Saving details won’t publish this clip.</p>
     @endif
     @if($hasManualReviewAction || $sectionPublishingEnabled)
         <div>
+            @if($songQuestion !== null && $canPublish)
+                <div x-show="!edited" class="mb-3 space-y-2">
+                    <h4 class="text-lg font-semibold" data-song-question="{{ $section->id }}">{{ $songQuestion['question'] }}</h4>
+                    @if($songQuestion['checks'] !== [])
+                        <ul class="list-disc pl-5" data-song-checks="{{ $section->id }}">
+                            @foreach($songQuestion['checks'] as $check)
+                                <li>{{ $check }}</li>
+                            @endforeach
+                        </ul>
+                    @endif
+                </div>
+            @endif
             <div x-show="!edited" class="flex flex-wrap gap-2">
-                @if($hasManualReviewAction)
+                {{-- Publishing confirms the section as well, so a clip ready to publish has one answer, not two. --}}
+                @if($hasManualReviewAction && ! $canPublish)
                     <x-form-button
                         type="button"
                         class="min-h-11"

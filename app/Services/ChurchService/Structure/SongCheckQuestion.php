@@ -7,7 +7,8 @@ namespace App\Services\ChurchService\Structure;
 /**
  * The one question a held song asks its reviewer, in place of a bare "Approve for publication"
  * (operator, 17 December, on 692: "I don't understand what I'm supposed to do with this
- * interface"). Yes publishes the clip; No opens its timing, or withholds it where moving an edge
+ * interface"). Every question is asked so that Yes publishes the clip (operator, 17 December: an
+ * answer "No, it's silence: publish it" read backwards); No opens its timing, or withholds it where moving an edge
  * cannot help. Several doubts are one question listing each check, so the clip is never asked two
  * questions that could be answered inconsistently (operator, 10-06).
  *
@@ -22,9 +23,9 @@ final class SongCheckQuestion
      * @var array<string, array{question: string, check: string, no: string, action: 'timing'|'reject', yes?: string}>
      */
     private const DOUBTS = [
-        'song_possible_quiet_introduction' => ['question' => 'Is any music left out before the singing starts?',
-            'check' => 'No music is left out before the singing starts.', 'yes' => 'No, it’s silence: publish it',
-            'no' => 'Yes, set the start earlier', 'action' => 'timing'],
+        'song_possible_quiet_introduction' => ['question' => 'Is it silent before the singing starts?',
+            'check' => 'It is silent before the singing starts.', 'yes' => 'Yes, it’s silent: publish it',
+            'no' => 'No, there’s music: set the start earlier', 'action' => 'timing'],
         'song_musical_introduction_moved' => ['question' => 'Does the clip start with this song’s introduction, and nothing else?',
             'check' => 'It starts with this song’s introduction, and nothing else.', 'no' => 'No, set the start', 'action' => 'timing'],
         'song_opening_missing' => ['question' => 'Does the clip start at the song’s first sung line?',

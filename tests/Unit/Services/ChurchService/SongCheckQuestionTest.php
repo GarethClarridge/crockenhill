@@ -15,13 +15,13 @@ use PHPUnit\Framework\TestCase;
 class SongCheckQuestionTest extends TestCase
 {
     #[Test]
-    public function a_quiet_introduction_is_asked_so_that_silence_is_the_publishing_answer(): void
+    public function a_quiet_introduction_is_asked_so_that_yes_it_is_silent_publishes(): void
     {
         $this->assertSame([
-            'question' => 'Is any music left out before the singing starts?',
+            'question' => 'Is it silent before the singing starts?',
             'checks' => [],
-            'yes' => 'No, it’s silence: publish it',
-            'no' => ['label' => 'Yes, set the start earlier', 'action' => 'timing'],
+            'yes' => 'Yes, it’s silent: publish it',
+            'no' => ['label' => 'No, there’s music: set the start earlier', 'action' => 'timing'],
         ], SongCheckQuestion::for(['song_possible_quiet_introduction']));
     }
 
