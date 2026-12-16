@@ -8,6 +8,7 @@ use App\Enums\HistoricVideoCorroborationGrade;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchServiceItem;
 use App\Models\ServiceSection;
+use App\Models\Song;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\Structure\MovedIntroductionTranscript;
@@ -111,7 +112,10 @@ class SongPublicationReviewPolicy
             ->map(static fn (ServiceSection $song): array => ['start' => (float) $song->start_time, 'end' => (float) $song->end_time])
             ->all());
 
-        return app(MovedIntroductionTranscript::class)->reasonToAsk($start, $firstSung, $cues, $otherSongs);
+        $songId = $section->resolvedSongId();
+        $lyrics = $songId === null ? [] : SongLyricsOutsideSection::wordPairs(Song::query()->whereKey($songId)->value('lyrics_plain'));
+
+        return app(MovedIntroductionTranscript::class)->reasonToAsk($start, $firstSung, $cues, $otherSongs, $lyrics);
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\ChurchService;
 
+use App\Services\ChurchService\SectionPublication\SongLyricsOutsideSection;
 use App\Services\ChurchService\Structure\MovedIntroductionTranscript;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -33,6 +34,35 @@ class MovedIntroductionTranscriptTest extends TestCase
         ], []));
     }
 
+    /**
+     * 1252 §3153, heard 10-24 as right: the song's own opening, transcribed before where the clip
+     * first started, is not words said over the introduction. 683's lines, foreign to its song, are.
+     */
+    #[Test]
+    public function the_songs_own_lines_inside_the_moved_part_do_not_unsettle_it(): void
+    {
+        $cues = [
+            ['start' => 360.0, 'end' => 366.0, 'text' => "He is worthy of our praise. Let's stand and sing our opening song."],
+            ['start' => 375.8, 'end' => 381.0, 'text' => 'O my soul, worship his holy name.'],
+        ];
+        $lyrics = SongLyricsOutsideSection::wordPairs('Bless the Lord O my soul O my soul worship his holy name sing like never before');
+
+        $this->assertNull($this->check()->reasonToAsk(370.0, 389.4, $cues, [], $lyrics));
+        $this->assertSame('words fall between the new start and the singing', $this->check()->reasonToAsk(370.0, 389.4, [
+            ...$cues, ['start' => 384.0, 'end' => 387.0, 'text' => 'Lift up your heart, lift up your voice.'],
+        ], [], $lyrics));
+    }
+
+    /** One shared pair is a stock phrase as often as the song (the lyrics detector's floor of two). */
+    #[Test]
+    public function one_shared_word_pair_is_not_enough_to_call_a_line_the_songs(): void
+    {
+        $this->assertSame('words fall between the new start and the singing', $this->check()->reasonToAsk(3225.0, 3240.0, [
+            ['start' => 3210.0, 'end' => 3213.8, 'text' => "Let's stand."],
+            ['start' => 3237.4, 'end' => 3239.0, 'text' => "We have heard the joyful sounds, Jesus' face."],
+        ], [], SongLyricsOutsideSection::wordPairs('We have heard the joyful sound Jesus saves')));
+    }
+
     /** 1329, heard 10-24: "…even over in the graveyard, we need..." ran on into the moved part. */
     #[Test]
     public function an_unfinished_sentence_before_the_new_start_is_asked_about(): void
@@ -41,6 +71,22 @@ class MovedIntroductionTranscriptTest extends TestCase
             ['start' => 3952.6, 'end' => 3958.1, 'text' => "Words will be provided and we'll sing that lovely Easter hymn."],
             ['start' => 3959.2, 'end' => 3961.8, 'text' => 'But do bear in mind that even over in the graveyard, we'],
             ['start' => 3961.8, 'end' => 3962.5, 'text' => 'need...'],
+        ], []));
+    }
+
+    /**
+     * 1149 §2219, heard 10-24 as right: a title read out without a full stop has finished
+     * ("Lord be my vision"); 1108's "worship him through this" has not.
+     */
+    #[Test]
+    public function a_title_without_a_full_stop_is_finished_but_a_line_ending_on_a_connecting_word_is_not(): void
+    {
+        $this->assertNull($this->check()->reasonToAsk(3605.0, 3615.0, [
+            ['start' => 3588.0, 'end' => 3592.0, 'text' => "Let's stand and sing."],
+            ['start' => 3592.5, 'end' => 3594.8, 'text' => 'Lord be my vision'],
+        ], []));
+        $this->assertSame('the words before the new start break off mid-sentence', $this->check()->reasonToAsk(730.0, 741.2, [
+            ['start' => 722.0, 'end' => 728.0, 'text' => "Let's stand and worship him through this"],
         ], []));
     }
 

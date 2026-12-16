@@ -1185,7 +1185,28 @@ class SongPublicationReviewPolicyTest extends TestCase
         ], [[594, 600, 'spoken'], [600, 840, 'sung']]);
 
         $this->assertNotContains('song_musical_introduction_moved', array_column($this->policy->assess($settled->fresh())['reasons'], 'kind'));
+    }
 
+    /** 1252 §3153, heard 10-24 as right: the song's own opening inside the moved part does not unsettle it. */
+    #[Test]
+    public function the_songs_own_lines_inside_a_moved_part_do_not_unsettle_it(): void
+    {
+        $ownOpening = $this->lyricSection('Bless the Lord O my soul O my soul worship his holy name');
+        $ownOpening->update(['metadata' => [...$ownOpening->metadata->toArray(),
+            SongMusicalIntroduction::METADATA_KEY => [['from' => 615.0, 'to' => 600.0, 'windows' => 3, 'extended_at' => '2026-12-06T23:12:52+00:00']]]]);
+        $this->storeLyricArtifacts($ownOpening, [
+            ['start' => 592.0, 'end' => 599.0, 'text' => "Let's stand and sing our opening song."],
+            ['start' => 606.0, 'end' => 611.0, 'text' => 'O my soul, worship his holy name.'],
+            ['start' => 615.0, 'end' => 621.0, 'text' => 'Bless the Lord, O my soul.'],
+        ], [[592, 600, 'spoken'], [600, 840, 'sung']]);
+
+        $this->assertNotContains('song_musical_introduction_moved', array_column($this->policy->assess($ownOpening->fresh())['reasons'], 'kind'));
+    }
+
+    /** 1329, heard 10-24: the start fell inside "…we need...", so the move is still asked, and says why. */
+    #[Test]
+    public function a_move_after_a_broken_off_sentence_is_asked_about_and_says_why(): void
+    {
         $broken = $this->lyricSection('Thine be the glory risen conquering Son');
         $broken->update(['metadata' => [...$broken->metadata->toArray(),
             SongMusicalIntroduction::METADATA_KEY => [['from' => 615.0, 'to' => 600.0, 'windows' => 3, 'extended_at' => '2026-12-06T23:12:52+00:00']]]]);

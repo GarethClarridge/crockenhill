@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\Structure;
 
+use App\Services\ChurchService\SectionPublication\SongLyricsOutsideSection;
+
 /**
  * What the transcript says about a song start {@see SongMusicalIntroduction} moved back over music.
  *
@@ -14,7 +16,10 @@ namespace App\Services\ChurchService\Structure;
  * settled 20 of 39 moves; the nine of those heard or set by ear were all within 3 s of the
  * operator's start (796 and 1117 open 3 s early, on silence after the invitation). It still asks
  * about 1329, whose start fell inside "…even over in the graveyard, we need...", and 1232, which
- * took in the end of the song before.
+ * took in the end of the song before. The song's own lines transcribed inside the moved part are
+ * its opening, not words said over the introduction: that settled 3 more (1252, 1240, 1011), and
+ * judging a sentence broken off by its last word rather than a missing full stop 3 more (1149's
+ * "Lord be my vision" among them): 26 of 39.
  */
 final class MovedIntroductionTranscript
 {
@@ -29,8 +34,15 @@ final class MovedIntroductionTranscript
 
     private const INVITATION = '/\b(stand|standing|sing|song|hymn|carol|number \d+)\b/i';
 
-    /** A sentence that finishes: a full stop, question or exclamation mark, not an ellipsis. */
-    private const FINISHED = '/(?<!\.)[.!?]["”’\']?$/u';
+    /**
+     * A line broken off: whisper's ellipsis for words it lost (1329's "we need..."), or a word a
+     * sentence cannot end on. A title read without a full stop has finished (1149's "Lord be my
+     * vision", 17 December: asking about a missing full stop asked about 4 right starts).
+     */
+    private const BROKEN_OFF = '/(\.\.\.|…|\b(a|an|the|this|these|and|or|but|of|to|in|on|at|by|for|from|with|we|you|our|your|my|his|their|its|is|are|was|that|as|so|if|when),?)$/iu';
+
+    /** Word pairs shared with the lyrics that make lines the song's: the lyrics detector's floor, above stock phrases. */
+    private const MINIMUM_LYRIC_PAIRS = 2;
 
     /** Margin either side of a time within which a line touching it counts as touching. */
     private const TOLERANCE = 0.3;
@@ -58,13 +70,14 @@ final class MovedIntroductionTranscript
      * @param  float  $firstSung  Where the song started before the move
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @param  list<array{start: float, end: float}>  $otherSongs  The run's other song spans
+     * @param  array<string, true>  $songLyricPairs  The song's lyrics as {@see SongLyricsOutsideSection::wordPairs()}
      */
-    public function reasonToAsk(float $start, float $firstSung, array $cues, array $otherSongs): ?string
+    public function reasonToAsk(float $start, float $firstSung, array $cues, array $otherSongs, array $songLyricPairs = []): ?string
     {
         $spoken = array_values(array_filter($cues, $this->isSpoken(...)));
 
-        $between = array_filter($spoken, static fn (array $cue): bool => $cue['start'] > $start + self::TOLERANCE && $cue['start'] < $firstSung - 0.5);
-        if ($between !== []) {
+        $between = array_values(array_filter($spoken, static fn (array $cue): bool => $cue['start'] > $start + self::TOLERANCE && $cue['start'] < $firstSung - 0.5));
+        if ($between !== [] && ! $this->isTheSongsOwnSinging($between, $songLyricPairs)) {
             return 'words fall between the new start and the singing';
         }
 
@@ -84,12 +97,37 @@ final class MovedIntroductionTranscript
             return 'nothing before the new start invites singing';
         }
 
-        $text = trim($last['text']);
-        if (preg_match(self::FINISHED, $text) !== 1 || str_ends_with($text, '...')) {
+        if (preg_match(self::BROKEN_OFF, trim($last['text'])) === 1) {
             return 'the words before the new start break off mid-sentence';
         }
 
         return null;
+    }
+
+    /**
+     * Lines that are the song itself, transcribed before where its clip first started (1252, 1240,
+     * 1011): together they share {@see self::MINIMUM_LYRIC_PAIRS} word pairs with its lyrics, and
+     * none with content of its own shares none.
+     *
+     * @param  non-empty-list<array{start: float, end: float, text: string}>  $lines
+     * @param  array<string, true>  $songLyricPairs
+     */
+    private function isTheSongsOwnSinging(array $lines, array $songLyricPairs): bool
+    {
+        $shared = [];
+
+        foreach ($lines as $line) {
+            $pairs = SongLyricsOutsideSection::wordPairs($line['text']);
+            $matched = array_intersect_key($pairs, $songLyricPairs);
+
+            if ($matched === [] && count($pairs) >= self::MINIMUM_LYRIC_PAIRS) {
+                return false;
+            }
+
+            $shared += $matched;
+        }
+
+        return count($shared) >= self::MINIMUM_LYRIC_PAIRS;
     }
 
     /** @param  array{start: float, end: float, text: string}  $cue */
