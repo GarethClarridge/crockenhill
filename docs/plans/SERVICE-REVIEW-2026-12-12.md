@@ -12,7 +12,7 @@ Verification on 15 December completed step 5. All 171 focused tests and 68 Dusk 
 
 The [review question redesign](#review-question-redesign) now covers structure, talk and song checks. Missing-sermon previews await a real example. The verification above covers the original delivery only.
 
-**Next work.** Follow the [December 16 backlog sequence](SERVICE-REVIEW-BACKLOG-2026-12-09.md#december-16-delivery-sequence) to remove unnecessary questions before further interface work. The local inventory still lists 246 sections with a human decision (251 before step 1). Run the [walkthrough](#walkthrough-before-sign-off) with someone unfamiliar with the page before signing off volunteer usability.
+**Next work.** Follow the [December 16 backlog sequence](SERVICE-REVIEW-BACKLOG-2026-12-09.md#december-16-delivery-sequence) to remove unnecessary questions before further interface work. The local inventory still lists 238 sections with a human decision (251 before steps 1 and 2). Run the [walkthrough](#walkthrough-before-sign-off) with someone unfamiliar with the page before signing off volunteer usability.
 
 ## Delivery
 

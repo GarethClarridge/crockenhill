@@ -125,6 +125,36 @@ class ServiceReviewInventoryQueryTest extends TestCase
         $this->assertSame(['human_decision', 'publication approval'], [$records['pending_approval']['disposition'], $records['pending_approval']['stage']]);
     }
 
+    /**
+     * December 16 step 2: 1008, 3936, 4480 and 4639 sat in the approval queue with every answer given,
+     * because their latest cut was refused on an edge. The question left is the edge, not approval.
+     */
+    #[Test]
+    public function a_pending_clip_whose_latest_cut_was_refused_is_routed_to_its_edge_not_to_approval(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->create();
+        $blocked = fn (string $reason, array $kinds): array => ['publication_candidate_extraction_blocked' => [
+            'reason' => $reason, 'plan_violations' => array_map(static fn (string $kind): array => ['kind' => $kind, 'section_ids' => [1]], $kinds),
+        ]];
+        $edge = $this->section($run, ServiceSectionType::ShortTalk, ['publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'metadata' => $blocked('cut_plan_invalid', ['edge_unresolved'])]);
+        $operatorEdge = $this->section($run, ServiceSectionType::ShortTalk, ['publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'metadata' => $blocked('cut_plan_invalid', ['operator_edge_refused'])]);
+        $timings = $this->section($run, ServiceSectionType::ShortTalk, ['publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'metadata' => $blocked('edge_word_timings_missing', [])]);
+        $approval = $this->section($run, ServiceSectionType::ShortTalk, ['publication_status' => ServiceSectionPublicationStatus::PendingApproval]);
+
+        $route = fn (ServiceSection $section): array => array_intersect_key(
+            collect($this->inventory->recordsFor($section, PendingApplication::none()))->firstWhere('reason', 'pending_approval'),
+            array_flip(['disposition', 'stage']),
+        );
+
+        $this->assertSame(['disposition' => 'human_decision', 'stage' => 'edge question'], $route($edge));
+        $this->assertSame(['disposition' => 'human_decision', 'stage' => 'edge question'], $route($operatorEdge));
+        $this->assertSame(['disposition' => 'automatic_repair', 'stage' => 'edge timings'], $route($timings));
+        $this->assertSame(['disposition' => 'human_decision', 'stage' => 'publication approval'], $route($approval));
+    }
+
     #[Test]
     public function a_cut_dependent_reason_is_pending_application_where_the_replay_changes_the_section_and_unassessable_where_it_could_not_plan(): void
     {

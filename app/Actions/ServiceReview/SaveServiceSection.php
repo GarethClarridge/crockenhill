@@ -133,7 +133,7 @@ class SaveServiceSection
                 $preacherId = $payload['preacher_id'];
                 $hasSpeakerInput = (is_numeric($preacherId) && (int) $preacherId > 0) || $speakerName !== '';
 
-                if ($existingSpeaker === null && ! $hasSpeakerInput) {
+                if ($existingSpeaker === null && ! $hasSpeakerInput && $payload['talk_type'] !== 'none') {
                     $validator->errors()->add('speaker_name', 'Choose a preacher or enter a fallback speaker name for this short talk.');
                 }
             }

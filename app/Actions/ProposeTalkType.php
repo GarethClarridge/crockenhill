@@ -10,6 +10,7 @@ use App\Data\TalkTypeProposal;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\TalkTypeAutomaticConfirmation;
 use App\Services\ChurchService\TalkTypeInputBuilder;
+use App\Services\Preacher\TalkSpeakerService;
 
 /** Stores an already computed proposal; performs no classification or processing. */
 class ProposeTalkType
@@ -17,6 +18,7 @@ class ProposeTalkType
     public function __construct(
         private readonly TalkTypeInputBuilder $inputs,
         private readonly TalkTypeAutomaticConfirmation $confirmation,
+        private readonly TalkSpeakerService $speakers,
     ) {}
 
     /**
@@ -112,11 +114,13 @@ class ProposeTalkType
             return;
         }
         $applied = $this->confirmation->apply($metadata['talk_type']);
-        if ($applied === $metadata['talk_type']) {
-            return;
+        if ($applied !== $metadata['talk_type']) {
+            $metadata['talk_type'] = $applied;
+            $section->metadata = ServiceSectionMetadata::fromArray($metadata);
         }
-        $metadata['talk_type'] = $applied;
-        $section->metadata = ServiceSectionMetadata::fromArray($metadata);
-        $section->save();
+        $this->speakers->settleForWithheldTalk($section);
+        if ($section->isDirty()) {
+            $section->save();
+        }
     }
 }

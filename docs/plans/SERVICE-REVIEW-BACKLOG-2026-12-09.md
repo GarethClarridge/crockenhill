@@ -1,6 +1,6 @@
 # Reduce the service review backlog
 
-**Status, 16 December 2026.** Start with the [December 16 delivery sequence](#december-16-delivery-sequence). The local inventory still lists 246 sections with a human decision (251 before step 1). The exact number of independent answers remains open. The [December 10 sequence](#december-10-delivery-sequence) records the work so far. Production and future weekly volumes are unmeasured. The operator still decides ambiguous content, testimony publication and any proposed change to publication policy. [Historic post-round decisions, §4.8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#48-post-round-review-through-the-routine-review-pages-decided-2026-12-09)
+**Status, 16 December 2026.** Start with the [December 16 delivery sequence](#december-16-delivery-sequence). The local inventory still lists 238 sections with a human decision (251 before steps 1 and 2). The exact number of independent answers remains open. The [December 10 sequence](#december-10-delivery-sequence) records the work so far. Production and future weekly volumes are unmeasured. The operator still decides ambiguous content, testimony publication and any proposed change to publication policy. [Historic post-round decisions, §4.8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#48-post-round-review-through-the-routine-review-pages-decided-2026-12-09)
 
 ## What success looks like
 
@@ -54,6 +54,17 @@ Of 77 speaker questions, 49 also ask for the type. Five others already have a co
 When a confirmed voice reference becomes available, retry affected unresolved talks against the changed evidence. Measure how many additional recordings one confirmed name resolves. Preserve manual names and the [P9–P14 speaker rules](HISTORIC-IMPORT-DECISIONS-2026-09-03.md). Leave ambiguous voices open and avoid retrying unchanged evidence.
 
 **Reconcile the 46 pending talk approvals.** Forty-two still need a type. When the type and speaker are settled, verify the existing automatic handoff for eligible talks and retain explicit testimony approval. The other four (1008, 3936, 4480 and 4639) have confirmed children's talk types and speakers but invalid cuts. Route those to edge repair, revalidate the rendered replacement and check the final publication outcome. Count only approvals that still require an independent answer.
+
+**Done locally, 16 December (withholding and approval routing).**
+
+- "None of these types" now saves without a speaker. A family talk with no speaker is still refused.
+- A talk confirmed as not a talk, whether by the operator or by T11, no longer raises the speaker reason or enters the candidate query. `TalkSpeakerService::settleForWithheldTalk` drops only `talk_speaker_review` and its reason. Names, predictions and other flags stay, and the manual-review state is recomputed from the remaining flags. Speaker re-detection and T11 confirmation both apply it, so a re-run cannot reopen the question.
+- The five withheld talks are settled locally. 2163 and 2878 cleared on the read change alone. 2491, 4533 and 165129 were settled through `services:redetect-talk-speakers --section … --execute`. 4533 keeps its repetition hold.
+- The inventory now routes a pending clip whose latest cut was refused to its actual question. An unresolved or refused edge goes to `edge question` (human). Missing edge timings go to `edge timings` (automatic).
+- The four talks named above refuse an operator edge in `historic-import:unresolved-edge-excerpts` (`storage/scratch/talk-edges-20261216/`): 1008 and 3936 at the start, 4480 and 4639 at the end. 1008's decode has no punctuation and runs about 3 s from the transcript. 3936's opening request decoded as zero-length words. 4480 ends on the hymn announcement "Praise my soul, the King of Heaven". All four need an operator edge answer. No automatic rule was built from four examples.
+- The same routing moved 1726, 3860 and 3990 to edge questions, and songs 147, 3041 and 246166 to edge timings.
+- Inventory `service-review-cohort-20261216T191449Z`: human-decision sections **246 → 238**. Approvals needing an independent answer **106 → 96**, plus 7 edge questions.
+- **Still open:** retry unresolved talks when a confirmed voice reference arrives, and measure how many recordings one confirmed name resolves.
 
 ### 3. Verify song openings and lyrics outside the clip
 

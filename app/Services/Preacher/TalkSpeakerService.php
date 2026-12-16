@@ -71,6 +71,12 @@ class TalkSpeakerService
             return;
         }
 
+        if ($section->isWithheldTalk()) {
+            $this->settleForWithheldTalk($section);
+
+            return;
+        }
+
         $metadata = $section->metadata?->toArray() ?? [];
         $speakerMetadata = $section->metadata?->talkSpeaker?->toArray() ?? [];
         $prediction = $this->predictionPayload($section);
@@ -133,6 +139,36 @@ class TalkSpeakerService
             'review_required' => in_array((string) $prediction['outcome'], self::REVIEW_OPENING_OUTCOMES, true),
             'candidate_count' => is_array($prediction['candidates'] ?? null) ? count($prediction['candidates']) : 0,
         ]);
+    }
+
+    /**
+     * Withdraw the speaker question from a talk answered "not a talk".
+     *
+     * Attribution exists to publish the talk, and a withheld talk publishes nothing. Only the
+     * speaker flag and its reason go: a named or predicted speaker stays on the record, and every
+     * other flag keeps its hold. The caller saves the section.
+     */
+    public function settleForWithheldTalk(ServiceSection $section): void
+    {
+        if (! $section->isWithheldTalk()) {
+            return;
+        }
+
+        $metadata = $section->metadata?->toArray() ?? [];
+        $flagged = in_array('talk_speaker_review', (array) ($metadata['review_flags'] ?? []), true);
+        $speakerReason = str_starts_with((string) ($metadata['review_reason'] ?? ''), 'talk_speaker_');
+        if (! $flagged && ! $speakerReason) {
+            return;
+        }
+
+        $flags = $this->removeReviewFlag($metadata['review_flags'] ?? [], 'talk_speaker_review');
+
+        $metadata['review_flags'] = $flags;
+        if ($speakerReason) {
+            unset($metadata['review_reason']);
+        }
+        $section->metadata = ServiceSectionMetadata::fromArray($metadata);
+        $section->needs_manual_review = SectionReviewFlagPolicy::requiresManualReview($section->section_type, $flags);
     }
 
     /**

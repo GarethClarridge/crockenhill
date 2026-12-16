@@ -7,6 +7,7 @@ namespace App\Services\ChurchService\ReviewInventory;
 use App\Enums\ContentHoldCheck;
 use App\Enums\ReviewReasonDisposition;
 use App\Models\ServiceSection;
+use App\Support\PublicationCandidate;
 use App\Support\SectionReviewFlagPolicy;
 
 /**
@@ -89,6 +90,10 @@ final class ReviewReasonRouter
      */
     public function route(ServiceSection $section, string $reason, ?string $detail, PendingApplication $pending): array
     {
+        if ($reason === 'pending_approval' && ($refusedCut = $this->refusedCutRoute($section)) !== null) {
+            return $refusedCut;
+        }
+
         if (isset(self::HUMAN_REASONS[$reason])) {
             return $this->human(self::HUMAN_REASONS[$reason], $reason === 'pending_approval' ? 'publication approval' : 'RA6');
         }
@@ -155,6 +160,34 @@ final class ReviewReasonRouter
         }
 
         return self::FLAG_ROUTES[$flag] ?? [null, 'unclassified review flag: add a route'];
+    }
+
+    /**
+     * A pending clip whose latest cut was refused cannot be approved as it stands: the files on it
+     * predate the refused cut (1008, 3936, 4480 and 4639 waited for approval with every answer given,
+     * 12-16). Its open question is the edge, or edge timings an automatic stage banks.
+     *
+     * @return array{disposition: ReviewReasonDisposition, stage: string|null, next_operation: string, ruling: string|null, missing_input: string|null, fix: string|null}|null
+     */
+    private function refusedCutRoute(ServiceSection $section): ?array
+    {
+        $blocked = PublicationCandidate::blockedCut($section);
+        if ($blocked === null) {
+            return null;
+        }
+
+        if (array_intersect($blocked['violations'], ['edge_unresolved', 'operator_edge_refused']) !== []) {
+            return $this->result(ReviewReasonDisposition::HumanDecision, 'edge question',
+                'answer the refused edge (historic-import:unresolved-edge-answers), then prepare candidates again',
+                ruling: 'F03: an edge the words cannot place is asked, not cut');
+        }
+
+        if ($blocked['reason'] === 'edge_word_timings_missing') {
+            return $this->result(ReviewReasonDisposition::AutomaticRepair, 'edge timings',
+                'bank the edge decodes (historic-import:prepare-output-edges), then prepare candidates again');
+        }
+
+        return null;
     }
 
     /** @return array{disposition: ReviewReasonDisposition, stage: string|null, next_operation: string, ruling: string|null, missing_input: string|null, fix: string|null} */

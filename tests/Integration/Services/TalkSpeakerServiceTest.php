@@ -368,6 +368,43 @@ class TalkSpeakerServiceTest extends TestCase
         $this->assertContains('talk_speaker_review', $fresh->metadata?->toArray()['review_flags'] ?? []);
     }
 
+    /** A talk answered "not a talk" publishes nothing, so re-detection never asks who gave it. */
+    #[Test]
+    public function re_detection_does_not_reopen_the_speaker_question_on_a_withheld_talk(): void
+    {
+        config([
+            'media-processing.speaker_identification.enabled' => true,
+            'media-processing.speaker_identification.mode' => 'enforce',
+            'media-processing.speaker_identification.min_duration' => 30,
+            'media-processing.speaker_identification.provider' => 'null',
+        ]);
+        $this->encoderMustNotRun();
+        $this->stageSectionAudio();
+        $this->app->forgetInstance(TalkSpeakerService::class);
+
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'extracted_audio_path' => 'sections/talk.mp3',
+            'duration' => 120,
+            'needs_manual_review' => true,
+            'metadata' => [
+                'review_flags' => ['talk_speaker_review'],
+                'review_reason' => 'talk_speaker_no_match',
+                'talk_speaker' => ['predicted' => ['outcome' => 'no_match']],
+                'talk_type' => ['proposed' => null, 'reviewed' => ['value' => 'none', 'source' => 'automatic', 'rule' => 'T11']],
+            ],
+        ]);
+
+        app(TalkSpeakerService::class)->detectAndStore($section);
+        $section->save();
+
+        $fresh = $section->fresh();
+        $this->assertFalse($fresh->needs_manual_review);
+        $this->assertSame([], $fresh->metadata->reviewFlags);
+        $this->assertSame('no_match', $fresh->metadata->toArray()['talk_speaker']['predicted']['outcome'], 'the earlier prediction is kept');
+    }
+
     #[Test]
     public function it_waits_for_a_person_when_no_voice_and_no_written_name_can_name_the_speaker(): void
     {

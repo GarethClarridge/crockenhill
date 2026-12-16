@@ -773,6 +773,76 @@ class SaveServiceSectionTest extends TestCase
         $this->assertFalse(app(ServiceReviewDashboardQuery::class)->isReviewCandidate($section->refresh()));
     }
 
+    /** December 16 step 2: "not a talk" is answered without inventing a speaker. */
+    #[Test]
+    public function not_a_talk_is_saved_without_a_speaker_beside_an_unnamed_family_talk_that_still_needs_one(): void
+    {
+        $this->activeSpeakerProfiles();
+        $notATalk = $this->shortTalk([
+            'review_flags' => ['talk_speaker_review'],
+            'talk_speaker' => ['predicted' => ['outcome' => 'no_match']],
+            'talk_type' => ['proposed' => 'childrens_talk'],
+        ]);
+        $familyTalk = $this->shortTalk(['talk_speaker' => ['predicted' => ['outcome' => 'no_match']]]);
+
+        $this->action->execute(
+            section: $notATalk,
+            sectionEdits: [$notATalk->id => ['section_type' => 'short_talk', 'title' => 'Show and tell', 'talk_type' => 'none']],
+            speakerEdits: [$notATalk->id => ['preacher_id' => '', 'speaker_name' => '']],
+            userId: $this->admin->id,
+        );
+
+        $notATalk->refresh();
+        $this->assertTrue($notATalk->isWithheldTalk());
+        $this->assertNull($notATalk->publicationTalkSpeaker(), 'no speaker is invented');
+        $this->assertSame('no_match', $notATalk->metadata->toArray()['talk_speaker']['predicted']['outcome'], 'the prediction is kept');
+        $this->assertFalse($this->isCandidate($notATalk));
+
+        try {
+            $this->action->execute(
+                section: $familyTalk,
+                sectionEdits: [$familyTalk->id => ['section_type' => 'short_talk', 'title' => "Children's talk", 'talk_type' => 'childrens_talk']],
+                speakerEdits: [$familyTalk->id => ['preacher_id' => '', 'speaker_name' => '']],
+                userId: $this->admin->id,
+            );
+            $this->fail('A family talk still needs a speaker.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('speaker_name', $exception->errors());
+        }
+        $this->assertContains('speaker_review', $this->inventoryReasons($familyTalk->refresh()));
+    }
+
+    /** A talk confirmed "not a talk" automatically (T11) stops asking who gave it; other holds stay. */
+    #[Test]
+    public function an_automatic_not_a_talk_settles_only_the_speaker_question(): void
+    {
+        $this->activeSpeakerProfiles();
+        $section = $this->shortTalk([
+            'review_flags' => ['transcript_repetition_suspect', 'talk_speaker_review'],
+            'review_reason' => 'talk_speaker_no_match',
+            'talk_speaker' => ['predicted' => ['outcome' => 'no_match']],
+            'talk_type' => ['proposed' => null, 'disposition' => 'not_a_talk', 'proposal_status' => 'completed'],
+        ]);
+        $onlySpeaker = $this->shortTalk([
+            'review_flags' => ['talk_speaker_review'],
+            'talk_speaker' => ['predicted' => ['outcome' => 'no_match']],
+            'talk_type' => ['proposed' => null, 'disposition' => 'not_a_talk', 'proposal_status' => 'completed'],
+        ]);
+
+        app(ProposeTalkType::class)->confirmStored($section->id);
+        app(ProposeTalkType::class)->confirmStored($onlySpeaker->id);
+
+        $section->refresh();
+        $this->assertTrue($section->isWithheldTalk());
+        $this->assertSame(['transcript_repetition_suspect'], $section->metadata->reviewFlags);
+        $this->assertTrue($section->needs_manual_review, 'an independent hold stays');
+        $this->assertArrayNotHasKey('review_reason', $section->metadata->toArray());
+        $this->assertSame('no_match', $section->metadata->toArray()['talk_speaker']['predicted']['outcome']);
+        $this->assertSame(['needs_manual_review:transcript_repetition_suspect'], $this->inventoryReasons($section));
+        $this->assertFalse($onlySpeaker->refresh()->needs_manual_review);
+        $this->assertFalse($this->isCandidate($onlySpeaker));
+    }
+
     /** G14: a talk with a confirmed non-testimony type and a named speaker needs no approval. */
     #[Test]
     public function answering_the_last_question_on_a_pending_talk_hands_it_to_automatic_publication(): void
@@ -913,6 +983,26 @@ class SaveServiceSectionTest extends TestCase
         $current = $log->fresh()->processing_metadata->raw['sermon_composition'];
         $this->assertSame([], $current['selected_section_ids']);
         $this->assertTrue($current['requires_review']);
+    }
+
+    private function activeSpeakerProfiles(): void
+    {
+        config(['media-processing.speaker_identification.provider' => 'resemblyzer', 'media-processing.speaker_identification.model_version' => 'v1.0']);
+        SpeakerProfile::factory()->create(['provider' => 'resemblyzer', 'model_version' => 'v1.0']);
+    }
+
+    private function isCandidate(ServiceSection $section): bool
+    {
+        return app(ServiceReviewDashboardQuery::class)->reviewCandidateSectionsBaseQuery()->whereKey($section->id)->exists()
+            || app(ServiceReviewDashboardQuery::class)->isReviewCandidate($section);
+    }
+
+    /** @return list<string> */
+    private function inventoryReasons(ServiceSection $section): array
+    {
+        return collect(app(ServiceReviewInventoryQuery::class)->recordsFor($section, PendingApplication::none()))
+            ->map(fn (array $record): string => $record['reason'].($record['detail'] === null ? '' : ':'.$record['detail']))
+            ->sort()->values()->all();
     }
 
     /**

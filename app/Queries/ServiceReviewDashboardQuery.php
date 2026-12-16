@@ -374,6 +374,7 @@ class ServiceReviewDashboardQuery
         if (
             $section->section_type === ServiceSectionType::ShortTalk
             && $section->publicationTalkSpeaker() === null
+            && ! $section->isWithheldTalk()
             && $section->predictedTalkSpeaker() !== null
             && $this->hasActiveSpeakerProfiles()
         ) {
@@ -719,7 +720,12 @@ class ServiceReviewDashboardQuery
                         $query->orWhere(function (Builder $query): void {
                             $query->where('section_type', ServiceSectionType::ShortTalk->value)
                                 ->whereNotNull('metadata->talk_speaker->predicted')
-                                ->whereNull('metadata->talk_speaker->reviewed');
+                                ->whereNull('metadata->talk_speaker->reviewed')
+                                // A talk answered "not a talk" publishes nothing, so nobody is asked who gave it.
+                                ->where(function (Builder $query): void {
+                                    $query->whereNull('metadata->talk_type->reviewed->value')
+                                        ->orWhere('metadata->talk_type->reviewed->value', '!=', 'none');
+                                });
                         });
                     })
                     ->orWhere(function (Builder $query): void {

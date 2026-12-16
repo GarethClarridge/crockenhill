@@ -78,7 +78,7 @@
                 label="Who spoke?"
                 wire:model="speakerEdits.{{ $section->id }}.speaker_name"
                 list="speakers-{{ $section->id }}" maxlength="255"
-                hint="Enter the speaker's name directly if they are not in the list."
+                hint="Enter the speaker's name directly if they are not in the list. Leave it blank if this was not a talk."
             />
 
             <datalist id="speakers-{{ $section->id }}">
