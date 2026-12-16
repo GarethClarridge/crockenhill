@@ -72,7 +72,10 @@ class AnswerServiceStructureEnsembleQuestion
      * applied more than once, so an answer already recorded unchanged is skipped; a different
      * answer to an answered question is refused by name, never taken as a revision.
      *
-     * @param  list<array{question_id: string, kind: string, slot?: int|null, sections?: list<array<string, mixed>>, explanation?: string|null}>  $answers
+     * A judgement call (register Q17) is an acceptance carrying its question's class: it keeps the
+     * proposal, and the ruling says so, so it is never read as a firm ruling.
+     *
+     * @param  list<array{question_id: string, kind: string, slot?: int|null, sections?: list<array<string, mixed>>, explanation?: string|null, judgement_class?: string}>  $answers
      * @return array<string, mixed>
      */
     public function executeAll(int $processingLogId, array $answers, User $operator): array
@@ -166,6 +169,8 @@ class AnswerServiceStructureEnsembleQuestion
                     'kind' => $kind,
                     'resolution' => $this->resolution($kind, $question, $before, $answer['slot'] ?? null, $answer['sections'] ?? []),
                     'explanation' => $answer['explanation'] ?? null,
+                    ...(is_string($answer['judgement_class'] ?? null) && $kind === 'accept'
+                        ? ['judgement_call' => true, 'judgement_class' => $answer['judgement_class']] : []),
                     'operator_id' => $operator->getKey(),
                     'revision' => ($revisions === [] ? 0 : max($revisions)) + 1,
                     'answered_at' => now()->toIso8601String(),

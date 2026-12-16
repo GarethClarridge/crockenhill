@@ -280,6 +280,18 @@
                 </x-form-button>
             @endif
 
+            @if($focus['judgement'] ?? null)
+                <x-form-button type="button" variant="outline" size="md" class="min-h-11 w-full !justify-start text-left"
+                    wire:click="answerEnsembleChoice({{ $run->id }}, '{{ $questionId }}', 'judgement')"
+                    x-on:click="pause()"
+                    data-ensemble-choice="judgement">
+                    <span class="flex flex-col">
+                        <span class="font-medium text-gray-900">{{ $focus['judgement']['label'] }}</span>
+                        <span class="text-sm font-normal text-gray-600">{{ $focus['judgement']['consequence'] }}</span>
+                    </span>
+                </x-form-button>
+            @endif
+
             @if($focus['unsure'])
                 <x-form-button type="button" variant="outline" size="md" class="min-h-11 w-full !justify-start text-left"
                     wire:click="answerEnsembleChoice({{ $run->id }}, '{{ $questionId }}', 'unsure')"

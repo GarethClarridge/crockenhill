@@ -2051,6 +2051,34 @@ class DetectServiceStructureTest extends TestCase
         $this->assertSame('defer', $ruling['kind'] ?? null);
     }
 
+    /**
+     * Register Q17: a question nobody can answer the same way twice is closed as a judgement
+     * call. The proposal stands, the ruling says it is a judgement call and names the question's
+     * class, so it never reads as a firm ruling and the class can be given a default.
+     */
+    #[Test]
+    public function a_judgement_call_closes_the_question_keeping_the_proposal_and_names_its_class(): void
+    {
+        Config::set('media-processing.service_structure.mode', 'primary');
+        [$service, $log, $dispute, $admin] = $this->disputedReadingRun();
+        $anchor = "ensemble-question-{$log->id}-{$dispute['question_id']}";
+
+        Livewire::actingAs($admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('This is a judgement call')
+            ->call('answerEnsembleChoice', $log->id, $dispute['question_id'], 'judgement')
+            ->assertHasNoErrors()
+            ->assertDontSeeHtml('id="'.$anchor.'"')
+            ->assertDispatched('notify', fn (string $event, array $params): bool => ($params['type'] ?? null) === 'success'
+                && str_starts_with((string) ($params['message'] ?? ''), 'Saved as a judgement call. The proposal stands'));
+
+        $ruling = $log->fresh()?->processing_metadata?->toArray()['service_structure_ensemble_rulings'][0] ?? null;
+        $this->assertSame('accept', $ruling['kind'] ?? null);
+        $this->assertTrue($ruling['judgement_call'] ?? null);
+        $this->assertSame('bible_reading:reading_reference', $ruling['judgement_class'] ?? null);
+        $this->assertSame('Psalm 23', $ruling['resolution']['sections'][0]['reading_reference'] ?? null, 'The proposal, slot 0\'s Psalm 23, stands.');
+    }
+
     #[Test]
     public function a_cut_run_with_every_question_answered_says_it_awaits_a_re_cut_and_how(): void
     {

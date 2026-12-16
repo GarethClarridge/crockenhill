@@ -31,6 +31,7 @@ use App\Support\ServiceTimestamp;
  *     correction: ?array{label: string, consequence: string, primary: bool},
  *     removal: ?array{label: string, consequence: string, effect: string, answers: list<array{question_id: string, kind: string, slot: int|null}>},
  *     unsure: ?array{label: string, consequence: string, answers: list<array{question_id: string, kind: string, slot: int|null}>},
+ *     judgement: ?array{label: string, consequence: string, answers: list<array{question_id: string, kind: string, slot: int|null, judgement_class: string}>},
  *     whole: ?array{start: float, end: float},
  * }
  */
@@ -98,6 +99,27 @@ final class EnsembleQuestionFocus
         }
 
         return $differences;
+    }
+
+    /**
+     * The class of question a judgement call asks a default for (register Q17): the check, the
+     * section type and what the versions disagree on, `presence` when some drafts leave it out.
+     *
+     * @param  array<string, mixed>  $dispute
+     */
+    public static function judgementClass(array $dispute): string
+    {
+        $differences = self::differences(array_values(array_filter($dispute['alternatives'] ?? [], 'is_array')));
+
+        if (($dispute['absent_slots'] ?? []) !== []) {
+            array_unshift($differences, 'presence');
+        }
+
+        return implode(':', array_filter([
+            is_string($dispute['check'] ?? null) ? $dispute['check'] : null,
+            (string) ($dispute['type'] ?? 'unknown'),
+            $differences === [] ? 'other' : implode('+', $differences),
+        ]));
     }
 
     /**
@@ -214,6 +236,14 @@ final class EnsembleQuestionFocus
                 'consequence' => 'Saves that you couldn’t tell. The question stays open for someone else.',
                 'answers' => array_map(
                     static fn (array $question): array => self::answer($question, 'defer'),
+                    $inner !== null && self::settlesStretch($dispute, $inner) ? [$dispute, $inner] : [$dispute],
+                ),
+            ],
+            'judgement' => in_array($type, ['sermon_absence', 'degraded_coverage'], true) ? null : [
+                'label' => 'This is a judgement call',
+                'consequence' => 'Either answer would do and nobody could hear it the same way twice. Keeps the proposal, closes the question and asks for a fixed rule for questions like it.',
+                'answers' => array_map(
+                    static fn (array $question): array => [...self::answer($question, 'accept'), 'judgement_class' => self::judgementClass($question)],
                     $inner !== null && self::settlesStretch($dispute, $inner) ? [$dispute, $inner] : [$dispute],
                 ),
             ],

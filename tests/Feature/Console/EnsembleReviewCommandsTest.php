@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Console;
 
+use App\Actions\ServiceReview\AnswerServiceStructureEnsembleQuestion;
 use App\Contracts\ServiceStructureInterface;
 use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceStructure;
@@ -18,6 +19,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\User;
 use App\Services\ChurchService\ServiceSectionSyncService;
+use App\Services\ChurchService\Structure\EnsembleQuestionFocus;
 use App\Services\ChurchService\Structure\EnsembleReviewExport;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\ChurchService\Structure\MockServiceStructureService;
@@ -530,6 +532,31 @@ class EnsembleReviewCommandsTest extends TestCase
         $this->assertSame([1, 0], [$report['corrections'], $report['confirmations']]);
         $this->assertSame(1, $report['applied']);
         $this->assertSame(1, $report['review_minutes_estimate']);
+    }
+
+    /** Register Q17: a judgement call is neither a confirmation nor a correction; it lists its class. */
+    #[Test]
+    public function the_batch_report_lists_judgement_calls_by_class_apart_from_confirmations(): void
+    {
+        $log = $this->disputedRun();
+        $bank = $log->processing_metadata?->raw['service_structure_ensemble'] ?? [];
+        $dispute = app(ServiceStructureEnsembleReplay::class)->replay(end($bank), [], $log)['disputes'][0];
+        File::ensureDirectoryExists($this->out);
+        app(AnswerServiceStructureEnsembleQuestion::class)->executeAll($log->id, [[
+            'question_id' => (string) $dispute['question_id'],
+            'kind' => 'accept',
+            'judgement_class' => EnsembleQuestionFocus::judgementClass($dispute),
+        ]], User::query()->findOrFail($this->operatorId));
+        $reportPath = "{$this->out}/judgement-report.json";
+
+        $this->artisan('structure:ensemble-batch-report', ['runs' => [$log->id], '--report' => $reportPath])
+            ->expectsOutputToContain('Judgement calls (classes needing a default)')
+            ->assertSuccessful();
+
+        $report = json_decode((string) file_get_contents($reportPath), true);
+        $this->assertSame(1, $report['judgement_calls']);
+        $this->assertSame([EnsembleQuestionFocus::judgementClass($dispute) => 1], $report['judgement_classes']);
+        $this->assertSame([0, 0], [$report['corrections'], $report['confirmations']]);
     }
 
     #[Test]

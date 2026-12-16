@@ -58,6 +58,7 @@ final class EnsembleAnswerWording
         $chosen = EnsembleQuestionFocus::recordedLabel($ruling);
 
         return match (true) {
+            ($ruling['judgement_call'] ?? false) === true => 'A judgement call: the proposal was kept',
             $chosen !== null => $chosen,
             ($ruling['kind'] ?? null) === 'absent' => 'No sermon at this service'.(is_string($ruling['explanation'] ?? null) && $ruling['explanation'] !== '' ? ': '.$ruling['explanation'] : ''),
             ($ruling['kind'] ?? null) === 'defer' => 'Cannot tell yet',

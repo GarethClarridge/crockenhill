@@ -53,6 +53,28 @@ class EnsembleQuestionFocusTest extends TestCase
         $this->assertSame(['start' => 1949.16, 'end' => 3985.0], $focus['whole']);
     }
 
+    /**
+     * Register Q17: a question with no repeatable answer can be closed as a judgement call. The
+     * proposal stands and the answer names the question's class, so the class can be given a
+     * default; questions with nothing to weigh up (a missing sermon) do not offer it.
+     */
+    #[Test]
+    public function a_judgement_call_keeps_the_proposal_and_names_the_question_class(): void
+    {
+        $focus = EnsembleQuestionFocus::focus($this->recording1025(), [], 5400.0);
+
+        $this->assertSame('This is a judgement call', $focus['judgement']['label']);
+        $this->assertSame(
+            [['question_id' => 'q1025', 'kind' => 'accept', 'slot' => null, 'judgement_class' => 'sermon:end']],
+            $focus['judgement']['answers'],
+        );
+        $this->assertSame('bible_reading:presence', EnsembleQuestionFocus::judgementClass([
+            'type' => 'bible_reading', 'absent_slots' => [0, 1],
+            'alternatives' => [['slots' => [2, 3], 'section' => ['start_time' => 10.0, 'end_time' => 90.0]]],
+        ]));
+        $this->assertNull(EnsembleQuestionFocus::focus(['question_id' => 'q', 'type' => 'sermon_absence', 'alternatives' => []], [])['judgement']);
+    }
+
     #[Test]
     public function widely_separated_starts_get_a_preview_at_each_as_well_as_one_through_both(): void
     {

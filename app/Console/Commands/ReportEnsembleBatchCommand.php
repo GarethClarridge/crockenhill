@@ -21,6 +21,9 @@ use Throwable;
  * open, how they were answered, what the samples measured, and what the review cost. Read before
  * proposing a rule, so an adoption rests on the batch's numbers rather than on how the queue felt.
  *
+ * A judgement call (register Q17) is neither a confirmation nor a correction: it says the question
+ * has no repeatable answer, so it is counted by class, the list of classes that need a default.
+ *
  * Reads only. Open questions are counted by replaying each run's latest draws with its answers,
  * exactly as the review page and the recompose round see them.
  *
@@ -76,6 +79,8 @@ class ReportEnsembleBatchCommand extends Command
             'answers_by_kind' => [],
             'corrections' => 0,
             'confirmations' => 0,
+            'judgement_calls' => 0,
+            'judgement_classes' => [],
             'applied' => 0,
             'stale' => 0,
             'conflicting' => 0,
@@ -105,7 +110,11 @@ class ReportEnsembleBatchCommand extends Command
                 $totals['answers']++;
                 $totals['answers_by_kind'][$kind] = ($totals['answers_by_kind'][$kind] ?? 0) + 1;
 
-                if ($kind !== 'defer') {
+                if (($ruling['judgement_call'] ?? false) === true) {
+                    $class = (string) ($ruling['judgement_class'] ?? 'unknown');
+                    $totals['judgement_calls']++;
+                    $totals['judgement_classes'][$class] = ($totals['judgement_classes'][$class] ?? 0) + 1;
+                } elseif ($kind !== 'defer') {
                     $totals[$this->confirms($ruling) ? 'confirmations' : 'corrections']++;
                 }
 
@@ -159,6 +168,7 @@ class ReportEnsembleBatchCommand extends Command
             ['Deferred (can\'t tell)', $report['deferred']],
             ['Majority decisions on the skim list', $report['majority_decisions']],
             ['Answers (corrections / confirmations)', "{$report['answers']} ({$report['corrections']} / {$report['confirmations']})"],
+            ['Judgement calls (classes needing a default)', $report['judgement_calls'].($report['judgement_classes'] === [] ? '' : ' ('.implode(', ', array_map(static fn (string $class, int $count): string => "{$class} {$count}", array_keys($report['judgement_classes']), $report['judgement_classes'])).')')],
             ['Answers applied / stale / conflicting', "{$report['applied']} / {$report['stale']} / {$report['conflicting']}"],
             ['Degraded attempts', $report['degraded_attempts']],
             ['Review minutes (estimate)', $report['review_minutes_estimate']],

@@ -554,6 +554,7 @@ class ShowChurchService extends Component
         if (is_array($focus)) {
             $choice = match ($choiceKey) {
                 'unsure' => $focus['unsure'] ?? null,
+                'judgement' => $focus['judgement'] ?? null,
                 'removal' => $focus['removal'] ?? null,
                 default => array_values(array_filter(
                     is_array($focus['choices'] ?? null) ? $focus['choices'] : [],
@@ -566,7 +567,12 @@ class ShowChurchService extends Component
 
         foreach (is_array($choice) && is_array($choice['answers'] ?? null) ? $choice['answers'] : [] as $answer) {
             if (is_array($answer) && is_string($answer['question_id'] ?? null) && is_string($answer['kind'] ?? null)) {
-                $answers[] = ['question_id' => $answer['question_id'], 'kind' => $answer['kind'], 'slot' => is_int($answer['slot'] ?? null) ? $answer['slot'] : null];
+                $answers[] = [
+                    'question_id' => $answer['question_id'],
+                    'kind' => $answer['kind'],
+                    'slot' => is_int($answer['slot'] ?? null) ? $answer['slot'] : null,
+                    ...(is_string($answer['judgement_class'] ?? null) ? ['judgement_class' => $answer['judgement_class']] : []),
+                ];
             }
         }
 
@@ -598,8 +604,12 @@ class ShowChurchService extends Component
             && ($result['sections_synced'] ?? false) === true
             && app(ResumeAnsweredEnsembleReview::class)->execute($log, (int) $user->getKey());
 
+        $judgement = $choiceKey === 'judgement';
+
         $this->success(match (true) {
             $deferred => 'Saved as not sure. The question stays open.',
+            $judgement && $released => 'Saved as a judgement call. The proposal stands, and nothing else is left to check for this recording, so processing carries on.',
+            $judgement => 'Saved as a judgement call. The proposal stands and questions like it are listed as needing a fixed rule.',
             $released => 'Answer saved. Nothing else is left to check for this recording, so processing carries on.',
             ($result['sections_synced'] ?? false) === true => 'Answer saved and the order updated.',
             default => 'Answer saved. The clips are already prepared, so an administrator must remake them before the change takes effect.',
