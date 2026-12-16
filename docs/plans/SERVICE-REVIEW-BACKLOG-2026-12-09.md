@@ -64,7 +64,8 @@ When a confirmed voice reference becomes available, retry affected unresolved ta
 - The four talks named above refuse an operator edge in `historic-import:unresolved-edge-excerpts` (`storage/scratch/talk-edges-20261216/`): 1008 and 3936 at the start, 4480 and 4639 at the end. 1008's decode has no punctuation and runs about 3 s from the transcript. 3936's opening request decoded as zero-length words. 4480 ends on the hymn announcement "Praise my soul, the King of Heaven". All four need an operator edge answer. No automatic rule was built from four examples.
 - The same routing moved 1726, 3860 and 3990 to edge questions, and songs 147, 3041 and 246166 to edge timings.
 - Inventory `service-review-cohort-20261216T191449Z`: human-decision sections **246 → 238**. Approvals needing an independent answer **106 → 96**, plus 7 edge questions.
-- **Still open:** retry unresolved talks when a confirmed voice reference arrives, and measure how many recordings one confirmed name resolves.
+- **Voice references measured (read-only, `storage/scratch/talk-voice-groups-20261216/`).** Of 72 open speaker questions, 68 have an ECAPA embedding and 64 are audible enough (≥ 0.70). At the 0.80 naming bar, 27 fall into five voice groups of 12, 5, 4, 4 and 2. In each group one talk (754, 1328, 4536, 1025, 2374) is within 0.80 of every other member (lowest 0.804). Five answers would therefore settle 27 questions, saving 22.
+- This is not built. The voice library takes references only from sermons with an ID3 or hand-set preacher (P9). Naming by voice alone needs 10 confirmed recordings and a 0.15 lead. A talk the operator names is never a reference, and a talk-to-talk match meets neither condition. **Awaiting operator decision:** whether a hand-named talk may serve as a voice reference for other talks, and under what bar.
 
 ### 3. Verify song openings and lyrics outside the clip
 
@@ -88,6 +89,20 @@ Follow the [song-ending work](#december-10-delivery-sequence). Replay against he
 Of 36 partner-update proposals, 29 agree with the structure proposal, reach 0.95 confidence, report no conflicts and have a full-length address elsewhere. **Three known errors still pass** (3281, 3752 and 175518). The first two contain only introductions to confidential updates that were never recorded.
 
 Test for a substantive report in the recorded speech. Include introductions without a report, fundraising notice 690 and main address 1032 as counterexamples. Replay against the November study (`storage/scratch/talk-types-20261117-wp11/report.md`) and current questions. Report errors and genuine decisions avoided, including cases still needing a speaker. Keep T12 unchanged pending evidence and an operator decision. Agreement and confidence alone are insufficient.
+
+**Measured locally, 16 December (read-only, `storage/scratch/partner-update-20261216/`).** All 36 proposals were checked against the recorded transcript words in each section.
+
+| Gate (all also need ≥ 0.95, no conflicts, structure agrees, no answer yet) | Pass | Known errors passing |
+|---|---:|---|
+| Agreement and confidence only | 29 | 1032, 3281, 3752, 175518 |
+| Plus a sermon elsewhere in the service | 28 | 3281, 3752, 175518 |
+| Plus at least 150 recorded words | 27 | 1032, 175518 |
+| **Both** | **26** | **175518** |
+
+- The two introductions without a report have 54 and 63 words (3752, 3281). Fundraising notice 690 has 86 words and 0.94 confidence. The shortest genuine update has 214 words (465589). The 150-word bar was chosen after seeing these cases, so it is a proposal, not a validated threshold.
+- 175518 ("Okol Expeditions update", 261 words) is the speaker's own report of a mission week. It runs into the preacher's prayer before the sermon. Word count cannot separate it.
+- Decisions avoided under "both": 26 type questions. 14 of the 26 already have a named speaker and would follow the existing automatic handoff. 12 would still ask for a speaker.
+- **Awaiting operator decision:** whether to extend T12 to partner updates under this gate, accepting 175518's class of error (a personal mission report labelled a partner update). T12 is unchanged.
 
 ### 5. Apply repeatable defaults to structure questions
 
