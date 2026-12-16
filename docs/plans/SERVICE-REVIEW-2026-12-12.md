@@ -138,6 +138,8 @@ SongSpeechEdges now marks a song whose start it trimmed after the sermon or clos
 
 Measured against the code before 12-16 across all 143 songs after a sermon or prayer in the affected runs, 6 starts still move: 1216, 1254, 1301, 1307, 18422 and 18427, by 0.14–7.8 s. Each stays inside the announcement, before the singing, because the composed song now comes from a different draw or a whole-second start is restored to the next line. Those songs' clips will be re-cut when their runs are next re-detected. Gathering evidence for 1066 and 18427 again closed two filler disputes that the moved song edges had reopened.
 
+**Recommended 16 December, not yet confirmed: leave the six as they are.** All six are published clips. Both the stored and the new start are announcement speech, so neither is better. Re-detecting a whole run would also bring in every other change since it was last detected (about 20 other songs in these runs already compose differently from what is stored) and could open new questions. If something else re-detects them, the media guard refuses before any clip is replaced. Run 1025 was then re-extracted and completed; sermon 960 ends on the preacher's Amen (backlog, 12-15 evening).
+
 ## Matching investigation for a separate change
 
 Local service 570, morning of 19 May 2024, showed 19 recorded rows followed by 11 plan-only rows. Welcome, Opening prayer, Prayer of intercession, God’s upside-down kingdom and Closing prayer appeared both recording-only and plan-only. The keys of the kingdom (section 2276) matched Heidelberg-week31-keys.pptx while an identically titled plan row remained unmatched. Notices matched Notices2024Looped.pptx, with Notices and Notices2024NotLooped.pptx also left over.
