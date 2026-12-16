@@ -132,6 +132,12 @@ Measured by replaying all 457 banked runs with the new code and with HEAD's (`st
 
 A replay reads only banked evidence. Before trusting a dispute count from one, check for `edge_word_timings_missing`.
 
+**Follow-up the same day: closing-hymn starts.** Run 1025's re-extraction then refused, because applying the structure would delete song 4905's clip. The song's trimmed start (3985.0) falls inside the announcement's last line. Under the old code the extended sermon made that a join, and cue safety (`TranscriptCueBoundaries::finish()`) keeps a join where it is. Left with a gap, the start widened back to the line's start. That moved 31 of the 37 closing hymns stored at such a join, by 1–27 s, each taking a spoken line, and every move would have re-cut a clip.
+
+SongSpeechEdges now marks a song whose start it trimmed after the sermon or closing prayer, and cue safety keeps that start. A first version keyed on "a prayer before" moved 30 songs after opening prayers, which the old code never extended.
+
+Measured against the code before 12-16 across all 143 songs after a sermon or prayer in the affected runs, 6 starts still move: 1216, 1254, 1301, 1307, 18422 and 18427, by 0.14–7.8 s. Each stays inside the announcement, before the singing, because the composed song now comes from a different draw or a whole-second start is restored to the next line. Those songs' clips will be re-cut when their runs are next re-detected. Gathering evidence for 1066 and 18427 again closed two filler disputes that the moved song edges had reopened.
+
 ## Matching investigation for a separate change
 
 Local service 570, morning of 19 May 2024, showed 19 recorded rows followed by 11 plan-only rows. Welcome, Opening prayer, Prayer of intercession, God’s upside-down kingdom and Closing prayer appeared both recording-only and plan-only. The keys of the kingdom (section 2276) matched Heidelberg-week31-keys.pptx while an identically titled plan row remained unmatched. Notices matched Notices2024Looped.pptx, with Notices and Notices2024NotLooped.pptx also left over.

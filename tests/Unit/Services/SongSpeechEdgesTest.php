@@ -115,6 +115,7 @@ class SongSpeechEdgesTest extends TestCase
         $this->assertSame([], $sermon->reviewFlags);
         $this->assertSame([], array_filter($sermon->notes, SongSpeechEdges::isExposedSpeechNote(...)));
         $this->assertStringNotContainsString('End extended', implode(' ', $sermon->notes));
+        $this->assertTrue(SongSpeechEdges::leavesAnnouncementOut($song));
     }
 
     /**
@@ -295,6 +296,7 @@ class SongSpeechEdgesTest extends TestCase
 
         $this->assertGreaterThan(300.0, $sections[2]->startTime);
         $this->assertSame([], $sections[0]->reviewFlags);
+        $this->assertFalse(SongSpeechEdges::leavesAnnouncementOut($sections[2]));
     }
 
     /**

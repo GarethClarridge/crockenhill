@@ -71,6 +71,8 @@ class SongSpeechEdges
 
     private const EXPOSED_SPEECH_NOTE = 'Speech at';
 
+    private const ANNOUNCEMENT_LEFT_OUT_NOTE = 'Start kept inside its line';
+
     public function __construct(
         private readonly RmsAnalysisService $rmsAnalysisService,
         private readonly ScriptureReferenceResolver $scriptureReferences,
@@ -150,6 +152,26 @@ class SongSpeechEdges
         return str_starts_with($note, self::EXPOSED_SPEECH_NOTE.' ');
     }
 
+    public static function announcementLeftOutNote(): string
+    {
+        return self::ANNOUNCEMENT_LEFT_OUT_NOTE.': the speech before it is the hymn announcement, which no section holds.';
+    }
+
+    /**
+     * Whether this song's start was trimmed off the speech after the sermon or its closing prayer,
+     * which no section holds, so cue safety leaves the start inside the line it falls in.
+     */
+    public static function leavesAnnouncementOut(ServiceStructureSection $section): bool
+    {
+        foreach ($section->notes as $note) {
+            if (str_starts_with($note, self::ANNOUNCEMENT_LEFT_OUT_NOTE.':')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * A trim leaves the stretch it cut off unowned. Next to a section the sermon's media is cut
      * from, that stretch is either its own opening or conclusion, swallowed by the song, or an
@@ -195,6 +217,8 @@ class SongSpeechEdges
                             $amenEnd,
                         )]);
                     }
+
+                    $after[$index] = $song->withTimes($song->startTime, $song->endTime, [self::announcementLeftOutNote()]);
                 } else {
                     $exposed[] = [$output[$index - 1], $before[$index - 1]->type, $original->startTime, $song->startTime];
                 }

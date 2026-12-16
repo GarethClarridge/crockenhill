@@ -54,6 +54,10 @@ class TranscriptCueBoundaries
                 $ends[$index - 1] = $sections[$index - 1]->endTime;
                 $starts[$index] = $right->startTime;
             }
+
+            if ($index > 0 && $this->hymnAfterTheSermon($right)) {
+                $starts[$index] = $right->startTime;
+            }
         }
         foreach ($sections as $index => $section) {
             $notes = [];
@@ -157,6 +161,18 @@ class TranscriptCueBoundaries
         $notes[] = sprintf('%s restored from displayed cue time %.3fs to exact cue %s %.3fs (%d matching cues).', ucfirst($edge), $time, $edge, $exact, count($matches));
 
         return $exact;
+    }
+
+    /**
+     * Whether a song's start stays inside the line it falls in rather than taking the whole line:
+     * a start {@see SongSpeechEdges} trimmed off the hymn announcement after the sermon or its
+     * closing prayer, which neither holds (operator, 2026-10-28). Until 2026-12-16 the section
+     * before ran on to such a song, so this edge was a join and kept; widening it instead moved 31
+     * stored closing hymns earlier by up to 27 s. Every other song still takes the whole line.
+     */
+    private function hymnAfterTheSermon(ServiceStructureSection $section): bool
+    {
+        return $section->type === ServiceSectionType::Song && SongSpeechEdges::leavesAnnouncementOut($section);
     }
 
     /** @param 'start'|'end' $edge */

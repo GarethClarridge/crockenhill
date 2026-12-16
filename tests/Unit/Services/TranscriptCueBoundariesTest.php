@@ -11,6 +11,7 @@ use App\Enums\ServiceSectionType;
 use App\Services\ChurchService\Structure\ServiceStructureDrawExecutor;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleRulingApplier;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Services\ChurchService\Structure\SongSpeechEdges;
 use App\Services\ChurchService\Structure\TranscriptCueBoundaries;
 use App\Services\ChurchService\Structure\ValidationContext;
 use PHPUnit\Framework\Attributes\Test;
@@ -184,6 +185,49 @@ class TranscriptCueBoundariesTest extends TestCase
     }
 
     #[Test]
+    public function a_hymn_after_the_sermon_keeps_a_start_inside_the_announcement_instead_of_taking_the_line(): void
+    {
+        foreach ([ServiceSectionType::Sermon, ServiceSectionType::Prayer] as $before) {
+            $result = app(TranscriptCueBoundaries::class)->finish(ServiceStructure::fromSections([
+                new ServiceStructureSection($before, 'Before the hymn', 50, 90, 0.9, null, null, null),
+                $this->trimmedHymn(),
+            ]), $this->run1025Transcript());
+
+            $this->assertSame(100.0, $result['structure']->sections[1]->startTime, $before->value);
+            $this->assertSame(90.0, $result['structure']->sections[0]->endTime, $before->value);
+        }
+    }
+
+    #[Test]
+    public function a_song_after_any_other_section_still_takes_the_whole_line_its_start_falls_in(): void
+    {
+        $result = app(TranscriptCueBoundaries::class)->finish(ServiceStructure::fromSections([
+            new ServiceStructureSection(ServiceSectionType::BibleReading, 'Reading', 50, 90, 0.9, null, null, null),
+            new ServiceStructureSection(ServiceSectionType::Song, 'Hymn', 100, 200, 0.9, null, null, null),
+        ]), $this->run1025Transcript());
+
+        $this->assertSame(95.94, $result['structure']->sections[1]->startTime);
+    }
+
+    #[Test]
+    public function a_song_after_an_unmarked_prayer_still_takes_the_whole_line_its_start_falls_in(): void
+    {
+        $result = app(TranscriptCueBoundaries::class)->finish(ServiceStructure::fromSections([
+            new ServiceStructureSection(ServiceSectionType::Prayer, 'Opening prayer', 50, 90, 0.9, null, null, null),
+            new ServiceStructureSection(ServiceSectionType::Song, 'Hymn', 100, 200, 0.9, null, null, null),
+        ]), $this->run1025Transcript());
+
+        $this->assertSame(95.94, $result['structure']->sections[1]->startTime);
+    }
+
+    /** A hymn whose start {@see SongSpeechEdges} trimmed off the announcement after the sermon. */
+    private function trimmedHymn(): ServiceStructureSection
+    {
+        return new ServiceStructureSection(ServiceSectionType::Song, 'Closing hymn', 100, 200, 0.9, null, null, null,
+            notes: [SongSpeechEdges::announcementLeftOutNote()]);
+    }
+
+    #[Test]
     public function a_shared_cue_resolved_by_a_saved_choice_leaves_no_stale_disagreement_flag(): void
     {
         $section = new ServiceStructureSection(ServiceSectionType::Sermon, 'Settled sermon', 100, 200, 0.9, null, null, null,
@@ -206,6 +250,16 @@ class TranscriptCueBoundariesTest extends TestCase
             ['start' => 111.0, 'end' => 112.5, 'text' => 'Overlapping end'],
         ])->sections[0];
         $this->assertSame([99.5, 112.5], [$section->startTime, $section->endTime]);
+    }
+
+    /** Run 1025's closing: the preacher's Amen, then the announcement, whose last line the trimmed hymn starts inside. */
+    private function run1025Transcript(): ChurchServiceTranscript
+    {
+        return ChurchServiceTranscript::fromCues([
+            ['start' => 87.6, 'end' => 90.0, 'text' => 'Amen.'],
+            ['start' => 91.0, 'end' => 95.8, 'text' => 'It\'s a hymn that gathers up some of the themes.'],
+            ['start' => 95.94, 'end' => 101.22, 'text' => 'Let\'s stand to sing joyfully and faithfully, All for Jesus.'],
+        ], 3000, ChurchServiceTranscript::SOURCE_MOCK);
     }
 
     /**
