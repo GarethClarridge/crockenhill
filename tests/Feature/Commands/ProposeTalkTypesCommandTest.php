@@ -71,8 +71,8 @@ class ProposeTalkTypesCommandTest extends TestCase
         $this->assertSame($runBefore, $section->processingLog->fresh()->getRawOriginal());
         $talk = $section->fresh()->metadata->talkType->raw;
         $this->assertSame('church_update', $talk['proposed']);
-        $this->assertSame('talk-type-prompt-1', $talk['versions']['prompt']);
-        $this->assertSame('talk-type-rules-1', $talk['versions']['rules']);
+        $this->assertSame('talk-type-prompt-2', $talk['versions']['prompt']);
+        $this->assertSame('talk-type-rules-2', $talk['versions']['rules']);
         Bus::assertNothingDispatched();
         Queue::assertNothingPushed();
         $before = $section->fresh()->getRawOriginal();

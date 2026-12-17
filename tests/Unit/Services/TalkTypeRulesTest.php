@@ -28,6 +28,68 @@ class TalkTypeRulesTest extends TestCase
         }
     }
 
+    /**
+     * Titles as the orders of service actually wrote them: the corpus's family talks come from four
+     * series — heroes of faith, an A to Z of Bible animals, the Heidelberg Catechism, and Old
+     * Testament books pointing to Jesus.
+     */
+    #[Test]
+    public function every_family_talk_series_is_recognised_from_the_titles_the_orders_of_service_use(): void
+    {
+        foreach ([
+            'Heidelberg Catechism: the fall and sin' => 'Catechism',
+            'The Heidelberg Catechism: deliverance from sin' => 'Catechism',
+            'Heidelberg Catechism question 99' => 'Catechism',
+            'Heroine of faith: Mary Slessor' => 'Heroes of Faith',
+            'C. T. Studd: a hero of faith' => 'Heroes of Faith',
+            'Eric Freeder, hero of faith' => 'Heroes of Faith',
+            'A to Z of Bible animals: the ant' => 'Animal A–Z',
+            'A to Z of Bible Animals: A is for Ant' => 'Animal A–Z',
+            'Animal A-Z: the eagle' => 'Animal A–Z',
+            'Esther points to Jesus' => 'Old Testament Books Pointing to Jesus',
+            'How Chronicles points to Christ' => 'Old Testament Books Pointing to Jesus',
+            'Family talk: Job points to Jesus' => 'Old Testament Books Pointing to Jesus',
+            'Family Talk: Jesus in Proverbs' => 'Old Testament Books Pointing to Jesus',
+            'Jesus in Proverbs' => 'Old Testament Books Pointing to Jesus',
+            'Seeing Jesus in Leviticus' => 'Old Testament Books Pointing to Jesus',
+            'Old Testament family talk: Numbers' => 'Old Testament Books Pointing to Jesus',
+            '1 Samuel points to Jesus' => 'Old Testament Books Pointing to Jesus',
+            'Jesus in the Song of Songs' => 'Old Testament Books Pointing to Jesus',
+        ] as $title => $series) {
+            $result = (new TalkTypeRules)->evaluate($this->input(['item' => $this->item($title)]));
+            $this->assertSame(TalkType::ChildrensTalk, $result->proposed, $title);
+            $this->assertSame($series, $result->proposedSeries, $title);
+            $this->assertSame('T7.bound_item', $result->ruleId, $title);
+        }
+    }
+
+    #[Test]
+    public function titles_that_only_mention_a_series_or_name_a_new_testament_book_are_not_series_talks(): void
+    {
+        foreach ([
+            'Further reading about heroes of faith',
+            'Prayer after the catechism',
+            'Jesus before Pilate and Herod',
+            'Jesus in John',
+            'Jesus in Gethsemane',
+            'Romans points to Jesus',
+            'Bible animals colouring sheet',
+        ] as $title) {
+            $facts = (new TalkTypeEvidenceExtractor)->extract($this->input(['item' => $this->item($title)]));
+            $this->assertSame([], $facts['series'], $title);
+        }
+    }
+
+    #[Test]
+    public function an_evening_old_testament_talk_is_still_vetoed_as_a_family_talk(): void
+    {
+        $result = (new TalkTypeRules)->evaluate($this->input(['item' => $this->item('Esther points to Jesus'), 'service' => 'evening']));
+
+        $this->assertNull($result->proposed);
+        $this->assertSame('T9.evening_veto', $result->ruleId);
+        $this->assertSame('Old Testament Books Pointing to Jesus', $result->proposedSeries);
+    }
+
     #[Test]
     public function only_current_positive_series_declarations_decide(): void
     {

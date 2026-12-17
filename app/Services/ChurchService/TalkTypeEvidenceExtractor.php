@@ -28,7 +28,15 @@ final class TalkTypeEvidenceExtractor
     /** Study calibration, never a cut limit or a substitute for the section's role. */
     public const FULL_LENGTH_CALIBRATION_SECONDS = 962.665;
 
-    private const SERIES = '(Catechism|Hero(?:es)?[ -]of[ -]Faith|Bible[ -]Characters?)';
+    private const SERIES = '((?:Heidelberg )?Catechism|Hero(?:ine)?(?:e?s)?[ -]of[ -]Faith|Bible[ -]Characters?|'
+        .'A[ -–]?(?:to )?Z of (?:Bible )?Animals|(?:Bible )?Animals? A[ -–]?(?:to )?Z)';
+
+    public const OLD_TESTAMENT_SERIES = 'Old Testament Books Pointing to Jesus';
+
+    private const OLD_TESTAMENT_BOOK = '(?:the )?(?:Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|'
+        .'(?:(?:[12]|First|Second|1st|2nd) )?(?:Samuel|Kings|Chronicles)|Ezra|Nehemiah|Esther|Job|Psalms?|Proverbs|'
+        .'Ecclesiastes|Song of (?:Songs|Solomon)|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|'
+        .'Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi)';
 
     /** @return Facts */
     public function extract(TalkTypeInput $input): array
@@ -213,20 +221,34 @@ final class TalkTypeEvidenceExtractor
                 'separate_main_address' => $separateMain, 'current_duration' => self::number($current['duration'] ?? null), 'longest_other_sermon' => $longest]];
     }
 
+    /**
+     * The series a whole order-of-service title names, or null. A title that only mentions a series
+     * ("Further reading about heroes of faith") names none.
+     */
     private function titleSeries(string $title): ?string
     {
-        if (preg_match('/^'.self::SERIES.'(?: (?:talk|lesson))?(?:\s*[:–-]\s*[^.!?]+)?$/iu', $title, $match) !== 1) {
-            return null;
+        $title = (string) preg_replace('/^(?:Family|Children[’\x27]s) talk\s*[:–-]\s*/iu', '', $title);
+        $book = self::OLD_TESTAMENT_BOOK;
+        $toJesus = '(?:points?|pointing) to (?:Jesus|Christ)';
+        if (preg_match('/^(?:(?:How|Seeing) )?'.$book.' '.$toJesus.'$|^(?:Seeing )?(?:Jesus|Christ) in '.$book.'$'
+            .'|^Old Testament family talk\s*[:–-]\s*'.$book.'$|^'.$book.'\s*[:–-]\s*'.$toJesus.'$/iu', $title) === 1) {
+            return self::OLD_TESTAMENT_SERIES;
+        }
+        if (preg_match('/^[^:,]+[:,]\s*(?:an? )?(Hero(?:ine)? of faith)$/iu', $title, $match) === 1
+            || preg_match('/^(?:The )?((?:Heidelberg )?Catechism)(?:\s*[:–-]\s*|\s+)[^.!?]+$/iu', $title, $match) === 1
+            || preg_match('/^'.self::SERIES.'(?: (?:talk|lesson))?(?:\s*[:–-]\s*[^.!?]+)?$/iu', $title, $match) === 1) {
+            return $this->canonicalSeries($match[1]);
         }
 
-        return $this->canonicalSeries($match[1]);
+        return null;
     }
 
     private function canonicalSeries(string $value): string
     {
         return match (true) {
-            preg_match('/^catechism$/iu', $value) === 1 => 'Catechism',
+            preg_match('/catechism$/iu', $value) === 1 => 'Catechism',
             preg_match('/^hero/iu', $value) === 1 => 'Heroes of Faith',
+            preg_match('/animal/iu', $value) === 1 => 'Animal A–Z',
             default => 'Bible Characters',
         };
     }

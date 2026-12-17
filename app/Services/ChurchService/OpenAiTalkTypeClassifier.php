@@ -31,7 +31,7 @@ use TypeError;
  */
 class OpenAiTalkTypeClassifier implements TalkTypeClassifier
 {
-    public const string PROMPT_VERSION = 'talk-type-prompt-1';
+    public const string PROMPT_VERSION = 'talk-type-prompt-2';
 
     public const string SCHEMA_VERSION = 'talk-type-schema-1';
 
@@ -118,8 +118,11 @@ Answer with exactly one value for "answer":
 - sermon: the main expository address of the service.
 - childrens_talk: the family talk in the MORNING service's family slot, whoever it is aimed at; or a talk
   that speaks directly to children in this section with substantive teaching, as a separate item from the
-  main address. Catechism, hero-of-faith and Bible-character teaching items are family talks and name a
-  series. Evening services have no children's talks: never answer childrens_talk for an evening service.
+  main address. The church's family talks come from recurring series: heroes of faith, an A to Z of Bible
+  animals, the Heidelberg Catechism (including the Apostles' Creed, the Lord's Prayer and the Ten
+  Commandments as it teaches them), Old Testament books pointing to Jesus, and Bible characters. A
+  teaching item from one of these is a family talk and names its series, even when it teaches doctrine.
+  Evening services have no children's talks: never answer childrens_talk for an evening service.
 - partner_update: a report on a partner or mission organisation's work, or a ministry the church supports.
 - testimony: a personal account of someone's own faith. A conversion anecdote inside a biography, an
   interview, or a ministry report is not a testimony.
