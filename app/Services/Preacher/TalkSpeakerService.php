@@ -108,7 +108,7 @@ class TalkSpeakerService
 
             unset($metadata['review_reason']);
             $metadata['review_flags'] = $this->removeReviewFlag($metadata['review_flags'] ?? [], 'talk_speaker_review');
-            $section->needs_manual_review = HoldSectionForContentReview::isHeld($metadata['review_flags']);
+            $section->needs_manual_review = $this->stillAsked($section, $metadata['review_flags']);
         } elseif (! in_array((string) $prediction['outcome'], self::REVIEW_OPENING_OUTCOMES, true)) {
             unset($speakerMetadata['reviewed']);
             $metadata['review_flags'] = $this->removeReviewFlag($metadata['review_flags'] ?? [], 'talk_speaker_review');
@@ -139,6 +139,18 @@ class TalkSpeakerService
             'review_required' => in_array((string) $prediction['outcome'], self::REVIEW_OPENING_OUTCOMES, true),
             'candidate_count' => is_array($prediction['candidates'] ?? null) ? count($prediction['candidates']) : 0,
         ]);
+    }
+
+    /**
+     * Whether a talk whose speaker is now named still has a question open: a content hold, or a
+     * structure flag the review policy still asks, such as whether it is the whole item.
+     *
+     * @param  array<int, string>  $reviewFlags
+     */
+    private function stillAsked(ServiceSection $section, array $reviewFlags): bool
+    {
+        return HoldSectionForContentReview::isHeld($reviewFlags)
+            || SectionReviewFlagPolicy::requiresManualReview($section->section_type, $reviewFlags);
     }
 
     /**
@@ -255,10 +267,10 @@ class TalkSpeakerService
         unset($metadata['review_reason']);
         $metadata['review_flags'] = $this->removeReviewFlag($metadata['review_flags'] ?? [], 'talk_speaker_review');
 
-        // Naming the speaker answers the speaker question only; an operator's
-        // content hold on the talk itself stays until the talk is confirmed.
+        // Naming the speaker answers the speaker question only; an operator's content hold
+        // or a structure question on the talk itself stays until it is answered.
         $section->metadata = ServiceSectionMetadata::fromArray($metadata);
-        $section->needs_manual_review = HoldSectionForContentReview::isHeld($metadata['review_flags']);
+        $section->needs_manual_review = $this->stillAsked($section, $metadata['review_flags']);
     }
 
     /**

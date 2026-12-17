@@ -14,6 +14,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Models\SpeakerEmbedding;
 use App\Models\SpeakerNameExtraction;
 use App\Models\SpeakerNameMention;
@@ -333,6 +334,57 @@ class TalkSpeakerServiceTest extends TestCase
 
         $this->assertTrue($named->fresh()->needs_manual_review);
         $this->assertSame([HoldSectionForContentReview::FLAG], $named->fresh()->metadata?->reviewFlags);
+    }
+
+    /**
+     * Naming the speaker answers only who spoke. A structure question on the same talk, such as
+     * whether it is the whole item (4539, 12-17), must stay asked by either naming path.
+     */
+    #[Test]
+    public function naming_the_speaker_keeps_a_structure_question(): void
+    {
+        config([
+            'media-processing.speaker_identification.enabled' => true,
+            'media-processing.speaker_identification.mode' => 'enforce',
+            'media-processing.speaker_identification.min_duration' => 30,
+            'media-processing.speaker_identification.provider' => 'null',
+        ]);
+
+        $preacher = Preacher::factory()->create(['name' => 'Jane Smith']);
+        $this->commonSpeaker($preacher);
+        $this->sectionVoice([0.99, 0.141]);
+
+        $this->stageSectionAudio();
+        $this->app->forgetInstance(TalkSpeakerService::class);
+
+        $log = MediaProcessingLog::factory()->livestream()->create();
+        $autoAccepted = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'extracted_audio_path' => 'sections/talk.mp3',
+            'duration' => 120,
+            'needs_manual_review' => true,
+            'metadata' => ['review_flags' => [ServiceStructureValidator::FLAG_TALK_FRAGMENT, 'talk_speaker_review']],
+        ]);
+
+        app(TalkSpeakerService::class)->detectAndStore($autoAccepted);
+        $autoAccepted->save();
+
+        $this->assertSame('auto_accepted', $autoAccepted->fresh()->metadata?->toArray()['talk_speaker']['reviewed']['review_mode'] ?? null);
+        $this->assertSame([ServiceStructureValidator::FLAG_TALK_FRAGMENT], $autoAccepted->fresh()->metadata?->reviewFlags);
+        $this->assertTrue($autoAccepted->fresh()->needs_manual_review);
+
+        $named = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'needs_manual_review' => true,
+            'metadata' => ['review_flags' => [ServiceStructureValidator::FLAG_TALK_FRAGMENT, 'talk_speaker_review']],
+        ]);
+
+        app(TalkSpeakerService::class)->storeManualReview($named, $preacher->id, null, null);
+        $named->save();
+
+        $this->assertTrue($named->fresh()->needs_manual_review);
     }
 
     #[Test]

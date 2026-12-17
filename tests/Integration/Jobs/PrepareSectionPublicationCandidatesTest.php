@@ -843,7 +843,8 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'metadata' => [
                 'confidence_level' => 'high',
                 'review_reason' => 'demoted_secondary_sermon_to_childrens_talk',
-                'review_flags' => ['heuristic_demotion'],
+                // No `heuristic_demotion` flag: it is retired (RetiredSectionReviewFlags), and a
+                // live flag left on the talk would rightly keep it asked after the speaker is named.
                 'original_ai_classification' => ServiceSectionType::Sermon->value,
             ],
             'start_time' => 200.0,

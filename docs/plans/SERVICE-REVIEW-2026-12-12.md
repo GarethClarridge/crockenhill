@@ -12,7 +12,7 @@ Verification on 15 December completed step 5. All 171 focused tests and 68 Dusk 
 
 The [review question redesign](#review-question-redesign) now covers structure, talk and song checks. Missing-sermon previews await a real example. The verification above covers the original delivery only.
 
-**Next work.** Follow the [December 16 backlog sequence](SERVICE-REVIEW-BACKLOG-2026-12-09.md#december-16-delivery-sequence) to remove unnecessary questions before further interface work. The local inventory listed 166 sections with a human decision on 17 December (238 on 16 December evening, 251 before steps 1 and 2). See the [17 December recount](SERVICE-REVIEW-BACKLOG-2026-12-09.md#recount-17-december). Run the [walkthrough](#walkthrough-before-sign-off) with someone unfamiliar with the page before signing off volunteer usability. A [simulated volunteer pass on 17 December](#simulated-volunteer-pass--17-december-2026) lists nine problems that stop a volunteer finishing (V1–V9) and fifteen automation candidates (A1–A15). A1, V4 (with A5's organisation answer) and V5 are built. The [safety check](#safety-check-of-a2a15--17-december-2026-late) found most of A2–A15 unsafe as worded. Work only from its verdicts: the narrower A2, A3 with binding, A4, A7 as decided, A12 reworded and A13 split.
+**Next work.** Follow the [December 16 backlog sequence](SERVICE-REVIEW-BACKLOG-2026-12-09.md#december-16-delivery-sequence) to remove unnecessary questions before further interface work. The local inventory listed 166 sections with a human decision on 17 December (238 on 16 December evening, 251 before steps 1 and 2). See the [17 December recount](SERVICE-REVIEW-BACKLOG-2026-12-09.md#recount-17-december). Run the [walkthrough](#walkthrough-before-sign-off) with someone unfamiliar with the page before signing off volunteer usability. A [simulated volunteer pass on 17 December](#simulated-volunteer-pass--17-december-2026) lists nine problems that stop a volunteer finishing (V1–V9) and fifteen automation candidates (A1–A15). A1, V4 (with A5's organisation answer) and V5 are built. The [safety check](#safety-check-of-a2a15--17-december-2026-late) found most of A2–A15 unsafe as worded. Work only from its verdicts: the narrower A2, A3 with binding, A4, A12 reworded and A13 split. A7 is built as T15 and applied locally.
 
 ## Delivery
 
@@ -301,7 +301,11 @@ Accepting the proposal's items would delete those rows, and hand entries are nev
   - Never override an operator answer: 690, *The Siwela children*, 39 s, a partner update.
   - Run after T12, so 3751, *Heidelberg Q99*, 45 s, stays a family talk while its proposal holds.
 - **Reach locally:** 9 short talks. It would settle the talk-type question on 3281, 3752, 3960, 4409 and 4539. 4319 and 1077 were already withheld (T11). 3960, *Food hub presentation*, 52 s, was proposed as a partner update at 0.92.
-- Record it in the decisions register as the next T rule when it is built.
+- **Built 17 December as register T15** (`TalkTypeAutomaticConfirmation::RULE_SHORT_TALK`, sharing `ServiceStructureValidator::TALK_FRAGMENT_SECONDS`). **Applied locally on 17 December** through `service:propose-talk-types --section … --apply`.
+  - 3281, 3752, 3960 and 4409 are withheld under T15. 3281 and 4539 had changed input, so they were re-proposed with a model call first.
+  - 4539's new proposal was a children's talk at 0.96, so T12 confirmed it ahead of T15, as designed.
+  - The apply exposed an older bug. When a talk's speaker was named, automatically or by hand, `TalkSpeakerService` reset `needs_manual_review` from content holds alone. That dropped 4539's "Is this the whole item?" question. It is fixed: naming now keeps any flag the review policy still asks (test `naming_the_speaker_keeps_a_structure_question`).
+  - Locally, 21 talks are out of review while carrying a flag the policy asks about, 4539 among them. **All 21 put back in review on 17 December (operator: "for now")**, setting `needs_manual_review` only. Undo snapshot: `storage/scratch/speaker-naming-review-reopen-20261217/undo-before.json`.
 
 **A8: rejected.** The cross-type inversion flag is already always demoted (`SectionReviewFlagPolicy`). `structure_low_confidence` is a boundary doubt, and a talk-type score and a voice name say nothing about boundaries. 4133 was a false auto-confirm at 0.98.
 
