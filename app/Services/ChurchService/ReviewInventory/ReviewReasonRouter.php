@@ -64,6 +64,7 @@ final class ReviewReasonRouter
         'structure_oos_shared_item' => ['RA5', 'order question from evidence; compare candidate cuts'],
         'oos_structure_mismatch' => ['RA5', 'order question from evidence; compare candidate cuts'],
         'structure_ensemble_disagrees' => ['RA5', 'resolve disagreement from cited source evidence'],
+        'structure_ensemble_end_unconfirmed' => ['RA5', 'resolve disagreement from cited source evidence'],
         'structure_ensemble_degraded' => ['RA5', 'resolve disagreement from cited source evidence'],
         'structure_missing_preached_reading' => ['RA5', 'supported current reference settles it under D3'],
         'structure_talk_audio_dropout' => ['RA5', 'measure the dropout against source audio'],

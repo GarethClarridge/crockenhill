@@ -21,7 +21,7 @@ class SectionReviewQuestionsTest extends TestCase
         $talk = $this->talk(['structure_ensemble_disagrees', 'talk_speaker_review']);
 
         $this->assertSame(
-            [SectionReviewQuestion::Placement, SectionReviewQuestion::Speaker],
+            [SectionReviewQuestion::StartPoint, SectionReviewQuestion::EndPoint, SectionReviewQuestion::Speaker],
             SectionReviewQuestions::open($talk, ['needs_manual_review']),
         );
     }
@@ -44,7 +44,7 @@ class SectionReviewQuestionsTest extends TestCase
         ]);
 
         $this->assertSame(
-            [SectionReviewQuestion::Placement, SectionReviewQuestion::ContentHold],
+            [SectionReviewQuestion::StartPoint, SectionReviewQuestion::EndPoint, SectionReviewQuestion::ContentHold],
             SectionReviewQuestions::open($sermon, ['needs_manual_review']),
         );
     }
@@ -73,7 +73,7 @@ class SectionReviewQuestionsTest extends TestCase
         $talk = $this->talk(['structure_ensemble_disagrees', 'talk_speaker_review']);
 
         $this->assertSame(
-            [SectionReviewQuestion::Placement, SectionReviewQuestion::Edge, SectionReviewQuestion::Speaker],
+            [SectionReviewQuestion::StartPoint, SectionReviewQuestion::EndPoint, SectionReviewQuestion::Edge, SectionReviewQuestion::Speaker],
             SectionReviewQuestions::open($talk, ['needs_manual_review'], edgeRefused: true),
         );
     }
@@ -87,6 +87,44 @@ class SectionReviewQuestionsTest extends TestCase
         $this->assertSame(SectionReviewQuestion::Sound, SectionReviewQuestion::forFlag('structure_talk_audio_dropout'));
         $this->assertSame(SectionReviewQuestion::Transcript, SectionReviewQuestion::forFlag('transcript_repetition_suspect'));
         $this->assertSame(SectionReviewQuestion::Placement, SectionReviewQuestion::forFlag('a_flag_written_next_year'));
+    }
+
+    /** Operator, 17 December 2026: "Is this part of the service correct?" asked several things at once. */
+    #[Test]
+    public function each_structure_doubt_asks_its_own_question(): void
+    {
+        $this->assertSame(SectionReviewQuestion::ItemType, SectionReviewQuestion::forFlag('structure_low_confidence'));
+        $this->assertSame(SectionReviewQuestion::TypeUnresolved, SectionReviewQuestion::forFlag('structure_oos_type_unresolved'));
+        $this->assertSame(SectionReviewQuestion::WholeItem, SectionReviewQuestion::forFlag('structure_talk_fragment'));
+        $this->assertSame(SectionReviewQuestion::WholeItem, SectionReviewQuestion::forFlag('structure_micro_section'));
+        $this->assertSame(SectionReviewQuestion::SeparateTalk, SectionReviewQuestion::forFlag('structure_talk_interrupted'));
+        $this->assertSame(SectionReviewQuestion::StartPoint, SectionReviewQuestion::forFlag('structure_ensemble_disagrees'));
+        $this->assertSame(SectionReviewQuestion::EndPoint, SectionReviewQuestion::forFlag(SectionReviewQuestions::ENSEMBLE_END_UNCONFIRMED));
+        $this->assertSame(SectionReviewQuestion::MissingStart, SectionReviewQuestion::forFlag('structure_untranscribed_speech_before_section'));
+        $this->assertSame(SectionReviewQuestion::PlanOrder, SectionReviewQuestion::forFlag('structure_oos_same_type_inversion'));
+        $this->assertSame(SectionReviewQuestion::SharedPlanItem, SectionReviewQuestion::forFlag('structure_oos_shared_item'));
+        $this->assertSame(SectionReviewQuestion::SpokenNotSung, SectionReviewQuestion::forFlag('structure_section_reads_as_sung'));
+        $this->assertSame(SectionReviewQuestion::SongAudible, SectionReviewQuestion::forFlag('structure_song_over_dead_feed'));
+        $this->assertSame(SectionReviewQuestion::OnlyTheSong, SectionReviewQuestion::forFlag('structure_song_swallows_speech'));
+        $this->assertSame(SectionReviewQuestion::AddedMusic, SectionReviewQuestion::forFlag('structure_song_widened_into_music'));
+    }
+
+    #[Test]
+    public function the_start_and_the_end_are_asked_as_separate_questions(): void
+    {
+        $this->assertSame('Does this talk start in the right place?', SectionReviewQuestion::StartPoint->asked(ServiceSectionType::ShortTalk));
+        $this->assertSame('Does this song end in the right place?', SectionReviewQuestion::EndPoint->asked(ServiceSectionType::Song));
+        $this->assertSame('Was this a talk?', SectionReviewQuestion::ItemType->asked(ServiceSectionType::ShortTalk));
+        $this->assertSame('Yes, it was a sermon', SectionReviewQuestion::ItemType->yesLabel(ServiceSectionType::Sermon));
+        $this->assertSame('Is this a whole reading, not part of something else?', SectionReviewQuestion::WholeItem->asked(ServiceSectionType::BibleReading));
+    }
+
+    #[Test]
+    public function a_low_confidence_reason_asks_what_the_section_was(): void
+    {
+        $talk = $this->talk([]);
+
+        $this->assertSame(SectionReviewQuestion::ItemType, SectionReviewQuestions::open($talk, ['low_confidence'])[0]);
     }
 
     /** @param list<string> $flags */

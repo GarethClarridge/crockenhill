@@ -110,9 +110,10 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
         $this->assertTrue($this->run->fresh()->requiresManualSermonReview());
         $this->mock(ProcessingRunOrchestrator::class)->shouldReceive('resumeAfterManualReview')->once();
 
-        app(ConfirmServiceSection::class)->execute($reading->fresh(), SectionReviewQuestion::Placement, $user->id);
+        app(ConfirmServiceSection::class)->execute($reading->fresh(), SectionReviewQuestion::StartPoint, $user->id);
+        app(ConfirmServiceSection::class)->execute($reading->fresh(), SectionReviewQuestion::EndPoint, $user->id);
         // Replaying the same answer neither dispatches a second extraction nor loses the confirmation.
-        app(ConfirmServiceSection::class)->execute($reading->fresh(), SectionReviewQuestion::Placement, $user->id);
+        app(ConfirmServiceSection::class)->execute($reading->fresh(), SectionReviewQuestion::EndPoint, $user->id);
 
         $run = $this->run->fresh();
         $this->assertFalse($run->requiresManualSermonReview());

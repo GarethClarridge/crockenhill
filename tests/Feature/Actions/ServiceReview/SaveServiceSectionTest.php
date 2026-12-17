@@ -831,7 +831,16 @@ class SaveServiceSectionTest extends TestCase
             sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'A talk']],
             speakerEdits: [],
             userId: $this->admin->id,
-            answering: SectionReviewQuestion::Placement,
+            answering: SectionReviewQuestion::StartPoint,
+        );
+        $this->assertSame(['needs_manual_review:structure_ensemble_end_unconfirmed'], $reasons());
+
+        $this->action->execute(
+            section: $section,
+            sectionEdits: [$section->id => ['section_type' => 'short_talk', 'title' => 'A talk']],
+            speakerEdits: [],
+            userId: $this->admin->id,
+            answering: SectionReviewQuestion::EndPoint,
         );
         $this->assertFalse(app(ServiceReviewDashboardQuery::class)->isReviewCandidate($section->refresh()));
     }

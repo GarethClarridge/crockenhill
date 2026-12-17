@@ -816,8 +816,8 @@ class ShowChurchServiceTest extends TestCase
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSeeInOrder(['Is this part of the service correct?', 'Confirmed welcome', 'Leave for later', 'Order of service'])
-            ->assertSee('Yes, it’s correct')
+            ->assertSeeInOrder(['Was this a welcome?', 'Confirmed welcome', 'Leave for later', 'Order of service'])
+            ->assertSee('Yes, it was a welcome')
             ->call('confirmSection', $section->id)
             ->assertDispatched('notify', type: 'success', message: 'Answer saved.')
             ->assertSee('All checks complete')
@@ -851,17 +851,24 @@ class ShowChurchServiceTest extends TestCase
 
         $page = Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Is this part of the service correct?')
-            ->assertSee('1 more question about this after this one.')
-            ->assertSee('Yes, it’s correct')
+            ->assertSee('Does this talk start in the right place?')
+            ->assertSee('2 more questions about this after this one.')
+            ->assertSee('Yes, it starts in the right place')
+            ->assertDontSee('Is this part of the service correct?')
             ->assertDontSee('Who spoke?')
             ->assertDontSee('Talk type');
+
+        $page->call('confirmSection', $talk->id)
+            ->assertSee('Does this talk end in the right place?')
+            ->assertSee('Yes, it ends in the right place')
+            ->assertDontSee('Does this talk start in the right place?')
+            ->assertDontSee('Who spoke?');
 
         $page->call('confirmSection', $talk->id)
             ->assertSee('Who gave this talk?')
             ->assertSee('Who spoke?')
             ->assertSee('Save the speaker')
-            ->assertDontSee('Yes, it’s correct');
+            ->assertDontSee('Yes, it ends in the right place');
         $talk->refresh();
         $this->assertTrue($talk->needs_manual_review);
         $this->assertSame(['talk_speaker_review'], $talk->metadata?->toArray()['review_flags']);
@@ -871,7 +878,7 @@ class ShowChurchServiceTest extends TestCase
         $talk->refresh();
         $this->assertSame('Visiting Speaker', $talk->publicationTalkSpeaker()['preacher_name'] ?? null);
         $this->assertFalse($talk->needs_manual_review);
-        $this->assertEqualsCanonicalizing(['placement', 'speaker'], array_keys($talk->metadata?->toArray()['manual_review']['answers']));
+        $this->assertEqualsCanonicalizing(['start_point', 'end_point', 'speaker'], array_keys($talk->metadata?->toArray()['manual_review']['answers']));
     }
 
     #[Test]

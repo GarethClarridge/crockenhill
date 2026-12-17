@@ -7,6 +7,7 @@ namespace App\Support;
 use App\Enums\SectionReviewQuestion;
 use App\Enums\ServiceSectionType;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 
 /**
  * The questions still open on a section, in the order the review page asks them.
@@ -16,6 +17,12 @@ use App\Models\ServiceSection;
  */
 final class SectionReviewQuestions
 {
+    /**
+     * Left on a section in place of {@see ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES} once
+     * its start is answered, so the end is asked as a question of its own.
+     */
+    public const ENSEMBLE_END_UNCONFIRMED = 'structure_ensemble_end_unconfirmed';
+
     /**
      * @param  list<string>  $reasonKeys  The section's review reasons from the dashboard query
      * @param  bool  $edgeRefused  Whether the section's cut was refused at an unresolved edge
@@ -29,9 +36,21 @@ final class SectionReviewQuestions
         $open = [];
 
         foreach ($flags as $flag) {
-            if (SectionReviewFlagPolicy::requiresManualReview($section->section_type, [$flag], $reference)) {
-                $open[] = SectionReviewQuestion::forFlag($flag);
+            if (! SectionReviewFlagPolicy::requiresManualReview($section->section_type, [$flag], $reference)) {
+                continue;
             }
+            if ($flag === ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES) {
+                // The run's own question already asks exactly what the drafts disagree about.
+                if (self::askedByEnsembleQuestion($section)) {
+                    continue;
+                }
+                // Nothing records which edge was doubted, so each is asked on its own.
+                $open[] = SectionReviewQuestion::StartPoint;
+                $open[] = SectionReviewQuestion::EndPoint;
+
+                continue;
+            }
+            $open[] = SectionReviewQuestion::forFlag($flag);
         }
 
         $has = static fn (string $key): bool => in_array($key, $reasonKeys, true);
@@ -40,7 +59,7 @@ final class SectionReviewQuestions
                 && $section->section_type === ServiceSectionType::Song);
 
         if ($has('low_confidence')) {
-            $open[] = SectionReviewQuestion::Placement;
+            $open[] = SectionReviewQuestion::ItemType;
         }
         if ($has('inferred_song_label') || $has('unmatched_song')) {
             $open[] = SectionReviewQuestion::SongIdentity;
@@ -81,6 +100,32 @@ final class SectionReviewQuestions
         usort($open, static fn (SectionReviewQuestion $a, SectionReviewQuestion $b): int => $order[$a->value] <=> $order[$b->value]);
 
         return $open;
+    }
+
+    /**
+     * Whether an open question on the run's latest structure ensemble covers this section, so the
+     * run's check asks the start, end or existence the drafts disagree about and the section
+     * check does not ask it again.
+     */
+    public static function askedByEnsembleQuestion(ServiceSection $section): bool
+    {
+        $bank = $section->processingLog?->processing_metadata?->raw['service_structure_ensemble'] ?? null;
+        $evidence = is_array($bank) && $bank !== [] ? end($bank) : null;
+        $disputes = is_array($evidence) ? ($evidence['composition']['disputes'] ?? null) : null;
+
+        if (! is_array($disputes)) {
+            return false;
+        }
+
+        foreach ($disputes as $dispute) {
+            if (is_array($dispute) && is_numeric($dispute['start_time'] ?? null) && is_numeric($dispute['end_time'] ?? null)
+                && (float) $dispute['start_time'] < (float) $section->end_time
+                && (float) $dispute['end_time'] > (float) $section->start_time) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Enums\SectionReviewQuestion;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Support\SectionReviewFlagPolicy;
 use App\Support\SectionReviewQuestions;
 use App\Support\SongPublicationReviewHold;
@@ -56,6 +57,11 @@ class ConfirmServiceSection
         $flags = is_array($metadata['review_flags'] ?? null) ? array_values(array_filter($metadata['review_flags'], 'is_string')) : [];
         $answered = array_values(array_filter($flags, static fn (string $flag): bool => SectionReviewQuestion::forFlag($flag) === $question));
         $remaining = array_values(array_diff($flags, $answered));
+        // The drafts' disagreement asks the start and then the end; answering the start leaves the end.
+        if (in_array(ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES, $answered, true)
+            && ! in_array(SectionReviewQuestions::ENSEMBLE_END_UNCONFIRMED, $remaining, true)) {
+            $remaining[] = SectionReviewQuestions::ENSEMBLE_END_UNCONFIRMED;
+        }
 
         $reason = is_string($metadata['review_reason'] ?? null) ? $metadata['review_reason'] : null;
         // A hold no flag explains belongs to the question its recorded reason names, and only that

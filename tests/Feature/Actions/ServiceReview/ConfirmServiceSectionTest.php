@@ -12,6 +12,7 @@ use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\User;
+use App\Support\SectionReviewQuestions;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
@@ -49,7 +50,7 @@ class ConfirmServiceSectionTest extends TestCase
             ],
         ]);
 
-        $this->action->execute($section, SectionReviewQuestion::Placement, $this->admin->id);
+        $this->action->execute($section, SectionReviewQuestion::ItemType, $this->admin->id);
 
         $fresh = $section->fresh();
         $metadata = $fresh?->metadata?->toArray() ?? [];
@@ -58,8 +59,8 @@ class ConfirmServiceSectionTest extends TestCase
         $this->assertArrayNotHasKey('review_reason', $metadata);
         $this->assertArrayNotHasKey('review_flags', $metadata);
         $this->assertSame('value', $metadata['manual_review']['previous'] ?? null);
-        $this->assertSame($this->admin->id, $metadata['manual_review']['answers']['placement']['by_user_id'] ?? null);
-        $this->assertNotEmpty($metadata['manual_review']['answers']['placement']['at'] ?? null);
+        $this->assertSame($this->admin->id, $metadata['manual_review']['answers']['item_type']['by_user_id'] ?? null);
+        $this->assertNotEmpty($metadata['manual_review']['answers']['item_type']['at'] ?? null);
         $this->assertArrayNotHasKey('confirmed_at', $metadata['manual_review']);
     }
 
@@ -163,11 +164,60 @@ class ConfirmServiceSectionTest extends TestCase
             'metadata' => ['review_flags' => ['structure_ensemble_disagrees', HoldSectionForContentReview::FLAG]],
         ]);
 
-        $this->action->execute($sermon, SectionReviewQuestion::Placement, $this->admin->id);
+        $this->action->execute($sermon, SectionReviewQuestion::StartPoint, $this->admin->id);
+        $this->action->execute($sermon->refresh(), SectionReviewQuestion::EndPoint, $this->admin->id);
 
         $fresh = $sermon->fresh();
         $this->assertTrue($fresh?->needs_manual_review);
         $this->assertSame([HoldSectionForContentReview::FLAG], $fresh?->metadata?->toArray()['review_flags']);
+    }
+
+    /** The run's ensemble question already asks the doubted start, end or existence; asking it on the section too repeated it. */
+    #[Test]
+    public function a_disagreement_the_run_already_asks_about_is_not_asked_again_on_the_section(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->create([
+            'processing_metadata' => ['service_structure_ensemble' => [[
+                'composition' => ['disputes' => [['type' => 'song', 'start_time' => 95.0, 'end_time' => 300.0]]],
+            ]]],
+        ]);
+        $section = fn (float $start, float $end): ServiceSection => ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Song->value,
+            'start_time' => $start,
+            'end_time' => $end,
+            'needs_manual_review' => true,
+            'metadata' => ['review_flags' => ['structure_ensemble_disagrees']],
+        ]);
+
+        $this->assertSame([], SectionReviewQuestions::open($section(100.0, 290.0), ['needs_manual_review']));
+        $this->assertSame(
+            [SectionReviewQuestion::StartPoint, SectionReviewQuestion::EndPoint],
+            SectionReviewQuestions::open($section(400.0, 600.0), ['needs_manual_review']),
+        );
+    }
+
+    /** Operator, 17 December 2026: the start and the end are separate questions. */
+    #[Test]
+    public function answering_where_a_section_starts_leaves_where_it_ends_to_ask(): void
+    {
+        $song = ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
+            'section_type' => ServiceSectionType::Song->value,
+            'needs_manual_review' => true,
+            'metadata' => ['review_flags' => ['structure_ensemble_disagrees']],
+        ]);
+
+        $this->action->execute($song, SectionReviewQuestion::StartPoint, $this->admin->id);
+
+        $fresh = $song->fresh();
+        $this->assertTrue($fresh?->needs_manual_review);
+        $this->assertSame([SectionReviewQuestions::ENSEMBLE_END_UNCONFIRMED], $fresh?->metadata?->toArray()['review_flags']);
+        $this->assertSame([SectionReviewQuestion::EndPoint], SectionReviewQuestions::open($fresh, ['needs_manual_review']));
+
+        $this->action->execute($fresh, SectionReviewQuestion::EndPoint, $this->admin->id);
+
+        $this->assertFalse($song->fresh()?->needs_manual_review);
     }
 
     #[Test]

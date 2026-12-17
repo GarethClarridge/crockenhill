@@ -206,7 +206,8 @@ class ShowChurchService extends Component
 
             foreach ($run->serviceSections as $section) {
                 $panel = $readModel->sectionReviewPanels[$section->id] ?? null;
-                if ($panel === null) {
+                // Nothing left to ask here: the run's own question owns this section's doubt.
+                if ($panel === null || $this->openQuestionsFor($section) === []) {
                     continue;
                 }
 

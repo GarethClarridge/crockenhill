@@ -257,7 +257,7 @@
                         wire:target="confirmSection({{ $section->id }})"
                         loading-label="Confirming..."
                     >
-                        {{ $question->yesLabel() }}
+                        {{ $question->yesLabel($section->section_type) }}
                     </x-form-button>
                 @endif
 
