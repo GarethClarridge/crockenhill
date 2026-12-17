@@ -16,10 +16,12 @@ use App\Enums\TalkType;
 class TalkTypeAutomaticConfirmation
 {
     /**
-     * Least confidence at which a children's talk or testimony proposal is confirmed (T12).
+     * Least confidence at which a children's talk, testimony or church update proposal is confirmed (T12).
      *
      * Measured 11-17 on 331 sections: 165 confirmed at this bar with 1 error, a show-and-tell
-     * labelled "not a talk" that withholds nothing a member should see.
+     * labelled "not a talk" that withholds nothing a member should see. Church updates joined on
+     * 12-17 after the operator answered every one proposed at this bar: 10 of 10 right; the three
+     * church updates proposed as something else were all below it, so they stayed questions.
      */
     public const float CONFIDENCE_BAR = 0.95;
 
@@ -84,7 +86,7 @@ class TalkTypeAutomaticConfirmation
         $conflicts = $signals['conflicts'] ?? [];
 
         if (($record['proposal_status'] ?? null) === 'completed'
-            && in_array($type, [TalkType::ChildrensTalk, TalkType::Testimony], true)
+            && in_array($type, [TalkType::ChildrensTalk, TalkType::Testimony, TalkType::ChurchUpdate], true)
             && is_numeric($confidence) && (float) $confidence >= self::CONFIDENCE_BAR
             && $conflicts === []) {
             return ['value' => $type->value, 'rule' => self::RULE_CONFIRMED_TYPE, 'confidence' => (float) $confidence];

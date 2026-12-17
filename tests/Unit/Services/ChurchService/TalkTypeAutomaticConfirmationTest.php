@@ -32,7 +32,7 @@ class TalkTypeAutomaticConfirmationTest extends TestCase
     /** @return array<string, array{string}> */
     public static function confirmedTypes(): array
     {
-        return ['childrens talk' => ['childrens_talk'], 'testimony' => ['testimony']];
+        return ['childrens talk' => ['childrens_talk'], 'testimony' => ['testimony'], 'church update' => ['church_update']];
     }
 
     #[Test]
@@ -55,7 +55,8 @@ class TalkTypeAutomaticConfirmationTest extends TestCase
         $cases = [
             $this->record('childrens_talk', 0.94),
             $this->record('partner_update', 0.99),
-            $this->record('church_update', 0.99),
+            $this->record('church_update', 0.94),
+            $this->record('church_update', 0.99, ['signals' => ['conflicts' => ['bound_title_source_disagree']]]),
             $this->record('sermon', 0.99),
             $this->record('childrens_talk', 0.99, ['signals' => ['conflicts' => ['bound_title_source_disagree']]]),
             $this->record('childrens_talk', 0.99, ['proposal_status' => 'unresolved']),
