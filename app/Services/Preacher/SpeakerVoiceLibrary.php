@@ -33,9 +33,10 @@ class SpeakerVoiceLibrary
      *
      * `recordings` is how many confirmed recordings the speaker has, which is how common they
      * are; the subject never counts toward its own speaker. `excludingPreacherId` ranks as if that speaker were absent from the library, the
-     * open-set question: how would someone the library had never heard be matched?
+     * open-set question: how would someone the library had never heard be matched? `named_talk` says the
+     * speaker's closest recording is a talk the operator named in review, which P16 lets name an uncommon speaker.
      *
-     * @return list<array{preacher_id: int, similarity: float, recordings: int}>
+     * @return list<array{preacher_id: int, similarity: float, recordings: int, named_talk: bool}>
      */
     public function rank(SpeakerEmbedding $subject, int $limit = 5, ?int $excludingPreacherId = null): array
     {
@@ -49,6 +50,7 @@ class SpeakerVoiceLibrary
         // A talk is a different recording from any sermon that day, so nothing is skipped for it.
         $subjectDate = $subjectSermon?->date->toDateString();
         $best = [];
+        $bestIsTalk = [];
         $counts = [];
 
         foreach ($this->entries() as $entry) {
@@ -67,6 +69,7 @@ class SpeakerVoiceLibrary
 
             if ($similarity > ($best[$entry['preacher_id']] ?? -2.0)) {
                 $best[$entry['preacher_id']] = $similarity;
+                $bestIsTalk[$entry['preacher_id']] = $entry['section_id'] !== null;
             }
         }
 
@@ -74,7 +77,7 @@ class SpeakerVoiceLibrary
 
         $ranked = [];
         foreach (array_slice($best, 0, $limit, preserve_keys: true) as $preacherId => $similarity) {
-            $ranked[] = ['preacher_id' => $preacherId, 'similarity' => $similarity, 'recordings' => $counts[$preacherId]];
+            $ranked[] = ['preacher_id' => $preacherId, 'similarity' => $similarity, 'recordings' => $counts[$preacherId], 'named_talk' => $bestIsTalk[$preacherId]];
         }
 
         return $ranked;

@@ -35,8 +35,15 @@ use App\Data\SpeakerNamingVerdict;
 class SpeakerNamingRule
 {
     /**
+     * P16 (12-17): how far a voice matching a talk the operator named by ear must lead the next speaker to
+     * name someone with too few recordings to be common. Every such match in the five voice groups led by
+     * more than 0.30; the common-speaker lead is 0.15.
+     */
+    public const NAMED_TALK_MIN_LEAD = 0.25;
+
+    /**
      * @param  list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}>  $written
-     * @param  list<array{preacher_id: int, similarity: float, recordings?: int}>  $voice  Best match first.
+     * @param  list<array{preacher_id: int, similarity: float, recordings?: int, named_talk?: bool}>  $voice  Best match first.
      */
     public function decide(array $written, array $voice): SpeakerNamingVerdict
     {
@@ -136,10 +143,12 @@ class SpeakerNamingRule
     /**
      * Whether the voice alone may name the speaker: a COMMON speaker (many confirmed recordings), at or
      * above the ruled similarity, clearly ahead of the next speaker. Null bar: the voice alone never names.
+     * An uncommon speaker qualifies when the closest recording is a talk the operator named by ear and the
+     * lead is at least {@see NAMED_TALK_MIN_LEAD} (P16).
      *
      * Public so that `speakers:name --measure` scores candidate bars through this very test.
      *
-     * @param  list<array{preacher_id: int, similarity: float, recordings?: int}>  $voice  Best match first.
+     * @param  list<array{preacher_id: int, similarity: float, recordings?: int, named_talk?: bool}>  $voice  Best match first.
      * @param  float|null  $bar  A candidate similarity bar to score in place of the ruled one.
      */
     public function voiceAloneQualifies(array $voice, ?float $bar = null): bool
@@ -155,7 +164,15 @@ class SpeakerNamingRule
         $leadAt = (float) config('media-processing.speaker_identification.naming.voice_alone_min_lead', 0.15);
         $lead = $top['similarity'] - (float) ($voice[1]['similarity'] ?? 0.0);
 
-        return $top['similarity'] >= (float) $bar && ($top['recordings'] ?? 0) >= $commonAt && $lead >= $leadAt;
+        if ($top['similarity'] < (float) $bar) {
+            return false;
+        }
+
+        if (($top['recordings'] ?? 0) >= $commonAt && $lead >= $leadAt) {
+            return true;
+        }
+
+        return ($top['named_talk'] ?? false) === true && $lead >= self::NAMED_TALK_MIN_LEAD;
     }
 
     /** How many confirmed recordings make a speaker common enough for the voice alone to name. */

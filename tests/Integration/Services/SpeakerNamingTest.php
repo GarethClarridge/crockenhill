@@ -249,6 +249,49 @@ class SpeakerNamingTest extends TestCase
         $this->assertSame(SpeakerNamingVerdict::NAMED, $clear->outcome);
     }
 
+    /**
+     * P16 (12-17): a talk the operator named by ear is a stronger reference than a common speaker's file
+     * tag, so a voice that matches one names an uncommon speaker, provided it is far clear of the next.
+     */
+    #[Test]
+    public function a_voice_matching_a_talk_named_by_ear_names_an_uncommon_speaker_well_clear_of_the_next(): void
+    {
+        $clear = $this->rule()->decide(written: [], voice: [
+            ['preacher_id' => 7, 'similarity' => 0.85, 'recordings' => 5, 'named_talk' => true],
+            ['preacher_id' => 9, 'similarity' => 0.55, 'recordings' => 200, 'named_talk' => false],
+        ]);
+        $close = $this->rule()->decide(written: [], voice: [
+            ['preacher_id' => 7, 'similarity' => 0.85, 'recordings' => 5, 'named_talk' => true],
+            ['preacher_id' => 9, 'similarity' => 0.64, 'recordings' => 200, 'named_talk' => false],
+        ]);
+        $belowBar = $this->rule()->decide(written: [], voice: [
+            ['preacher_id' => 7, 'similarity' => 0.79, 'recordings' => 5, 'named_talk' => true],
+        ]);
+        $fromATag = $this->rule()->decide(written: [], voice: [
+            ['preacher_id' => 7, 'similarity' => 0.95, 'recordings' => 5, 'named_talk' => false],
+        ]);
+
+        $this->assertSame(SpeakerNamingVerdict::NAMED, $clear->outcome);
+        $this->assertSame(7, $clear->preacherId);
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $close->outcome);
+        $this->assertSame(SpeakerNamingVerdict::WAITS, $belowBar->outcome);
+        $this->assertSame(SpeakerNamingVerdict::PROPOSAL, $fromATag->outcome);
+    }
+
+    #[Test]
+    public function the_library_says_when_a_speakers_closest_recording_is_a_talk_named_by_hand(): void
+    {
+        [$ann, $bob] = [Preacher::factory()->create(), Preacher::factory()->create()];
+        $this->libraryEntry($ann, [0.0, 1.0], '2010-01-03', PreacherSource::Manual);
+        $this->namedTalk($ann, [1.0, 0.0], '2011-02-06', PreacherSource::Manual);
+        $this->libraryEntry($bob, [0.6, 0.8], '2010-01-10', PreacherSource::Id3);
+
+        $ranked = app(SpeakerVoiceLibrary::class)->rank($this->talkEmbedding([1.0, 0.0], '2024-06-02'));
+
+        $this->assertSame([$ann->id, $bob->id], array_column($ranked, 'preacher_id'));
+        $this->assertSame([true, false], array_column($ranked, 'named_talk'));
+    }
+
     #[Test]
     public function a_speaker_with_no_recording_count_is_treated_as_uncommon(): void
     {
@@ -452,10 +495,10 @@ class SpeakerNamingTest extends TestCase
         $this->namedTalk($ann, [1.0, 0.0], '2011-02-13', PreacherSource::SpeakerModel);
 
         $sermonSubject = app(SpeakerVoiceLibrary::class)->rank($this->embeddingOf($this->subject('2024-05-12', 'morning', [1.0, 0.0])));
-        $this->assertSame([['preacher_id' => $ann->id, 'similarity' => 1.0, 'recordings' => 2]], $sermonSubject);
+        $this->assertSame([['preacher_id' => $ann->id, 'similarity' => 1.0, 'recordings' => 2, 'named_talk' => true]], $sermonSubject);
 
         $talkSubject = $this->talkEmbedding([1.0, 0.0], '2024-06-02');
-        $this->assertSame([['preacher_id' => $ann->id, 'similarity' => 1.0, 'recordings' => 2]], app(SpeakerVoiceLibrary::class)->rank($talkSubject));
+        $this->assertSame([['preacher_id' => $ann->id, 'similarity' => 1.0, 'recordings' => 2, 'named_talk' => true]], app(SpeakerVoiceLibrary::class)->rank($talkSubject));
     }
 
     /** A recording never vouches for itself, and the same-day rule holds for a talk reference too. */
