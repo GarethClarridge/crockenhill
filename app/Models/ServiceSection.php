@@ -191,6 +191,19 @@ class ServiceSection extends Model
     }
 
     /**
+     * Exclude sections of a run excluded from the archive (register X2, X3: rehearsals,
+     * funerals, a recording with no sermon). Release refuses their rows, so no review
+     * answer about them can publish anything.
+     *
+     * @param  Builder<ServiceSection>  $query
+     * @return Builder<ServiceSection>
+     */
+    public function scopeNotExcluded(Builder $query): Builder
+    {
+        return $query->whereDoesntHave('processingLog', fn (Builder $log): Builder => $log->excluded());
+    }
+
+    /**
      * Scope to the sections belonging to a service. A section belongs through its
      * processing log or its projected item; either path counts.
      *

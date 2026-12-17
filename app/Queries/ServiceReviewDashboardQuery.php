@@ -259,6 +259,7 @@ class ServiceReviewDashboardQuery
     {
         return ServiceSection::query()
             ->notSuperseded()
+            ->notExcluded()
             ->where('publication_status', ServiceSectionPublicationStatus::PendingApproval->value);
     }
 
@@ -631,6 +632,7 @@ class ServiceReviewDashboardQuery
             // processing of the same service) are kept for audit but never
             // reviewed — the winning run owns the service's structure.
             ->notSuperseded()
+            ->notExcluded()
             ->where(function (Builder $query) use ($includePublicationApprovals): void {
                 $query->where('needs_manual_review', true)
                     ->when(

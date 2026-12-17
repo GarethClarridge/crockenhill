@@ -155,11 +155,19 @@ Concerns on the 49 approval-only songs (`storage/scratch/approval-only-songs-202
 - 8 have the closing missing, 7 of them as the only concern.
 - 8 are short clips.
 - 4 are uncorroborated partial recordings.
-- 2 have no recorded concern (1594, 1829).
+- 2 have no recorded concern (1594, 1829). They are songs from the funerals 1051 and 1098 (see below).
 
-The rest are single cases: loudness missed or sound untreated (923, 3939, 166750), several songs (752, 4289) and cut while singing (4877). Each is a listening question. None has a repeatable rule waiting to be built. The exceptions may be the two with no concern and the three sound cases, which look like machine work wrongly routed to approval.
+The rest are single cases: loudness missed or sound untreated (923, 3939, 166750), several songs (752, 4289) and cut while singing (4877). Each is a listening question. None has a repeatable rule waiting to be built.
 
-The 99-section target needs 67 more closures. The voice groups are the cheapest lever: five hand answers settle 27 speaker questions. The rest is listening, which the redesigned service page now previews at the doubted edge.
+**Followed up 17 December.**
+- **Excluded runs no longer reach review.** 1594 and 1829 belong to funerals 1051 and 1098, which register X2 excludes as `private_occasion`. Their runs have no service, and release refuses an excluded run's rows. Review and the approval count already skipped superseded runs but not excluded ones. Both now skip them, using the new `ServiceSection::notExcluded()` and `MediaProcessingLog::excluded()` scopes; the test is in `ServiceReviewInventoryQueryTest`. This also removes 1530 (rehearsal 1043), 1593 (funeral 1051) and 2175 (1145, X3 `no_sermon_in_source`).
+  - Capture `service-review-cohort-20261217T131716Z`: human-decision sections **166 → 161** (77 songs, 76 talks, 8 sermons). Approvals went from 64 to 62 and flagged sections from 518 to 509.
+- **The three sound cases stay as listening questions.** Only 7 songs in the corpus carry a sound concern: 923 and 627 are too quiet, 825 has low loudness, and 2059, 174809, 3939 and 166750 miss the true-peak limit. Reviewers have already published 825, 2059 and 174809. A tolerance rule would fire almost never, so it is not worth building.
+  - 3939 is 0.1 dB over the peak limit.
+  - 166750 is 2.1 dB over, which could clip, and it also has trailing content.
+  - 923 was left untreated because it is too quiet, and its run 962 is `failed`.
+
+The 99-section target needs 62 more closures. The voice groups are the cheapest lever: five hand answers settle 27 speaker questions. The rest is listening, which the redesigned service page now previews at the doubted edge.
 
 Still waiting on the operator, as of 17 December: the 6 closing hymns shifted by the sermon-end fix (1216, 1254, 1301, 1307, 18422, 18427; recommended to leave them as they are), 1305's possible dropped closing prayer (K16), and the volunteer walkthrough. Six local commits (431898f8c to f692562ee) are not pushed, so production cannot apply T14 or prompt v7 yet.
 

@@ -54,6 +54,32 @@ class ServiceReviewInventoryQueryTest extends TestCase
         $this->assertSame(ServiceReviewInventoryQuery::SONG_WITHOUT_CATALOGUE_ITEM, collect($records)->firstWhere('section_id', $legacySong->id)['reason']);
     }
 
+    /**
+     * Release refuses an excluded run's rows (register X2, X3), so asking about them can
+     * settle nothing: funerals 1051 and 1098 were still asking for song approvals.
+     */
+    #[Test]
+    public function a_section_on_an_excluded_run_is_not_a_review_candidate(): void
+    {
+        $kept = $this->section(MediaProcessingLog::factory()->livestream()->create(), ServiceSectionType::Sermon, ['needs_manual_review' => true]);
+        $funeral = MediaProcessingLog::factory()->livestream()->create([
+            'processing_metadata' => ['exclusion' => ['reason' => MediaProcessingLog::EXCLUSION_REASON_PRIVATE_OCCASION]],
+        ]);
+        $this->section($funeral, ServiceSectionType::Song, ['publication_status' => ServiceSectionPublicationStatus::PendingApproval]);
+        $this->section($funeral, ServiceSectionType::Sermon, ['needs_manual_review' => true]);
+        $unrecognised = MediaProcessingLog::factory()->livestream()->create([
+            'processing_metadata' => ['exclusion' => ['reason' => 'not_a_reason']],
+        ]);
+        $stillAsked = $this->section($unrecognised, ServiceSectionType::Sermon, ['needs_manual_review' => true]);
+
+        $sectionIds = array_values(array_unique(array_column($this->inventory->records(PendingApplication::none())->all(), 'section_id')));
+        sort($sectionIds);
+
+        $this->assertSame([$kept->id, $stillAsked->id], $sectionIds);
+        $this->assertSame(2, app(ServiceReviewDashboardQuery::class)->reviewCandidateSectionCount());
+        $this->assertSame(0, app(ServiceReviewDashboardQuery::class)->pendingPublicationApprovalCount());
+    }
+
     #[Test]
     public function a_manual_review_reason_is_split_into_its_flags_and_each_hold_into_its_check(): void
     {

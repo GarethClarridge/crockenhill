@@ -401,6 +401,17 @@ class MediaProcessingLog extends Model
     }
 
     /**
+     * Runs recorded as excluded under a recognised reason: the SQL mirror of isExcluded().
+     *
+     * @param  Builder<MediaProcessingLog>  $query
+     * @return Builder<MediaProcessingLog>
+     */
+    public function scopeExcluded(Builder $query): Builder
+    {
+        return $query->whereIn('processing_metadata->exclusion->reason', self::EXCLUSION_REASONS);
+    }
+
+    /**
      * Runs of a whole service, whatever their medium: the SQL mirror of isWholeServiceRun().
      *
      * @param  Builder<MediaProcessingLog>  $query
