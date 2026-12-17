@@ -29,9 +29,9 @@ class TalkTypeRulesTest extends TestCase
     }
 
     /**
-     * Titles as the orders of service actually wrote them: the corpus's family talks come from four
-     * series — heroes of faith, an A to Z of Bible animals, the Heidelberg Catechism, and Old
-     * Testament books pointing to Jesus.
+     * Titles as the orders of service actually wrote them: the corpus's family talks come from five
+     * series — heroes of faith, an A to Z of Bible animals, the Heidelberg Catechism, Old Testament
+     * books pointing to Jesus, and the names of God.
      */
     #[Test]
     public function every_family_talk_series_is_recognised_from_the_titles_the_orders_of_service_use(): void
@@ -55,6 +55,13 @@ class TalkTypeRulesTest extends TestCase
             'Old Testament family talk: Numbers' => 'Old Testament Books Pointing to Jesus',
             '1 Samuel points to Jesus' => 'Old Testament Books Pointing to Jesus',
             'Jesus in the Song of Songs' => 'Old Testament Books Pointing to Jesus',
+            'Jehovah-Rammah.odp' => 'Names of God',
+            'Jehovah-Tsidkenu.pptx' => 'Names of God',
+            'El Roi.odp' => 'Names of God',
+            'Jehovah-Nissi' => 'Names of God',
+            'Jehovah Shema: The Lord Is There' => 'Names of God',
+            'Jehovah-Jireh: The Lord Will Provide' => 'Names of God',
+            'Names of God presentation' => 'Names of God',
         ] as $title => $series) {
             $result = (new TalkTypeRules)->evaluate($this->input(['item' => $this->item($title)]));
             $this->assertSame(TalkType::ChildrensTalk, $result->proposed, $title);
@@ -74,6 +81,12 @@ class TalkTypeRulesTest extends TestCase
             'Jesus in Gethsemane',
             'Romans points to Jesus',
             'Bible animals colouring sheet',
+            'Jehovah Jireh',
+            'Jehovah Jireh My Provider',
+            'Safe In Jehovah\'s Keeping',
+            'Guide Me, O Thou Great Jehovah',
+            'El Salvador: mission update',
+            'Hallowed be the name of God',
         ] as $title) {
             $facts = (new TalkTypeEvidenceExtractor)->extract($this->input(['item' => $this->item($title)]));
             $this->assertSame([], $facts['series'], $title);

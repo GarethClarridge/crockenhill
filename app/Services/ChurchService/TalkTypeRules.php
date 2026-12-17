@@ -15,7 +15,7 @@ use App\Enums\TalkType;
  */
 final class TalkTypeRules
 {
-    public const VERSION = 'talk-type-rules-2';
+    public const VERSION = 'talk-type-rules-3';
 
     public function __construct(private readonly TalkTypeEvidenceExtractor $extractor = new TalkTypeEvidenceExtractor) {}
 

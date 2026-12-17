@@ -29,7 +29,16 @@ final class TalkTypeEvidenceExtractor
     public const FULL_LENGTH_CALIBRATION_SECONDS = 962.665;
 
     private const SERIES = '((?:Heidelberg )?Catechism|Hero(?:ine)?(?:e?s)?[ -]of[ -]Faith|Bible[ -]Characters?|'
-        .'A[ -–]?(?:to )?Z of (?:Bible )?Animals|(?:Bible )?Animals? A[ -–]?(?:to )?Z)';
+        .'A[ -–]?(?:to )?Z of (?:Bible )?Animals|(?:Bible )?Animals? A[ -–]?(?:to )?Z|(?:The )?Names of God)';
+
+    public const NAMES_OF_GOD_SERIES = 'Names of God';
+
+    /**
+     * A name of God as the series' presentations were titled ("Jehovah-Rammah.odp", "El Roi.odp").
+     * "Jehovah Jireh" is also a song in the catalogue, so a bare name counts only as a presentation
+     * file, hyphenated, or with a subtitle.
+     */
+    private const NAME_OF_GOD = '(?:(?:Jehovah|Yahweh)[ -]\p{L}+|El[ -](?:Roi|Elyon|Shaddai|Olam|Elohim|Gibbor|Emunah))';
 
     public const OLD_TESTAMENT_SERIES = 'Old Testament Books Pointing to Jesus';
 
@@ -228,6 +237,13 @@ final class TalkTypeEvidenceExtractor
     private function titleSeries(string $title): ?string
     {
         $title = (string) preg_replace('/^(?:Family|Children[’\x27]s) talk\s*[:–-]\s*/iu', '', $title);
+        $presentation = preg_match('/\.(?:odp|pptx?|key|pdf)$/iu', $title) === 1;
+        $title = (string) preg_replace('/\.(?:odp|pptx?|key|pdf)$/iu', '', $title);
+        $name = self::NAME_OF_GOD;
+        if (preg_match('/^'.$name.'\s*[:–-]\s*[^.!?]+$/iu', $title) === 1
+            || (($presentation || preg_match('/^\p{L}+-/u', $title) === 1) && preg_match('/^'.$name.'$/iu', $title) === 1)) {
+            return self::NAMES_OF_GOD_SERIES;
+        }
         $book = self::OLD_TESTAMENT_BOOK;
         $toJesus = '(?:points?|pointing) to (?:Jesus|Christ)';
         if (preg_match('/^(?:(?:How|Seeing) )?'.$book.' '.$toJesus.'$|^(?:Seeing )?(?:Jesus|Christ) in '.$book.'$'
@@ -236,7 +252,7 @@ final class TalkTypeEvidenceExtractor
         }
         if (preg_match('/^[^:,]+[:,]\s*(?:an? )?(Hero(?:ine)? of faith)$/iu', $title, $match) === 1
             || preg_match('/^(?:The )?((?:Heidelberg )?Catechism)(?:\s*[:–-]\s*|\s+)[^.!?]+$/iu', $title, $match) === 1
-            || preg_match('/^'.self::SERIES.'(?: (?:talk|lesson))?(?:\s*[:–-]\s*[^.!?]+)?$/iu', $title, $match) === 1) {
+            || preg_match('/^'.self::SERIES.'(?: (?:talk|lesson|presentation))?(?:\s*[:–-]\s*[^.!?]+)?$/iu', $title, $match) === 1) {
             return $this->canonicalSeries($match[1]);
         }
 
@@ -249,6 +265,7 @@ final class TalkTypeEvidenceExtractor
             preg_match('/catechism$/iu', $value) === 1 => 'Catechism',
             preg_match('/^hero/iu', $value) === 1 => 'Heroes of Faith',
             preg_match('/animal/iu', $value) === 1 => 'Animal A–Z',
+            preg_match('/names of god/iu', $value) === 1 => self::NAMES_OF_GOD_SERIES,
             default => 'Bible Characters',
         };
     }

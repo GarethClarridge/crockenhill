@@ -48,6 +48,12 @@ class OpenAiTalkTypeClassifierTest extends TestCase
         $this->assertStringContainsString('never a catch-all', $prompt);
         $this->assertStringContainsString('none_of_these', $prompt);
         $this->assertStringContainsString('evening', $prompt);
+        $this->assertStringContainsString('recognised by its place, not its audience', $prompt);
+        $this->assertStringContainsString('An encouragement goes by its tone', $prompt);
+        $this->assertStringContainsString('carol, hymn or song is not a talk, however long', $prompt);
+        $this->assertStringContainsString('opening reflection that leads into a song is introducing that song', $prompt);
+        $this->assertStringContainsString('show-and-tell with no teaching of its own, is not', $prompt);
+        $this->assertStringContainsString('An interview whose subject is the person\'s own', $prompt);
 
         $schema = $this->classifier()->responseFormat();
         $answers = $schema['json_schema']['schema']['properties']['answer']['enum'];

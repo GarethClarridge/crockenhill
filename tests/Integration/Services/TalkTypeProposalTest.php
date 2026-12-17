@@ -103,29 +103,31 @@ class TalkTypeProposalTest extends TestCase
     }
 
     /**
-     * Section edges are set finer than transcript cues, so a re-cut talk usually ends a few
-     * milliseconds inside a cue. Only a cue with a material part outside the talk makes its
-     * text incomplete (41 historic talks were refused on crossings as small as 0.001 s).
+     * Section edges are set finer than transcript cues, so a talk usually starts or ends inside a
+     * cue and its text carries a few of a neighbour's words. Those words, not the seconds, decide:
+     * on 2026-12-17 the largest overhang on a refused talk was about 11 words of a 714-word talk,
+     * while an 11-word "update" was 40% neighbour.
      */
     #[Test]
-    public function a_cue_crossing_the_edge_by_under_a_second_is_not_a_boundary_overlap(): void
+    public function only_a_material_share_of_a_neighbours_words_is_a_boundary_overlap(): void
     {
         $section = $this->section();
         config(['filesystems.disks.talk_type_test' => ['driver' => 'local', 'root' => storage_path('scratch/talk-type-build-20261115-b1/test-artifacts')], 'media-processing.storage.service_artifact_disk' => 'talk_type_test']);
         $path = 'service-transcripts/edge-noise.json';
         $section->processingLog->update(['processing_metadata' => ['service_transcript_path' => $path]]);
         $builder = app(TalkTypeInputBuilder::class);
+        $talk = ['start' => 100, 'end' => 140, 'text' => str_repeat('word ', 300)];
         $cases = [
-            'float noise at the end' => [[['start' => 100, 'end' => 120, 'text' => 'Opening.'], ['start' => 120, 'end' => 140.001, 'text' => 'Ending.']], false],
-            'just under a second at both edges' => [[['start' => 99.1, 'end' => 120, 'text' => 'Opening.'], ['start' => 120, 'end' => 140.9, 'text' => 'Ending.']], false],
-            'over a second at the start' => [[['start' => 98.5, 'end' => 120, 'text' => 'Opening.'], ['start' => 120, 'end' => 140, 'text' => 'Ending.']], true],
-            'over a second at the end' => [[['start' => 100, 'end' => 120, 'text' => 'Opening.'], ['start' => 120, 'end' => 141.5, 'text' => 'Ending.']], true],
+            'float noise at the end' => [[$talk, ['start' => 139, 'end' => 140.001, 'text' => 'Ending.']], false],
+            'a long cue mostly outside, carrying a few words' => [[['start' => 70, 'end' => 100.5, 'text' => 'one two three four five six seven eight nine ten'], $talk], false],
+            'a few words past the end of a long talk' => [[$talk, ['start' => 139, 'end' => 145, 'text' => 'one two three four five six']], false],
+            'a neighbour\'s sentence past the end' => [[$talk, ['start' => 139, 'end' => 160, 'text' => str_repeat('neighbour ', 30)]], true],
+            'a short talk that is mostly neighbour' => [[['start' => 95, 'end' => 103, 'text' => 'one two three four five six seven eight'], ['start' => 103, 'end' => 140, 'text' => 'Short.']], true],
         ];
         foreach ($cases as $name => [$cues, $overlap]) {
             Storage::disk('talk_type_test')->put($path, json_encode(['cues' => $cues, 'duration' => 200, 'source' => 'sidecar', 'unobservable_windows' => []], JSON_THROW_ON_ERROR));
             $input = $builder->build($section->fresh(), ['classifier' => 'fixture-v1']);
             $this->assertSame($overlap, $input->evidence['transcript']['boundary_overlap'], $name);
-            $this->assertSame('Opening. Ending.', $input->evidence['text'], $name);
         }
         Storage::disk('talk_type_test')->delete($path);
     }

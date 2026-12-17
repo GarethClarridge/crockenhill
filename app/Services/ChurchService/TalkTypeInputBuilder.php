@@ -18,14 +18,16 @@ use Illuminate\Support\Facades\Storage;
 class TalkTypeInputBuilder
 {
     /**
-     * How far a cue may run past the talk's edge before the talk's text counts as incomplete.
+     * The share of a talk's text that may be a neighbour's words, carried in by cues crossing its
+     * edges, before the text counts as incomplete.
      *
-     * Section edges are set finer than transcript cues, so a re-cut talk usually ends inside a
-     * cue. Measured 2026-12-15: 41 talks were refused for crossings of 0.001 s to 30 s; 32 of
-     * them crossed by under a second (a word or two of a neighbour), which does not change what
-     * kind of talk it is. Larger crossings stay refused.
+     * Section edges are set finer than transcript cues, so a talk usually starts or ends inside a
+     * cue. A one-second tolerance (2026-12-15) still refused talks whose single crossing cue ran
+     * 1.5-30 s past the edge yet carried at most about 11 words, under 2% of a 600-1,000-word talk
+     * (measured 2026-12-17, 13 talks). The words outside are estimated pro rata by time. The
+     * 11-word "update" 4409, 40% neighbour, stays refused.
      */
-    public const float BOUNDARY_OVERLAP_TOLERANCE_SECONDS = 1.0;
+    public const float BOUNDARY_OVERLAP_MAX_SHARE = 0.05;
 
     /**
      * Locking is only used inside the persistence transaction, never during classification.
@@ -91,8 +93,7 @@ class TalkTypeInputBuilder
                 'section_index' => $index, 'item' => $itemEvidence, 'outline' => $outline,
                 'service' => $identityConflict ? null : ($serviceValues[0] ?? null), 'identity_conflict' => $identityConflict,
                 'transcript' => ['status' => $transcriptProvenance['status'], 'excerpt_only' => $transcript === null,
-                    'boundary_overlap' => count(array_filter($cues, fn (array $cue): bool => $cue['start'] < $section->start_time - self::BOUNDARY_OVERLAP_TOLERANCE_SECONDS
-                        || $cue['end'] > $section->end_time + self::BOUNDARY_OVERLAP_TOLERANCE_SECONDS)) > 0,
+                    'boundary_overlap' => $this->neighbourWords($cues, $section) > self::BOUNDARY_OVERLAP_MAX_SHARE * max(1, str_word_count(is_string($text) ? $text : '')),
                     'cues' => $cues, 'unobservable_windows' => $transcript->unobservableWindows ?? []],
                 'held_state' => ['needs_manual_review' => $section->needs_manual_review, 'review_flags' => $metadata['review_flags'] ?? [],
                     'content_holds' => $metadata['content_holds'] ?? [],
@@ -130,5 +131,23 @@ class TalkTypeInputBuilder
         } catch (\Throwable) {
             return [null, array_replace($provenance, ['status' => 'unavailable'])];
         }
+    }
+
+    /**
+     * Words of crossing cues that lie outside the section, estimated pro rata by each cue's time.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     */
+    private function neighbourWords(array $cues, ServiceSection $section): float
+    {
+        $words = 0.0;
+        foreach ($cues as $cue) {
+            $outside = max(0.0, $section->start_time - $cue['start']) + max(0.0, $cue['end'] - $section->end_time);
+            if ($outside > 0) {
+                $words += str_word_count($cue['text']) * min(1.0, $outside / max($cue['end'] - $cue['start'], 0.001));
+            }
+        }
+
+        return $words;
     }
 }

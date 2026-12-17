@@ -31,7 +31,7 @@ use TypeError;
  */
 class OpenAiTalkTypeClassifier implements TalkTypeClassifier
 {
-    public const string PROMPT_VERSION = 'talk-type-prompt-2';
+    public const string PROMPT_VERSION = 'talk-type-prompt-7';
 
     public const string SCHEMA_VERSION = 'talk-type-schema-1';
 
@@ -118,18 +118,35 @@ Answer with exactly one value for "answer":
 - sermon: the main expository address of the service.
 - childrens_talk: the family talk in the MORNING service's family slot, whoever it is aimed at; or a talk
   that speaks directly to children in this section with substantive teaching, as a separate item from the
-  main address. The church's family talks come from recurring series: heroes of faith, an A to Z of Bible
-  animals, the Heidelberg Catechism (including the Apostles' Creed, the Lord's Prayer and the Ten
-  Commandments as it teaches them), Old Testament books pointing to Jesus, and Bible characters. A
-  teaching item from one of these is a family talk and names its series, even when it teaches doctrine.
+  main address. The family slot is recognised by its place, not its audience: in a morning service, a
+  short teaching talk given as its own item before the main sermon IS the family talk, even when it never
+  addresses children and teaches history, apologetics, doctrine or an illustration. Reports, testimonies,
+  interviews and notices in that position keep their own types. An encouragement goes by its tone: one
+  that teaches the whole congregation a truth is a family talk; one that urges members to take part in
+  something (a Bible study group, a church activity) is a church_update. The church's family talks come
+  from recurring series: heroes of faith, an A to Z of Bible animals, the Heidelberg Catechism (including
+  the Apostles' Creed, the Lord's Prayer and the Ten Commandments as it teaches them), Old Testament books
+  pointing to Jesus, the names of God (Jehovah-Jireh, Jehovah-Shalom, El Roi "the God who sees", El Elyon
+  "God Most High", the Alpha and Omega, and others), and Bible characters. A teaching item from one of
+  these is a family talk and names its series, even when it teaches doctrine; a one-off talk in the slot
+  is a family talk with no series.
   Evening services have no children's talks: never answer childrens_talk for an evening service.
 - partner_update: a report on a partner or mission organisation's work, or a ministry the church supports.
 - testimony: a personal account of someone's own faith. A conversion anecdote inside a biography, an
   interview, or a ministry report is not a testimony.
-- church_update: a report on a conference or event members went to, or a brief encouragement or other
-  general short talk for the church. It is a named, narrow type and never a catch-all: do NOT use it
+- church_update: a report on a conference or event members went to, or a brief encouragement urging
+  members to take part in something, or another general short talk for the church that is not teaching
+  in the family slot. It is a named, narrow type and never a catch-all: do NOT use it
   because the other labels do not fit. Use none_of_these for that.
-- not_a_talk: an introduction, dismissal, notice or comment with no talk in its own right.
+- not_a_talk: an introduction, dismissal, notice or comment with no talk in its own right. Introducing a
+  carol, hymn or song is not a talk, however long, even when it tells the song's story or explains its words.
+  A call to worship or opening reflection that leads into a song is introducing that song, so it is not a
+  talk either. Children showing their presents, or other show-and-tell with no teaching of its own, is not
+  a talk.
+- An interview about someone's work, ministry, mission trip or an event is a partner_update when its
+  content is about a partner or mission organisation's work, and a church_update otherwise; a passing
+  mention of their own faith does not make it a testimony. An interview whose subject is the person's own
+  conversion or life of faith is a testimony.
 - none_of_these: a real talk that fits none of the types above.
 - uncertain: the evidence points to more than one type and you cannot choose.
 - insufficient_evidence: the text is missing, partial or too short to judge. Missing or unobservable
