@@ -12,6 +12,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\ContentHoldRechecker;
+use App\Services\ChurchService\SectionPublication\SongLyricsOutsideSection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
@@ -263,6 +264,105 @@ class ContentHoldRecheckerTest extends TestCase
         self::assertTrue($song->refresh()->needs_manual_review);
     }
 
+    /**
+     * 2026-12-17: the §4.1b song-edge census held 909, 1462, 2459 and 461695 because each clip
+     * left out verses of its own song. A later re-detection moved each span over those verses,
+     * but a boundary hold had no check in code, so all four still waited for a person.
+     * {@see SongLyricsOutsideSection} was
+     * built from that census, so where it sees the defect at the hold's own span it can re-test it.
+     */
+    #[Test]
+    public function a_boundary_hold_clears_when_the_moved_span_takes_in_the_verses_it_left_out(): void
+    {
+        $song = $this->section($this->runWithSungEdge(), ServiceSectionType::Song, 100.0, 200.0, $this->song('Praise the Lord', self::PRAISE_LYRICS));
+        $this->hold($song, ContentHoldCheck::Boundary);
+        $this->moveSpan($song, 100.0, 300.0);
+
+        $outcome = app(ContentHoldRechecker::class)->recheck($song->processingLog->refresh());
+
+        self::assertSame(['cleared' => 1, 'kept' => 0], $outcome);
+        $song->refresh();
+        self::assertNotContains(HoldSectionForContentReview::FLAG, $song->metadata?->toArray()['review_flags'] ?? []);
+
+        $record = $this->records($song)[0];
+        self::assertSame('boundary', $record['cleared_by'] ?? null);
+        self::assertStringContainsString('100.0', (string) ($record['cleared_reason'] ?? ''));
+    }
+
+    #[Test]
+    public function a_boundary_hold_stays_when_the_moved_span_still_leaves_verses_out(): void
+    {
+        $song = $this->section($this->runWithSungEdge(), ServiceSectionType::Song, 100.0, 200.0, $this->song('Praise the Lord', self::PRAISE_LYRICS));
+        $this->hold($song, ContentHoldCheck::Boundary);
+        $this->moveSpan($song, 100.0, 230.0);
+
+        $outcome = app(ContentHoldRechecker::class)->recheck($song->processingLog->refresh());
+
+        self::assertSame(['cleared' => 0, 'kept' => 1], $outcome);
+        self::assertTrue($song->refresh()->needs_manual_review);
+
+        $record = $this->records($song)[0];
+        self::assertArrayNotHasKey('cleared_at', $record);
+        self::assertEquals(['start' => 100.0, 'end' => 230.0], $record['rechecked_span'] ?? null, 'A failed re-check is not repeated until the span moves again.');
+        self::assertSame(['cleared' => 0, 'kept' => 0], app(ContentHoldRechecker::class)->recheck($song->processingLog->refresh()));
+    }
+
+    /**
+     * 3640: the census heard the first verse missing, but the lyric-edge check finds nothing
+     * outside the held span, so it cannot vouch that a new span repaired it.
+     */
+    #[Test]
+    public function a_boundary_hold_the_lyric_edge_check_cannot_see_stays(): void
+    {
+        $song = $this->section($this->runWithSungEdge(), ServiceSectionType::Song, 100.0, 300.0, $this->song('Praise the Lord', self::PRAISE_LYRICS));
+        $this->hold($song, ContentHoldCheck::Boundary);
+        $this->moveSpan($song, 90.0, 300.0);
+
+        $outcome = app(ContentHoldRechecker::class)->recheck($song->processingLog->refresh());
+
+        self::assertSame(['cleared' => 0, 'kept' => 1], $outcome);
+        self::assertTrue($song->refresh()->needs_manual_review);
+        self::assertStringContainsString('does not see', (string) ($this->records($song)[0]['recheck_result'] ?? ''));
+    }
+
+    /**
+     * 989: a hold raised on an old joined span (another song plus speech) was carried to the
+     * next song. The check sees that song's lyrics after the old span, but the hold was never
+     * about them: the clip no longer contains the content it was found on.
+     */
+    #[Test]
+    public function a_boundary_hold_carried_to_a_clip_that_no_longer_holds_its_content_stays(): void
+    {
+        $song = $this->section($this->runWithSungEdge(), ServiceSectionType::Song, 20.0, 105.0, $this->song('Praise the Lord', self::PRAISE_LYRICS));
+        $this->hold($song, ContentHoldCheck::Boundary);
+        $this->moveSpan($song, 100.0, 300.0);
+
+        self::assertSame(['cleared' => 0, 'kept' => 1], app(ContentHoldRechecker::class)->recheck($song->processingLog->refresh()));
+        self::assertStringContainsString('no longer holds', (string) ($this->records($song->refresh())[0]['recheck_result'] ?? ''));
+    }
+
+    #[Test]
+    public function a_boundary_hold_is_not_rechecked_until_its_span_moves(): void
+    {
+        $song = $this->section($this->runWithSungEdge(), ServiceSectionType::Song, 100.0, 200.0, $this->song('Praise the Lord', self::PRAISE_LYRICS));
+        $this->hold($song, ContentHoldCheck::Boundary);
+
+        self::assertSame(['cleared' => 0, 'kept' => 0], app(ContentHoldRechecker::class)->recheck($song->processingLog->refresh()));
+        self::assertArrayNotHasKey('rechecked_at', $this->records($song->refresh())[0]);
+    }
+
+    /** Only songs have a lyric edge to re-test; a talk's boundary hold is a judgement. */
+    #[Test]
+    public function a_boundary_hold_on_a_talk_is_never_rechecked(): void
+    {
+        $talk = $this->section($this->runWithSungEdge(), ServiceSectionType::ShortTalk, 100.0, 200.0);
+        $this->hold($talk, ContentHoldCheck::Boundary);
+        $this->moveSpan($talk, 100.0, 300.0);
+
+        self::assertSame(['cleared' => 0, 'kept' => 0], app(ContentHoldRechecker::class)->recheck($talk->processingLog->refresh()));
+        self::assertTrue($talk->refresh()->needs_manual_review);
+    }
+
     #[Test]
     public function an_unreadable_transcript_keeps_every_hold(): void
     {
@@ -371,6 +471,43 @@ class ContentHoldRecheckerTest extends TestCase
         $metadata = $section->refresh()->metadata?->toArray() ?? [];
         unset($metadata[HoldSectionForContentReview::METADATA_KEY][0]['song_id']);
         $section->forceFill(['metadata' => $metadata])->save();
+    }
+
+    /**
+     * A song sung from 100 s to 300 s over unbroken sound, its later verses after 200 s.
+     */
+    private function runWithSungEdge(): MediaProcessingLog
+    {
+        $run = $this->runWithTranscript([
+            ['start' => 110.0, 'end' => 125.0, 'text' => 'Praise the Lord, ye heavens adore him.'],
+            ['start' => 125.0, 'end' => 140.0, 'text' => 'Praise him, angels in the height.'],
+            ['start' => 210.0, 'end' => 225.0, 'text' => 'Sun and moon rejoice before him.'],
+            ['start' => 240.0, 'end' => 255.0, 'text' => 'Praise him all ye stars of light.'],
+        ]);
+
+        config([
+            'media-processing.segmentation.adaptive_thresholds.enabled' => false,
+            'media-processing.segmentation.rms_threshold' => -45.0,
+        ]);
+
+        $lines = [];
+
+        for ($tenth = 0; $tenth < 4000; $tenth++) {
+            $time = $tenth / 10;
+            $lines[] = sprintf('pts_time:%.3f', $time);
+            $lines[] = sprintf('lavfi.astats.Overall.RMS_level=%.1f', $time >= 100.0 && $time < 300.0 ? -18.0 : -60.0);
+        }
+
+        Storage::disk('local')->put('service-transcripts/run.rms.json', implode("\n", $lines));
+        $run->forceFill(['rms_log_path' => 'service-transcripts/run.rms.json'])->save();
+
+        return $run;
+    }
+
+    /** As a re-detection that carried the hold to a section with a new span. */
+    private function moveSpan(ServiceSection $section, float $start, float $end): void
+    {
+        $section->refresh()->forceFill(['start_time' => $start, 'end_time' => $end, 'duration' => $end - $start])->save();
     }
 
     /**

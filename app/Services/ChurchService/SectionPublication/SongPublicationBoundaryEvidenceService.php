@@ -377,6 +377,34 @@ final class SongPublicationBoundaryEvidenceService
     }
 
     /**
+     * The edges where {@see SongLyricsOutsideSection} finds the song's own lyrics sung outside
+     * the span the section is given, judged over the run's sound as {@see self::assess()} judges
+     * them. Null when the transcript or the sound cannot be read, so absence is never vouched for.
+     *
+     * The span is taken as given, not as cut, so a caller can test a span the section once had.
+     *
+     * @return list<string>|null The detail of each risky edge
+     */
+    public function lyricsOutsideRisks(ServiceSection $section): ?array
+    {
+        $inputs = $this->loadInputs($section);
+
+        if (! $inputs['transcript'] instanceof ChurchServiceTranscript || $inputs['rms_threshold'] === null) {
+            return null;
+        }
+
+        $sound = SustainedSound::fromSamples($inputs['rms_data'], $inputs['rms_threshold']);
+
+        return array_values(array_map(
+            static fn (array $edge): string => $edge['detail'],
+            array_filter(
+                $this->lyricsOutsideSection->observe($section, $inputs['transcript'], $sound),
+                static fn (array $edge): bool => $edge['risk'],
+            ),
+        ));
+    }
+
+    /**
      * The section as its clip will be cut: an operator's "start here" or "end here" replaces the
      * stored bound, as the cut planner applies it after every edge rule. A copy, never saved.
      */

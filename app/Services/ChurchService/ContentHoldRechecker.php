@@ -8,8 +8,11 @@ use App\Actions\HoldSectionForContentReview;
 use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\ContentHoldCheck;
+use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\SectionPublication\SongLyricsOutsideSection;
+use App\Services\ChurchService\SectionPublication\SongPublicationBoundaryEvidenceService;
 use App\Services\Media\Audio\ServiceTranscriptRepetitionScreen;
 use App\Services\Song\SongLyricIdentityCheck;
 use App\Support\SectionReviewFlagPolicy;
@@ -42,7 +45,13 @@ use Carbon\CarbonImmutable;
  * hold clears only on {@see SongLyricIdentityCheck::confirms()}, the census scorer's
  * positive reading of the bound song.
  *
- * Only {@see ContentHoldCheck::isRecheckable()} checks run. Decisions and
+ * **Boundary holds on songs (2026-12-17).** A song clip the §4.1b census found leaving out
+ * its own verses is re-tested by {@see SongLyricsOutsideSection}, built from that census, once
+ * a re-detection has moved its span — and only where that check sees the defect at the held
+ * span and the clip still contains it ({@see self::lyricEdges()}). Every other boundary hold
+ * is a judgement and stays.
+ *
+ * Otherwise only {@see ContentHoldCheck::isRecheckable()} checks run. Decisions and
  * judgements stay live until someone re-decides them, and the section stays held
  * while any record does. It runs after structure detection and again after song
  * matching, so a lyric comparison reads the run's settled bindings.
@@ -52,9 +61,20 @@ class ContentHoldRechecker
     /** The transcript the hold was found on is known to have been replaced since. */
     public const SUPERSEDED = 'superseded';
 
+    /** How far a span must move, in seconds, before a boundary hold's span counts as changed. */
+    private const SPAN_TOLERANCE_SECONDS = 0.5;
+
+    /**
+     * The share of the held span the current span must still contain. A clip that left out
+     * verses is repaired by growing over them; one that no longer contains what the hold was
+     * found on is other content (989, 2026-12-17: a joined-songs hold carried to the next song).
+     */
+    private const HELD_CONTENT_KEPT_SHARE = 0.9;
+
     public function __construct(
         private readonly ServiceTranscriptRepetitionScreen $repetitionScreen,
         private readonly SongLyricIdentityCheck $lyricIdentity,
+        private readonly SongPublicationBoundaryEvidenceService $boundaryEvidence,
     ) {}
 
     /**
@@ -105,12 +125,12 @@ class ContentHoldRechecker
 
             if (! HoldSectionForContentReview::isLive($record)
                 || $check === null
-                || ! $check->isRecheckable()
+                || ! $this->canRetest($check, $section)
                 || ! $this->evidenceChanged($record, $check, $section, $fingerprint)) {
                 continue;
             }
 
-            [$passes, $detail] = $this->run($check, $section, $transcript);
+            [$passes, $detail] = $this->run($check, $section, $transcript, $record);
 
             if ($passes) {
                 $records[$index] = [...$record, 'cleared_at' => $now, 'cleared_by' => $check->value, 'cleared_reason' => $detail];
@@ -125,6 +145,7 @@ class ContentHoldRechecker
                 'recheck_result' => $detail,
                 'transcript_sha256' => $fingerprint,
                 'song_id' => $section->resolvedSongId(),
+                ...($check === ContentHoldCheck::Boundary ? ['rechecked_span' => self::spanOf($section)] : []),
             ];
             $outcome['kept']++;
         }
@@ -166,6 +187,10 @@ class ContentHoldRechecker
      */
     private function evidenceChanged(array $record, ContentHoldCheck $check, ServiceSection $section, string $fingerprint): bool
     {
+        if ($check === ContentHoldCheck::Boundary) {
+            return $this->spanChanged($record, $section);
+        }
+
         if (! is_string($record['transcript_sha256'] ?? null)) {
             return false;
         }
@@ -179,13 +204,57 @@ class ContentHoldRechecker
     }
 
     /**
+     * Whether a code check can re-test a hold of this kind on this section.
+     *
+     * Beyond the recheckable checks, a boundary hold on a song can be re-tested by the
+     * lyric-edge check, but only where {@see self::lyricEdges()} first proves that check sees
+     * the defect at the span the hold was found on. Most boundary holds are judgements no
+     * check can see, so {@see ContentHoldCheck::isRecheckable()} stays false for them.
+     */
+    private function canRetest(ContentHoldCheck $check, ServiceSection $section): bool
+    {
+        return $check->isRecheckable()
+            || ($check === ContentHoldCheck::Boundary && $section->section_type === ServiceSectionType::Song);
+    }
+
+    /**
+     * A boundary hold is about the span it was found on, so the evidence that changes is the
+     * span: moved by a re-detection since the hold, or since its last failed re-check.
+     *
+     * @param  array<string, mixed>  $record
+     */
+    private function spanChanged(array $record, ServiceSection $section): bool
+    {
+        $read = is_array($record['rechecked_span'] ?? null)
+            ? $record['rechecked_span']
+            : ['start' => $record['start_time'] ?? null, 'end' => $record['end_time'] ?? null];
+
+        if (! is_numeric($read['start'] ?? null) || ! is_numeric($read['end'] ?? null)) {
+            return false;
+        }
+
+        return abs((float) $read['start'] - (float) $section->start_time) > self::SPAN_TOLERANCE_SECONDS
+            || abs((float) $read['end'] - (float) $section->end_time) > self::SPAN_TOLERANCE_SECONDS;
+    }
+
+    /**
+     * @return array{start: float, end: float}
+     */
+    private static function spanOf(ServiceSection $section): array
+    {
+        return ['start' => (float) $section->start_time, 'end' => (float) $section->end_time];
+    }
+
+    /**
+     * @param  array<string, mixed>  $record
      * @return array{0: bool, 1: string}
      */
-    private function run(ContentHoldCheck $check, ServiceSection $section, ChurchServiceTranscript $transcript): array
+    private function run(ContentHoldCheck $check, ServiceSection $section, ChurchServiceTranscript $transcript, array $record): array
     {
         return match ($check) {
             ContentHoldCheck::LoopScreen => $this->loopScreen($section, $transcript),
             ContentHoldCheck::LyricComparison => $this->lyricComparison($section, $transcript),
+            ContentHoldCheck::Boundary => $this->lyricEdges($section, $record),
             default => [false, "{$check->value} is not a check in code."],
         };
     }
@@ -238,6 +307,55 @@ class ContentHoldRechecker
             $assessment['verdict'] === SongLyricIdentityCheck::INSUFFICIENT_WORDS => sprintf('The transcript heard %d distinct sung words, too few to name any song.', $assessment['words']),
             default => sprintf('The sung words do not clearly name the bound song #%d (%d shared word pairs).', $boundSongId, $assessment['bound_score']['word_pairs']),
         }];
+    }
+
+    /**
+     * A song clip that left out verses of its own song, re-tested by the check built from the
+     * census that raised those holds ({@see SongLyricsOutsideSection}, 2026-09-14/15).
+     *
+     * It clears only when the current span still contains the content the hold was found on,
+     * the check finds the song's lyrics outside that held span, and it finds none outside the
+     * current span. A hold the check cannot see at its own span
+     * (a missing opening it did not catch, speech absorbed, a benediction kept) is a judgement
+     * the check cannot vouch for, and stays.
+     *
+     * @param  array<string, mixed>  $record
+     * @return array{0: bool, 1: string}
+     */
+    private function lyricEdges(ServiceSection $section, array $record): array
+    {
+        $held = clone $section;
+        $held->start_time = (float) $record['start_time'];
+        $held->end_time = (float) $record['end_time'];
+        $held->duration = $held->end_time - $held->start_time;
+        $kept = max(0.0, min($held->end_time, (float) $section->end_time) - max($held->start_time, (float) $section->start_time));
+
+        if ($held->duration <= 0.0 || $kept / $held->duration < self::HELD_CONTENT_KEPT_SHARE) {
+            return [false, sprintf('The section no longer holds the content the hold was found on (%.1f-%.1f s), so only a person can say whether it was repaired.', $held->start_time, $held->end_time)];
+        }
+
+        $then = $this->boundaryEvidence->lyricsOutsideRisks($held);
+        $now = $this->boundaryEvidence->lyricsOutsideRisks($section);
+
+        if ($then === null || $now === null) {
+            return [false, 'The transcript or the sound cannot be read, so the lyric-edge check cannot run.'];
+        }
+
+        if ($then === []) {
+            return [false, sprintf('The lyric-edge check does not see this defect at the held span %.1f-%.1f s, so it cannot vouch for a repair.', $held->start_time, $held->end_time)];
+        }
+
+        if ($now !== []) {
+            return [false, 'The lyric-edge check still finds the song sung outside the clip: '.implode(' ', $now)];
+        }
+
+        return [true, sprintf(
+            'The lyric-edge check found the song sung outside the held span %.1f-%.1f s and finds none outside the current span %.1f-%.1f s.',
+            $held->start_time,
+            $held->end_time,
+            (float) $section->start_time,
+            (float) $section->end_time,
+        )];
     }
 
     private function decode(string $contents): ?ChurchServiceTranscript
