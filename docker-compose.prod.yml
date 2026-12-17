@@ -1,8 +1,12 @@
-# Production Docker Compose - standalone file for the server
-# Usage: docker compose -f docker-compose.prod.yml up -d
+# Production Docker Compose - standalone file for the server.
 #
-# Set IMAGE_TAG to the smoke-tested Git SHA before deploying
-# Example: IMAGE_TAG=<git-sha> docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+# Releases go through scripts/release.sh, which replaces only the app service.
+# This file is staged on the host by hand and must match the sha256 recorded in
+# docker/production/compose.sha256; a release stops on any other content.
+#
+# Manual commands need the running release's variables:
+#   docker compose -f docker-compose.prod.yml --env-file .env.production \
+#     --env-file releases/running.env <command>
 
 services:
   caddy:
@@ -22,14 +26,16 @@ services:
 
   app:
     # Runs nginx, php-fpm, Redis queue workers, and Laravel's scheduler via Supervisor.
-    image: ghcr.io/garethclarridge/crockenhill:${IMAGE_TAG:?IMAGE_TAG must be set to the smoke-tested Git SHA}
+    # By digest: the exact image that passed the image smoke, whatever the tag
+    # now points at.
+    image: ghcr.io/garethclarridge/crockenhill@${APP_IMAGE_DIGEST:?APP_IMAGE_DIGEST must be the tested image digest}
     restart: always
     expose:
       - "80"
     env_file:
       - .env.production
     environment:
-      APP_RELEASE_IDENTIFIER: ${IMAGE_TAG}
+      APP_RELEASE_IDENTIFIER: ${RELEASE_SHA:?RELEASE_SHA must be the release's git SHA}
     depends_on:
       mysql:
         condition: service_healthy
@@ -69,11 +75,19 @@ services:
     restart: always
     env_file:
       - .env.production
+    # Reconciled with the host 2026-12-17: the running MySQL container was created
+    # from this environment and healthcheck. Dependency definitions change only
+    # through the maintenance procedure (docs/operations/production.md).
+    environment:
+      MYSQL_ROOT_PASSWORD: '${DB_PASSWORD}'
+      MYSQL_DATABASE: '${DB_DATABASE}'
+      MYSQL_USER: '${DB_USERNAME}'
+      MYSQL_PASSWORD: '${DB_PASSWORD}'
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
-      # Use TCP check without passing the password on the command line.
-      test: ["CMD-SHELL", "MYSQL_PWD=\"$${MYSQL_ROOT_PASSWORD}\" mysqladmin ping -h 127.0.0.1 -u root --silent 2>/dev/null || exit 1"]
+      # Use TCP check to avoid exposing password in process list
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" 2>/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3

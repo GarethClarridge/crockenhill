@@ -163,6 +163,20 @@ return [
             'database' => env('REDIS_CACHE_DB', 1),
         ],
 
+        /*
+         * Cache locks: job WithoutOverlapping/ShouldBeUnique locks and the
+         * scheduler's mutexes. Kept out of `cache` so the deploy's cache
+         * clear cannot release a lock an in-flight job still holds.
+         *
+         * Enforced by tests/Feature/Config/CacheQueueRedisIsolationTest.php.
+         */
+        'locks' => [
+            'host' => env('REDIS_HOST', '127.0.0.1'),
+            'password' => env('REDIS_PASSWORD', null),
+            'port' => env('REDIS_PORT', 6379),
+            'database' => env('REDIS_LOCK_DB', 2),
+        ],
+
     ],
 
 ];

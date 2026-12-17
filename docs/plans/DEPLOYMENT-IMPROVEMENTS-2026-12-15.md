@@ -1,5 +1,10 @@
 # Safer and faster production releases
 
+**2026-12-17 · D1–D6 built in the repository, not yet deployed.** Before the next push, the host
+must be staged ([item 11](PROD-ACTIONS-PENDING.md)). Each slice's rehearsals are still owed. D7–D8
+not started. The release procedure is `scripts/release.sh`, covered by `ReleaseScriptTest`,
+`PostDeploySmokeScriptTest` and `ProductionReleaseWorkflowTest` with a fake Docker.
+
 **2026-12-15 · Planned.** Reviewed the [deploy](../../.github/workflows/deploy.yml)
 and [rollback](../../.github/workflows/rollback.yml) workflows, [Compose](../../docker-compose.prod.yml),
 [Supervisor](../../docker/production/supervisord.conf) and [smoke checks](../../scripts/post-deploy-smoke.sh).
@@ -24,6 +29,10 @@ The deployment duration includes preparation and checks. Actual visitor downtime
 
 ### D1 · Prevent stale releases
 
+**Built 2026-12-17.** The deploy job's first step compares `github.sha` with `git ls-remote` on
+the `master` tip, inside the shared `production` lock. A superseded commit skips every remote
+step. A lookup error, or a run from any other ref, fails the job. The rehearsal is owed.
+
 - [ ] Inside the shared production lock, before any remote writes, compare the candidate
   SHA with the current remote master tip. Skip superseded pushes, fail on lookup errors
   and restrict manual deploys to current master. Keep deliberate rollback separate.
@@ -31,6 +40,35 @@ The deployment duration includes preparation and checks. Actual visitor downtime
   Only the current candidate may reach the host. Confirm a rollback still works.
 
 ### D2 · Isolate infrastructure changes
+
+**Partly built 2026-12-17.** The release refuses a host compose file whose sha256 differs from
+`docker/production/compose.sha256`. It requires healthy MySQL and Redis without starting them,
+pulls only the app by digest, migrates with `run --rm --no-deps` and swaps with
+`up -d --no-deps app`. It fails if a dependency container ID changes, and logs dependency
+images. Still owed: host reconciliation, and the pins themselves, which wait for the running
+versions (item 11, step 2). Also owed: the disposable-stack check.
+
+**Host reconciled 2026-12-17.** Host file sha256 `35ab539a…` against the repository:
+- The host lacked the `app-livestream` mount, so original uploads lived only in the container
+  layer and died at every deploy. The directory was empty when checked. The staged file adds
+  the mount.
+- The host mounted `app-transcripts`, which the repository had dropped. It held 0 files, so the
+  staged file drops it and the volume `crockenhill_app-transcripts` is now an orphan.
+- The host's MySQL block (an `environment:` mapping from `DB_*`, and a `-p` healthcheck) was
+  folded into the repository verbatim.
+- The host never set `APP_RELEASE_IDENTIFIER`, so the first release seeds from the image's SHA
+  tag.
+
+After reconciliation, `docker compose config --hash` for mysql, redis and caddy is identical
+between the host file and the staged file. Redis and Caddy also match their running containers.
+MySQL's running label (created 2026-08-11) already differed from the host file, so that
+difference predates this change.
+
+Running dependency images, for the pins: `mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b`,
+`redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe`,
+`caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7`.
+Writing a pin changes the config hash, so it is applied in a maintenance window rather than
+at go-live.
 
 - [ ] Compare the host Compose file with the repository version and reconcile differences,
   especially persistent mounts. Record the approved checksum and stop on unexpected drift.
@@ -43,6 +81,11 @@ The deployment duration includes preparation and checks. Actual visitor downtime
 
 ### D3 · Make failed probes meaningful
 
+**Built 2026-12-17.** `/up` is probed inside the app container with a 5 s timeout, and only 200
+passes. Writes are tested as `www` on all five write roots. A manifest with no route rows fails.
+`PostDeploySmokeScriptTest` shows that a redirect, an unwritable mount and an empty manifest
+each fail the script, and each test fails against the previous script.
+
 - [ ] Probe /up inside the app with a timeout and require HTTP 200. Host localhost reaches
   Caddy and a redirect can pass curl's current check. Keep public TLS canaries and repeat
   cached requests. Reject a manifest with no usable routes.
@@ -54,6 +97,13 @@ The deployment duration includes preparation and checks. Actual visitor downtime
 
 ### D4 · Shorten the critical path
 
+**Built 2026-12-17.** Guards & PHPStan, Pint, PHPUnit, Dusk and the candidate build run as
+concurrent jobs. The build pushes only the SHA tag. `promote-latest` and `deploy` need every
+gate plus the image smoke. Pint benchmark, Sail container with 10 cores: cold serial 348 s,
+cold `--parallel` 51 s, warm cache 3–4 s either way, so CI uses `--parallel` with an
+`actions/cache` keyed by `composer.lock` and `pint.json`. The five-run comparison, the forced
+failure and slow-test profiling are owed.
+
 - [ ] Run Pint, PHPStan and PHPUnit concurrently alongside Dusk. Benchmark parallel Pint
   with a cache keyed by tooling and configuration. Preserve schema, typing, safety and
   dedicated checks. Start a candidate build concurrently, withholding latest and production
@@ -63,6 +113,13 @@ The deployment duration includes preparation and checks. Actual visitor downtime
   as an estimate from one run. Profile slow tests before paying for more runners.
 
 ### D5 · Keep the tested image recoverable
+
+**Built 2026-12-17.** Smoke, migration and deployment all use `repo@digest`.
+`APP_RELEASE_IDENTIFIER` is the SHA. The release checks the running image ID and SHA, records
+`releases/attempted.env`, and advances `releases/known-good.env` (current and previous) in one
+rename after the smoke checks pass. Broad pruning is replaced by removal of this repository's
+unprotected images, and a disk check runs before any pull. The first release seeds the record
+from the verified running image. The registry-disabled rehearsal is owed.
 
 - [ ] Use the build digest for smoke, migration and deployment. Keep the commit SHA for
   APP_RELEASE_IDENTIFIER. Verify the running image matches the candidate. Record the
@@ -74,6 +131,13 @@ The deployment duration includes preparation and checks. Actual visitor downtime
   one. Confirm the previous image can start with registry access disabled.
 
 ### D6 · Share the release procedure
+
+**Built 2026-12-17.** `scripts/release.sh deploy|rollback` serves both workflows. Rollback
+defaults to the previous release, or to the last known-good one after a failed swap. It accepts
+only recorded releases and uses the local image first. The guard script now inspects
+`scripts/release.sh` and both workflows. Job locks and scheduler mutexes moved to their own
+Redis database (`REDIS_LOCK_DB`), so the cache clear no longer releases them. Queue pause flags
+still live in the cache store and are cleared. The rehearsals are owed.
 
 - [ ] Extract one versioned script for both workflows. Validate the requested target,
   default rollback to the previous successful release when healthy and offer the last

@@ -55,7 +55,10 @@ jobs:
             cd /srv/crockenhill
 
             run_artisan() {
-              docker compose -f docker-compose.prod.yml --env-file .env.production exec -T app php artisan "$@"
+              # releases/running.env carries the running release's image digest and
+              # SHA, which docker-compose.prod.yml requires (scripts/release.sh).
+              docker compose -f docker-compose.prod.yml --env-file .env.production \
+                --env-file releases/running.env exec -T app php artisan "$@"
             }
 
             status=0

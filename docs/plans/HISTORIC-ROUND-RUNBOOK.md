@@ -90,12 +90,12 @@ detections for it to jump ahead of anyway.
 
 `FLUSHDB` ignores key prefixes, so each consumer gets its own database. Redis has 16.
 
-| Consumer | Queue DB | Cache DB | Where it is set |
-|---|---|---|---|
-| Round (clone `.env`, unchanged) | 0 | 1 | clone `.env` |
-| Main dev app, and main's own workers if wanted | 4 | 5 | main `.env` during the round |
-| PHPUnit, including `CacheQueueRedisIsolationTest`'s flush | 6 | 7 | `phpunit.xml` `<env … force="true">` (tracked, so every checkout gets it) |
-| Dusk (`DuskTestCase` flushes its cache DB) | 8 | 9 | `.env.dusk.local` |
+| Consumer | Queue DB | Cache DB | Lock DB | Where it is set |
+|---|---|---|---|---|
+| Round (clone `.env`, unchanged) | 0 | 1 | 2 | clone `.env` |
+| Main dev app, and main's own workers if wanted | 4 | 5 | 3 | main `.env` during the round (`REDIS_LOCK_DB=3`) |
+| PHPUnit, including `CacheQueueRedisIsolationTest`'s flush | 6 | 7 | 10 | `phpunit.xml` `<env … force="true">` (tracked, so every checkout gets it) |
+| Dusk (`DuskTestCase` flushes its cache DB) | 8 | 9 | 11 | `.env.dusk.local` |
 
 `queue:pause` and `queue:restart` write to the default cache store, so main (cache 5) can no
 longer pause or restart the round (cache 1), and the round's own commands can. Main's

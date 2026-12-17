@@ -110,6 +110,65 @@ class CacheQueueRedisIsolationTest extends TestCase
         }
     }
 
+    /**
+     * Job locks (`WithoutOverlapping`, `ShouldBeUnique`) and the scheduler's
+     * mutexes are cache locks. The deploy clears the cache so values serialized by
+     * the previous release cannot rehydrate under new code, and a lock kept in the
+     * cache database is erased with them, letting a second copy of an in-flight
+     * media job start. Locks therefore get a Redis database of their own.
+     */
+    #[Test]
+    public function the_redis_cache_locks_use_their_own_database(): void
+    {
+        $cacheConnection = (string) config('cache.stores.redis.connection');
+        $lockConnection = (string) config('cache.stores.redis.lock_connection');
+
+        $lockDatabase = $this->redisDatabaseFor($lockConnection);
+
+        $this->assertNotSame(
+            $this->redisDatabaseFor($cacheConnection),
+            $lockDatabase,
+            'Redis cache locks share the cache database, so the deploy\'s cache clear releases every job lock.',
+        );
+        $this->assertNotSame(
+            $this->redisDatabaseFor((string) config('queue.connections.redis.connection')),
+            $lockDatabase,
+            'Redis cache locks share the queue database; a lock flush would erase queued jobs.',
+        );
+    }
+
+    #[Test]
+    public function a_held_lock_survives_a_cache_flush(): void
+    {
+        $cacheConnection = (string) config('cache.stores.redis.connection');
+        $lockConnection = (string) config('cache.stores.redis.lock_connection');
+
+        $this->assertNotSame(
+            $this->redisDatabaseFor($cacheConnection),
+            $this->redisDatabaseFor($lockConnection),
+            'Refusing to flush: locks share the cache database, so this test would release live locks.',
+        );
+
+        $this->skipWithoutRedis($cacheConnection);
+        $this->skipWithoutRedis($lockConnection);
+
+        $lockName = $this->sentinelName();
+        $lock = Cache::store('redis')->lock($lockName, 60);
+
+        try {
+            $this->assertTrue($lock->get());
+
+            Cache::store('redis')->flush();
+
+            $this->assertFalse(
+                Cache::store('redis')->lock($lockName, 60)->get(),
+                'A cache flush released a held lock.',
+            );
+        } finally {
+            $lock->forceRelease();
+        }
+    }
+
     private function redisDatabaseFor(string $connection): int
     {
         $database = config("database.redis.{$connection}.database");

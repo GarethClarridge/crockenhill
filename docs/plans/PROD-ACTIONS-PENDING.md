@@ -243,6 +243,47 @@ is the same copy, then run `php artisan sermons:record-without-recording <produc
 --evidence="Copy of <date> <title>" --judged-sha256=<hash of that file>`. 194 and 291 are to be
 flagged, not unlinked (their audio is not the filed sermon; video plan §4.1f W12).
 
+## 11. Stage the release procedure before the next push (deployment plan D1–D6)
+
+**Status:** not yet applied · **Urgency:** before pushing the commit that adds `scripts/release.sh`
+
+The next deploy refuses to touch the host until its `docker-compose.prod.yml` matches
+`docker/production/compose.sha256`. It stops before any write, so pushing first is safe, but the
+deploy fails until this is done. In a quiet window, with no media job running:
+
+1. **Reconcile.** Diff the host file against the repository's previous version
+   (`git show HEAD~1:docker-compose.prod.yml`, or the commit before `scripts/release.sh` landed),
+   paying most attention to the persistent mounts. Fold any host-only difference that matters
+   into the repository before staging. Note whether `.env.production` sets `IMAGE_TAG`; it is
+   now unused.
+2. **Record dependency versions** for D2's pins:
+   `docker compose -f docker-compose.prod.yml --env-file .env.production images mysql redis caddy`
+   (pins land in a later staged change, with a verified backup before any MySQL change).
+3. **Stage.** Copy the repository's `docker-compose.prod.yml` to `/srv/crockenhill/` and check
+   `sha256sum docker-compose.prod.yml` against `docker/production/compose.sha256`.
+4. **Write `releases/running.env`** for the release now running, so manual Compose commands and
+   the Production Audit workflow keep working until the first new release rewrites it:
+
+   ```bash
+   cd /srv/crockenhill && mkdir -p releases
+   c=$(docker ps -q --filter label=com.docker.compose.service=app | head -n1)
+   sha=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$c" | sed -n 's/^APP_RELEASE_IDENTIFIER=//p')
+   digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$(docker inspect --format '{{.Image}}' "$c")" | sed -n 's|^ghcr.io/garethclarridge/crockenhill@||p' | head -n1)
+   printf 'APP_IMAGE_DIGEST=%s\nRELEASE_SHA=%s\n' "$digest" "$sha" > releases/running.env
+   ```
+
+5. **Push.** The first release seeds `releases/known-good.env` from the verified running
+   release, so a rollback target exists from then on.
+
+From now on, the Compose commands elsewhere in this file need `--env-file releases/running.env`
+after `--env-file .env.production`.
+
+Rehearsals still owed, each recorded in the plan against its slice: two builds finishing in
+reverse order and a re-run of an old run (D1). Dependency container IDs unchanged through a
+deploy and a rollback (D2). A forced failed check promoting nothing, plus five-run timings
+before and after (D4). A previous image starting with registry access disabled (D5). A failed
+backup, a failed post-swap canary and a confirmed rollback against the migrated schema (D6).
+
 ---
 
 ## Not on this list
