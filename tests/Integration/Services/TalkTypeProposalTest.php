@@ -220,7 +220,8 @@ class TalkTypeProposalTest extends TestCase
         $section = $this->section();
         $metadata = $section->metadata->toArray();
         unset($metadata['talk_type']['reviewed']);
-        $section->update(['metadata' => $metadata]);
+        // A minute long, so the demotion is not re-answered by length (T15).
+        $section->update(['metadata' => $metadata, 'end_time' => 160, 'duration' => 60]);
         $action = app(ProposeTalkType::class);
         $input = app(TalkTypeInputBuilder::class)->build($section->fresh(), ['classifier' => 'b1']);
         $action->persist($input, new TalkTypeProposal(disposition: 'not_a_talk', decidedBy: 'model', confidence: null));

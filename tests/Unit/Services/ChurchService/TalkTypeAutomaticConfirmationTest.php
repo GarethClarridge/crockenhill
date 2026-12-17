@@ -119,6 +119,45 @@ class TalkTypeAutomaticConfirmationTest extends TestCase
         $this->assertSame('T11', $result['reviewed']['rule']);
     }
 
+    /** T15 (12-17): a talk under a minute is not a talk, whatever the proposal says or lacks. */
+    #[Test]
+    public function it_withholds_a_talk_under_a_minute(): void
+    {
+        $cases = [
+            'partner update proposal at 0.97 (3752)' => $this->record('partner_update', 0.97),
+            'partner update proposal at 0.92 (3960)' => $this->record('partner_update', 0.92),
+            'insufficient evidence (3281)' => ['disposition' => 'insufficient_evidence', 'proposal_status' => 'completed'],
+            'unresolved proposal (4409)' => ['disposition' => 'insufficient_evidence', 'proposal_status' => 'unresolved'],
+            'family talk below the bar (4539)' => $this->record('childrens_talk', 0.91),
+        ];
+
+        foreach ($cases as $name => $record) {
+            $result = $this->confirmation->apply($record, durationSeconds: 59.99);
+
+            $this->assertSame('none', $result['reviewed']['value'] ?? null, $name);
+            $this->assertSame('T15', $result['reviewed']['rule'], $name);
+            $this->assertSame('automatic', $result['reviewed']['source'], $name);
+        }
+    }
+
+    #[Test]
+    public function a_confirmed_short_type_or_a_minute_long_talk_is_not_withheld_by_length(): void
+    {
+        $familyTalk = $this->confirmation->apply($this->record('childrens_talk', 0.98), durationSeconds: 44.6);
+        $this->assertSame('childrens_talk', $familyTalk['reviewed']['value'], 'T12 stands for 3751');
+
+        $this->assertArrayNotHasKey('reviewed', $this->confirmation->apply($this->record('partner_update', 0.92), durationSeconds: 60.0));
+        $this->assertArrayNotHasKey('reviewed', $this->confirmation->apply($this->record('partner_update', 0.92)));
+    }
+
+    #[Test]
+    public function length_never_overrides_an_operators_answer(): void
+    {
+        $record = $this->record('partner_update', 0.78, ['reviewed' => ['value' => 'partner_update', 'user_id' => 1, 'at' => 'x']]);
+
+        $this->assertSame($record, $this->confirmation->apply($record, durationSeconds: 39.2));
+    }
+
     #[Test]
     public function it_never_touches_an_operators_answer(): void
     {

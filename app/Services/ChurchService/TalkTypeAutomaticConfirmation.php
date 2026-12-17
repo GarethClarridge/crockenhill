@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\ChurchService;
 
 use App\Enums\TalkType;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 
 /**
  * Decides, from a stored talk-type proposal, whether the answer is confirmed without the operator.
@@ -32,6 +33,14 @@ class TalkTypeAutomaticConfirmation
     public const string RULE_PARTNER_UPDATE = 'T13';
 
     /**
+     * A talk under a minute is not a talk (operator, 12-17). Checked after T12 and T13, so a
+     * confirmed short type such as a 45 s catechism family talk (3751) stands while its proposal
+     * holds. It answers only the type: the fragment flag still asks whether it is the whole item,
+     * which is what catches the end of a family talk split off by a reading (4539).
+     */
+    public const string RULE_SHORT_TALK = 'T15';
+
+    /**
      * Fewest recorded words a partner update is confirmed with (T13): an introduction to a
      * confidential update that was never recorded has 54-63 (3752, 3281); the shortest real
      * update measured 12-16 had 214. Set after seeing those cases, not validated beyond them.
@@ -41,16 +50,17 @@ class TalkTypeAutomaticConfirmation
     /**
      * @param  array<string, mixed>  $talkTypeRecord  The `talk_type` metadata record.
      * @param  int|null  $recordedWords  Words transcribed in the section; unknown confirms no partner update.
+     * @param  float|null  $durationSeconds  The section's length; unknown withholds nothing by length (T15).
      * @return array<string, mixed> The record with `reviewed` set, kept or removed.
      */
-    public function apply(array $talkTypeRecord, ?int $recordedWords = null): array
+    public function apply(array $talkTypeRecord, ?int $recordedWords = null, ?float $durationSeconds = null): array
     {
         $reviewed = is_array($talkTypeRecord['reviewed'] ?? null) ? $talkTypeRecord['reviewed'] : null;
         if ($reviewed !== null && ($reviewed['source'] ?? null) !== 'automatic') {
             return $talkTypeRecord;
         }
 
-        $decision = $this->decide($talkTypeRecord, $recordedWords);
+        $decision = $this->decide($talkTypeRecord, $recordedWords, $durationSeconds);
         if ($decision === null) {
             unset($talkTypeRecord['reviewed']);
 
@@ -74,7 +84,7 @@ class TalkTypeAutomaticConfirmation
      * @param  array<string, mixed>  $record
      * @return array{value: string, rule: string, confidence?: float}|null
      */
-    private function decide(array $record, ?int $recordedWords): ?array
+    private function decide(array $record, ?int $recordedWords, ?float $durationSeconds): ?array
     {
         if (($record['disposition'] ?? null) === 'not_a_talk' && ($record['proposal_status'] ?? 'completed') === 'completed') {
             return ['value' => 'none', 'rule' => self::RULE_NOT_A_TALK];
@@ -101,6 +111,10 @@ class TalkTypeAutomaticConfirmation
             && ($signals['role_features']['separate_main_address'] ?? null) === true
             && $recordedWords !== null && $recordedWords >= self::PARTNER_UPDATE_MIN_WORDS) {
             return ['value' => $type->value, 'rule' => self::RULE_PARTNER_UPDATE, 'confidence' => (float) $confidence];
+        }
+
+        if ($durationSeconds !== null && $durationSeconds < ServiceStructureValidator::TALK_FRAGMENT_SECONDS) {
+            return ['value' => 'none', 'rule' => self::RULE_SHORT_TALK];
         }
 
         return null;

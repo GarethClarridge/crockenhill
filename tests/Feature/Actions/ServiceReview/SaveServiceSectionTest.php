@@ -28,6 +28,7 @@ use App\Models\User;
 use App\Queries\ServiceReviewDashboardQuery;
 use App\Queries\ServiceReviewInventoryQuery;
 use App\Services\ChurchService\ReviewInventory\PendingApplication;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\TalkTypeInputBuilder;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -940,6 +941,33 @@ class SaveServiceSectionTest extends TestCase
         $this->assertSame(TalkType::PartnerUpdate, $report->refresh()->publicationTalkType());
         $this->assertSame('T13', $report->metadata->talkType->reviewed['rule']);
         $this->assertNull($introduction->refresh()->publicationTalkType());
+    }
+
+    /** T15: the type question closes on a talk under a minute; the fragment question stays. */
+    #[Test]
+    public function a_stored_talk_under_a_minute_is_withheld_but_still_asked_whether_it_is_whole(): void
+    {
+        $this->activeSpeakerProfiles();
+        $metadata = [
+            'review_flags' => [ServiceStructureValidator::FLAG_TALK_FRAGMENT, 'talk_speaker_review'],
+            'talk_speaker' => ['predicted' => ['outcome' => 'no_match']],
+            'talk_type' => ['proposed' => 'childrens_talk', 'confidence' => 0.91, 'disposition' => 'proposed',
+                'proposal_status' => 'completed', 'signals' => ['conflicts' => []]],
+        ];
+        $short = $this->shortTalk($metadata);
+        $short->update(['start_time' => 100.0, 'end_time' => 138.2, 'duration' => 38.2]);
+        $long = $this->shortTalk($metadata);
+        $long->update(['start_time' => 100.0, 'end_time' => 160.0, 'duration' => 60.0]);
+
+        app(ProposeTalkType::class)->confirmStored($short->id);
+        app(ProposeTalkType::class)->confirmStored($long->id);
+
+        $short->refresh();
+        $this->assertTrue($short->isWithheldTalk());
+        $this->assertSame('T15', $short->metadata->talkType->reviewed['rule']);
+        $this->assertSame([ServiceStructureValidator::FLAG_TALK_FRAGMENT], $short->metadata->reviewFlags);
+        $this->assertTrue($short->needs_manual_review, 'the fragment question is still asked');
+        $this->assertNull($long->refresh()->metadata->talkType->reviewed);
     }
 
     /** G14: a talk with a confirmed non-testimony type and a named speaker needs no approval. */

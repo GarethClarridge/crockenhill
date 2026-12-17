@@ -22,7 +22,7 @@ class ProposeTalkType
     ) {}
 
     /**
-     * Applies automatic confirmation (T11, T12) to a section's stored proposal without a new proposal.
+     * Applies automatic confirmation (T11–T15) to a section's stored proposal without a new proposal.
      * Serves the unchanged-proposal re-run; an operator's answer is never touched.
      */
     public function confirmStored(int $sectionId): void
@@ -114,7 +114,11 @@ class ProposeTalkType
             return;
         }
         $transcript = $metadata['transcript'] ?? null;
-        $applied = $this->confirmation->apply($metadata['talk_type'], is_string($transcript) ? str_word_count($transcript) : null);
+        $applied = $this->confirmation->apply(
+            $metadata['talk_type'],
+            is_string($transcript) ? str_word_count($transcript) : null,
+            (float) $section->end_time - (float) $section->start_time,
+        );
         if ($applied !== $metadata['talk_type']) {
             $metadata['talk_type'] = $applied;
             $section->metadata = ServiceSectionMetadata::fromArray($metadata);

@@ -102,8 +102,9 @@ class ServiceSectionFactory extends Factory
         // The old 30-900s range straddled it, so a default `song` section drew a
         // review flag about 40% of the time and any test asserting its exact
         // flags failed at that rate. A test that wants an implausible length
-        // must now say so.
-        $duration = (float) $this->faker->numberBetween(30, 300);
+        // must now say so. The floor is a minute for the same reason: a shorter talk is
+        // withheld as not a talk (T15), so a test wanting one must set its times.
+        $duration = (float) $this->faker->numberBetween(60, 300);
         $endTime = $startTime + $duration;
 
         return [

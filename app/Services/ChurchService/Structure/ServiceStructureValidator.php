@@ -150,7 +150,8 @@ class ServiceStructureValidator
 
     public const FLAG_ENSEMBLE_DEGRADED = 'structure_ensemble_degraded';
 
-    private const TALK_FRAGMENT_SECONDS = 60.0;
+    /** Also the line under which a talk is withheld as not a talk (T15). */
+    public const TALK_FRAGMENT_SECONDS = 60.0;
 
     /**
      * What may sit between two talks for {@see self::FLAG_TALK_INTERRUPTED}; anything else,
