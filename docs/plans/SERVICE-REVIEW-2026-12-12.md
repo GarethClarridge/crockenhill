@@ -12,7 +12,7 @@ Verification on 15 December completed step 5. All 171 focused tests and 68 Dusk 
 
 The [review question redesign](#review-question-redesign) now covers structure, talk and song checks. Missing-sermon previews await a real example. The verification above covers the original delivery only.
 
-**Next work.** Follow the [December 16 backlog sequence](SERVICE-REVIEW-BACKLOG-2026-12-09.md#december-16-delivery-sequence) to remove unnecessary questions before further interface work. The local inventory listed 166 sections with a human decision on 17 December (238 on 16 December evening, 251 before steps 1 and 2). See the [17 December recount](SERVICE-REVIEW-BACKLOG-2026-12-09.md#recount-17-december). Run the [walkthrough](#walkthrough-before-sign-off) with someone unfamiliar with the page before signing off volunteer usability. A [simulated volunteer pass on 17 December](#simulated-volunteer-pass--17-december-2026) lists nine problems that stop a volunteer finishing (V1–V9) and fifteen automation candidates (A1–A15) to work through first.
+**Next work.** Follow the [December 16 backlog sequence](SERVICE-REVIEW-BACKLOG-2026-12-09.md#december-16-delivery-sequence) to remove unnecessary questions before further interface work. The local inventory listed 166 sections with a human decision on 17 December (238 on 16 December evening, 251 before steps 1 and 2). See the [17 December recount](SERVICE-REVIEW-BACKLOG-2026-12-09.md#recount-17-december). Run the [walkthrough](#walkthrough-before-sign-off) with someone unfamiliar with the page before signing off volunteer usability. A [simulated volunteer pass on 17 December](#simulated-volunteer-pass--17-december-2026) lists nine problems that stop a volunteer finishing (V1–V9) and fifteen automation candidates (A1–A15). A1, V4 (with A5's organisation answer) and V5 are built. The [safety check](#safety-check-of-a2a15--17-december-2026-late) found most of A2–A15 unsafe as worded. Work only from its verdicts: the narrower A2, A3 with binding, A4, A7 as decided, A12 reworded and A13 split.
 
 ## Delivery
 
@@ -180,7 +180,8 @@ Recheck each item against the current page before building.
 - A partner video (4776, 4611) or promo (128071) has no correct answer. The hint to leave it blank "if this was not a talk" does not fit a video.
 - 128071 suggested Mark Drury at a voice score of 0.24.
 - 461252 ("Big David") has three David candidates the page never shows.
-- **Built 17 December (candidates).** The question offers as buttons the speakers the service's text named and any voice at the 0.80 naming bar. Weaker voice-only scores are never offered. A written name with no record is stated ("The service names “Owen”…"). A button fills the answer, and saving is still the reviewer's step. The hint no longer says to leave the box blank, which the save refused. Locally, 9 of the 46 talks waiting for a speaker carry candidates. **Still open:** a "no speaker" answer for partner videos and promos.
+- **Built 17 December (candidates).** The question offers as buttons the speakers the service's text named and any voice at the 0.80 naming bar. Weaker voice-only scores are never offered. A written name with no record is stated ("The service names “Owen”…"). A button fills the answer, and saving is still the reviewer's step. The hint no longer says to leave the box blank, which the save refused. Locally, 9 of the 46 talks waiting for a speaker carry candidates.
+- **Decided and built 17 December (A5): name the organisation.** A published talk must carry a preacher (`sermons.preacher` is NOT NULL), so a partner video or promo is answered with the organisation: the partner typed in, or the church in one click (`podcast.owner.name`). Publishing creates a speaker record for the organisation the first time it is used. Making the column nullable was considered and declined: it would touch every public page and feed that shows a speaker.
 
 **V5. A content hold never says what the problem was.**
 - The page asks "Has the problem found in this song been fixed?" under a strip reading only "Manual review" (1460: two songs joined). `content_holds[].reason` and the recheck result are not shown.
@@ -255,6 +256,68 @@ Ranked by expected reach:
 | A15 | Auto-confirm "Does the plan reflect what happened?" when every section matches and nothing was edited | All 10 flagged services carry it | A matching but wrong order |
 
 Before the next pass, re-run the inventory and the voice auto-accept over the whole queue, because the renders predate three commits. Then re-sample rather than reviewing every item.
+
+### Safety check of A2–A15 — 17 December 2026, late
+
+The rules above are the reviewers' proposals. They were checked against the code, local data and the decisions register. **Do not build any of them as worded.** The verdicts below say what survives.
+
+**Common hazard.** The two confirm actions a rule would reuse record a person's review.
+- Accepting a proposal (`ReviewChurchServiceEvidence`) writes a Manual source revision. That puts the result at the top of the identity lattice (manual > OpenLP > email > livestream), sets `source = manual` and sets `reviewed_canonical_revision`. From then on, `standingReasons()` stages every later machine revision for review (`reviewed_service`).
+- "The plan is correct" (`MarkServiceReviewed`) stores a user id and drops `canonical_conflict`.
+- An automatic answer sent through either action would falsify who decided. It would also freeze machine guesses against later correction and add future questions.
+- Class decisions already have a safe route: `ChurchServiceProposalRuleService`. The operator authors one accept or reject over an enumerated set of proposals, with a rationale, and each service is settled through the same review action. Use it for A2, A10 and A11.
+
+**A2: unsafe as worded.** Locally, 25 proposals are pending, 24 from OpenLP. In 8 services the legacy-items guard still stands, and the projection is much shorter than the service:
+
+| Service | Items now | Items projected | Items the guard can't explain |
+|---|---|---|---|
+| 798 | 9 | 4 | 8 emailed: welcome, prayers, 1 Timothy 1:1-11, 2 hymns |
+| 973 | 12 | 5 | 10 hand-entered |
+| 972 | 19 | 17 | 11 hand-entered |
+| 799 | 15 | 14 | 13 emailed |
+
+Accepting the proposal's items would delete those rows, and hand entries are never machine-explained. Title resolution is also not portable: production has 497 `legacy-song-N` rows that local lacks.
+
+**What survives from A2.** In 12 services (415, 476, 489, 540, 549, 627, 993, 994, 996, 999, 1012, 1128), `standingReasons()` now returns nothing. The `unnormalized_legacy_items` reason on their cards is stale, and a fresh machine revision would apply directly. Re-evaluating pending proposals against current staging reasons is the safe A2. That is a write through the normal machine path, so it is an operator decision and needs a test first.
+
+**A3: only with binding.**
+- Hiding a check because it "cannot be answered" (995) treats missing evidence as a pass (G7/Q15). Fix the cause or route it to the operator.
+- "Already answered" must bind the stored answer to the flag it settles and to the section's current type and window, because re-detection reuses section ids. Saved answers are not version-checked.
+- 735 is not a repeat of the same question. Section 1288 now carries `structure_low_confidence`, and the 9 October answers set its title and end.
+- 1462 was not cleared (V5).
+
+**A4: low risk.** It is presentation only, provided one answer is written to both sections.
+- Re-rendered with current code, 717's repeat is gone: 2 checks instead of 5 (4f55a1172 and A1).
+- 623 still asks "Is this a separate talk…?" on both 1960 and 1962.
+- Their confirmed types differ (1960 partner update, automatic at 0.99; 1962 church update, by the operator). That does not settle the question, because if the halves are one talk, one of the labels is wrong. Ask once.
+
+**A5: the answer is decided, automation is not.** Under V4, a partner video or promo is now answered by naming the organisation. An automatic default stays unbuilt. "No written name and no voice match" is an absence of evidence, and church updates are given by members whose voices may not be enrolled.
+
+**A6: suggestions, not answers.** 1cb4c5145 already offers text-named speakers as buttons. The service summary is model-written, so a name in it is not independent evidence.
+
+**A7: decided by the operator 17 December, not built: a talk under a minute is not a talk ("rules have exceptions").** My E28 objection was a stretch, because E28 governs cut edges, not what counts as a talk. The line already exists: `ServiceStructureValidator` sets `structure_talk_fragment` on every talk under 60 s and asks "Is this the whole item?".
+- **Scope (operator's choice):** answer only "What kind of talk was this?", automatically, as "not a talk" (withheld). Keep asking "Is this the whole item?". That question is the only thing that catches 4539 (38 s), the end of family talk 4536 split off by the Mary's song reading. The fragment flag cannot single it out, because 7 of the 9 short sections carry it.
+- **Exceptions:**
+  - Never override an operator answer: 690, *The Siwela children*, 39 s, a partner update.
+  - Run after T12, so 3751, *Heidelberg Q99*, 45 s, stays a family talk while its proposal holds.
+- **Reach locally:** 9 short talks. It would settle the talk-type question on 3281, 3752, 3960, 4409 and 4539. 4319 and 1077 were already withheld (T11). 3960, *Food hub presentation*, 52 s, was proposed as a partner update at 0.92.
+- Record it in the decisions register as the next T rule when it is built.
+
+**A8: rejected.** The cross-type inversion flag is already always demoted (`SectionReviewFlagPolicy`). `structure_low_confidence` is a boundary doubt, and a talk-type score and a voice name say nothing about boundaries. 4133 was a false auto-confirm at 0.98.
+
+**A9: no case.** Its only example (190536) was already settled, and title-stem matching is the fuzzy text matching the source model rules out.
+
+**A10: no case.** 1121 is not a no-op. Two active livestream records (runs 3e4af0ce and d5f57aac) carry different summaries and chapter ends (1353.1 against 1353.47 s). This is a choice of which run the service follows, which is the retirement decision.
+
+**A11: unverified.** The archive twins (641, 645, 646) were not checked, and email is the completeness source. Use a decision rule only after an item-by-item comparison.
+
+**A12: reword.** Items after a recording's end are "not observed". That is not "plan confirmed", and it must not reach `MarkServiceReviewed`. The `planned_only` label is already known to mislead (247 items in 53 services; see the matching investigation below).
+
+**A13: split.** An operator-run recheck after the masters are re-attached is fine. A default for "already cut, source gone" may only keep the cut quarantined and off the volunteer list, as 4f9c37dec does. It must never release it.
+
+**A14: rejected.** Plan, OpenLP and transcript agreeing settles which song it is, not whether the recording holds all of it. `short_partial` is a completeness doubt (`SongPublicationReviewPolicy`).
+
+**A15: rejected as worded.** Of 253 flagged services locally, 62 carry recorded item conflicts and 25 `projection_requires_review`. Matching sections do not answer those. The other 165 carry no reason at all. Find out why they are flagged before clearing anything.
 
 ## Sermon endings over a hymn announcement — automation for a separate change
 
