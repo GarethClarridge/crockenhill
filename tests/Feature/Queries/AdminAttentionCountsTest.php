@@ -13,6 +13,7 @@ use App\Models\InboundEmail;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Queries\AdminAttentionCounts;
+use App\Queries\ServiceReviewCohortQuery;
 use App\Support\ServiceSectionConfidence;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
@@ -75,6 +76,22 @@ class AdminAttentionCountsTest extends TestCase
         MediaProcessingLog::factory()->livestream()->manualReviewRequired('service_structure_ensemble_review')->create();
 
         $this->assertSame(1, $this->query->counts()['awaiting_segment_runs']);
+    }
+
+    #[Test]
+    public function the_review_cohort_lists_the_same_held_runs_the_badge_counts(): void
+    {
+        $choice = MediaProcessingLog::factory()->livestream()->manualReviewRequired('multiple_qualifying_speech_blocks')->create();
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired('sermon_composition_review')->create();
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired('service_structure_ensemble_review')->create();
+
+        $cohort = app(ServiceReviewCohortQuery::class)->capture();
+
+        $this->assertSame([$choice->id], array_column($cohort['awaiting_segment_runs'], 'id'));
+        $this->assertSame(
+            $this->query->counts()['awaiting_segment_runs'],
+            ServiceReviewCohortQuery::totals($cohort)['awaiting_segment_runs'],
+        );
     }
 
     #[Test]

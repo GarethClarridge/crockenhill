@@ -94,7 +94,7 @@ final class ServiceReviewCohortQuery
     private function awaitingSegmentRuns(): array
     {
         return array_values(MediaProcessingLog::query()
-            ->awaitingManualSermonReview()
+            ->offeringSermonSegmentChoice()
             ->orderBy('id')
             ->get(['id', 'church_service_id', 'processing_metadata'])
             ->map(function (MediaProcessingLog $run): array {
