@@ -221,7 +221,6 @@ class ChurchServiceShowPresenter
      *     section: ServiceSection,
      *     reasons: array<int, array{key: string, label: string, classes: string}>,
      *     review_reason: string|null,
-     *     confirmable: bool,
      *     audio_url: string|null,
      *     video_url: string|null,
      *     composition_sections: Collection<int, ServiceSection>

@@ -106,10 +106,6 @@ class ShowChurchService extends Component
     #[Locked]
     public array $reviewKeys = [];
 
-    /** @var list<int> */
-    #[Locked]
-    public array $confirmableIds = [];
-
     public function mount(ChurchService $churchService): void
     {
         $this->churchService = ChurchService::query()
@@ -137,10 +133,6 @@ class ShowChurchService extends Component
         $latestProposalId = (int) ($evidenceProposals->max('id') ?? 0);
         $ensembleReviewPanels = $this->ensembleReviewPanels();
 
-        $this->confirmableIds = array_keys(array_filter(
-            $readModel->sectionReviewPanels,
-            fn (array $panel): bool => $panel['confirmable'] && isset($this->sectionEdits[$panel['section']->id]),
-        ));
         $checks = $this->reviewChecks($readModel, $ensembleReviewPanels, $evidenceProposals->isNotEmpty());
         $this->reviewKeys = array_values(array_unique([...$this->reviewKeys, ...array_keys($checks)]));
 

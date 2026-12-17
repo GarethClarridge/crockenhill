@@ -1,4 +1,4 @@
-{{-- Inline section review panel: expects $panel (section, confirmable, audio_url,
+{{-- Inline section review panel: expects $panel (section, audio_url,
      video_url), $sectionTypeOptions, $preacherOptions, and $sectionPublishingEnabled. --}}
 @php
     $section = $panel['section'];

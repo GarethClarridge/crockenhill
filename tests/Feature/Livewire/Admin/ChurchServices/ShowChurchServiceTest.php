@@ -897,37 +897,6 @@ class ShowChurchServiceTest extends TestCase
     }
 
     #[Test]
-    public function it_confirms_all_clearable_sections_and_reports_blocked_sections(): void
-    {
-        [$service, $run] = $this->workbenchServiceWithRun();
-
-        $clearable = ServiceSection::factory()->create([
-            'media_processing_log_id' => $run->id,
-            'section_type' => ServiceSectionType::Welcome->value,
-            'section_order' => 1,
-            'needs_manual_review' => true,
-            'metadata' => ['review_flags' => ['structure_low_confidence']],
-        ]);
-
-        $blocked = ServiceSection::factory()->create([
-            'media_processing_log_id' => $run->id,
-            'section_type' => ServiceSectionType::Song->value,
-            'section_order' => 2,
-            'song_match_type' => 'unmatched',
-            'needs_manual_review' => true,
-        ]);
-
-        Livewire::actingAs($this->admin)
-            ->test(ShowChurchService::class, ['churchService' => $service])
-            ->assertSee('Confirm these items are correct')
-            ->call('confirmAllSections', $service->id)
-            ->assertDispatched('notify', type: 'success', message: 'Confirmed 1 section. Skipped 1 section: unmatched song (1).');
-
-        $this->assertFalse($clearable->fresh()?->needs_manual_review);
-        $this->assertTrue($blocked->fresh()?->needs_manual_review);
-    }
-
-    #[Test]
     public function it_hides_confirm_for_sections_that_are_not_one_click_confirmable(): void
     {
         [$service, $run] = $this->workbenchServiceWithRun();
@@ -1153,7 +1122,6 @@ class ShowChurchServiceTest extends TestCase
         foreach ([
             fn ($component) => $component->call('saveSection', $section->id),
             fn ($component) => $component->call('confirmSection', $section->id),
-            fn ($component) => $component->call('confirmAllSections', $service->id),
             // The confirmMerge() authorization gap from the dashboard must not be copied (C4),
             // and the pending-merge state setters are guarded too.
             fn ($component) => $component->call('initiateMerge', $section->id, $section->id),
@@ -1601,9 +1569,7 @@ class ShowChurchServiceTest extends TestCase
             ->assertSee('New review row');
 
         $this->assertArrayNotHasKey($newSection->id, $component->get('sectionEdits'));
-        $component->assertSee('Reload review')->call('confirmAllSections', $service->id);
-        $this->assertTrue($newSection->refresh()->needs_manual_review);
-        $this->assertFalse($existingSection->refresh()->needs_manual_review);
+        $component->assertSee('Reload review');
     }
 
     #[Test]

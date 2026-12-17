@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Livewire\Admin\ChurchServices\Concerns;
 
 use App\Actions\ServiceReview\ConfirmServiceSection;
-use App\Actions\ServiceReview\ConfirmServiceSections;
 use App\Actions\ServiceReview\MarkServiceReviewed;
 use App\Actions\ServiceReview\MergeAdjacentServiceSections;
 use App\Actions\ServiceReview\MergeInterruptedTalk;
@@ -108,8 +107,6 @@ trait ReviewsServiceSections
 
     protected ConfirmServiceSection $confirmSectionAction;
 
-    protected ConfirmServiceSections $confirmSectionsAction;
-
     protected MergeAdjacentServiceSections $mergeAction;
 
     protected MergeInterruptedTalk $interruptedTalkMergeAction;
@@ -120,7 +117,6 @@ trait ReviewsServiceSections
         ServiceReviewDashboardQuery $dashboardQuery,
         SaveServiceSection $saveSectionAction,
         ConfirmServiceSection $confirmSectionAction,
-        ConfirmServiceSections $confirmSectionsAction,
         MarkServiceReviewed $markReviewedAction,
         MergeAdjacentServiceSections $mergeAction,
         MergeInterruptedTalk $interruptedTalkMergeAction,
@@ -129,7 +125,6 @@ trait ReviewsServiceSections
         $this->dashboardQuery = $dashboardQuery;
         $this->saveSectionAction = $saveSectionAction;
         $this->confirmSectionAction = $confirmSectionAction;
-        $this->confirmSectionsAction = $confirmSectionsAction;
         $this->markReviewedAction = $markReviewedAction;
         $this->mergeAction = $mergeAction;
         $this->interruptedTalkMergeAction = $interruptedTalkMergeAction;
@@ -405,48 +400,6 @@ trait ReviewsServiceSections
         $this->success('Answer saved.');
     }
 
-    public function confirmAllSections(int $serviceId): void
-    {
-        $this->authorizeAdmin();
-
-        $service = ChurchService::query()->find($serviceId);
-        if (! $service instanceof ChurchService) {
-            $this->error('Service not found.');
-
-            return;
-        }
-
-        $result = $this->confirmSectionsAction->execute($service, $this->reviewingUserId(), $this->confirmableIds);
-        $confirmedCount = $result['confirmed_count'];
-        $skippedReasons = $result['skipped_reasons'];
-
-        if ($confirmedCount === 0) {
-            $this->warning(sprintf(
-                'No sections were confirmed. %s',
-                $this->formatBatchApprovalSkipSummary($skippedReasons)
-            ));
-
-            return;
-        }
-
-        if ($skippedReasons === []) {
-            $this->success(sprintf(
-                'Confirmed all %d %s for this service.',
-                $confirmedCount,
-                Str::plural('section', $confirmedCount)
-            ));
-
-            return;
-        }
-
-        $this->success(sprintf(
-            'Confirmed %d %s. %s',
-            $confirmedCount,
-            Str::plural('section', $confirmedCount),
-            $this->formatBatchApprovalSkipSummary($skippedReasons)
-        ));
-    }
-
     public function markServiceReviewed(int $serviceId): void
     {
         $this->authorizeAdmin();
@@ -709,28 +662,6 @@ trait ReviewsServiceSections
                 ];
             }
         }
-    }
-
-    /**
-     * @param  array<string, int>  $skippedReasons
-     */
-    protected function formatBatchApprovalSkipSummary(array $skippedReasons): string
-    {
-        $totalSkipped = array_sum($skippedReasons);
-        if ($totalSkipped === 0) {
-            return 'No sections were skipped.';
-        }
-
-        $reasons = collect($skippedReasons)
-            ->map(fn (int $count, string $reason): string => sprintf('%s (%d)', $reason, $count))
-            ->implode(', ');
-
-        return sprintf(
-            'Skipped %d %s: %s.',
-            $totalSkipped,
-            Str::plural('section', $totalSkipped),
-            $reasons
-        );
     }
 
     protected function reviewingUserId(): int

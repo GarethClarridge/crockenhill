@@ -12,7 +12,6 @@ use App\Enums\SectionReviewQuestion;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\User;
-use App\Queries\ServiceReviewDashboardQuery;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingRunOrchestrator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -75,11 +74,5 @@ class AcceptSermonRecutShorteningTest extends TestCase
         app(ConfirmServiceSection::class)->execute($this->section->fresh(), SectionReviewQuestion::SermonParts, User::factory()->create()->id);
 
         $this->assertArrayNotHasKey(FlagSermonRecutShortening::ACCEPTANCE_KEY, $this->run->fresh()->processing_metadata->toArray());
-    }
-
-    #[Test]
-    public function confirm_all_leaves_a_held_recut_for_its_own_comparison(): void
-    {
-        $this->assertSame('recut comparison required', app(ServiceReviewDashboardQuery::class)->confirmationSkipReason($this->section->fresh()));
     }
 }

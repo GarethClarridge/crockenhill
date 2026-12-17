@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Queries;
 
-use App\Actions\FlagSermonRecutShortening;
 use App\Actions\MarkPlayedRecordingSongs;
 use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\SermonService;
@@ -538,7 +537,6 @@ class ServiceReviewDashboardQuery
      * @return array{
      *     reasons: array<int, array{key: string, label: string, classes: string}>,
      *     review_reason: string|null,
-     *     confirmable: bool,
      *     audio_url: string|null,
      *     video_url: string|null
      * }|null
@@ -553,7 +551,6 @@ class ServiceReviewDashboardQuery
         return [
             'reasons' => $reasons,
             'review_reason' => $this->reviewReasonLabel($section),
-            'confirmable' => $this->confirmationSkipReason($section) === null,
             'audio_url' => $this->assetUrl($section, 'audio', $section->extracted_audio_path),
             'video_url' => $this->assetUrl($section, 'video', $section->extracted_video_path),
         ];
@@ -568,42 +565,6 @@ class ServiceReviewDashboardQuery
 
         if ($additionalReviewFlags->isNotEmpty()) {
             return 'blocked by other review flags';
-        }
-
-        return null;
-    }
-
-    public function confirmationSkipReason(ServiceSection $section): ?string
-    {
-        if ($section->section_type === ServiceSectionType::Sermon
-            && ($section->metadata?->raw['sermon_boundary']['method'] ?? null) === 'identified_sections'
-            && ($section->metadata?->raw['sermon_boundary']['requires_review'] ?? false) === true) {
-            return 'sermon composition review required';
-        }
-
-        // Accepting a much shorter re-cut publishes it over the recording visitors hear: one at a time.
-        if (in_array(FlagSermonRecutShortening::FLAG, (array) ($section->metadata?->raw['review_flags'] ?? []), true)) {
-            return 'recut comparison required';
-        }
-
-        $reviewReasons = collect($this->reviewReasons($section));
-
-        if ($reviewReasons->isEmpty() || $reviewReasons->every(
-            static fn (array $reason): bool => $reason['key'] === 'pending_approval'
-        )) {
-            return 'not awaiting manual review';
-        }
-
-        if ($reviewReasons->contains('key', 'speaker_review')) {
-            return 'speaker review required';
-        }
-
-        if ($reviewReasons->contains('key', 'talk_type_review')) {
-            return 'talk type review required';
-        }
-
-        if ($reviewReasons->contains('key', 'unmatched_song')) {
-            return 'unmatched song';
         }
 
         return null;

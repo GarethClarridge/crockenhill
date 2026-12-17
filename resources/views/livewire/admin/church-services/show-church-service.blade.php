@@ -69,19 +69,6 @@
                 @endforeach
             </nav>
         @endif
-        @if($confirmableIds !== [] && count($sectionReviewPanels) > 1)
-            <details x-show="!paused.length" class="mt-3">
-                <summary class="min-h-11 cursor-pointer py-2">Confirm several items together</summary>
-                <ul class="mb-2 list-disc pl-5">
-                    @foreach($confirmableIds as $confirmableId)
-                        <li>{{ $sectionReviewPanels[$confirmableId]['section']->title }}</li>
-                    @endforeach
-                </ul>
-                <x-form-button type="button" variant="outline" wire:click="confirmAllSections({{ $churchService->id }})" loading-label="Confirming...">
-                    Confirm these items are correct ({{ count($confirmableIds) }})
-                </x-form-button>
-            </details>
-        @endif
     </x-card>
 
     @if($warnings !== [])
