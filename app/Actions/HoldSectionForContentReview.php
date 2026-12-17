@@ -14,6 +14,7 @@ use App\Services\ChurchService\SectionReviewFlagRecalculator;
 use App\Services\ChurchService\SectionStructureFlagRederiver;
 use App\Services\Import\HistoricReleaseReviewHolds;
 use App\Support\SectionReviewFlagPolicy;
+use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
 /**
@@ -159,6 +160,48 @@ class HoldSectionForContentReview
             'is_array',
         ));
     }
+
+    /**
+     * What each live hold found, for the reviewer asked whether it has been fixed: the problem in
+     * words, the day it was found, and the latest automatic re-check's conclusion.
+     *
+     * @param  array<string, mixed>  $metadata
+     * @return list<array{problem: string, found_on: ?CarbonImmutable, recheck: ?string}>
+     */
+    public static function liveProblemsIn(array $metadata): array
+    {
+        $problems = [];
+
+        foreach (self::holdsIn($metadata) as $hold) {
+            $reason = is_string($hold['reason'] ?? null) ? trim($hold['reason']) : '';
+
+            if (! self::isLive($hold) || $reason === '') {
+                continue;
+            }
+
+            $problems[] = [
+                'problem' => self::REASON_SLUG_WORDING[$reason] ?? $reason,
+                'found_on' => is_string($hold['held_at'] ?? null) ? CarbonImmutable::parse($hold['held_at']) : null,
+                'recheck' => is_string($hold['recheck_result'] ?? null) && $hold['recheck_result'] !== '' ? $hold['recheck_result'] : null,
+            ];
+        }
+
+        return $problems;
+    }
+
+    /**
+     * Reasons some September 2026 holds were recorded under as codes rather than sentences.
+     *
+     * @var array<string, string>
+     */
+    private const REASON_SLUG_WORDING = [
+        'short_transcript_loop_source_mismatch' => 'The transcript repeats a short phrase that the recording does not contain.',
+        'held_sample_short_transcript_loop' => 'The transcript repeats a short phrase that the recording does not contain.',
+        'reserved_fragmentation_source_mismatch' => 'The transcript breaks into fragments that do not match the recording.',
+        'held_sample_semantic_substitution' => 'The transcript has words that change the meaning of what was said.',
+        'held_sample_semantic_substitution_and_short_loop' => 'The transcript has words that change the meaning of what was said, and repeats a short phrase that the recording does not contain.',
+        'sermon_closing_amen_truncated' => 'The sermon recording cuts off its closing Amen.',
+    ];
 
     /**
      * @param  array<string, mixed>  $metadata

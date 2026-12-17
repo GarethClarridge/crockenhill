@@ -144,6 +144,39 @@ trait ReviewsServiceSections
             : '';
     }
 
+    /**
+     * Fill the speaker answer with one of the talk's suggested speakers. Saving is still the
+     * reviewer's step; a speaker the evidence did not suggest is ignored.
+     */
+    public function chooseSpeaker(int $sectionId, int $preacherId): void
+    {
+        $this->authorizeAdmin();
+
+        $section = ServiceSection::query()->find($sectionId);
+        $choice = $section instanceof ServiceSection
+            ? collect($this->speakerSuggestionsFor($section))->firstWhere('preacher_id', $preacherId)
+            : null;
+
+        if ($choice === null) {
+            return;
+        }
+
+        $this->speakerEdits[$sectionId] = [
+            'preacher_id' => (string) $choice['preacher_id'],
+            'speaker_name' => $choice['preacher_name'],
+        ];
+    }
+
+    /**
+     * @return list<array{preacher_id: int, preacher_name: string, basis: 'voice'|'name'}>
+     */
+    public function speakerSuggestionsFor(ServiceSection $section): array
+    {
+        return $section->metadata?->talkSpeaker?->suggestedSpeakers(
+            (float) config('media-processing.speaker_identification.naming.agree_min_similarity'),
+        ) ?? [];
+    }
+
     public function saveSection(int $sectionId): void
     {
         $this->authorizeAdmin();

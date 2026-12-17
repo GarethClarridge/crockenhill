@@ -180,11 +180,13 @@ Recheck each item against the current page before building.
 - A partner video (4776, 4611) or promo (128071) has no correct answer. The hint to leave it blank "if this was not a talk" does not fit a video.
 - 128071 suggested Mark Drury at a voice score of 0.24.
 - 461252 ("Big David") has three David candidates the page never shows.
+- **Built 17 December (candidates).** The question offers as buttons the speakers the service's text named and any voice at the 0.80 naming bar. Weaker voice-only scores are never offered. A written name with no record is stated ("The service names “Owen”…"). A button fills the answer, and saving is still the reviewer's step. The hint no longer says to leave the box blank, which the save refused. Locally, 9 of the 46 talks waiting for a speaker carry candidates. **Still open:** a "no speaker" answer for partner videos and promos.
 
 **V5. A content hold never says what the problem was.**
 - The page asks "Has the problem found in this song been fixed?" under a strip reading only "Manual review" (1460: two songs joined). `content_holds[].reason` and the recheck result are not shown.
 - 1462 is still asked although its hold has `cleared_at`.
 - 790 asks about "the problem found in this song" without naming it.
+- **Built 17 December.** Under the question, the page lists each live hold: the date it was found, its reason (six coded September reasons are given in words) and the latest automatic re-check's conclusion. Cleared and released holds are left out. All 48 held sections locally have a live hold. 1462 has two live of three, so it is rightly still asked.
 
 **V6. Emails can only be cleared destructively.**
 - All three have been pending since 28 July.

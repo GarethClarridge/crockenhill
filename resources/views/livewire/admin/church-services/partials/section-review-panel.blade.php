@@ -58,6 +58,21 @@
             <p>We couldn’t identify the song. Check its title and choose the right item from the plan if you recognise it.</p>
         @endif
     @endforeach
+    @if($question === $Q::ContentHold)
+        <ul class="space-y-2" data-content-hold-problems="{{ $section->id }}">
+            @foreach(\App\Actions\HoldSectionForContentReview::liveProblemsIn($section->metadata?->toArray() ?? []) as $problem)
+                <li class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">
+                    @if($problem['found_on'])
+                        <p class="text-sm font-medium">Found {{ $problem['found_on']->format('j F Y') }}</p>
+                    @endif
+                    <p>{{ $problem['problem'] }}</p>
+                    @if($problem['recheck'])
+                        <p class="mt-1 text-sm">Latest automatic check: {{ $problem['recheck'] }}</p>
+                    @endif
+                </li>
+            @endforeach
+        </ul>
+    @endif
     @if($refusedEdge === null && isset($sectionCheckFocus[$section->id]) && $sectionCheckFocus[$section->id]['player']['previews'] !== [])
         @php
             $checkPlayer = $sectionCheckFocus[$section->id]['player'];
@@ -93,12 +108,34 @@
         @endif
     @endif
     @if($isTalk && $question === $Q::Speaker)
+        @php
+            $speakerSuggestions = $this->speakerSuggestionsFor($section);
+            $unmatchedNames = $section->metadata?->talkSpeaker?->unmatchedWrittenNames() ?? [];
+        @endphp
+        @if($speakerSuggestions !== [])
+            <div class="space-y-2" data-speaker-suggestions="{{ $section->id }}">
+                <p class="text-sm font-medium text-gray-900">Suggested speakers</p>
+                <div class="flex flex-wrap gap-2">
+                    @foreach($speakerSuggestions as $suggestion)
+                        <x-form-button type="button" variant="secondary"
+                            wire:click="chooseSpeaker({{ $section->id }}, {{ $suggestion['preacher_id'] }})"
+                            wire:key="speaker-suggestion-{{ $section->id }}-{{ $suggestion['preacher_id'] }}">
+                            {{ $suggestion['preacher_name'] }}
+                            <span class="font-normal text-gray-600">· {{ $suggestion['basis'] === 'voice' ? 'voice matches' : 'named in the service' }}</span>
+                        </x-form-button>
+                    @endforeach
+                </div>
+            </div>
+        @endif
+        @foreach($unmatchedNames as $unmatchedName)
+            <p class="text-sm">The service names “{{ $unmatchedName }}”, who isn’t on the speaker list. Type their full name if you know it.</p>
+        @endforeach
         <div class="rounded-lg border border-cbc-teal/20 bg-cbc-teal-light/10 p-3">
             <x-input
                 label="Who spoke?"
                 wire:model="speakerEdits.{{ $section->id }}.speaker_name"
                 list="speakers-{{ $section->id }}" maxlength="255"
-                hint="Enter the speaker's name directly if they are not in the list. Leave it blank if this was not a talk."
+                hint="Choose a suggestion, pick from the list, or type the speaker’s name."
             />
 
             <datalist id="speakers-{{ $section->id }}">

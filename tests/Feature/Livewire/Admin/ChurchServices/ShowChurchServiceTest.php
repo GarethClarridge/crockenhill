@@ -881,6 +881,61 @@ class ShowChurchServiceTest extends TestCase
         $this->assertEqualsCanonicalizing(['start_point', 'end_point', 'speaker'], array_keys($talk->metadata?->toArray()['manual_review']['answers']));
     }
 
+    /**
+     * V4 (17 December 2026): the speaker question offered no candidates. It now offers the
+     * speakers the service's own text named and any voice at the naming bar, never a weak
+     * voice-only guess, names a written name no record matches, and a candidate fills the answer.
+     */
+    #[Test]
+    public function the_speaker_question_offers_the_candidates_the_evidence_supports(): void
+    {
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $named = Preacher::factory()->create(['name' => 'John Carrick']);
+        $alsoNamed = Preacher::factory()->create(['name' => 'John Sage']);
+        $strongVoice = Preacher::factory()->create(['name' => 'Mark Drury']);
+        $weakVoice = Preacher::factory()->create(['name' => 'Weak Voice Guess']);
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'needs_manual_review' => true,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => [
+                'review_reason' => 'talk_speaker_no_match',
+                'review_flags' => ['talk_speaker_review'],
+                'talk_type' => ['reviewed' => ['value' => 'partner_update']],
+                'talk_speaker' => ['predicted' => [
+                    'preacher_id' => null,
+                    'preacher_name' => null,
+                    'candidates' => [
+                        ['preacher_id' => $strongVoice->id, 'preacher_name' => 'Mark Drury', 'score' => 0.91],
+                        ['preacher_id' => $named->id, 'preacher_name' => 'John Carrick', 'score' => 0.62],
+                        ['preacher_id' => $alsoNamed->id, 'preacher_name' => 'John Sage', 'score' => null],
+                        ['preacher_id' => $weakVoice->id, 'preacher_name' => 'Weak Voice Guess', 'score' => 0.24],
+                    ],
+                    'naming' => [
+                        'proposals' => [$named->id, $alsoNamed->id],
+                        'unresolved_names' => ['Owen'],
+                    ],
+                ]],
+            ],
+        ]);
+
+        $page = Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Who gave this talk?')
+            ->assertSeeInOrder(['Suggested speakers', 'Mark Drury', 'voice matches', 'John Carrick', 'named in the service', 'John Sage', 'named in the service'])
+            ->assertSeeHtml("chooseSpeaker({$talk->id}, {$named->id})")
+            ->assertDontSeeHtml("chooseSpeaker({$talk->id}, {$weakVoice->id})")
+            ->assertSee('The service names “Owen”, who isn’t on the speaker list. Type their full name if you know it.', false)
+            ->assertDontSee('Leave it blank if this was not a talk');
+
+        $page->call('chooseSpeaker', $talk->id, $named->id)
+            ->assertSet("speakerEdits.{$talk->id}.speaker_name", 'John Carrick')
+            ->assertSet("speakerEdits.{$talk->id}.preacher_id", (string) $named->id)
+            ->call('chooseSpeaker', $talk->id, $weakVoice->id)
+            ->assertSet("speakerEdits.{$talk->id}.speaker_name", 'John Carrick');
+    }
+
     #[Test]
     public function publishing_waits_for_the_questions_before_it(): void
     {
@@ -1763,6 +1818,63 @@ class ShowChurchServiceTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    /**
+     * V5 (17 December 2026): "Has the problem found in this song been fixed?" never said what the
+     * problem was. The page names each live hold's problem, when it was found and what the latest
+     * automatic re-check concluded, and leaves cleared holds out.
+     */
+    #[Test]
+    public function a_content_hold_question_names_the_problem_that_was_found(): void
+    {
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $run->update(['church_service_id' => $service->id]);
+        $song = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Song->value,
+            'section_order' => 1,
+            'start_time' => 1409.0,
+            'end_time' => 1623.4,
+            'needs_manual_review' => true,
+            'metadata' => [
+                'review_flags' => [HoldSectionForContentReview::FLAG],
+                HoldSectionForContentReview::METADATA_KEY => [
+                    [
+                        'reason' => 'Clip content is wrong: two songs joined',
+                        'evidence' => 'register.json',
+                        'held_at' => '2026-09-13T17:34:51+00:00',
+                        'recheck_result' => 'The section no longer holds the content the hold was found on, so only a person can say whether it was repaired.',
+                    ],
+                    [
+                        'reason' => 'short_transcript_loop_source_mismatch',
+                        'evidence' => 'plan §4.2',
+                        'held_at' => '2026-09-20T10:00:00+00:00',
+                    ],
+                    [
+                        'reason' => 'Song clip ends with spoken benediction',
+                        'evidence' => 'register.json',
+                        'held_at' => '2026-09-14T10:00:00+00:00',
+                        'cleared_at' => '2026-10-01T10:00:00+00:00',
+                    ],
+                ],
+            ],
+        ]);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Has the problem found in this song been fixed?')
+            ->assertSeeInOrder([
+                'Found 13 September 2026',
+                'Clip content is wrong: two songs joined',
+                'Latest automatic check: The section no longer holds the content the hold was found on',
+                'Found 20 September 2026',
+                'The transcript repeats a short phrase that the recording does not contain.',
+            ])
+            ->assertDontSee('short_transcript_loop_source_mismatch')
+            ->assertDontSee('Song clip ends with spoken benediction');
+
+        $this->assertTrue($song->fresh()->needs_manual_review);
+    }
+
     #[Test]
     public function a_songs_edge_panel_names_the_song(): void
     {
@@ -2128,7 +2240,7 @@ class ShowChurchServiceTest extends TestCase
 
         $this->assertStringContainsString('Rev Suitable Speaker', $html);
         $this->assertStringContainsString('Who spoke?', $html);
-        $this->assertStringContainsString('Enter the speaker&#039;s name directly if they are not in the list.', $html);
+        $this->assertStringContainsString('Choose a suggestion, pick from the list, or type the speaker’s name.', $html);
 
         foreach ([$inactivePreacher->name, '081A', 'God Is With Us', 'Palm Sunday', 'The Gospel Of John'] as $excludedName) {
             $this->assertStringNotContainsString($excludedName, $html);
