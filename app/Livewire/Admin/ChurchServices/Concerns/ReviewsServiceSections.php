@@ -168,6 +168,21 @@ trait ReviewsServiceSections
     }
 
     /**
+     * Fill the speaker answer with the church itself, for a promo or church video with no one
+     * speaker. A published talk must name someone, so the organisation stands in (operator,
+     * 17 December 2026). Saving is still the reviewer's step.
+     */
+    public function chooseChurchAsSpeaker(int $sectionId): void
+    {
+        $this->authorizeAdmin();
+
+        $this->speakerEdits[$sectionId] = [
+            'preacher_id' => '',
+            'speaker_name' => (string) config('podcast.owner.name'),
+        ];
+    }
+
+    /**
      * @return list<array{preacher_id: int, preacher_name: string, basis: 'voice'|'name'}>
      */
     public function speakerSuggestionsFor(ServiceSection $section): array

@@ -137,6 +137,12 @@
                 list="speakers-{{ $section->id }}" maxlength="255"
                 hint="Choose a suggestion, pick from the list, or type the speaker’s name."
             />
+            <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                <p>No single speaker, such as a partner video or a promo? Name the organisation: type the mission partner, or choose the church.</p>
+                <x-form-button type="button" variant="outline" size="sm" wire:click="chooseChurchAsSpeaker({{ $section->id }})">
+                    {{ config('podcast.owner.name') }}
+                </x-form-button>
+            </div>
 
             <datalist id="speakers-{{ $section->id }}">
                 @foreach($preacherOptions as $speaker)

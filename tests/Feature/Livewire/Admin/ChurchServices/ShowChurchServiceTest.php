@@ -936,6 +936,43 @@ class ShowChurchServiceTest extends TestCase
             ->assertSet("speakerEdits.{$talk->id}.speaker_name", 'John Carrick');
     }
 
+    /**
+     * A partner video or promo has no one speaker, and a published talk must carry a preacher, so
+     * the organisation is named instead (operator, 17 December 2026): the church in one click,
+     * or the partner typed in.
+     */
+    #[Test]
+    public function a_talk_with_no_single_speaker_is_answered_with_the_organisation(): void
+    {
+        Queue::fake();
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk->value,
+            'title' => 'Holiday club promo',
+            'needs_manual_review' => true,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => [
+                'review_reason' => 'talk_speaker_no_match',
+                'review_flags' => ['talk_speaker_review'],
+                'talk_type' => ['reviewed' => ['value' => 'church_update']],
+            ],
+        ]);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('No single speaker, such as a partner video or a promo? Name the organisation: type the mission partner, or choose the church.')
+            ->call('chooseChurchAsSpeaker', $talk->id)
+            ->assertSet("speakerEdits.{$talk->id}.speaker_name", 'Crockenhill Baptist Church')
+            ->assertSet("speakerEdits.{$talk->id}.preacher_id", '')
+            ->call('saveSection', $talk->id)
+            ->assertHasNoErrors();
+
+        $talk->refresh();
+        $this->assertSame('Crockenhill Baptist Church', $talk->publicationTalkSpeaker()['preacher_name'] ?? null);
+        $this->assertFalse($talk->needs_manual_review);
+    }
+
     #[Test]
     public function publishing_waits_for_the_questions_before_it(): void
     {
