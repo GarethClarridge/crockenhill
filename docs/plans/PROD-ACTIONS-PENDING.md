@@ -245,7 +245,7 @@ flagged, not unlinked (their audio is not the filed sermon; video plan §4.1f W1
 
 ## 11. Stage the release procedure before the next push (deployment plan D1–D6)
 
-**Status:** not yet applied · **Urgency:** before pushing the commit that adds `scripts/release.sh`
+**Status:** done 2026-12-17. Steps 1–5 were applied, and the first release (`052154b8e`, run 50092066248) went live with the release records seeded. The old host file is kept as `docker-compose.prod.yml.pre-release-script-20261217`. Still open: the pins from step 2, recorded in the plan's D2 and applied in a maintenance window. The orphan volume `crockenhill_app-transcripts` (0 files) can be removed with `docker volume rm` once you are happy. The rehearsals below are also still owed.
 
 The next deploy refuses to touch the host until its `docker-compose.prod.yml` matches
 `docker/production/compose.sha256`. It stops before any write, so pushing first is safe, but the

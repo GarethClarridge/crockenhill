@@ -1,7 +1,9 @@
 # Safer and faster production releases
 
-**2026-12-17 · D1–D6 built in the repository, not yet deployed.** Before the next push, the host
-must be staged ([item 11](PROD-ACTIONS-PENDING.md)). Each slice's rehearsals are still owed. D7–D8
+**2026-12-17 · D1–D6 live.** The host was staged ([item 11](PROD-ACTIONS-PENDING.md)), and the first release
+[run 50092066248](https://github.com/GarethClarridge/crockenhill/actions/runs/50092066248) went live. Timings: the
+slowest gate (PHPUnit) took 11m09s, the build ran beside it at 2m28s, the release took 1m11s, and the total was
+about 12m30s against the baseline's ~20m. That is one run, not the five-run comparison. Each slice's rehearsals are still owed. D7–D8
 not started. The release procedure is `scripts/release.sh`, covered by `ReleaseScriptTest`,
 `PostDeploySmokeScriptTest` and `ProductionReleaseWorkflowTest` with a fake Docker.
 
