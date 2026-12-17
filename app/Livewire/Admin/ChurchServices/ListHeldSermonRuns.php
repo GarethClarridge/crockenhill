@@ -83,6 +83,20 @@ class ListHeldSermonRuns extends Component
             ->orderBy('id')
             ->paginate(self::PER_PAGE);
 
+        /**
+         * Only these runs have a segment to choose; every other hold is answered on its service
+         * page, so its row sends the reviewer there rather than to a page with no button.
+         */
+        $choiceRunIds = MediaProcessingLog::query()
+            ->offeringSermonSegmentChoice()
+            ->whereIn('id', $runs->getCollection()->modelKeys())
+            ->pluck('id')
+            ->all();
+
+        $runs->getCollection()->each(function (MediaProcessingLog $run) use ($choiceRunIds): void {
+            $run->setAttribute('offers_segment_choice', in_array($run->id, $choiceRunIds, true));
+        });
+
         $reasonCounts = $this->held()
             ->toBase()
             ->selectRaw(self::REASON_CODE_SQL.' as reason_code, count(*) as runs')

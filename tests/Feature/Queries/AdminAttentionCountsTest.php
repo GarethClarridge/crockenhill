@@ -68,6 +68,16 @@ class AdminAttentionCountsTest extends TestCase
     }
 
     #[Test]
+    public function it_counts_only_held_runs_whose_segment_page_offers_a_choice(): void
+    {
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired('multiple_qualifying_speech_blocks')->create();
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired('sermon_composition_review')->create();
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired('service_structure_ensemble_review')->create();
+
+        $this->assertSame(1, $this->query->counts()['awaiting_segment_runs']);
+    }
+
+    #[Test]
     public function an_excluded_run_no_longer_waits_for_sermon_review(): void
     {
         MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create();

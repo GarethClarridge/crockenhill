@@ -203,6 +203,44 @@ class ReviewInboxQueryTest extends TestCase
         $this->assertNull(collect($result['groups'])->firstWhere('date', '2011-04-17'));
     }
 
+    /**
+     * A run held for sermon composition, an ensemble disagreement or a content hold has no segment
+     * to choose: its questions are asked on the service page, so a "segment" item would send the
+     * reviewer to a page with no button. Fifty such holds once filled the capped source and hid the
+     * one run with a real choice.
+     */
+    #[Test]
+    public function it_lists_only_held_runs_whose_segment_page_offers_a_choice(): void
+    {
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired('sermon_composition_review')
+            ->count(ReviewInboxQuery::SOURCE_CAP)
+            ->create(['extracted_date' => '2025-01-05', 'extracted_service' => 'morning', 'updated_at' => now()]);
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired('service_structure_ensemble_review')
+            ->create(['extracted_date' => '2025-01-12', 'extracted_service' => 'morning', 'updated_at' => now()]);
+
+        $choice = MediaProcessingLog::factory()->livestream()->manualReviewRequired('multiple_qualifying_speech_blocks')
+            ->create(['extracted_date' => '2024-03-03', 'extracted_service' => 'evening', 'updated_at' => now()->subYear()]);
+
+        $withSegments = MediaProcessingLog::factory()->livestream()->manualReviewRequired('llm_structure_validation_failed')
+            ->create(['extracted_date' => '2024-03-10', 'extracted_service' => 'evening', 'updated_at' => now()->subYear()]);
+        $metadata = $withSegments->processing_metadata->toArray();
+        $metadata['manual_review']['speech_segments'] = [['start' => 0.0, 'end' => 1800.0]];
+        $withSegments->forceFill(['processing_metadata' => $metadata])->save();
+
+        $result = $this->query->build();
+
+        $runIds = collect($result['groups'])
+            ->flatMap(fn (array $group): array => $group['items'])
+            ->where('kind', 'segment')
+            ->map(fn (array $item): int => $item['run']->id)
+            ->sort()
+            ->values()
+            ->all();
+
+        $this->assertSame([$choice->id, $withSegments->id], $runIds);
+        $this->assertSame(2, $result['counts']['segments']);
+    }
+
     #[Test]
     public function it_reports_accurate_summary_counts(): void
     {

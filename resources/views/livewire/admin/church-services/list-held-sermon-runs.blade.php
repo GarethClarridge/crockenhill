@@ -1,6 +1,6 @@
 <x-admin.list-shell
     title="Held for sermon review"
-    description="{{ $total }} held {{ Str::plural('run', $total) }}, oldest service first. Each is stopped until its question is answered in the workbench."
+    description="{{ $total }} held {{ Str::plural('run', $total) }}, oldest service first. Each is stopped until its question is answered: a segment choice on the run, anything else on its service page."
     :paginator="$runs"
     itemsName="held run"
 >
@@ -59,12 +59,23 @@
                     </td>
                     <td class="px-4 py-3 align-top text-right">
                         <div class="flex flex-wrap justify-end gap-1" role="group" aria-label="Actions for run {{ $run->id }}">
-                            <x-button :link="route('admin.recordings.sermon-segment', $run->processing_id)" variant="primary" size="xs" icon="arrow-right" iconPosition="trailing" inline>
-                                Open workbench
-                            </x-button>
-                            @if($run->church_service_id !== null)
-                                <x-button :link="route('admin.services.show', $run->church_service_id)" variant="outline" size="xs" inline>
-                                    Service
+                            @if($run->offers_segment_choice)
+                                <x-button :link="route('admin.recordings.sermon-segment', $run->processing_id)" variant="primary" size="xs" icon="arrow-right" iconPosition="trailing" inline>
+                                    Choose the sermon segment
+                                </x-button>
+                                @if($run->church_service_id !== null)
+                                    <x-button :link="route('admin.services.show', $run->church_service_id)" variant="outline" size="xs" inline>
+                                        Service
+                                    </x-button>
+                                @endif
+                            @else
+                                @if($run->church_service_id !== null)
+                                    <x-button :link="route('admin.services.show', $run->church_service_id)" variant="primary" size="xs" icon="arrow-right" iconPosition="trailing" inline>
+                                        Answer on the service page
+                                    </x-button>
+                                @endif
+                                <x-button :link="route('admin.recordings.sermon-segment', $run->processing_id)" variant="outline" size="xs" inline>
+                                    Run details
                                 </x-button>
                             @endif
                         </div>

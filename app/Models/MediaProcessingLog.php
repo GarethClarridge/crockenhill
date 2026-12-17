@@ -530,6 +530,27 @@ class MediaProcessingLog extends Model
     }
 
     /**
+     * Held runs whose segment page has a choice to offer — the SQL twin of
+     * {@see offersSermonSegmentConfirmation()}. A legacy row has no stored reason code, and every
+     * legacy message maps to a segment reason. Other holds (composition, ensemble, content) ask
+     * their questions on the service page.
+     *
+     * @param  Builder<MediaProcessingLog>  $query
+     * @return Builder<MediaProcessingLog>
+     */
+    public function scopeOfferingSermonSegmentChoice(Builder $query): Builder
+    {
+        return $query
+            ->awaitingManualSermonReview()
+            ->where(function (Builder $query): void {
+                $query
+                    ->whereIn('processing_metadata->manual_review->reason_code', self::SEGMENT_CONFIRMATION_REASONS)
+                    ->orWhereNull('processing_metadata->manual_review->reason_code')
+                    ->orWhereRaw("JSON_LENGTH(processing_metadata, '$.manual_review.speech_segments') > 0");
+            });
+    }
+
+    /**
      * @param  Builder<MediaProcessingLog>  $query
      * @return Builder<MediaProcessingLog>
      */

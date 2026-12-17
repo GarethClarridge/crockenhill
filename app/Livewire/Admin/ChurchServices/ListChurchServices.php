@@ -12,6 +12,7 @@ use App\Livewire\Traits\WithFilterableListing;
 use App\Livewire\Traits\WithNotifications;
 use App\Livewire\Traits\WithSortableListing;
 use App\Models\ChurchService;
+use App\Models\MediaProcessingLog;
 use App\Queries\AdminAttentionCounts;
 use App\Queries\ChurchServiceRollupQuery;
 use App\Queries\ReviewInboxQuery;
@@ -161,7 +162,7 @@ class ListChurchServices extends Component
             'attentionGroups' => $this->summariseAttentionGroups($attention['groups']),
             'attentionShown' => $attention['counts']['all'],
             'attentionTotal' => $attentionCounts->total($attentionTotals),
-            'heldRunCount' => $attentionTotals['awaiting_segment_runs'],
+            'heldRunCount' => MediaProcessingLog::query()->awaitingManualSermonReview()->count(),
             'heroService' => $heroService,
             'heroRollup' => $heroService !== null ? ($rollups[$heroService->id] ?? null) : null,
             'heroIsCurrent' => $heroService !== null && $this->isWithinHeroWindow($heroService),

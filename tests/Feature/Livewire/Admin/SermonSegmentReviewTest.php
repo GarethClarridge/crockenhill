@@ -6,6 +6,7 @@ namespace Tests\Feature\Livewire\Admin;
 
 use App\Actions\ConfirmLivestreamSermonSegment;
 use App\Livewire\Admin\SermonSegmentReview;
+use App\Models\ChurchService;
 use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
@@ -59,6 +60,22 @@ class SermonSegmentReviewTest extends TestCase
             ->assertSee('This is the sermon')
             ->call('confirmSegment', $segment->id)
             ->assertDispatched('notify', type: 'success');
+    }
+
+    #[Test]
+    public function a_run_without_a_segment_choice_says_so_and_links_its_service(): void
+    {
+        $service = ChurchService::factory()->create(['date' => '2022-02-13']);
+        $run = MediaProcessingLog::factory()->livestream()->manualReviewRequired('sermon_composition_review')->create([
+            'church_service_id' => $service->id,
+        ]);
+
+        Livewire::actingAs($this->admin)
+            ->test(SermonSegmentReview::class, ['processingLog' => $run])
+            ->assertSee('This run has no segment to choose. Its questions are answered on the service page.')
+            ->assertDontSee('Confirm which speech segment contains the sermon')
+            ->assertSee('Open the service')
+            ->assertSeeHtml(route('admin.services.show', $service));
     }
 
     #[Test]

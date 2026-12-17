@@ -61,8 +61,13 @@ class AdminAttentionCounts
                     InboundEmailStatus::Failed->value,
                 ])
                 ->count(),
+            /**
+             * Only runs whose segment page offers a choice. Every other hold asks its questions on
+             * the service page, where they are already counted as flagged sections; the full held
+             * list lives on the held-runs page.
+             */
             'awaiting_segment_runs' => MediaProcessingLog::query()
-                ->awaitingManualSermonReview()
+                ->offeringSermonSegmentChoice()
                 ->count(),
             'flagged_sections' => $this->flaggedSectionCount(),
             'pending_publication_approvals' => $this->pendingPublicationApprovalCount(),

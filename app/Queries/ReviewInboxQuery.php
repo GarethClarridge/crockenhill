@@ -181,7 +181,7 @@ class ReviewInboxQuery
                 'processing_metadata',
                 'updated_at',
             ])
-            ->awaitingManualSermonReview()
+            ->offeringSermonSegmentChoice()
             ->orderByDesc('updated_at')
             ->limit(self::SOURCE_CAP)
             ->get();

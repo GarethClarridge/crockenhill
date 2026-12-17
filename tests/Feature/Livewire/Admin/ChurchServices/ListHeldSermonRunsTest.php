@@ -50,7 +50,7 @@ class ListHeldSermonRunsTest extends TestCase
         foreach (range(1, (int) ceil($count / ListHeldSermonRuns::PER_PAGE)) as $page) {
             $component->call('gotoPage', $page);
             foreach ($runs as $run) {
-                if (str_contains($component->html(), route('admin.recordings.sermon-segment', $run->processing_id))) {
+                if (str_contains($component->html(), "Run {$run->id}<")) {
                     $seen[$run->id] = true;
                 }
             }
@@ -64,7 +64,7 @@ class ListHeldSermonRunsTest extends TestCase
     }
 
     #[Test]
-    public function a_row_names_the_reason_and_links_the_workbench_and_service(): void
+    public function a_hold_without_a_segment_choice_sends_the_reviewer_to_its_service(): void
     {
         $service = ChurchService::factory()->create(['date' => '2024-03-10', 'service' => SermonService::Evening]);
         $run = $this->heldRun('2024-03-10', 'sermon_section_content_held', 'The sermon section is under a content hold.', $service, SermonService::Evening);
@@ -73,8 +73,23 @@ class ListHeldSermonRunsTest extends TestCase
             ->assertSee('10 Mar 2024 — Evening')
             ->assertSee('Sermon section held')
             ->assertSee('The sermon section is under a content hold.')
+            ->assertSee('Answer on the service page')
+            ->assertSeeHtml(route('admin.services.show', $service))
+            ->assertSee('Run details')
+            ->assertDontSee('Choose the sermon segment');
+    }
+
+    #[Test]
+    public function a_run_with_a_segment_choice_links_the_choice_and_its_service(): void
+    {
+        $service = ChurchService::factory()->create(['date' => '2024-03-17', 'service' => SermonService::Morning]);
+        $run = $this->heldRun('2024-03-17', 'multiple_qualifying_speech_blocks', 'Several blocks.', $service);
+
+        Livewire::test(ListHeldSermonRuns::class)
+            ->assertSee('Choose the sermon segment')
             ->assertSeeHtml(route('admin.recordings.sermon-segment', $run->processing_id))
-            ->assertSeeHtml(route('admin.services.show', $service));
+            ->assertSeeHtml(route('admin.services.show', $service))
+            ->assertDontSee('Answer on the service page');
     }
 
     #[Test]
