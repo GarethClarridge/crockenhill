@@ -49,12 +49,7 @@
                         <article class="space-y-4 py-5 first:pt-4 last:pb-0" wire:key="evidence-proposal-{{ $proposal->id }}">
                             <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                 <div>
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <span class="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700">
-                                            {{ str($proposal->status->value)->headline() }}
-                                        </span>
-                                        <span class="text-sm font-medium text-gray-900">{{ $record->source_key }}</span>
-                                    </div>
+                                    <span class="text-sm font-medium text-gray-900">{{ $record->source_key }}</span>
                                     <p class="mt-1 text-sm text-gray-500">
                                         Captured {{ $record->captured_at?->format('j F Y, H:i') ?? 'at an unknown time' }}
 

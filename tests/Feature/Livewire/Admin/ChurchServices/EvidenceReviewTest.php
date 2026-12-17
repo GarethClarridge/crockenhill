@@ -305,6 +305,39 @@ class EvidenceReviewTest extends TestCase
         $this->assertDatabaseCount('church_service_review_sessions', 0);
     }
 
+    /**
+     * A stale proposal was superseded by a newer source revision and the review action refuses it,
+     * so offering it as a live card only produced a Save that could never succeed (V1, 17 December).
+     */
+    #[Test]
+    public function stale_proposals_are_not_offered_for_review(): void
+    {
+        $service = ChurchService::factory()->create();
+        $this->createProposal($service, ChurchServiceSource::Email, 'Superseded email item')
+            ->update(['status' => ChurchServiceProposalStatus::Stale]);
+        $pending = $this->createProposal($service, ChurchServiceSource::Livestream, 'Current observed item');
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Which changes belong in the plan?')
+            ->assertSee('Current observed item')
+            ->assertDontSee('Superseded email item')
+            ->assertSet('selectedProposals', [$pending->id => true]);
+    }
+
+    #[Test]
+    public function a_service_whose_proposals_are_all_stale_does_not_ask_which_changes_belong(): void
+    {
+        $service = ChurchService::factory()->create();
+        $this->createProposal($service, ChurchServiceSource::Email, 'Superseded email item')
+            ->update(['status' => ChurchServiceProposalStatus::Stale]);
+
+        Livewire::actingAs($this->admin)
+            ->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertDontSee('Which changes belong in the plan?')
+            ->assertDontSee('Superseded email item');
+    }
+
     #[Test]
     public function a_service_with_no_proposals_can_still_record_its_manual_revision(): void
     {

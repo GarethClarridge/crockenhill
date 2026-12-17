@@ -944,7 +944,6 @@ class ShowChurchService extends Component
         $this->authorizeAdmin();
 
         $this->selectedProposals = $this->evidenceProposals()
-            ->where('status', ChurchServiceProposalStatus::Pending)
             ->mapWithKeys(fn (ChurchServiceMergeProposal $proposal): array => [$proposal->id => true])
             ->all();
     }
@@ -994,8 +993,7 @@ class ShowChurchService extends Component
             }
         }
 
-        $hasPendingProposals = $this->evidenceProposals()
-            ->contains(fn (ChurchServiceMergeProposal $proposal): bool => $proposal->status === ChurchServiceProposalStatus::Pending);
+        $hasPendingProposals = $this->evidenceProposals()->isNotEmpty();
 
         // A service with nothing pending still needs a way to record its manual
         // revision, so an empty selection is only an error when there is something
@@ -1140,16 +1138,12 @@ class ShowChurchService extends Component
     private function seedEvidenceReview(): void
     {
         $proposals = $this->evidenceProposals();
-        $latestProposal = $proposals
-            ->where('status', ChurchServiceProposalStatus::Pending)
-            ->sortByDesc('id')
-            ->first();
+        $latestProposal = $proposals->sortByDesc('id')->first();
 
         $this->loadedCanonicalRevision = $this->churchService->canonical_revision;
         $this->loadedCanonicalHash = $this->churchService->canonical_hash;
         $this->loadedProposalMaxId = (int) ($proposals->max('id') ?? 0);
         $this->selectedProposals = $proposals
-            ->where('status', ChurchServiceProposalStatus::Pending)
             ->mapWithKeys(fn (ChurchServiceMergeProposal $proposal): array => [$proposal->id => true])
             ->all();
         $this->proposalResolutions = $proposals
@@ -1187,16 +1181,16 @@ class ShowChurchService extends Component
     }
 
     /**
+     * Only pending proposals: a stale one was superseded by a newer source revision, the review
+     * action refuses it, and the inbox does not count it, so it has no question to ask here.
+     *
      * @return Collection<int, ChurchServiceMergeProposal>
      */
     private function evidenceProposals(): Collection
     {
         return ChurchServiceMergeProposal::query()
             ->whereBelongsTo($this->churchService)
-            ->whereIn('status', [
-                ChurchServiceProposalStatus::Pending,
-                ChurchServiceProposalStatus::Stale,
-            ])
+            ->where('status', ChurchServiceProposalStatus::Pending)
             ->with([
                 'triggerSourceRecord.assertions' => fn ($query) => $query
                     ->with('song:id,title')

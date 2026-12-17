@@ -12,7 +12,7 @@ Verification on 15 December completed step 5. All 171 focused tests and 68 Dusk 
 
 The [review question redesign](#review-question-redesign) now covers structure, talk and song checks. Missing-sermon previews await a real example. The verification above covers the original delivery only.
 
-**Next work.** Follow the [December 16 backlog sequence](SERVICE-REVIEW-BACKLOG-2026-12-09.md#december-16-delivery-sequence) to remove unnecessary questions before further interface work. The local inventory listed 166 sections with a human decision on 17 December (238 on 16 December evening, 251 before steps 1 and 2). See the [17 December recount](SERVICE-REVIEW-BACKLOG-2026-12-09.md#recount-17-december). Run the [walkthrough](#walkthrough-before-sign-off) with someone unfamiliar with the page before signing off volunteer usability.
+**Next work.** Follow the [December 16 backlog sequence](SERVICE-REVIEW-BACKLOG-2026-12-09.md#december-16-delivery-sequence) to remove unnecessary questions before further interface work. The local inventory listed 166 sections with a human decision on 17 December (238 on 16 December evening, 251 before steps 1 and 2). See the [17 December recount](SERVICE-REVIEW-BACKLOG-2026-12-09.md#recount-17-december). Run the [walkthrough](#walkthrough-before-sign-off) with someone unfamiliar with the page before signing off volunteer usability. A [simulated volunteer pass on 17 December](#simulated-volunteer-pass--17-december-2026) lists nine problems that stop a volunteer finishing (V1–V9) and fifteen automation candidates (A1–A15) to work through first.
 
 ## Delivery
 
@@ -128,6 +128,131 @@ Write regression fixtures from the examples above. Verify preview bounds, cue se
 Give someone who attended the service the page without instructions. Within ten seconds, can they say what needs checking and why? Can they find the relevant audio, decide what will happen if they approve, and tell when they are finished? Repeat with a service with several questions, a missing recording and a service where all checks are complete. Try leaving the first question open while resolving the second. Check the result on a phone and with the keyboard alone.
 
 For the redesigned questions, check whether the volunteer can explain each choice before pressing it. Record listening time, manual seeking and how often they need the full correction form. Compare with the current page on the same examples and check that the saved answers reflect what the volunteer intended.
+
+## Simulated volunteer pass — 17 December 2026
+
+This was not the walkthrough above. Subagents played the volunteer on the review inbox at `/admin/services`. They decided what they would answer, answered nothing and changed nothing. The aim was to find what stops a volunteer finishing and what a machine could settle.
+
+**Method and limits.**
+- Pages were rendered server-side at 16:42 with `Livewire::test(...)->html()`, because the browser could not reach the local host.
+- The inbox showed 178 items in 129 service groups.
+- Coverage:
+  - All 50 held-run segment items were reviewed.
+  - The rest was sampled: 10 of 50 service flags (every fifth), 19 of 49 section decisions (stratified so every reason appears), and the list page with all 3 emails and 7 of 26 evidence proposals.
+- Counts from a sample are indicative only.
+- Three commits landed after the renders, so some findings may already be fixed:
+  - 4f9c37dec sends held runs without a segment to choose to their service page.
+  - dc2935d78 names uncommon speakers by voice.
+  - 4f55a1172 asks each structure doubt its own question.
+- By the reviewer's database check, 6 of the 19 sampled sections (1255, 1375, 3281, 190536, 467316, 467524) no longer need review.
+- Items marked **verified** were confirmed in the code. The rest are the reviewers' readings.
+
+Evidence is in `storage/scratch/volunteer-review-20261217/`:
+- `findings-segments.md`
+- `findings-sample-flags.md`
+- `findings-sample-sections.md`
+- `findings-sample-list-proposals.md`
+- `render.php`, which re-renders the pages.
+
+Recheck each item against the current page before building.
+
+### What stops a volunteer finishing
+
+**V1. Stale proposals look live and make Save fail (verified).**
+- *Cause:* `ShowChurchService::evidenceProposals()` loads Pending and Stale proposals, and `reviewChecks()` opens with "Which changes belong in the plan?" whenever either exists.
+- *What the volunteer sees:* stale cards keep the "Include in this review" toggle and the decision select, marked only by a grey "Stale" pill. `ReviewChurchServiceEvidence` (lines 88–104) accepts only Pending, so a ticked stale card fails with "One or more selected proposals are no longer available. Reload the page before reviewing." Reloading changes nothing.
+- *Scale:* 66 of 76 sampled cards were stale. Across the 10 flagged services: 120 stale and 3 pending. In 7 of the 10 flagged services, and both email services (791, 1010), check 1 had nothing live.
+- **Built 17 December (A1).** The service page loads only Pending proposals, as the inbox and counts already did. The status pill went with them. Locally, 431 services lose a check 1 that held nothing but stale cards. The 5,301 stale rows stay in the database.
+
+**V2. A safeguard is presented as a question.**
+- All 76 sampled cards show "These versions disagree. Which one is right?" with "Unnormalized legacy items — … projecting would delete items no source can account for". A volunteer cannot answer it.
+- 1121 reports summary and chapter-marker disagreement where both look identical.
+
+**V3. The evidence table gives nothing to judge by.**
+- All 1,285 sampled rows say "No recorded match explanation — check this assertion yourself."
+- "Observed Only / Planned Only / Planned And Observed" is jargon.
+- Livestream sources show as a raw `uuid|v1`.
+- The same comparison repeats 9–15 times per page. 791's title picker offers "Psalm 145:1-7" twelve times and lists case-only variants.
+
+**V4. The speaker question offers no candidates and no "nobody" answer.**
+- It is a free-text box over an invisible datalist (`partials/section-review-panel.blade.php`, about lines 95–112).
+- No render showed a "Possible speaker", and there is no button to accept a suggestion.
+- A partner video (4776, 4611) or promo (128071) has no correct answer. The hint to leave it blank "if this was not a talk" does not fit a video.
+- 128071 suggested Mark Drury at a voice score of 0.24.
+- 461252 ("Big David") has three David candidates the page never shows.
+
+**V5. A content hold never says what the problem was.**
+- The page asks "Has the problem found in this song been fixed?" under a strip reading only "Manual review" (1460: two songs joined). `content_holds[].reason` and the recheck result are not shown.
+- 1462 is still asked although its hold has `cleared_at`.
+- 790 asks about "the problem found in this song" without naming it.
+
+**V6. Emails can only be cleared destructively.**
+- All three have been pending since 28 July.
+- 791 has both orders imported but offers only Re-parse and Reject ("This cannot be undone").
+- 799 is `should_import:false` yet offers "Edit & approve", with validator jargon such as "Source line 13 is assigned more than once".
+- 1010 offers only "Edit this order".
+- Archive copies of the same emails exist (641, 645, 646).
+
+**V7. Some checks can't be answered, or offer the wrong answers.**
+- 995 says the evidence "has changed or is unavailable, so this can't be answered" and shows no buttons.
+- 1016 checks 6–8 offer only "Save…" with no confirming answer.
+- 991 and 1016 song pickers omit the plan's OpenLP title. 1016 offers three spellings of one carol. 991's only way out is "None of these is right".
+- `FLAG_ENSEMBLE_DISAGREES` maps to a start question, but 2897's doubt is the end: the benediction sits inside the song clip.
+
+**V8. Questions repeat or survive their answer.**
+- 5 of 10 flagged services ask about the same item twice (991, 995, 717, 790, 1016).
+- An interrupted talk pair (1960, 1962) asks the same fact on both halves.
+- 735 re-asks a question answered and applied on 9 October.
+- 1010's checks remain after its `needs_review` flag cleared.
+
+**V9. The held-run segment page is a dead end.**
+- All 50 pages say "The source video is no longer available" (the `livestream/temp` working copies were cleaned up; the masters are on the external drives) and show no buttons. Every run already has a quarantined sermon cut.
+- Holds: 31 composition, 16 ensemble, 3 content.
+- 9 composition runs have nothing left to answer (950, 1072, 1118, 1124, 1128, 1208, 1268, 1335, 18425).
+- `ResumeAnsweredEnsembleReview` refuses any run with cut media (verified), so answers on the service page cannot release the 16 ensemble runs. Only `sermons:re-extract --apply-answers` can.
+- The three content-hold pages tell the volunteer to run a shell command.
+- The 50-item cap hid run 1143, five sermon-length speech blocks with no cut and the only one needing the ear.
+- 4f9c37dec may have dealt with the routing. Release is still open.
+
+**Lesser problems.**
+- **Counts:** the header reads "Needs attention 910" against "Showing the newest 178 of 910". `AdminAttentionCounts::total` sums unlike units. `SOURCE_CAP` (50) silently truncates 3 of 4 sources.
+- **Ordering and labels:** newest first, with no type filter, effort hint or starting point. "1 service needs checking" is the commonest summary, and every group's button reads "Review service".
+- **Page length:** median about 85 KB of text, largest 565 KB, all checks on one page.
+- **Entry points:** the Evidence queue, check 1 and the held-runs link each count review work separately.
+- **Wording:**
+  - Generic "Is this part of the service correct?" questions in 972, 798 and 617.
+  - Clip-check jargon ("share 2 word pairs", "the classifier heard no music there").
+  - "Daniel Chapter 4 .pptx" appears as a plan item.
+  - 973's OpenLP card shows "SummaryNo source claim".
+  - "2 more questions about this after this one" doesn't say what they are.
+  - The audio-dropout question gives no position.
+- **Possible render artefact:** the text `= until) { $event.target.pause() }` came from `output-edges.blade.php` line 83 in 108 of 129 renders. It may be the text renderer; check in a browser.
+
+### What a machine could settle
+
+The reviewers judged roughly 15 of the 19 sampled sections settleable from evidence the system already holds. The listening needed was short: a few seconds of boundary in about 4 of 10 flagged services, and two dropouts. Genuinely human: surnames (798 "Owen", 2166 "Stephen"), which David (461252), and run 1143.
+
+Ranked by expected reach:
+
+| # | Rule | Settles in the sample | Risk |
+|---|---|---|---|
+| A1 | Show only Pending proposals; collapse Stale as history | 87% of cards; check 1 on 7 of 10 flagged services | Very low; stale rows stay in the database |
+| A2 | Auto-accept OpenLP song rows that resolve to a catalogue song by hymn number or normalised title; link title variants the same way before asking | 798, 993, 1012, 617, 540, 991, 1016 | OpenLP also holds slides and readings, so songs only; carols with alternate titles |
+| A3 | Drop checks that cannot be answered, already have an applied answer, or whose hold has `cleared_at` | 995, 735, 1462, 1010 | Low |
+| A4 | Ask once per item and once per interrupted pair | 5 of 10 flagged services; 1960/1962 | Low |
+| A5 | No-speaker default for partner and church updates and videos with no written name and no voice match | 4776, 4611, 128071 | A real presenter goes unnamed |
+| A6 | Speaker from the introduction or summary when it uniquely matches a known speaker; never suggest one below the voice floor | 799, 1010 | A name mentioned for someone else |
+| A7 | A fragment under about 35 s that introduces an unrecorded item is not a talk | 3752, 3281 | Measure the threshold on the corpus first |
+| A8 | Clear inversion and low-confidence flags on church or partner updates when the classifier is at least 0.95 and the voice is named | 798, 467524, 1255, 335949 | Low |
+| A9 | Shared plan item: an adjacent update and video with the same title stem is a yes | 190536 | Low |
+| A10 | Auto-settle a proposal that is a no-op after case and whitespace normalisation | 1121 | Low |
+| A11 | Settle emails whose orders are all imported or have an archive twin; treat `should_import:false` as evidence only | 791, 799 | Email is the completeness source; never drop items only it names |
+| A12 | Default a recording that stops early to "plan correct" for items after its end | 973 | A real omission looks like truncation |
+| A13 | Held runs: sweep `ResumeAnsweredSermonComposition::recheck` over composition holds with nothing left to answer, after re-attaching masters; give "already cut, source gone" runs a default rather than a question | 9 + up to 41 runs | Re-cut needs the master from the external drives; the ensemble route is an operator decision |
+| A14 | Don't gate a song on "short_partial, uncorroborated" when plan, OpenLP and transcript agree | 1016 | A real clipped song |
+| A15 | Auto-confirm "Does the plan reflect what happened?" when every section matches and nothing was edited | All 10 flagged services carry it | A matching but wrong order |
+
+Before the next pass, re-run the inventory and the voice auto-accept over the whole queue, because the renders predate three commits. Then re-sample rather than reviewing every item.
 
 ## Sermon endings over a hymn announcement — automation for a separate change
 
