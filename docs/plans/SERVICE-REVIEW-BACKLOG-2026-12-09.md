@@ -14,17 +14,17 @@ Prioritise removing unnecessary questions before further work on the [volunteer 
 
 ### Local progress
 
-| Uncapped queue | 10 Dec | 16 Dec | Reduction |
-|---|---:|---:|---:|
-| Pending emails | 3 | 3 | 0% |
-| Held recordings | 82 | 55 | 33% |
-| Flagged sections | 707 | 583 | 18% |
-| Publication approvals | 245 | 110 | 55% |
-| Pending merges | 455 | 25 | 95% |
-| Services needing review | 456 | 258 | 43% |
-| **Overlapping entries** | **1,948** | **1,034** | **47%** |
+| Uncapped queue | 10 Dec | 16 Dec | 17 Dec | Reduction |
+|---|---:|---:|---:|---:|
+| Pending emails | 3 | 3 | 3 | 0% |
+| Held recordings | 82 | 55 | 55 | 33% |
+| Flagged sections | 707 | 583 | 518 | 27% |
+| Publication approvals | 245 | 110 | 64 | 74% |
+| Pending merges | 455 | 25 | 25 | 95% |
+| Services needing review | 456 | 258 | 258 | 43% |
+| **Overlapping entries** | **1,948** | **1,034** | **923** | **53%** |
 
-Count distinct `section_id` values with any `human_decision` record in `inventory.jsonl`, including approval. This fell from **387 on 10 December to 342 on 15 December at 13:51 UTC and 251 on 16 December at 18:54 UTC** (down 27% since the afternoon of the 15th). The 251 comprise 147 short talks, 94 songs and 10 sermons. A section can still ask several questions.
+Count distinct `section_id` values with any `human_decision` record in `inventory.jsonl`, including approval. This fell from **387 on 10 December to 342 on 15 December at 13:51 UTC and 251 on 16 December at 18:54 UTC** (down 27% since the afternoon of the 15th). The 251 comprise 147 short talks, 94 songs and 10 sermons. On **17 December at 12:58 UTC it was 166** (79 songs, 77 short talks, 10 sermons; [recount](#recount-17-december)). Reductions are measured from 10 December; the 17 December column comes from `service-review-cohort-20261217T125810Z/`. A section can still ask several questions.
 
 The summary's `human_sections` counts processing review only. Of 583 flagged sections, 183 retain a human decision, 398 have an automatic route still to verify and two can clear on current evidence. A further 68 sections have approval as their only human obligation, including some with outstanding machine repairs. The capture used no replay, so it gives no credit for unapplied fixes.
 
@@ -88,6 +88,7 @@ Follow the [song-ending work](#december-10-delivery-sequence). Replay against he
   - *Moved introduction (7).* **Rule rejected.** "Every voiced second accompanied at the song's level" was checked against the 13 moves heard on 24 October (`listening-intro-rule-20261024`, script `heard-moves.php`). It cleared 3 the operator ruled wrong: 1232 ("takes in something else"), 1272 ("no introduction") and 1271 ("neither"). Their extra stretch is purely instrumental, and the stems cannot tell this song's introduction from other music.
   - *Quiet introduction (4: 692, 860, 1680, 1983).* Both stems are near silence in the 20 s before the start. 1235 §2918, the one heard case, keeps its question (a voice at −35 to −50 dB). **Not built:** the concern was raised only 7 times in the whole October corpus replay, so a rule would close these 4 and almost nothing afterwards. Operator agreed 16 December. The 11 introduction questions go to the service page, which already plays each doubted start from the archived recording (83ffec5c0).
   - *Lyrics outside the clip (11).* A rule of "voice present but instruments far below the song's level means spoken" was checked against the 34 lyric edges heard on 15 September. **It failed and is not built.** Most of the September sections have since been re-detected, so their ids now point at different spans (985 §1121 is now a hymn introduction; 1236 §2930 is now another song). Of the edges still measurable, speech over music reads as accompanied, so the rule would clear only 2 of 12 heard spoken edges. Several heard sung edges read as unaccompanied. The 11 stay reviewer questions.
+- **Moved introductions settled from the transcript, built 16 December evening (67305f923, 78ead7f4b).** This is a different test from the stems rule rejected above. `MovedIntroductionTranscript` accepts a moved start when an invitation to sing finishes before it and nothing is said between it and the first sung line. The song's own lines inside the moved stretch (two or more shared lyric pairs and no other line) don't block it. A line counts as broken off only if it ends in "..." or a connecting word; a missing full stop is not enough. Across the corpus (`storage/scratch/intro-rule-replay-20261217.*`) the start moves on 39 of 1,300 songs. The rule settles 26 of them, and the 9 with heard or by-ear truth are all within 3 s. It still asks 1232 (follows another song), 1329 (broken-off "we need..."), 2341, 3041 and 1896.
 
 ### 4. Test whether a partner update was actually recorded
 
@@ -123,6 +124,44 @@ Replay the banked runs, identify missing edge timings and compare questions clos
 Repeat the inventory after each change in a fresh directory with `--compare` against the preceding capture. Trace each question to the answer that settles it. Reconcile section decisions with the 55 held recordings (32 composition, 17 ensemble, three content holds, two validation failures and one multiple-speech-block hold), 25 merges, three pending emails and service flags. Use the held queue's membership rather than the broader stopped-run report.
 
 Report verified automatic closures, operator answers, unverified repairs, failures, withheld outputs, arrivals and reopenings separately. Retain all six totals. Check that a second identical attempt creates no new work. Then work genuine outstanding questions through the review page to reach **at most 99**, including any independent publication decisions. Measure review minutes and new questions on the four weekly services in slice 6. Automation alone has no defensible forecast yet.
+
+#### Recount, 17 December
+
+Capture `service-review-cohort-20261217T125810Z/`, compared with `…20261216T191449Z/`, made no replay and only reads data. **Human-decision sections went from 238 to 166.** 72 closed and none arrived. Flagged sections went from 575 to 518 (57 closed) and approvals from 106 to 64 (45 closed, 3 arrived). Held recordings, merges, emails and services needing review are unchanged.
+
+What closed them:
+
+- **60 talks** were closed by talk-type work. Prompt v7 and rules v3 (680e40287) cover the family slot, the Names of God series, withholding song introductions and show-and-tell, and typing interviews by their content. Applying them with `service:propose-talk-types --unassessed --apply` confirmed 46 of 78 automatically. On the church-update check page the operator answered 12 church updates and 2 object lessons, and T14 (f692562ee) now confirms church updates at T12's bar. Of the 60, 33 had a type question plus an approval, 21 had only a type question and 6 also had a speaker question.
+- **12 songs** were published on 16 December evening after the 19:14 capture.
+  - 7 moved introductions were settled by the transcript rule or by a start set by ear (687, 796, 2004, 2341, 3103, 3554, 336061).
+  - The 4 quiet introductions (692, 860, 1680, 1983) and 3559 were answered on the service page.
+
+What remains (166 sections):
+
+| Section | Question | Sections | Next action |
+|---|---|---:|---|
+| Song | Approval only | 49 | Listen on the service page; the concerns stored under `song_publication_review` are listed below |
+| Song | Content hold: source audio 18, boundary 12, decision 1 | 30 | Source-audio holds are listening questions; boundary holds may follow the stems end rule |
+| Short talk | Speaker only | 45 | Operator: one answer each for the five voice groups settles 27 (step 2) |
+| Short talk | Type (some also speaker) | 22 | Operator, on the service page |
+| Short talk | Edge question | 7 | Operator: 1008, 1726, 3860, 3936, 3990, 4480, 4639 |
+| Short talk | Approval only | 3 | 1025, 1328, 4536: these head voice groups |
+| Sermon | Manual review | 10 | Operator, structure questions |
+
+Concerns on the 49 approval-only songs (`storage/scratch/approval-only-songs-20261217.txt`):
+
+- 13 have lyrics outside the clip, 11 of them as the only concern. The stems rule failed (step 3).
+- 14 have trailing content, 9 of them as the only concern. The stems end rule already judged these, so the holds are real.
+- 8 have the closing missing, 7 of them as the only concern.
+- 8 are short clips.
+- 4 are uncorroborated partial recordings.
+- 2 have no recorded concern (1594, 1829).
+
+The rest are single cases: loudness missed or sound untreated (923, 3939, 166750), several songs (752, 4289) and cut while singing (4877). Each is a listening question. None has a repeatable rule waiting to be built. The exceptions may be the two with no concern and the three sound cases, which look like machine work wrongly routed to approval.
+
+The 99-section target needs 67 more closures. The voice groups are the cheapest lever: five hand answers settle 27 speaker questions. The rest is listening, which the redesigned service page now previews at the doubted edge.
+
+Still waiting on the operator, as of 17 December: the 6 closing hymns shifted by the sermon-end fix (1216, 1254, 1301, 1307, 18422, 18427; recommended to leave them as they are), 1305's possible dropped closing prayer (K16), and the volunteer walkthrough. Six local commits (431898f8c to f692562ee) are not pushed, so production cannot apply T14 or prompt v7 yet.
 
 ## Starting point
 

@@ -2,9 +2,9 @@
 
 A volunteer who attended should be able to name the first decision, find the clip, explain what approval does and recognise completion without training. Test this with an unfamiliar volunteer before treating the design as validated.
 
-## Status on 16 December 2026
+## Status on 17 December 2026
 
-Delivery steps 1–4 are implemented. The page groups questions by decision across uploads. Leaving a question for later keeps it open. Bulk confirmation is limited to eligible sections shown to the reviewer. Saving corrections, approving a clip and publishing it remain separate actions.
+Delivery steps 1–4 are implemented. The page groups questions by decision across uploads. Leaving a question for later keeps it open. A held section asks one question at a time, and each answer settles only its own question (431898f8c). The bulk "Confirm these items are correct" button was removed on 17 December (136425c96), because a bulk confirm answers questions the page has not yet asked. A held song asks its doubt as a question whose answers publish or adjust it. Where a cut was refused at an edge, the page asks where the clip starts or ends (7f32b3155).
 
 The recorded order and plan comparison share one page. Reviewers can seek within a local candidate clip and preview a shorter ending before saving. The comparison still shows unmatched items. The investigation below remains separate and its counts describe the 12 December local data.
 
@@ -12,7 +12,7 @@ Verification on 15 December completed step 5. All 171 focused tests and 68 Dusk 
 
 The [review question redesign](#review-question-redesign) now covers structure, talk and song checks. Missing-sermon previews await a real example. The verification above covers the original delivery only.
 
-**Next work.** Follow the [December 16 backlog sequence](SERVICE-REVIEW-BACKLOG-2026-12-09.md#december-16-delivery-sequence) to remove unnecessary questions before further interface work. The local inventory still lists 238 sections with a human decision (251 before steps 1 and 2). Run the [walkthrough](#walkthrough-before-sign-off) with someone unfamiliar with the page before signing off volunteer usability.
+**Next work.** Follow the [December 16 backlog sequence](SERVICE-REVIEW-BACKLOG-2026-12-09.md#december-16-delivery-sequence) to remove unnecessary questions before further interface work. The local inventory listed 166 sections with a human decision on 17 December (238 on 16 December evening, 251 before steps 1 and 2). See the [17 December recount](SERVICE-REVIEW-BACKLOG-2026-12-09.md#recount-17-december). Run the [walkthrough](#walkthrough-before-sign-off) with someone unfamiliar with the page before signing off volunteer usability.
 
 ## Delivery
 
