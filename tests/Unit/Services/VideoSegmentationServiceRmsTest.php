@@ -44,6 +44,54 @@ class VideoSegmentationServiceRmsTest extends TestCase
 
     // ---- extractRmsData tests ----
 
+    /**
+     * RMS analysis reads nothing but audio, yet without `-vn` ffmpeg still
+     * selects the video stream for the null output and decodes every frame to
+     * discard it. Measured on a 13-minute 426x240 clip that cost 7.9s against
+     * 4.8s, for byte-identical RMS output, and decode scales with pixel count
+     * so 1080p service recordings pay far more. RMS generation was 10.1 of the
+     * 19.3 ffmpeg-hours in the 2026-09-04 bulk pass, on the single worker that
+     * gates the whole run — so this flag is pinned rather than left to be
+     * dropped by a later edit.
+     */
+    #[Test]
+    public function rms_generation_never_decodes_the_video_stream(): void
+    {
+        $capture = storage_path('app/testing-ffmpeg-args-'.bin2hex(random_bytes(4)));
+        $fake = storage_path('app/testing-fake-ffmpeg-'.bin2hex(random_bytes(4)));
+
+        file_put_contents($fake, "#!/bin/sh\nfor a in \"$@\"; do echo \"\$a\" >> {$capture}; done\nexit 1\n");
+        chmod($fake, 0755);
+
+        Config::set('media-processing.ffmpeg.ffmpeg_path', $fake);
+
+        try {
+            $this->service->generateRmsLog('/some/service-recording.mp4');
+        } catch (\Throwable) {
+            // The fake always fails; the arguments it recorded are the subject.
+        }
+
+        $arguments = array_values(array_filter(explode("\n", (string) @file_get_contents($capture))));
+
+        @unlink($fake);
+        @unlink($capture);
+
+        $this->assertContains('-vn', $arguments, 'RMS generation must not decode the video stream.');
+    }
+
+    #[Test]
+    public function failed_rms_generation_removes_its_incomplete_log(): void
+    {
+        Config::set('media-processing.ffmpeg.ffmpeg_path', '/definitely/missing/ffmpeg');
+
+        try {
+            $this->service->generateRmsLog('/definitely/missing/video.mp4');
+            $this->fail('RMS generation should fail when FFmpeg is unavailable.');
+        } catch (\Throwable) {
+            $this->assertSame([], Storage::disk('local')->allFiles('temp'));
+        }
+    }
+
     #[Test]
     public function it_extracts_rms_data_from_log_content(): void
     {
@@ -358,6 +406,49 @@ class VideoSegmentationServiceRmsTest extends TestCase
         $this->assertCount(1, $segments);
         $this->assertEquals('song', $segments[0]->classification);
         $this->assertFalse($segments[0]->isSermonCandidate);
+    }
+
+    // ---- entirely silent RMS log ----
+
+    #[Test]
+    public function it_reports_silence_evidence_instead_of_a_fabricated_whole_file_speech_segment(): void
+    {
+        $points = [];
+        for ($t = 0; $t <= 487; $t += 1) {
+            $points[] = ['time' => (float) $t, 'rms' => -999.0];
+        }
+        $logContent = $this->buildRmsLog($points);
+        Storage::disk('local')->put('temp/test_silent.log', $logContent);
+
+        $result = $this->service->analyzeSegments('temp/test_silent.log');
+
+        // No fabricated whole-file "speech" segment — a silent recording is
+        // reported as evidence, not classified as continuous speech.
+        $this->assertSame([], $result['segments']);
+        $this->assertNotNull($result['silence_evidence']);
+        $this->assertSame(488, $result['silence_evidence']['frame_count']);
+        $this->assertSame('temp/test_silent.log', $result['silence_evidence']['rms_log_path']);
+    }
+
+    #[Test]
+    public function it_does_not_report_silence_evidence_for_an_ordinary_quiet_recording(): void
+    {
+        Config::set('media-processing.segmentation.adaptive_thresholds.enabled', false);
+        $this->refreshServices();
+
+        // Quiet but not silent (-50.0, never -inf) — must still segment normally.
+        $points = [];
+        for ($t = 0; $t <= 100; $t += 1) {
+            $points[] = ['time' => (float) $t, 'rms' => -50.0];
+        }
+        $logContent = $this->buildRmsLog($points);
+        Storage::disk('local')->put('temp/test_quiet_not_silent.log', $logContent);
+
+        $result = $this->service->analyzeSegments('temp/test_quiet_not_silent.log');
+
+        $this->assertNull($result['silence_evidence']);
+        $this->assertCount(1, $result['segments']);
+        $this->assertEquals('speech', $result['segments'][0]->classification);
     }
 
     // ---- determineThreshold tests ----

@@ -28,7 +28,7 @@ class LivestreamSectionToServiceItemMapper
      * Convert classified ServiceSections into ChurchServiceItem sync payloads.
      *
      * @param  Collection<int, ServiceSection>  $sections
-     * @return list<array{position: int, type: string, section_type: string, title: string, source_title: null, openlp_search_title: null, song_id: null, livestream_processing_id: string, livestream_service_section_id: int, metadata: array<string, mixed>}>
+     * @return list<array{position: int, type: string, section_type: string, title: string, source_title: null, openlp_search_title: null, song_id: int|null, livestream_processing_id: string, livestream_service_section_id: int, metadata: array<string, mixed>}>
      */
     public function map(Collection $sections, string $processingId): array
     {
@@ -49,7 +49,7 @@ class LivestreamSectionToServiceItemMapper
                 'title' => $this->resolveTitle($section),
                 'source_title' => null,
                 'openlp_search_title' => null,
-                'song_id' => null,
+                'song_id' => $this->resolveSongId($section),
                 'livestream_processing_id' => $processingId,
                 'livestream_service_section_id' => $section->id,
                 'metadata' => $this->buildMetadata($section),
@@ -81,6 +81,38 @@ class LivestreamSectionToServiceItemMapper
         };
     }
 
+    /**
+     * A catalogue song resolved by song matching is the strongest anchor the
+     * merge can get — far stronger than comparing an automated title against a
+     * hand-typed one. It only exists on a re-projection, since the first pass
+     * runs before matching; an unconfirmed match stays out of the canonical list.
+     */
+    private function resolveSongId(ServiceSection $section): ?int
+    {
+        if (! $section->hasConfirmedSongMatch()) {
+            return null;
+        }
+
+        $metadata = $section->metadata;
+
+        if ($metadata?->songId !== null) {
+            return $metadata->songId;
+        }
+
+        // MatchSongsFromTranscript records its result under transcript_song_match
+        // rather than as a promoted song_id, so reading only the promoted field
+        // would leave this anchor permanently empty on the audio-matched path.
+        $transcriptMatch = $metadata?->toArray()['transcript_song_match'] ?? null;
+
+        if (! is_array($transcriptMatch)) {
+            return null;
+        }
+
+        $songId = $transcriptMatch['song_id'] ?? null;
+
+        return is_int($songId) ? $songId : null;
+    }
+
     private function resolveTitle(ServiceSection $section): string
     {
         if (is_string($section->title) && trim($section->title) !== '') {
@@ -103,17 +135,33 @@ class LivestreamSectionToServiceItemMapper
      * `livestream_service_section_id`) and are written as top-level payload keys
      * by the mapper. Duplicating them inside the JSON blob invited drift.
      *
-     * @return array{livestream_projection: array{source_segment_ids: array<int, int>, confidence_level: string, needs_manual_review: bool}}
+     * `scripture_reference` carries the passage the detector named on the section.
+     * Without it a reading projects as a descriptive title alone — "Paul addresses
+     * the Areopagus" — and every merge tier fails against the order of service's
+     * "Acts 17:22-31", so the plan duplicates instead of merging. The reference is
+     * provenance and rides beside the title rather than replacing it: the
+     * descriptive title is what the public archive shows.
+     *
+     * @return array{section_summary: string|null, livestream_projection: array{source_segment_ids: array<int, int>, confidence_level: string, needs_manual_review: bool}, scripture_reference?: string}
      */
     private function buildMetadata(ServiceSection $section): array
     {
-        return [
+        $metadata = [
+            'section_summary' => $section->summary,
             'livestream_projection' => [
                 'source_segment_ids' => $section->source_segment_ids ?? [],
                 'confidence_level' => $this->confidenceLevel($section->confidence),
                 'needs_manual_review' => (bool) $section->needs_manual_review,
             ],
         ];
+
+        $readingReference = $section->metadata?->readingReference;
+
+        if (is_string($readingReference) && trim($readingReference) !== '') {
+            $metadata['scripture_reference'] = trim($readingReference);
+        }
+
+        return $metadata;
     }
 
     private function confidenceLevel(?float $confidence): string

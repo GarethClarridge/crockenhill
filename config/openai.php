@@ -50,6 +50,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Evaluation Arm
+    |--------------------------------------------------------------------------
+    |
+    | Free-text label stamped on every usage log line. Null in normal operation;
+    | set only for an isolated model/effort comparison, where it is the sole way
+    | to attribute spend to an arm — two arms of the same model that differ only
+    | in reasoning effort are otherwise identical in the log.
+    |
+    */
+
+    'evaluation_arm' => env('OPENAI_EVALUATION_ARM'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Request Timeout
     |--------------------------------------------------------------------------
     |
@@ -60,4 +74,6 @@ return [
     // Cast to int: env() returns the raw string (e.g. "900"), and the OpenAI client passes
     // this straight to Guzzle's "timeout" request option, which deprecates non-int|float values.
     'request_timeout' => (int) env('OPENAI_REQUEST_TIMEOUT', 900),
+
+    'connect_timeout' => (int) env('OPENAI_CONNECT_TIMEOUT', 10),
 ];

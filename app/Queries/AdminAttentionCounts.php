@@ -36,6 +36,7 @@ class AdminAttentionCounts
      *     pending_emails: int,
      *     awaiting_segment_runs: int,
      *     flagged_sections: int,
+     *     pending_publication_approvals: int,
      *     pending_merges: int,
      *     services_needing_review: int
      * }
@@ -47,6 +48,7 @@ class AdminAttentionCounts
                 'pending_emails' => 0,
                 'awaiting_segment_runs' => 0,
                 'flagged_sections' => 0,
+                'pending_publication_approvals' => 0,
                 'pending_merges' => 0,
                 'services_needing_review' => 0,
             ];
@@ -59,12 +61,24 @@ class AdminAttentionCounts
                     InboundEmailStatus::Failed->value,
                 ])
                 ->count(),
+            /**
+             * Only runs whose segment page offers a choice. Every other hold asks its questions on
+             * the service page, where they are already counted as flagged sections; the full held
+             * list lives on the held-runs page.
+             */
             'awaiting_segment_runs' => MediaProcessingLog::query()
-                ->awaitingManualSermonReview()
+                ->offeringSermonSegmentChoice()
                 ->count(),
             'flagged_sections' => $this->flaggedSectionCount(),
+            'pending_publication_approvals' => $this->pendingPublicationApprovalCount(),
             'pending_merges' => $this->dashboardQuery->pendingMergeCount(),
+            /**
+             * Current era only. Historic evidence-tier imports are unreviewed by design
+             * (REV-D2) and belong to the per-round census, not to this badge —
+             * see {@see ChurchService::scopeInCurrentEra()}.
+             */
             'services_needing_review' => ChurchService::query()
+                ->inCurrentEra()
                 ->where('needs_review', true)
                 ->count(),
         ];
@@ -77,6 +91,7 @@ class AdminAttentionCounts
      *     pending_emails: int,
      *     awaiting_segment_runs: int,
      *     flagged_sections: int,
+     *     pending_publication_approvals: int,
      *     pending_merges: int,
      *     services_needing_review: int
      * }
@@ -87,7 +102,7 @@ class AdminAttentionCounts
     }
 
     /**
-     * @param  array{pending_emails: int, awaiting_segment_runs: int, flagged_sections: int, pending_merges: int, services_needing_review: int}|null  $counts
+     * @param  array{pending_emails: int, awaiting_segment_runs: int, flagged_sections: int, pending_publication_approvals: int, pending_merges: int, services_needing_review: int}|null  $counts
      */
     public function total(?array $counts = null): int
     {
@@ -100,6 +115,15 @@ class AdminAttentionCounts
             return 0;
         }
 
-        return $this->dashboardQuery->reviewCandidateSectionCount();
+        return $this->dashboardQuery->processingReviewSectionCount();
+    }
+
+    private function pendingPublicationApprovalCount(): int
+    {
+        if (! (bool) config('media-processing.section_publishing.enabled', true)) {
+            return 0;
+        }
+
+        return $this->dashboardQuery->pendingPublicationApprovalCount();
     }
 }

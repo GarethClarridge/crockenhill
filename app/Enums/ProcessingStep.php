@@ -32,12 +32,13 @@ enum ProcessingStep: string
     // -------------------------------------------------------------------------
     // Livestream-specific pipeline steps
     // -------------------------------------------------------------------------
-    case VisualAnalysis = 'visual_analysis';
     case RmsGeneration = 'rms_generation';
     case Segmentation = 'segmentation';
     case Segmenting = 'segmenting';
     case AnalyzingSegments = 'analyzing_segments';
     case TranscribeFullService = 'transcribe_full_service';
+    case TranscribeOutputEdges = 'transcribe_output_edges';
+    case ClassifyServiceAudio = 'classify_service_audio';
     case DetectServiceStructure = 'detect_service_structure';
     case ProjectLivestreamServiceStructure = 'project_livestream_service_structure';
     case MatchSongsFromTranscript = 'match_songs_from_transcript';
@@ -78,6 +79,7 @@ enum ProcessingStep: string
     // -------------------------------------------------------------------------
     case GeneratingThumbnail = 'generating_thumbnail';
     case PreparingSectionPublicationCandidates = 'preparing_section_publication_candidates';
+    case PromotingHistoricAssets = 'promoting_historic_assets';
     case Cleanup = 'cleanup';
 
     // -------------------------------------------------------------------------
@@ -131,6 +133,22 @@ enum ProcessingStep: string
         }
 
         return self::tryFrom($step);
+    }
+
+    /**
+     * Convert historical write-site variants to the canonical pipeline step.
+     */
+    public static function canonicalize(?string $step): ?string
+    {
+        if ($step === null || $step === '') {
+            return $step;
+        }
+
+        if (str_starts_with($step, 'initiated_from_livestream:')) {
+            return self::InitiatedFromLivestream->value;
+        }
+
+        return $step;
     }
 
     /**

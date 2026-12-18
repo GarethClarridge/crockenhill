@@ -5,16 +5,25 @@ declare(strict_types=1);
 namespace Tests\Integration\Services;
 
 use App\Data\SermonVideoQualityAssessmentResult;
+use App\Data\VideoDeadPictureCoverage;
 use App\Enums\SermonVideoQualityStatus;
 use App\Models\Sermon;
 use App\Services\Media\Video\FrameExtractionService;
 use App\Services\Media\Video\SermonVideoQualityAssessmentService;
+use App\Services\Media\Video\VideoDeadPictureProbe;
 use App\Services\Processing\StorageAdapterHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
+/**
+ * The verdict rule over whole-recording measurements (operator ruling
+ * 2026-09-22): a video is released whole or not at all. Under 75% usable
+ * picture it is hidden and the sermon goes out audio-only; otherwise it is
+ * released whole, flagged when any of it is dead. The cases are the
+ * source-reviewed historic sermons from `vq-20260916-approvals-adjudication.json`.
+ */
 class SermonVideoQualityAssessmentServiceTest extends TestCase
 {
     use RefreshDatabase;
@@ -23,111 +32,149 @@ class SermonVideoQualityAssessmentServiceTest extends TestCase
     {
         parent::setUp();
 
-        Storage::fake('local');
         Storage::fake('public');
-
-        config([
-            'thumbnail-generation.processing.temp_disk' => 'local',
-            'thumbnail-generation.processing.cleanup_temp_files' => true,
-            'media-processing.video_quality.sampling.coarse_sample_count' => 3,
-            'media-processing.video_quality.sampling.burst_window_count' => 1,
-            'media-processing.video_quality.sampling.burst_frames_per_window' => 5,
-            'media-processing.video_quality.thresholds.low_detail_score' => 0.04,
-        ]);
+        config(['media-processing.video_quality.thresholds.release_usable_share' => 0.75]);
     }
 
+    /**
+     * The whole-recording black screens: nothing to watch, so the video is
+     * hidden and the sermon is released audio-only.
+     */
     #[Test]
-    public function obviously_blank_frames_are_rejected(): void
+    public function a_recording_black_from_start_to_finish_is_rejected(): void
     {
-        $result = $this->assessWithFrames($this->frames('black', 8));
+        $result = $this->assessWith($this->coverage(1800.0, black: [[0.0, 1800.0]]));
 
         $this->assertSame(SermonVideoQualityStatus::Rejected, $result->status);
         $this->assertSame('mostly_black', $result->reason);
-        $this->assertGreaterThanOrEqual(0.75, $result->blankFrameRatio);
+        $this->assertSame(0.0, $result->usableShare);
     }
 
+    /**
+     * An OBS "starting soon" or camera-fault card for the whole service: never
+     * black, but the picture never changes either.
+     */
     #[Test]
-    public function frozen_burst_windows_are_rejected(): void
+    public function a_holding_card_for_the_whole_recording_is_rejected_as_frozen(): void
     {
-        $coarseFrames = $this->frames('checker', 3);
-        $burstFrames = array_map(
-            fn (int $index): string => $this->frame("frozen-{$index}.png", 'checker', 99),
-            range(1, 5),
-        );
-
-        $result = $this->assessWithFrames([...$coarseFrames, ...$burstFrames]);
+        $result = $this->assessWith($this->coverage(1800.0, freeze: [[0.0, 1800.0]]));
 
         $this->assertSame(SermonVideoQualityStatus::Rejected, $result->status);
         $this->assertSame('frozen_frames', $result->reason);
-        $this->assertSame(1.0, $result->frozenPairRatio);
     }
 
+    /**
+     * Sermon 930: an 85 s black opening in a 33-minute recording. Released
+     * whole, with the video-issues flag, and nothing waiting for a person.
+     */
     #[Test]
-    public function frozen_burst_windows_need_review_when_auto_reject_is_disabled(): void
+    public function a_black_opening_is_released_whole_and_flagged(): void
     {
-        config(['media-processing.video_quality.auto_reject_frozen_frames' => false]);
+        $result = $this->assessWith($this->coverage(1962.0, black: [[2.0, 87.2]], freeze: [[2.0, 87.2]]));
 
-        $coarseFrames = $this->frames('checker', 3);
-        $burstFrames = array_map(
-            fn (int $index): string => $this->frame("frozen-review-{$index}.png", 'checker', 99),
-            range(1, 5),
-        );
-
-        $result = $this->assessWithFrames([...$coarseFrames, ...$burstFrames]);
-
-        $this->assertSame(SermonVideoQualityStatus::NeedsReview, $result->status);
-        $this->assertSame('frozen_frames', $result->reason);
-        $this->assertSame(1.0, $result->frozenPairRatio);
+        $this->assertSame(SermonVideoQualityStatus::Approved, $result->status);
+        $this->assertSame('partially_black', $result->reason);
+        $this->assertEqualsWithDelta(0.9566, $result->usableShare, 0.0001);
     }
 
+    /**
+     * Sermon 1230: a camera-fault card twice, 30 s each. Frozen, not black.
+     */
     #[Test]
-    public function frozen_detection_requires_each_burst_window_to_match(): void
+    public function a_camera_fault_card_mid_sermon_is_released_whole_and_flagged(): void
     {
-        config([
-            'media-processing.video_quality.sampling.burst_window_count' => 2,
-            'media-processing.video_quality.thresholds.frozen_pair_ratio_reject' => 0.5,
-        ]);
+        $result = $this->assessWith($this->coverage(1940.0, freeze: [[993.0, 1023.0], [1324.0, 1354.0]]));
 
-        $coarseFrames = $this->frames('checker', 3);
-        $frozenWindow = array_map(
-            fn (int $index): string => $this->frame("mixed-frozen-{$index}.png", 'checker', 99),
-            range(1, 5),
-        );
-        $healthyWindow = $this->frames('checker', 5, 200);
+        $this->assertSame(SermonVideoQualityStatus::Approved, $result->status);
+        $this->assertSame('partially_frozen', $result->reason);
+    }
 
-        $result = $this->assessWithFrames([...$coarseFrames, ...$frozenWindow, ...$healthyWindow]);
+    /**
+     * The ruling's boundary: exactly 75% usable is released, just under it is
+     * hidden. Neither is trimmed.
+     */
+    #[Test]
+    public function exactly_the_release_share_is_released(): void
+    {
+        $atShare = $this->assessWith($this->coverage(1000.0, black: [[0.0, 250.0]]));
+        $underShare = $this->assessWith($this->coverage(1000.0, black: [[0.0, 251.0]]));
+
+        $this->assertSame(SermonVideoQualityStatus::Approved, $atShare->status);
+        $this->assertSame('partially_black', $atShare->reason);
+        $this->assertSame(SermonVideoQualityStatus::Rejected, $underShare->status);
+        $this->assertSame('mostly_black', $underShare->reason);
+    }
+
+    /**
+     * No automatic verdict waits for review any more: the flag records the
+     * imperfection instead of asking for a decision.
+     */
+    #[Test]
+    public function no_verdict_is_left_for_review(): void
+    {
+        foreach ([0.0, 100.0, 400.0, 900.0, 1800.0] as $deadSeconds) {
+            $result = $this->assessWith($this->coverage(1800.0, black: $deadSeconds > 0 ? [[0.0, $deadSeconds]] : []));
+
+            $this->assertNotSame(SermonVideoQualityStatus::NeedsReview, $result->status);
+        }
+    }
+
+    /**
+     * Static-camera and dimly lit preaching: neither detector fires, so the
+     * video is approved with no flag.
+     */
+    #[Test]
+    public function preaching_with_no_dead_picture_is_approved_clean(): void
+    {
+        $result = $this->assessWith($this->coverage(1800.0));
 
         $this->assertSame(SermonVideoQualityStatus::Approved, $result->status);
         $this->assertNull($result->reason);
-        $this->assertSame(0.0, $result->frozenPairRatio);
+        $this->assertSame(1.0, $result->usableShare);
     }
 
     #[Test]
-    public function very_low_detail_frames_can_be_flagged_for_review(): void
+    public function the_dead_intervals_are_recorded_as_evidence(): void
     {
-        config([
-            'media-processing.video_quality.thresholds.blank_variance' => -1.0,
-            'media-processing.video_quality.thresholds.low_detail_ratio_reject' => 1.1,
-        ]);
+        $result = $this->assessWith($this->coverage(1314.0, black: [[2.0, 179.0]], freeze: [[2.0, 179.0], [222.0, 289.0]]));
 
-        $coarseFrames = $this->frames('gray', 3);
-        $burstFrames = $this->frames('checker', 5, 20);
+        $this->assertSame([[2.0, 179.0], [222.0, 289.0]], $result->metrics['dead_intervals']);
+        $this->assertSame(244.0, $result->deadSeconds);
+        $this->assertSame(1314.0, $result->durationSeconds);
+    }
 
-        $result = $this->assessWithFrames([...$coarseFrames, ...$burstFrames]);
+    /**
+     * Nothing measured is no evidence, not a clean picture.
+     */
+    #[Test]
+    public function a_recording_whose_picture_cannot_be_measured_is_left_unassessed(): void
+    {
+        $result = $this->assessWith(null);
 
-        $this->assertSame(SermonVideoQualityStatus::NeedsReview, $result->status);
-        $this->assertSame('very_low_detail', $result->reason);
-        $this->assertSame(1.0, $result->lowDetailRatio);
+        $this->assertSame(SermonVideoQualityStatus::Unassessed, $result->status);
+        $this->assertSame('analysis_failed', $result->reason);
     }
 
     #[Test]
-    public function varied_healthy_frames_are_approved(): void
+    public function the_whole_recording_duration_is_handed_to_the_probe(): void
     {
-        $result = $this->assessWithFrames($this->frames('checker', 8));
+        Storage::disk('public')->put('sermons/video.mp4', 'video');
 
-        $this->assertSame(SermonVideoQualityStatus::Approved, $result->status);
-        $this->assertNull($result->reason);
-        $this->assertSame(0.0, $result->blankFrameRatio);
+        $sermon = Sermon::factory()->create(['video_file_path' => 'sermons/video.mp4']);
+
+        $probe = $this->createMock(VideoDeadPictureProbe::class);
+        $probe->expects($this->once())
+            ->method('probe')
+            ->with('local-video.mp4', 1905.25)
+            ->willReturn($this->coverage(1905.25));
+
+        $service = new SermonVideoQualityAssessmentService(
+            $this->frameExtractionStub(1905.25),
+            $this->storageHelperStub(),
+            $probe,
+        );
+
+        $this->assertSame(SermonVideoQualityStatus::Approved, $service->assess($sermon, 'sermons/video.mp4', 'public')->status);
     }
 
     #[Test]
@@ -138,8 +185,11 @@ class SermonVideoQualityAssessmentServiceTest extends TestCase
         $frameExtractionService = $this->createStub(FrameExtractionService::class);
         $frameExtractionService->method('videoFileExists')->willThrowException(new \RuntimeException('boom'));
 
-        $storageHelper = $this->createStub(StorageAdapterHelper::class);
-        $service = new SermonVideoQualityAssessmentService($frameExtractionService, $storageHelper);
+        $service = new SermonVideoQualityAssessmentService(
+            $frameExtractionService,
+            $this->storageHelperStub(),
+            $this->createStub(VideoDeadPictureProbe::class),
+        );
 
         $result = $service->assess($sermon, 'sermons/video.mp4', 'public');
 
@@ -151,18 +201,12 @@ class SermonVideoQualityAssessmentServiceTest extends TestCase
     public function assess_and_retain_local_path_returns_path_for_s3_disk(): void
     {
         $sermon = Sermon::factory()->create(['video_file_path' => 'sermons/video.mp4']);
-        $frames = $this->frames('checker', 8);
 
-        $frameExtractionService = $this->createStub(FrameExtractionService::class);
-        $frameExtractionService->method('videoFileExists')->willReturn(true);
-        $frameExtractionService->method('ensureLocalVideoPath')->willReturn('temp/downloaded.mp4');
-        $frameExtractionService->method('getVideoMetadata')->willReturn(['duration' => 120.0]);
-        $frameExtractionService->method('extractBaseFrame')->willReturnOnConsecutiveCalls(...$frames);
-
-        $storageHelper = $this->createStub(StorageAdapterHelper::class);
-        $storageHelper->method('isS3CompatibleDisk')->willReturn(true);
-
-        $service = new SermonVideoQualityAssessmentService($frameExtractionService, $storageHelper);
+        $service = new SermonVideoQualityAssessmentService(
+            $this->frameExtractionStub(videoPath: 'temp/downloaded.mp4'),
+            $this->storageHelperStub(isS3: true),
+            $this->probeStub($this->coverage(1800.0)),
+        );
 
         $outcome = $service->assessAndRetainLocalPath($sermon, 'sermons/video.mp4', 'do_spaces');
 
@@ -174,18 +218,12 @@ class SermonVideoQualityAssessmentServiceTest extends TestCase
     public function assess_and_retain_local_path_returns_null_path_for_local_disk(): void
     {
         $sermon = Sermon::factory()->create(['video_file_path' => 'sermons/video.mp4']);
-        $frames = $this->frames('checker', 8);
 
-        $frameExtractionService = $this->createStub(FrameExtractionService::class);
-        $frameExtractionService->method('videoFileExists')->willReturn(true);
-        $frameExtractionService->method('ensureLocalVideoPath')->willReturn('storage/sermons/video.mp4');
-        $frameExtractionService->method('getVideoMetadata')->willReturn(['duration' => 120.0]);
-        $frameExtractionService->method('extractBaseFrame')->willReturnOnConsecutiveCalls(...$frames);
-
-        $storageHelper = $this->createStub(StorageAdapterHelper::class);
-        $storageHelper->method('isS3CompatibleDisk')->willReturn(false);
-
-        $service = new SermonVideoQualityAssessmentService($frameExtractionService, $storageHelper);
+        $service = new SermonVideoQualityAssessmentService(
+            $this->frameExtractionStub(),
+            $this->storageHelperStub(),
+            $this->probeStub($this->coverage(1800.0)),
+        );
 
         $outcome = $service->assessAndRetainLocalPath($sermon, 'sermons/video.mp4', 'public');
 
@@ -201,8 +239,11 @@ class SermonVideoQualityAssessmentServiceTest extends TestCase
         $frameExtractionService = $this->createStub(FrameExtractionService::class);
         $frameExtractionService->method('videoFileExists')->willReturn(false);
 
-        $storageHelper = $this->createStub(StorageAdapterHelper::class);
-        $service = new SermonVideoQualityAssessmentService($frameExtractionService, $storageHelper);
+        $service = new SermonVideoQualityAssessmentService(
+            $frameExtractionService,
+            $this->storageHelperStub(),
+            $this->createStub(VideoDeadPictureProbe::class),
+        );
 
         $outcome = $service->assessAndRetainLocalPath($sermon, 'sermons/missing.mp4', 'public');
 
@@ -219,8 +260,11 @@ class SermonVideoQualityAssessmentServiceTest extends TestCase
         $frameExtractionService = $this->createStub(FrameExtractionService::class);
         $frameExtractionService->method('videoFileExists')->willThrowException(new \RuntimeException('fail'));
 
-        $storageHelper = $this->createStub(StorageAdapterHelper::class);
-        $service = new SermonVideoQualityAssessmentService($frameExtractionService, $storageHelper);
+        $service = new SermonVideoQualityAssessmentService(
+            $frameExtractionService,
+            $this->storageHelperStub(),
+            $this->createStub(VideoDeadPictureProbe::class),
+        );
 
         $outcome = $service->assessAndRetainLocalPath($sermon, 'sermons/video.mp4', 'public');
 
@@ -228,70 +272,67 @@ class SermonVideoQualityAssessmentServiceTest extends TestCase
         $this->assertNull($outcome['localVideoPath']);
     }
 
-    /**
-     * @param  list<string>  $frames
-     */
-    private function assessWithFrames(array $frames): SermonVideoQualityAssessmentResult
+    private function assessWith(?VideoDeadPictureCoverage $coverage): SermonVideoQualityAssessmentResult
     {
         Storage::disk('public')->put('sermons/video.mp4', 'video');
 
         $sermon = Sermon::factory()->create(['video_file_path' => 'sermons/video.mp4']);
 
-        $frameExtractionService = $this->createStub(FrameExtractionService::class);
-        $frameExtractionService->method('videoFileExists')->willReturn(true);
-        $frameExtractionService->method('ensureLocalVideoPath')->willReturn('local-video.mp4');
-        $frameExtractionService->method('getVideoMetadata')->willReturn(['duration' => 120.0]);
-        $frameExtractionService->method('extractBaseFrame')->willReturnOnConsecutiveCalls(...$frames);
-        $frameExtractionService->method('cleanupDownloadedVideo');
-
-        $storageHelper = $this->createStub(StorageAdapterHelper::class);
-        $storageHelper->method('isS3CompatibleDisk')->willReturn(false);
-
-        $service = new SermonVideoQualityAssessmentService($frameExtractionService, $storageHelper);
+        $service = new SermonVideoQualityAssessmentService(
+            $this->frameExtractionStub($coverage->durationSeconds ?? 1800.0),
+            $this->storageHelperStub(),
+            $this->probeStub($coverage),
+        );
 
         return $service->assess($sermon, 'sermons/video.mp4', 'public');
     }
 
     /**
-     * @return list<string>
+     * Build a coverage through the probe's own parser, so the union of black and
+     * freeze intervals is the real one.
+     *
+     * @param  list<array{float, float}>  $black
+     * @param  list<array{float, float}>  $freeze
      */
-    private function frames(string $style, int $count, int $seed = 1): array
+    private function coverage(float $duration, array $black = [], array $freeze = []): VideoDeadPictureCoverage
     {
-        $frames = [];
+        $log = '';
 
-        for ($index = 0; $index < $count; $index++) {
-            $frames[] = $this->frame("{$style}-{$seed}-{$index}.png", $style, $seed + $index);
+        foreach ($freeze as [$start, $end]) {
+            $log .= "lavfi.freezedetect.freeze_start: {$start}\nlavfi.freezedetect.freeze_end: {$end}\n";
         }
 
-        return $frames;
+        foreach ($black as [$start, $end]) {
+            $log .= "black_start:{$start} black_end:{$end}\n";
+        }
+
+        return (new VideoDeadPictureProbe)->measure($log, $duration);
     }
 
-    private function frame(string $filename, string $style, int $seed): string
+    private function probeStub(?VideoDeadPictureCoverage $coverage): VideoDeadPictureProbe
     {
-        $path = 'temp/video-quality/'.$filename;
-        Storage::disk('local')->makeDirectory('temp/video-quality');
-        $fullPath = Storage::disk('local')->path($path);
+        $probe = $this->createStub(VideoDeadPictureProbe::class);
+        $probe->method('probe')->willReturn($coverage);
 
-        $image = imagecreatetruecolor(64, 64);
+        return $probe;
+    }
 
-        if ($style === 'black') {
-            imagefilledrectangle($image, 0, 0, 63, 63, imagecolorallocate($image, 0, 0, 0));
-        } elseif ($style === 'gray') {
-            $value = 96 + ($seed % 64);
-            imagefilledrectangle($image, 0, 0, 63, 63, imagecolorallocate($image, $value, $value, $value));
-        } else {
-            for ($y = 0; $y < 64; $y++) {
-                for ($x = 0; $x < 64; $x++) {
-                    $light = ((int) floor($x / 4) + (int) floor($y / 4) + $seed) % 2 === 0;
-                    $value = $light ? 235 : 25;
-                    imagesetpixel($image, $x, $y, imagecolorallocate($image, $value, $value, $value));
-                }
-            }
-        }
+    private function frameExtractionStub(float $duration = 1800.0, string $videoPath = 'local-video.mp4'): FrameExtractionService
+    {
+        $frameExtractionService = $this->createStub(FrameExtractionService::class);
+        $frameExtractionService->method('videoFileExists')->willReturn(true);
+        $frameExtractionService->method('ensureLocalVideoPath')->willReturn($videoPath);
+        $frameExtractionService->method('getVideoMetadata')->willReturn(['duration' => $duration]);
+        $frameExtractionService->method('cleanupDownloadedVideo');
 
-        imagepng($image, $fullPath);
-        imagedestroy($image);
+        return $frameExtractionService;
+    }
 
-        return $path;
+    private function storageHelperStub(bool $isS3 = false): StorageAdapterHelper
+    {
+        $storageHelper = $this->createStub(StorageAdapterHelper::class);
+        $storageHelper->method('isS3CompatibleDisk')->willReturn($isS3);
+
+        return $storageHelper;
     }
 }

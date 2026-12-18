@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Media\Audio;
 
 use App\Exceptions\TranscriptionException;
+use App\Services\Media\PacketCountedMediaDuration;
 use App\Services\Processing\SermonProcessingLogger;
 use Exception;
 use FFMpeg\Coordinate\TimeCode;
 use FFMpeg\FFMpeg;
+use FFMpeg\FFProbe;
 use FFMpeg\Format\Audio\Mp3;
 use FFMpeg\Media\Audio;
 use Illuminate\Support\Facades\Log;
@@ -22,8 +24,12 @@ class AudioChunkingService
 
     private const MIN_DURATION_FOR_CHUNKING = 420; // 7 minutes
 
+    /** How much shorter than asked a derived file may be before its source read is suspect. */
+    private const DERIVED_AUDIO_SHORTFALL_SECONDS = 2.0;
+
     public function __construct(
-        private readonly SermonProcessingLogger $logger
+        private readonly SermonProcessingLogger $logger,
+        private readonly PacketCountedMediaDuration $packetCountedDuration = new PacketCountedMediaDuration,
     ) {}
 
     /**
@@ -132,6 +138,7 @@ class AudioChunkingService
                     TimeCode::fromSeconds($actualDuration)
                 );
                 $audio->save($format, $chunkPath);
+                $this->assertCoversSource($chunkPath, $actualDuration, "Chunk {$chunkIndex}");
 
                 $chunks[] = $chunkPath;
 
@@ -165,7 +172,7 @@ class AudioChunkingService
      * at the boundaries using fuzzy sentence matching to handle transcription
      * variations between chunks.
      *
-     * @param  list<array{index: int, transcript: string, start_time: float}>  $transcripts  Ordered transcript segments
+     * @param  list<array{index: int, transcript: string, start_time: float|int}>  $transcripts  Ordered transcript segments
      * @param  string  $processingId  Processing ID for logging
      * @return string The complete reassembled and deduplicated transcript
      */
@@ -339,7 +346,7 @@ class AudioChunkingService
      */
     public function compressAudioForTranscription(string $inputPath, string $processingId): string
     {
-        $fallbackConfig = config('media-processing.audio_extraction.fallback_compression');
+        $fallbackConfig = TranscriptionAudioProfile::fallback();
         $compressedPath = storage_path('app/temp/'.basename($inputPath, '.mp3').'_compressed_'.time().'.mp3');
 
         $tempDir = dirname($compressedPath);
@@ -356,14 +363,16 @@ class AudioChunkingService
             $audio = $ffmpeg->open($inputPath);
 
             $format = new Mp3;
-            $format->setAudioKiloBitrate($fallbackConfig['bitrate'] ?? 32);
-            $format->setAudioChannels($fallbackConfig['channels'] ?? 1);
+            $format->setAudioKiloBitrate($fallbackConfig['bitrate']);
+            $format->setAudioChannels($fallbackConfig['channels']);
 
             $audio->save($format, $compressedPath);
 
             if (! file_exists($compressedPath) || filesize($compressedPath) === 0) {
                 throw new TranscriptionException('Compressed audio file was not created or is empty');
             }
+
+            $this->assertCoversSource($compressedPath, $this->containerDuration($inputPath), 'Compressed audio');
 
             $compressedSize = filesize($compressedPath);
             $this->logger->logFileOperation(
@@ -378,8 +387,8 @@ class AudioChunkingService
                 'input_path' => $inputPath,
                 'output_path' => $compressedPath,
                 'compression_settings' => [
-                    'bitrate_kbps' => $fallbackConfig['bitrate'] ?? 32,
-                    'channels' => $fallbackConfig['channels'] ?? 1,
+                    'bitrate_kbps' => $fallbackConfig['bitrate'],
+                    'channels' => $fallbackConfig['channels'],
                     'purpose' => 'transcription_size_reduction',
                 ],
             ]);
@@ -393,6 +402,60 @@ class AudioChunkingService
 
             throw new TranscriptionException("Failed to compress audio for transcription: {$e->getMessage()}", 0, $e);
         }
+    }
+
+    /**
+     * Refuse audio derived from a source that ended early.
+     *
+     * FFmpeg stops without an error when its input stops yielding data, as a source on a
+     * detaching drive does, so a short file is the only sign (canary 15, run 967: 1,991 s
+     * of 4,712 s transcribed). The file is removed so nothing downstream reads it.
+     *
+     * @throws TranscriptionException
+     */
+    private function assertCoversSource(string $derivedPath, float $expectedSeconds, string $what): void
+    {
+        $actualSeconds = $this->containerDuration($derivedPath);
+
+        if ($actualSeconds >= $expectedSeconds - self::DERIVED_AUDIO_SHORTFALL_SECONDS) {
+            return;
+        }
+
+        @unlink($derivedPath);
+
+        throw new TranscriptionException(sprintf(
+            '%s is %.1f s, shorter than its source (%.1f s); the source read ended early',
+            $what,
+            $actualSeconds,
+            $expectedSeconds,
+        ));
+    }
+
+    /**
+     * The container's own duration, which video sources carry where their audio stream may not.
+     *
+     * A WebM pulled down as a YouTube backup declares none at all (full pass 2026-10-10, run 929),
+     * so its video packets are counted instead, as curation measures those recordings.
+     *
+     * @throws TranscriptionException
+     */
+    private function containerDuration(string $filePath): float
+    {
+        try {
+            $duration = FFProbe::create([
+                'ffprobe.binaries' => config('media-processing.ffmpeg.ffprobe_path'),
+                'timeout' => 60,
+            ])->format($filePath)->get('duration');
+        } catch (Exception $e) {
+            throw new TranscriptionException('Failed to read duration: '.$e->getMessage(), 0, $e);
+        }
+
+        if (is_numeric($duration)) {
+            return (float) $duration;
+        }
+
+        return $this->packetCountedDuration->seconds($filePath)
+            ?? throw new TranscriptionException("Failed to read duration of {$filePath}");
     }
 
     /**

@@ -73,6 +73,32 @@ class ServiceStructureClassifiedSectionsTest extends TestCase
     }
 
     #[Test]
+    public function section_summaries_are_mapped_and_persisted(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
+        $this->coveringSegments($log);
+
+        $summary = 'The sermon explains God’s faithfulness from Joshua chapter one.';
+        $structure = ServiceStructure::fromSections([
+            $this->section('sermon', 600.0, 2200.0, summary: $summary),
+        ], model: 'gpt-5');
+
+        $classified = $structure->toClassifiedSections($log);
+
+        $this->assertSame($summary, $classified[0]['summary']);
+        $this->assertSame($summary, $classified[0]['metadata']['summary']);
+
+        app(ServiceSectionSyncService::class)->sync($log, $classified);
+
+        $section = ServiceSection::query()
+            ->where('media_processing_log_id', $log->id)
+            ->firstOrFail();
+
+        $this->assertSame($summary, $section->summary);
+        $this->assertSame($summary, $section->metadata['summary']);
+    }
+
+    #[Test]
     public function a_section_with_no_overlapping_segment_gets_a_synthesised_one(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->pending()->create();
@@ -140,11 +166,11 @@ class ServiceStructureClassifiedSectionsTest extends TestCase
 
         $this->assertSame('service_sections', $plan['source']);
         $this->assertSame(420.0, $plan['segments'][0]['start_time'], 'The paired reading opens the extraction.');
-        $this->assertSame(2200.0, $plan['segments'][array_key_last($plan['segments'])]['end_time']);
+        $this->assertSame(2200.0, $plan['segments'][array_key_last($plan['segments'])]['end_time'], 'The last span stops at the sermon section boundary.');
     }
 
     #[Test]
-    public function a_low_confidence_sermon_falls_back_to_the_baseline_gate(): void
+    public function a_low_confidence_sermon_keeps_its_named_spans_and_requires_review(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->pending()->create([
             'sermon_start_time' => 600.0,
@@ -158,8 +184,10 @@ class ServiceStructureClassifiedSectionsTest extends TestCase
 
         $plan = app(SermonExtractionPlanResolver::class)->resolve($log);
 
-        $this->assertSame('baseline', $plan['mode']);
-        $this->assertSame('processing_log', $plan['source']);
+        // Reading and sermon 10 s apart with nothing between meet: two parts, no cut (amended D1).
+        $this->assertSame('concat_spans', $plan['mode']);
+        $this->assertTrue($plan['metadata']['requires_review']);
+        $this->assertSame('service_sections', $plan['source']);
     }
 
     #[Test]
@@ -217,6 +245,10 @@ class ServiceStructureClassifiedSectionsTest extends TestCase
                 $cases["{$type} {$flag}"] = [$type, $flag, false];
             }
         }
+
+        // Operator 2026-11-27: a reading makes no clip, so its low confidence alone asks nothing; a
+        // sermon that cuts it asks instead (`sermon_reading_bounds_unconfirmed`).
+        $cases['bible_reading structure_low_confidence'] = ['bible_reading', 'structure_low_confidence', false];
 
         foreach (array_merge($actionableTypes, $fillerTypes) as $type) {
             $cases["{$type} inversion"] = [$type, 'structure_oos_cross_type_inversion', false];
@@ -341,6 +373,21 @@ class ServiceStructureClassifiedSectionsTest extends TestCase
         ];
     }
 
+    #[Test]
+    public function a_short_talk_records_its_proposal_and_every_other_section_clears_it(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create();
+        $talk = ServiceStructureSection::fromArray([
+            'type' => 'short_talk', 'start_time' => 130.0, 'end_time' => 400.0, 'confidence' => 0.9, 'talk_type' => 'testimony',
+        ]);
+        $structure = ServiceStructure::fromSections([$this->section('welcome', 0.0, 120.0), $talk], [], 'gpt-5');
+
+        $classified = $structure->toClassifiedSections($log);
+
+        $this->assertNull($classified[0]['metadata']['talk_type']);
+        $this->assertSame(['proposed' => 'testimony'], $classified[1]['metadata']['talk_type']);
+    }
+
     private function structure(
         ?int $sermonItemId = null,
         ?int $readingItemId = null,
@@ -363,6 +410,7 @@ class ServiceStructureClassifiedSectionsTest extends TestCase
         ?string $readingReference = null,
         ?string $songTitle = null,
         ?string $sermonReference = null,
+        ?string $summary = null,
     ): ServiceStructureSection {
         $section = ServiceStructureSection::fromArray([
             'type' => $type,
@@ -373,6 +421,7 @@ class ServiceStructureClassifiedSectionsTest extends TestCase
             'reading_reference' => $readingReference,
             'song_title' => $songTitle,
             'sermon_reference' => $sermonReference,
+            'summary' => $summary,
         ]);
 
         assert($section instanceof ServiceStructureSection);

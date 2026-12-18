@@ -23,6 +23,9 @@ class RmsAnalysisService
     /** Minimum duration (seconds) for a loud section to be considered a distinct event. */
     private const float DEFAULT_MIN_SECTION_DURATION = 30.0;
 
+    /** RMS level (dB) substituted for FFmpeg's `-inf` by {@see parseRmsLevel()}. */
+    private const float DIGITAL_SILENCE_RMS = -999.0;
+
     private const string PTS_TIME_PATTERN = '/pts_time:(\d+(?:\.\d+)?)/';
 
     private const string RMS_LEVEL_PATTERN = '/lavfi\.astats\.Overall\.RMS_level=(-?\d+(?:\.\d+)?|-inf)/';
@@ -90,15 +93,29 @@ class RmsAnalysisService
     public function calculateSegmentRms(float $startTime, float $endTime, array $rmsData): array
     {
         $segmentRms = [];
+        $windowSampleCount = 0;
 
         foreach ($rmsData as $data) {
-            if ($data['time'] >= $startTime && $data['time'] <= $endTime && $data['rms'] > -999.0) {
-                $segmentRms[] = $data['rms'];
+            if ($data['time'] >= $startTime && $data['time'] <= $endTime) {
+                $windowSampleCount++;
+
+                if (! $this->isDigitalSilence($data['rms'])) {
+                    $segmentRms[] = $data['rms'];
+                }
             }
         }
 
         if (empty($segmentRms)) {
-            // Fallback values representing a quiet but not silent segment.
+            if ($windowSampleCount > 0) {
+                // Every sample in this window is digital silence (-inf). This is a
+                // different condition from no samples at all: report it honestly
+                // rather than fabricating a "quiet but not silent" level, which
+                // would misclassify true silence as ordinary speech.
+                return ['avg' => self::DIGITAL_SILENCE_RMS, 'peak' => self::DIGITAL_SILENCE_RMS];
+            }
+
+            // No RMS samples fall in this window at all — fallback values
+            // representing a quiet but not silent segment.
             return ['avg' => -50.0, 'peak' => -40.0];
         }
 
@@ -109,6 +126,30 @@ class RmsAnalysisService
             'avg' => round($avgRms, 1),
             'peak' => round($peakRms, 1),
         ];
+    }
+
+    /**
+     * Whether an RMS dataset has samples and every one of them is digital
+     * silence (-inf, mapped to -999.0 by {@see parseRmsLevel()}).
+     *
+     * An empty dataset is a different condition — no data was captured at
+     * all — and is deliberately not reported as silence here.
+     *
+     * @param  list<array{time: float, rms: float}>  $rmsData  Dataset from extractRmsData()
+     */
+    public function isEntirelySilent(array $rmsData): bool
+    {
+        if ($rmsData === []) {
+            return false;
+        }
+
+        foreach ($rmsData as $data) {
+            if (! $this->isDigitalSilence($data['rms'])) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -445,10 +486,24 @@ class RmsAnalysisService
     private function parseRmsLevel(string $line): ?float
     {
         if (preg_match(self::RMS_LEVEL_PATTERN, $line, $matches)) {
-            return $matches[1] === '-inf' ? -999.0 : (float) $matches[1];
+            return $matches[1] === '-inf' ? self::DIGITAL_SILENCE_RMS : (float) $matches[1];
         }
 
         return null;
+    }
+
+    /**
+     * Whether a parsed level is the exact digital-silence sentinel.
+     *
+     * Deliberately an identity comparison rather than `<= -999.0`. The pattern
+     * accepts any numeric level, so a threshold would let an unexpected value
+     * such as `-1000.0` be reported as digital silence and exclude a service
+     * that has real audio. Silence exclusion is terminal, so a false positive
+     * silently skips a real recording.
+     */
+    public function isDigitalSilence(float $rms): bool
+    {
+        return $rms === self::DIGITAL_SILENCE_RMS;
     }
 
     /**

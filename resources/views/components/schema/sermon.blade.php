@@ -9,6 +9,7 @@
 
     $transcript = $sermonView['transcript'] ?? null;
     $duration = $sermonView['duration_iso8601'] ?? null;
+    $audioDuration = $sermonView['audio_duration_iso8601'] ?? $duration;
     $preacherName = $sermonView['preacher_name'];
     $thumbnailUrl = $sermonView['thumbnail_url'] ?: asset('images/Primary.png');
     $datePublished = $sermon->date->toIso8601String();
@@ -133,7 +134,9 @@
             'name' => $sermon->title,
             'url' => $sermonView['canonical_url'],
             'contentUrl' => $sermonView['audio_url'],
-            'description' => $metaDescription,
+            'description' => $sermon->partial_recording
+                ? 'Only part of this '.Str::lower($sermon->content_type->label()).' was recorded. '.$metaDescription
+                : $metaDescription,
             'thumbnailUrl' => $thumbnailUrl,
             'encodingFormat' => 'audio/mpeg',
             'uploadDate' => $datePublished,
@@ -142,8 +145,8 @@
             'publisher' => $schema['publisher'],
         ];
 
-        if ($duration) {
-            $schema['audio']['duration'] = $duration;
+        if ($audioDuration) {
+            $schema['audio']['duration'] = $audioDuration;
         }
 
         if ($transcript) {
@@ -152,6 +155,8 @@
     }
 @endphp
 
+@if (app(\App\Services\Sermon\SermonExposurePolicy::class)->isTypePublic($sermon->content_type))
 <script type="application/ld+json">
     {!! json_encode($schema, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
 </script>
+@endif

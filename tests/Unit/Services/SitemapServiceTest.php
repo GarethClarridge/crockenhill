@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Enums\SermonService;
+use App\Models\ChurchService;
+use App\Models\ChurchServiceItem;
 use App\Models\Meeting;
 use App\Models\Page;
 use App\Models\Preacher;
@@ -28,6 +31,8 @@ class SitemapServiceTest extends TestCase
         Sermon::query()->delete();
         Preacher::query()->delete();
         Page::query()->delete();
+        ChurchServiceItem::query()->forceDelete();
+        ChurchService::query()->delete();
 
         $exposurePolicy = $this->createStub(SermonExposurePolicy::class);
         $sermonRepository = $this->createStub(SermonRepository::class);
@@ -104,7 +109,7 @@ class SitemapServiceTest extends TestCase
         $filePath = tempnam(sys_get_temp_dir(), 'sitemap').'.xml';
 
         $exposurePolicy = $this->createStub(SermonExposurePolicy::class);
-        $exposurePolicy->method('childrensTalksArePublic')->willReturn(false);
+        $exposurePolicy->method('isTypePublic')->willReturn(false);
 
         $sermonRepository = $this->createStub(SermonRepository::class);
         $sermonRepository->method('getSermonsByService')->willReturn(collect());
@@ -135,5 +140,71 @@ class SitemapServiceTest extends TestCase
                 unlink($filePath);
             }
         }
+    }
+
+    #[Test]
+    public function generate_excludes_the_authenticated_service_archive(): void
+    {
+        config(['church.services.public_from' => '2000-01-01']);
+
+        $listed = ChurchService::factory()->create([
+            'date' => '2026-06-14',
+            'service' => SermonService::Morning,
+        ]);
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $listed->id,
+            'position' => 1,
+            'title' => 'Romans 8:28-39',
+            'type' => 'bibles',
+        ]);
+
+        $withheld = ChurchService::factory()->create([
+            'date' => '2026-06-14',
+            'service' => SermonService::Evening,
+        ]);
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $withheld->id,
+            'position' => 1,
+            'title' => 'ChurchNotices.odp',
+            'type' => 'presentations',
+        ]);
+
+        $filePath = tempnam(sys_get_temp_dir(), 'sitemap').'.xml';
+
+        $service = $this->getMockBuilder(SitemapService::class)
+            ->setConstructorArgs([
+                $this->createStub(SermonExposurePolicy::class),
+                $this->stubbedSermonRepository(),
+                $this->createStub(SermonSitemapPresenter::class),
+            ])
+            ->onlyMethods(['getFilePath'])
+            ->getMock();
+
+        $service->method('getFilePath')->willReturn($filePath);
+
+        try {
+            $service->generate();
+
+            $xml = file_get_contents($filePath);
+
+            $this->assertStringNotContainsString('/church/services/2026-06-14/morning', $xml);
+            $this->assertStringNotContainsString('/church/services/2026-06-14/evening', $xml);
+            $this->assertStringNotContainsString(route('church.services.index'), $xml);
+        } finally {
+            if (file_exists($filePath)) {
+                unlink($filePath);
+            }
+        }
+    }
+
+    private function stubbedSermonRepository(): SermonRepository
+    {
+        $sermonRepository = $this->createStub(SermonRepository::class);
+        $sermonRepository->method('getSermonsByService')->willReturn(collect());
+        $sermonRepository->method('getExistingSeries')->willReturn([]);
+        $sermonRepository->method('getSeriesForDisplay')->willReturn([]);
+        $sermonRepository->method('getExistingScriptureBooks')->willReturn(collect());
+
+        return $sermonRepository;
     }
 }

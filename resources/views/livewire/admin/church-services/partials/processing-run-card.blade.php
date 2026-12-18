@@ -1,53 +1,66 @@
 @php
     /** @var \App\Data\ChurchServiceProcessingRunView $processingRunView */
-
     $run = $processingRunView->run;
 @endphp
 
-<div class="rounded-lg border border-gray-200 p-4" id="processing-run-{{ $run->id }}" wire:key="processing-run-{{ $run->id }}">
-    @include('livewire.admin.church-services.partials.processing-run-header', [
-        'processingRunView' => $processingRunView,
+<div id="processing-run-{{ $run->id }}" wire:key="processing-run-{{ $run->id }}" class="space-y-4">
+    @if($processingRunView->isWaitingForSections())
+        <p class="rounded-lg bg-sky-50 px-4 py-3 text-sm text-sky-800" role="status">
+            Sections are not available yet. Processing is still in progress.
+        </p>
+    @elseif($processingRunView->isFailedWithoutSections())
+        <p class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
+            No sections were produced from this upload.
+        </p>
+    @elseif(! $processingRunView->hasClassifiedSections())
+        <p class="text-sm text-gray-500">We couldn’t identify any parts of this recording.</p>
+    @endif
+
+    @include('livewire.admin.church-services.partials.service-flow', [
+        'serviceFlow' => $processingRunView->serviceFlow,
     ])
 
-    @if($processingRunView->hasProcessingTimeline())
-        @include('livewire.admin.church-services.partials.processing-step-timeline', [
-            'processingTimeline' => $processingRunView->processingTimeline,
-        ])
-    @endif
+    <details class="rounded-lg border border-gray-200 bg-gray-50">
+        <summary class="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal">
+            Technical processing details
+        </summary>
+        <div class="space-y-4 border-t border-gray-200 p-4">
+            <p class="text-sm">Uploaded {{ $run->created_at?->format('j F Y H:i') }} · {{ $run->status->label() }}</p>
+            @if($run->error_message)
+                <p class="break-words text-sm">{{ $run->error_message }}</p>
+            @endif
+            <dl class="grid gap-3 text-xs sm:grid-cols-2">
+                <div>
+                    <dt class="text-gray-500">Run ID</dt>
+                    <dd class="break-all font-mono text-gray-800">{{ $run->processing_id }}</dd>
+                </div>
+                @if($run->original_filename)
+                    <div>
+                        <dt class="text-gray-500">Source filename</dt>
+                        <dd class="break-all text-gray-800">{{ $run->original_filename }}</dd>
+                    </div>
+                @endif
+            </dl>
 
-    @if($processingRunView->needsSermonReview && isset($segmentConfirmations[$run->id]))
-        <div class="mt-3">
-            <p class="mb-2 flex items-center gap-1.5 text-sm font-medium text-gray-900">
-                <x-heroicon-o-check-circle class="h-4 w-4 text-amber-500" aria-hidden="true" />
-                Confirm the sermon segment
-            </p>
-            @include('livewire.admin.church-services.partials.segment-confirmation', [
-                'segments' => $segmentConfirmations[$run->id]['segments'],
-                'confirmedSegmentId' => $segmentConfirmations[$run->id]['confirmed_segment_id'],
-                'requiresReview' => true,
-                'sourceAvailable' => $segmentConfirmations[$run->id]['source_available'],
-                'confirming' => false,
-                'confirmCall' => fn ($segment): string => "confirmRunSegment({$run->id}, {$segment->id})",
-                'returnLink' => null,
-            ])
+            @if($processingRunView->hasProcessingTimeline())
+                @include('livewire.admin.church-services.partials.processing-step-timeline', [
+                    'processingTimeline' => $processingRunView->processingTimeline,
+                ])
+            @endif
+
+            <div class="border-t border-gray-200 pt-4">
+                <x-form-button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    icon="trash"
+                    wire:click="deleteUpload({{ $run->id }})"
+                    wire:target="deleteUpload({{ $run->id }})"
+                    wire:confirm="Delete this livestream upload? This will remove the processing run, projected service items, and any sermons or assets created from it."
+                >
+                    Delete upload
+                </x-form-button>
+            </div>
         </div>
-    @endif
-
-    @if($processingRunView->isWaitingForSections())
-        <p class="text-sm text-gray-500">Sections not yet available — processing is still in progress.</p>
-    @elseif(! $processingRunView->hasClassifiedSections())
-        <p class="text-sm text-gray-500">No classified sections available for this run yet.</p>
-    @else
-        @include('livewire.admin.church-services.partials.service-flow', [
-            'serviceFlow' => $processingRunView->serviceFlow,
-        ])
-
-        @include('livewire.admin.church-services.partials.timeline-alignment-table', [
-            'serviceTimeline' => $processingRunView->serviceTimeline,
-        ])
-
-        @include('livewire.admin.church-services.partials.processing-run-review-actions', [
-            'processingRunView' => $processingRunView,
-        ])
-    @endif
+    </details>
 </div>

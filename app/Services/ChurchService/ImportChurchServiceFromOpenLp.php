@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
+use App\Actions\IngestChurchServiceSourceRevision;
 use App\Data\OpenLpImportResult;
 use App\Data\OpenLpParseResult;
 use App\Enums\ChurchServiceItemSource;
+use App\Enums\SermonService;
 use App\Models\ChurchService;
+use App\Services\ChurchService\SourceAdapters\OpenLpSourceAdapter;
 use App\Services\Song\OpenLpServiceParser;
 use App\Traits\SanitizesLogData;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -15,6 +18,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 
 class ImportChurchServiceFromOpenLp
 {
@@ -22,29 +26,32 @@ class ImportChurchServiceFromOpenLp
 
     public function __construct(
         private readonly OpenLpServiceParser $parser,
-        private readonly ChurchServiceCanonicalUpdateService $canonicalUpdateService,
-        private readonly ChurchServiceItemSyncService $itemSyncService,
         private readonly ChurchServiceSongLinker $songLinker,
-        private readonly ChurchServiceStructureMergeService $mergeService,
+        private readonly IngestChurchServiceSourceRevision $ingestSourceRevision,
+        private readonly OpenLpSourceAdapter $sourceAdapter,
+        private readonly ChurchServiceIdentityResolver $identityResolver,
     ) {}
 
     /**
      * @throws ModelNotFoundException
      */
-    public function import(UploadedFile $uploadedFile): OpenLpImportResult
-    {
+    public function import(
+        UploadedFile $uploadedFile,
+        ?string $batchHash = null,
+        ?string $resolvedDate = null,
+        ?SermonService $resolvedService = null,
+        ?string $approvedInputHash = null,
+    ): OpenLpImportResult {
         $parsed = $this->parser->parse($uploadedFile);
+        $parsed = $this->withManifestIdentity($parsed, $resolvedDate, $resolvedService);
 
-        $existingService = ChurchService::query()
-            ->where('date', $parsed->date)
-            ->where('service', $parsed->service->value)
-            ->first();
+        $existingService = $this->identityResolver->resolve($parsed->date, $parsed->service);
 
         if ($existingService instanceof ChurchService) {
-            return $this->importIntoExistingService($uploadedFile, $parsed, $existingService);
+            return $this->importIntoExistingService($uploadedFile, $parsed, $existingService, $batchHash, $approvedInputHash);
         }
 
-        return $this->importAsNewService($uploadedFile, $parsed);
+        return $this->importAsNewService($uploadedFile, $parsed, $batchHash, $approvedInputHash);
     }
 
     /**
@@ -54,31 +61,9 @@ class ImportChurchServiceFromOpenLp
         UploadedFile $uploadedFile,
         OpenLpParseResult $parsed,
         ChurchService $existingService,
+        ?string $batchHash,
+        ?string $approvedInputHash,
     ): OpenLpImportResult {
-        try {
-            $existingMetadata = $existingService->import_metadata?->toArray() ?? [];
-
-            // Update import provenance metadata and filename, but defer the source field
-            // update until after the merge decision — if the merge is staged for review the
-            // service items are still livestream-derived and source should reflect that.
-            $existingService->fill([
-                'original_filename' => $uploadedFile->getClientOriginalName(),
-                'import_metadata' => array_replace_recursive($existingMetadata, $parsed->importMetadata),
-            ]);
-            $existingService->save();
-        } catch (UniqueConstraintViolationException) {
-            $existingService = ChurchService::query()
-                ->where('date', $parsed->date)
-                ->where('service', $parsed->service->value)
-                ->firstOrFail();
-        }
-
-        $mergeResult = $this->mergeService->merge(
-            $existingService,
-            $parsed->items,
-            ChurchServiceItemSource::OpenLp,
-        );
-
         $linkResult = [
             'dry_run' => false,
             'processed' => 0,
@@ -90,28 +75,76 @@ class ImportChurchServiceFromOpenLp
             'match_types' => [],
         ];
 
-        if ($mergeResult->wasMerged) {
-            // Only update source to openlp once items have actually been applied.
-            $mergeResult->churchService->forceFill([
-                'source' => ChurchServiceItemSource::OpenLp->value,
-            ])->saveQuietly();
+        $churchService = DB::transaction(function () use ($uploadedFile, $parsed, $existingService, $batchHash, $approvedInputHash, &$linkResult): ChurchService {
+            try {
+                $existingMetadata = $existingService->import_metadata?->toArray() ?? [];
+                $existingService->fill([
+                    'original_filename' => $uploadedFile->getClientOriginalName(),
+                    'import_metadata' => array_replace_recursive($existingMetadata, $parsed->importMetadata),
+                ]);
+                $existingService->save();
+            } catch (UniqueConstraintViolationException) {
+                $existingService = ChurchService::query()
+                    ->where('date', $parsed->date)
+                    ->where('service', $parsed->service->value)
+                    ->firstOrFail();
+            }
 
-            $linkResult = $this->songLinker->linkForService($mergeResult->churchService);
-        }
+            /*
+             * Every plan projects through the evidence projector; the compatibility structure
+             * merge was retired on 2026-12-10 (service review backlog plan, slice 3). A plan that
+             * would delete rows no evidence explains is staged as a merge proposal by the ingest.
+             */
+            $this->ingestSourceRevision->execute(
+                $existingService,
+                $this->sourceAdapter->adapt(
+                    $uploadedFile,
+                    $parsed,
+                    $batchHash,
+                    $approvedInputHash,
+                ),
+            );
+
+            $churchService = $existingService->fresh(['items']) ?? $existingService;
+            $linkResult = $this->songLinker->linkForService($churchService);
+
+            return $churchService;
+        });
 
         Log::warning('Church service imported from OpenLP (existing)', $this->sanitizeArrayForLog([
             'admin_id' => auth()->id(),
-            'church_service_id' => $existingService->id,
+            'church_service_id' => $churchService->id,
             'filename' => $uploadedFile->getClientOriginalName(),
-            'was_merged' => $mergeResult->wasMerged,
         ]));
 
         return new OpenLpImportResult(
-            churchService: $mergeResult->churchService,
+            churchService: $churchService,
             parseResult: $parsed,
             wasCreated: false,
-            syncResult: $mergeResult->syncResult,
+            syncResult: [],
             linkResult: $linkResult,
+        );
+    }
+
+    private function withManifestIdentity(
+        OpenLpParseResult $parsed,
+        ?string $resolvedDate,
+        ?SermonService $resolvedService,
+    ): OpenLpParseResult {
+        if ($resolvedDate === null && ! $resolvedService instanceof SermonService) {
+            return $parsed;
+        }
+
+        if ($resolvedDate === null || ! $resolvedService instanceof SermonService) {
+            throw new InvalidArgumentException('OpenLP manifest identity must specify both date and service.');
+        }
+
+        return new OpenLpParseResult(
+            date: $resolvedDate,
+            service: $resolvedService,
+            items: $parsed->items,
+            needsReview: $parsed->needsReview,
+            importMetadata: $parsed->importMetadata,
         );
     }
 
@@ -121,10 +154,10 @@ class ImportChurchServiceFromOpenLp
     private function importAsNewService(
         UploadedFile $uploadedFile,
         OpenLpParseResult $parsed,
+        ?string $batchHash,
+        ?string $approvedInputHash,
     ): OpenLpImportResult {
-        $beforeSnapshot = [];
         $wasCreated = false;
-        $syncResult = [];
         $linkResult = [
             'dry_run' => false,
             'processed' => 0,
@@ -137,7 +170,7 @@ class ImportChurchServiceFromOpenLp
         ];
 
         try {
-            $churchService = DB::transaction(function () use ($uploadedFile, $parsed, &$wasCreated, &$syncResult, &$linkResult): ChurchService {
+            $churchService = DB::transaction(function () use ($uploadedFile, $parsed, $batchHash, $approvedInputHash, &$wasCreated, &$linkResult): ChurchService {
                 $churchService = ChurchService::query()->firstOrNew([
                     'date' => $parsed->date,
                     'service' => $parsed->service->value,
@@ -154,25 +187,22 @@ class ImportChurchServiceFromOpenLp
                 ]);
                 $churchService->save();
 
-                $syncResult = $this->itemSyncService->sync($churchService, $parsed->items, ChurchServiceItemSource::OpenLp);
+                $this->ingestSourceRevision->execute(
+                    $churchService,
+                    $this->sourceAdapter->adapt($uploadedFile, $parsed, $batchHash, $approvedInputHash),
+                );
                 $linkResult = $this->songLinker->linkForService($churchService);
 
-                return $churchService;
+                return $churchService->fresh(['items']) ?? $churchService;
             });
         } catch (UniqueConstraintViolationException) {
             $churchService = ChurchService::query()
                 ->where('date', $parsed->date)
                 ->where('service', $parsed->service->value)
                 ->firstOrFail();
-            $wasCreated = false;
-        }
 
-        $churchService = $this->canonicalUpdateService->finalize(
-            $churchService,
-            $beforeSnapshot,
-            ChurchServiceItemSource::OpenLp,
-            $syncResult,
-        );
+            return $this->importIntoExistingService($uploadedFile, $parsed, $churchService, $batchHash, $approvedInputHash);
+        }
 
         Log::warning('Church service imported from OpenLP (new)', $this->sanitizeArrayForLog([
             'admin_id' => auth()->id(),
@@ -184,7 +214,7 @@ class ImportChurchServiceFromOpenLp
             churchService: $churchService,
             parseResult: $parsed,
             wasCreated: $wasCreated,
-            syncResult: $syncResult,
+            syncResult: [],
             linkResult: $linkResult,
         );
     }

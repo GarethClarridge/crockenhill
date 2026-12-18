@@ -1,11 +1,22 @@
 name: Rollback
 
+# Returns production to a release that has already passed every check, using
+# the same procedure as a deploy (scripts/release.sh) without the backup and
+# migrations. The schema is left as it is: a database restore stays manual
+# (docs/operations/production.md). Kept manual until schema and queued-job
+# compatibility across releases are demonstrated (D6 of
+# docs/plans/DEPLOYMENT-IMPROVEMENTS-2026-12-15.md).
+
 on:
   workflow_dispatch:
     inputs:
-      image_tag:
-        description: Git SHA image tag to redeploy.
-        required: true
+      target:
+        description: >-
+          Leave empty for the default (the previous successful release, or the
+          last known-good one after a failed deploy), or give previous,
+          last-good, or the full git SHA of a recorded release.
+        required: false
+        default: ''
         type: string
       confirm:
         description: Type "rollback" to confirm.
@@ -15,13 +26,10 @@ on:
 permissions:
   contents: read
 
+# Shared with the deploy job: one production change at a time.
 concurrency:
   group: production
   cancel-in-progress: false
-
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   rollback:
@@ -33,13 +41,27 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Confirm rollback request
+        id: request
+        env:
+          CONFIRM: ${{ inputs.confirm }}
         run: |
-          if [ "${{ inputs.confirm }}" != "rollback" ]; then
+          set -euo pipefail
+
+          if [ "$CONFIRM" != "rollback" ]; then
             echo "Rollback confirmation did not match."
             exit 1
           fi
 
-      - name: Prepare remote smoke script directory
+          # The release script and approved compose checksum come from this
+          # checkout, so they must be master's.
+          if [ "$GITHUB_REF" != "refs/heads/master" ]; then
+            echo "::error::Run the rollback from master, not ${GITHUB_REF}."
+            exit 1
+          fi
+
+          echo "approved_compose=$(cut -d' ' -f1 docker/production/compose.sha256)" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare remote script directory
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.PROD_HOST }}
@@ -47,59 +69,37 @@ jobs:
           key: ${{ secrets.PROD_SSH_KEY }}
           script: mkdir -p /srv/crockenhill/scripts
 
-      - name: Upload post-deploy smoke script
+      - name: Upload release scripts
         uses: appleboy/scp-action@v1
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
           key: ${{ secrets.PROD_SSH_KEY }}
-          source: scripts/post-deploy-smoke.sh
+          source: scripts/release.sh,scripts/post-deploy-smoke.sh
           target: /srv/crockenhill/scripts
           strip_components: 1
           overwrite: true
 
-      - name: Redeploy selected image
+      - name: Roll back
         uses: appleboy/ssh-action@v1
         env:
-          IMAGE_TAG: ${{ inputs.image_tag }}
+          ROLLBACK_TARGET: ${{ inputs.target }}
+          APPROVED_COMPOSE_SHA256: ${{ steps.request.outputs.approved_compose }}
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
           key: ${{ secrets.PROD_SSH_KEY }}
           command_timeout: 60m
-          envs: IMAGE_TAG
+          envs: ROLLBACK_TARGET,APPROVED_COMPOSE_SHA256
           script: |
             set -eu
             cd /srv/crockenhill
-
-            chmod +x ./scripts/post-deploy-smoke.sh
-
-            export IMAGE_TAG
-            echo "Rolling back to app image tag: ${IMAGE_TAG}"
-
-            docker compose -f docker-compose.prod.yml --env-file .env.production pull app
-            docker compose -f docker-compose.prod.yml --env-file .env.production up -d
-            docker compose -f docker-compose.prod.yml --env-file .env.production exec -T app \
-              php artisan optimize --except=views
-
-            # Pre-build public/sitemap.xml before the canaries run. public/ is on the
-            # container's ephemeral layer, so a rolled-back image starts with no
-            # sitemap file; nginx serves it statically, so the canary would otherwise
-            # have to generate it synchronously within curl's 20s budget.
-            docker compose -f docker-compose.prod.yml --env-file .env.production exec -T app \
-              php artisan sitemap:generate
-
-            if [ -f .env.production ]; then
-              set -a
-              . ./.env.production
-              set +a
+            chmod +x ./scripts/release.sh ./scripts/post-deploy-smoke.sh
+            if [ -n "$ROLLBACK_TARGET" ]; then
+              ./scripts/release.sh rollback "$ROLLBACK_TARGET"
+            else
+              ./scripts/release.sh rollback
             fi
-
-            # Canaries hit the real public edge (Caddy vhost + TLS) via APP_URL —
-            # the same origin the continuous checker uses. The /up liveness probe
-            # stays on localhost.
-            : "${APP_URL:?Missing APP_URL in .env.production}"
-            CANARY_BASE_URL="${APP_URL}" ./scripts/post-deploy-smoke.sh
 
       - name: Summarise rollback
         if: always()
@@ -107,8 +107,8 @@ jobs:
           {
             echo "### Production Rollback"
             echo ""
-            echo "- Requested image tag: ${{ inputs.image_tag }}"
+            echo "- Requested target: ${{ inputs.target || 'default' }}"
             echo "- Result: ${{ job.status }}"
             echo ""
-            echo "Database restore is deliberately manual. This workflow only redeploys an application image."
+            echo "Database restore is deliberately manual. This workflow only returns the app to a recorded release."
           } >> "$GITHUB_STEP_SUMMARY"

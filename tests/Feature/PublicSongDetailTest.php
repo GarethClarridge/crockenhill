@@ -13,6 +13,7 @@ use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
+use App\Models\SongUsageReport;
 use App\Models\SongVideo;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -145,8 +146,32 @@ class PublicSongDetailTest extends TestCase
         $response->assertSee('Amazing Grace');
         $response->assertDontSee('Amazing Grace (OoS Only)');
         $response->assertSee('Used in 2 services');
+        $response->assertSee(route('church.services.show', ['date' => '2026-02-16', 'service' => 'evening']), false);
+        $response->assertSee(route('church.services.show', ['date' => '2026-02-09', 'service' => 'morning']), false);
         $response->assertSee('Last sung 16 February 2026');
         $response->assertSee('Title in Service');
+    }
+
+    #[Test]
+    public function date_only_usage_is_labelled_without_linking_to_an_invented_service(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $song = Song::factory()->create(['slug' => 'historic-hymn']);
+        SongUsageReport::factory()->create([
+            'song_id' => $song->id,
+            'used_on' => '2007-06-17',
+            'reported_service' => null,
+            'reported_title' => 'Historic hymn title',
+        ]);
+
+        $this->get(route('church.songs.show', $song->slug))
+            ->assertOk()
+            ->assertSee('17 Jun 2007')
+            ->assertSee('Service not recorded')
+            ->assertSee('Historic hymn title')
+            ->assertSee('Used in 1 service')
+            ->assertDontSee('/church/services/2007-06-17', false);
     }
 
     #[Test]
@@ -172,7 +197,7 @@ class PublicSongDetailTest extends TestCase
 
         $song = Song::factory()->create(['title' => 'In Christ Alone']);
 
-        SongVideo::factory()->create([
+        $video = SongVideo::factory()->create([
             'song_id' => $song->id,
             'video_file_path' => 'sermons/songs/'.$song->id.'/test-video.mp4',
             'recorded_date' => '2026-03-01',
@@ -182,7 +207,22 @@ class PublicSongDetailTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('<video', false);
-        $response->assertSee('sermons/songs/'.$song->id.'/test-video.mp4', false);
+        $response->assertSee(route('church.song-videos.show', $video), false);
+        $response->assertDontSee('test-video.mp4', false);
+    }
+
+    /** E25: a clip recorded partly very quietly says so beside the player, as a partly recorded talk does. */
+    #[Test]
+    public function a_quietly_recorded_clip_says_so_beside_the_player(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $quiet = Song::factory()->create(['title' => 'From Heaven You Came']);
+        $loud = Song::factory()->create(['title' => 'In Christ Alone']);
+        SongVideo::factory()->create(['song_id' => $quiet->id, 'video_file_path' => 'sermons/songs/quiet.mp4', 'quiet_recording' => true]);
+        SongVideo::factory()->create(['song_id' => $loud->id, 'video_file_path' => 'sermons/songs/loud.mp4']);
+
+        $this->get(route('church.songs.show', $quiet->slug))->assertOk()->assertSee('Part of this song was recorded very quietly.');
+        $this->get(route('church.songs.show', $loud->slug))->assertOk()->assertDontSee('recorded very quietly');
     }
 
     #[Test]
@@ -212,7 +252,7 @@ class PublicSongDetailTest extends TestCase
             'is_featured' => false,
         ]);
 
-        SongVideo::factory()->featured()->create([
+        $featured = SongVideo::factory()->featured()->create([
             'song_id' => $song->id,
             'video_file_path' => 'sermons/songs/'.$song->id.'/featured.mp4',
             'recorded_date' => '2026-01-01',
@@ -221,7 +261,8 @@ class PublicSongDetailTest extends TestCase
         $response = $this->get(route('church.songs.show', $song->slug));
 
         $response->assertOk();
-        $response->assertSee('sermons/songs/'.$song->id.'/featured.mp4', false);
+        $response->assertSee(route('church.song-videos.show', $featured), false);
+        $response->assertDontSee('featured.mp4', false);
         $response->assertDontSee('recent.mp4', false);
     }
 

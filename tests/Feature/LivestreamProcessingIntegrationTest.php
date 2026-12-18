@@ -8,22 +8,28 @@ use App\Enums\LivestreamSegmentClassification;
 use App\Enums\SermonSourceType;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
+use App\Jobs\ClassifyServiceAudio;
 use App\Jobs\CleanupTemporaryFiles;
+use App\Jobs\CreateSermonTranscriptFromService;
 use App\Jobs\DetectServiceStructure;
-use App\Jobs\EnhanceAudio;
+use App\Jobs\ExtendSongsOverOwnLyrics;
 use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateRmsLog;
 use App\Jobs\GenerateThumbnail;
 use App\Jobs\IdentifySpeaker;
+use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
-use App\Jobs\PerformVisualAnalysis;
+use App\Jobs\MergeSongContinuations;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\ProjectLivestreamServiceStructure;
+use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\ProposeSectionTalkTypes;
+use App\Jobs\PublishWeeklySermon;
 use App\Jobs\SendCompletionNotification;
 use App\Jobs\SubmitToProcessing;
-use App\Jobs\TranscribeAudio;
 use App\Jobs\TranscribeFullService;
+use App\Jobs\TranscribeOutputEdges;
 use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -115,13 +121,11 @@ class LivestreamProcessingIntegrationTest extends TestCase
         $processing = MediaProcessingLog::where('processing_id', $result->processingId)->first();
         $this->assertTrue(Storage::exists($processing->source_file_path));
 
-        // Verify PerformVisualAnalysis and GenerateRmsLog are dispatched as a batch (parallel phase)
+        // Verify RMS generation is dispatched in the parallel phase
         Bus::assertBatched(function (PendingBatch $batch) {
             $classes = $batch->jobs->map(fn ($job) => get_class($job))->all();
 
-            return in_array(PerformVisualAnalysis::class, $classes)
-                && in_array(GenerateRmsLog::class, $classes)
-                && count($classes) === 2;
+            return $classes === [GenerateRmsLog::class];
         });
     }
 
@@ -181,19 +185,27 @@ class LivestreamProcessingIntegrationTest extends TestCase
         Bus::assertChained([
             AnalyzeSegments::class,
             TranscribeFullService::class,
+            ClassifyServiceAudio::class,
             DetectServiceStructure::class,
             ProjectLivestreamServiceStructure::class,
             MatchSongsFromTranscript::class,
+            MergeSongContinuations::class,
+            ExtendSongsOverOwnLyrics::class,
+            ProjectLivestreamServiceStructure::class,
+            MarkPlayedRecordings::class,
+            ProposeSectionTalkTypes::class,
+            TranscribeOutputEdges::class,
             ExtractSermon::class,
             SubmitToProcessing::class,
-            EnhanceAudio::class,
             IdentifySpeaker::class,
-            TranscribeAudio::class,
+            CreateSermonTranscriptFromService::class,
             ProcessTranscriptWithAI::class,
             AssessSermonVideoQuality::class,
             GenerateThumbnail::class,
             PrepareSectionPublicationCandidates::class,
+            PublishWeeklySermon::class,
             SendCompletionNotification::class,
+            PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,
         ]);
     }

@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Presenters;
 
-use App\Enums\SermonContentType;
 use App\Enums\SermonService;
 use App\Enums\SermonVideoQualityStatus;
 use App\Enums\SermonVideoVisibilityOverride;
+use App\Enums\TalkType;
 use App\Models\Preacher;
 use App\Models\ScripturePassage;
 use App\Models\Sermon;
@@ -58,6 +58,18 @@ class SermonViewPresenterTest extends TestCase
         $sermon = Sermon::factory()->make(['duration' => 2700]); // 45 minutes
 
         $this->assertSame('PT45M', $this->presenter->durationIso8601($sermon));
+    }
+
+    /** The audio object describes the MP3, which can be shorter than the video (review finding 5). */
+    #[Test]
+    public function audio_duration_iso8601_is_the_mp3s_length_and_falls_back_to_the_sermons(): void
+    {
+        $split = Sermon::factory()->make(['duration' => 2700, 'audio_duration' => 2640.6]);
+        $older = Sermon::factory()->make(['duration' => 2700, 'audio_duration' => null]);
+
+        $this->assertSame('PT44M', $this->presenter->audioDurationIso8601($split));
+        $this->assertSame('PT45M', $this->presenter->durationIso8601($split), 'the video keeps its own length');
+        $this->assertSame('PT45M', $this->presenter->audioDurationIso8601($older));
     }
 
     #[Test]
@@ -152,10 +164,10 @@ class SermonViewPresenterTest extends TestCase
 
         $this->assertStringContainsString('/storage/sermons/test.mp3', $presented['audio_url'] ?? '');
         $this->assertStringContainsString('?v=', $presented['audio_url'] ?? '');
-        $this->assertSame('http://localhost/christ/sermons/2026/02/presented-sermon', $presented['canonical_url']);
+        $this->assertSame('http://localhost/christ/talks/2026/02/presented-sermon', $presented['canonical_url']);
         $this->assertStringContainsString('/storage/thumbnails/test.jpg', $presented['card_thumbnail_url'] ?? '');
-        $this->assertSame('http://localhost/christ/sermons/preachers/test-preacher', $presented['preacher_url']);
-        $this->assertSame('http://localhost/christ/sermons/presented-sermon', $presented['public_url']);
+        $this->assertSame('http://localhost/christ/talks/preachers/test-preacher', $presented['preacher_url']);
+        $this->assertSame('http://localhost/christ/talks/2026/02/presented-sermon', $presented['public_url']);
         $this->assertStringContainsString('/storage/thumbnails/test.jpg', $presented['thumbnail_url'] ?? '');
         $this->assertStringContainsString('?v=', $presented['thumbnail_url'] ?? '');
         $this->assertSame('Transcript body', $presented['transcript']);
@@ -189,6 +201,7 @@ class SermonViewPresenterTest extends TestCase
         $sermon = Sermon::factory()->create();
 
         $this->assertSame([
+            'audio_duration_iso8601',
             'audio_url',
             'canonical_url',
             'card_thumbnail_url',
@@ -283,7 +296,7 @@ class SermonViewPresenterTest extends TestCase
         ]);
 
         $slimmed = Sermon::query()
-            ->select(['id', 'slug', 'thumbnail_file_path', 'date', 'content_type', 'video_quality_status', 'video_visibility_override'])
+            ->select(['id', 'slug', 'thumbnail_file_path', 'date', 'content_type', 'publication_state', 'asset_disk', 'video_quality_status', 'video_visibility_override'])
             ->where('slug', 'slimmed-query-sermon')
             ->first();
 
@@ -308,7 +321,7 @@ class SermonViewPresenterTest extends TestCase
 
         $this->assertNull($presented['audio_url']);
         $this->assertNull($presented['card_thumbnail_url']);
-        $this->assertSame('http://localhost/christ/sermons/preachers/john-doe', $presented['preacher_url']);
+        $this->assertSame('http://localhost/christ/talks/preachers/john-doe', $presented['preacher_url']);
         $this->assertNull($presented['thumbnail_url']);
         $this->assertNull($presented['transcript']);
         $this->assertNull($presented['video_url']);
@@ -382,28 +395,35 @@ class SermonViewPresenterTest extends TestCase
         $this->assertStringContainsString('/storage/sermons/test.mp4', $presented['video_url'] ?? '');
     }
 
+    /**
+     * Children's-talk media is presented as direct asset URLs like any other
+     * sermon's. The guarded-route indirection went with the `private/` prefix;
+     * access is still gated by CHILDRENS_TALKS_PUBLIC at the page and route.
+     */
     #[Test]
-    public function it_uses_guarded_routes_for_private_childrens_talk_media(): void
+    public function it_presents_direct_urls_for_childrens_talk_media(): void
     {
         $sermon = Sermon::factory()->create([
-            'slug' => 'private-childrens-talk',
-            'content_type' => SermonContentType::ChildrensTalk,
-            'audio_file_path' => 'private/sermons/audio/private-childrens-talk.mp3',
-            'video_file_path' => 'private/sermons/video/private-childrens-talk.mp4',
-            'thumbnail_file_path' => 'private/thumbnails/private-childrens-talk.jpg',
+            'slug' => 'a-childrens-talk',
+            'content_type' => TalkType::ChildrensTalk,
+            'audio_file_path' => 'sermons/audio/a-childrens-talk.mp3',
+            'video_file_path' => 'sermons/video/a-childrens-talk.mp4',
+            'thumbnail_file_path' => 'thumbnails/a-childrens-talk.jpg',
             'thumbnail_metadata' => [
-                'plain_thumbnail_path' => 'private/thumbnails/private-childrens-talk-plain.jpg',
-                'card_thumbnail_path' => 'private/thumbnails/private-childrens-talk-card.jpg',
+                'plain_thumbnail_path' => 'thumbnails/a-childrens-talk-plain.jpg',
+                'card_thumbnail_path' => 'thumbnails/a-childrens-talk-card.jpg',
             ],
         ]);
 
         $presented = $this->presenter->present($sermon);
 
-        $this->assertSame(route('sermons.audio', ['sermon' => $sermon->slug]), $presented['audio_url']);
-        $this->assertSame(route('sermons.video', ['sermon' => $sermon->slug]), $presented['video_url']);
-        $this->assertSame(route('sermons.thumbnail', ['sermon' => $sermon->slug]), $presented['thumbnail_url']);
-        $this->assertSame(route('sermons.thumbnail.card', ['sermon' => $sermon->slug]), $presented['card_thumbnail_url']);
-        $this->assertSame(route('sermons.thumbnail.plain', ['sermon' => $sermon->slug]), $this->presenter->plainThumbnailUrl($sermon));
+        $this->assertStringContainsString('sermons/audio/a-childrens-talk.mp3', (string) $presented['audio_url']);
+        $this->assertStringContainsString('sermons/video/a-childrens-talk.mp4', (string) $presented['video_url']);
+        $this->assertStringContainsString('thumbnails/a-childrens-talk.jpg', (string) $presented['thumbnail_url']);
+        $this->assertStringContainsString('thumbnails/a-childrens-talk-card.jpg', (string) $presented['card_thumbnail_url']);
+        $this->assertStringContainsString('thumbnails/a-childrens-talk-plain.jpg', (string) $this->presenter->plainThumbnailUrl($sermon));
+
+        $this->assertStringNotContainsString('/christ/talks/', (string) $presented['audio_url']);
     }
 
     #[Test]
@@ -490,17 +510,18 @@ class SermonViewPresenterTest extends TestCase
     }
 
     #[Test]
-    public function childrens_talk_image_alt_uses_childrens_corner_prefix(): void
+    public function talk_image_alt_uses_the_talk_type_prefix(): void
     {
         $sermon = Sermon::factory()->make([
+            'content_type' => TalkType::ChildrensTalk,
             'title' => 'The Lost Sheep',
             'preacher' => 'Jane Doe',
             'preacher_id' => null,
         ]);
 
         $this->assertSame(
-            "Children's Corner: The Lost Sheep by Jane Doe",
-            $this->presenter->childrensTalkImageAlt($sermon),
+            'Family Talk: The Lost Sheep by Jane Doe',
+            $this->presenter->talkImageAlt($sermon),
         );
     }
 

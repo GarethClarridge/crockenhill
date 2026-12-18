@@ -10,7 +10,9 @@
   <article>
 
     {{-- Page Header --}}
-    <x-page-header :heading="$heading ?? 'Admin'" />
+    @unless($inlineHeading ?? false)
+      <x-page-header :heading="$heading ?? 'Admin'" />
+    @endunless
 
     <x-content-wrapper class="mx-auto max-w-7xl px-6 md:px-8">
 
@@ -41,7 +43,7 @@
       @endif
 
       {{-- Breadcrumbs --}}
-      <x-breadcrumbs area="church" :heading="$heading ?? 'Admin'" />
+      <x-breadcrumbs area="church" :heading="$breadcrumbHeading ?? $heading ?? 'Admin'" />
 
       {{-- Main Content: $slot for Livewire full-page components, @yield for legacy @extends consumers --}}
       <div class="mt-6">

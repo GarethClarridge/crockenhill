@@ -10,6 +10,8 @@ use App\Services\OpenAIResponseLogger;
 use App\Services\Processing\SermonProcessingLogger;
 use App\Services\Public\SermonRepository;
 use App\Support\OpenAiChatPayload;
+use App\Support\OpenAiFlexFallback;
+use App\Support\OpenAiTieredResponse;
 use App\Support\OpenAiUsageLogger;
 use App\Traits\SanitizesLogData;
 use Exception;
@@ -46,6 +48,7 @@ class SermonAnalysisService implements SermonAnalysisInterface
         private readonly SermonRepository $sermonRepository,
         private readonly SermonAnalysisValidator $validator,
         private readonly SermonAnalysisPromptBuilder $promptBuilder,
+        private readonly ?SermonAnalysisEvaluationTelemetry $evaluationTelemetry = null,
     ) {
         // Only verify OpenAI API key if using the OpenAI service
         $analysisService = config('media-processing.analysis.service', 'openai');
@@ -207,10 +210,11 @@ class SermonAnalysisService implements SermonAnalysisInterface
         );
 
         $prompt = $this->promptBuilder->buildAnalysisPrompt($transcript, $existingSeries);
-        $response = $this->executeAiRequest($prompt, $model, $processingId);
-        OpenAiUsageLogger::log($response, 'sermon_analysis', $model, $processingId);
-
+        $tiered = $this->executeAiRequest($prompt, $model, $processingId);
+        $response = $tiered->response;
         $apiTime = microtime(true) - $apiStartTime;
+        OpenAiUsageLogger::log($response, 'sermon_analysis', $model, $processingId, (string) config('media-processing.analysis.reasoning_effort', 'low'), $tiered->serviceTier);
+        $this->evaluationTelemetry?->recordResponse($response, $apiTime);
 
         $this->logger->logApiCall(
             $processingId,
@@ -238,6 +242,8 @@ class SermonAnalysisService implements SermonAnalysisInterface
                 strlen($validatedData['title'])
             ));
         }
+
+        $this->evaluationTelemetry?->recordValidation($validatedData);
 
         $this->logger->logProcessingStep(
             $processingId,
@@ -295,10 +301,11 @@ class SermonAnalysisService implements SermonAnalysisInterface
      *
      * @throws Exception|ErrorException|\TypeError
      */
-    private function executeAiRequest(string $prompt, string $model, string $processingId): CreateResponse
+    private function executeAiRequest(string $prompt, string $model, string $processingId): OpenAiTieredResponse
     {
         try {
-            return OpenAI::chat()->create(OpenAiChatPayload::forModel([
+            $configuredReasoningEffort = (string) config('media-processing.analysis.reasoning_effort', 'low');
+            $payload = OpenAiChatPayload::forModel([
                 'model' => $model,
                 'messages' => [
                     [
@@ -311,11 +318,21 @@ class SermonAnalysisService implements SermonAnalysisInterface
                     ],
                 ],
                 'service_tier' => config('openai.service_tier'),
+                // The prompt asks for JSON; the API is what guarantees it. Without this a reply
+                // that was not JSON degraded the run on its first attempt (11-03, 11-29).
+                'response_format' => ['type' => 'json_object'],
                 'temperature' => 0.3,
                 // Headroom for reasoning models, whose hidden reasoning tokens share this budget
                 // with the visible JSON; classic models stop early so the ceiling costs nothing.
                 'max_completion_tokens' => 4000,
-            ], reasoningEffort: (string) config('media-processing.analysis.reasoning_effort', 'low')));
+            ], reasoningEffort: $configuredReasoningEffort);
+            $this->evaluationTelemetry?->recordRequest($processingId, $payload, $configuredReasoningEffort);
+
+            return OpenAiFlexFallback::send(
+                $payload,
+                static fn (array $sent): CreateResponse => OpenAI::chat()->create($sent),
+                'sermon_analysis',
+            );
         } catch (ErrorException $e) {
             throw $e;
         } catch (\TypeError $e) {
@@ -336,8 +353,18 @@ class SermonAnalysisService implements SermonAnalysisInterface
                 'processing_id' => $processingId,
                 'error' => $e->getMessage(),
                 'model' => $model,
+                'provider_error_code' => OpenAiFlexFallback::errorCode($e) ?? '(not a 429)',
             ]));
-            throw new Exception('OpenAI API call failed.');
+
+            /*
+             * `previous` is load-bearing, not decoration. `RateLimitException` extends `Exception`
+             * rather than `ErrorException`, so a 429 skips this method's earlier rethrow and lands
+             * here; rethrowing without the cause severed the chain, and every caller downstream —
+             * including `ProcessTranscriptWithAI`, which must decide whether to retry or degrade —
+             * saw only the string "OpenAI API call failed." On 2026-09-02 that turned six flex
+             * capacity refusals into six silently banked empty analyses.
+             */
+            throw new Exception('OpenAI API call failed.', previous: $e);
         }
     }
 

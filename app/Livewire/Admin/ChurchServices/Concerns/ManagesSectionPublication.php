@@ -7,6 +7,7 @@ namespace App\Livewire\Admin\ChurchServices\Concerns;
 use App\Actions\Publication\ApproveSectionForPublication;
 use App\Actions\Publication\RejectSectionPublication;
 use App\Actions\Publication\RequeueSectionPublication;
+use App\Enums\SectionReviewQuestion;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Models\ServiceSection;
 
@@ -25,7 +26,29 @@ trait ManagesSectionPublication
             return;
         }
 
-        $error = app(ApproveSectionForPublication::class)->execute($section);
+        // Publishing answers only the publication question, or a held song's check whose Yes publishes it;
+        // every other question is asked, and answered, first (17 December 2026).
+        $question = $this->currentQuestionFor($section);
+        if (! in_array($question, [SectionReviewQuestion::SongCheck, SectionReviewQuestion::Publication], true)) {
+            $this->error($question === null
+                ? 'This clip is not waiting to be published.'
+                : 'Answer “'.$question->asked($section->section_type).'” first.');
+
+            return;
+        }
+        $approval = app(ApproveSectionForPublication::class);
+        $error = $approval->approvalBlocker($section);
+        if ($error !== null) {
+            $this->error($error);
+
+            return;
+        }
+
+        if ($question === SectionReviewQuestion::SongCheck) {
+            $this->confirmSectionAction->execute($section, $question, $this->reviewingUserId());
+        }
+
+        $error = $approval->execute($section);
         if ($error !== null) {
             $this->error($error);
 

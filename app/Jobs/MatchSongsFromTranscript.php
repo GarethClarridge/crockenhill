@@ -4,23 +4,29 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Contracts\TranscriptionServiceInterface;
+use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceSectionMetadata;
-use App\Enums\MediaType;
+use App\Data\SuspectTranscriptBlock;
+use App\Enums\ChurchServiceItemSource;
 use App\Enums\ProcessingStep;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
-use App\Models\Song;
-use App\Services\Media\Audio\LocalWhisperTranscriptionService;
-use App\Services\Media\Video\VideoExtractionService;
+use App\Services\ChurchService\ContentHoldRechecker;
+use App\Services\ChurchService\SectionPublication\UnrecordedSongReview;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Services\Media\Audio\ServiceTranscriptReader;
 use App\Services\Processing\StorageAdapterHelper;
+use App\Services\Song\SongLyricIdentityCheck;
 use App\Services\Song\SongLyricOcrService;
 use App\Services\Song\SongLyricsMatchingService;
 use App\Services\Song\UnmatchedSongReviewApplicator;
+use App\Support\BirthdaySong;
 use App\Support\ChurchServiceProcessingTimeline;
+use App\Support\SectionReviewFlagPolicy;
+use App\Support\SongCatalogueTitlePolicy;
 use App\Traits\DetectsStorageType;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -43,10 +49,36 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
 
     public int $timeout = 1200;
 
+    private ?SongLyricIdentityCheck $lyricIdentityCheck = null;
+
+    /** @var array{0: ChurchServiceTranscript|null}|null Read once per run, and only if a match needs it. */
+    private ?array $serviceTranscript = null;
+
+    /**
+     * @param  bool  $reconcile  Matching after a reconcile re-detection, which runs on a completed run:
+     *                           the run is not re-opened, since nothing downstream would complete it again.
+     */
     public function __construct(
-        private MediaProcessingLog $processingLog
+        private MediaProcessingLog $processingLog,
+        public readonly bool $reconcile = false,
     ) {
         $this->onQueue((string) config('media-processing.queues.audio', 'audio-processing'));
+    }
+
+    /**
+     * Seconds to wait before each retry.
+     *
+     * This stage bills a provider. Without a backoff the queue retries at once,
+     * so a rate limit or a 5xx burns all three attempts in seconds — and pays
+     * for each one that reached the model before failing. The delays match
+     * {@see ProcessTranscriptWithAI::backoff()}, the pipeline's other
+     * paid stage.
+     *
+     * @return array<int, int>
+     */
+    public function backoff(): array
+    {
+        return [120, 300, 600];
     }
 
     /**
@@ -63,13 +95,14 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
 
     public function handle(
         SongLyricsMatchingService $lyricsMatchingService,
-        VideoExtractionService $videoExtractor,
         StorageAdapterHelper $storageHelper,
-        TranscriptionServiceInterface $transcriptionService,
         SongLyricOcrService $ocrService,
         UnmatchedSongReviewApplicator $unmatchedSongReviewApplicator,
-        ?LocalWhisperTranscriptionService $localWhisperTranscriptionService = null
+        ?SongLyricIdentityCheck $lyricIdentityCheck = null,
     ): void {
+        $this->lyricIdentityCheck = $lyricIdentityCheck ?? app(SongLyricIdentityCheck::class);
+        $this->serviceTranscript = null;
+
         if (! (bool) config('media-processing.song_matching.enabled', true)) {
             $this->initializeStepLogging($this->processingLog->processing_id);
             $this->logStepSkipped(ChurchServiceProcessingTimeline::MATCH_SONGS_FROM_TRANSCRIPT, 'Song matching from transcript disabled');
@@ -81,13 +114,15 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             return;
         }
 
-        if ($this->processingLog->processing_type !== MediaType::Livestream) {
+        if (! $this->processingLog->isWholeServiceRun()) {
             $this->logStepSkipped(ChurchServiceProcessingTimeline::MATCH_SONGS_FROM_TRANSCRIPT, 'Song matching only runs for active livestream processing');
 
             return;
         }
 
-        $this->markProcessingRunAsProcessing($this->processingLog, ProcessingStep::MatchSongsFromTranscript->value);
+        if (! $this->reconcile) {
+            $this->markProcessingRunAsProcessing($this->processingLog, ProcessingStep::MatchSongsFromTranscript->value);
+        }
         $this->logStepStart(ChurchServiceProcessingTimeline::MATCH_SONGS_FROM_TRANSCRIPT);
 
         /** @var EloquentCollection<int, ServiceSection> $sections */
@@ -97,6 +132,20 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             ->orderBy('section_order')
             ->orderBy('id')
             ->get();
+
+        $this->settleUnrecordedSongReviews();
+
+        // Settled first: a birthday song is never matched, flagged or counted as unmatched.
+        foreach ($sections as $section) {
+            $updates = BirthdaySong::updatesFor($section);
+
+            if ($updates !== []) {
+                $section->forceFill($updates)->save();
+                $this->withdrawUnconfirmedItemSong($section);
+            }
+        }
+
+        $sections = $sections->reject(fn (ServiceSection $section): bool => $section->isBirthdaySong())->values();
 
         $unmatchedSongs = $sections->filter(
             fn (ServiceSection $s): bool => $this->needsSongMatching($s)
@@ -112,19 +161,16 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
         $localSourcePath = null;
         $cleanupSourcePath = false;
         $ocrEnabled = (bool) config('media-processing.song_matching.ocr_enabled', true);
-        $transcribeEnabled = (bool) config('media-processing.song_matching.transcribe_song_openings', true);
 
-        if ($ocrEnabled || $transcribeEnabled) {
+        if ($ocrEnabled) {
             try {
                 [$localSourcePath, $cleanupSourcePath] = $this->resolveLocalSourceVideoPath($storageHelper);
             } catch (\Throwable $throwable) {
-                Log::warning('MatchSongsFromTranscript: source video unavailable, skipping frame extraction and song opening transcription', [
+                Log::warning('MatchSongsFromTranscript: source video unavailable, skipping frame extraction', [
                     'processing_id' => $this->processingLog->processing_id,
                     'error' => $throwable->getMessage(),
                 ]);
-                // Proceed without the video — title-hint matching and OCR matching
-                // against previously stored frame text still work.
-                $transcribeEnabled = false;
+                // Previously stored OCR text remains available for re-runs.
             }
         }
 
@@ -143,34 +189,31 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
                         continue;
                     }
                 }
-
-                if ($transcribeEnabled && $localSourcePath !== null) {
-                    if ($this->matchSectionFromOpeningTranscript(
-                        $section,
-                        $localSourcePath,
-                        $lyricsMatchingService,
-                        $videoExtractor,
-                        $transcriptionService,
-                        $localWhisperTranscriptionService
-                    )) {
-                        $matchedCount++;
-                    }
-                }
             }
         } finally {
-            if ($cleanupSourcePath && $localSourcePath !== null) {
+            if ($cleanupSourcePath) {
                 $storageHelper->cleanupTempFile($localSourcePath);
             }
         }
 
+        // A bound song still waiting for a second source is not unmatched: its own
+        // identity flag holds it, and the unmatched pass would flag it as matching
+        // nothing, or retype a speech-classified one away from being a song.
         $matchedSectionIds = $sections
-            ->reject(fn (ServiceSection $section): bool => $this->needsSongMatching($section))
+            ->reject(fn (ServiceSection $section): bool => $this->hasNoCatalogueMatch($section))
             ->pluck('id')
             ->all();
 
         foreach ($unmatchedSongReviewApplicator->apply($sections, $matchedSectionIds) as $section) {
             $section->save();
         }
+
+        foreach ($unmatchedSongs as $section) {
+            $this->withdrawUnconfirmedItemSong($section);
+        }
+
+        // The run's bindings are settled now, so a lyric-comparison hold re-reads them.
+        app(ContentHoldRechecker::class)->recheck($this->processingLog);
 
         $this->logStepComplete(
             ChurchServiceProcessingTimeline::MATCH_SONGS_FROM_TRANSCRIPT,
@@ -182,6 +225,22 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             'matched' => $matchedCount,
             'unmatched_total' => $unmatchedSongs->count(),
         ]);
+    }
+
+    /**
+     * Run here, after structure detection and with the run's audio evidence in hand.
+     */
+    private function settleUnrecordedSongReviews(): void
+    {
+        $unrecorded = app(UnrecordedSongReview::class);
+
+        foreach ($this->processingLog->serviceSections()->whereIn('section_type', [ServiceSectionType::Song->value, ServiceSectionType::Other->value])->get() as $section) {
+            $updates = $unrecorded->updatesFor($section);
+
+            if ($updates !== []) {
+                $section->forceFill($updates)->save();
+            }
+        }
     }
 
     protected function onJobFailure(\Throwable $exception): void
@@ -196,11 +255,13 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
     /**
      * A section needs song matching when it has no match at all, or when OoS alignment
      * could only infer a positional label and the unmatched review flag is still present
-     * (i.e. there is no catalog-backed evidence for the song yet).
+     * (i.e. there is no catalog-backed evidence for the song yet). A title inferred
+     * from suspect transcript text, or contradicted by the section's sung lyrics,
+     * also remains eligible for independent OCR.
      */
     private function needsSongMatching(ServiceSection $section): bool
     {
-        if ($section->song_match_type === ServiceSectionSongMatchType::Unmatched || $section->song_match_type === null) {
+        if ($this->hasNoCatalogueMatch($section)) {
             return true;
         }
 
@@ -210,12 +271,34 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
 
         $reviewFlags = $section->metadata['review_flags'] ?? [];
 
-        return is_array($reviewFlags) && in_array('unmatched_song_section', $reviewFlags, true);
+        return is_array($reviewFlags) && (
+            in_array(SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT, $reviewFlags, true)
+            || in_array(SongCatalogueTitlePolicy::FLAG_IDENTITY_CONTRADICTED_BY_LYRICS, $reviewFlags, true)
+            || in_array(SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE, $reviewFlags, true)
+        );
     }
 
     /**
-     * Try to match a section using the song_title_hint written by SongTitleHintExtractor.
-     * Returns true if a match was found and persisted.
+     * Whether no catalogue song is bound: nothing matched, or OoS alignment could only
+     * infer a positional label and the unmatched flag still stands. A bound song that
+     * waits for corroboration is matched, and is not this.
+     */
+    private function hasNoCatalogueMatch(ServiceSection $section): bool
+    {
+        if ($section->song_match_type === ServiceSectionSongMatchType::Unmatched || $section->song_match_type === null) {
+            return true;
+        }
+
+        $reviewFlags = $section->metadata['review_flags'] ?? [];
+
+        return $section->song_match_type === ServiceSectionSongMatchType::Inferred
+            && is_array($reviewFlags)
+            && in_array('unmatched_song_section', $reviewFlags, true);
+    }
+
+    /**
+     * Try to match a section using the song title detected from the full-service transcript.
+     * Returns true if the persisted match needs no further corroboration.
      */
     private function matchSectionFromTitleHint(
         ServiceSection $section,
@@ -226,38 +309,11 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             return false;
         }
 
-        // Canonical key lookup first.
-        $canonicalKey = Song::canonicalizeKey($hint);
-        $song = Song::query()->where('canonical_key', $canonicalKey)->first();
-
-        if ($song instanceof Song) {
-            $this->applyMatch($section, $song->id, $song->title, 1.0, 'title_hint_canonical');
-
-            return true;
-        }
-
-        // A heard "title" is often the first lyric line, not the catalogued
-        // title. first_line_key is not unique, and an ambiguous hit must not
-        // persist an arbitrary song — leave it to fuzzy lyrics matching, which
-        // can weigh the rest of the hint.
-        $firstLineMatches = Song::query()
-            ->whereIn('first_line_key', Song::matchKeyVariants($hint))
-            ->limit(2)
-            ->get();
-
-        if ($firstLineMatches->count() === 1) {
-            $song = $firstLineMatches->sole();
-            $this->applyMatch($section, $song->id, $song->title, 0.95, 'title_hint_first_line');
-
-            return true;
-        }
-
-        // Fallback: run the hint text through lyrics matching as a transcript.
-        $result = $lyricsMatchingService->matchFromLyrics($hint);
+        $result = $lyricsMatchingService->matchTitleHint($hint);
         if ($result['song_id'] !== null) {
-            $this->applyMatch($section, $result['song_id'], (string) $result['matched_title'], $result['confidence'], 'title_hint_fuzzy');
+            $this->applyMatch($section, $result['song_id'], (string) $result['matched_title'], $result['confidence'], (string) $result['match_source']);
 
-            return true;
+            return ! $this->needsSongMatching($section);
         }
 
         return false;
@@ -382,102 +438,70 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
     }
 
     /**
-     * Transcribe the first N seconds of the song section and attempt lyrics matching.
-     * Returns true if a match was found and persisted.
+     * Persist a song match onto the section and its linked ChurchServiceItem.
      */
-    private function matchSectionFromOpeningTranscript(
-        ServiceSection $section,
-        string $localSourcePath,
-        SongLyricsMatchingService $lyricsMatchingService,
-        VideoExtractionService $videoExtractor,
-        TranscriptionServiceInterface $transcriptionService,
-        ?LocalWhisperTranscriptionService $localWhisperTranscriptionService
-    ): bool {
-        $openingSeconds = (int) config('media-processing.song_matching.song_opening_transcription_seconds', 30);
-        $endTime = min((float) $section->start_time + $openingSeconds, (float) $section->end_time);
-
-        $audioPath = null;
-
-        try {
-            $audioResult = $videoExtractor->extractOptimizedAudio(
-                $localSourcePath,
-                (object) [
-                    'start_time' => (float) $section->start_time,
-                    'end_time' => $endTime,
-                ],
-                $this->processingLog->processing_id.'_song_'.$section->id.'_opening.mp3'
-            );
-
-            $audioPath = $audioResult['audio_path'];
-            $openingTranscript = $this->transcribeSongOpening(
-                $transcriptionService,
-                $localWhisperTranscriptionService,
-                $audioPath,
-                $this->processingLog->processing_id.'-song-'.$section->id.'-opening',
-                $this->sermonDisk()
-            );
-
-            // Store the opening transcript in metadata for traceability.
-            $metadataArray = $section->metadata?->toArray() ?? [];
-            $metadataArray['song_opening_transcript'] = $openingTranscript;
-            $section->metadata = ServiceSectionMetadata::fromArray($metadataArray);
-            $section->saveQuietly();
-
-            if (trim($openingTranscript) === '') {
-                return false;
-            }
-
-            $result = $lyricsMatchingService->matchFromLyrics($openingTranscript);
-            if ($result['song_id'] !== null) {
-                $this->applyMatch($section, $result['song_id'], (string) $result['matched_title'], $result['confidence'], 'lyrics');
-
-                return true;
-            }
-        } catch (\Throwable $throwable) {
-            Log::warning('MatchSongsFromTranscript: failed to transcribe song opening', [
-                'processing_id' => $this->processingLog->processing_id,
-                'service_section_id' => $section->id,
-                'error' => $throwable->getMessage(),
-            ]);
-        } finally {
-            $this->cleanupExtractedAudio($audioPath);
+    /**
+     * Which fields an automated match may write back to a canonical item.
+     *
+     * Only items the run itself authored. Writing to an order-of-service item
+     * here would put the merge decision in two places: the projector already
+     * fills a blank song_id from the run's evidence on the next projection,
+     * with the full authority model applied. Worse, writing an
+     * audio-derived song_id onto a planned item would then let the next
+     * projection read that same id back as independent corroboration and anchor
+     * on it — a wrong match quietly vouching for itself.
+     *
+     * @return array<string, mixed>
+     */
+    private function itemMatchWriteback(ChurchServiceItem $item, int $songId, string $matchedTitle): array
+    {
+        if ($item->source !== ChurchServiceItemSource::Livestream) {
+            return [];
         }
 
-        return false;
-    }
-
-    private function transcribeSongOpening(
-        TranscriptionServiceInterface $transcriptionService,
-        ?LocalWhisperTranscriptionService $localWhisperTranscriptionService,
-        string $audioPath,
-        string $processingId,
-        string $disk
-    ): string {
-        if (
-            (bool) config('media-processing.song_matching.use_local_whisper_for_song_openings', false)
-            && config('app.env') === 'local'
-            && config('media-processing.transcription.service') === 'local'
-            && $localWhisperTranscriptionService instanceof LocalWhisperTranscriptionService
-        ) {
-            return $localWhisperTranscriptionService->transcribeWithConfiguration(
-                $audioPath,
-                $processingId,
-                $disk,
-                [
-                    'url' => (string) config('media-processing.song_matching.song_opening_local_whisper_url', 'http://whisper:8000'),
-                    'transcription_path' => (string) config('media-processing.song_matching.song_opening_local_whisper_transcription_path', '/v1/audio/transcriptions'),
-                    'model' => (string) config('media-processing.song_matching.song_opening_local_whisper_model', config('media-processing.transcription.local_whisper_model', 'small')),
-                    'timeout' => max(1, (int) config('media-processing.song_matching.song_opening_local_whisper_timeout', config('media-processing.transcription.local_whisper_timeout', 1800))),
-                ],
-            );
-        }
-
-        return $transcriptionService->transcribe($audioPath, $processingId, $disk);
+        return ['song_id' => $songId, 'title' => $matchedTitle];
     }
 
     /**
-     * Persist a song match onto the section and its linked ChurchServiceItem.
+     * Take a song off an item the run wrote when its section no longer confirms one.
+     *
+     * The item was written from an earlier confident match, and the section's song
+     * resolves through the item first, so a re-match that only infers, or finds
+     * nothing, would otherwise leave the earlier song standing: §4.1a found items
+     * written from fuzzy title bindings that were later corrected. A confirmed match
+     * has already written its own song, and a song a person linked stays.
+     *
+     * "The run wrote" is {@see ChurchServiceItem::isAttestedOnlyByDetection()}.
      */
+    private function withdrawUnconfirmedItemSong(ServiceSection $section): void
+    {
+        if ($section->section_type === ServiceSectionType::Song && $section->hasConfirmedSongMatch()) {
+            return;
+        }
+
+        $item = $section->church_service_item_id !== null
+            ? ChurchServiceItem::query()->find($section->church_service_item_id)
+            : null;
+
+        if (! $item instanceof ChurchServiceItem
+            || ! $item->isAttestedOnlyByDetection()
+            || $item->song_id === null
+            || filled($item->metadata['linked_song_canonical_key'] ?? null)) {
+            return;
+        }
+
+        $hint = $section->metadata['song_title_hint'] ?? null;
+        $heardTitle = filled($section->title) ? (string) $section->title : (is_string($hint) ? trim($hint) : '');
+
+        $item->song_id = null;
+
+        if ($heardTitle !== '') {
+            $item->title = $heardTitle;
+        }
+
+        $item->save();
+    }
+
     private function applyMatch(
         ServiceSection $section,
         int $songId,
@@ -494,12 +518,63 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
                 'match_source' => $matchSource,
             ];
 
+            $reviewFlags = array_values(array_filter(
+                $metadataArray['review_flags'] ?? [],
+                static fn (mixed $flag): bool => is_string($flag)
+                    && $flag !== 'unmatched_song_section'
+                    && $flag !== SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT
+                    && $flag !== SongCatalogueTitlePolicy::FLAG_IDENTITY_CONTRADICTED_BY_LYRICS
+                    && $flag !== SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE,
+            ));
+
+            // OCR reads the projected slides, which is the independent evidence
+            // this check defers to, so only a match taken from what was heard is
+            // put against what was sung.
+            $check = null;
+
+            if ($matchSource !== 'ocr') {
+                $check = $this->lyricIdentityCheck($section, $songId);
+                $metadataArray['lyric_identity_check'] = $check;
+
+                if ($check['verdict'] === SongLyricIdentityCheck::CONTRADICTED) {
+                    $reviewFlags[] = SongCatalogueTitlePolicy::FLAG_IDENTITY_CONTRADICTED_BY_LYRICS;
+                }
+            }
+
+            $sources = $this->independentSources($section, $songId, $matchSource, $check);
+            $metadataArray['identity_sources'] = $sources;
+
+            if ($matchSource !== 'ocr'
+                && SongCatalogueTitlePolicy::suspectTranscriptVetoStands($sources)
+                && $this->overlapsSuspectTranscriptBlock($section)) {
+                $reviewFlags[] = SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT;
+            }
+
+            if (count($sources) < 2) {
+                $reviewFlags[] = SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE;
+            }
+
             // A confident match displays the catalogued title rather than the
             // heard text ("What love could remember" → "His Mercy Is More").
             // song_title_hint keeps the heard text as evidence; a shaky fuzzy
-            // match must not present a confidently wrong title.
-            $writebackThreshold = (float) config('media-processing.song_matching.title_writeback_min_confidence', 0.75);
-            $writeCatalogueTitle = $confidence >= $writebackThreshold;
+            // match must not present a confidently wrong title. The threshold
+            // and the evidence vetoes both live in the shared policy so the
+            // re-derivation path cannot answer this differently.
+            $markerMismatch = in_array(
+                ServiceStructureValidator::FLAG_SONG_TITLE_MARKER_MISMATCH,
+                $reviewFlags,
+                true,
+            );
+
+            $writeCatalogueTitle = SongCatalogueTitlePolicy::writesCatalogueTitle(
+                $confidence,
+                $reviewFlags,
+                $sources,
+            );
+
+            if ($writeCatalogueTitle && SongCatalogueTitlePolicy::performanceExplainsOrder($sources)) {
+                $reviewFlags = array_values(array_diff($reviewFlags, [ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION]));
+            }
 
             if ($writeCatalogueTitle) {
                 $displayTitle = $this->catalogueDisplayTitle($matchedTitle);
@@ -507,11 +582,10 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
                 $section->title = $displayTitle;
             }
 
-            // Clear the unmatched review flag now that we have a match.
-            $reviewFlags = array_values(array_filter(
-                $metadataArray['review_flags'] ?? [],
-                fn (mixed $flag): bool => $flag !== 'unmatched_song_section'
-            ));
+            // Keep the mismatch flag: a match does not settle which naming was right.
+            if ($markerMismatch && ! in_array(ServiceStructureValidator::FLAG_SONG_TITLE_MARKER_MISMATCH, $reviewFlags, true)) {
+                $reviewFlags[] = ServiceStructureValidator::FLAG_SONG_TITLE_MARKER_MISMATCH;
+            }
             $metadataArray['review_flags'] = $reviewFlags;
 
             if (($metadataArray['review_reason'] ?? null) === 'unmatched_song_section') {
@@ -521,7 +595,13 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             $section->song_match_type = $writeCatalogueTitle
                 ? ServiceSectionSongMatchType::Confirmed
                 : ServiceSectionSongMatchType::Inferred;
-            $section->needs_manual_review = $reviewFlags !== [];
+            $section->needs_manual_review = SectionReviewFlagPolicy::requiresManualReview(
+                $section->section_type,
+                $reviewFlags,
+                is_string($metadataArray['sermon_reference'] ?? null)
+                    ? $metadataArray['sermon_reference']
+                    : null,
+            );
             $section->metadata = ServiceSectionMetadata::fromArray($metadataArray);
             $section->save();
 
@@ -532,13 +612,101 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
             if ($writeCatalogueTitle && $section->church_service_item_id !== null) {
                 $item = ChurchServiceItem::query()->find($section->church_service_item_id);
                 if ($item instanceof ChurchServiceItem) {
-                    $item->forceFill([
-                        'song_id' => $songId,
-                        'title' => $matchedTitle,
-                    ])->save();
+                    $item->forceFill($this->itemMatchWriteback($item, $songId, $matchedTitle))->save();
                 }
             }
         });
+    }
+
+    /**
+     * The independent sources that agree on this song, by lineage.
+     *
+     * `heard` is the leader's announcement (a title-hint match, or a hint that resolves to the
+     * same song), `sung` the section's own words sharing two or more lyric pairs without a
+     * contradiction, `projected` the slides read by OCR, and `planned` an order-of-service
+     * item the run did not author, at this section's place in the plan: the section's own
+     * item, or one no other section of the run sits on (matching runs before the refining
+     * projection merges planned items onto the run's). A planned item another section
+     * holds is that section's song — sung later, or listed twice — and says nothing about
+     * what this one sang. Measured 2026-09-24 over 1,082 confirmed bindings: none relied on
+     * such an item. A livestream item is written from this very match, so it never counts:
+     * it would let the match vouch for itself.
+     *
+     * @param  array<string, mixed>|null  $lyricCheck
+     * @return list<'heard'|'sung'|'projected'|'planned'>
+     */
+    private function independentSources(ServiceSection $section, int $songId, string $matchSource, ?array $lyricCheck): array
+    {
+        $sources = [];
+        $hint = $section->metadata['song_title_hint'] ?? null;
+
+        if (str_starts_with($matchSource, 'title_hint')
+            || (is_string($hint) && trim($hint) !== '' && app(SongLyricsMatchingService::class)->matchTitleHint($hint)['song_id'] === $songId)) {
+            $sources[] = 'heard';
+        }
+
+        $lyricCheck ??= $this->lyricIdentityCheck($section, $songId);
+
+        if (($lyricCheck['bound_score']['word_pairs'] ?? 0) >= 2 && $lyricCheck['verdict'] !== SongLyricIdentityCheck::CONTRADICTED) {
+            $sources[] = 'sung';
+        }
+
+        if ($matchSource === 'ocr') {
+            $sources[] = 'projected';
+        }
+
+        $serviceId = $this->processingLog->church_service_id;
+
+        if ($serviceId !== null && ChurchServiceItem::query()
+            ->where('church_service_id', $serviceId)
+            ->where('source', '!=', ChurchServiceItemSource::Livestream->value)
+            ->where('song_id', $songId)
+            ->where(fn ($items) => $items
+                ->whereKey($section->church_service_item_id)
+                ->orWhereDoesntHave('serviceSections', fn ($sections) => $sections
+                    ->where('media_processing_log_id', $section->media_processing_log_id)
+                    ->whereKeyNot($section->id)))
+            ->exists()) {
+            $sources[] = 'planned';
+        }
+
+        return $sources;
+    }
+
+    /**
+     * The section's sung words put against the song it is about to be bound to.
+     *
+     * A run whose transcript cannot be read is recorded as `unavailable` and
+     * left to the other gates: the check vetoes on evidence, never on its absence.
+     *
+     * @return array<string, mixed>
+     */
+    private function lyricIdentityCheck(ServiceSection $section, int $songId): array
+    {
+        $this->serviceTranscript ??= [app(ServiceTranscriptReader::class)->tryRead($this->processingLog)];
+        $transcript = $this->serviceTranscript[0];
+
+        if ($transcript === null) {
+            return ['verdict' => 'unavailable', 'bound_song_id' => $songId];
+        }
+
+        $check = $this->lyricIdentityCheck ?? app(SongLyricIdentityCheck::class);
+
+        return $check->assess($transcript, (float) $section->start_time, (float) $section->end_time, $songId);
+    }
+
+    private function overlapsSuspectTranscriptBlock(ServiceSection $section): bool
+    {
+        foreach ($section->processingLog->recordedTranscriptSuspectBlocks() ?? [] as $recorded) {
+            if (SuspectTranscriptBlock::fromArray($recorded)->overlaps(
+                (float) $section->start_time,
+                (float) $section->end_time,
+            )) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -589,32 +757,5 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
         }
 
         return $sourceFilePath;
-    }
-
-    private function cleanupExtractedAudio(?string $audioPath): void
-    {
-        if (! is_string($audioPath) || $audioPath === '') {
-            return;
-        }
-
-        $disk = $this->sermonDisk();
-
-        try {
-            if (Storage::disk($disk)->exists($audioPath)) {
-                Storage::disk($disk)->delete($audioPath);
-            }
-        } catch (\Throwable $throwable) {
-            Log::warning('MatchSongsFromTranscript: failed to clean up extracted audio', [
-                'processing_id' => $this->processingLog->processing_id,
-                'audio_path' => $audioPath,
-                'disk' => $disk,
-                'error' => $throwable->getMessage(),
-            ]);
-        }
-    }
-
-    private function sermonDisk(): string
-    {
-        return (string) config('media-processing.storage.sermon_disk', 'public');
     }
 }

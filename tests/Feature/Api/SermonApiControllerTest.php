@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
-use App\Enums\SermonContentType;
 use App\Enums\SermonService;
 use App\Enums\SermonVideoQualityStatus;
+use App\Enums\TalkType;
 use App\Models\Preacher;
 use App\Models\ScripturePassage;
 use App\Models\Sermon;
@@ -28,6 +28,24 @@ class SermonApiControllerTest extends TestCase
     // ── index ──────────────────────────────────────────────────────────────
 
     #[Test]
+    public function list_and_detail_responses_carry_the_stored_partial_recording_flag(): void
+    {
+        foreach ([false, true] as $partial) {
+            $sermon = Sermon::factory()->withAudio()->create(['partial_recording' => $partial]);
+            $expectedNote = $partial ? 'Only part of this sermon was recorded.' : null;
+
+            $this->getJson('/api/sermons?search='.urlencode($sermon->title))
+                ->assertOk()
+                ->assertJsonPath('data.0.partial_recording', $partial)
+                ->assertJsonPath('data.0.partial_recording_note', $expectedNote);
+            $this->getJson('/api/sermons/'.$sermon->id)
+                ->assertOk()
+                ->assertJsonPath('data.partial_recording', $partial)
+                ->assertJsonPath('data.partial_recording_note', $expectedNote);
+        }
+    }
+
+    #[Test]
     public function api_index_returns_200_with_json(): void
     {
         $response = $this->getJson('/api/sermons');
@@ -41,12 +59,12 @@ class SermonApiControllerTest extends TestCase
     {
         Sermon::factory()->create([
             'title' => 'Regular Sermon',
-            'content_type' => SermonContentType::Sermon,
+            'content_type' => TalkType::Sermon,
         ]);
 
         Sermon::factory()->create([
             'title' => 'Childrens Talk',
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
         ]);
 
         $response = $this->getJson('/api/sermons');
@@ -60,17 +78,42 @@ class SermonApiControllerTest extends TestCase
     }
 
     #[Test]
+    public function api_index_resolves_media_through_the_rows_own_asset_disk(): void
+    {
+        config([
+            'thumbnail-generation.storage.disk' => 'public',
+            'filesystems.disks.release_test' => [
+                'driver' => 'local',
+                'root' => storage_path('framework/testing/disks/release_test'),
+                'url' => 'https://release.test/media',
+            ],
+        ]);
+
+        Sermon::factory()->create([
+            'content_type' => TalkType::Sermon,
+            'asset_disk' => 'release_test',
+            'thumbnail_file_path' => 'thumbnails/api.jpg',
+            'thumbnail_generated_at' => now(),
+        ]);
+
+        $response = $this->getJson('/api/sermons');
+
+        $response->assertStatus(200);
+        $this->assertStringStartsWith('https://release.test/media/thumbnails/api.jpg', (string) $response->json('data.0.thumbnail_url'));
+    }
+
+    #[Test]
     public function api_index_filters_by_service(): void
     {
         Sermon::factory()->create([
             'title' => 'Morning Sermon',
             'service' => SermonService::Morning,
-            'content_type' => SermonContentType::Sermon,
+            'content_type' => TalkType::Sermon,
         ]);
         Sermon::factory()->create([
             'title' => 'Evening Sermon',
             'service' => SermonService::Evening,
-            'content_type' => SermonContentType::Sermon,
+            'content_type' => TalkType::Sermon,
         ]);
 
         $response = $this->getJson('/api/sermons?service=morning');
@@ -89,12 +132,12 @@ class SermonApiControllerTest extends TestCase
         Sermon::factory()->create([
             'title' => 'In Series',
             'series' => 'Faith',
-            'content_type' => SermonContentType::Sermon,
+            'content_type' => TalkType::Sermon,
         ]);
         Sermon::factory()->create([
             'title' => 'Not In Series',
             'series' => null,
-            'content_type' => SermonContentType::Sermon,
+            'content_type' => TalkType::Sermon,
         ]);
 
         $response = $this->getJson('/api/sermons?series=Faith');
@@ -110,7 +153,7 @@ class SermonApiControllerTest extends TestCase
     #[Test]
     public function api_index_respects_per_page_parameter(): void
     {
-        Sermon::factory()->count(5)->create(['content_type' => SermonContentType::Sermon]);
+        Sermon::factory()->count(5)->create(['content_type' => TalkType::Sermon]);
 
         $response = $this->getJson('/api/sermons?per_page=2');
 
@@ -121,7 +164,7 @@ class SermonApiControllerTest extends TestCase
     #[Test]
     public function api_index_per_page_is_capped_at_100(): void
     {
-        Sermon::factory()->count(5)->create(['content_type' => SermonContentType::Sermon]);
+        Sermon::factory()->count(5)->create(['content_type' => TalkType::Sermon]);
 
         $response = $this->getJson('/api/sermons?per_page=999');
 
@@ -136,7 +179,7 @@ class SermonApiControllerTest extends TestCase
     {
         $sermon = Sermon::factory()->create([
             'title' => 'Specific Sermon',
-            'content_type' => SermonContentType::Sermon,
+            'content_type' => TalkType::Sermon,
         ]);
 
         $response = $this->getJson("/api/sermons/{$sermon->id}");
@@ -157,7 +200,7 @@ class SermonApiControllerTest extends TestCase
     public function api_show_returns_404_for_childrens_talk(): void
     {
         $talk = Sermon::factory()->create([
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
         ]);
 
         $response = $this->getJson("/api/sermons/{$talk->id}");
@@ -174,7 +217,7 @@ class SermonApiControllerTest extends TestCase
         Storage::disk('public')->put('sermons/video.mp4', 'video');
 
         $sermon = Sermon::factory()->create([
-            'content_type' => SermonContentType::Sermon,
+            'content_type' => TalkType::Sermon,
             'video_file_path' => 'sermons/video.mp4',
             'video_quality_status' => SermonVideoQualityStatus::Rejected,
         ]);

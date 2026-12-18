@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Enums\ChurchServiceItemSource;
-use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
@@ -14,9 +13,11 @@ use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\ChurchServiceReviewStateService;
 use App\Services\ChurchService\ChurchServiceReviewSynchronizer;
+use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Audio\TranscriptStorageService;
 use App\Services\Sermon\SermonStorageService;
 use App\Support\Path;
+use App\Support\ServiceArtifactDisk;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -135,8 +136,8 @@ class DeleteLivestreamUpload
 
     private function ensureDeletable(MediaProcessingLog $processingLog): void
     {
-        if ($processingLog->processing_type !== MediaType::Livestream) {
-            throw new \InvalidArgumentException('Only livestream uploads can be deleted.');
+        if (! $processingLog->isWholeServiceRun()) {
+            throw new \InvalidArgumentException('Only whole-service uploads can be deleted.');
         }
 
         if (in_array($processingLog->status, [
@@ -201,11 +202,23 @@ class DeleteLivestreamUpload
         $transcriptDisk = (string) config('media-processing.storage.transcript_disk', $sermonDisk);
 
         $this->addRelativeOrAbsoluteTarget($targets, $tempDisk, $processingLog->source_file_path);
-        $this->addRelativeOrAbsoluteTarget($targets, $tempDisk, $processingLog->rms_log_path);
+        $this->addRelativeOrAbsoluteTarget(
+            $targets,
+            ServiceArtifactDisk::for($processingLog->rms_log_path),
+            $processingLog->rms_log_path,
+        );
         $this->addRelativeOrAbsoluteTarget($targets, $tempDisk, $processingLog->enhanced_audio_file_path);
         $this->addStoredTarget($targets, $sermonDisk, $processingLog->audio_file_path);
         $this->addStoredTarget($targets, $sermonDisk, $processingLog->video_file_path);
         $this->addStoredTarget($targets, $transcriptDisk, $processingLog->transcript_file_path);
+
+        // The durable service artifacts (full-service transcript, raw payloads,
+        // archived RMS log, compressed service audio) are recorded on the log
+        // rather than in columns. Without this, deleting and re-importing a
+        // service during calibration strands ~21 MB of audio per cycle in Spaces.
+        foreach (ServiceArtifactStorage::recordedFor($processingLog) as $artifact) {
+            $this->addStoredTarget($targets, $artifact['disk'], $artifact['path']);
+        }
     }
 
     /**
@@ -215,12 +228,12 @@ class DeleteLivestreamUpload
     {
         $videoPath = $section->extracted_video_path;
         if (is_string($videoPath) && $videoPath !== '') {
-            $this->addStoredTarget($targets, $section->extractedAssetDisk($videoPath), $videoPath);
+            $this->addStoredTarget($targets, $section->extractedAssetDisk(), $videoPath);
         }
 
         $audioPath = $section->extracted_audio_path;
         if (is_string($audioPath) && $audioPath !== '') {
-            $this->addStoredTarget($targets, $section->extractedAssetDisk($audioPath), $audioPath);
+            $this->addStoredTarget($targets, $section->extractedAssetDisk(), $audioPath);
         }
     }
 
@@ -368,7 +381,12 @@ class DeleteLivestreamUpload
 
     private function shouldDeleteService(ChurchService $service): bool
     {
-        return $service->source === MediaType::Livestream->value
+        $hasLivestreamProjection = $service->sourceRecords()
+            ->where('source', 'livestream')
+            ->exists()
+            || is_array($service->import_metadata?->toArray()['livestream_projection'] ?? null);
+
+        return $hasLivestreamProjection
             && ! $service->items()->exists()
             && ! $service->mediaProcessingLogs()->exists();
     }

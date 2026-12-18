@@ -4,15 +4,20 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Contracts\ServiceTranscriptionInterface;
 use App\Data\ChurchServiceTranscript;
 use App\Exceptions\NonRetryableTranscriptionException;
 use App\Exceptions\TranscriptionException;
+use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\Media\Audio\AudioChunkingService;
 use App\Services\Media\Audio\OpenAiServiceTranscriptionService;
+use App\Services\Media\Audio\WordTimedCues;
 use App\Services\Processing\SermonProcessingLogger;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Http;
 use Mockery;
 use OpenAI\Laravel\Facades\OpenAI;
+use OpenAI\Resources\Audio;
 use OpenAI\Responses\Audio\TranscriptionResponse;
 use OpenAI\Testing\Enums\OverrideStrategy;
 use PHPUnit\Framework\Attributes\Test;
@@ -55,6 +60,61 @@ class OpenAiServiceTranscriptionServiceTest extends TestCase
         }
 
         parent::tearDown();
+    }
+
+    #[Test]
+    public function edge_transcription_requests_words_without_service_priming_or_archiving(): void
+    {
+        $audio = $this->makeTempFile('edge window');
+        Config::set('media-processing.service_structure.transcription_model', 'whisper-1');
+        OpenAI::fake([TranscriptionResponse::fake(['words' => [['start' => 0.2, 'end' => 0.8, 'word' => 'Amen']]])]);
+
+        $this->assertSame([['start' => 0.2, 'end' => 0.8, 'word' => 'Amen']], $this->service->transcribeEdgeWindow($audio));
+        OpenAI::assertSent(Audio::class, fn (string $method, array $parameters): bool => $method === 'transcribe'
+            && $parameters['model'] === 'whisper-1'
+            && $parameters['timestamp_granularities'] === ['word']
+            && $parameters['response_format'] === 'verbose_json'
+            && $parameters['prompt'] === ''
+            && gettype($parameters['file']) === 'resource (closed)');
+        $this->assertFileExists($audio);
+    }
+
+    #[Test]
+    public function edge_transcription_allows_successful_silence_but_not_missing_word_evidence(): void
+    {
+        $audio = $this->makeTempFile('edge window');
+        OpenAI::fake([TranscriptionResponse::fake(['text' => '', 'words' => []], strategy: OverrideStrategy::Replace),
+            TranscriptionResponse::fake(['text' => 'Amen', 'words' => []], strategy: OverrideStrategy::Replace)]);
+        $this->assertSame([], $this->service->transcribeEdgeWindow($audio));
+        $this->expectException(TranscriptionException::class);
+        $this->expectExceptionMessage('text without word timestamps');
+        $this->service->transcribeEdgeWindow($audio);
+    }
+
+    #[Test]
+    public function edge_transcription_retains_the_provider_failure_and_closes_its_file(): void
+    {
+        $audio = $this->makeTempFile('edge window');
+        $failure = new \RuntimeException('provider unavailable');
+        OpenAI::fake([$failure]);
+        try {
+            $this->service->transcribeEdgeWindow($audio);
+            $this->fail('The failed request must not be treated as a successful empty decode.');
+        } catch (TranscriptionException $exception) {
+            $this->assertSame($failure, $exception->getPrevious());
+        }
+        OpenAI::assertSent(Audio::class, fn (string $method, array $parameters): bool => gettype($parameters['file']) === 'resource (closed)');
+    }
+
+    #[Test]
+    public function mock_edge_transcription_never_calls_a_remote_provider(): void
+    {
+        Http::preventStrayRequests();
+        OpenAI::fake();
+        Config::set('media-processing.service_structure.transcription_service', 'mock');
+        $this->assertSame([], app(ServiceTranscriptionInterface::class)->transcribeEdgeWindow('/unused.mp3'));
+        Http::assertNothingSent();
+        OpenAI::assertNothingSent();
     }
 
     #[Test]
@@ -189,6 +249,47 @@ class OpenAiServiceTranscriptionServiceTest extends TestCase
         $this->expectExceptionMessage('no timestamped segments');
 
         $this->service->transcribeService($sourcePath, 'proc-3');
+    }
+
+    #[Test]
+    public function an_aligned_edge_request_returns_whisper_1_word_timestamps_with_each_words_own_end_as_its_aligned_end(): void
+    {
+        Config::set('media-processing.service_structure.transcription_model', 'whisper-1');
+        OpenAI::fake([TranscriptionResponse::fake(['words' => [
+            ['start' => 0.2, 'end' => 0.8, 'word' => 'Amen'],
+            ['start' => 1.0, 'end' => 1.4, 'word' => 'Let'],
+        ]])]);
+
+        $words = $this->service->transcribeEdgeWindow($this->makeTempFile('bytes'), aligned: true);
+
+        $this->assertSame([
+            ['start' => 0.2, 'end' => 0.8, 'word' => 'Amen', 'aligned_end' => 0.8],
+            ['start' => 1.0, 'end' => 1.4, 'word' => 'Let', 'aligned_end' => 1.4],
+        ], $words);
+        OpenAI::assertSent(Audio::class, fn (string $method, array $parameters): bool => $method === 'transcribe'
+            && $parameters['timestamp_granularities'] === ['word']);
+    }
+
+    #[Test]
+    public function edge_words_from_whisper_1_join_into_cues_with_a_space_between_them(): void
+    {
+        OpenAI::fake([TranscriptionResponse::fake(['words' => [
+            ['start' => 0.2, 'end' => 0.8, 'word' => 'Amen'],
+            ['start' => 1.0, 'end' => 1.4, 'word' => 'Let'],
+            ['start' => 1.4, 'end' => 1.9, 'word' => 'us'],
+            ['start' => 1.9, 'end' => 2.4, 'word' => 'pray'],
+        ]])]);
+
+        $words = WordTimedCues::aligned($this->service->transcribeEdgeWindow($this->makeTempFile('bytes'), aligned: true));
+
+        $this->assertSame('Amen Let us pray', WordTimedCues::cues($words)[0]['text']);
+    }
+
+    #[Test]
+    public function the_provider_declares_a_word_timing_distinct_from_the_local_servers(): void
+    {
+        $this->assertSame('whisper-1-word-end', $this->service->alignedEdgeWordTiming());
+        $this->assertNotSame(SongEndSpeechOnset::WORD_TIMING, $this->service->alignedEdgeWordTiming());
     }
 
     #[Test]

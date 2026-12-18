@@ -6,10 +6,10 @@ namespace Tests\Feature\Livewire\Admin;
 
 use App\Data\ThumbnailResult;
 use App\Enums\PreacherSource;
-use App\Enums\SermonContentType;
 use App\Enums\SermonService;
 use App\Enums\SermonVideoQualityStatus;
 use App\Enums\SermonVideoVisibilityOverride;
+use App\Enums\TalkType;
 use App\Jobs\AssessSermonVideoQuality;
 use App\Livewire\Admin\Sermons\EditSermon;
 use App\Livewire\Admin\Sermons\EditSermonThumbnails;
@@ -162,6 +162,31 @@ class EditSermonTest extends TestCase
         $this->assertEquals('updated-title', $this->sermon->slug);
         $this->assertEquals('David Johnson', $this->sermon->preacher);
         $this->assertEquals('Romans 8:28', $this->sermon->reference);
+    }
+
+    #[Test]
+    public function it_saves_the_partial_recording_flag(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(EditSermon::class, ['sermon' => $this->sermon])
+            ->assertSet('form.partialRecording', false)
+            ->set('form.partialRecording', true)
+            ->call('save')
+            ->assertDispatched('notify', type: 'success', message: 'Sermon updated');
+
+        $this->assertTrue($this->sermon->refresh()->partial_recording);
+    }
+
+    #[Test]
+    public function it_pre_populates_the_partial_recording_flag(): void
+    {
+        $this->actingAs($this->admin);
+        $this->sermon->update(['partial_recording' => true]);
+
+        Livewire::test(EditSermon::class, ['sermon' => $this->sermon->refresh()])
+            ->assertSet('form.partialRecording', true)
+            ->assertSee('Partial recording');
     }
 
     #[Test]
@@ -517,21 +542,21 @@ class EditSermonTest extends TestCase
 
         $talk = Sermon::factory()->create([
             'title' => 'Talk To Edit',
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
             'reference' => 'John 3:16',
             'show_summary' => true,
             'show_points' => true,
         ]);
 
         Livewire::test(EditSermon::class, ['sermon' => $talk])
-            ->assertSee("Edit Children's Talk")
+            ->assertSee('Edit Family Talk')
             ->assertSee('Speaker')
-            ->assertSee("Children's talk notes")
+            ->assertSee('Family talk notes')
             ->assertDontSee('Bible reference')
             ->assertDontSee('AI-generated content')
             ->assertDontSee('Display options')
             ->call('save')
-            ->assertDispatched('notify', type: 'success', message: "Children's Talk updated");
+            ->assertDispatched('notify', type: 'success', message: 'Family Talk updated');
     }
 
     #[Test]

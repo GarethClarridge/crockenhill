@@ -95,12 +95,19 @@
             <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
                 <div class="flex items-center gap-2 border-b border-gray-100 px-6 py-4">
                     <x-heroicon-o-play-circle class="h-4 w-4 shrink-0 text-cbc-teal" aria-hidden="true" />
-                    <h2 class="font-display text-xl text-gray-900">Watch</h2>
+                    <h2 class="font-display text-xl text-gray-900">{{ ($clipIsAudio ?? false) ? 'Listen' : 'Watch' }}</h2>
                 </div>
                 <div class="p-6">
-                    <video src="{{ $videoUrl }}" class="w-full rounded-lg" controls>
-                        Your browser does not support the video element.
-                    </video>
+                    @if ($clipIsAudio ?? false)
+                        <audio src="{{ $videoUrl }}" class="w-full" controls preload="none">
+                            Your browser does not support the audio element.
+                        </audio>
+                    @else
+                        <video src="{{ $videoUrl }}" class="w-full rounded-lg" controls>
+                            Your browser does not support the video element.
+                        </video>
+                    @endif
+                    <x-song-quiet-recording-note :quiet="$displayVideo?->quiet_recording ?? false" class="mt-3" />
                 </div>
             </div>
         @endif
@@ -127,13 +134,20 @@
                         @forelse ($usageHistory as $usageItem)
                             <tr class="hover:bg-gray-50">
                                 <td class="px-4 py-3 text-sm text-gray-700">
-                                    {{ $usageItem->churchService?->date?->format('j M Y') ?? '-' }}
+                                    @if ($usageItem['service_url'] && $usageItem['date'])
+                                        <a href="{{ $usageItem['service_url'] }}" wire:navigate
+                                           class="rounded-sm underline decoration-cbc-teal-light underline-offset-2 hover:text-cbc-teal-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-cbc-teal">
+                                            {{ $usageItem['date']->format('j M Y') }}
+                                        </a>
+                                    @else
+                                        {{ $usageItem['date']?->format('j M Y') ?? '-' }}
+                                    @endif
                                 </td>
                                 <td class="px-4 py-3 text-sm text-gray-700">
-                                    {{ $usageItem->churchService?->service?->label() ?? '-' }}
+                                    {{ $usageItem['service_label'] ?? '-' }}
                                 </td>
                                 <td class="px-4 py-3 text-sm text-gray-700">
-                                    {{ $usageItem->title }}
+                                    {{ $usageItem['title'] }}
                                 </td>
                             </tr>
                         @empty

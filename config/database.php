@@ -1,5 +1,7 @@
 <?php
 
+use Pdo\Mysql;
+
 return [
 
     /*
@@ -51,12 +53,46 @@ return [
             'prefix' => '',
             'strict' => true,
             'engine' => null,
+            // Processing and import metadata are JSON columns of up to ~0.5 MB, and
+            // any ORDER BY over rows carrying them fails with MySQL error 1038 at
+            // the 256 KB default sort buffer. MySQL 8.0.12+ grows the buffer only
+            // as a sort needs it, so this raises the ceiling, not the usual cost.
+            'options' => [
+                Mysql::ATTR_INIT_COMMAND => 'SET SESSION sort_buffer_size = '.(8 * 1024 * 1024),
+            ],
             // Read by spatie/laravel-backup's db-dumper: all tables are InnoDB,
             // so a single-transaction dump avoids locking the live site's tables
             // during the nightly backup:run.
             'dump' => [
                 'useSingleTransaction' => true,
             ],
+        ],
+
+        /*
+        | The readiness-plan §13.5 step 3 rehearsal database.
+        |
+        | Historic Email/OpenLP evidence must be staged into a database holding
+        | no canonical items for the corpus's identities, or the §9.4 proposal
+        | census measures the previous import rather than the projector (F2).
+        |
+        | This connection exists only so `historic-import:provision-rehearsal-
+        | database` can build that schema without repointing the working one.
+        | Nothing else resolves it: every importer and the target fingerprint use
+        | the *default* connection, so a staging run happens by pointing
+        | DB_DATABASE here once the schema has been provisioned and certified.
+        */
+        'rehearsal' => [
+            'driver' => 'mysql',
+            'host' => env('DB_HOST', 'localhost'),
+            'port' => env('DB_PORT', '3306'),
+            'database' => env('DB_REHEARSAL_DATABASE', 'crockenhill_rehearsal'),
+            'username' => env('DB_USERNAME', 'forge'),
+            'password' => env('DB_PASSWORD', ''),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => true,
+            'engine' => null,
         ],
 
         'pgsql' => [
@@ -102,11 +138,43 @@ return [
 
         'client' => 'predis',
 
+        /*
+         * INVARIANT: `cache` MUST NOT share a database with `default`.
+         *
+         * Laravel's Redis cache store implements flush() as FLUSHDB, which
+         * ignores CACHE_PREFIX and erases the entire database — the queue's
+         * `queues:*` lists, their reserved and delayed sorted sets, and
+         * Horizon's job records with them. The database number is the only
+         * thing separating a cache clear from data loss; the prefix is not.
+         *
+         * Enforced by tests/Feature/Config/CacheQueueRedisIsolationTest.php.
+         */
         'default' => [
             'host' => env('REDIS_HOST', '127.0.0.1'),
             'password' => env('REDIS_PASSWORD', null),
             'port' => env('REDIS_PORT', 6379),
-            'database' => 0,
+            'database' => env('REDIS_DB', 0),
+        ],
+
+        'cache' => [
+            'host' => env('REDIS_HOST', '127.0.0.1'),
+            'password' => env('REDIS_PASSWORD', null),
+            'port' => env('REDIS_PORT', 6379),
+            'database' => env('REDIS_CACHE_DB', 1),
+        ],
+
+        /*
+         * Cache locks: job WithoutOverlapping/ShouldBeUnique locks and the
+         * scheduler's mutexes. Kept out of `cache` so the deploy's cache
+         * clear cannot release a lock an in-flight job still holds.
+         *
+         * Enforced by tests/Feature/Config/CacheQueueRedisIsolationTest.php.
+         */
+        'locks' => [
+            'host' => env('REDIS_HOST', '127.0.0.1'),
+            'password' => env('REDIS_PASSWORD', null),
+            'port' => env('REDIS_PORT', 6379),
+            'database' => env('REDIS_LOCK_DB', 2),
         ],
 
     ],

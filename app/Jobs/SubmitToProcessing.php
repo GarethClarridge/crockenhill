@@ -6,10 +6,14 @@ namespace App\Jobs;
 
 use App\Data\SermonCreationOptions;
 use App\Enums\ProcessingStep;
-use App\Enums\SermonSourceType;
+use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\Processing\MediaProcessingRunTransitionService;
+use App\Services\Processing\ProcessingRunOrchestrator;
+use App\Services\Processing\RequiredMediaOutputs;
+use App\Services\Sermon\BetterSermonRecording;
 use App\Services\Sermon\SermonCreationService;
 use App\Traits\ChecksCancellation;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -49,6 +53,10 @@ class SubmitToProcessing implements ShouldQueue
                 'processing_id' => $this->processingLog->processing_id,
                 'audio_path' => $this->processingLog->audio_file_path,
             ]);
+
+            if ($this->concludeWithAdoptedSermon()) {
+                return;
+            }
 
             if (! $this->processingLog->audio_file_path) {
                 throw new \Exception('Sermon audio path not found in processing log');
@@ -161,9 +169,12 @@ class SubmitToProcessing implements ShouldQueue
                 ]);
             }
 
-            // Dispatch video upload independently so it does not block audio processing.
-            // AssessSermonVideoQuality and GenerateThumbnail both handle a missing video_file_path gracefully.
-            dispatch(new StoreSermonVideo($this->processingLog, $sermonId));
+            // Keep video upload independent so it does not block transcription, but make
+            // historic uploads operation-owned so the downstream historic chain can await it.
+            // A sermon cut as audio has no video to store, and its chain has no waiter for one.
+            if (app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog)) {
+                $this->dispatchSermonVideo($sermonId);
+            }
 
             // Validate that the sermon record has a valid audio file path
             if ($sermonId) {
@@ -227,15 +238,59 @@ class SubmitToProcessing implements ShouldQueue
         // Cleanup will be handled by the chain failure handler
     }
 
+    /**
+     * A run resumed here after its cut (894) meets the better recording's sermon at creation
+     * rather than extraction: it adopts that sermon as {@see ExtractSermon} would, instead of
+     * failing on its custody, and its cut is left for cleanup.
+     */
+    private function concludeWithAdoptedSermon(): bool
+    {
+        $duration = $this->processingLog->sermonDurationForRecord()
+            ?? (float) $this->processingLog->sermon_end_time - (float) $this->processingLog->sermon_start_time;
+        $recordings = app(BetterSermonRecording::class);
+        $adopted = $duration > 0 ? $recordings->holderFor($this->processingLog, $duration) : null;
+
+        if ($adopted === null) {
+            return false;
+        }
+
+        $recordings->adopt($this->processingLog, $adopted);
+        Log::info('Sermon creation skipped: a better recording of the service holds the sermon', [
+            'processing_id' => $this->processingLog->processing_id,
+            'sermon_id' => $adopted['sermon']->id,
+            'holder_processing_id' => $adopted['holder']->processing_id,
+        ]);
+
+        $this->chained = [];
+        app(ProcessingRunOrchestrator::class)->concludeWithAdoptedSermon($this->processingLog);
+
+        return true;
+    }
+
     private function refreshExistingLivestreamSermon(Sermon $sermon): Sermon
     {
-        $sermon->update([
+        $updates = [
             'audio_file_path' => $this->processingLog->audio_file_path,
-            'source_type' => SermonSourceType::Livestream,
+            ...(filled($this->processingLog->audio_file_path) ? $sermon->recordingRecoveredAttributes() : []),
+            'source_type' => SermonCreationOptions::serviceSourceType($this->processingLog),
             'livestream_processing_id' => $this->processingLog->processing_id,
             'segment_start_time' => $this->processingLog->sermon_start_time,
             'segment_end_time' => $this->processingLog->sermon_end_time,
-        ]);
+        ];
+
+        $duration = $this->processingLog->sermonDurationForRecord();
+
+        if ($duration !== null) {
+            $updates['duration'] = $duration;
+        }
+
+        $audioDuration = $this->processingLog->sermonAudioDurationForRecord();
+
+        if ($audioDuration !== null) {
+            $updates['audio_duration'] = $audioDuration;
+        }
+
+        $sermon->update($updates);
 
         return $sermon->fresh() ?? $sermon;
     }
@@ -252,5 +307,69 @@ class SubmitToProcessing implements ShouldQueue
             ->where('livestream_processing_id', $this->processingLog->processing_id)
             ->latest('id')
             ->first();
+    }
+
+    private function dispatchSermonVideo(int $sermonId): void
+    {
+        $videoJob = new StoreSermonVideo($this->processingLog, $sermonId);
+        $operationId = $this->processingLog->historic_import_operation_id;
+
+        if ($operationId === null) {
+            dispatch($videoJob);
+
+            return;
+        }
+
+        $nestedJob = HistoricImportNestedJob::query()->firstOrNew([
+            'historic_import_operation_id' => $operationId,
+            'job_key' => StoreSermonVideo::nestedJobKey($this->processingLog->processing_id),
+        ]);
+
+        if ($nestedJob->exists
+            && ($nestedJob->media_processing_log_id !== $this->processingLog->id
+                || $nestedJob->job_type !== StoreSermonVideo::class)) {
+            throw new \RuntimeException(
+                'Historic sermon video storage is owned by a different processing run: '
+                .$this->processingLog->processing_id,
+            );
+        }
+
+        if ($nestedJob->exists && $nestedJob->state === 'completed' && ! $this->processingLog->isReExtraction()) {
+            Log::info('Historic sermon video storage already completed, skipping duplicate dispatch', [
+                'processing_id' => $this->processingLog->processing_id,
+                'sermon_id' => $sermonId,
+            ]);
+
+            return;
+        }
+
+        if ($nestedJob->exists && in_array($nestedJob->state, ['queued', 'running', 'retryable'], true)) {
+            return;
+        }
+
+        if ($nestedJob->exists && ! in_array($nestedJob->state, ['failed', 'cancelled', 'completed'], true)) {
+            throw new \RuntimeException(
+                "Historic sermon video storage has an unknown nested state '{$nestedJob->state}' for processing ID: "
+                .$this->processingLog->processing_id,
+            );
+        }
+
+        $nestedJob->forceFill([
+            'media_processing_log_id' => $this->processingLog->id,
+            'job_type' => StoreSermonVideo::class,
+            'state' => 'queued',
+            'attempts' => 0,
+            'error_fingerprint' => null,
+            'dispatched_at' => now(),
+            'settled_at' => null,
+        ])->save();
+
+        $pendingDispatch = dispatch($videoJob);
+        $historicQueue = app(HistoricProcessingThroughput::class)
+            ->historicQueueFor(StoreSermonVideo::class);
+
+        if ($historicQueue !== null) {
+            $pendingDispatch->onQueue($historicQueue);
+        }
     }
 }

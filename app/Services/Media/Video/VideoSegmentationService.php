@@ -8,7 +8,9 @@ use App\Data\LivestreamSegment;
 use App\Enums\LivestreamSegmentClassification;
 use App\Exceptions\SegmentationException;
 use App\Services\Media\Audio\RmsAnalysisService;
+use App\Services\Media\SourceMediaDuration;
 use App\Services\Processing\StorageAdapterHelper;
+use App\Support\ServiceArtifactDisk;
 use FFMpeg\FFProbe;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -25,30 +27,9 @@ use Symfony\Component\Process\Process;
  */
 class VideoSegmentationService
 {
-    /** Region in seconds to sample adjacent speech for per-song RMS threshold calibration. */
-    private const CALIBRATION_SPEECH_BUFFER = 60.0;
-
-    /** Minimum allowed RMS threshold (dB) to avoid near-silent noise floor interference. */
-    private const THRESHOLD_SAFETY_FLOOR = -80.0;
-
-    /** Maximum allowed RMS threshold (dB) to prevent bias toward extreme peaks. */
-    private const THRESHOLD_SAFETY_CEILING = -20.0;
-
-    /** Time window (seconds) to search for song start boundaries before a visual estimate. */
-    private const INTRO_SEARCH_BUFFER = 120.0;
-
-    /** Time window (seconds) to search for song end boundaries after a visual estimate. */
-    private const OUTRO_SEARCH_BUFFER = 60.0;
-
-    /** Maximum gap (seconds) between loud sections allowed before they are considered distinct events. */
-    private const RMS_SECTION_MERGE_GAP = 45.0;
-
-    /** Hard limit on how far ahead of a visual detection point we will search for an audio start. */
-    private const VISUAL_START_LEAD_CAP_SECONDS = 10.0;
+    public const RmsProcessTimeoutSeconds = 7100;
 
     private ?FFProbe $ffprobe = null;
-
-    private readonly float $minSermonDuration;
 
     private readonly string $tempDisk;
 
@@ -63,7 +44,6 @@ class VideoSegmentationService
             ]);
         }
 
-        $this->minSermonDuration = config()->float('media-processing.segmentation.min_sermon_duration', 300.0);
         $this->tempDisk = config()->string('media-processing.storage.temp_disk', 'local');
     }
 
@@ -96,20 +76,32 @@ class VideoSegmentationService
         chmod($fullRmsLogPath, 0644);
 
         try {
-            // Optimized command with 8kHz downsampling for faster RMS analysis
+            /**
+             * Optimised command with 8kHz downsampling for faster RMS analysis.
+             *
+             * `-vn` matters more than it looks. Without it ffmpeg still selects
+             * the video stream for the null output and decodes every frame, only
+             * to discard it — this measurement reads nothing but audio. Dropping
+             * the video stream cut a 13-minute 426x240 clip from 7.9s to 4.8s
+             * (-40%) for byte-identical RMS output, and decode cost scales with
+             * pixel count, so the saving on 1080p service recordings is larger
+             * again. RMS generation was 10.1 of the 19.3 ffmpeg-hours in the
+             * 2026-09-04 bulk pass, on the one worker that gates the whole run.
+             */
             $command = [
                 config('media-processing.ffmpeg.ffmpeg_path'),
                 '-threads', 'auto',
                 '-probesize', '32M',
                 '-analyzeduration', '10M',
                 '-i', $videoPath,
+                '-vn',
                 '-af', "aresample=8000,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file={$fullRmsLogPath}",
                 '-f', 'null',
                 '-',
             ];
 
             $process = new Process($command);
-            $process->setTimeout(7200); // 2 hour timeout for large files
+            $process->setTimeout(self::RmsProcessTimeoutSeconds);
             $process->run();
 
             if (! $process->isSuccessful()) {
@@ -125,6 +117,17 @@ class VideoSegmentationService
             return $rmsLogPath;
 
         } catch (\Exception $e) {
+            try {
+                if (! Storage::disk($this->tempDisk)->delete($rmsLogPath)) {
+                    Log::warning('Failed to remove incomplete RMS log', ['rms_log_path' => $rmsLogPath]);
+                }
+            } catch (\Throwable $cleanupException) {
+                Log::warning('Failed to remove incomplete RMS log', [
+                    'rms_log_path' => $rmsLogPath,
+                    'error' => $cleanupException->getMessage(),
+                ]);
+            }
+
             Log::error('Failed to generate RMS log', [
                 'error' => $e->getMessage(),
                 'video_path' => $videoPath,
@@ -146,22 +149,52 @@ class VideoSegmentationService
      *     segments: list<LivestreamSegment>,
      *     threshold_metadata: array{
      *         threshold: float,
-     *         method: 'fixed'|'adaptive'|'fallback',
+     *         method: 'fixed'|'adaptive'|'fallback'|'not_applicable',
      *         log_data: array<string, mixed>,
      *         rms_stats?: array<string, mixed>
-     *     }
+     *     },
+     *     silence_evidence: array{frame_count: int, rms_log_path: string}|null
      * }
      *
      * @throws SegmentationException If the RMS log is missing or invalid
      */
     public function analyzeSegments(string $rmsLogPath): array
     {
+        // GenerateRmsLog archives the log to the transcript disk and records that
+        // durable key, so this cannot assume the temp disk it wrote the raw log to.
+        $rmsDisk = ServiceArtifactDisk::for($rmsLogPath);
+
         try {
-            if (! $this->storageAdapter->fileExists($rmsLogPath, $this->tempDisk)) {
+            if (! $this->storageAdapter->fileExists($rmsLogPath, $rmsDisk)) {
                 throw new SegmentationException('RMS log file not found: '.$rmsLogPath);
             }
 
-            $logContent = $this->storageAdapter->getFileContents($this->tempDisk, $rmsLogPath);
+            $logContent = $this->storageAdapter->getFileContents($rmsDisk, $rmsLogPath);
+
+            $rmsData = $this->rmsAnalysisService->extractRmsData($logContent);
+
+            if ($this->rmsAnalysisService->isEntirelySilent($rmsData)) {
+                Log::warning('RMS log is entirely digital silence; no speech to segment', [
+                    'rms_log_path' => $rmsLogPath,
+                    'frame_count' => count($rmsData),
+                ]);
+
+                return [
+                    'segments' => [],
+                    'threshold_metadata' => [
+                        'threshold' => 0.0,
+                        'method' => 'not_applicable',
+                        'log_data' => [
+                            'method' => 'not_applicable',
+                            'reason' => 'source_audio_silent',
+                        ],
+                    ],
+                    'silence_evidence' => [
+                        'frame_count' => count($rmsData),
+                        'rms_log_path' => $rmsLogPath,
+                    ],
+                ];
+            }
 
             $thresholdResult = $this->rmsAnalysisService->determineThreshold($logContent);
 
@@ -180,6 +213,7 @@ class VideoSegmentationService
             return [
                 'segments' => $segments,
                 'threshold_metadata' => $thresholdResult,
+                'silence_evidence' => null,
             ];
 
         } catch (\Exception $e) {
@@ -207,7 +241,37 @@ class VideoSegmentationService
 
         $segments = $this->combineLoudAndQuietSections($loudSections, $totalDuration, $rmsData);
 
-        return $this->identifySermonCandidate($segments);
+        return $this->markSermonCandidate($segments);
+    }
+
+    /**
+     * Mark the longest speech segment when it meets the minimum sermon duration.
+     *
+     * @param  list<LivestreamSegment>  $segments
+     * @return list<LivestreamSegment>
+     */
+    private function markSermonCandidate(array $segments): array
+    {
+        $minimumDuration = (float) config('media-processing.segmentation.min_sermon_duration', 300.0);
+        $candidateIndex = null;
+        $candidateDuration = 0.0;
+
+        foreach ($segments as $index => $segment) {
+            if (! $segment->isSpeech() || $segment->duration < $minimumDuration) {
+                continue;
+            }
+
+            if ($segment->duration > $candidateDuration) {
+                $candidateIndex = $index;
+                $candidateDuration = $segment->duration;
+            }
+        }
+
+        if ($candidateIndex !== null) {
+            $segments[$candidateIndex]->isSermonCandidate = true;
+        }
+
+        return $segments;
     }
 
     /**
@@ -269,39 +333,11 @@ class VideoSegmentationService
     }
 
     /**
-     * @param  list<LivestreamSegment>  $segments
-     * @return list<LivestreamSegment>
-     */
-    private function identifySermonCandidate(array $segments): array
-    {
-        $speechSegments = array_filter($segments, fn ($s) => $s->isSpeech());
-
-        if (empty($speechSegments)) {
-            return $segments;
-        }
-
-        usort($speechSegments, fn ($a, $b) => $b->duration <=> $a->duration);
-        $longestSpeechSegment = $speechSegments[0];
-
-        if ($longestSpeechSegment->duration >= $this->minSermonDuration) {
-            foreach ($segments as $segment) {
-                if ($segment->startTime === $longestSpeechSegment->startTime &&
-                    $segment->endTime === $longestSpeechSegment->endTime) {
-                    $segment->isSermonCandidate = true;
-                    break;
-                }
-            }
-        }
-
-        return $segments;
-    }
-
-    /**
      * Extract technical metadata from a video file using FFprobe.
      *
      * @param  string  $videoPath  Absolute path to the video file
      * @return array{
-     *     duration: float,
+     *     duration: float|null,
      *     format_name: string,
      *     size: int,
      *     bit_rate: int,
@@ -332,7 +368,7 @@ class VideoSegmentationService
             $video = $this->ffprobe->streams($videoPath)->videos()->first();
 
             return [
-                'duration' => (float) $format->get('duration'),
+                'duration' => app(SourceMediaDuration::class)->seconds($videoPath),
                 'format_name' => $format->get('format_name'),
                 'size' => (int) $format->get('size'),
                 'bit_rate' => (int) $format->get('bit_rate'),
@@ -430,328 +466,5 @@ class VideoSegmentationService
 
             return false;
         }
-    }
-
-    /**
-     * Calibrate a customized RMS threshold for a specific song cluster.
-     *
-     * Compares the signal level within known visual song samples against the
-     * adjacent "speech" buffer to find the optimal separation point for
-     * precise boundary detection.
-     *
-     * @param  string  $rmsLogPath  Relative path to the RMS log
-     * @param  array{
-     *     start_estimate: float,
-     *     end_estimate: float,
-     *     samples: array<int, float>,
-     *     confidence: float,
-     *     sample_count?: int,
-     *     refined_visual_start?: float,
-     *     refined_visual_end?: float,
-     *     dense_sample_count?: int
-     * }  $songCluster  Visual analysis results for the song
-     * @return array{
-     *     threshold: float,
-     *     song_avg_rms: float,
-     *     speech_avg_rms: float
-     * }
-     *
-     * @throws SegmentationException If no RMS data exists for the specified timestamps
-     */
-    public function calibratePerSongThreshold(string $rmsLogPath, array $songCluster): array
-    {
-        try {
-            $logContent = $this->storageAdapter->getFileContents($this->tempDisk, $rmsLogPath);
-
-            $rmsData = $this->rmsAnalysisService->extractRmsData($logContent);
-
-            $songRmsValues = $this->rmsAnalysisService->extractRmsForTimestamps($rmsData, array_values($songCluster['samples']));
-
-            if (empty($songRmsValues)) {
-                throw new SegmentationException('No RMS data found for song period');
-            }
-
-            $songAvgRms = array_sum($songRmsValues) / count($songRmsValues);
-
-            $speechBuffer = self::CALIBRATION_SPEECH_BUFFER;
-            $beforeStart = max(0, $songCluster['start_estimate'] - $speechBuffer);
-            $afterEnd = $songCluster['end_estimate'];
-
-            $beforeSpeechRms = $this->rmsAnalysisService->extractRmsForRegion($rmsData, $beforeStart, $songCluster['start_estimate']);
-            $afterSpeechRms = $this->rmsAnalysisService->extractRmsForRegion($rmsData, $songCluster['end_estimate'], $afterEnd + $speechBuffer);
-
-            $allSpeechRms = array_merge($beforeSpeechRms, $afterSpeechRms);
-
-            if (empty($allSpeechRms)) {
-                Log::warning('No adjacent speech data for threshold calibration', [
-                    'song_cluster' => $songCluster,
-                ]);
-                $speechAvgRms = $songAvgRms - 10.0;
-            } else {
-                $speechAvgRms = array_sum($allSpeechRms) / count($allSpeechRms);
-            }
-
-            $threshold = ($songAvgRms + $speechAvgRms) / 2.0;
-
-            $safetyFloor = self::THRESHOLD_SAFETY_FLOOR;
-            $safetyCeiling = self::THRESHOLD_SAFETY_CEILING;
-            $threshold = max($safetyFloor, min($safetyCeiling, $threshold));
-
-            Log::info('Per-song threshold calibrated', [
-                'song_avg_rms' => round($songAvgRms, 2),
-                'speech_avg_rms' => round($speechAvgRms, 2),
-                'threshold' => round($threshold, 2),
-            ]);
-
-            return [
-                'threshold' => $threshold,
-                'song_avg_rms' => $songAvgRms,
-                'speech_avg_rms' => $speechAvgRms,
-            ];
-
-        } catch (\Exception $e) {
-            Log::error('Per-song threshold calibration failed', [
-                'error' => $e->getMessage(),
-                'song_cluster' => $songCluster,
-            ]);
-
-            throw $e;
-        }
-    }
-
-    /**
-     * Detect precise start and end boundaries for a song cluster.
-     *
-     * Merges visual detection estimates with RMS signal transitions to find
-     * the exact timestamps where a song begins and ends. Returns a
-     * LivestreamSegment DTO populated with these boundaries.
-     *
-     * @param  string  $rmsLogPath  Relative path to the RMS log
-     * @param  array{
-     *     start_estimate: float,
-     *     end_estimate: float,
-     *     samples: array<int, float>,
-     *     confidence: float,
-     *     sample_count?: int,
-     *     refined_visual_start?: float,
-     *     refined_visual_end?: float,
-     *     dense_sample_count?: int
-     * }  $cluster  Visual analysis results for the song
-     * @param  float  $threshold  The calibrated RMS threshold to use for boundary detection
-     * @return LivestreamSegment A transient segment model representing the detected song
-     *
-     * @throws \Exception If boundary detection logic fails
-     */
-    public function detectBoundariesForCluster(
-        string $rmsLogPath,
-        array $cluster,
-        float $threshold
-    ): LivestreamSegment {
-        try {
-            $logContent = $this->storageAdapter->getFileContents($this->tempDisk, $rmsLogPath);
-
-            // Get refined visual boundaries if available, otherwise use estimates
-            $visualStart = (float) ($cluster['refined_visual_start'] ?? $cluster['start_estimate']);
-            $visualEnd = (float) ($cluster['refined_visual_end'] ?? $cluster['end_estimate']);
-
-            // Define search region for RMS boundaries
-            $introBuffer = self::INTRO_SEARCH_BUFFER;
-            $outroBuffer = self::OUTRO_SEARCH_BUFFER;
-
-            $searchStart = max(0, $visualStart - $introBuffer);
-            $searchEnd = $visualEnd + $outroBuffer;
-
-            // Parse RMS sections within search region
-            $sections = $this->rmsAnalysisService->parseAudioSections($logContent, $threshold, 0); // No min duration for boundary detection
-
-            $candidateSections = array_values(array_filter($sections, function (array $section) use ($searchStart, $searchEnd): bool {
-                return ! ($section['end'] < $searchStart || $section['start'] > $searchEnd);
-            }));
-
-            $seedSection = $this->selectBestMergedSection($candidateSections, $cluster, $visualStart, $visualEnd);
-            $bestSection = $this->expandSectionAroundSeed($candidateSections, $seedSection, $visualStart, $visualEnd);
-
-            // Determine final boundaries using min/max approach
-            if ($bestSection === null) {
-                // No RMS section found, use visual boundaries only
-                Log::warning('No RMS section found for cluster, using visual boundaries only', [
-                    'visual_start' => gmdate('H:i:s', (int) $visualStart),
-                    'visual_end' => gmdate('H:i:s', (int) $visualEnd),
-                ]);
-
-                $finalStart = $visualStart;
-                $finalEnd = $visualEnd;
-                $boundaryMethod = 'visual_only';
-            } else {
-                // Use min/max approach: earlier start, later end
-                $rmsStart = $bestSection['start'];
-                $rmsEnd = $bestSection['end'];
-
-                $finalStart = max($visualStart, $rmsStart - self::VISUAL_START_LEAD_CAP_SECONDS);
-                $finalEnd = max($visualEnd, $rmsEnd);
-                $boundaryMethod = 'visual_rms_union';
-
-                Log::info('Boundaries determined using min/max approach', [
-                    'visual_start' => gmdate('H:i:s', (int) $visualStart),
-                    'rms_start' => gmdate('H:i:s', (int) $rmsStart),
-                    'final_start' => gmdate('H:i:s', (int) $finalStart),
-                    'visual_end' => gmdate('H:i:s', (int) $visualEnd),
-                    'rms_end' => gmdate('H:i:s', (int) $rmsEnd),
-                    'final_end' => gmdate('H:i:s', (int) $finalEnd),
-                ]);
-            }
-
-            // Calculate RMS for final segment
-            $rmsData = $this->rmsAnalysisService->extractRmsData($logContent);
-            $segmentRms = $this->rmsAnalysisService->calculateSegmentRms($finalStart, $finalEnd, $rmsData);
-
-            return new LivestreamSegment(
-                startTime: $finalStart,
-                endTime: $finalEnd,
-                duration: $finalEnd - $finalStart,
-                classification: LivestreamSegmentClassification::Song->value,
-                avgRms: $segmentRms['avg'],
-                peakRms: $segmentRms['peak'],
-                isSermonCandidate: false,
-                segmentOrder: 0, // Will be set by caller
-                metadata: [
-                    'threshold_used' => $threshold,
-                    'visual_sample_count' => count($cluster['samples']),
-                    'visual_confidence' => $cluster['confidence'],
-                    'calibration_method' => 'per_song_visual',
-                    'boundary_method' => $boundaryMethod,
-                    'visual_start' => $visualStart,
-                    'visual_end' => $visualEnd,
-                    'rms_start' => $bestSection['start'] ?? null,
-                    'rms_end' => $bestSection['end'] ?? null,
-                ]
-            );
-
-        } catch (\Exception $e) {
-            Log::error('Boundary detection failed', [
-                'error' => $e->getMessage(),
-                'cluster' => $cluster,
-            ]);
-
-            throw $e;
-        }
-    }
-
-    /**
-     * @param  list<array{start: float, end: float}>  $sections
-     * @param  array{
-     *     start_estimate: float,
-     *     end_estimate: float,
-     *     samples: array<int, float>,
-     *     confidence: float,
-     *     sample_count?: int,
-     *     refined_visual_start?: float,
-     *     refined_visual_end?: float,
-     *     dense_sample_count?: int
-     * }  $cluster
-     * @return array{start: float, end: float}|null
-     */
-    private function selectBestMergedSection(array $sections, array $cluster, float $visualStart, float $visualEnd): ?array
-    {
-        if ($sections === []) {
-            return null;
-        }
-
-        $samples = $cluster['samples'];
-        $visualMidpoint = $visualStart + (($visualEnd - $visualStart) / 2.0);
-
-        usort($sections, function (array $left, array $right) use ($samples, $visualStart, $visualEnd, $visualMidpoint): int {
-            $leftAnchors = $this->countClusterSamplesInSection($left, $samples);
-            $rightAnchors = $this->countClusterSamplesInSection($right, $samples);
-
-            if ($leftAnchors !== $rightAnchors) {
-                return $rightAnchors <=> $leftAnchors;
-            }
-
-            $leftOverlap = $this->calculateOverlap($left['start'], $left['end'], $visualStart, $visualEnd);
-            $rightOverlap = $this->calculateOverlap($right['start'], $right['end'], $visualStart, $visualEnd);
-
-            if ($leftOverlap !== $rightOverlap) {
-                return $rightOverlap <=> $leftOverlap;
-            }
-
-            $leftDistance = abs((($left['start'] + $left['end']) / 2.0) - $visualMidpoint);
-            $rightDistance = abs((($right['start'] + $right['end']) / 2.0) - $visualMidpoint);
-
-            return $leftDistance <=> $rightDistance;
-        });
-
-        return $sections[0];
-    }
-
-    /**
-     * @param  list<array{start: float, end: float}>  $sections
-     * @param  array{start: float, end: float}|null  $seedSection
-     * @return array{start: float, end: float}|null
-     */
-    private function expandSectionAroundSeed(array $sections, ?array $seedSection, float $visualStart, float $visualEnd): ?array
-    {
-        if ($seedSection === null || $sections === []) {
-            return $seedSection;
-        }
-
-        usort($sections, fn (array $left, array $right): int => $left['start'] <=> $right['start']);
-
-        $seedIndex = null;
-        foreach ($sections as $index => $section) {
-            if ($section['start'] === $seedSection['start'] && $section['end'] === $seedSection['end']) {
-                $seedIndex = $index;
-                break;
-            }
-        }
-
-        if ($seedIndex === null) {
-            return $seedSection;
-        }
-
-        $expanded = $seedSection;
-
-        for ($index = $seedIndex + 1; $index < count($sections); $index++) {
-            $section = $sections[$index];
-            if (($section['start'] - $expanded['end']) > self::RMS_SECTION_MERGE_GAP) {
-                break;
-            }
-            if ($section['start'] > ($visualEnd + self::OUTRO_SEARCH_BUFFER)) {
-                break;
-            }
-
-            $expanded['end'] = max($expanded['end'], $section['end']);
-        }
-
-        for ($index = $seedIndex - 1; $index >= 0; $index--) {
-            $section = $sections[$index];
-            if (($expanded['start'] - $section['end']) > self::RMS_SECTION_MERGE_GAP) {
-                break;
-            }
-            if ($section['end'] < ($visualStart - self::VISUAL_START_LEAD_CAP_SECONDS)) {
-                break;
-            }
-
-            $expanded['start'] = min($expanded['start'], $section['start']);
-        }
-
-        return $expanded;
-    }
-
-    /**
-     * @param  array{start: float, end: float}  $section
-     * @param  array<int, float>  $samples
-     */
-    private function countClusterSamplesInSection(array $section, array $samples): int
-    {
-        return count(array_filter($samples, fn (float $sample): bool => $sample >= $section['start'] && $sample <= $section['end']));
-    }
-
-    private function calculateOverlap(float $leftStart, float $leftEnd, float $rightStart, float $rightEnd): float
-    {
-        $overlapStart = max($leftStart, $rightStart);
-        $overlapEnd = min($leftEnd, $rightEnd);
-
-        return max(0.0, $overlapEnd - $overlapStart);
     }
 }

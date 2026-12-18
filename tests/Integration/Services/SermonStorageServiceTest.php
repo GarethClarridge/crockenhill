@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Enums\SermonPublicationState;
 use App\Models\Sermon;
 use App\Services\Sermon\SermonStorageService;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 use Tests\TestCase;
 
 class SermonStorageServiceTest extends TestCase
@@ -133,7 +135,7 @@ class SermonStorageServiceTest extends TestCase
                 $lastModifiedCalls++;
 
                 if ($lastModifiedCalls === 1) {
-                    throw new \RuntimeException('Temporary storage failure');
+                    throw new RuntimeException('Temporary storage failure');
                 }
 
                 return $lastModifiedCalls === 2 ? 100 : 200;
@@ -196,6 +198,88 @@ class SermonStorageServiceTest extends TestCase
         $this->assertStringContainsString('?v=', $url);
     }
 
+    /**
+     * A reviewer's request carries no staging context, so the disk's identity —
+     * not the presence of a running batch — has to be what refuses the URL.
+     */
+    #[Test]
+    public function it_never_generates_a_public_url_for_the_historic_staging_disk(): void
+    {
+        Storage::fake('historic_staging');
+        Config::set('media-processing.storage.historic_staging_disk', 'historic_staging');
+        Config::set('media-processing.storage.sermon_disk', 'historic_staging');
+        $this->service->clearInternalCaches();
+
+        $sermon = Sermon::factory()->create([
+            'video_file_path' => 'sermons/1/video.mp4',
+        ]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('cannot be exposed through a public or CDN URL');
+
+        $this->service->getVideoUrl($sermon);
+    }
+
+    /**
+     * Delivery URLs are built while pages render: staged media reads as absent
+     * rather than throwing, so one staged row cannot 500 a whole listing.
+     */
+    #[Test]
+    public function delivery_urls_are_absent_for_media_on_the_historic_staging_disk(): void
+    {
+        $this->pointMediaDisksAtStaging();
+
+        $sermon = Sermon::factory()->withAudio()->withVideo()->create([
+            'asset_disk' => null,
+            'thumbnail_file_path' => 'thumbnails/staged.jpg',
+        ]);
+
+        $this->assertNull($this->service->getAudioDeliveryUrl($sermon));
+        $this->assertNull($this->service->getVideoDeliveryUrl($sermon));
+        $this->assertNull($this->service->getThumbnailDeliveryUrl($sermon));
+        $this->assertNull($this->service->getCardThumbnailDeliveryUrl($sermon));
+        $this->assertNull($this->service->getPlainThumbnailDeliveryUrl($sermon));
+    }
+
+    #[Test]
+    public function delivery_urls_are_absent_when_the_rows_own_asset_disk_is_historic_staging(): void
+    {
+        Config::set('media-processing.storage.historic_staging_disk', 'historic_staging');
+        $this->service->clearInternalCaches();
+
+        $sermon = Sermon::factory()->withAudio()->withVideo()->create([
+            'asset_disk' => 'historic_staging',
+        ]);
+
+        $this->assertNull($this->service->getAudioDeliveryUrl($sermon));
+        $this->assertNull($this->service->getVideoDeliveryUrl($sermon));
+    }
+
+    #[Test]
+    public function quarantined_sermons_keep_their_guarded_delivery_routes_while_media_is_staged(): void
+    {
+        $this->pointMediaDisksAtStaging();
+
+        $sermon = Sermon::factory()->withAudio()->withVideo()->create([
+            'asset_disk' => null,
+            'publication_state' => SermonPublicationState::Quarantined,
+            'thumbnail_file_path' => 'thumbnails/quarantined.jpg',
+        ]);
+
+        $this->assertSame(route('sermons.audio', ['sermon' => $sermon->slug]), $this->service->getAudioDeliveryUrl($sermon));
+        $this->assertSame(route('sermons.video', ['sermon' => $sermon->slug]), $this->service->getVideoDeliveryUrl($sermon));
+        $this->assertSame(route('sermons.thumbnail', ['sermon' => $sermon->slug]), $this->service->getThumbnailDeliveryUrl($sermon));
+    }
+
+    private function pointMediaDisksAtStaging(): void
+    {
+        Storage::fake('historic_staging');
+        Config::set('media-processing.storage.historic_staging_disk', 'historic_staging');
+        Config::set('media-processing.storage.sermon_disk', 'historic_staging');
+        Config::set('thumbnail-generation.storage.disk', 'historic_staging');
+        $this->service->clearInternalCaches();
+    }
+
     #[Test]
     public function it_returns_video_url_from_cdn_when_configured(): void
     {
@@ -210,34 +294,6 @@ class SermonStorageServiceTest extends TestCase
         $url = $this->service->getVideoUrl($sermon);
 
         $this->assertStringStartsWith('https://cdn.example.com/sermons/1/video.mp4?v=', $url);
-    }
-
-    #[Test]
-    public function it_returns_guarded_audio_delivery_url_for_private_assets(): void
-    {
-        $sermon = Sermon::factory()->create([
-            'slug' => 'private-audio-sermon',
-            'audio_file_path' => 'private/sermons/audio/test.mp3',
-        ]);
-
-        $this->assertSame(
-            route('sermons.audio', ['sermon' => $sermon->slug]),
-            $this->service->getAudioDeliveryUrl($sermon),
-        );
-    }
-
-    #[Test]
-    public function it_returns_guarded_video_delivery_url_for_private_assets(): void
-    {
-        $sermon = Sermon::factory()->create([
-            'slug' => 'private-video-sermon',
-            'video_file_path' => 'private/sermons/video/test.mp4',
-        ]);
-
-        $this->assertSame(
-            route('sermons.video', ['sermon' => $sermon->slug]),
-            $this->service->getVideoDeliveryUrl($sermon),
-        );
     }
 
     #[Test]
@@ -284,20 +340,6 @@ class SermonStorageServiceTest extends TestCase
     }
 
     #[Test]
-    public function it_returns_guarded_thumbnail_delivery_url_for_private_assets(): void
-    {
-        $sermon = Sermon::factory()->create([
-            'slug' => 'private-thumbnail-sermon',
-            'thumbnail_file_path' => 'private/thumbnails/test.jpg',
-        ]);
-
-        $this->assertSame(
-            route('sermons.thumbnail', ['sermon' => $sermon->slug]),
-            $this->service->getThumbnailDeliveryUrl($sermon),
-        );
-    }
-
-    #[Test]
     public function it_returns_null_thumbnail_url_when_no_thumbnail_path(): void
     {
         $sermon = Sermon::factory()->create([
@@ -323,92 +365,6 @@ class SermonStorageServiceTest extends TestCase
         $url = $this->service->getCardThumbnailUrl($sermon);
 
         $this->assertStringStartsWith('https://cdn.example.com/sermons/thumbnails/sermon-card.jpg?v=', (string) $url);
-    }
-
-    #[Test]
-    public function it_returns_guarded_card_thumbnail_delivery_url_for_private_assets(): void
-    {
-        $sermon = Sermon::factory()->create([
-            'slug' => 'private-card-sermon',
-            'thumbnail_metadata' => [
-                'card_thumbnail_path' => 'private/thumbnails/card.jpg',
-            ],
-        ]);
-
-        $this->assertSame(
-            route('sermons.thumbnail.card', ['sermon' => $sermon->slug]),
-            $this->service->getCardThumbnailDeliveryUrl($sermon),
-        );
-    }
-
-    #[Test]
-    public function it_rejects_generating_direct_public_audio_urls_for_private_assets(): void
-    {
-        $sermon = Sermon::factory()->create([
-            'audio_file_path' => 'private/sermons/audio/test.mp3',
-        ]);
-
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage('Private audio assets must be served through guarded sermon asset routes.');
-
-        $this->service->getPublicUrl($sermon);
-    }
-
-    #[Test]
-    public function it_rejects_generating_direct_public_video_urls_for_private_assets(): void
-    {
-        $sermon = Sermon::factory()->create([
-            'video_file_path' => 'private/sermons/video/test.mp4',
-        ]);
-
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage('Private video assets must be served through guarded sermon asset routes.');
-
-        $this->service->getVideoUrl($sermon);
-    }
-
-    #[Test]
-    public function it_rejects_generating_direct_public_thumbnail_urls_for_private_assets(): void
-    {
-        $sermon = Sermon::factory()->create([
-            'thumbnail_file_path' => 'private/thumbnails/test.jpg',
-        ]);
-
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage('Private thumbnail assets must be served through guarded sermon asset routes.');
-
-        $this->service->getThumbnailUrl($sermon);
-    }
-
-    #[Test]
-    public function it_returns_guarded_plain_thumbnail_delivery_url_for_private_assets(): void
-    {
-        $sermon = Sermon::factory()->create([
-            'slug' => 'private-plain-thumbnail-sermon',
-            'thumbnail_metadata' => [
-                'plain_thumbnail_path' => 'private/thumbnails/plain.jpg',
-            ],
-        ]);
-
-        $this->assertSame(
-            route('sermons.thumbnail.plain', ['sermon' => $sermon->slug]),
-            $this->service->getPlainThumbnailDeliveryUrl($sermon),
-        );
-    }
-
-    #[Test]
-    public function it_rejects_generating_direct_public_plain_thumbnail_urls_for_private_assets(): void
-    {
-        $sermon = Sermon::factory()->create([
-            'thumbnail_metadata' => [
-                'plain_thumbnail_path' => 'private/thumbnails/plain.jpg',
-            ],
-        ]);
-
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage('Private plain thumbnail assets must be served through guarded sermon asset routes.');
-
-        $this->service->getPlainThumbnailUrl($sermon);
     }
 
     #[Test]

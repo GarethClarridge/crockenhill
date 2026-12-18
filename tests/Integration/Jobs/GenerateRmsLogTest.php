@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Jobs;
 
+use App\Enums\ProcessingStatus;
 use App\Jobs\GenerateRmsLog;
 use App\Models\MediaProcessingLog;
+use App\Models\SermonProcessingStep;
 use App\Services\Media\Video\VideoSegmentationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
@@ -24,7 +26,7 @@ class GenerateRmsLogTest extends TestCase
         $job = new GenerateRmsLog($log);
 
         $this->assertEquals(3, $job->tries);
-        $this->assertEquals(3600, $job->timeout);
+        $this->assertEquals(7200, $job->timeout);
     }
 
     #[Test]
@@ -53,6 +55,130 @@ class GenerateRmsLogTest extends TestCase
         $job->handle($mockService);
     }
 
+    /**
+     * Recovering the 2026-09-05 outage re-runs 171 runs from the head of the
+     * chain. RMS generation is the second most expensive step in it, and the
+     * recording it describes has not changed — so a retry holding a parseable
+     * log should adopt it rather than pay for it twice.
+     */
+    #[Test]
+    public function it_reuses_a_recorded_rms_log_rather_than_regenerating_it(): void
+    {
+        Storage::fake('transcripts');
+        config(['media-processing.storage.transcript_disk' => 'transcripts']);
+
+        $rmsPath = 'service-transcripts/2026-09-05/morning.rms.json';
+        Storage::disk('transcripts')->put($rmsPath, implode("\n", [
+            'frame:0    pts_time:0',
+            'lavfi.astats.Overall.RMS_level=-35.5',
+        ]));
+
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create([
+            'source_file_path' => 'irrelevant-because-nothing-is-read.mp4',
+            'file_size' => 1024,
+            'rms_log_path' => $rmsPath,
+        ]);
+
+        $mockService = $this->createMock(VideoSegmentationService::class);
+        $mockService->expects($this->never())->method('generateRmsLog');
+
+        (new GenerateRmsLog($log, mayReuseRecordedRmsLog: true))->handle($mockService);
+
+        $log->refresh();
+        $this->assertSame($rmsPath, $log->rms_log_path, 'Reuse must not disturb the recorded path.');
+        $this->assertSame(
+            ProcessingStatus::Skipped,
+            SermonProcessingStep::query()
+                ->where('processing_id', $log->processing_id)
+                ->where('step', 'rms_generation')
+                ->value('status'),
+        );
+    }
+
+    /**
+     * The outage that makes reuse worth having also truncates files, so an
+     * unparseable log must send the step back through generation rather than be
+     * adopted as evidence.
+     */
+    #[Test]
+    public function it_regenerates_when_the_recorded_rms_log_holds_no_frames(): void
+    {
+        Storage::fake('transcripts');
+        config(['media-processing.storage.transcript_disk' => 'transcripts']);
+        config(['media-processing.storage.temp_disk' => 'local']);
+        config(['media-processing.types.livestream.max_file_size' => 2147483648]);
+
+        Storage::disk('transcripts')->put('service-transcripts/2026-09-05/morning.rms.json', '');
+
+        $videoFilename = 'test-livestream-'.uniqid().'.mp4';
+        $absolutePath = storage_path('app').'/'.$videoFilename;
+        file_put_contents($absolutePath, 'fake-video-content');
+
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create([
+            'source_file_path' => $videoFilename,
+            'file_size' => 1024,
+            'rms_log_path' => 'service-transcripts/2026-09-05/morning.rms.json',
+        ]);
+
+        $mockService = $this->createMock(VideoSegmentationService::class);
+        $mockService->expects($this->once())
+            ->method('generateRmsLog')
+            ->willReturnCallback(function () use ($log): string {
+                $path = 'rms-logs/'.$log->processing_id.'.json';
+                Storage::disk('local')->put($path, '{"rms":-20}');
+
+                return $path;
+            });
+
+        (new GenerateRmsLog($log, mayReuseRecordedRmsLog: true))->handle($mockService);
+
+        @unlink($absolutePath);
+    }
+
+    /**
+     * Reuse is the caller's decision, never inferred from the artifact being
+     * there. A run dispatched deliberately rather than resumed is asking for
+     * the measurement to be taken again, and must get it.
+     */
+    #[Test]
+    public function it_regenerates_a_recorded_rms_log_when_not_resuming(): void
+    {
+        Storage::fake('transcripts');
+        config(['media-processing.storage.transcript_disk' => 'transcripts']);
+        config(['media-processing.storage.temp_disk' => 'local']);
+        config(['media-processing.types.livestream.max_file_size' => 2147483648]);
+
+        $rmsPath = 'service-transcripts/2026-09-05/morning.rms.json';
+        Storage::disk('transcripts')->put($rmsPath, implode("\n", [
+            'frame:0    pts_time:0',
+            'lavfi.astats.Overall.RMS_level=-35.5',
+        ]));
+
+        $videoFilename = 'test-livestream-'.uniqid().'.mp4';
+        $absolutePath = storage_path('app').'/'.$videoFilename;
+        file_put_contents($absolutePath, 'fake-video-content');
+
+        $log = MediaProcessingLog::factory()->livestream()->pending()->create([
+            'source_file_path' => $videoFilename,
+            'file_size' => 1024,
+            'rms_log_path' => $rmsPath,
+        ]);
+
+        $mockService = $this->createMock(VideoSegmentationService::class);
+        $mockService->expects($this->once())
+            ->method('generateRmsLog')
+            ->willReturnCallback(function () use ($log): string {
+                $path = 'rms-logs/'.$log->processing_id.'.json';
+                Storage::disk('local')->put($path, '{"rms":-20}');
+
+                return $path;
+            });
+
+        (new GenerateRmsLog($log))->handle($mockService);
+
+        @unlink($absolutePath);
+    }
+
     #[Test]
     public function it_generates_rms_log_and_updates_processing_log(): void
     {
@@ -73,7 +199,12 @@ class GenerateRmsLogTest extends TestCase
         $mockService = $this->createMock(VideoSegmentationService::class);
         $mockService->expects($this->once())
             ->method('generateRmsLog')
-            ->willReturn('rms-logs/'.$log->processing_id.'.json');
+            ->willReturnCallback(function () use ($log): string {
+                $path = 'rms-logs/'.$log->processing_id.'.json';
+                Storage::disk('local')->put($path, '{"rms":-20}');
+
+                return $path;
+            });
 
         Log::shouldReceive('info')->atLeast()->once();
 
@@ -81,7 +212,28 @@ class GenerateRmsLogTest extends TestCase
         $job->handle($mockService);
 
         $log->refresh();
-        $this->assertEquals('rms-logs/'.$log->processing_id.'.json', $log->rms_log_path);
+        $this->assertEquals(
+            'service-transcripts/unknown-date/other-'.$log->processing_id.'.rms.json',
+            $log->rms_log_path,
+        );
+        $this->assertSame(
+            ProcessingStatus::Completed,
+            SermonProcessingStep::query()
+                ->where('processing_id', $log->processing_id)
+                ->where('step', 'rms_generation')
+                ->value('status'),
+        );
+
+        /**
+         * The archive is a copy. The original is named after a fresh UUID that
+         * no record points at, so nothing could ever find it again — the
+         * historic-video pilot left fifteen of them on the drive whose free
+         * space gates the bulk run.
+         */
+        $this->assertFalse(
+            Storage::disk('local')->exists('rms-logs/'.$log->processing_id.'.json'),
+            'The RMS working copy outlived the run that made it.',
+        );
 
         @unlink($absolutePath);
     }
@@ -159,6 +311,13 @@ class GenerateRmsLogTest extends TestCase
         $log->refresh();
         $this->assertEquals('failed', $log->status->value);
         $this->assertStringContainsString('RMS log generation failed', $log->error_message);
+        $this->assertSame(
+            ProcessingStatus::Failed,
+            SermonProcessingStep::query()
+                ->where('processing_id', $log->processing_id)
+                ->where('step', 'rms_generation')
+                ->value('status'),
+        );
     }
 
     #[Test]
@@ -188,6 +347,14 @@ class GenerateRmsLogTest extends TestCase
 
         $job = new GenerateRmsLog($log);
         $job->handle($mockService);
+
+        $this->assertSame(
+            ProcessingStatus::Skipped,
+            SermonProcessingStep::query()
+                ->where('processing_id', $log->processing_id)
+                ->where('step', 'rms_generation')
+                ->value('status'),
+        );
     }
 
     #[Test]
@@ -209,7 +376,12 @@ class GenerateRmsLogTest extends TestCase
         $mockService = $this->createMock(VideoSegmentationService::class);
         $mockService->expects($this->once())
             ->method('generateRmsLog')
-            ->willReturn('rms-logs/'.$log->processing_id.'.json');
+            ->willReturnCallback(function () use ($log): string {
+                $path = 'rms-logs/'.$log->processing_id.'.json';
+                Storage::disk('local')->put($path, '{"rms":-20}');
+
+                return $path;
+            });
 
         Log::shouldReceive('info')->atLeast()->once();
 
@@ -217,7 +389,10 @@ class GenerateRmsLogTest extends TestCase
         $job->handle($mockService);
 
         $log->refresh();
-        $this->assertEquals('rms-logs/'.$log->processing_id.'.json', $log->rms_log_path);
+        $this->assertEquals(
+            'service-transcripts/unknown-date/other-'.$log->processing_id.'.rms.json',
+            $log->rms_log_path,
+        );
 
         @unlink($absolutePath);
     }

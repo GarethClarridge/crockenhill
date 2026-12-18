@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Actions\IngestChurchServiceSourceRevision;
+use App\Data\ChurchServiceSourceRevision;
 use App\Enums\ApiTokenAbility;
+use App\Enums\ChurchServiceEvidenceKind;
+use App\Enums\ChurchServiceSource;
 use App\Enums\SermonService;
 use App\Events\ChurchServiceCanonicalListChanged;
 use App\Jobs\ReconcileServiceSections;
@@ -13,6 +17,7 @@ use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\Song;
 use App\Models\User;
+use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -167,7 +172,7 @@ class ChurchServiceControllerTest extends TestCase
     }
 
     #[Test]
-    public function test_conflicting_reupload_reopens_review_for_a_previously_reviewed_service(): void
+    public function test_reupload_after_review_gives_the_planned_song_its_openlp_identity_without_reopening_review(): void
     {
         $song = Song::factory()->create([
             'canonical_key' => 'amazing grace',
@@ -187,16 +192,16 @@ class ChurchServiceControllerTest extends TestCase
             ],
         ]);
 
-        ChurchServiceItem::factory()->create([
-            'church_service_id' => $service->id,
-            'position' => 1,
-            'type' => 'songs',
-            'source' => 'email',
-            'title' => 'Amazing Grace (Email)',
-            'source_title' => 'Amazing Grace',
-            'openlp_search_title' => null,
-            'song_id' => null,
-        ]);
+        app(IngestChurchServiceSourceRevision::class)->execute($service, new ChurchServiceSourceRevision(
+            source: ChurchServiceSource::Email,
+            sourceKey: 'email|2024-11-17|morning',
+            inputHash: hash('sha256', 'email|2024-11-17|morning'),
+            assertions: app(ChurchServiceAssertionNormalizer::class)->normalize([
+                ['position' => 1, 'type' => 'songs', 'title' => 'Amazing Grace (Email)', 'source_title' => 'Amazing Grace', 'openlp_search_title' => null, 'metadata' => null],
+            ], ChurchServiceEvidenceKind::Planned),
+            processingFingerprint: ['format' => 'oos-email', 'version' => 1],
+        ));
+        $service->forceFill(['needs_review' => false, 'review_reason' => null])->saveQuietly();
 
         $upload = OpenLpArchiveFactory::makeUpload(
             archiveName: '2024-11-17 AM.osz',
@@ -213,16 +218,18 @@ class ChurchServiceControllerTest extends TestCase
             ->assertCreated();
 
         $service->refresh();
-        $item = $service->items()->firstOrFail();
+        $item = $service->items()->sole();
 
-        $this->assertTrue($service->needs_review);
+        // OpenLP is the identity authority: the email's song gains OpenLP's title and catalogue
+        // link. The two plans name the same song, so the evidence route raises no proposal and the
+        // earlier review stands; only a disagreement between sources reopens it (compatibility
+        // structure merge retired 2026-12-10, service review backlog plan slice 3).
+        $this->assertFalse($service->needs_review);
+        $this->assertSame([], $service->mergeProposals()->get()->all());
         $this->assertSame('Amazing Grace', $item->title);
         $this->assertSame('amazing grace@', $item->openlp_search_title);
         $this->assertSame($song->id, $item->song_id);
-        $this->assertSame('openlp', $service->import_metadata['canonical_conflict_history'][0]['incoming_source'] ?? null);
-        $this->assertTrue((bool) ($service->import_metadata['canonical_conflict_history'][0]['review_reopened'] ?? false));
-        $this->assertSame('Service items changed after manual review.', $service->review_reason);
-        $this->assertNotNull($service->import_metadata['manual_review']['reopened_at'] ?? null);
+        $this->assertNull($service->import_metadata['manual_review']['reopened_at'] ?? null);
     }
 
     #[Test]

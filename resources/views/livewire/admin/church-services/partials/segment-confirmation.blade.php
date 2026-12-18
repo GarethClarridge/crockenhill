@@ -57,7 +57,7 @@
                             <div class="flex flex-wrap gap-1">
                                 @if($segment->isSermonCandidate())
                                     <span class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">
-                                        Candidate
+                                        Possible sermon
                                     </span>
                                 @endif
                                 @if($isConfirmedSegment)
@@ -68,6 +68,10 @@
                             </div>
                         </td>
                         <td class="px-4 py-3 whitespace-nowrap text-right">
+                            @if($segment->isSpeech() && isset($segmentAudio))
+                                <audio controls preload="none" aria-label="Speech {{ $segment->segment_index + 1 }}"
+                                    src="{{ $segmentAudio }}#t={{ $segment->start_time }},{{ $segment->end_time }}"></audio>
+                            @endif
                             @if($isConfirmedSegment)
                                 <span class="text-xs text-cbc-teal-dark font-medium">Selected</span>
                             @elseif($segment->isSpeech() && $requiresReview)

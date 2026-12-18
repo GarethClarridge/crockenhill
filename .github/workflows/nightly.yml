@@ -39,6 +39,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          filter: blob:none
 
       - id: detect
         name: Detect frontend-impacting changes
@@ -259,8 +260,12 @@ jobs:
       - name: Composer audit
         run: composer audit
 
+      # Scoped to production dependencies: every npm package that ships is
+      # built in stage 1 of the Dockerfile and never copied into the runtime
+      # image, so advisories in dev/CI tooling (Lighthouse CI, Vite, Playwright)
+      # are not deployable and must not hold this job red.
       - name: npm audit
-        run: npm audit --audit-level=high
+        run: npm audit --omit=dev --audit-level=high
 
   playwright:
     name: Visual Regression (Playwright)
@@ -268,7 +273,7 @@ jobs:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'playwright')) || needs.changes.outputs.frontend_changed == 'true' || contains(github.event.pull_request.labels.*.name, 'needs-playwright') || contains(github.event.pull_request.labels.*.name, 'needs-visual') || contains(github.event.pull_request.labels.*.name, 'needs-browser')
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/playwright:v1.61.0-jammy
+      image: mcr.microsoft.com/playwright:v1.66.0-jammy
       options: --user 0
 
     services:
@@ -435,7 +440,7 @@ jobs:
 
       - name: Warm up audited URLs
         run: |
-          for url in / /christ /church /community /calendar /christ/sermons; do
+          for url in / /christ /church /community /calendar /christ/talks; do
             curl -sf "http://127.0.0.1:8000${url}" > /dev/null
           done
 

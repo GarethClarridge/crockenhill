@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services;
 
+use App\Models\MediaProcessingLog;
 use App\Services\Media\Audio\TranscriptStorageService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class TranscriptStorageServiceTest extends TestCase
 {
+    use RefreshDatabase;
+
     private TranscriptStorageService $service;
 
     protected function setUp(): void
@@ -55,6 +59,23 @@ class TranscriptStorageServiceTest extends TestCase
         $this->service->storeTranscript(42, $content);
 
         $this->assertEquals($content, Storage::get('transcripts/sermon_42.md'));
+    }
+
+    #[Test]
+    public function it_stores_a_historic_import_transcript_in_the_ordinary_layout(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create([
+            'processing_metadata' => [
+                'historic_import' => ['label' => 'archive recording'],
+            ],
+        ]);
+
+        $path = $this->service->storeTranscript(42, 'Historic transcript');
+
+        $this->assertStringStartsWith('transcripts/', $path);
+        $this->assertStringNotContainsString($log->processing_id, $path);
+        $this->assertStringNotContainsString('historic-imports', $path);
+        Storage::assertExists($path);
     }
 
     #[Test]
@@ -239,6 +260,47 @@ class TranscriptStorageServiceTest extends TestCase
         $result = $this->service->readTranscriptFromPath('transcripts/missing.md');
 
         $this->assertNull($result);
+    }
+
+    #[Test]
+    public function it_reads_transcript_from_owner_disk_before_the_candidate_list(): void
+    {
+        Storage::fake('local');
+        Storage::fake('historic_quarantine');
+        config(['media-processing.storage.transcript_disk' => 'local']);
+
+        // Not on any candidate disk — only on the sermon's own asset disk, e.g.
+        // a historic sermon promoted out of staging into per-operation quarantine.
+        Storage::disk('historic_quarantine')->put('transcripts/sermon_907.md', 'Quarantined content');
+
+        $result = $this->service->readTranscriptFromPath('transcripts/sermon_907.md', 'historic_quarantine');
+
+        $this->assertSame('Quarantined content', $result);
+    }
+
+    #[Test]
+    public function it_falls_back_to_the_candidate_list_when_owner_disk_does_not_have_it(): void
+    {
+        Storage::fake('local');
+        Storage::fake('historic_quarantine');
+        config(['media-processing.storage.transcript_disk' => 'local']);
+
+        Storage::disk('local')->put('transcripts/sermon_1.md', 'Candidate content');
+
+        $result = $this->service->readTranscriptFromPath('transcripts/sermon_1.md', 'historic_quarantine');
+
+        $this->assertSame('Candidate content', $result);
+    }
+
+    #[Test]
+    public function it_ignores_a_blank_owner_disk(): void
+    {
+        Storage::fake('local');
+        config(['media-processing.storage.transcript_disk' => 'local']);
+        Storage::disk('local')->put('transcripts/sermon_1.md', 'Candidate content');
+
+        $this->assertSame('Candidate content', $this->service->readTranscriptFromPath('transcripts/sermon_1.md', null));
+        $this->assertSame('Candidate content', $this->service->readTranscriptFromPath('transcripts/sermon_1.md', '  '));
     }
 
     #[Test]

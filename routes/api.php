@@ -3,7 +3,9 @@
 use App\Http\Controllers\Api\ChurchServiceController;
 use App\Http\Controllers\Api\MailgunInboundWebhookController;
 use App\Http\Controllers\Api\MediaController;
+use App\Http\Controllers\Api\NoticesCalendarController;
 use App\Http\Controllers\Api\SermonApiController;
+use App\Http\Middleware\RedirectAbsorbedSermon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -12,6 +14,11 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
     return $request->user();
 });
 
+// Upcoming meeting dates for the projector notices player (read-only, public)
+Route::get('notices/calendar', NoticesCalendarController::class)
+    ->middleware('throttle:api')
+    ->name('api.notices.calendar');
+
 // Sermon data endpoints (read-only)
 Route::prefix('sermons')->name('api.sermons.')->group(function () {
     Route::get('/', [SermonApiController::class, 'index'])
@@ -19,7 +26,7 @@ Route::prefix('sermons')->name('api.sermons.')->group(function () {
         ->name('index');
 
     Route::get('{sermon}', [SermonApiController::class, 'show'])
-        ->middleware('throttle:api')
+        ->middleware(['throttle:api', RedirectAbsorbedSermon::class])
         ->name('show');
 });
 
@@ -60,6 +67,7 @@ Route::prefix('media')->name('api.media.')->group(function () {
         ->middleware([
             'auth:sanctum',
             'media.process',
+            'import-ingress',
             'throttle:media-upload',
         ])
         ->name('upload');
@@ -81,8 +89,14 @@ Route::middleware(['auth:sanctum', 'media.process'])
             ->middleware('throttle:api')
             ->name('cancel');
 
+        /**
+         * A retry re-enters the pipeline, so it admits new work in exactly the
+         * sense §15.2 blocks. Status, stream and cancel stay open: they observe
+         * or stop work, and cancelling during a window is something an operator
+         * may legitimately need to do.
+         */
         Route::post('media/processing/{processingId}/retry', [MediaController::class, 'retry'])
-            ->middleware('throttle:media-retry')
+            ->middleware(['import-ingress', 'throttle:media-retry'])
             ->name('retry');
 
         Route::post('media/processing/{processingId}/confirm-segment', [MediaController::class, 'confirmSegment'])

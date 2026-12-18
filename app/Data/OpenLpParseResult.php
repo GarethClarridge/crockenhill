@@ -9,7 +9,7 @@ use App\Enums\SermonService;
 readonly class OpenLpParseResult
 {
     /**
-     * @param  array<int, array{position:int,type:string,title:string,source_title:?string,openlp_search_title:?string,metadata:?array<string,mixed>}>  $items
+     * @param  array<int, array{position:int,type:string,title:string,source_title:?string,openlp_search_title:?string,scripture_reference?:?string,metadata:?array<string,mixed>}>  $items
      * @param  array<string, mixed>  $importMetadata
      */
     public function __construct(

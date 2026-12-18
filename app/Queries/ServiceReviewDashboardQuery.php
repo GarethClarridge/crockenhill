@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Queries;
 
+use App\Actions\MarkPlayedRecordingSongs;
+use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
@@ -12,8 +14,11 @@ use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\SpeakerProfile;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Processing\MediaProcessingIdentityResolver;
+use App\Support\BirthdaySong;
 use App\Support\ChurchServiceRunMatcher;
+use App\Support\SectionReviewFlagPolicy;
 use App\Support\ServiceSectionConfidence;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -24,6 +29,12 @@ use Illuminate\Support\Str;
 class ServiceReviewDashboardQuery
 {
     private const LAZY_CHUNK_SIZE = 100;
+
+    /** @var list<ServiceSectionPublicationStatus> */
+    private const array TalkTypeSettledStatuses = [
+        ServiceSectionPublicationStatus::Published,
+        ServiceSectionPublicationStatus::Rejected,
+    ];
 
     /** @var array<string, ChurchService|null> */
     private array $serviceKeyLookupCache = [];
@@ -134,7 +145,7 @@ class ServiceReviewDashboardQuery
                 'audio_url' => $this->assetUrl($section, 'audio', $section->extracted_audio_path),
                 'video_url' => $this->assetUrl($section, 'video', $section->extracted_video_path),
                 'manual_edit_url' => $serviceModel instanceof ChurchService
-                    ? route('admin.services.edit', $serviceModel)
+                    ? route('admin.services.show', $serviceModel).'?edit=1'
                     : null,
             ];
 
@@ -231,11 +242,51 @@ class ServiceReviewDashboardQuery
         return $this->reviewCandidateSectionsBaseQuery()->count();
     }
 
+    public function processingReviewSectionCount(): int
+    {
+        return $this->reviewCandidateSectionsBaseQuery(includePublicationApprovals: false)->count();
+    }
+
+    public function pendingPublicationApprovalCount(): int
+    {
+        return $this->pendingPublicationApprovalsQuery()->count();
+    }
+
+    /**
+     * @return Builder<ServiceSection>
+     */
+    public function pendingPublicationApprovalsQuery(): Builder
+    {
+        return ServiceSection::query()
+            ->notSuperseded()
+            ->notExcluded()
+            ->where('publication_status', ServiceSectionPublicationStatus::PendingApproval->value);
+    }
+
+    /**
+     * Services awaiting a merge decision, counted once each. A service can carry both
+     * a legacy structure merge and pending evidence proposals; adding the two totals
+     * would count it twice and mix services with proposals in one figure.
+     */
     public function pendingMergeCount(): int
     {
+        return $this->pendingMergeServicesQuery()->count();
+    }
+
+    /**
+     * Services awaiting a merge decision (a legacy structure merge or pending evidence proposals).
+     *
+     * @return Builder<ChurchService>
+     */
+    public function pendingMergeServicesQuery(): Builder
+    {
         return ChurchService::query()
-            ->whereNotNull('pending_structure_merge_source')
-            ->count();
+            ->where(fn (Builder $query): Builder => $query
+                ->whereNotNull('pending_structure_merge_source')
+                ->orWhereHas(
+                    'mergeProposals',
+                    fn (Builder $proposals): Builder => $proposals->where('status', ChurchServiceProposalStatus::Pending),
+                ));
     }
 
     /**
@@ -258,6 +309,30 @@ class ServiceReviewDashboardQuery
                 'churchServiceItem.churchService:id,date,service,needs_review',
             ])
             ->where('publication_status', ServiceSectionPublicationStatus::PendingApproval->value)
+            ->whereDoesntHave('processingLog', fn (Builder $query): Builder => $query->whereNotNull('superseded_at'))
+            ->where(function (Builder $query) use ($service, $fallbackProcessingIds): void {
+                $query->whereIn('media_processing_log_id', MediaProcessingLog::query()
+                    ->select('id')
+                    ->notSuperseded()
+                    ->tap(fn ($query) => $this->runMatcher->applyMatchClauses($query, $service, $fallbackProcessingIds)))
+                    ->orWhereHas('churchServiceItem', fn (Builder $query): Builder => $query->where('church_service_id', $service->id));
+            })
+            ->orderBy('section_order')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Review-candidate sections scoped to a service via the same run/item
+     * matching paths used by the workbench and batch publication actions.
+     *
+     * @return EloquentCollection<int, ServiceSection>
+     */
+    public function reviewSectionsForService(ChurchService $service): EloquentCollection
+    {
+        $fallbackProcessingIds = $this->runMatcher->fallbackProcessingIdsForService($service);
+
+        return $this->reviewSectionsQuery()
             ->where(function (Builder $query) use ($service, $fallbackProcessingIds): void {
                 $query->whereIn('media_processing_log_id', MediaProcessingLog::query()
                     ->select('id')
@@ -267,6 +342,18 @@ class ServiceReviewDashboardQuery
             ->orderBy('section_order')
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * @return EloquentCollection<int, ServiceSection>
+     */
+    public function manualReviewSectionsForService(ChurchService $service): EloquentCollection
+    {
+        return $this->reviewSectionsForService($service)
+            ->filter(fn (ServiceSection $section): bool => collect($this->reviewReasons($section))
+                ->reject(static fn (array $reason): bool => $reason['key'] === 'pending_approval')
+                ->isNotEmpty())
+            ->values();
     }
 
     /**
@@ -285,14 +372,23 @@ class ServiceReviewDashboardQuery
         }
 
         if (
-            $section->section_type === ServiceSectionType::ChildrensTalk
-            && $section->publicationChildrensTalkSpeaker() === null
-            && $section->predictedChildrensTalkSpeaker() !== null
+            $section->section_type === ServiceSectionType::ShortTalk
+            && $section->publicationTalkSpeaker() === null
+            && ! $section->isWithheldTalk()
+            && $section->predictedTalkSpeaker() !== null
             && $this->hasActiveSpeakerProfiles()
         ) {
             $reasons[] = [
                 'key' => 'speaker_review',
                 'label' => 'Speaker review',
+                'classes' => 'bg-cbc-teal-light/15 text-cbc-teal-dark',
+            ];
+        }
+
+        if ($this->needsTalkTypeReview($section)) {
+            $reasons[] = [
+                'key' => 'talk_type_review',
+                'label' => 'Talk type review',
                 'classes' => 'bg-cbc-teal-light/15 text-cbc-teal-dark',
             ];
         }
@@ -305,10 +401,30 @@ class ServiceReviewDashboardQuery
             ];
         }
 
+        $songPublicationReview = $this->songPublicationReviewReason($section);
+
+        if ($songPublicationReview !== null) {
+            $reasons[] = $songPublicationReview;
+        }
+
+        $sermonBoundaryReview = $this->sermonBoundaryReviewReason($section);
+
+        if ($sermonBoundaryReview !== null) {
+            $reasons[] = $sermonBoundaryReview;
+        }
+
         if (
-            $section->section_type->requiresStructuralUncertaintyReview()
+            SectionReviewFlagPolicy::lowConfidenceAsks($section->section_type)
             && $section->confidence !== null
             && $section->confidence < ServiceSectionConfidence::HIGH_THRESHOLD
+            && ! $this->hasManualConfirmation($section)
+            // A confirmed song match has already cleared the transcript-match
+            // confidence bar, so the low structural-placement score is not, on
+            // its own, a review trigger (mirrors the base query below).
+            && ! $section->hasConfirmedSongMatch()
+            && ! $section->isBirthdaySong()
+            // A played recording makes no clip (S18), so where it was placed asks nothing.
+            && ! $section->isPlayedRecording()
         ) {
             $reasons[] = [
                 'key' => 'low_confidence',
@@ -317,7 +433,7 @@ class ServiceReviewDashboardQuery
             ];
         }
 
-        if ($section->hasInferredSongMatch()) {
+        if ($section->hasInferredSongMatch() && ! $this->hasSongMatchReview($section)) {
             $reasons[] = [
                 'key' => 'inferred_song_label',
                 'label' => 'Inferred song label',
@@ -325,7 +441,7 @@ class ServiceReviewDashboardQuery
             ];
         }
 
-        if ($section->hasUnmatchedSongMatch()) {
+        if ($section->hasUnmatchedSongMatch() && ! $this->hasSongMatchReview($section)) {
             $reasons[] = [
                 'key' => 'unmatched_song',
                 'label' => 'Unmatched song',
@@ -333,17 +449,80 @@ class ServiceReviewDashboardQuery
             ];
         }
 
-        $reviewFlags = $section->metadata['review_flags'] ?? [];
+        return $reasons;
+    }
 
-        if (is_array($reviewFlags) && in_array('heuristic_demotion', $reviewFlags, true)) {
-            $reasons[] = [
-                'key' => 'heuristic_demotion',
-                'label' => 'Heuristic classification',
-                'classes' => 'bg-indigo-100 text-indigo-800',
-            ];
+    /**
+     * Keep the reason recorded by SongPublicationHandler visible on every
+     * review surface. A generic pending-approval label is not enough to make
+     * an informed batch-or-individual review decision.
+     *
+     * @return array{key:string,label:string,classes:string}|null
+     */
+    private function songPublicationReviewReason(ServiceSection $section): ?array
+    {
+        $review = data_get($section->metadata?->toArray() ?? [], 'song_publication_review');
+        $reasons = is_array($review) && is_array($review['reasons'] ?? null)
+            ? $review['reasons']
+            : [];
+        $details = [];
+
+        foreach ($reasons as $reason) {
+            if (! is_array($reason)) {
+                continue;
+            }
+
+            $detail = $reason['detail'] ?? null;
+
+            if (is_string($detail) && trim($detail) !== '') {
+                $details[] = trim($detail);
+            }
         }
 
-        return $reasons;
+        if ($details === []) {
+            return null;
+        }
+
+        return [
+            'key' => 'song_publication_review',
+            'label' => 'Song boundary review: '.implode(' ', $details),
+            'classes' => 'bg-amber-100 text-amber-800',
+        ];
+    }
+
+    /**
+     * Surface the corroborated sermon-boundary transition that stopped
+     * extraction, so a reviewer can distinguish it from generic structure
+     * uncertainty.
+     *
+     * @return array{key:string,label:string,classes:string}|null
+     */
+    private function sermonBoundaryReviewReason(ServiceSection $section): ?array
+    {
+        $metadata = $section->metadata?->toArray() ?? [];
+        $flags = is_array($metadata['review_flags'] ?? null) ? $metadata['review_flags'] : [];
+        $evidence = is_array($metadata['sermon_boundary'] ?? null) ? $metadata['sermon_boundary'] : [];
+
+        if (! in_array(ServiceStructureValidator::FLAG_SERMON_BOUNDARY_MATERIAL_RISK, $flags, true)
+            && ! in_array(ServiceStructureValidator::FLAG_SERMON_INTERRUPTION_MERGED, $flags, true)
+        ) {
+            return null;
+        }
+
+        $details = [];
+        $risks = is_array($evidence['risks'] ?? null) ? $evidence['risks'] : [];
+
+        foreach ($risks as $risk) {
+            if (is_array($risk) && is_string($risk['detail'] ?? null) && trim($risk['detail']) !== '') {
+                $details[] = trim($risk['detail']);
+            }
+        }
+
+        return [
+            'key' => 'sermon_boundary_review',
+            'label' => 'Sermon boundary review'.($details === [] ? '' : ': '.implode(' ', $details)),
+            'classes' => 'bg-rose-100 text-rose-800',
+        ];
     }
 
     public function isReviewCandidate(ServiceSection $section): bool
@@ -440,46 +619,124 @@ class ServiceReviewDashboardQuery
     }
 
     /**
-     * The base predicate for review-candidate sections (contract C1).
+     * The base predicate for review-candidate sections (contract C1). Shared with
+     * {@see ServiceReviewInventoryQuery} so the inventory counts exactly
+     * the sections the dashboard does.
      *
      * @return Builder<ServiceSection>
      */
-    private function reviewCandidateSectionsBaseQuery(): Builder
+    public function reviewCandidateSectionsBaseQuery(bool $includePublicationApprovals = true): Builder
     {
         return ServiceSection::query()
-            ->where(function (Builder $query): void {
+            // Sections belonging to a superseded run (a duplicate/earlier
+            // processing of the same service) are kept for audit but never
+            // reviewed — the winning run owns the service's structure.
+            ->notSuperseded()
+            ->notExcluded()
+            ->where(function (Builder $query) use ($includePublicationApprovals): void {
                 $query->where('needs_manual_review', true)
-                    ->orWhere('publication_status', ServiceSectionPublicationStatus::PendingApproval->value)
+                    ->when(
+                        $includePublicationApprovals,
+                        fn (Builder $query): Builder => $query->orWhere('publication_status', ServiceSectionPublicationStatus::PendingApproval->value),
+                    )
                     ->orWhere(function (Builder $query): void {
                         $query->whereIn('section_type', array_map(
                             static fn (ServiceSectionType $type): string => $type->value,
                             array_filter(
                                 ServiceSectionType::cases(),
-                                static fn (ServiceSectionType $type): bool => $type->requiresStructuralUncertaintyReview(),
+                                static fn (ServiceSectionType $type): bool => SectionReviewFlagPolicy::lowConfidenceAsks($type),
                             ),
-                        ))->where('confidence', '<', ServiceSectionConfidence::HIGH_THRESHOLD);
+                        ))->where('confidence', '<', ServiceSectionConfidence::HIGH_THRESHOLD)
+                            // A confirmed song match is exempt: identity is settled,
+                            // so structural confidence alone does not flag it (mirrors
+                            // reviewReasons()).
+                            ->where(function (Builder $query): void {
+                                $query->whereNull('song_match_type')
+                                    ->orWhere('song_match_type', '!=', ServiceSectionSongMatchType::Confirmed->value);
+                            })
+                            ->whereNull('metadata->'.BirthdaySong::METADATA_KEY)
+                            ->whereNull('metadata->'.MarkPlayedRecordingSongs::METADATA_KEY)
+                            ->where(function (Builder $query): void {
+                                $query->whereNull('metadata->manual_review->confirmed_at')
+                                    ->orWhere('metadata->manual_review->confirmed_at', '');
+                            })
+                            ->whereNull('metadata->manual_review->answers->placement');
                     })
-                    ->orWhereJsonContains('metadata->review_flags', 'heuristic_demotion')
-                    ->orWhereIn('song_match_type', [
-                        ServiceSectionSongMatchType::Inferred->value,
-                        ServiceSectionSongMatchType::Unmatched->value,
-                    ])
+                    ->orWhereJsonLength('metadata->song_publication_review->reasons', '>', 0)
+                    ->orWhere(function (Builder $query): void {
+                        $query->whereIn('song_match_type', [
+                            ServiceSectionSongMatchType::Inferred->value,
+                            ServiceSectionSongMatchType::Unmatched->value,
+                        ])->where(function (Builder $query): void {
+                            $query->whereNull('metadata->manual_review->song_match_reviewed_at')
+                                ->orWhere('metadata->manual_review->song_match_reviewed_at', '');
+                        });
+                    })
+                    ->orWhere(function (Builder $query): void {
+                        $query->where('section_type', ServiceSectionType::ShortTalk->value)
+                            ->whereNull('metadata->talk_type->reviewed')
+                            ->whereNotIn('publication_status', array_map(
+                                static fn (ServiceSectionPublicationStatus $status): string => $status->value,
+                                self::TalkTypeSettledStatuses,
+                            ));
+                    })
                     ->when($this->hasActiveSpeakerProfiles(), function (Builder $query): void {
                         $query->orWhere(function (Builder $query): void {
-                            $query->where('section_type', ServiceSectionType::ChildrensTalk->value)
-                                ->whereNotNull('metadata->childrens_talk_speaker->predicted')
-                                ->whereNull('metadata->childrens_talk_speaker->reviewed');
+                            $query->where('section_type', ServiceSectionType::ShortTalk->value)
+                                ->whereNotNull('metadata->talk_speaker->predicted')
+                                ->whereNull('metadata->talk_speaker->reviewed')
+                                // A talk answered "not a talk" publishes nothing, so nobody is asked who gave it.
+                                ->where(function (Builder $query): void {
+                                    $query->whereNull('metadata->talk_type->reviewed->value')
+                                        ->orWhere('metadata->talk_type->reviewed->value', '!=', 'none');
+                                });
                         });
                     })
                     ->orWhere(function (Builder $query): void {
                         // Legacy/fallback song match checks
                         $query->where('section_type', ServiceSectionType::Song->value)
+                            ->whereNull('metadata->'.BirthdaySong::METADATA_KEY)
+                            // A confirmed match is a settled identity, not an
+                            // unmatched/unreviewed song, so it is exempt here too.
+                            ->where(function (Builder $query): void {
+                                $query->whereNull('song_match_type')
+                                    ->orWhere('song_match_type', '!=', ServiceSectionSongMatchType::Confirmed->value);
+                            })
+                            ->where(function (Builder $query): void {
+                                $query->whereNull('metadata->manual_review->song_match_reviewed_at')
+                                    ->orWhere('metadata->manual_review->song_match_reviewed_at', '');
+                            })
                             ->where(function (Builder $query): void {
                                 $query->whereNull('church_service_item_id')
                                     ->orWhereHas('churchServiceItem', fn (Builder $query): Builder => $query->whereNull('song_id'));
                             });
                     });
             });
+    }
+
+    /**
+     * An unconfirmed talk type needs a person only while the talk can still be
+     * approved; a published or rejected talk is past that point (mirrors the
+     * candidate query).
+     */
+    private function needsTalkTypeReview(ServiceSection $section): bool
+    {
+        return ! $section->hasResolvedTalkType()
+            && ! $section->isWithheldTalk()
+            && ! in_array($section->publication_status, self::TalkTypeSettledStatuses, true);
+    }
+
+    private function hasManualConfirmation(ServiceSection $section): bool
+    {
+        $metadata = $section->metadata?->toArray() ?? [];
+
+        // A whole-section confirmation from before 17 December 2026, or an answer that the section is in the right place.
+        return filled(data_get($metadata, 'manual_review.confirmed_at')) || filled(data_get($metadata, 'manual_review.answers.placement.at'));
+    }
+
+    private function hasSongMatchReview(ServiceSection $section): bool
+    {
+        return filled(data_get($section->metadata?->toArray() ?? [], 'manual_review.song_match_reviewed_at'));
     }
 
     private function hasActiveSpeakerProfiles(): bool

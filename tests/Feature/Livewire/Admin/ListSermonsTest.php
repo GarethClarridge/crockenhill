@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Livewire\Admin;
 
-use App\Enums\SermonContentType;
+use App\Enums\TalkType;
 use App\Livewire\Admin\Sermons\ListSermons;
 use App\Models\Sermon;
 use App\Models\User;
@@ -37,6 +37,20 @@ class ListSermonsTest extends TestCase
         Livewire::test(ListSermons::class)
             ->assertStatus(200)
             ->assertSee('Sermons');
+    }
+
+    #[Test]
+    public function recording_actions_use_the_add_page_when_service_tracking_is_enabled(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(ListSermons::class)
+            ->assertSeeHtml(route('admin.services.add', ['intent' => 'recording']));
+
+        config(['service-tracking.enabled' => false]);
+
+        Livewire::test(ListSermons::class)
+            ->assertSeeHtml(route('admin.services.upload-recording'));
     }
 
     #[Test]
@@ -92,11 +106,11 @@ class ListSermonsTest extends TestCase
 
         $sermon = Sermon::factory()->create([
             'title' => 'Admin Sermon',
-            'content_type' => SermonContentType::Sermon,
+            'content_type' => TalkType::Sermon,
         ]);
         $childrensTalk = Sermon::factory()->create([
             'title' => "Admin Children's Talk",
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
         ]);
 
         Livewire::test(ListSermons::class)
@@ -104,9 +118,24 @@ class ListSermonsTest extends TestCase
             ->assertSee('Admin Sermon')
             ->assertSee("Admin Children's Talk")
             ->assertSee('Sermon')
-            ->assertSee("Children's Talk")
+            ->assertSee('Family Talk')
             ->assertSee(route('sermons.show', ['sermon' => $sermon->slug]))
-            ->assertSee(route('childrens-corner.show', ['sermon' => $childrensTalk->slug]));
+            ->assertSee(route('sermons.show', ['sermon' => $childrensTalk->slug]));
+    }
+
+    #[Test]
+    public function it_filters_the_admin_listing_by_talk_type(): void
+    {
+        $this->actingAs($this->admin);
+
+        Sermon::factory()->create(['title' => 'Admin Sermon', 'content_type' => TalkType::Sermon]);
+        Sermon::factory()->create(['title' => 'Admin Testimony', 'content_type' => TalkType::Testimony]);
+
+        Livewire::test(ListSermons::class)
+            ->set('last12Months', false)
+            ->set('typeFilter', TalkType::Testimony->value)
+            ->assertSee('Admin Testimony')
+            ->assertDontSee('Admin Sermon');
     }
 
     // -------------------------------------------------------------------------

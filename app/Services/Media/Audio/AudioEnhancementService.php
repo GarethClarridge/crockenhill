@@ -9,7 +9,9 @@ use Illuminate\Support\Facades\Log;
 use Symfony\Component\Process\Process;
 
 /**
- * Service for automated audio enhancement using FFmpeg.
+ * Service for automated audio enhancement using FFmpeg, for transcription.
+ *
+ * Published media is treated in the cut instead ({@see SectionAudioTreatment}).
  *
  * Provides a pipeline for noise reduction, dynamic range compression, and
  * two-pass loudness normalization (EBU R128) tailored for church recordings.
@@ -142,6 +144,10 @@ class AudioEnhancementService
             $filters[] = sprintf('loudnorm=I=%.1f:TP=%.1f:LRA=%.1f', $targetLufs, $truePeak, $lra);
         }
 
+        // loudnorm's lookahead flush can skip timestamps; rebuild from emitted samples.
+        // Bump MediaProcessingVersion whenever this chain's behaviour changes.
+        $filters[] = 'asetpts=N/SR/TB';
+
         return implode(',', $filters);
     }
 
@@ -256,97 +262,6 @@ class AudioEnhancementService
         if (! $process->isSuccessful()) {
             throw new \RuntimeException(
                 'FFmpeg enhancement failed: '.$process->getErrorOutput()
-            );
-        }
-    }
-
-    /**
-     * Enhance the audio track of an MP4 video file using FFmpeg filters.
-     *
-     * The video stream is copied unchanged (`-c:v copy`) to avoid expensive and
-     * quality-degrading re-encoding; only the audio stream is enhanced and
-     * re-encoded to AAC for MP4 compatibility. Reuses the same filter chain and
-     * configuration toggles as {@see enhance()}.
-     *
-     * @param  string  $inputPath  Absolute path to the source MP4 video file
-     * @param  string  $processingId  Processing ID for log correlation and output naming
-     * @return string|null Path to the enhanced MP4 file, or null if failed or disabled
-     *
-     * @throws \Throwable For unexpected system failures or re-thrown enhancement errors
-     */
-    public function enhanceVideo(string $inputPath, string $processingId): ?string
-    {
-        if (! config('media-processing.audio_enhancement.enabled', true)) {
-            return null;
-        }
-
-        if (! file_exists($inputPath)) {
-            Log::warning('AudioEnhancementService: video input file not found: '.$this->sanitizeForLog($inputPath), $this->sanitizeArrayForLog([
-                'processing_id' => $processingId,
-            ]));
-
-            return null;
-        }
-
-        try {
-            $outputPath = storage_path('app/temp/'.$processingId.'_enhanced.mp4');
-            $this->ensureTempDirectoryExists($outputPath);
-
-            $filterChain = $this->buildFilterChain($inputPath, $processingId);
-
-            if ($filterChain === null) {
-                return null;
-            }
-
-            $ffmpegPath = (string) config('media-processing.ffmpeg.ffmpeg_path', '/usr/bin/ffmpeg');
-
-            $this->runVideoEnhancement($ffmpegPath, $inputPath, $filterChain, $outputPath, $processingId);
-
-            Log::info('AudioEnhancementService: video enhancement complete', $this->sanitizeArrayForLog([
-                'processing_id' => $processingId,
-                'output_path' => $outputPath,
-            ]));
-
-            return $outputPath;
-        } catch (\Throwable $e) {
-            Log::warning('AudioEnhancementService: video enhancement failed, continuing with original', $this->sanitizeArrayForLog([
-                'processing_id' => $processingId,
-                'error' => $e->getMessage(),
-                'trace' => $this->sanitizeStackTrace($e->getTraceAsString()),
-            ]));
-
-            return null;
-        }
-    }
-
-    /**
-     * @throws \RuntimeException If the FFmpeg process fails
-     */
-    private function runVideoEnhancement(string $ffmpegPath, string $inputPath, string $filterChain, string $outputPath, string $processingId): void
-    {
-        $command = [
-            $ffmpegPath,
-            '-y',
-            '-i', $inputPath,
-            '-af', $filterChain,
-            '-c:v', 'copy',
-            '-c:a', 'aac',
-            '-b:a', '128k',
-            $outputPath,
-        ];
-
-        Log::info('AudioEnhancementService: running video enhancement pass', $this->sanitizeArrayForLog([
-            'processing_id' => $processingId,
-            'filter_chain' => $filterChain,
-        ]));
-
-        $process = new Process($command);
-        $process->setTimeout(600);
-        $process->run();
-
-        if (! $process->isSuccessful()) {
-            throw new \RuntimeException(
-                'FFmpeg video enhancement failed: '.$process->getErrorOutput()
             );
         }
     }

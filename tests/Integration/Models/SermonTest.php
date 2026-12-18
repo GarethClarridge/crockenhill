@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Models;
 
-use App\Enums\SermonContentType;
 use App\Enums\SermonService;
+use App\Enums\TalkType;
 use App\Models\Builders\SermonBuilder;
 use App\Models\Preacher;
 use App\Models\Sermon;
@@ -61,10 +61,10 @@ class SermonTest extends TestCase
         $this->assertNotNull($audioUrl);
         $this->assertStringContainsString($testFilename, $audioUrl);
 
-        $expectedSeriesUrl = url('/christ/sermons/series/'.Str::slug('My Sermon Series'));
+        $expectedSeriesUrl = url('/christ/talks/series/'.Str::slug('My Sermon Series'));
         $this->assertEquals($expectedSeriesUrl, $sermonViewPresenter->seriesUrl($sermon));
 
-        $expectedPreacherUrl = url('/christ/sermons/preachers/'.Str::slug('John Doe'));
+        $expectedPreacherUrl = url('/christ/talks/preachers/'.Str::slug('John Doe'));
         $this->assertEquals($expectedPreacherUrl, $sermonViewPresenter->preacherUrl($sermon));
     }
 
@@ -168,24 +168,22 @@ class SermonTest extends TestCase
 
         $sermon = Sermon::query()->create($attributes);
 
-        $this->assertSame(SermonContentType::Sermon, $sermon->refresh()->content_type);
+        $this->assertSame(TalkType::Sermon, $sermon->refresh()->content_type);
     }
 
     #[Test]
     public function sermon_content_type_scopes_filter_correctly(): void
     {
         $sermon = Sermon::factory()->create([
-            'content_type' => SermonContentType::Sermon,
+            'content_type' => TalkType::Sermon,
         ]);
 
         $childrensTalk = Sermon::factory()->create([
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
         ]);
 
         $this->assertTrue(Sermon::query()->whereSermon()->get()->contains($sermon));
         $this->assertFalse(Sermon::query()->whereSermon()->get()->contains($childrensTalk));
-        $this->assertTrue(Sermon::query()->whereChildrensTalk()->get()->contains($childrensTalk));
-        $this->assertFalse(Sermon::query()->whereChildrensTalk()->get()->contains($sermon));
     }
 
     #[Test]
@@ -194,45 +192,45 @@ class SermonTest extends TestCase
         $sermon = Sermon::factory()->create([
             'slug' => 'date-based-sermon',
             'date' => '2026-02-15',
-            'content_type' => SermonContentType::Sermon,
+            'content_type' => TalkType::Sermon,
         ]);
 
         $childrensTalk = Sermon::factory()->create([
             'slug' => 'childrens-corner-talk',
             'date' => '2026-02-15',
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
         ]);
 
         $policy = app(SermonExposurePolicy::class);
 
-        $this->assertSame(route('sermons.show', $sermon), $policy->publicUrl($sermon));
-        $this->assertSame(url('/christ/sermons/2026/02/date-based-sermon'), $policy->canonicalUrl($sermon));
-        $this->assertSame(route('childrens-corner.show', $childrensTalk), $policy->publicUrl($childrensTalk));
-        $this->assertSame(route('childrens-corner.show', $childrensTalk), $policy->canonicalUrl($childrensTalk));
+        $this->assertSame(url('/christ/talks/2026/02/date-based-sermon'), $policy->publicUrl($sermon));
+        $this->assertSame(url('/christ/talks/2026/02/date-based-sermon'), $policy->canonicalUrl($sermon));
+        $this->assertSame(url('/christ/talks/2026/02/childrens-corner-talk'), $policy->publicUrl($childrensTalk));
+        $this->assertSame(url('/christ/talks/2026/02/childrens-corner-talk'), $policy->canonicalUrl($childrensTalk));
     }
 
     #[Test]
     public function scope_where_visible_in_sitemap_excludes_childrens_talks_when_not_public(): void
     {
-        Config::set('church.sermons.childrens_talks.public', false);
+        Config::set('church.talks.public_types', ['sermon']);
 
-        $sermon = Sermon::factory()->create(['content_type' => SermonContentType::Sermon]);
-        $childrensTalk = Sermon::factory()->create(['content_type' => SermonContentType::ChildrensTalk]);
+        $sermon = Sermon::factory()->create(['content_type' => TalkType::Sermon]);
+        $childrensTalk = Sermon::factory()->create(['content_type' => TalkType::ChildrensTalk]);
 
         $ids = [$sermon->id, $childrensTalk->id];
         $results = Sermon::whereVisibleInSitemap()->whereIn('id', $ids)->get();
 
-        $this->assertTrue($results->every(fn (Sermon $s) => $s->content_type === SermonContentType::Sermon));
+        $this->assertTrue($results->every(fn (Sermon $s) => $s->content_type === TalkType::Sermon));
         $this->assertCount(1, $results);
     }
 
     #[Test]
     public function scope_where_visible_in_sitemap_includes_all_content_when_childrens_talks_are_public(): void
     {
-        Config::set('church.sermons.childrens_talks.public', true);
+        Config::set('church.talks.public_types', ['sermon', 'childrens_talk']);
 
-        $sermon = Sermon::factory()->create(['content_type' => SermonContentType::Sermon]);
-        $childrensTalk = Sermon::factory()->create(['content_type' => SermonContentType::ChildrensTalk]);
+        $sermon = Sermon::factory()->create(['content_type' => TalkType::Sermon]);
+        $childrensTalk = Sermon::factory()->create(['content_type' => TalkType::ChildrensTalk]);
 
         $ids = [$sermon->id, $childrensTalk->id];
         $this->assertCount(2, Sermon::whereVisibleInSitemap()->whereIn('id', $ids)->get());

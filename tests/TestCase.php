@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests;
 
+use App\Services\HistoricMedia\HistoricStagingGuard;
 use App\Services\Public\MeetingListCache;
 use App\Services\Public\PageListCache;
 use App\Services\Public\PreacherListCache;
@@ -50,6 +51,13 @@ abstract class TestCase extends BaseTestCase
         // response set their own Http::fake([...]), which overrides this.
         Http::preventStrayRequests();
 
+        // VIDEO_EXTRACTION_ENCODER=h264_videotoolbox with HOST_FFMPEG_URL runs the cut
+        // suites through the Mac's hardware encoder (scripts/ffmpeg_host_server.py).
+        $hostFfmpeg = config('media-processing.video_extraction.host_ffmpeg.url');
+        if (is_string($hostFfmpeg) && $hostFfmpeg !== '') {
+            Http::allowStrayRequests([rtrim($hostFfmpeg, '/').'/run']);
+        }
+
         // Clear compiled views once per process to prevent stale cached
         // class references after component refactors.
         if (! self::$viewCacheCleared) {
@@ -61,6 +69,13 @@ abstract class TestCase extends BaseTestCase
         $this->app->forgetInstance(PageListCache::class);
         $this->app->forgetInstance(PreacherListCache::class);
         $this->app->forgetInstance(MeetingListCache::class);
+
+        // HistoricStagingGuard caches its pristine disk baseline in a static
+        // property, deliberately outliving any one instance in production (see
+        // its docblock). Many tests configure different disk roots within one
+        // PHP process, so without this reset the first test to activate a
+        // historic staging context would poison every later one.
+        HistoricStagingGuard::resetBaselineForTesting();
 
         Cache::flush();
     }

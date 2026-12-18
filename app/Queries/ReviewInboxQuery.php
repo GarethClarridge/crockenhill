@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Queries;
 
 use App\Actions\InboundEmail\InboundEmailPreviewFactory;
+use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\InboundEmailStatus;
 use App\Enums\SermonService;
 use App\Models\ChurchService;
+use App\Models\ChurchServiceMergeProposal;
 use App\Models\InboundEmail;
 use App\Models\MediaProcessingLog;
 use App\Services\Processing\MediaProcessingIdentityResolver;
@@ -139,7 +141,9 @@ class ReviewInboxQuery
                     $reviewGroup['date'],
                     $reviewGroup['service_enum'],
                     [
-                        'kind' => 'section',
+                        'kind' => collect($entry['reasons'])->every(
+                            static fn (array $reason): bool => $reason['key'] === 'pending_approval',
+                        ) ? 'publication_approval' : 'section_review',
                         'section' => $entry['section'],
                         'reasons' => $entry['reasons'],
                         'review_reason' => $entry['review_reason'],
@@ -177,7 +181,7 @@ class ReviewInboxQuery
                 'processing_metadata',
                 'updated_at',
             ])
-            ->awaitingManualSermonReview()
+            ->offeringSermonSegmentChoice()
             ->orderByDesc('updated_at')
             ->limit(self::SOURCE_CAP)
             ->get();
@@ -214,7 +218,14 @@ class ReviewInboxQuery
          * fields for group resolution and kind identification to reduce memory usage
          * and DB I/O in the capped inbox view.
          */
+        /**
+         * Both queries are current-era only. A historic round imports hundreds of services
+         * flagged `needs_review` on purpose (REV-D2), and the date ordering below would not keep
+         * them out on its own once the current-era back-fill runs — those belong to the per-round
+         * proposal census. See {@see ChurchService::scopeInCurrentEra()}.
+         */
         $merges = ChurchService::query()
+            ->inCurrentEra()
             ->select(['id', 'date', 'service', 'pending_structure_merge_source', 'needs_review'])
             ->whereNotNull('pending_structure_merge_source')
             ->orderByDesc('date')
@@ -222,9 +233,17 @@ class ReviewInboxQuery
             ->get();
 
         $flagged = ChurchService::query()
+            ->inCurrentEra()
             ->select(['id', 'date', 'service', 'pending_structure_merge_source', 'needs_review'])
             ->where('needs_review', true)
             ->orderByDesc('date')
+            ->limit(self::SOURCE_CAP)
+            ->get();
+
+        $proposals = ChurchServiceMergeProposal::query()
+            ->with(['churchService', 'triggerSourceRecord'])
+            ->where('status', ChurchServiceProposalStatus::Pending)
+            ->orderByDesc('created_at')
             ->limit(self::SOURCE_CAP)
             ->get();
 
@@ -242,7 +261,20 @@ class ReviewInboxQuery
             ], $service);
         }
 
-        return $merges->count() + $flagged->count();
+        foreach ($proposals as $proposal) {
+            $service = $proposal->churchService;
+
+            if (! $service instanceof ChurchService) {
+                continue;
+            }
+
+            $this->push($groups, $service->date, $service->service, [
+                'kind' => 'proposal',
+                'proposal' => $proposal,
+            ], $service);
+        }
+
+        return $merges->count() + $flagged->count() + $proposals->count();
     }
 
     /**

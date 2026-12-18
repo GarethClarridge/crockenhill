@@ -11,6 +11,9 @@ enum SermonSourceType: string
     case VideoUpload = 'video_upload';
     case Livestream = 'livestream';
 
+    /** A whole service recorded as sound only, cut by the service pipeline (an old cassette, a week the camera failed). */
+    case AudioService = 'audio_service';
+
     public function label(): string
     {
         return match ($this) {
@@ -18,6 +21,7 @@ enum SermonSourceType: string
             self::AudioUpload => 'Audio Upload',
             self::VideoUpload => 'Video Upload',
             self::Livestream => 'Livestream',
+            self::AudioService => 'Service audio',
         };
     }
 

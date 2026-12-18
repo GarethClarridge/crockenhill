@@ -4,22 +4,27 @@ declare(strict_types=1);
 
 namespace App\Services\Email;
 
+use App\Actions\IngestChurchServiceSourceRevision;
 use App\Data\OosEmailImportPlanOutcome;
 use App\Data\OosEmailImportResult;
 use App\Data\OosEmailParseResult;
 use App\Data\OosEmailServicePlan;
 use App\Enums\ChurchServiceItemSource;
 use App\Enums\InboundEmailStatus;
+use App\Enums\OosEmailContentScope;
 use App\Enums\OosEmailImportOutcome;
+use App\Enums\OosEmailParseDisposition;
+use App\Enums\OosEmailPlanHoldReason;
 use App\Enums\SermonService;
 use App\Models\ChurchService;
 use App\Models\InboundEmail;
-use App\Services\ChurchService\ChurchServiceCanonicalUpdateService;
-use App\Services\ChurchService\ChurchServiceItemSyncService;
+use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
+use App\Services\ChurchService\ChurchServiceIdentityResolver;
+use App\Services\ChurchService\ChurchServiceReviewStateService;
 use App\Services\ChurchService\ChurchServiceSongLinker;
-use App\Services\ChurchService\ChurchServiceStructureMergeService;
+use App\Services\ChurchService\SourceAdapters\EmailSourceAdapter;
+use App\Services\Import\HistoricEmailEvidenceReleaseGate;
 use App\Traits\SanitizesLogData;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -31,23 +36,56 @@ class InboundEmailImportService
     use SanitizesLogData;
 
     public function __construct(
-        private readonly ChurchServiceCanonicalUpdateService $canonicalUpdateService,
-        private readonly ChurchServiceItemSyncService $itemSyncService,
         private readonly ChurchServiceSongLinker $songLinker,
-        private readonly ChurchServiceStructureMergeService $mergeService,
+        private readonly IngestChurchServiceSourceRevision $ingestSourceRevision,
+        private readonly EmailSourceAdapter $sourceAdapter,
+        private readonly ChurchServiceIdentityResolver $identityResolver,
+        private readonly ChurchServiceReviewStateService $reviewStateService,
     ) {}
+
+    /**
+     * The storable form of a parse result.
+     *
+     * Split out from `storeParseResult()` so a caller that needs to keep a parse
+     * somewhere other than the `parsing` block can use the same encoding rather
+     * than inventing a second one — the archive's raw-extraction cache is the
+     * one caller that does. {@see decodeParseResult()} is its exact inverse.
+     *
+     * @return array<string, mixed>
+     */
+    public function encodeParseResult(OosEmailParseResult $parseResult): array
+    {
+        // The validation fields are written from the result's own properties rather than trusted
+        // to be present in importMetadata: a stored disposition is what tells a later restore
+        // that the parse was checked by OosEmailExtractionValidator at all. They are removed from
+        // the parser's bag first because array_replace_recursive merges lists by index, so a
+        // shorter validation_reasons would otherwise leave the parser's stale tail behind.
+        $authoritative = [
+            'resolved_date' => $parseResult->date,
+            'resolved_service' => $parseResult->service?->value,
+            'items' => $parseResult->items,
+            'needs_review' => $parseResult->needsReview,
+            'should_import' => $parseResult->shouldImport,
+            'disposition' => $parseResult->disposition->value,
+            'validation_reasons' => $parseResult->validationReasons,
+            'consensus' => $parseResult->consensus,
+            'adjudicated' => $parseResult->adjudicated,
+            // Written authoritatively for the same reason as the validation fields: without the
+            // extractor's own line dispositions a stored parse cannot be re-validated, because
+            // OosEmailExtractionValidator has no way to tell a deliberately ignored greeting from
+            // a line the extraction silently lost.
+            'ignored_lines' => $parseResult->ignoredLines,
+        ];
+
+        return array_replace(
+            Arr::except($parseResult->importMetadata, array_keys($authoritative)),
+            $authoritative,
+        );
+    }
 
     public function storeParseResult(InboundEmail $inboundEmail, OosEmailParseResult $parseResult, bool $isReparse = false): void
     {
-        $metadata = [
-            'parsing' => array_replace_recursive($parseResult->importMetadata, [
-                'resolved_date' => $parseResult->date,
-                'resolved_service' => $parseResult->service?->value,
-                'items' => $parseResult->items,
-                'needs_review' => $parseResult->needsReview,
-                'should_import' => $parseResult->shouldImport,
-            ]),
-        ];
+        $metadata = ['parsing' => $this->encodeParseResult($parseResult)];
 
         if ($isReparse) {
             $metadata['reparsed_at'] = now()->toIso8601String();
@@ -69,8 +107,15 @@ class InboundEmailImportService
     public function storedParseResult(InboundEmail $inboundEmail): ?OosEmailParseResult
     {
         $processingMetadata = is_array($inboundEmail->processing_metadata) ? $inboundEmail->processing_metadata : [];
-        $storedParseData = Arr::get($processingMetadata, 'parsing');
 
+        return $this->decodeParseResult(Arr::get($processingMetadata, 'parsing'));
+    }
+
+    /**
+     * Rebuild a parse result from anything {@see encodeParseResult()} wrote.
+     */
+    public function decodeParseResult(mixed $storedParseData): ?OosEmailParseResult
+    {
         if (! is_array($storedParseData) || ! is_array($storedParseData['items'] ?? null)) {
             return null;
         }
@@ -107,9 +152,16 @@ class InboundEmailImportService
                 'items',
                 'needs_review',
                 'should_import',
+                'ignored_lines',
             ]),
             servicePlans: $servicePlans,
             isLegacyFlattened: $isLegacyFlattened,
+            disposition: $this->storedDisposition(Arr::get($storedParseData, 'disposition')),
+            validationReasons: $this->storedStrings(Arr::get($storedParseData, 'validation_reasons')),
+            extractionAttempts: $this->storedAttempts(Arr::get($storedParseData, 'extraction_attempts')),
+            consensus: (bool) Arr::get($storedParseData, 'consensus', false),
+            adjudicated: (bool) Arr::get($storedParseData, 'adjudicated', false),
+            ignoredLines: $this->storedIgnoredLines(Arr::get($storedParseData, 'ignored_lines')),
         );
     }
 
@@ -125,7 +177,20 @@ class InboundEmailImportService
         bool $needsReview,
         bool $shouldImport,
     ): array {
-        return [new OosEmailServicePlan($service, $date, $items, $confidence, $needsReview, $shouldImport)];
+        return [new OosEmailServicePlan(
+            service: $service,
+            date: $date,
+            items: $items,
+            confidence: $confidence,
+            needsReview: $needsReview,
+            shouldImport: $shouldImport,
+            // A flattened payload predates per-plan dispositions entirely, so it can never be
+            // auto-imported unattended; ApproveInboundEmailImport re-parses it for an admin.
+            disposition: OosEmailParseDisposition::ReviewRequired,
+            // Stated rather than left to the default: this disposition is precisely the fallback
+            // that must not be mistaken for a recorded decision, so it is refused the evidence tier.
+            dispositionRecorded: false,
+        )];
     }
 
     /**
@@ -152,6 +217,17 @@ class InboundEmailImportService
                 confidence: $confidence,
                 needsReview: (bool) ($storedPlan['needs_review'] ?? false),
                 shouldImport: (bool) ($storedPlan['should_import'] ?? false),
+                disposition: $this->storedDisposition($storedPlan['disposition'] ?? null),
+                validationReasons: $this->storedStrings($storedPlan['validation_reasons'] ?? null),
+                contentValidationReasons: $this->storedStrings($storedPlan['content_validation_reasons'] ?? null),
+                holdReasons: $this->storedHoldReasons($storedPlan['hold_reasons'] ?? null),
+                sourceProvenance: is_array($storedPlan['source_provenance'] ?? null)
+                    ? $storedPlan['source_provenance']
+                    : [],
+                contentScope: is_string($storedPlan['content_scope'] ?? null)
+                    ? OosEmailContentScope::tryFrom($storedPlan['content_scope']) ?? OosEmailContentScope::Unknown
+                    : OosEmailContentScope::Full,
+                dispositionRecorded: $this->storedDispositionRecorded($storedPlan),
             );
         }
 
@@ -159,8 +235,19 @@ class InboundEmailImportService
     }
 
     /**
+     * The whitelist is every field {@see OosEmailParserService::normaliseItems()}
+     * emits, and it has to stay that way: anything omitted here is dropped from
+     * a restored parse, so it survives the first import and disappears from
+     * every one made from the stored payload afterwards.
+     *
+     * `section_type` used to be missing, which
+     * {@see ChurchServiceAssertionNormalizer} reads
+     * when a parse becomes canonical assertions. The archive's raw-extraction
+     * cache found it, because a decoded parse then resolved differently from
+     * the one it was encoded from.
+     *
      * @param  array<int, mixed>  $items
-     * @return array<int, array{position:int,type:string,title:string,source_title:?string,openlp_search_title:?string,metadata:?array<string,mixed>}>
+     * @return array<int, array{position:int,type:string,section_type:?string,title:string,source_title:?string,openlp_search_title:?string,metadata:?array<string,mixed>}>
      */
     private function storedItems(array $items): array
     {
@@ -173,6 +260,7 @@ class InboundEmailImportService
 
             $position = $item['position'] ?? null;
             $type = $item['type'] ?? null;
+            $sectionType = $item['section_type'] ?? null;
             $title = $item['title'] ?? null;
             $sourceTitle = $item['source_title'] ?? null;
             $openLpSearchTitle = $item['openlp_search_title'] ?? null;
@@ -185,6 +273,7 @@ class InboundEmailImportService
             $storedItems[] = [
                 'position' => $position,
                 'type' => $type,
+                'section_type' => is_string($sectionType) ? $sectionType : null,
                 'title' => $title,
                 'source_title' => is_string($sourceTitle) ? $sourceTitle : null,
                 'openlp_search_title' => is_string($openLpSearchTitle) ? $openLpSearchTitle : null,
@@ -196,9 +285,9 @@ class InboundEmailImportService
     }
 
     /**
-     * Import every service plan in the parse result. Create-only never overwrites an existing
-     * date+service slot; the normal path merges into an existing service or creates a new one.
-     * The email is only marked Processed when every plan reaches a terminal outcome.
+     * Import every service plan in the parse result: each plan merges into the existing service
+     * for its date+service slot, or creates one. The email is only marked Processed when every
+     * plan reaches a terminal outcome.
      *
      * Pass `$onlyPlanKeys` to restrict the import to specific plans — the archive backfill uses
      * this to import only the plans its ground truth actually corroborates, so an extra plan the
@@ -213,8 +302,9 @@ class InboundEmailImportService
         OosEmailParseResult $parseResult,
         ?int $reviewedByUserId = null,
         string $reviewMode = 'direct_approve',
-        bool $createOnly = false,
         ?array $onlyPlanKeys = null,
+        ?string $sourceInputHash = null,
+        ?OosEmailContentScope $reviewedContentScope = null,
     ): OosEmailImportResult {
         $plans = $this->plansForImport($parseResult);
 
@@ -232,7 +322,15 @@ class InboundEmailImportService
         $outcomes = [];
 
         foreach ($plans as $plan) {
-            $outcomes[] = $this->importPlan($parseResult, $plan, $reviewedByUserId, $reviewMode, $createOnly);
+            $outcomes[] = $this->importPlan(
+                $inboundEmail,
+                $parseResult,
+                $plan,
+                $reviewedByUserId,
+                $reviewMode,
+                $sourceInputHash,
+                $reviewedContentScope,
+            );
         }
 
         $result = new OosEmailImportResult($outcomes);
@@ -261,6 +359,11 @@ class InboundEmailImportService
                 confidence: $parseResult->confidenceScore,
                 needsReview: $parseResult->needsReview,
                 shouldImport: $parseResult->shouldImport,
+                disposition: $parseResult->disposition,
+                validationReasons: $parseResult->validationReasons,
+                // Synthesised from a parse result that carries its own disposition, so the
+                // decision is the parser's rather than a decode fallback.
+                dispositionRecorded: true,
             )];
         }
 
@@ -268,15 +371,26 @@ class InboundEmailImportService
     }
 
     private function importPlan(
+        InboundEmail $inboundEmail,
         OosEmailParseResult $parseResult,
         OosEmailServicePlan $plan,
         ?int $reviewedByUserId,
         string $reviewMode,
-        bool $createOnly,
+        ?string $sourceInputHash,
+        ?OosEmailContentScope $reviewedContentScope,
     ): OosEmailImportPlanOutcome {
-        // An admin approval imports any well-formed plan; the automated pipeline only imports
-        // plans confident enough to auto-import, holding the rest for review.
-        $ready = $reviewedByUserId !== null ? $plan->isImportable() : $plan->shouldImport;
+        if ($reviewedByUserId !== null && $reviewedContentScope instanceof OosEmailContentScope) {
+            $plan = $plan->withContentScope($reviewedContentScope);
+        }
+
+        // An admin approval imports any well-formed plan. The automated pipeline imports plans
+        // confident enough to auto-import outright, and — per REV-D2 — also imports a
+        // `ReviewRequired` plan whose identity is trustworthy, as unreviewed, unfinalised
+        // evidence; everything else (identity failures, content-invalid extractions, a legacy
+        // pre-validator parse) still holds for a human.
+        $ready = $reviewedByUserId !== null
+            ? $plan->isManuallyImportable()
+            : ($plan->isAutoImportable() || $plan->isEvidenceImportable());
 
         if (! $ready || ! $plan->isImportable()) {
             return new OosEmailImportPlanOutcome(
@@ -287,12 +401,19 @@ class InboundEmailImportService
             );
         }
 
-        $importMetadata = $this->planImportMetadata($parseResult, $plan, $reviewedByUserId, $reviewMode);
+        if ($plan->contentScope === OosEmailContentScope::Unknown) {
+            return new OosEmailImportPlanOutcome(
+                $plan->key(),
+                $plan->service,
+                $plan->date,
+                OosEmailImportOutcome::HeldForReview,
+            );
+        }
+
+        $importMetadata = $this->planImportMetadata($inboundEmail, $parseResult, $plan, $reviewedByUserId, $reviewMode);
 
         try {
-            return $createOnly
-                ? $this->createOnlyPlan($plan, $importMetadata)
-                : $this->mergeOrCreatePlan($plan, $importMetadata, $reviewedByUserId);
+            return $this->mergeOrCreatePlan($inboundEmail, $plan, $importMetadata, $reviewedByUserId, $sourceInputHash);
         } catch (Throwable $exception) {
             report($exception);
 
@@ -307,77 +428,142 @@ class InboundEmailImportService
     }
 
     /**
-     * @param  array<string, mixed>  $importMetadata
+     * A stored parse with no disposition predates OosEmailExtractionValidator, so it carries no
+     * source-line grounding and no validation reasons — its confidence was never checked against
+     * the email body. Never infer AutoImportable from that: an admin can still approve it, and a
+     * re-parse replaces the payload outright.
      */
-    private function createOnlyPlan(OosEmailServicePlan $plan, array $importMetadata): OosEmailImportPlanOutcome
+    /**
+     * Whether a stored plan's disposition is a recorded decision rather than {@see self::storedDisposition()}'s
+     * default.
+     *
+     * Prefers the explicit flag. A payload written before that flag existed carries no such key,
+     * and for those the presence of a recognisable `disposition` *is* the same signal — it is
+     * precisely the case `storedDisposition()` would otherwise have to default. Checked against the
+     * 710 banked rehearsal plans before this was relied on: all 710 carry a recognisable one, so no
+     * already-banked plan loses its evidence-tier eligibility on the first read under this field.
+     *
+     * @param  array<string, mixed>  $storedPlan
+     */
+    private function storedDispositionRecorded(array $storedPlan): bool
     {
-        /** @var SermonService $service */
-        $service = $plan->service;
-        $existed = false;
-
-        try {
-            $churchService = DB::transaction(function () use ($plan, $service, $importMetadata, &$existed): ChurchService {
-                $existingService = ChurchService::query()
-                    ->where('date', $plan->date)
-                    ->where('service', $service->value)
-                    ->lockForUpdate()
-                    ->first();
-
-                if ($existingService instanceof ChurchService) {
-                    $existed = true;
-
-                    return $existingService;
-                }
-
-                return $this->createServiceFromPlan($plan, $service, $importMetadata);
-            });
-        } catch (UniqueConstraintViolationException $exception) {
-            // Under create-only semantics a race loser and a pre-existing service are identical.
-            $existingService = ChurchService::query()
-                ->where('date', $plan->date)
-                ->where('service', $service->value)
-                ->first();
-
-            if (! $existingService instanceof ChurchService) {
-                throw $exception;
-            }
-
-            return new OosEmailImportPlanOutcome(
-                $plan->key(),
-                $service,
-                $plan->date,
-                OosEmailImportOutcome::SkippedExisting,
-                $existingService,
-            );
+        if (array_key_exists('disposition_recorded', $storedPlan)) {
+            return (bool) $storedPlan['disposition_recorded'];
         }
 
-        return new OosEmailImportPlanOutcome(
-            $plan->key(),
-            $service,
-            $plan->date,
-            $existed ? OosEmailImportOutcome::SkippedExisting : OosEmailImportOutcome::Created,
-            $churchService,
-        );
+        $disposition = $storedPlan['disposition'] ?? null;
+
+        return is_string($disposition)
+            && OosEmailParseDisposition::tryFrom($disposition) instanceof OosEmailParseDisposition;
+    }
+
+    private function storedDisposition(mixed $value): OosEmailParseDisposition
+    {
+        if (is_string($value)) {
+            $disposition = OosEmailParseDisposition::tryFrom($value);
+
+            if ($disposition instanceof OosEmailParseDisposition) {
+                return $disposition;
+            }
+        }
+
+        return OosEmailParseDisposition::ReviewRequired;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function storedStrings(mixed $values): array
+    {
+        if (! is_array($values)) {
+            return [];
+        }
+
+        return array_values(array_filter($values, is_string(...)));
+    }
+
+    /**
+     * @return list<OosEmailPlanHoldReason>
+     */
+    private function storedHoldReasons(mixed $values): array
+    {
+        return array_values(array_filter(array_map(
+            static fn (string $value): ?OosEmailPlanHoldReason => OosEmailPlanHoldReason::tryFrom($value),
+            $this->storedStrings($values),
+        )));
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function storedAttempts(mixed $attempts): array
+    {
+        if (! is_array($attempts)) {
+            return [];
+        }
+
+        return array_values(array_filter($attempts, is_array(...)));
+    }
+
+    /**
+     * Shape-checked rather than passed through: a malformed entry would otherwise reach
+     * {@see OosEmailExtractionValidator} as an unusable line reference and be reported as a
+     * source defect, which is a lie about where the fault is.
+     *
+     * @return list<array{line_id:int,reason:string}>
+     */
+    private function storedIgnoredLines(mixed $ignoredLines): array
+    {
+        if (! is_array($ignoredLines)) {
+            return [];
+        }
+
+        $stored = [];
+
+        foreach ($ignoredLines as $ignoredLine) {
+            if (! is_array($ignoredLine) || ! is_int($ignoredLine['line_id'] ?? null)
+                || ! is_string($ignoredLine['reason'] ?? null)) {
+                continue;
+            }
+
+            $stored[] = ['line_id' => $ignoredLine['line_id'], 'reason' => $ignoredLine['reason']];
+        }
+
+        return $stored;
     }
 
     /**
      * @param  array<string, mixed>  $importMetadata
      */
-    private function mergeOrCreatePlan(OosEmailServicePlan $plan, array $importMetadata, ?int $reviewedByUserId): OosEmailImportPlanOutcome
-    {
+    private function mergeOrCreatePlan(
+        InboundEmail $inboundEmail,
+        OosEmailServicePlan $plan,
+        array $importMetadata,
+        ?int $reviewedByUserId,
+        ?string $sourceInputHash,
+    ): OosEmailImportPlanOutcome {
         /** @var SermonService $service */
         $service = $plan->service;
 
-        $existingService = ChurchService::query()
-            ->where('date', $plan->date)
-            ->where('service', $service->value)
-            ->first();
+        $existingService = $this->identityResolver->resolve((string) $plan->date, $service);
 
-        if ($existingService instanceof ChurchService) {
-            return $this->mergePlanIntoExistingService($plan, $existingService, $importMetadata, $reviewedByUserId);
+        if ($plan->contentScope === OosEmailContentScope::Partial) {
+            return $this->retainPlanEvidence(
+                $inboundEmail,
+                $plan,
+                $service,
+                $existingService,
+                $importMetadata,
+                $reviewedByUserId,
+                $sourceInputHash,
+            );
         }
 
-        $churchService = $this->createNewServiceFromPlan($plan, $service, $importMetadata, $reviewedByUserId);
+        if ($existingService instanceof ChurchService) {
+            return $this->mergePlanIntoExistingService($inboundEmail, $plan, $existingService, $importMetadata, $reviewedByUserId, $sourceInputHash);
+        }
+
+        $churchService = $this->createNewServiceFromPlan($inboundEmail, $plan, $service, $importMetadata, $reviewedByUserId, $sourceInputHash);
 
         return new OosEmailImportPlanOutcome(
             $plan->key(),
@@ -391,29 +577,54 @@ class InboundEmailImportService
     /**
      * @param  array<string, mixed>  $importMetadata
      */
-    private function createServiceFromPlan(OosEmailServicePlan $plan, SermonService $service, array $importMetadata): ChurchService
-    {
-        $churchService = new ChurchService;
-        $churchService->fill([
-            'date' => $plan->date,
-            'service' => $service->value,
-            'source' => ChurchServiceItemSource::Email->value,
-            'needs_review' => $plan->needsReview,
-            'import_metadata' => $importMetadata,
-        ]);
-        $churchService->save();
+    private function retainPlanEvidence(
+        InboundEmail $inboundEmail,
+        OosEmailServicePlan $plan,
+        SermonService $service,
+        ?ChurchService $existingService,
+        array $importMetadata,
+        ?int $reviewedByUserId,
+        ?string $sourceInputHash,
+    ): OosEmailImportPlanOutcome {
+        $churchService = DB::transaction(function () use ($inboundEmail, $plan, $service, $existingService, $importMetadata, $sourceInputHash, $reviewedByUserId): ChurchService {
+            $churchService = $existingService ?? ChurchService::query()->firstOrNew([
+                'date' => $plan->date,
+                'service' => $service->value,
+            ]);
+            $existingMetadata = $churchService->import_metadata?->toArray() ?? [];
 
-        $syncResult = $this->itemSyncService->sync($churchService, $plan->items, ChurchServiceItemSource::Email);
-        $this->songLinker->linkForService($churchService);
+            $churchService->fill([
+                'source' => $churchService->exists
+                    ? $churchService->source
+                    : ChurchServiceItemSource::Email->value,
+                'needs_review' => $churchService->exists
+                    ? $churchService->needs_review
+                    : false,
+                'import_metadata' => array_replace_recursive($existingMetadata, $importMetadata),
+            ]);
+            $churchService->save();
 
-        /** @var ChurchService $freshChurchService */
-        $freshChurchService = $churchService->fresh(['items']) ?? $churchService;
+            $this->ingestSourceRevision->execute(
+                $churchService,
+                $this->sourceAdapter->adapt($inboundEmail, $plan, $sourceInputHash, $reviewedByUserId !== null),
+                project: false,
+            );
 
-        return $this->canonicalUpdateService->finalize(
-            $freshChurchService,
-            [],
-            ChurchServiceItemSource::Email,
-            $syncResult,
+            return $churchService->fresh(['items']) ?? $churchService;
+        });
+
+        Log::info('Incomplete church service evidence retained from email', $this->sanitizeArrayForLog([
+            'admin_id' => $reviewedByUserId,
+            'church_service_id' => $churchService->id,
+            'plan_key' => $plan->key(),
+        ]));
+
+        return new OosEmailImportPlanOutcome(
+            $plan->key(),
+            $service,
+            $plan->date,
+            OosEmailImportOutcome::EvidenceRetained,
+            $churchService,
         );
     }
 
@@ -421,14 +632,14 @@ class InboundEmailImportService
      * @param  array<string, mixed>  $importMetadata
      */
     private function createNewServiceFromPlan(
+        InboundEmail $inboundEmail,
         OosEmailServicePlan $plan,
         SermonService $service,
         array $importMetadata,
         ?int $reviewedByUserId,
+        ?string $sourceInputHash,
     ): ChurchService {
-        $syncResult = [];
-
-        $churchService = DB::transaction(function () use ($plan, $service, $importMetadata, $reviewedByUserId, &$syncResult): ChurchService {
+        $churchService = DB::transaction(function () use ($inboundEmail, $plan, $service, $importMetadata, $reviewedByUserId, $sourceInputHash): ChurchService {
             $churchService = ChurchService::query()->firstOrNew([
                 'date' => $plan->date,
                 'service' => $service->value,
@@ -442,7 +653,10 @@ class InboundEmailImportService
             ]);
             $churchService->save();
 
-            $syncResult = $this->itemSyncService->sync($churchService, $plan->items, ChurchServiceItemSource::Email);
+            $this->ingestSourceRevision->execute(
+                $churchService,
+                $this->sourceAdapter->adapt($inboundEmail, $plan, $sourceInputHash, $reviewedByUserId !== null),
+            );
             $this->songLinker->linkForService($churchService);
 
             /** @var ChurchService $freshChurchService */
@@ -457,62 +671,108 @@ class InboundEmailImportService
             'plan_key' => $plan->key(),
         ]));
 
-        return $this->canonicalUpdateService->finalize(
-            $churchService,
-            [],
-            ChurchServiceItemSource::Email,
-            $syncResult,
-        );
+        return $churchService;
+    }
+
+    /**
+     * Machine evidence arriving after a completed human review reopens that review; it does not
+     * quietly erase it.
+     *
+     * Before REV-D2 only auto-importable plans merged unattended, and those carry
+     * `needsReview = false`, so this case was unreachable. Widening the unattended tier made a
+     * low-confidence email able to flip a service an operator had already cleared straight back
+     * to `needs_review`, with nothing recorded about why and `manual_reviewed_at` still claiming
+     * the service was reviewed. `ChurchServiceCanonicalUpdateService::finalize()` has always used
+     * `reopened_at`/`reopened_by_source` for exactly this, but the projector merge path returns
+     * before reaching it, so the same idiom is applied here.
+     *
+     * @param  array<string, mixed>  $mergedMetadata
+     * @return array<string, mixed>
+     */
+    private function reviewStateForMerge(
+        array $mergedMetadata,
+        ChurchService $existingService,
+        OosEmailServicePlan $plan,
+        ?int $reviewedByUserId,
+    ): array {
+        $reviewedPreviously = is_string($existingService->import_metadata?->manualReview?->reviewedAt);
+
+        if ($reviewedByUserId !== null || ! $plan->needsReview || ! $reviewedPreviously) {
+            return $mergedMetadata;
+        }
+
+        $manualReview = is_array($mergedMetadata['manual_review'] ?? null) ? $mergedMetadata['manual_review'] : [];
+        $manualReview['reopened_at'] = now()->toIso8601String();
+        $manualReview['reopened_by_source'] = ChurchServiceItemSource::Email->value;
+        $mergedMetadata['manual_review'] = $manualReview;
+
+        return $mergedMetadata;
     }
 
     /**
      * @param  array<string, mixed>  $importMetadata
      */
     private function mergePlanIntoExistingService(
+        InboundEmail $inboundEmail,
         OosEmailServicePlan $plan,
         ChurchService $existingService,
         array $importMetadata,
         ?int $reviewedByUserId,
+        ?string $sourceInputHash,
     ): OosEmailImportPlanOutcome {
-        $existingMetadata = $existingService->import_metadata?->toArray() ?? [];
+        $churchService = DB::transaction(function () use ($inboundEmail, $plan, $existingService, $importMetadata, $reviewedByUserId, $sourceInputHash): ChurchService {
+            $existingMetadata = $existingService->import_metadata?->toArray() ?? [];
+            $mergedMetadata = $this->reviewStateForMerge(
+                array_replace_recursive($existingMetadata, $importMetadata),
+                $existingService,
+                $plan,
+                $reviewedByUserId,
+            );
 
-        // Update import provenance metadata, but defer the source field update until after
-        // the merge decision — if the merge is staged for review the service items are still
-        // livestream-derived and source should continue to reflect their actual provenance.
-        $existingService->fill([
-            'needs_review' => $reviewedByUserId === null ? $plan->needsReview : false,
-            'import_metadata' => array_replace_recursive($existingMetadata, $importMetadata),
-        ]);
-        $existingService->save();
+            $existingService->fill([
+                'needs_review' => $reviewedByUserId === null ? $plan->needsReview : false,
+                'import_metadata' => $mergedMetadata,
+                ...$this->reviewStateService->normalizedReviewColumns($mergedMetadata),
+            ]);
+            $existingService->save();
 
-        $mergeResult = $this->mergeService->merge(
-            $existingService,
-            $plan->items,
-            ChurchServiceItemSource::Email,
-        );
+            /*
+             * Every plan projects through the evidence projector; the compatibility structure
+             * merge was retired on 2026-12-10 (service review backlog plan, slice 3).
+             */
+            $this->ingestSourceRevision->execute(
+                $existingService,
+                $this->sourceAdapter->adapt($inboundEmail, $plan, $sourceInputHash, $reviewedByUserId !== null),
+            );
 
-        if ($mergeResult->wasMerged) {
-            // Only update source to email once items have actually been applied.
-            $mergeResult->churchService->forceFill([
-                'source' => ChurchServiceItemSource::Email->value,
-            ])->saveQuietly();
+            $churchService = $existingService->fresh(['items']) ?? $existingService;
+            $this->songLinker->linkForService($churchService);
 
-            $this->songLinker->linkForService($mergeResult->churchService);
-        }
+            return $churchService;
+        });
 
         Log::warning('Church service imported from email (existing)', $this->sanitizeArrayForLog([
             'admin_id' => $reviewedByUserId,
             'church_service_id' => $existingService->id,
             'plan_key' => $plan->key(),
-            'was_merged' => $mergeResult->wasMerged,
         ]));
 
+        /*
+         * A staged proposal on the projector path is not a refusal to admit the
+         * evidence: the source revision, its assertions and its lineage are all
+         * written, and the service carries the proposal for review. That is the same
+         * state {@see mergeOrCreatePlan()} reports as `Created` when the identity
+         * happens to be new, and REV-D2's evidence tier reaches it by design — the
+         * uncorroborated-dimension conflicts of §2.5 stage nearly every evidence-tier
+         * plan. Reporting it as held made an imported source read as unstaged in the
+         * RG-A expectation and stopped later entries superseding it.
+         */
         return new OosEmailImportPlanOutcome(
             $plan->key(),
             $plan->service,
             $plan->date,
             OosEmailImportOutcome::Merged,
-            $mergeResult->churchService,
+            $churchService,
         );
     }
 
@@ -520,6 +780,7 @@ class InboundEmailImportService
      * @return array<string, mixed>
      */
     private function planImportMetadata(
+        InboundEmail $inboundEmail,
         OosEmailParseResult $parseResult,
         OosEmailServicePlan $plan,
         ?int $reviewedByUserId,
@@ -531,6 +792,35 @@ class InboundEmailImportService
                 'service' => $plan->service?->value,
                 'date' => $plan->date,
                 'confidence' => $plan->confidence,
+                'content_scope' => $plan->contentScope->value,
+                'disposition' => $plan->disposition->value,
+                'hold_reasons' => $plan->holdReasonValues(),
+            ],
+            /**
+             * REV-D2's release input, keyed by the source key of the revision it describes
+             * ({@see EmailSourceAdapter::sourceKeyFor()}) rather than held as one flag per
+             * service. A service accumulates evidence from several emails — a correction chain,
+             * a morning and an evening plan, an archive entry re-imported later — and one scalar
+             * can only record whichever wrote last, which is the opposite of the question the
+             * release gate asks: does *any* evidence this service carries remain unfinalised?
+             *
+             * `array_replace_recursive` merges a map by key, so each source key updates only its
+             * own entry, and an admin approving that same plan later overwrites its own `false`.
+             *
+             * @see HistoricEmailEvidenceReleaseGate
+             */
+            'email_evidence' => [
+                EmailSourceAdapter::sourceKeyFor($inboundEmail, $plan) => [
+                    'plan_key' => $plan->key(),
+                    'disposition' => $plan->disposition->value,
+                    'hold_reasons' => $plan->holdReasonValues(),
+                    /**
+                     * Whether this import cleared the full auto-import bar (`true`) or was
+                     * admitted only as unreviewed source evidence because its identity is
+                     * trustworthy (`false`). An admin approval always finalises what it approves.
+                     */
+                    'finalised' => $reviewedByUserId !== null || $plan->disposition === OosEmailParseDisposition::AutoImportable,
+                ],
             ],
         ]);
 
@@ -578,7 +868,7 @@ class InboundEmailImportService
             ],
         );
 
-        if ($result->isFullyResolved()) {
+        if ($result->isFullyResolved() || ($reviewedByUserId !== null && $result->isResolvedForEmail())) {
             $inboundEmail->status = InboundEmailStatus::Processed;
         }
 
@@ -606,6 +896,8 @@ class InboundEmailImportService
         $resolvedKeys[] = $planKey ?? $this->planKeyForService($churchService);
         $resolvedKeys = array_values(array_unique($resolvedKeys));
 
+        $this->stampSourceMessageId($churchService, $inboundEmail);
+
         $inboundEmail->processing_metadata = $this->mergeProcessingMetadata(
             $metadata,
             [
@@ -625,6 +917,27 @@ class InboundEmailImportService
         }
 
         $inboundEmail->save();
+    }
+
+    /**
+     * Record which email a service came from when it was built through the manual-edit
+     * workbench. The automated path gets this from the parse metadata it copies wholesale;
+     * without it here, a hand-reviewed import leaves no provenance for
+     * {@see ExistingEmailImportLookup} to recognise on a later email for the same date.
+     */
+    private function stampSourceMessageId(ChurchService $churchService, InboundEmail $inboundEmail): void
+    {
+        $existingMetadata = $churchService->import_metadata?->toArray() ?? [];
+
+        if (($existingMetadata['source_message_id'] ?? null) === $inboundEmail->message_id) {
+            return;
+        }
+
+        $churchService->forceFill([
+            'import_metadata' => array_replace_recursive($existingMetadata, [
+                'source_message_id' => $inboundEmail->message_id,
+            ]),
+        ])->saveQuietly();
     }
 
     private function planKeyForService(ChurchService $churchService): string

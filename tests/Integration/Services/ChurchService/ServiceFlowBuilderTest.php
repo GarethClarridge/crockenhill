@@ -30,7 +30,7 @@ class ServiceFlowBuilderTest extends TestCase
         $rows = [
             $this->makeRow(['section_type' => ServiceSectionType::Song]),
             $this->makeRow(['section_type' => ServiceSectionType::Sermon]),
-            $this->makeRow(['section_type' => ServiceSectionType::ChildrensTalk]),
+            $this->makeRow(['section_type' => ServiceSectionType::ShortTalk]),
             $this->makeRow(['section_type' => ServiceSectionType::BibleReading]),
             $this->makeRow(['section_type' => ServiceSectionType::Prayer]),
             $this->makeRow(['section_type' => ServiceSectionType::Welcome]),
@@ -83,6 +83,23 @@ class ServiceFlowBuilderTest extends TestCase
         $flow = ServiceFlowBuilder::build([$row], $run);
 
         $this->assertSame('Welcomes congregation', $flow[0]['description']);
+    }
+
+    #[Test]
+    public function description_prefers_the_llm_section_summary_when_present(): void
+    {
+        $run = $this->createRun();
+        $summary = 'The sermon explains God’s faithfulness from Joshua chapter one.';
+
+        $row = $this->makeRow([
+            'section_summary' => $summary,
+            'metadata' => ['ai_notes' => ['A less useful fallback.']],
+        ]);
+
+        $flow = ServiceFlowBuilder::build([$row], $run);
+
+        $this->assertSame($summary, $flow[0]['description']);
+        $this->assertSame($summary, $flow[0]['section_summary']);
     }
 
     #[Test]
@@ -212,8 +229,8 @@ class ServiceFlowBuilderTest extends TestCase
 
         $flow = ServiceFlowBuilder::build([$row], $run);
 
-        $this->assertStringContainsString('Expected from Order of Service', $flow[0]['planned_context']);
-        $this->assertStringContainsString('not detected', $flow[0]['planned_context']);
+        $this->assertStringContainsString('Plan only', $flow[0]['planned_context']);
+        $this->assertStringContainsString('Song', $flow[0]['planned_context']);
     }
 
     #[Test]
@@ -224,7 +241,7 @@ class ServiceFlowBuilderTest extends TestCase
         $row = $this->makeRow(['row_type' => 'unplanned', 'planned_title' => null]);
         $flow = ServiceFlowBuilder::build([$row], $run);
 
-        $this->assertSame('Not in Order of Service', $flow[0]['planned_context']);
+        $this->assertSame('Recording only', $flow[0]['planned_context']);
     }
 
     // -------------------------------------------------------------------------
@@ -366,7 +383,7 @@ class ServiceFlowBuilderTest extends TestCase
 
         $this->assertCount(1, $flow);
         $this->assertSame('planned_only', $flow[0]['row_type']);
-        $this->assertStringContainsString('Expected from Order of Service', $flow[0]['planned_context']);
+        $this->assertStringContainsString('Plan only', $flow[0]['planned_context']);
         $this->assertNull($flow[0]['start_time']);
         $this->assertNull($flow[0]['end_time']);
     }
@@ -388,6 +405,29 @@ class ServiceFlowBuilderTest extends TestCase
         $flow = ServiceFlowBuilder::build([$row], $run);
 
         $this->assertSame(ServiceSectionPublicationStatus::Published, $flow[0]['publication_status']);
+    }
+
+    #[Test]
+    public function visual_only_plan_items_are_described_as_expected_visual_elements(): void
+    {
+        $run = $this->createRun();
+
+        foreach (['presentations', 'images'] as $itemType) {
+            $flow = ServiceFlowBuilder::build([
+                $this->makeRow([
+                    'row_type' => 'planned_only',
+                    'section_type' => null,
+                    'item_type' => $itemType,
+                    'planned_title' => 'Heidelberg-week16.pptx',
+                    'start_time' => null,
+                    'end_time' => null,
+                ]),
+            ], $run);
+
+            $this->assertSame('Slides / visual element — no separate audio segment', $flow[0]['description']);
+            $this->assertTrue($flow[0]['is_visual_only']);
+            $this->assertStringNotContainsString('not detected', $flow[0]['description']);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -432,6 +472,7 @@ class ServiceFlowBuilderTest extends TestCase
             'presentation_inference' => null,
             'section_order' => null,
             'section_title' => null,
+            'section_summary' => null,
             'confidence' => null,
         ], $overrides);
     }

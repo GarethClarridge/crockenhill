@@ -205,19 +205,19 @@ readonly class StandardProcessingResponse
      */
     public static function fromProcessingLog(MediaProcessingLog $log): self
     {
-        $metadata = match ($log->processing_type) {
-            MediaType::Livestream => [
+        $metadata = match (true) {
+            $log->isWholeServiceRun() && $log->processing_type !== MediaType::Video => [
                 'segments_count' => $log->segments->count(),
                 'sermon_duration' => $log->extractedSermonMediaDuration()
                     ?? ($log->sermon_end_time && $log->sermon_start_time
                         ? $log->sermon_end_time - $log->sermon_start_time
                         : null),
             ],
-            MediaType::Video => [
+            $log->processing_type === MediaType::Video => [
                 'has_thumbnail' => $log->sermon && $log->sermon->hasThumbnail(),
                 'video_duration' => $log->duration,
             ],
-            MediaType::Audio => [
+            default => [
                 'audio_duration' => $log->duration,
             ],
         };

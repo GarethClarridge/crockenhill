@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Data;
 
 use App\Enums\ServiceSectionType;
+use App\Enums\TalkType;
 
 /**
  * One typed section of a detected service structure: an LLM boundary proposal
@@ -19,6 +20,8 @@ final readonly class ServiceStructureSection extends JsonData
      * @param  list<string>  $notes
      * @param  list<string>  $reviewFlags
      * @param  array{start: float, end: float}|null  $snapDeltas  Seconds each boundary moved during silence-snapping
+     * @param  string|null  $summary  One-sentence summary of the section content
+     * @param  TalkType|null  $talkType  For a short talk, the detector's proposed talk type; a proposal only
      */
     public function __construct(
         public ServiceSectionType $type,
@@ -33,6 +36,8 @@ final readonly class ServiceStructureSection extends JsonData
         public array $notes = [],
         public array $reviewFlags = [],
         public ?array $snapDeltas = null,
+        public ?string $summary = null,
+        public ?TalkType $talkType = null,
     ) {}
 
     /**
@@ -54,7 +59,7 @@ final readonly class ServiceStructureSection extends JsonData
         }
 
         $requestedType = self::stringOrNull($payload['type'] ?? null);
-        $type = $requestedType === null ? null : ServiceSectionType::tryFrom($requestedType);
+        $type = $requestedType === null ? null : ServiceSectionType::tryFromStored($requestedType);
 
         $notes = self::stringList($payload['notes'] ?? []);
         $reviewFlags = self::stringList($payload['review_flags'] ?? []);
@@ -91,6 +96,10 @@ final readonly class ServiceStructureSection extends JsonData
             snapDeltas: $snapStartDelta === null || $snapEndDelta === null
                 ? null
                 : ['start' => $snapStartDelta, 'end' => $snapEndDelta],
+            summary: self::stringOrNull($payload['summary'] ?? null),
+            talkType: $type === ServiceSectionType::ShortTalk
+                ? self::proposedTalkType(self::stringOrNull($payload['talk_type'] ?? null))
+                : null,
         );
     }
 
@@ -112,7 +121,19 @@ final readonly class ServiceStructureSection extends JsonData
             'notes' => $this->notes,
             'review_flags' => $this->reviewFlags,
             'snap_deltas' => $this->snapDeltas,
+            'summary' => $this->summary,
+            'talk_type' => $this->talkType?->value,
         ];
+    }
+
+    /**
+     * The sermon is never a proposal: it is published by its own path.
+     */
+    private static function proposedTalkType(?string $value): ?TalkType
+    {
+        $type = $value === null ? null : TalkType::tryFrom($value);
+
+        return $type?->isSermon() ? null : $type;
     }
 
     public function duration(): float
@@ -141,15 +162,50 @@ final readonly class ServiceStructureSection extends JsonData
             notes: [...$this->notes, ...$additionalNotes],
             reviewFlags: $this->reviewFlags,
             snapDeltas: $this->snapDeltas,
+            summary: $this->summary,
+            talkType: $this->talkType,
         );
     }
 
     /**
-     * A copy carrying additional review flags (deduplicated).
+     * A copy of this section as it must be read on a recording that contains no
+     * songs — a concatenated historic recording, assembled from the fragments
+     * between songs that were excised for copyright.
      *
-     * @param  list<string>  $flags
+     * The window is kept, because something was said in it and coverage has to
+     * account for it. What goes is every song claim: the type, the song title,
+     * and the anchor onto an order-of-service song item, which could only ever
+     * have been a guess at a sequence the audio cannot establish.
      */
-    public function withReviewFlags(array $flags): self
+    public function asNonSongInSongLessRecording(): self
+    {
+        return new self(
+            type: ServiceSectionType::Other,
+            title: $this->title,
+            startTime: $this->startTime,
+            endTime: $this->endTime,
+            confidence: $this->confidence,
+            oosItemId: null,
+            songTitle: null,
+            readingReference: $this->readingReference,
+            sermonReference: $this->sermonReference,
+            notes: [...$this->notes, 'Detected as a song, but this recording is concatenated and contains no songs.'],
+            reviewFlags: $this->reviewFlags,
+            snapDeltas: $this->snapDeltas,
+            summary: $this->summary,
+        );
+    }
+
+    /**
+     * A copy carrying no review flags.
+     *
+     * {@see self::withReviewFlags()} merges, because during detection a section accumulates
+     * flags from several passes and none of them may drop another's. A re-derivation over a
+     * banked structure is the opposite case: it must start from the structure's own facts,
+     * not from the conclusions an earlier pass already reached about them, or a flag the
+     * current rules would never raise can never be withdrawn.
+     */
+    public function withoutReviewFlags(): self
     {
         return new self(
             type: $this->type,
@@ -162,8 +218,36 @@ final readonly class ServiceStructureSection extends JsonData
             readingReference: $this->readingReference,
             sermonReference: $this->sermonReference,
             notes: $this->notes,
+            reviewFlags: [],
+            snapDeltas: $this->snapDeltas,
+            summary: $this->summary,
+            talkType: $this->talkType,
+        );
+    }
+
+    /**
+     * A copy carrying additional review flags (deduplicated), and any notes recording why.
+     *
+     * @param  list<string>  $flags
+     * @param  list<string>  $additionalNotes
+     */
+    public function withReviewFlags(array $flags, array $additionalNotes = []): self
+    {
+        return new self(
+            type: $this->type,
+            title: $this->title,
+            startTime: $this->startTime,
+            endTime: $this->endTime,
+            confidence: $this->confidence,
+            oosItemId: $this->oosItemId,
+            songTitle: $this->songTitle,
+            readingReference: $this->readingReference,
+            sermonReference: $this->sermonReference,
+            notes: [...$this->notes, ...$additionalNotes],
             reviewFlags: array_values(array_unique([...$this->reviewFlags, ...$flags])),
             snapDeltas: $this->snapDeltas,
+            summary: $this->summary,
+            talkType: $this->talkType,
         );
     }
 
@@ -185,6 +269,8 @@ final readonly class ServiceStructureSection extends JsonData
             notes: $this->notes,
             reviewFlags: $this->reviewFlags,
             snapDeltas: ['start' => $startDelta, 'end' => $endDelta],
+            summary: $this->summary,
+            talkType: $this->talkType,
         );
     }
 }

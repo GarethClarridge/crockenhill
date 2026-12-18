@@ -26,8 +26,11 @@
 /public/vendor
 /public/sitemap.xml
 
-# Public media
-/public/media
+# Public media: omit media assets, but ship the linked church policy PDF.
+/public/media/*
+!/public/media/documents/
+/public/media/documents/*
+!/public/media/documents/BehaviourPolicy.pdf
 /public/storage
 
 # Test files

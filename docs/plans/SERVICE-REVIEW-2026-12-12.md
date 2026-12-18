@@ -1,0 +1,184 @@
+# Volunteer service review
+
+A volunteer who attended should be able to name the first decision, find the clip, explain what approval does and recognise completion without training. Test this with an unfamiliar volunteer before treating the design as validated.
+
+## Status on 17 December 2026
+
+Delivery steps 1–4 are implemented. The page groups questions by decision across uploads. Leaving a question for later keeps it open. A held section asks one question at a time, and each answer settles only its own question (431898f8c). The bulk "Confirm these items are correct" button was removed on 17 December (136425c96), because a bulk confirm answers questions the page has not yet asked. A held song asks its doubt as a question whose answers publish or adjust it. Where a cut was refused at an edge, the page asks where the clip starts or ends (7f32b3155).
+
+The recorded order and plan comparison share one page. Reviewers can seek within a local candidate clip and preview a shorter ending before saving. The comparison still shows unmatched items. The investigation below remains separate and its counts describe the 12 December local data.
+
+Verification on 15 December completed step 5. All 171 focused tests and 68 Dusk tests passed, including narrow-screen review and keyboard interaction. Pint passed and PHPStan reported zero errors. The parallel run reported 12,789 tests with two skips, 199 PHPUnit notices and no failures.
+
+The [review question redesign](#review-question-redesign) now covers structure, talk and song checks. Missing-sermon previews await a real example. The verification above covers the original delivery only.
+
+**Next work.** Follow the [December 16 backlog sequence](SERVICE-REVIEW-BACKLOG-2026-12-09.md#december-16-delivery-sequence) to remove unnecessary questions before further interface work. The local inventory listed 166 sections with a human decision on 17 December (238 on 16 December evening, 251 before steps 1 and 2). See the [17 December recount](SERVICE-REVIEW-BACKLOG-2026-12-09.md#recount-17-december). Run the [walkthrough](#walkthrough-before-sign-off) with someone unfamiliar with the page before signing off volunteer usability.
+
+## Delivery
+
+1. Lead with unanswered questions across all uploads. Count actionable cards, show progress, let people leave a question unanswered and return to it. Keep plan conflicts, held sermons, missing sermons, structure questions, song matches, speaker checks and publication decisions reachable. Preserve processing, missing recording and failure states. Never infer completion from the visible subset.
+2. Give each decision context, a preview where available, plain choices and an explicit consequence. Show the known speaker with one searchable correction field. Explain talk categories. Save changes before approval and respect existing media, publication and review checks. Distinguish approval, publication and withholding.
+3. Show the recorded order once. Keep routine transitions, transcripts, matching notes, original plan and technical details available on demand. Keep the plan visible when there is no usable recording. Retain manual editing, timing, splitting, merging and upload recovery.
+4. Let reviewers listen near cuts, move in seconds, mark times and preview within available media. Keep clock entry and existing bounds. A clip cannot supply footage outside itself.
+5. Verify with Sail feature tests, browser interactions including keyboard and narrow screens, static analysis and the parallel suite. Check deferred items survive as outstanding work, and distinguish a completed review from a queued publication.
+
+## What a volunteer should see
+
+Open the date and service, then read the outstanding questions. With several checks, jump to one by title. Each card represents one form, so several concerns about a single clip share one decision. A recording with disputed events lists its individual questions together. Earlier uploads carry their upload dates. The service list remains the place to choose another service.
+
+| Situation | First decision | What happens next |
+| --- | --- | --- |
+| Talk | Identify the talk and speaker. Watch the end if necessary. | Save corrections first. A shorter clip needs preparing again. Approve publication separately once the clip is ready. |
+| Reading or song | Check the passage or song and compare it with the plan. | Confirm a correct identification or save corrections. A song with a timing concern needs a listen. |
+| Sermon | Select the reading, sermon parts and closing prayer by name and time. | Save the selection. A hold may still need resolving. |
+| Missing sermon | Identify the sermon or explain what happened instead. | Confirming absence lets processing finish without a sermon. |
+| Disputed order | Listen, choose a version or supply the correction. | Show what was recorded and explain if clips need making again. |
+| Conflicting plans | Compare sources and choose which updates to keep. | Save the amended plan. Leave unselected updates pending. |
+| Unsure | Leave the question for later. | Pause playback and move on. Keep the underlying review open. Returning to the page shows unanswered questions again. |
+| No outstanding work | Check what is published or waiting for publication. | Return to the list of services needing attention. Processing, failed uploads and missing recordings have separate messages. |
+
+Separate the recording from its source records. Read through the events in order, reveal introductions when useful, open a row for the transcript or corrections, and compare other entries separately. Shortening an extracted talk is distinct from setting the start and end of a future cut in the full recording. Only offer playback from the media the existing admin routes can serve.
+
+## Review question redesign
+
+Proposed on 15 December 2026. Ask volunteers what they heard. Show the part of the recording that distinguishes the answers and explain what each answer will change.
+
+### Delivery status — 15 December 2026
+
+The page side of steps 1, 2 and 4 is built, with step 3 for the structure questions and (16 December) the talk and song section checks. `EnsembleQuestionFocus` holds the shared comparison and the question, previews and choices. `EnsembleReviewExport` now uses its comparison and sermon-stretch grouping. The export's own clip windows are unchanged.
+
+- Each structure question is its own check, headed by the question it asks. A reading or prayer that is exactly a disputed sermon stretch is asked and counted once, and both answers are saved together.
+- Previews cover the disputed stretch with ten seconds either side, clamped to the recording. Candidates more than 60 seconds apart also get a preview each. Marks show each candidate. The transcript shows only the cues in the preview, with the disputed words highlighted. Playback stops at the preview's end. Replay, five-second steps, 30 seconds more context and the whole section are offered. Without the archived recording, the prepared clip is used on its own clock and the page says what it can't play.
+- Choices are one per distinct outcome, each with its consequence. The page looks the answers up on the server, so it never sends an answer kind or a version. Removal sits under "Other corrections". Where an identity choice leaves several endings, the question asks in stages; otherwise each choice names both. A correction can be listened to before it is saved. Uncovered speech can be played.
+- "Skip for now" saves nothing. "I'm not sure" saves a deferral. Both leave the question outstanding. Recorded answers read back in the words of the choice that saved them.
+
+Verified on 15 December:
+- The 120 focused tests passed, including fixtures from 1025, 930, 938 and 967 and a sermon-stretch pair.
+- All 69 Dusk tests passed. The new browser test, at 390 px wide, checks that playback starts at the preview and stops at its end. It also checks replay, a keyboard step back and the pause on skipping.
+- PHPStan reported zero errors.
+- The parallel run reported 12,824 tests, two skipped and 199 PHPUnit notices. Seven failed in `WatchHistoricRerunCommandTest`, and the same seven fail on the committed tree without this change.
+
+**Step 4's impossible references, done 16 December.** The composer drops a reference no passage answers where draws become claims, so it makes no claim, like a missing one, and joins the one citing variant. Of 1,827 references banked on 457 local runs, 10 do not parse, in five runs. Replayed against HEAD (`storage/scratch/impossible-references-20261216/`):
+- 1092 no longer asks about its reading (Hosea 11:12–12:14). Draws 0 and 1 now form one variant instead of splitting over two spellings, so the composed sermon runs to 34:16.8. The prayer inside the disputed stretch is stored as its own disputed section, but the page asks it with the sermon ending as one question. Two questions become one.
+- 1327's vague "Genesis 45 and a second passage not identifiable from the transcript" joins "Genesis 45; 2 Corinthians 5", which covers the same span. The same two questions remain.
+- 1042, 1211 and 1324 are unchanged.
+
+**Judgement calls, built 16 December.** Each structure question except a missing sermon or reduced coverage offers "This is a judgement call" beside "I'm not sure". It saves an acceptance, so the proposal stands and the question closes, marked `judgement_call` with the question's class: the check, the section type and what the versions disagree on (`sermon:end`, `bible_reading:presence`). Where a reading or prayer settles a sermon stretch, both questions are saved together. The ruling reads back as "A judgement call: the proposal was kept". The question snapshot keeps both candidate points. `structure:ensemble-batch-report` counts judgement calls by class, apart from confirmations and corrections; that is the list of classes needing a default. Page answers never feed the ruled regression set, which `scripts/rulings/gather.py` builds from the listening pages. Asking what the speech says, rather than where it belongs, is part of step 3.
+
+**Step 3 for the section checks, built 16 December.** `SectionCheckFocus` picks the stretch that answers each section check. Previews play from the archived recording on the same player as the structure questions (`recording-player-state` and `recording-previews` partials), above the clip as it will be published. Local human checks, 15 December inventory: 114 talk type, 77 talk speaker, 96 held songs.
+- Talk type and speaker: 20 seconds before the talk to 45 seconds in. Of 147 talk checks, the speaker was named 12.5–18 s before three talks and within 6 s of three more. Matching proposed names found only those and matched a prayer for an eight-way "John" tie, so it was dropped for the fixed lead-in.
+- Held songs: the edge the review reasons doubt, ten seconds either side. End: trailing content, singing past the cut, closing missing. Start: introduction moved, quiet introduction, opening missing. Lyrics outside the clip: the side they lie on. Other reasons: both edges, or the whole of a clip of three minutes or less. Local split: 32 end, 21 start, 18 both, 24 whole or both by length.
+- Song identification: the 25 seconds with the most transcribed words, else the opening. No local check needs a person (all 0 human; RA4 repairs them).
+- No words are marked as disputed on a section check.
+- Not built: missing sermon. No local run is offered "Was there a sermon?" and no banked composition has a `sermon_absence` question. Build it when one exists.
+
+**Not yet done.** The volunteer walkthrough.
+
+**Added 15 December: judgement calls (register Q17, K23).** The choices give no way to say an answer has no repeatable answer. The reviewer can only pick one or press "I'm not sure", which defers the question, so a 50:50 call gets saved as a firm ruling. Add "This is a judgement call". It closes the question, saves `either` with both points and lists the question's class as needing a class default. Outcomes settled by a class default record that fact and stay out of the ruled regression set. Where a question asks whether speech belongs to an item, ask instead what the speech says ("does the speaker sum up the sermon, or only announce the hymn?") and let the rule map the answer to a cut. K23's recap rule for sermon endings before a hymn is a separate change under K21.
+
+### What needs fixing
+
+The latest stored structure results for 74 local recordings contained 102 open disputes. In 61, at least one interpretation omitted the section. Of the remainder, 13 differed at the end, 10 at the start, 15 at both ends and three had identical timings. Some timing differences also involved identity or plan links. These counts describe local data only. The examples below describe the choices, without assuming which interpretation is correct.
+
+The admin page spans every alternative plus ten seconds either side. It takes the first 12 transcript cues around the proposed section, so an ending question can show the introduction. Reviewers must compare nearly identical timestamps and work out whether choosing a version differs from keeping the proposal. Removing the whole section appears alongside routine timing choices.
+
+### First acceptance case — service 720, recording 1025
+
+Both versions of *Make Every Effort* (2 Peter 1:5–11) start at 32:29.16. They end at 1:05:41.33 and 1:06:25. The disputed 43.67 seconds may contain the conclusion or the introduction to the next hymn.
+
+**Where does the sermon finish?** Show the title and passage once. Play 1:05:31–1:06:35 by default, marking both possible endings on the recording clock. Show the matching transcript inline with the disputed words highlighted. Keep precise source times for playback and saving.
+
+**What do you hear after 1:05:41?**
+
+| Answer | Result |
+| --- | --- |
+| The sermon or closing prayer continues to 1:06:25 | Use the later ending |
+| The next part of the service begins | Use the earlier ending |
+| The sermon finishes somewhere in between | Open the ending correction at this passage and preview before saving |
+| I’m not sure | Leave the decision open |
+
+Offer replay, five-second steps, more context, the whole section and other corrections. Explain that the answer is saved and an administrator must remake the prepared clips. A volunteer should be able to decide after about a minute of listening without seeking through a 34-minute sermon.
+
+### Delivery order
+
+1. **Focus timing questions.** Compare the proposed section and alternatives. For one disputed boundary, play from ten seconds before the earliest candidate to ten seconds after the latest. For widely separated candidates, offer short labelled previews at each point and continuous playback between them. For two disputed boundaries, provide separate start and end previews. Select transcript cues overlapping each preview, keeping the disputed words visible. Clamp playback to available media and distinguish recording time from elapsed clip time. If the clip omits the disputed interval, use the archived recording where available or explain the gap and show available transcript evidence.
+2. **Ask about the specific disagreement.** Use the question as the card and navigation heading. Show one choice per distinct outcome. Keep exceptional actions such as removing a sermon under other corrections. Where identity and timing both differ, ask in stages and show only compatible choices. Offer manual correction for other combinations. Keep the consequence visible and put processing counts and diagnostics in details.
+3. **Apply the same approach to other checks.** For a missing sermon, present likely speeches with identifying words and playable excerpts. For speaker checks, start at an introduction or clear speech. For song identification, play recognisable lyrics. For incomplete songs, preview the suspect transition. For suspected loops, play both occurrences. For uncovered speech, play the gap itself. Use neutral wording and retain wider context whenever the evidence is inconclusive.
+4. **Reduce unnecessary questions and clarify progress.** Resolve reference differences before raising a dispute. A reference that cannot exist, such as Hosea 11:12–14 when Hosea 11 has 12 verses, makes no claim. It no longer falls back to its raw text, so formatting differences in it cannot create a dispute. Preserve meaningful chapter, verse, plan and occurrence differences. Count each independently answerable question once, even when several share a recording. Distinguish skipping for this visit from saving an unresolved answer. Both remain outstanding. Keep recorded answers readable in the same terms as the original choices.
+
+### Additional cases to verify
+
+| Local recording | Decision and evidence |
+| --- | --- |
+| 930 | Where does Luke 1:39–56 begin? Preview 15:24 and 18:10 with opening words. Both versions finish at 20:11. |
+| 938 | Was *Trusting God in difficult times* a separate talk? Preview the transitions at 0:56 and 6:03. Allow a separate talk, part of another activity, a different activity or uncertainty. |
+| 1092 | Ask nothing about the reading. Both shorter references (Hosea 11:12–14) cannot exist and every version shares the reading's times, so step 4 resolves it to Hosea 11:12–12:14. The sermon question remains: does it end at 30:41.9 or 34:16.8? |
+| 967 | Which planned talk was this, and where did it finish? Name the plan entries, then preview the disputed ending. Verify that choosing an ending cannot silently change the plan link. |
+
+### Implementation and verification
+
+Share deterministic comparison and preview selection between `EnsembleReviewExport` and the admin page. Start with the export’s difference and boundary handling. Replace the broad range and cue selection in `ShowChurchService` and use the resulting question, previews and choices in `EnsembleAnswerWording` and `ensemble-review.blade.php`. No new AI call is needed.
+
+Map choices to existing answer actions and exact alternatives. Only combine choices when their saved effects agree. Preserve original evidence, stale-answer checks, uncovered speech safeguards, manual corrections, re-extraction holds and separate publication approval. Keep plan matching changes in the separate investigation below.
+
+Write regression fixtures from the examples above. Verify preview bounds, cue selection, missing media, equivalent labels with different saved effects, answer readback and progress after skipping or deferring. Use Dusk on narrow screens and with keyboard controls to check playback starts and stops at the intended points, replay works and leaving a question pauses audio. Run the project quality gates before sign-off.
+
+## Walkthrough before sign-off
+
+Give someone who attended the service the page without instructions. Within ten seconds, can they say what needs checking and why? Can they find the relevant audio, decide what will happen if they approve, and tell when they are finished? Repeat with a service with several questions, a missing recording and a service where all checks are complete. Try leaving the first question open while resolving the second. Check the result on a phone and with the keyboard alone.
+
+For the redesigned questions, check whether the volunteer can explain each choice before pressing it. Record listening time, manual seeking and how often they need the full correction form. Compare with the current page on the same examples and check that the saved answers reflect what the volunteer intended.
+
+## Sermon endings over a hymn announcement — automation for a separate change
+
+Seven of the 102 disputes (974, 1020, 1025, 1042, 1104, 1154 and 1197) arise in `SongSpeechEdges::sermonsAskedAboutExposedSpeech()`. When a trim moves a song's start later, a sermon or concluding prayer before it is extended to the new start. Some versions trimmed the song and some did not, so the sermon end differs.
+
+The local transcripts were read on 15 December 2026. In all seven, the extended stretch is the hymn announcement, sometimes with quoted lyrics, or silence. None contains sermon content. The preacher's Amen sits before the stretch in 1025, 1042 and 1154. It opens the stretch only in 974. In 1197 the stretch opens with the congregation's answering "Amen. Amen.", and in 1154 a later "Amen" follows the announcement. 1104's prayer ends without an Amen. In 1020 the stretch is silence after an announcement both versions already include.
+
+The extension predates the 28 October ruling that a sermon ends on the preacher's Amen and that song introductions are excluded. Extend only through a preacher's Amen that opens the stretch, using `SermonSongIntroductionCheck`'s rule that an answering Amen does not count. Otherwise keep the existing end. Six disputes should then agree. In 974 the versions should then differ only by the 1.9-second Amen. Check whether K16 restores the Amen at extraction before deciding whether 974 still needs asking.
+
+Write failing fixtures from these seven first. Recompose the saved bundles with `structure:ensemble-replay` and confirm which disputes close, without provider calls. Check whether the change needs an evidence version, and whether a version change would mark saved answers stale.
+
+**Built 16 December.** The section now takes the stretch only through the cue that opens it, when that cue ends on an Amen that is not the congregation answering. Otherwise it keeps its end, and nothing is asked. Canary 11 still holds on current transcripts: in 949, 1028 and 1304 the Amen opens or straddles the stretch. Fixtures from 1025, 1028, 1154 and 1197 cover it. The rule reads the transcript, so the change alters `SoundStage`'s evidence version. Only a four-draw run in flight would notice, and none was running. Saved answers are not version-checked.
+
+Measured by replaying all 457 banked runs with the new code and with HEAD's (`storage/scratch/sermon-hymn-announcement-20261215/`):
+- The sermon end no longer disputes in 974, 1025, 1104, 1154 or 1197. 1042 and 1315 keep only their existing question about where the sermon starts. In 1020, three draws now end on the preacher's Amen. The fourth draw's own output runs through the announcement, so the dispute stays, now 3 to 1 for the Amen.
+- 18 runs opened a dispute over a short announcement or prayer stretch that some draws mark and others leave empty. HEAD's extension had hidden these. Each waited only on edge words around the new, earlier sermon end: the cut-aware composer asks a filler dispute whenever it cannot plan the cut. Gathering that evidence closed all of them: local Whisper, plus the song-introduction check's OpenAI calls, banked on the runs. Detection gathers it as standard.
+- Also closed: 1238's song question. Nothing else changed.
+
+A replay reads only banked evidence. Before trusting a dispute count from one, check for `edge_word_timings_missing`.
+
+**Follow-up the same day: closing-hymn starts.** Run 1025's re-extraction then refused, because applying the structure would delete song 4905's clip. The song's trimmed start (3985.0) falls inside the announcement's last line. Under the old code the extended sermon made that a join, and cue safety (`TranscriptCueBoundaries::finish()`) keeps a join where it is. Left with a gap, the start widened back to the line's start. That moved 31 of the 37 closing hymns stored at such a join, by 1–27 s, each taking a spoken line, and every move would have re-cut a clip.
+
+SongSpeechEdges now marks a song whose start it trimmed after the sermon or closing prayer, and cue safety keeps that start. A first version keyed on "a prayer before" moved 30 songs after opening prayers, which the old code never extended.
+
+Measured against the code before 12-16 across all 143 songs after a sermon or prayer in the affected runs, 6 starts still move: 1216, 1254, 1301, 1307, 18422 and 18427, by 0.14–7.8 s. Each stays inside the announcement, before the singing, because the composed song now comes from a different draw or a whole-second start is restored to the next line. Those songs' clips will be re-cut when their runs are next re-detected. Gathering evidence for 1066 and 18427 again closed two filler disputes that the moved song edges had reopened.
+
+**Recommended 16 December, not yet confirmed: leave the six as they are.** All six are published clips. Both the stored and the new start are announcement speech, so neither is better. Re-detecting a whole run would also bring in every other change since it was last detected (about 20 other songs in these runs already compose differently from what is stored) and could open new questions. If something else re-detects them, the media guard refuses before any clip is replaced. Run 1025 was then re-extracted and completed; sermon 960 ends on the preacher's Amen (backlog, 12-15 evening).
+
+## Matching investigation for a separate change
+
+Local service 570, morning of 19 May 2024, showed 19 recorded rows followed by 11 plan-only rows. Welcome, Opening prayer, Prayer of intercession, God’s upside-down kingdom and Closing prayer appeared both recording-only and plan-only. The keys of the kingdom (section 2276) matched Heidelberg-week31-keys.pptx while an identically titled plan row remained unmatched. Notices matched Notices2024Looped.pptx, with Notices and Notices2024NotLooped.pptx also left over.
+
+These are observations from the local presenter, not evidence of production prevalence. Compare item provenance, projection identities and persisted links before and after combining slides, emails and recording-derived items. Check repeated legitimate occurrences separately. Do not deduplicate by title, rewrite links or change matching here. Keep every unmatched entry inspectable in the comparison.
+
+### Direction of the links
+
+A second read of local data on 12 December 2026 narrowed the problem. Of the 11 extra rows, eight were marked `observed_only` and sourced solely from the livestream. Each already pointed to a section in the displayed recording via `church_service_items.livestream_service_section_id`.
+
+| Service item | Section it points to | Section’s own item link |
+| --- | --- | --- |
+| 8492 Welcome | 2268 | none |
+| 16412 Notices | 2269 | 3827 Notices2024Looped.pptx |
+| 16413 Paul’s trustworthy saying | 2270 | 3833 Reading |
+| 37111 Opening prayer | 2275 | none |
+| 37112 The keys of the kingdom | 2276 | 3831 Heidelberg-week31-keys.pptx |
+| 35245 Prayer of intercession | 2278 | none |
+| 37113 God’s upside-down kingdom | 174966 | none |
+| 37114 Closing prayer | 174969 | none |
+
+The remaining three were OpenLP items (3828, 3837 and 3838). A missing link does not establish that a song was omitted.
+
+In `ServiceRecordTimeline`, consumption for the plan comparison uses the section’s active item, then expected and matched IDs. The final loop emits every unconsumed item as `planned_only`, regardless of its occurrence state. This explains how a recording-derived item can receive a misleading label. It does not establish which link should win.
+
+Across the local database, 2,929 active `ChurchServiceItem` rows were `observed_only` with a non-null section ID and an existing `livestreamServiceSection`. Filtering that set with `whereDoesntHave('serviceSections')` left **247 items across 53 services**. This counts asymmetric relationships, not confirmed duplicate UI rows. It includes no check for fallback metadata, implicit song matches or which recording is current. Investigate the five empty links separately from the three links to other legitimate evidence. Preserve repeated songs, deliberate overrides and slide provenance in any future fix.

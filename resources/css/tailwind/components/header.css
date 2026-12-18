@@ -3,6 +3,14 @@
         @apply font-display uppercase;
     }
 
+    .site-menu {
+        /* Bound the overlay to the viewport space below the menu button. */
+        max-block-size: max(0px, calc(100vh - var(--menu-top, 0px)));
+        max-block-size: max(0px, calc(100dvh - var(--menu-top, 0px)));
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+    }
+
     .site-header .user-name {
         @apply font-sans normal-case;
     }

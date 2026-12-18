@@ -22,11 +22,50 @@
             @endif
         </x-slot:actions>
 
+        {{-- §15.2 import window: the API refuses uploads with a 503, and this screen calls the
+             processor directly, so the operator is told before choosing a file rather than after
+             submitting one. An explanation replaces the form; greyed-out controls that cannot be
+             used would say less. --}}
+        @if($this->importIngressBlocked)
+            <x-alert type="warning" title="Uploads are paused for a scheduled archive import">
+                @if($importIngressRefused)
+                    <p class="font-semibold">Your recording was not accepted.</p>
+                @endif
+                <p @class(['mt-2' => $importIngressRefused])>
+                    New recordings are not being accepted while the import window is open. Keep your file —
+                    nothing has been lost — and upload it once the window closes.
+                </p>
+                @if($this->importIngressOperation)
+                    <p class="mt-2">
+                        Import operation: <span class="font-mono">{{ $this->importIngressOperation }}</span>
+                    </p>
+                @endif
+                <p class="mt-2">
+                    Order-of-service emails arriving now are still being stored and will process automatically
+                    when the window closes.
+                </p>
+            </x-alert>
+        @endif
+
         {{-- Upload Form --}}
         @if(
-            in_array($status, [\App\Enums\UploadState::Idle, \App\Enums\UploadState::Uploading], true)
-            || ($status === \App\Enums\UploadState::Failed && $processingId === null && $tempFilePath === null)
+            ! $this->importIngressBlocked
+            && (
+                in_array($status, [\App\Enums\UploadState::Idle, \App\Enums\UploadState::Uploading], true)
+                || ($status === \App\Enums\UploadState::Failed && $processingId === null && $tempFilePath === null)
+            )
         )
+            @if($contextChurchService)
+                <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cbc-teal/30 bg-cbc-teal/5 px-4 py-3">
+                    <p class="text-sm text-gray-700">
+                        Uploading for <strong>{{ $contextChurchService->date->format('j F Y') }} — {{ $contextChurchService->service->label() }}</strong>
+                    </p>
+                    <x-button link="{{ route('admin.services.upload-recording') }}" variant="outline" size="sm" inline>
+                        Wrong service?
+                    </x-button>
+                </div>
+            @endif
+
             <x-card heading="Recording">
                 <div class="space-y-6">
                     {{-- Media Type Selection --}}
@@ -57,7 +96,7 @@
 
                     {{-- Service Selection: defaults per media type (livestream → morning,
                          video/audio → evening) and overrides automatic detection. --}}
-                    @if($mediaType)
+                    @if($mediaType && ! $contextChurchService)
                         <div>
                             <x-select
                                 label="Service"
@@ -88,6 +127,23 @@
                                     <p class="mt-1">Choose <strong>Full livestream</strong> instead when you are uploading the entire service and want the full livestream workflow.</p>
                                 @else
                                     <p><strong>Whole sermon video:</strong> Upload the video as-is when it already starts and ends in the right place.</p>
+                                @endif
+                            </div>
+                        </div>
+                    @endif
+
+                    @if($mediaType === 'audio')
+                        <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                            <x-toggle
+                                label="Whole service"
+                                hint="Turn this on when the recording is the whole service, not just the sermon: for example a week the camera failed, or an old cassette. Songs, readings and other talks are found and cut, and the sermon is cut on the preacher's own words."
+                                wire:model.live="wholeService" />
+
+                            <div class="mt-3 text-sm text-gray-600">
+                                @if($wholeService)
+                                    <p><strong>Whole service:</strong> Transcribe the service → Find its parts → Cut the sermon, talks and songs as MP3s → AI Analysis</p>
+                                @else
+                                    <p><strong>Sermon only:</strong> Upload the recording as-is when it is the sermon alone.</p>
                                 @endif
                             </div>
                         </div>

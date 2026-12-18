@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Enums\SermonContentType;
-use App\Jobs\MoveSermonToPrivateStorage;
+use App\Enums\TalkType;
 use App\Models\Sermon;
 use App\Models\User;
 use App\Services\Media\Audio\SermonTranscriptReader;
 use App\Services\Sermon\SermonStorageService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
@@ -20,13 +18,6 @@ use Tests\TestCase;
 class SermonAssetControllerTest extends TestCase
 {
     use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        Queue::fake([MoveSermonToPrivateStorage::class]);
-    }
 
     #[Test]
     public function it_serves_audio_file_for_local_storage(): void
@@ -41,7 +32,7 @@ class SermonAssetControllerTest extends TestCase
         // Create the fake audio file
         Storage::disk('public')->put('sermons/test-audio.mp3', 'fake audio content');
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/audio");
+        $response = $this->get("/christ/talks/{$sermon->slug}/audio");
 
         $response->assertRedirect(app(SermonStorageService::class)->getPublicUrl($sermon));
     }
@@ -50,17 +41,17 @@ class SermonAssetControllerTest extends TestCase
     public function authenticated_user_can_access_non_public_childrens_talk_thumbnail(): void
     {
         Storage::fake('public');
-        config(['church.sermons.childrens_talks.public' => false]);
+        config(['church.talks.public_types' => ['sermon']]);
 
         $user = User::factory()->create();
         $sermon = Sermon::factory()->create([
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
             'thumbnail_file_path' => 'thumbnails/childrens-talk.webp',
         ]);
 
         Storage::disk('public')->put('thumbnails/childrens-talk.webp', 'fake thumb');
 
-        $response = $this->actingAs($user)->get("/christ/sermons/{$sermon->slug}/thumbnail");
+        $response = $this->actingAs($user)->get("/christ/talks/{$sermon->slug}/thumbnail");
 
         $response->assertRedirect();
         $this->assertStringContainsString('childrens-talk.webp', $response->headers->get('Location'));
@@ -76,7 +67,7 @@ class SermonAssetControllerTest extends TestCase
             'audio_file_path' => 'sermons/missing.mp3',
         ]);
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/audio");
+        $response = $this->get("/christ/talks/{$sermon->slug}/audio");
 
         $response->assertStatus(404);
     }
@@ -94,7 +85,7 @@ class SermonAssetControllerTest extends TestCase
         // Create the fake thumbnail file
         Storage::disk('public')->put('thumbnails/test-thumb.webp', 'fake webp content');
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/thumbnail");
+        $response = $this->get("/christ/talks/{$sermon->slug}/thumbnail");
 
         $response->assertRedirect(app(SermonStorageService::class)->getThumbnailUrl($sermon));
     }
@@ -111,7 +102,7 @@ class SermonAssetControllerTest extends TestCase
 
         Storage::disk('public')->put('sermons/test-video.mp4', 'fake video content');
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/video");
+        $response = $this->get("/christ/talks/{$sermon->slug}/video");
 
         $response->assertRedirect(app(SermonStorageService::class)->getVideoUrl($sermon));
     }
@@ -126,7 +117,7 @@ class SermonAssetControllerTest extends TestCase
             'thumbnail_file_path' => 'thumbnails/missing.webp',
         ]);
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/thumbnail");
+        $response = $this->get("/christ/talks/{$sermon->slug}/thumbnail");
 
         $response->assertStatus(404);
     }
@@ -143,7 +134,7 @@ class SermonAssetControllerTest extends TestCase
 
         Storage::disk('public')->put('thumbnails/cached.jpg', 'fake jpg content');
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/thumbnail");
+        $response = $this->get("/christ/talks/{$sermon->slug}/thumbnail");
 
         $response->assertRedirect(app(SermonStorageService::class)->getThumbnailUrl($sermon));
     }
@@ -160,7 +151,7 @@ class SermonAssetControllerTest extends TestCase
 
         Storage::disk('public')->put('thumbnails/image.jpg', 'fake jpg');
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/thumbnail");
+        $response = $this->get("/christ/talks/{$sermon->slug}/thumbnail");
 
         $response->assertRedirect(app(SermonStorageService::class)->getThumbnailUrl($sermon));
     }
@@ -177,7 +168,7 @@ class SermonAssetControllerTest extends TestCase
 
         Storage::disk('public')->put('thumbnails/image.png', 'fake png');
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/thumbnail");
+        $response = $this->get("/christ/talks/{$sermon->slug}/thumbnail");
 
         $response->assertRedirect(app(SermonStorageService::class)->getThumbnailUrl($sermon));
     }
@@ -197,7 +188,7 @@ class SermonAssetControllerTest extends TestCase
 
         Storage::disk('public')->put('thumbnails/card.webp', 'fake webp content');
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/thumbnail/card");
+        $response = $this->get("/christ/talks/{$sermon->slug}/thumbnail/card");
 
         $response->assertRedirect(app(SermonStorageService::class)->getCardThumbnailUrl($sermon));
     }
@@ -210,7 +201,7 @@ class SermonAssetControllerTest extends TestCase
             'thumbnail_metadata' => null,
         ]);
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/thumbnail/card");
+        $response = $this->get("/christ/talks/{$sermon->slug}/thumbnail/card");
 
         $response->assertStatus(404);
     }
@@ -230,7 +221,7 @@ class SermonAssetControllerTest extends TestCase
 
         // We DO NOT put the file on the fake disk
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/thumbnail/card");
+        $response = $this->get("/christ/talks/{$sermon->slug}/thumbnail/card");
 
         $response->assertStatus(404);
     }
@@ -252,11 +243,11 @@ class SermonAssetControllerTest extends TestCase
 
         // Limit is 10 per minute for audio
         for ($i = 0; $i < 10; $i++) {
-            $this->get("/christ/sermons/{$sermon->slug}/audio")
+            $this->get("/christ/talks/{$sermon->slug}/audio")
                 ->assertStatus(302);
         }
 
-        $this->get("/christ/sermons/{$sermon->slug}/audio")
+        $this->get("/christ/talks/{$sermon->slug}/audio")
             ->assertStatus(429);
     }
 
@@ -276,25 +267,25 @@ class SermonAssetControllerTest extends TestCase
 
         // Limit is 120 per minute for thumbnails
         for ($i = 0; $i < 120; $i++) {
-            $this->get("/christ/sermons/{$sermon->slug}/thumbnail")
+            $this->get("/christ/talks/{$sermon->slug}/thumbnail")
                 ->assertStatus(302);
         }
 
-        $this->get("/christ/sermons/{$sermon->slug}/thumbnail")
+        $this->get("/christ/talks/{$sermon->slug}/thumbnail")
             ->assertStatus(429);
     }
 
     #[Test]
     public function guest_is_redirected_when_accessing_non_public_childrens_talk_audio(): void
     {
-        config(['church.sermons.childrens_talks.public' => false]);
+        config(['church.talks.public_types' => ['sermon']]);
 
         $sermon = Sermon::factory()->create([
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
             'audio_file_path' => 'sermons/childrens-talk.mp3',
         ]);
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/audio");
+        $response = $this->get("/christ/talks/{$sermon->slug}/audio");
 
         $response->assertRedirect(route('login'));
     }
@@ -302,14 +293,14 @@ class SermonAssetControllerTest extends TestCase
     #[Test]
     public function guest_is_redirected_when_accessing_non_public_childrens_talk_thumbnail(): void
     {
-        config(['church.sermons.childrens_talks.public' => false]);
+        config(['church.talks.public_types' => ['sermon']]);
 
         $sermon = Sermon::factory()->create([
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
             'thumbnail_file_path' => 'thumbnails/childrens-talk.webp',
         ]);
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/thumbnail");
+        $response = $this->get("/christ/talks/{$sermon->slug}/thumbnail");
 
         $response->assertRedirect(route('login'));
     }
@@ -317,14 +308,14 @@ class SermonAssetControllerTest extends TestCase
     #[Test]
     public function guest_is_redirected_when_accessing_non_public_childrens_talk_video(): void
     {
-        config(['church.sermons.childrens_talks.public' => false]);
+        config(['church.talks.public_types' => ['sermon']]);
 
         $sermon = Sermon::factory()->create([
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
             'video_file_path' => 'sermons/childrens-talk.mp4',
         ]);
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/video");
+        $response = $this->get("/christ/talks/{$sermon->slug}/video");
 
         $response->assertRedirect(route('login'));
     }
@@ -332,16 +323,16 @@ class SermonAssetControllerTest extends TestCase
     #[Test]
     public function guest_is_redirected_when_accessing_non_public_childrens_talk_card_thumbnail(): void
     {
-        config(['church.sermons.childrens_talks.public' => false]);
+        config(['church.talks.public_types' => ['sermon']]);
 
         $sermon = Sermon::factory()->create([
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
             'thumbnail_metadata' => [
                 'card_thumbnail_path' => 'thumbnails/card.webp',
             ],
         ]);
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/thumbnail/card");
+        $response = $this->get("/christ/talks/{$sermon->slug}/thumbnail/card");
 
         $response->assertRedirect(route('login'));
     }
@@ -350,17 +341,17 @@ class SermonAssetControllerTest extends TestCase
     public function authenticated_user_can_access_non_public_childrens_talk_audio(): void
     {
         Storage::fake('public');
-        config(['church.sermons.childrens_talks.public' => false]);
+        config(['church.talks.public_types' => ['sermon']]);
 
         $user = User::factory()->create();
         $sermon = Sermon::factory()->create([
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
             'audio_file_path' => 'sermons/childrens-talk.mp3',
         ]);
 
         Storage::disk('public')->put('sermons/childrens-talk.mp3', 'fake audio');
 
-        $response = $this->actingAs($user)->get("/christ/sermons/{$sermon->slug}/audio");
+        $response = $this->actingAs($user)->get("/christ/talks/{$sermon->slug}/audio");
 
         $response->assertRedirect();
         $this->assertStringContainsString('childrens-talk.mp3', $response->headers->get('Location'));
@@ -370,16 +361,16 @@ class SermonAssetControllerTest extends TestCase
     public function guest_can_access_public_childrens_talk_audio(): void
     {
         Storage::fake('public');
-        config(['church.sermons.childrens_talks.public' => true]);
+        config(['church.talks.public_types' => ['sermon', 'childrens_talk']]);
 
         $sermon = Sermon::factory()->create([
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
             'audio_file_path' => 'sermons/childrens-talk.mp3',
         ]);
 
         Storage::disk('public')->put('sermons/childrens-talk.mp3', 'fake audio');
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/audio");
+        $response = $this->get("/christ/talks/{$sermon->slug}/audio");
 
         $response->assertRedirect();
         $this->assertStringContainsString('childrens-talk.mp3', $response->headers->get('Location'));
@@ -389,98 +380,19 @@ class SermonAssetControllerTest extends TestCase
     public function guest_can_access_public_childrens_talk_video(): void
     {
         Storage::fake('public');
-        config(['church.sermons.childrens_talks.public' => true]);
+        config(['church.talks.public_types' => ['sermon', 'childrens_talk']]);
 
         $sermon = Sermon::factory()->create([
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
             'video_file_path' => 'sermons/childrens-talk.mp4',
         ]);
 
         Storage::disk('public')->put('sermons/childrens-talk.mp4', 'fake video');
 
-        $response = $this->get("/christ/sermons/{$sermon->slug}/video");
+        $response = $this->get("/christ/talks/{$sermon->slug}/video");
 
         $response->assertRedirect();
         $this->assertStringContainsString('childrens-talk.mp4', $response->headers->get('Location'));
-    }
-
-    #[Test]
-    public function it_serves_private_audio_file_as_binary_response_to_admin(): void
-    {
-        Storage::fake('local');
-        $admin = User::factory()->admin()->create();
-
-        $sermon = Sermon::factory()->create([
-            'slug' => 'private-sermon',
-            'audio_file_path' => 'private/sermons/test-audio.mp3',
-        ]);
-
-        Storage::disk('local')->put('private/sermons/test-audio.mp3', 'fake private audio content');
-
-        $response = $this->actingAs($admin)->get("/christ/sermons/{$sermon->slug}/audio");
-
-        $response->assertStatus(200);
-        $response->assertHeader('Content-Type', 'audio/mpeg');
-    }
-
-    #[Test]
-    public function it_serves_private_video_file_as_binary_response_to_admin(): void
-    {
-        Storage::fake('local');
-        $admin = User::factory()->admin()->create();
-
-        $sermon = Sermon::factory()->create([
-            'slug' => 'private-video-sermon',
-            'video_file_path' => 'private/sermons/test-video.mp4',
-        ]);
-
-        Storage::disk('local')->put('private/sermons/test-video.mp4', 'fake private video content');
-
-        $response = $this->actingAs($admin)->get("/christ/sermons/{$sermon->slug}/video");
-
-        $response->assertStatus(200);
-        $response->assertHeader('Content-Type', 'video/mp4');
-        $response->assertHeaderContains('Cache-Control', 'no-store');
-    }
-
-    #[Test]
-    public function it_serves_private_thumbnail_file_as_binary_response_to_admin(): void
-    {
-        Storage::fake('local');
-        $admin = User::factory()->admin()->create();
-
-        $sermon = Sermon::factory()->create([
-            'slug' => 'private-thumb-sermon',
-            'thumbnail_file_path' => 'private/thumbnails/test-thumb.png',
-        ]);
-
-        Storage::disk('local')->put('private/thumbnails/test-thumb.png', 'fake private png content');
-
-        $response = $this->actingAs($admin)->get("/christ/sermons/{$sermon->slug}/thumbnail");
-
-        $response->assertStatus(200);
-        $response->assertHeader('Content-Type', 'image/png');
-    }
-
-    #[Test]
-    public function it_serves_private_card_thumbnail_file_as_binary_response_to_admin(): void
-    {
-        Storage::fake('local');
-        $admin = User::factory()->admin()->create();
-
-        $sermon = Sermon::factory()->create([
-            'slug' => 'private-card-thumb-sermon',
-            'thumbnail_metadata' => [
-                'card_thumbnail_path' => 'private/thumbnails/card.webp',
-            ],
-        ]);
-
-        Storage::disk('local')->put('private/thumbnails/card.webp', 'fake private webp content');
-
-        $response = $this->actingAs($admin)->get("/christ/sermons/{$sermon->slug}/thumbnail/card");
-
-        $response->assertStatus(200);
-        $response->assertHeader('Content-Type', 'image/webp');
     }
 
     // ── Transcript endpoint ───────────────────────────────────────────────────
@@ -494,7 +406,7 @@ class SermonAssetControllerTest extends TestCase
         $reader->method('read')->willReturn("Hello **world**.\n\nSecond paragraph.");
         $this->app->instance(SermonTranscriptReader::class, $reader);
 
-        $response = $this->get('/christ/sermons/transcript-sermon/transcript');
+        $response = $this->get('/christ/talks/transcript-sermon/transcript');
 
         $response->assertOk();
         $response->assertHeader('Content-Type', 'text/html; charset=UTF-8');
@@ -506,7 +418,7 @@ class SermonAssetControllerTest extends TestCase
     {
         $sermon = Sermon::factory()->create(['slug' => 'no-transcript-sermon', 'transcript_file_path' => null]);
 
-        $response = $this->get('/christ/sermons/no-transcript-sermon/transcript');
+        $response = $this->get('/christ/talks/no-transcript-sermon/transcript');
 
         $response->assertNotFound();
     }
@@ -514,15 +426,15 @@ class SermonAssetControllerTest extends TestCase
     #[Test]
     public function transcript_endpoint_redirects_unauthenticated_user_for_non_public_childrens_talk(): void
     {
-        config(['church.sermons.childrens_talks.public' => false]);
+        config(['church.talks.public_types' => ['sermon']]);
 
         $sermon = Sermon::factory()->create([
             'slug' => 'private-ct-transcript',
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
             'transcript_file_path' => 'transcripts/ct.txt',
         ]);
 
-        $response = $this->get('/christ/sermons/private-ct-transcript/transcript');
+        $response = $this->get('/christ/talks/private-ct-transcript/transcript');
 
         $response->assertRedirect(route('login'));
     }

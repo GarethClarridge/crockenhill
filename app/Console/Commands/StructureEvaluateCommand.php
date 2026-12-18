@@ -11,11 +11,18 @@ use App\Data\ServiceStructureSection;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\Structure\ServiceStructureEvaluationTelemetry;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\SilenceSnapService;
+use App\Services\ChurchService\Structure\SoundStage;
+use App\Services\ChurchService\Structure\TranscriptCueBoundaries;
 use App\Services\ChurchService\Structure\ValidationContext;
+use App\Services\Media\Audio\AudioTimeline;
+use App\Support\ServiceArtifactDisk;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
+use Throwable;
 
 /**
  * The maintainer's go/no-go instrument for the LLM structure detector: runs
@@ -46,6 +53,7 @@ class StructureEvaluateCommand extends Command
                             {--manifest= : Path to a JSON manifest of services with expectations}
                             {--processing-id=* : Evaluate stored runs by processing id (detection summary + validation only unless the manifest carries expectations)}
                             {--detector= : Structure detector to use (mock|openai); defaults to the bound detector, so a bare run never costs money}
+                            {--price-snapshot= : Dated official OpenAI price snapshot JSON; when given, each entry and the aggregate are costed}
                             {--report= : Write the full JSON report to this path}';
 
     protected $description = 'Evaluate the LLM service-structure detector against human-reviewed expectations';
@@ -53,6 +61,7 @@ class StructureEvaluateCommand extends Command
     public function handle(
         ServiceStructureValidator $validator,
         SilenceSnapService $snapService,
+        ServiceStructureEvaluationTelemetry $usageTelemetry,
     ): int {
         $detectorOption = $this->option('detector');
 
@@ -61,6 +70,7 @@ class StructureEvaluateCommand extends Command
         }
 
         $detector = app(ServiceStructureInterface::class);
+        $priceSnapshot = $this->readPriceSnapshot();
 
         $entries = $this->collectEntries();
 
@@ -73,7 +83,7 @@ class StructureEvaluateCommand extends Command
         $results = [];
 
         foreach ($entries as $entry) {
-            $results[] = $this->evaluateEntry($entry, $detector, $snapService, $validator);
+            $results[] = $this->evaluateEntry($entry, $detector, $snapService, $validator, $usageTelemetry, $priceSnapshot);
         }
 
         $report = [
@@ -87,6 +97,70 @@ class StructureEvaluateCommand extends Command
         $this->writeReport($report);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function readPriceSnapshot(): ?array
+    {
+        $path = $this->option('price-snapshot');
+
+        if (! is_string($path) || $path === '') {
+            return null;
+        }
+
+        if (! is_file($path) || ! is_readable($path)) {
+            throw new RuntimeException("--price-snapshot must point to a readable file: {$path}.");
+        }
+
+        $contents = file_get_contents($path);
+
+        if (! is_string($contents)) {
+            throw new RuntimeException("Unable to read price snapshot at {$path}.");
+        }
+
+        try {
+            $snapshot = json_decode($contents, true, flags: JSON_THROW_ON_ERROR);
+        } catch (Throwable $throwable) {
+            throw new RuntimeException('The price snapshot is not valid JSON.', previous: $throwable);
+        }
+
+        if (! is_array($snapshot)) {
+            throw new RuntimeException('The price snapshot must contain a JSON object.');
+        }
+
+        $model = (string) config('media-processing.service_structure.model', 'gpt-5.6-sol');
+        $prices = $snapshot['models'][$model] ?? null;
+
+        if (! is_array($prices) || ! is_numeric($prices['input'] ?? null) || ! is_numeric($prices['output'] ?? null)) {
+            throw new RuntimeException("Price snapshot does not bind {$model} input/output prices.");
+        }
+
+        return $snapshot;
+    }
+
+    /**
+     * @param  array<string, mixed>  $usage
+     * @param  array<string, mixed>  $priceSnapshot
+     */
+    private function cost(array $usage, array $priceSnapshot): float
+    {
+        $model = (string) config('media-processing.service_structure.model', 'gpt-5.6-sol');
+        $prices = $priceSnapshot['models'][$model] ?? [];
+        $inputPrice = (float) ($prices['input'] ?? 0);
+        $cachedInputPrice = (float) ($prices['cached_input'] ?? $inputPrice);
+        $outputPrice = (float) ($prices['output'] ?? 0);
+
+        $inputTokens = (int) ($usage['input_tokens'] ?? 0);
+        $cachedInputTokens = min($inputTokens, (int) ($usage['cached_input_tokens'] ?? 0));
+        $outputTokens = (int) ($usage['output_tokens'] ?? 0);
+
+        return (
+            (($inputTokens - $cachedInputTokens) * $inputPrice)
+            + ($cachedInputTokens * $cachedInputPrice)
+            + ($outputTokens * $outputPrice)
+        ) / 1_000_000;
     }
 
     /**
@@ -124,6 +198,7 @@ class StructureEvaluateCommand extends Command
 
     /**
      * @param  array<string, mixed>  $entry
+     * @param  array<string, mixed>|null  $priceSnapshot
      * @return array<string, mixed>
      */
     private function evaluateEntry(
@@ -131,6 +206,8 @@ class StructureEvaluateCommand extends Command
         ServiceStructureInterface $detector,
         SilenceSnapService $snapService,
         ServiceStructureValidator $validator,
+        ServiceStructureEvaluationTelemetry $usageTelemetry,
+        ?array $priceSnapshot,
     ): array {
         $label = is_string($entry['label'] ?? null) ? $entry['label'] : ($entry['processing_id'] ?? 'unlabelled');
 
@@ -140,14 +217,23 @@ class StructureEvaluateCommand extends Command
             [$oosPayloads, $oosItemTypes, $oosItemPositions] = $this->resolveOosItems($entry, $log);
 
             $startedAt = microtime(true);
-            $structure = $detector->detect($transcript, $oosPayloads, $log?->processing_id);
+            $structure = $detector->detect($transcript, $oosPayloads, $log?->processing_id, audioTimeline: $log instanceof MediaProcessingLog ? $this->audioTimeline($log) : null);
             $latency = round(microtime(true) - $startedAt, 3);
+            $usage = $usageTelemetry->take();
+            $costUsd = $usage === null || $priceSnapshot === null ? null : round($this->cost($usage, $priceSnapshot), 8);
 
-            $structure = $this->snapIfPossible($structure, $log, $snapService);
+            $structure = $this->snapIfPossible($structure, $log, $snapService, $transcript);
 
             $result = $validator->validate(
                 $structure,
-                new ValidationContext($transcript->duration, $transcript->speechDuration(), $oosItemTypes, $transcript->cues, $oosItemPositions)
+                new ValidationContext(
+                    $transcript->duration,
+                    $transcript->speechDuration(),
+                    $oosItemTypes,
+                    $transcript->cues,
+                    $oosItemPositions,
+                    recordingOmitsSongs: $this->recordingOmitsSongs($entry, $log),
+                )
             );
 
             $expected = is_array($entry['expected'] ?? null) ? $entry['expected'] : [];
@@ -156,7 +242,10 @@ class StructureEvaluateCommand extends Command
                 'label' => $label,
                 'error' => null,
                 'latency_seconds' => $latency,
+                'usage' => $usage,
+                'cost_usd' => $costUsd,
                 'hard_failure_codes' => $result->failureCodes(),
+                'hard_failure_messages' => array_column($result->hardFailures, 'message'),
                 'soft_flag_count' => array_sum(array_map(
                     static fn (ServiceStructureSection $section): int => count($section->reviewFlags),
                     $result->structure->sections
@@ -171,9 +260,32 @@ class StructureEvaluateCommand extends Command
                 'song_titles' => $this->titleMetrics($result->structure, $expected, 'song_titles', 'songTitle'),
                 'reading_references' => $this->titleMetrics($result->structure, $expected, 'reading_references', 'readingReference'),
             ];
-        } catch (\Throwable $throwable) {
-            return ['label' => $label, 'error' => $throwable->getMessage()];
+        } catch (Throwable $throwable) {
+            // The call may have billed before the failure — a malformed response throws
+            // after OpenAiServiceStructureService has already recorded its usage. Take it
+            // so a failed entry's spend still shows up rather than silently leaking into
+            // whichever entry runs next.
+            $usage = $usageTelemetry->take();
+            $costUsd = $usage === null || $priceSnapshot === null ? null : round($this->cost($usage, $priceSnapshot), 8);
+
+            return ['label' => $label, 'error' => $throwable->getMessage(), 'usage' => $usage, 'cost_usd' => $costUsd];
         }
+    }
+
+    /**
+     * A manifest entry may declare `recording_omits_songs` directly, for a banked
+     * transcript with no stored run behind it; otherwise the run's own historic
+     * import metadata answers it.
+     *
+     * @param  array<string, mixed>  $entry
+     */
+    private function recordingOmitsSongs(array $entry, ?MediaProcessingLog $log): bool
+    {
+        if (is_bool($entry['recording_omits_songs'] ?? null)) {
+            return $entry['recording_omits_songs'];
+        }
+
+        return ValidationContext::recordingOmitsSongs($log?->processing_metadata);
     }
 
     /**
@@ -190,7 +302,7 @@ class StructureEvaluateCommand extends Command
         $log = MediaProcessingLog::query()->where('processing_id', $processingId)->first();
 
         if (! $log instanceof MediaProcessingLog) {
-            throw new \RuntimeException("Processing run not found: {$processingId}");
+            throw new RuntimeException("Processing run not found: {$processingId}");
         }
 
         return $log;
@@ -209,7 +321,7 @@ class StructureEvaluateCommand extends Command
                 : ($entry['__manifest_dir'] ?? '.').'/'.$transcriptFile;
 
             if (! is_file($path)) {
-                throw new \RuntimeException("Transcript file not found: {$path}");
+                throw new RuntimeException("Transcript file not found: {$path}");
             }
 
             $transcript = ChurchServiceTranscript::fromArray(json_decode((string) file_get_contents($path), true));
@@ -217,17 +329,17 @@ class StructureEvaluateCommand extends Command
             $transcriptPath = $log?->serviceTranscriptPath();
 
             if ($transcriptPath === null) {
-                throw new \RuntimeException('No transcript available: give the entry a transcript_file or a processing_id with a stored transcript.');
+                throw new RuntimeException('No transcript available: give the entry a transcript_file or a processing_id with a stored transcript.');
             }
 
-            $tempDisk = (string) config('media-processing.storage.temp_disk', 'local');
+            $artifactDisk = ServiceArtifactDisk::for($transcriptPath);
             $transcript = ChurchServiceTranscript::fromArray(
-                json_decode((string) Storage::disk($tempDisk)->get($transcriptPath), true)
+                json_decode((string) Storage::disk($artifactDisk)->get($transcriptPath), true)
             );
         }
 
         if ($transcript->isEmpty()) {
-            throw new \RuntimeException('Transcript contains no cues.');
+            throw new RuntimeException('Transcript contains no cues.');
         }
 
         return $transcript;
@@ -256,7 +368,7 @@ class StructureEvaluateCommand extends Command
                     'title' => is_string($item['title'] ?? null) ? $item['title'] : null,
                     'song_id' => is_numeric($item['song_id'] ?? null) ? (int) $item['song_id'] : null,
                 ];
-                $types[(int) $item['id']] = ServiceSectionType::tryFrom((string) ($item['type'] ?? 'other')) ?? ServiceSectionType::Other;
+                $types[(int) $item['id']] = ServiceSectionType::tryFromStored((string) ($item['type'] ?? 'other')) ?? ServiceSectionType::Other;
                 $positions[(int) $item['id']] = (int) ($item['position'] ?? 0);
             }
 
@@ -294,20 +406,49 @@ class StructureEvaluateCommand extends Command
         ServiceStructure $structure,
         ?MediaProcessingLog $log,
         SilenceSnapService $snapService,
+        ChurchServiceTranscript $transcript,
     ): ServiceStructure {
+        $structure = app(TranscriptCueBoundaries::class)->apply($structure, $transcript);
+
         $rmsLogPath = $log?->rms_log_path;
 
         if (! is_string($rmsLogPath) || $rmsLogPath === '') {
-            return $structure;
+            return app(TranscriptCueBoundaries::class)->finish($structure, $transcript)['structure'];
         }
 
-        $tempDisk = (string) config('media-processing.storage.temp_disk', 'local');
+        $rmsDisk = ServiceArtifactDisk::for($rmsLogPath);
 
-        if (! Storage::disk($tempDisk)->exists($rmsLogPath)) {
-            return $structure;
+        if (! Storage::disk($rmsDisk)->exists($rmsLogPath)) {
+            return app(TranscriptCueBoundaries::class)->finish($structure, $transcript)['structure'];
         }
 
-        return $snapService->snap($structure, (string) Storage::disk($tempDisk)->get($rmsLogPath));
+        $rmsLogContent = (string) Storage::disk($rmsDisk)->get($rmsLogPath);
+
+        $timeline = $this->audioTimeline($log);
+        $structure = app(SoundStage::class)->apply(
+            $snapService->snap($structure, $rmsLogContent, $transcript, $timeline),
+            $rmsLogContent,
+            $transcript,
+            ValidationContext::recordingOmitsSongs($log->processing_metadata),
+            $timeline,
+        );
+
+        return app(TranscriptCueBoundaries::class)->finish($structure, $transcript)['structure'];
+    }
+
+    /**
+     * The run's audio timeline when it has one. Evaluation runs over older runs too, so a run
+     * without one is evaluated as detection ran before the classifier existed.
+     */
+    private function audioTimeline(MediaProcessingLog $log): ?AudioTimeline
+    {
+        $path = $log->audio_timeline_path;
+
+        if (! is_string($path) || $path === '' || ! Storage::disk(ServiceArtifactDisk::for($path))->exists($path)) {
+            return null;
+        }
+
+        return AudioTimeline::fromJson((string) Storage::disk(ServiceArtifactDisk::for($path))->get($path));
     }
 
     /**
@@ -333,6 +474,10 @@ class StructureEvaluateCommand extends Command
 
         return [
             'detected' => true,
+            'detected_start_time' => round($detected->startTime, 2),
+            'detected_end_time' => round($detected->endTime, 2),
+            'expected_start_time' => round((float) $expectedSermon['start_time'], 2),
+            'expected_end_time' => round((float) $expectedSermon['end_time'], 2),
             'start_delta' => $startDelta,
             'end_delta' => $endDelta,
             'within_15s' => abs($startDelta) <= 15.0 && abs($endDelta) <= 15.0,
@@ -443,23 +588,42 @@ class StructureEvaluateCommand extends Command
 
         $detectedValues = array_values(array_filter(array_map(
             static fn (ServiceStructureSection $section): ?string => is_string($section->{$property})
-                ? mb_strtolower(trim($section->{$property}))
+                ? trim($section->{$property})
                 : null,
             $structure->sections
         )));
 
+        $normalise = static fn (string $value): string => mb_strtolower(trim($value));
+        $detectedNormalised = array_map($normalise, $detectedValues);
+
         $matched = 0;
+        $matchedNormalised = [];
+        $missed = [];
 
         foreach ($expectedValues as $expectedValue) {
-            if (is_string($expectedValue) && in_array(mb_strtolower(trim($expectedValue)), $detectedValues, true)) {
-                $matched++;
+            if (! is_string($expectedValue)) {
+                continue;
             }
+
+            if (in_array($normalise($expectedValue), $detectedNormalised, true)) {
+                $matched++;
+                $matchedNormalised[] = $normalise($expectedValue);
+
+                continue;
+            }
+
+            $missed[] = $expectedValue;
         }
 
         return [
             'expected' => count($expectedValues),
             'matched' => $matched,
             'rate' => $expectedValues === [] ? null : round($matched / count($expectedValues), 3),
+            'missed' => $missed,
+            'unmatched_detected' => array_values(array_filter(
+                $detectedValues,
+                static fn (string $value): bool => ! in_array($normalise($value), $matchedNormalised, true)
+            )),
         ];
     }
 
@@ -509,6 +673,56 @@ class StructureEvaluateCommand extends Command
                 static fn (array $result): float => (float) ($result['latency_seconds'] ?? 0.0),
                 $evaluated
             )),
+            'usage' => $this->aggregateUsage($results),
+        ];
+    }
+
+    /**
+     * Usage/cost is aggregated across every result, including failed entries — a call can
+     * bill OpenAI and then fail decoding or validation, and item 6d's economic comparison
+     * needs the true spend of a run, not just the spend of the entries that happened to pass.
+     *
+     * @param  list<array<string, mixed>>  $results
+     * @return array<string, mixed>
+     */
+    private function aggregateUsage(array $results): array
+    {
+        $totals = [
+            'input_tokens' => 0,
+            'cached_input_tokens' => 0,
+            'output_tokens' => 0,
+            'reasoning_tokens' => 0,
+            'total_tokens' => 0,
+        ];
+        $costs = [];
+        $usageMissing = 0;
+
+        foreach ($results as $result) {
+            $usage = is_array($result['usage'] ?? null) ? $result['usage'] : null;
+
+            if ($usage === null) {
+                $usageMissing++;
+
+                continue;
+            }
+
+            foreach ($totals as $key => $value) {
+                $totals[$key] = $value + (int) ($usage[$key] ?? 0);
+            }
+
+            if (is_numeric($result['cost_usd'] ?? null)) {
+                $costs[] = (float) $result['cost_usd'];
+            }
+        }
+
+        $totalCost = $costs === [] ? null : array_sum($costs);
+
+        return [
+            'calls' => count($results) - $usageMissing,
+            'usage_missing_count' => $usageMissing,
+            'tokens' => $totals,
+            'total_cost_usd' => $totalCost === null ? null : round($totalCost, 8),
+            'mean_cost_usd' => $totalCost === null ? null : round($totalCost / count($costs), 8),
         ];
     }
 
@@ -552,6 +766,15 @@ class StructureEvaluateCommand extends Command
             $aggregate['sermon']['within_30s_rate'] === null ? 'n/a' : sprintf('%.0f%%', $aggregate['sermon']['within_30s_rate'] * 100),
             $aggregate['section_type_accuracy'] === null ? 'n/a' : sprintf('%.0f%%', $aggregate['section_type_accuracy'] * 100),
             $aggregate['hard_validation_failure_rate'] === null ? 'n/a' : sprintf('%.0f%%', $aggregate['hard_validation_failure_rate'] * 100),
+        ));
+
+        $usage = $aggregate['usage'];
+        $this->info(sprintf(
+            'Usage: %d call(s) with usage (%d missing), %s tokens total%s',
+            $usage['calls'],
+            $usage['usage_missing_count'],
+            number_format($usage['tokens']['total_tokens']),
+            $usage['total_cost_usd'] === null ? '' : sprintf(', $%.6f total ($%.6f mean/entry)', $usage['total_cost_usd'], $usage['mean_cost_usd']),
         ));
     }
 

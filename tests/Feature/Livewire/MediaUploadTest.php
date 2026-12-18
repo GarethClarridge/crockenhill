@@ -10,20 +10,27 @@ use App\Enums\SermonService;
 use App\Enums\UploadState;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
+use App\Jobs\ClassifyServiceAudio;
 use App\Jobs\CleanupTemporaryFiles;
+use App\Jobs\CreateSermonTranscriptFromService;
 use App\Jobs\DetectServiceStructure;
-use App\Jobs\EnhanceAudio;
+use App\Jobs\ExtendSongsOverOwnLyrics;
 use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateThumbnail;
 use App\Jobs\IdentifySpeaker;
+use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
+use App\Jobs\MergeSongContinuations;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\ProjectLivestreamServiceStructure;
+use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\ProposeSectionTalkTypes;
+use App\Jobs\PublishWeeklySermon;
 use App\Jobs\SendCompletionNotification;
 use App\Jobs\SubmitToProcessing;
-use App\Jobs\TranscribeAudio;
 use App\Jobs\TranscribeFullService;
+use App\Jobs\TranscribeOutputEdges;
 use App\Livewire\Admin\MediaUpload;
 use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
@@ -207,6 +214,41 @@ class MediaUploadTest extends TestCase
     }
 
     #[Test]
+    public function it_marks_an_audio_upload_as_a_whole_service_when_asked(): void
+    {
+        $this->actingAs($this->admin);
+
+        $expectedId = '00000000-0000-0000-0000-000000000322';
+        $mockProcessor = $this->createMock(UnifiedMediaProcessor::class);
+        $mockProcessor->expects($this->once())
+            ->method('process')
+            ->with('audio', $this->isInstanceOf(UploadedFile::class), null, ['processing_intent' => 'whole_service'], SermonService::Evening)
+            ->willReturn(ProcessingResult::success($expectedId, 'Started'));
+        $this->app->instance(UnifiedMediaProcessor::class, $mockProcessor);
+
+        Livewire::test(MediaUpload::class)
+            ->set('mediaType', 'audio')
+            ->assertSee('Whole service')
+            ->set('wholeService', true)
+            ->set('mediaFile', UploadedFile::fake()->create('service.mp3', 2048, 'audio/mpeg'))
+            ->call('uploadComplete')
+            ->assertSet('processingId', $expectedId);
+    }
+
+    #[Test]
+    public function changing_away_from_audio_clears_the_whole_service_choice(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(MediaUpload::class)
+            ->set('mediaType', 'audio')
+            ->set('wholeService', true)
+            ->set('mediaType', 'video')
+            ->assertSet('wholeService', false)
+            ->assertDontSee('Whole service');
+    }
+
+    #[Test]
     public function it_defaults_the_service_per_media_type(): void
     {
         $this->actingAs($this->admin);
@@ -218,6 +260,45 @@ class MediaUploadTest extends TestCase
             ->assertSet('serviceOverride', SermonService::Evening->value)
             ->set('mediaType', 'audio')
             ->assertSet('serviceOverride', SermonService::Evening->value);
+    }
+
+    #[Test]
+    public function service_context_prefills_the_service_and_passes_its_date_to_the_processor(): void
+    {
+        $this->actingAs($this->admin);
+
+        $churchService = ChurchService::factory()->create([
+            'date' => '2026-02-22',
+            'service' => SermonService::Morning,
+        ]);
+        $file = UploadedFile::fake()->create('2025-12-14-evening-sermon.mp3', 1024);
+
+        $processor = $this->createMock(UnifiedMediaProcessor::class);
+        $processor->expects($this->once())
+            ->method('process')
+            ->with(
+                'audio',
+                $this->isInstanceOf(UploadedFile::class),
+                null,
+                [],
+                SermonService::Morning,
+                '2026-02-22',
+            )
+            ->willReturn(ProcessingResult::success('00000000-0000-0000-0000-000000000998', 'Started'));
+
+        $this->app->instance(UnifiedMediaProcessor::class, $processor);
+
+        Livewire::withQueryParams(['churchServiceId' => (string) $churchService->id])
+            ->test(MediaUpload::class)
+            ->assertSet('churchServiceId', $churchService->id)
+            ->assertSet('serviceOverride', SermonService::Morning->value)
+            ->assertSee('Uploading for')
+            ->assertSee('22 February 2026 — Morning')
+            ->assertSee('Wrong service?')
+            ->set('mediaType', 'audio')
+            ->set('mediaFile', $file)
+            ->call('uploadComplete')
+            ->assertSet('processingId', '00000000-0000-0000-0000-000000000998');
     }
 
     #[Test]
@@ -503,19 +584,27 @@ class MediaUploadTest extends TestCase
         Bus::assertChained([
             AnalyzeSegments::class,
             TranscribeFullService::class,
+            ClassifyServiceAudio::class,
             DetectServiceStructure::class,
             ProjectLivestreamServiceStructure::class,
             MatchSongsFromTranscript::class,
+            MergeSongContinuations::class,
+            ExtendSongsOverOwnLyrics::class,
+            ProjectLivestreamServiceStructure::class,
+            MarkPlayedRecordings::class,
+            ProposeSectionTalkTypes::class,
+            TranscribeOutputEdges::class,
             ExtractSermon::class,
             SubmitToProcessing::class,
-            EnhanceAudio::class,
             IdentifySpeaker::class,
-            TranscribeAudio::class,
+            CreateSermonTranscriptFromService::class,
             ProcessTranscriptWithAI::class,
             AssessSermonVideoQuality::class,
             GenerateThumbnail::class,
             PrepareSectionPublicationCandidates::class,
+            PublishWeeklySermon::class,
             SendCompletionNotification::class,
+            PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,
         ]);
     }

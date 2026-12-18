@@ -29,17 +29,17 @@ class TranscriptStorageService
      */
     public function storeTranscript(int $sermonId, string $transcript): string
     {
-        $filename = $this->getTranscriptFilename($sermonId);
-        $filePath = self::TRANSCRIPT_DIRECTORY.'/'.$filename;
+        $filePath = self::TRANSCRIPT_DIRECTORY.'/'.$this->getTranscriptFilename($sermonId);
+        $directory = self::TRANSCRIPT_DIRECTORY;
         $disk = $this->transcriptDisk();
         $storage = Storage::disk($disk);
 
         try {
             // Ensure transcript directory exists
-            if (! $storage->exists(self::TRANSCRIPT_DIRECTORY)) {
-                $storage->makeDirectory(self::TRANSCRIPT_DIRECTORY);
+            if (! $storage->exists($directory)) {
+                $storage->makeDirectory($directory);
                 Log::info('Created transcript directory', $this->sanitizeArrayForLog([
-                    'directory' => self::TRANSCRIPT_DIRECTORY,
+                    'directory' => $directory,
                     'disk' => $disk,
                 ]));
             }
@@ -231,10 +231,20 @@ class TranscriptStorageService
     /**
      * Read transcript content from a given path, trying all candidate read disks in priority order.
      *
+     * When $ownerDisk is given — a sermon's own `asset_disk`, e.g. a historic
+     * sermon's quarantine disk — it is checked first. That is where a promoted
+     * historic transcript actually lives once its staging batch has been
+     * cleaned up, and the fixed candidate list below has no way to know about
+     * it: `historic_quarantine` is per-operation, not a static config value.
+     * The candidate list is still tried afterwards, so a transcript with no
+     * owning disk is unaffected and one whose owning disk turned out wrong is
+     * still found.
+     *
      * @param  string  $transcriptPath  The storage path to the transcript file
+     * @param  string|null  $ownerDisk  The asset's own disk, checked before the generic candidates
      * @return string|null The transcript content, or null if not found on any disk
      */
-    public function readTranscriptFromPath(string $transcriptPath): ?string
+    public function readTranscriptFromPath(string $transcriptPath, ?string $ownerDisk = null): ?string
     {
         $path = trim($transcriptPath);
 
@@ -242,19 +252,61 @@ class TranscriptStorageService
             return null;
         }
 
-        foreach ($this->getTranscriptReadDisks() as $disk) {
+        $disk = $this->locateTranscriptDisk($path, $ownerDisk);
+
+        if ($disk === null) {
+            return null;
+        }
+
+        try {
+            $content = Storage::disk($disk)->get($path);
+
+            return is_string($content) ? $content : null;
+        } catch (Exception $e) {
+            Log::warning('Failed to read transcript from disk', $this->sanitizeArrayForLog([
+                'disk' => $disk,
+                'transcript_file_path' => $path,
+                'error' => $e->getMessage(),
+                'trace' => $this->sanitizeStackTrace($e->getTraceAsString()),
+            ]));
+
+            return null;
+        }
+    }
+
+    /**
+     * The disk a stored transcript actually lives on, or null if no candidate holds it.
+     *
+     * A repair has to write back to the disk it read from. `storeTranscript()`
+     * always writes to the *configured* transcript disk, which for a promoted
+     * historic sermon is not where its transcript sits — that is the staging
+     * batch, and writing there would orphan the new text while the sermon's
+     * recorded path still pointed at the quarantine copy. Resolving the disk
+     * separately lets a caller repair a transcript in place.
+     *
+     * @param  string  $transcriptPath  The storage path to the transcript file
+     * @param  string|null  $ownerDisk  The asset's own disk, checked before the generic candidates
+     */
+    public function locateTranscriptDisk(string $transcriptPath, ?string $ownerDisk = null): ?string
+    {
+        $path = trim($transcriptPath);
+
+        if ($path === '') {
+            return null;
+        }
+
+        $ownerDisk = trim((string) $ownerDisk);
+        $disks = $ownerDisk === ''
+            ? $this->getTranscriptReadDisks()
+            : array_unique([$ownerDisk, ...$this->getTranscriptReadDisks()]);
+
+        foreach ($disks as $disk) {
             try {
-                $storage = Storage::disk($disk);
-
-                if (! $storage->exists($path)) {
-                    continue;
+                if (Storage::disk($disk)->exists($path)) {
+                    return $disk;
                 }
-
-                $content = $storage->get($path);
-
-                return is_string($content) ? $content : null;
             } catch (Exception $e) {
-                Log::warning('Failed to read transcript from disk', $this->sanitizeArrayForLog([
+                Log::warning('Failed to check transcript disk', $this->sanitizeArrayForLog([
                     'disk' => $disk,
                     'transcript_file_path' => $path,
                     'error' => $e->getMessage(),

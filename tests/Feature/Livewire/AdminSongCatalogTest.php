@@ -265,6 +265,36 @@ class AdminSongCatalogTest extends TestCase
         $this->assertFalse($video->fresh()->is_featured);
     }
 
+    /** E25: the quiet-recording flag can be set and cleared by hand, and only on this song's clips. */
+    #[Test]
+    public function admin_can_flag_and_clear_a_song_video_as_quietly_recorded(): void
+    {
+        $this->actingAs($this->admin);
+
+        Storage::fake('public');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+
+        $song = Song::factory()->create();
+        $video = SongVideo::factory()->create(['song_id' => $song->id]);
+        $otherSongsVideo = SongVideo::factory()->create();
+
+        $component = Livewire::test(ShowSong::class, ['song' => $song])
+            ->assertSee('Flag as quiet')
+            ->call('toggleQuietRecording', $video->id)
+            ->assertSee('Partly very quiet')
+            ->assertSee('Clear quiet flag');
+        $this->assertTrue($video->fresh()->quiet_recording);
+
+        $component->call('toggleQuietRecording', $video->id);
+        $this->assertFalse($video->fresh()->quiet_recording);
+
+        $otherSongsVideoWasQuiet = (bool) $otherSongsVideo->fresh()->quiet_recording;
+
+        $component->call('toggleQuietRecording', $otherSongsVideo->id)
+            ->assertNotFound();
+        $this->assertSame($otherSongsVideoWasQuiet, (bool) $otherSongsVideo->fresh()->quiet_recording);
+    }
+
     #[Test]
     public function admin_can_delete_a_song_video(): void
     {

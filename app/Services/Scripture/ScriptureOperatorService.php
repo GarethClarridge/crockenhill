@@ -8,6 +8,7 @@ use App\Actions\QueueScriptureEnrichment;
 use App\Models\ScripturePassage;
 use App\Models\Sermon;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\LazyCollection;
@@ -41,14 +42,57 @@ class ScriptureOperatorService
         private readonly QueueScriptureEnrichment $queueScriptureEnrichment,
     ) {}
 
+    /** How long api.bible's miss on a reference keeps it out of enrichment batches. */
+    private const NOT_FOUND_MEMORY_DAYS = 30;
+
     public function countEnrichmentCandidates(int $limit = 100): int
     {
-        return Sermon::query()
+        return $this->enrichmentCandidates($limit)->count();
+    }
+
+    /**
+     * Up to `$limit` sermons with a reference and no linked passage, newest first, leaving out
+     * references no attempt can link: those that do not parse, and those api.bible recently
+     * missed ({@see self::rememberNotFound()}).
+     *
+     * Newest first so a new sermon is never queued behind the backlog: sermons 908–915 lost
+     * their queued enrichment on 2026-09-02/03, and hundreds of older unlinked sermons came
+     * first in id order. The two exclusions keep newest-first from starving the backlog in
+     * turn, since an unresolvable reference would otherwise hold its slot in every batch.
+     *
+     * @return Collection<int, Sermon>
+     */
+    private function enrichmentCandidates(int $limit): Collection
+    {
+        $bibleId = (string) config('services.api_bible.default_bible_id');
+
+        return new Collection(Sermon::query()
             ->whereNotNull('reference')
             ->where('reference', '!=', '')
             ->whereNull('scripture_passage_id')
-            ->limit($limit)
-            ->count();
+            ->lazyByIdDesc(200)
+            ->filter(function (Sermon $sermon) use ($bibleId): bool {
+                $normalized = $this->resolver->normalize((string) $sermon->reference);
+
+                return $normalized !== null && ! Cache::has($this->notFoundKey($bibleId, $normalized));
+            })
+            ->take($limit)
+            ->values()
+            ->all());
+    }
+
+    /**
+     * api.bible's miss is terminal for a reference ({@see self::ensurePassage()}), so it is
+     * remembered for a while rather than retried by every batch.
+     */
+    private function rememberNotFound(string $bibleId, string $normalizedReference): void
+    {
+        Cache::put($this->notFoundKey($bibleId, $normalizedReference), true, now()->addDays(self::NOT_FOUND_MEMORY_DAYS));
+    }
+
+    private function notFoundKey(string $bibleId, string $normalizedReference): string
+    {
+        return 'scripture-enrichment:not-found:'.$bibleId.':'.hash('sha256', $normalizedReference);
     }
 
     public function countRefreshCandidates(): int
@@ -76,12 +120,7 @@ class ScriptureOperatorService
         int $delayMs = 500,
         ?callable $progress = null,
     ): array {
-        $sermons = Sermon::query()
-            ->whereNotNull('reference')
-            ->where('reference', '!=', '')
-            ->whereNull('scripture_passage_id')
-            ->limit($limit)
-            ->get();
+        $sermons = $this->enrichmentCandidates($limit);
 
         $summary = $this->emptySummary();
         $stoppedEarly = false;
@@ -252,20 +291,64 @@ class ScriptureOperatorService
         }
 
         $bibleId = (string) config('services.api_bible.default_bible_id');
+        $outcome = $this->ensurePassage(
+            $bibleId,
+            $normalizedReference,
+            'FetchBibleTextForSermon',
+            ['sermon_id' => $sermon->id],
+        );
+        $passage = $outcome['passage'];
+
+        if (! $passage instanceof ScripturePassage) {
+            if ($outcome['status'] === 'not_found') {
+                $this->rememberNotFound($bibleId, $normalizedReference);
+            }
+
+            return $outcome['status'];
+        }
+
+        $sermon->update(['scripture_passage_id' => $passage->id]);
+
+        Log::info('FetchBibleTextForSermon: passage linked', [
+            'sermon_id' => $sermon->id,
+            'passage_id' => $passage->id,
+            'reference' => $normalizedReference,
+        ]);
+
+        return $outcome['status'];
+    }
+
+    /**
+     * Make one passage identity present and fresh, without reference to any
+     * sermon.
+     *
+     * Enrichment has always been sermon-driven, which the historic import cannot
+     * use: decision D3's pre-apply pass works from the natural keys Bundle A
+     * carries, and the sermons those keys belong to do not exist in the
+     * destination until the apply creates them. The fetch, sanitize, validate
+     * and persist steps are shared rather than copied, so the passages the
+     * import relinks against are written exactly as the ordinary path writes
+     * them.
+     *
+     * @param  array<string, mixed>  $logContext
+     * @return array{status: 'resolved'|'updated'|'not_found'|'failed', passage: ScripturePassage|null}
+     */
+    public function ensurePassage(
+        string $bibleId,
+        string $normalizedReference,
+        string $logLabel = 'scripture:ensure-passage',
+        array $logContext = [],
+    ): array {
+        $context = [...$logContext, 'reference' => $normalizedReference];
         $existing = ScripturePassage::query()
             ->where('bible_id', $bibleId)
             ->where('normalized_reference', $normalizedReference)
             ->first();
 
         if ($existing instanceof ScripturePassage && ! $existing->isStale()) {
-            $sermon->update(['scripture_passage_id' => $existing->id]);
+            Log::info("{$logLabel}: reusing fresh cached passage", [...$context, 'passage_id' => $existing->id]);
 
-            Log::info('FetchBibleTextForSermon: linked cached passage', [
-                'sermon_id' => $sermon->id,
-                'passage_id' => $existing->id,
-            ]);
-
-            return 'resolved';
+            return ['status' => 'resolved', 'passage' => $existing];
         }
 
         $result = $existing instanceof ScripturePassage && is_string($existing->api_passage_id) && $existing->api_passage_id !== ''
@@ -273,24 +356,20 @@ class ScriptureOperatorService
             : $this->client->searchPassage($normalizedReference);
 
         if ($result === null) {
-            Log::info('FetchBibleTextForSermon: passage not found (terminal — not retrying)', [
-                'sermon_id' => $sermon->id,
-                'reference' => $normalizedReference,
+            Log::info("{$logLabel}: passage not found (terminal — not retrying)", [
+                ...$context,
                 'result_category' => 'not_found',
             ]);
 
-            return 'not_found';
+            return ['status' => 'not_found', 'passage' => null];
         }
 
         $sanitizedHtml = $this->sanitizer->sanitize($result->htmlContent);
 
         if ($sanitizedHtml === null) {
-            Log::warning('FetchBibleTextForSermon: sanitized HTML was empty', [
-                'sermon_id' => $sermon->id,
-                'reference' => $normalizedReference,
-            ]);
+            Log::warning("{$logLabel}: sanitized HTML was empty", $context);
 
-            return 'failed';
+            return ['status' => 'failed', 'passage' => null];
         }
 
         $passageData = [
@@ -307,12 +386,9 @@ class ScriptureOperatorService
         try {
             $this->validatePassageData($passageData);
         } catch (ValidationException $e) {
-            Log::error('FetchBibleTextForSermon: validation failed', [
-                'sermon_id' => $sermon->id,
-                'errors' => $e->errors(),
-            ]);
+            Log::error("{$logLabel}: validation failed", [...$context, 'errors' => $e->errors()]);
 
-            return 'failed';
+            return ['status' => 'failed', 'passage' => null];
         }
 
         $passage = ScripturePassage::query()->updateOrCreate(
@@ -320,15 +396,12 @@ class ScriptureOperatorService
             $passageData
         );
 
-        $sermon->update(['scripture_passage_id' => $passage->id]);
+        Log::info("{$logLabel}: passage resolved", [...$context, 'passage_id' => $passage->id]);
 
-        Log::info('FetchBibleTextForSermon: passage resolved and linked', [
-            'sermon_id' => $sermon->id,
-            'passage_id' => $passage->id,
-            'reference' => $normalizedReference,
-        ]);
-
-        return $existing instanceof ScripturePassage ? 'updated' : 'resolved';
+        return [
+            'status' => $existing instanceof ScripturePassage ? 'updated' : 'resolved',
+            'passage' => $passage,
+        ];
     }
 
     /**
@@ -439,7 +512,7 @@ class ScriptureOperatorService
             'normalized_reference' => ['sometimes', 'required', 'string', 'max:255'],
             'api_passage_id' => ['nullable', 'string', 'max:255'],
             'display_reference' => ['nullable', 'string', 'max:255'],
-            'fums_token' => ['nullable', 'string', 'max:255'],
+            'fums_token' => ['nullable', 'string'],
             'html_content' => ['required', 'string'],
             'copyright' => ['required', 'string'],
             'fetched_at' => ['required', 'date'],

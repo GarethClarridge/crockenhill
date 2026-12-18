@@ -87,7 +87,7 @@ class TranscribeAudio extends ProcessingJob implements ShouldQueue
 
             $transcriptPath = $transcriptionService->storeTranscript(
                 $this->processingLog->sermon_id,
-                $transcript
+                $transcript,
             );
 
             // Update processing log

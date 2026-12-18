@@ -1,19 +1,23 @@
 <x-admin.list-shell
     title="Sermons &amp; Talks"
-    description="Manage sermon recordings and published children's talks"
+    description="Manage sermon recordings and published talks"
     :paginator="$sermons"
     itemsName="sermon"
 >
     <x-slot:actions>
-        <x-button link="{{ route('admin.services.upload-recording') }}" variant="primary" icon="cloud-arrow-up" inline>
+        <x-button link="{{ (bool) config('service-tracking.enabled', true) ? route('admin.services.add', ['intent' => 'recording']) : route('admin.services.upload-recording') }}" variant="primary" icon="cloud-arrow-up" inline>
             Upload recording
         </x-button>
     </x-slot:actions>
 
     <x-slot:filters>
-        <x-admin.filter-bar loading-target="search, serviceFilter, preacherFilter, seriesFilter, hasVideoFilter, needsReviewFilter, last12Months, resetFilters">
+        <x-admin.filter-bar loading-target="search, typeFilter, serviceFilter, preacherFilter, seriesFilter, hasVideoFilter, needsReviewFilter, last12Months, resetFilters">
             <x-input placeholder="Search..." wire:model.live.debounce="search"
                 icon="magnifying-glass" clearable class="w-64" shortcut="slash" />
+
+            <x-select placeholder="Type" wire:model.live="typeFilter"
+                :options="collect($talkTypes)->map(fn($type) => ['id' => $type->value, 'name' => $type->label()])->toArray()"
+                class="w-40" />
 
             <x-select placeholder="Service" wire:model.live="serviceFilter"
                 :options="collect($services)->map(fn($s) => ['id' => $s->value, 'name' => $s->label()])->toArray()"
@@ -55,16 +59,14 @@
         <tbody class="bg-white divide-y divide-gray-200">
             @forelse($sermons as $sermon)
                 @php
-                    $publicUrl = $sermon->content_type === \App\Enums\SermonContentType::ChildrensTalk
-                        ? route('childrens-corner.show', ['sermon' => $sermon->slug])
-                        : route('sermons.show', ['sermon' => $sermon->slug]);
+                    $publicUrl = route('sermons.show', ['sermon' => $sermon->slug]);
                 @endphp
                 <tr wire:loading.class="opacity-50 pointer-events-none" wire:target="delete({{ $sermon->id }})" class="hover:bg-gray-50 {{ $sermon->needs_preacher_review ? 'border-l-4 border-amber-400 bg-amber-50/30' : '' }}">
                     {{-- Title --}}
                     <td class="px-4 py-3">
                         <p class="font-medium">{{ Str::limit($sermon->title, 50) }}</p>
                         <p class="mt-2">
-                            <x-badge :variant="$sermon->content_type === \App\Enums\SermonContentType::ChildrensTalk ? 'sky' : 'default'" size="xs">
+                            <x-badge :variant="$sermon->content_type === \App\Enums\TalkType::ChildrensTalk ? 'sky' : 'default'" size="xs">
                                 {{ $sermon->content_type->label() }}
                             </x-badge>
                         </p>
@@ -141,7 +143,7 @@
                     :hasFilters="$hasFilters"
                 >
                     @if(!$hasFilters)
-                        <x-button link="{{ route('admin.services.upload-recording') }}" variant="primary" icon="cloud-arrow-up" inline>
+                        <x-button link="{{ (bool) config('service-tracking.enabled', true) ? route('admin.services.add', ['intent' => 'recording']) : route('admin.services.upload-recording') }}" variant="primary" icon="cloud-arrow-up" inline>
                             Upload recording
                         </x-button>
                     @endif

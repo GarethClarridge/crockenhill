@@ -1,0 +1,407 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\ChurchService\Structure;
+
+use App\Data\ServiceStructure;
+use App\Enums\ChurchServiceItemSource;
+use App\Enums\ChurchServiceSource;
+use App\Enums\ServiceSectionType;
+use App\Models\ChurchServiceItem;
+use App\Models\ChurchServiceItemAssertion;
+use App\Models\ChurchServiceSourceRecord;
+use App\Models\MediaProcessingLog;
+use App\Support\ServiceArtifactDisk;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Storage;
+use Throwable;
+
+/** Fail closed when a banked ensemble is incomplete or has unresolved claims. */
+class EnsembleReviewGate
+{
+    /**
+     * Refuse a cut whose sections have not taken the banked composition and answers: the
+     * projection stamp must match them, and an answer saved without a re-sync refuses. An open
+     * question does not refuse here (G7 finding B, 2026-12-02): it flags the section it
+     * concerns, and the run's own gates hold that output — {@see self::requiresReview()} with
+     * the plan's spans for the sermon, the flag for publication candidates. Refusing on any
+     * flag (10-03, before the stamp existed) left runs like canary 163 able to run but never
+     * re-cut.
+     */
+    public function projectionRefusal(MediaProcessingLog $log): ?string
+    {
+        $metadata = $log->processing_metadata?->toArray() ?? [];
+        $bank = $metadata['service_structure_ensemble'] ?? null;
+
+        if (! is_array($bank) || $bank === []) {
+            return null;
+        }
+
+        $latest = end($bank);
+        $composition = is_array($latest) ? ($latest['composition'] ?? null) : null;
+        $provenance = $this->projectionProvenance($metadata);
+        $projected = $metadata['service_structure_projection'] ?? null;
+
+        if ($provenance === null
+            || ! is_array($projected)
+            || ($composition['sections_synced'] ?? null) === false
+            || ($provenance !== $projected && $this->provenance($metadata, canonical: false) !== $projected)) {
+            return 'Banked composition/answers are not reflected in projected sections; run historic-import:rerun-recompose before extraction.';
+        }
+
+        return null;
+    }
+
+    /**
+     * The bank inputs used by a section projection, before validator-derived flags.
+     * Hash the complete composition and ruling history, including a same-content re-answer.
+     *
+     * @param  array<string, mixed>  $metadata
+     * @return array{attempt_id: string, composition_rulings_sha256: string}|null
+     */
+    public function projectionProvenance(array $metadata): ?array
+    {
+        return $this->provenance($metadata, canonical: true);
+    }
+
+    /**
+     * Floats are hashed at 12 significant digits. MySQL prints a JSON double with at most 16, so
+     * one that needs 17 reads back as a neighbour (1340's snap delta -5.684341886080803e-14 came
+     * back …804e-14): a stamp made before saving never matched the metadata read after it. Stamps
+     * made before 2026-10-18 hashed the raw values, and the gate still accepts those.
+     *
+     * @param  array<string, mixed>  $metadata
+     * @return array{attempt_id: string, composition_rulings_sha256: string}|null
+     */
+    private function provenance(array $metadata, bool $canonical): ?array
+    {
+        $bank = $metadata['service_structure_ensemble'] ?? null;
+        $latest = is_array($bank) && $bank !== [] ? end($bank) : null;
+        $composition = is_array($latest) ? ($latest['composition'] ?? null) : null;
+        $rulings = $metadata['service_structure_ensemble_rulings'] ?? [];
+
+        if (! is_array($latest) || ! is_string($latest['attempt_id'] ?? null)
+            || $latest['attempt_id'] === '' || ! is_array($composition)
+            || ! is_array($composition['structure'] ?? null) || ! is_array($rulings)) {
+            return null;
+        }
+
+        $inputs = ['composition' => $composition, 'rulings' => $rulings];
+
+        return [
+            'attempt_id' => $latest['attempt_id'],
+            'composition_rulings_sha256' => hash('sha256', json_encode(Arr::sortRecursive($canonical ? self::withoutFloatNoise($inputs) : $inputs), JSON_THROW_ON_ERROR)),
+        ];
+    }
+
+    /**
+     * @param  array<mixed>  $values
+     * @return array<mixed>
+     */
+    private static function withoutFloatNoise(array $values): array
+    {
+        return array_map(static fn (mixed $value): mixed => match (true) {
+            is_float($value) && is_finite($value) => (float) sprintf('%.11e', $value),
+            is_array($value) => self::withoutFloatNoise($value),
+            default => $value,
+        }, $values);
+    }
+
+    /** @param list<array{start_time: float, end_time: float}>|null $spans */
+    public function requiresReview(MediaProcessingLog $log, ?array $spans = null): bool
+    {
+        $bank = $log->processing_metadata?->raw['service_structure_ensemble'] ?? null;
+
+        if (! is_array($bank) || $bank === []) {
+            return false;
+        }
+
+        try {
+            return $this->bankRequiresReview($log, $bank, $spans);
+        } catch (Throwable) {
+            return true;
+        }
+    }
+
+    /**
+     * @param  array<int, mixed>  $bank
+     * @param  list<array{start_time: float, end_time: float}>|null  $spans
+     */
+    private function bankRequiresReview(MediaProcessingLog $log, array $bank, ?array $spans): bool
+    {
+
+        $latest = end($bank);
+
+        if (! is_array($latest) || ! is_array($latest['composition'] ?? null)) {
+            return true;
+        }
+
+        $composition = $latest['composition'];
+        $songStarts = array_map(static fn ($song): float => $song->startTime,
+            ServiceStructure::fromArray($composition['structure'] ?? null)->sectionsOfType(ServiceSectionType::Song));
+
+        if (($composition['validation_passed'] ?? null) !== true
+            || (($composition['degraded'] ?? null) !== false && ($composition['degraded_reviewed'] ?? null) !== true)
+            || array_any($composition['disputes'] ?? [], static fn (array $question): bool => ($question['check'] ?? null) !== TranscriptCueBoundaries::CHECK && ($spans === null || OutputEdgeReview::concernsOutput($question, $spans, $songStarts)))) {
+            return true;
+        }
+
+        $diskName = $latest['artifact_disk'] ?? null;
+        $inputPath = $latest['input_path'] ?? null;
+        $hash = $latest['input_hash'] ?? null;
+
+        if (! is_string($diskName) || ! is_string($inputPath) || ! is_string($hash)) {
+            return true;
+        }
+
+        $disk = Storage::disk($diskName);
+        $input = $disk->get($inputPath);
+
+        if (! is_string($input) || hash('sha256', $input) !== $hash) {
+            return true;
+        }
+
+        $snapshot = json_decode($input, true);
+
+        if (! is_array($snapshot) || ! $this->snapshotIsCurrent($log, $snapshot)) {
+            return true;
+        }
+
+        $seenSlots = [];
+
+        foreach ($latest['outcomes'] ?? [] as $slot) {
+            if (! is_array($slot) || ! in_array($slot['status'] ?? null, ['valid', 'invalid', 'interrupted', 'unavailable'], true)
+                || ! is_int($slot['slot'] ?? null) || ! in_array($slot['slot'], [0, 1, 2, 3], true)
+                || in_array($slot['slot'], $seenSlots, true)
+                || ! is_string($slot['path'] ?? null)
+                || ! str_starts_with($slot['path'], ServiceArtifactDisk::DURABLE_PREFIX)
+                || ! is_string($slot['sha256'] ?? null)
+                || ($latest['slots'][$slot['slot']]['sha256'] ?? null) !== $slot['sha256']
+                || ($latest['slots'][$slot['slot']]['path'] ?? null) !== $slot['path']
+                || ($latest['slots'][$slot['slot']]['model'] ?? null) !== ($slot['model'] ?? null)) {
+                return true;
+            }
+
+            $seenSlots[] = $slot['slot'];
+
+            $rawSlot = $disk->get($slot['path']);
+
+            if (! is_string($rawSlot) || hash('sha256', $rawSlot) !== $slot['sha256']) {
+                return true;
+            }
+
+            $recorded = json_decode($rawSlot, true);
+
+            if (! is_array($recorded) || ($recorded['status'] ?? null) !== $slot['status']
+                || ($recorded['input_hash'] ?? null) !== $hash
+                || ($recorded['artifact_disk'] ?? null) !== ServiceStructureEnsembleReplay::originDisk($latest)
+                || ($recorded['model'] ?? null) !== ($slot['model'] ?? null)) {
+                return true;
+            }
+
+            // A draw recorded invalid that the running rules validate is counted in a composition
+            // that is not degraded (1299's slot 0, 2026-10-15): there is no lost draw to review.
+            if ($slot['status'] !== 'valid' && ($composition['degraded'] ?? null) !== false
+                && ($composition['degraded_reviewed'] ?? null) !== true) {
+                return true;
+            }
+        }
+
+        return count($seenSlots) !== 4;
+    }
+
+    /** @param  array<string, mixed>  $evidence */
+    public function inputIsCurrent(MediaProcessingLog $log, array $evidence): bool
+    {
+        try {
+            $diskName = $evidence['artifact_disk'] ?? null;
+            $path = $evidence['input_path'] ?? null;
+            $hash = $evidence['input_hash'] ?? null;
+
+            if (! is_string($diskName) || $diskName !== ServiceArtifactDisk::name()
+                || ! is_string($path) || ! is_string($hash)) {
+                return false;
+            }
+
+            $input = Storage::disk($diskName)->get($path);
+
+            return is_string($input) && hash('sha256', $input) === $hash
+                && $this->snapshotIsCurrent($log, json_decode($input, true));
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /** The same input identity check at dispatch, structure write and extraction. */
+    public function snapshotIsCurrent(MediaProcessingLog $log, mixed $snapshot): bool
+    {
+        if (! is_array($snapshot) || ! is_array($snapshot['source'] ?? null)) {
+            return false;
+        }
+
+        $source = $snapshot['source'];
+
+        if (($source['church_service_id'] ?? null) !== $log->church_service_id
+            || ($source['transcript_path'] ?? null) !== $log->serviceTranscriptPath()
+            || ($source['audio_timeline_path'] ?? null) !== $log->audio_timeline_path
+            || ($source['rms_log_path'] ?? null) !== $log->rms_log_path) {
+            return false;
+        }
+
+        if (($snapshot['validation_context']['recording_omits_songs'] ?? null)
+            !== ValidationContext::recordingOmitsSongs($log->processing_metadata)
+            || ! $this->oosItemsMatch($snapshot['oos_items'] ?? null, $this->currentOosItems($log))) {
+            return false;
+        }
+
+        foreach ([
+            'transcript_path' => 'transcript_hash',
+            'audio_timeline_path' => 'audio_timeline_hash',
+            'rms_log_path' => 'rms_log_hash',
+        ] as $pathKey => $hashKey) {
+            $path = $source[$pathKey] ?? null;
+
+            if ($path === null && ($source[$hashKey] ?? null) === null) {
+                continue;
+            }
+
+            if (! is_string($path) || ! is_string($source[$hashKey] ?? null)) {
+                return false;
+            }
+
+            $current = Storage::disk(ServiceArtifactDisk::for($path))->get($path);
+
+            if (! is_string($current) || hash('sha256', $current) !== $source[$hashKey]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Projection inserts detected items, renumbers canonical positions and reorders them into the
+     * order the recording follows, after the bundle is banked. The input stays current when the
+     * source items have the same identities and content, in any order (operator, 2026-10-07).
+     *
+     * @param  list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool}>  $current
+     */
+    private function oosItemsMatch(mixed $banked, array $current): bool
+    {
+        if (! is_array($banked) || ! array_is_list($banked) || count($banked) !== count($current)) {
+            return false;
+        }
+
+        $currentById = array_column($current, null, 'id');
+
+        foreach ($banked as $item) {
+            if (! is_array($item) || ! is_int($item['position'] ?? null) || ! is_int($item['id'] ?? null)
+                || ! isset($currentById[$item['id']])) {
+                return false;
+            }
+
+            $currentItem = $currentById[$item['id']];
+            unset($item['position'], $currentItem['position'], $currentById[$item['id']]);
+
+            // A type this run projected onto the item is the bundle's own output, not new evidence (890).
+            if ($currentItem['projected_by_run']) {
+                unset($item['type'], $currentItem['type']);
+            }
+
+            unset($currentItem['projected_by_run']);
+
+            if ($item !== $currentItem) {
+                return false;
+            }
+        }
+
+        return $currentById === [];
+    }
+
+    /**
+     * Each item as the bundle read it, and whether its section type was projected onto it by this
+     * run's own structure write (its livestream projection names this run).
+     *
+     * @return list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool}>
+     */
+    private function currentOosItems(MediaProcessingLog $log): array
+    {
+        if ($log->church_service_id === null) {
+            return [];
+        }
+
+        $detected = $this->livestreamAssertions($log->church_service_id);
+
+        return array_values($log->churchService()->first()?->items()
+            ->orderBy('position')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (ChurchServiceItem $item): bool => collect($item->provenanceSources())
+                ->contains(fn (ChurchServiceItemSource $source): bool => ! $source->isDetected())
+                && ! $this->restatesDetection($item, $detected))
+            ->map(static fn (ChurchServiceItem $item): array => [
+                'id' => (int) $item->id,
+                'position' => (int) $item->position,
+                'type' => $item->semanticSectionType()->value,
+                'title' => $item->title,
+                'song_id' => $item->song_id === null ? null : (int) $item->song_id,
+                'projected_by_run' => $item->section_type !== null
+                    && $item->livestream_processing_id === $log->processing_id
+                    && is_array($item->metadata['livestream_projection'] ?? null),
+            ])
+            ->all() ?? []);
+    }
+
+    /**
+     * Register G19 (537, 2026-12-02): finalising a service to our own runs' structure gives each
+     * item `manual` provenance, yet an item that still says exactly what one of our runs' livestream
+     * assertions said is detected content, as the bundle read it. Only a manual assertion counts as
+     * restating one; any other human source, or any edit to the content, stays new evidence.
+     *
+     * @param  array<string, ChurchServiceItemAssertion>  $detected
+     */
+    private function restatesDetection(ChurchServiceItem $item, array $detected): bool
+    {
+        $sources = $item->provenanceSources();
+        $processingId = $item->metadata['livestream_processing_id'] ?? null;
+        $sectionId = $item->metadata['livestream_service_section_id'] ?? null;
+
+        if ($sources === [] || ! is_string($processingId) || ! is_int($sectionId)
+            || collect($sources)->contains(fn (ChurchServiceItemSource $source): bool => ! $source->isDetected() && $source !== ChurchServiceItemSource::Manual)) {
+            return false;
+        }
+
+        $assertion = $detected[strtolower($processingId).':'.$sectionId] ?? null;
+
+        return $assertion instanceof ChurchServiceItemAssertion
+            && $assertion->type === $item->type
+            && $assertion->section_type === $item->section_type
+            && $assertion->title === $item->title
+            && ($assertion->song_id === null ? null : (int) $assertion->song_id) === $item->song_id;
+    }
+
+    /**
+     * Every livestream assertion on the service, keyed by its run's processing id and section id.
+     *
+     * @return array<string, ChurchServiceItemAssertion>
+     */
+    private function livestreamAssertions(int $churchServiceId): array
+    {
+        $assertions = [];
+
+        foreach (ChurchServiceSourceRecord::query()
+            ->with('assertions')
+            ->where('church_service_id', $churchServiceId)
+            ->where('source', ChurchServiceSource::Livestream)
+            ->get() as $record) {
+            $processingId = strtolower(strtok((string) $record->source_key, '|') ?: '');
+
+            foreach ($record->assertions as $assertion) {
+                $assertions[$processingId.':'.$assertion->assertion_key] = $assertion;
+            }
+        }
+
+        return $assertions;
+    }
+}

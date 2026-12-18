@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# Fake docker for the deploy-script tests (tests/Feature/Deploy). Records every
+# call in $FAKE_DOCKER_LOG and answers from FAKE_* variables, so a test can make
+# one thing fail and prove the script notices. Nothing here touches a daemon.
+set -u
+
+printf '%s\n' "$*" >>"${FAKE_DOCKER_LOG:-/dev/null}"
+
+state="${FAKE_STATE_DIR:-/tmp}"
+
+# A test may define fake_docker_override "$@" to take over a call; it returns 0
+# when it handled the call (and has printed any output) or 1 to fall through.
+if [ -n "${FAKE_DOCKER_OVERRIDE:-}" ]; then
+  # shellcheck source=/dev/null
+  . "$FAKE_DOCKER_OVERRIDE"
+  if fake_docker_override "$@"; then
+    exit "${FAKE_OVERRIDE_EXIT:-0}"
+  fi
+fi
+
+fail_if() {
+  if [ "${1:-}" = "$2" ]; then
+    echo "fake docker: forced failure of $2" >&2
+    exit 1
+  fi
+}
+
+running_image_id() {
+  cat "$state/running-image" 2>/dev/null || printf '%s' "${FAKE_RUNNING_IMAGE_ID:-sha256:running}"
+}
+
+exec_in_container() {
+  local service="$1"
+  shift
+  local joined="$*"
+
+  case "$joined" in
+    curl*/up*)
+      printf '%s' "${FAKE_UP_STATUS:-200}"
+      ;;
+    sh\ -c*)
+      cd "${FAKE_APP_ROOT:?FAKE_APP_ROOT must point at a fake app root}" && "$@"
+      ;;
+    redis-cli\ ping)
+      printf 'PONG\r\n'
+      ;;
+    supervisorctl*status\ horizon)
+      echo "horizon                          ${FAKE_HORIZON_STATE:-RUNNING}   pid 10, uptime 0:00:05"
+      ;;
+    supervisorctl*status\ scheduler)
+      echo "scheduler                        RUNNING   pid 11, uptime 0:00:05"
+      ;;
+    php\ artisan\ horizon:status*)
+      echo "Horizon is running."
+      ;;
+    php\ artisan\ schedule:list*)
+      printf '%s\n' calendar:sync 'media:cleanup-temp-files --hours=24' \
+        'media:cleanup-unpublished-section-assets --hours=48' scripture:refresh-passages \
+        health:check model:prune horizon:snapshot backup:clean backup:run backup:monitor
+      ;;
+    php\ artisan\ monitoring:canaries*)
+      printf '%b' "${FAKE_MANIFEST-/\t200\t1\t\n}"
+      ;;
+    mysqldump*)
+      fail_if "${FAKE_FAIL:-}" backup
+      echo "-- fake dump"
+      ;;
+    php\ artisan\ *)
+      local command="${3:-}"
+      fail_if "${FAKE_FAIL:-}" "$command"
+      echo "fake artisan $command"
+      ;;
+    *)
+      echo "fake docker: unhandled exec in $service: $joined" >&2
+      exit 1
+      ;;
+  esac
+}
+
+compose() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -f | --env-file | -p) shift 2 ;;
+      *) break ;;
+    esac
+  done
+
+  local sub="$1"
+  shift
+
+  case "$sub" in
+    exec)
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          -T) shift ;;
+          -u | -e) shift 2 ;;
+          *) break ;;
+        esac
+      done
+      exec_in_container "$@"
+      ;;
+    run)
+      fail_if "${FAKE_FAIL:-}" "run $*"
+      case "$*" in
+        *migrate*) fail_if "${FAKE_FAIL:-}" migrate ;;
+      esac
+      echo "fake run $*"
+      ;;
+    pull)
+      fail_if "${FAKE_FAIL:-}" pull
+      ;;
+    up)
+      fail_if "${FAKE_FAIL:-}" up
+      # The app now runs whatever image the compose environment names.
+      if [ -n "${APP_IMAGE_DIGEST:-}" ]; then
+        printf 'sha256:id-of-ghcr.io/garethclarridge/crockenhill@%s' "$APP_IMAGE_DIGEST" >"$state/running-image"
+        printf '%s' "${RELEASE_SHA:-}" >"$state/running-sha"
+      fi
+      ;;
+    ps)
+      case "$*" in
+        *-q*)
+          case "$*" in
+            *app*) echo "container-app" ;;
+            *mysql*) echo "${FAKE_MYSQL_CONTAINER:-container-mysql}" ;;
+            *redis*) echo "${FAKE_REDIS_CONTAINER:-container-redis}" ;;
+          esac
+          ;;
+        *mysql*) echo "${FAKE_MYSQL_STATUS:-Up 3 days (healthy)}" ;;
+        *redis*) echo "${FAKE_REDIS_STATUS:-Up 3 days (healthy)}" ;;
+        *) echo "Up" ;;
+      esac
+      ;;
+    images | config)
+      echo "fake compose $sub"
+      ;;
+    *)
+      echo "fake docker: unhandled compose $sub" >&2
+      exit 1
+      ;;
+  esac
+}
+
+case "${1:-}" in
+  compose)
+    shift
+    compose "$@"
+    ;;
+  info)
+    echo "${FAKE_STATE_DIR:-/tmp}"
+    ;;
+  inspect)
+    case "$*" in
+      *Config.Env*container-app*) printf 'APP_RELEASE_IDENTIFIER=%s\n' "$(cat "$state/running-sha" 2>/dev/null || printf '%s' "${FAKE_RUNNING_SHA:-}")" ;;
+      *Config.Image*container-app*) printf '%s\n' "${FAKE_RUNNING_CONFIG_IMAGE:-}" ;;
+      *container-app*) running_image_id; echo ;;
+      *) echo "fake-inspect" ;;
+    esac
+    ;;
+  image)
+    case "${2:-}" in
+      inspect)
+        ref="${*: -1}"
+        case "$*" in
+          *RepoDigests*)
+            printf '%s\n' "${FAKE_REPO_DIGEST:-ghcr.io/garethclarridge/crockenhill@sha256:running}"
+            ;;
+          *)
+            if [ -n "${FAKE_MISSING_IMAGE:-}" ] && [ "$ref" = "$FAKE_MISSING_IMAGE" ] &&
+              ! grep -qxF "$ref" "$state/pulled" 2>/dev/null; then
+              exit 1
+            fi
+            case "$ref" in
+              sha256:*) printf '%s\n' "$ref" ;;
+              *) printf 'sha256:id-of-%s\n' "$ref" ;;
+            esac
+            ;;
+        esac
+        ;;
+      ls)
+        printf '%b' "${FAKE_IMAGE_LIST:-}"
+        ;;
+      rm)
+        echo "removed ${*:3}"
+        ;;
+      *)
+        echo "fake docker: unhandled image ${2:-}" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  pull)
+    fail_if "${FAKE_FAIL:-}" pull
+    printf '%s\n' "${2:-}" >>"$state/pulled"
+    ;;
+  *)
+    echo "fake docker: unhandled $*" >&2
+    exit 1
+    ;;
+esac

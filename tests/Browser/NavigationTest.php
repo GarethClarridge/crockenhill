@@ -78,6 +78,43 @@ class NavigationTest extends DuskTestCase
         });
     }
 
+    public function test_mobile_menu_scrolls_to_its_last_link_without_scrolling_the_page(): void
+    {
+        $this->artisan('db:seed', ['--class' => 'PageSeeder']);
+
+        $this->browse(function (Browser $browser) {
+            $browser->resize(375, 560)
+                ->visit('/')
+                ->click('button[aria-controls="mobile-menu"]')
+                ->waitFor('#mobile-menu')
+                ->waitUntil('document.documentElement.style.overflow === "hidden"')
+                ->waitUntil('document.querySelector("#mobile-menu").getBoundingClientRect().bottom <= window.innerHeight + 1');
+
+            $scroll = $browser->script(<<<'JS'
+                const menu = document.querySelector('#mobile-menu');
+                const lastLink = [...menu.querySelectorAll('a')].at(-1);
+                const before = window.scrollY;
+                const initiallyBelowMenu = lastLink.getBoundingClientRect().bottom > menu.getBoundingClientRect().bottom;
+                menu.scrollTop = menu.scrollHeight;
+                return {
+                    initiallyBelowMenu,
+                    menuScrolled: menu.scrollTop > 0,
+                    lastLinkVisible: lastLink.getBoundingClientRect().bottom <= menu.getBoundingClientRect().bottom + 1,
+                    pageStayedStill: window.scrollY === before,
+                };
+                JS)[0];
+
+            $this->assertTrue($scroll['initiallyBelowMenu'], 'The short viewport should clip the last link at first.');
+            $this->assertTrue($scroll['menuScrolled'], 'The menu should scroll independently.');
+            $this->assertTrue($scroll['lastLinkVisible'], 'Scrolling should make the last link reachable.');
+            $this->assertTrue($scroll['pageStayedStill'], 'The page behind the menu should stay still.');
+
+            $browser->click('button[aria-controls="mobile-menu"]')
+                ->waitUntilMissing('#mobile-menu')
+                ->waitUntil('document.documentElement.style.overflow !== "hidden"');
+        });
+    }
+
     public function test_mobile_menu_section_buttons_navigate(): void
     {
         $this->browse(function (Browser $browser) {

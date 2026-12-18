@@ -6,13 +6,16 @@ namespace App\Livewire\Admin;
 
 use App\Data\VideoProcessingOptions;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStep;
 use App\Enums\SermonService;
 use App\Enums\UploadState;
 use App\Livewire\Traits\WithAdminAuthorization;
+use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
 use App\Queries\ChurchServiceProcessingRunQuery;
+use App\Services\Import\ImportIngressGate;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\MediaValidationService;
 use App\Services\Processing\UnifiedMediaProcessor;
@@ -23,6 +26,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -40,7 +44,20 @@ class MediaUpload extends Component
 
     public bool $autoTrimVideo = false;
 
+    /** An audio upload of a whole service, not just its sermon (audio-only plan §4.6). */
+    public bool $wholeService = false;
+
     public string $serviceOverride = '';
+
+    #[Url(except: null)]
+    public ?int $churchServiceId = null;
+
+    /**
+     * Per-request memo for the contextual service. `false` means "not yet
+     * resolved"; `null` means "resolved, but no matching service" — Livewire
+     * re-instantiates the component each request, so this resets naturally.
+     */
+    private ChurchService|false|null $contextChurchService = false;
 
     public int $uploadProgress = 0;
 
@@ -56,6 +73,13 @@ class MediaUpload extends Component
 
     public ?string $statusMessageOverride = null;
 
+    /**
+     * True once a submission has actually been turned away by the §15.2 window,
+     * as opposed to the operator simply arriving while it is open. The two
+     * deserve different sentences: one lost a click, the other did not.
+     */
+    public bool $importIngressRefused = false;
+
     /** @var array<string, string> */
     protected array $rules = [
         'mediaType' => 'required|in:audio,video,livestream',
@@ -69,14 +93,43 @@ class MediaUpload extends Component
 
     protected ChurchServiceProcessingRunQuery $runQuery;
 
+    protected ImportIngressGate $importIngress;
+
     public function boot(
         UnifiedMediaProcessor $processor,
         MediaValidationService $validation,
         ChurchServiceProcessingRunQuery $runQuery,
+        ImportIngressGate $importIngress,
     ): void {
         $this->processor = $processor;
         $this->validation = $validation;
         $this->runQuery = $runQuery;
+        $this->importIngress = $importIngress;
+    }
+
+    /**
+     * §15.2. `RefuseBlockedImportIngress` guards the API upload route, but this
+     * screen never travels it — it calls `UnifiedMediaProcessor` directly — so
+     * without this the admin uploader would keep admitting work through a
+     * blocked window.
+     *
+     * The guard cannot live in the processor: the historic importer is also one
+     * of its callers, and blocking ingress exists precisely so *that* work can
+     * run. The seam is where new outside work is admitted, which is here.
+     */
+    public function getImportIngressBlockedProperty(): bool
+    {
+        return $this->importIngress->isBlocked();
+    }
+
+    public function getImportIngressOperationProperty(): ?string
+    {
+        return $this->importIngress->active()?->operation_id;
+    }
+
+    public function mount(): void
+    {
+        $this->applyChurchServiceContext();
     }
 
     public function updatedMediaType(): void
@@ -88,7 +141,12 @@ class MediaUpload extends Component
             $this->autoTrimVideo = false;
         }
 
-        $this->serviceOverride = $this->defaultServiceForType($this->mediaType);
+        if ($this->mediaType !== MediaType::Audio->value) {
+            $this->wholeService = false;
+        }
+
+        $this->serviceOverride = $this->contextChurchService()?->service->value
+            ?? $this->defaultServiceForType($this->mediaType);
         $this->resetErrorBag('mediaFile');
     }
 
@@ -109,6 +167,10 @@ class MediaUpload extends Component
     {
         $this->authorizeAdmin();
 
+        if ($this->refuseWhileImportIngressBlocked()) {
+            return;
+        }
+
         if ($this->status !== UploadState::Uploading && $this->status->isTerminal()) {
             return;
         }
@@ -126,6 +188,7 @@ class MediaUpload extends Component
         $this->uploadProgress = 100;
 
         try {
+            $this->applyChurchServiceContext();
             $this->validate($this->getDynamicRules(), $this->getDynamicMessages());
             $this->originalFileName = $this->mediaFile->getClientOriginalName();
             $this->status = UploadState::Processing;
@@ -184,6 +247,10 @@ class MediaUpload extends Component
     {
         $this->authorizeAdmin();
 
+        if ($this->refuseWhileImportIngressBlocked()) {
+            return;
+        }
+
         if (! $this->tempFilePath) {
             $this->handleUploadError('Missing processing data');
 
@@ -201,12 +268,17 @@ class MediaUpload extends Component
                 true,
             );
 
+            $churchService = $this->contextChurchService();
+
             $result = $this->processor->process(
                 $this->mediaType,
                 $originalFile,
                 $this->fileModifiedDate,
                 $this->processingOptions(),
-                SermonService::tryFrom($this->serviceOverride),
+                $churchService instanceof ChurchService
+                    ? $churchService->service
+                    : SermonService::tryFrom($this->serviceOverride),
+                $churchService?->date->toDateString(),
             );
 
             $this->processingId = $result->processingId;
@@ -387,11 +459,57 @@ class MediaUpload extends Component
         return $this->runQuery->matchedServiceUrl($log);
     }
 
+    /**
+     * Refuse a submission that arrives during a §15.2 import window.
+     *
+     * A page open before the window began still holds a live upload path, so the
+     * disabled state in the view is the courtesy and this is the enforcement.
+     * The refusal mirrors the API's 503: the work was not accepted, the operator
+     * still has the file, and the message says to come back.
+     */
+    private function refuseWhileImportIngressBlocked(): bool
+    {
+        if (! $this->importIngress->isBlocked()) {
+            return false;
+        }
+
+        $this->importIngressRefused = true;
+        $this->status = UploadState::Idle;
+        $this->statusMessageOverride = null;
+        $this->resetUploadState();
+
+        return true;
+    }
+
     private function defaultServiceForType(string $mediaType): string
     {
         return $mediaType === MediaType::Livestream->value
             ? SermonService::Morning->value
             : SermonService::Evening->value;
+    }
+
+    private function applyChurchServiceContext(): void
+    {
+        $churchService = $this->contextChurchService();
+
+        if ($churchService instanceof ChurchService) {
+            $this->serviceOverride = $churchService->service->value;
+        }
+    }
+
+    private function contextChurchService(): ?ChurchService
+    {
+        if ($this->contextChurchService !== false) {
+            return $this->contextChurchService;
+        }
+
+        if ($this->churchServiceId === null) {
+            return $this->contextChurchService = null;
+        }
+
+        // find(), not findOrFail(): a stale ?churchServiceId= from a bookmark
+        // must degrade to the ordinary uploader, not 404 the whole page.
+        return $this->contextChurchService = ChurchService::query()->find($this->churchServiceId);
     }
 
     private function handleProcessingError(string $message): void
@@ -409,6 +527,10 @@ class MediaUpload extends Component
         if ($this->mediaType !== MediaType::Video->value) {
             $this->autoTrimVideo = false;
         }
+
+        if ($this->mediaType !== MediaType::Audio->value) {
+            $this->wholeService = false;
+        }
     }
 
     private function resetProcessingState(): void
@@ -419,6 +541,7 @@ class MediaUpload extends Component
         $this->currentStep = '';
         $this->progressPercentage = 0;
         $this->statusMessageOverride = null;
+        $this->importIngressRefused = false;
     }
 
     /** @return array<string, string> */
@@ -457,7 +580,13 @@ class MediaUpload extends Component
     /** @return array<string, mixed> */
     private function processingOptions(): array
     {
-        return VideoProcessingOptions::forMediaType($this->mediaType, $this->autoTrimVideo);
+        $options = VideoProcessingOptions::forMediaType($this->mediaType, $this->autoTrimVideo);
+
+        if ($this->wholeService && $this->mediaType === MediaType::Audio->value) {
+            $options['processing_intent'] = ProcessingIntent::WholeService->value;
+        }
+
+        return $options;
     }
 
     private function findAccessibleProcessingLog(string $processingId): ?MediaProcessingLog
@@ -500,6 +629,7 @@ class MediaUpload extends Component
             'allowedExtensions' => $mediaType ? $this->validation->allowedExtensionsForDisplay($mediaType) : null,
             'maxFileSizeBytes' => $mediaType ? $this->validation->maxFileSizeBytes($mediaType) : null,
             'acceptAttribute' => $mediaType ? $this->validation->acceptAttribute($mediaType) : '',
+            'contextChurchService' => $this->contextChurchService(),
         ])->layout('layouts.admin', [
             'title' => 'Upload recording',
             'heading' => 'Upload recording',

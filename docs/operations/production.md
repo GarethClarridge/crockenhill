@@ -2,19 +2,34 @@
 
 Written 2026-07-05. Sources of truth, in order: `docker-compose.prod.yml`,
 `docker/production/supervisord.conf`, `config/horizon.php`, `bootstrap/app.php` (schedule),
-`.github/workflows/deploy.yml`. If this document disagrees with any of them, they win.
+`.github/workflows/deploy.yml`, `scripts/release.sh`. If this document disagrees with any of them, they win.
 
 ## Stack
 
 Single-server Docker Compose (`docker-compose.prod.yml`):
 
 - **caddy** — TLS termination / reverse proxy (Let's Encrypt via volume-persisted certs).
-- **app** — `ghcr.io/garethclarridge/crockenhill:{git-sha}`. One container runs nginx, php-fpm,
+- **app** — `ghcr.io/garethclarridge/crockenhill@{digest}`. One container runs nginx, php-fpm,
   the scheduler (`schedule:work`), and **Laravel Horizon**, all under supervisord.
 - **mysql** (8.0) and **redis** (7, AOF-persisted — it holds the queue).
 
 Named volumes persist storage, temp-upload space (`app-temp` — the disk-pressure bottleneck for
 large livestream uploads), logs, MySQL, and Redis data.
+
+`app-livestream` (`storage/app/livestream`) holds the **original uploaded recordings**
+(`livestream/temp/{uuid}.ext`) and is permanent. `app-temp` does not cover it: only the original
+upload lives under `livestream/`, and derived processing artifacts under `temp/`. Without this
+volume every source recording is destroyed on deploy, taking in-flight processing runs and any
+chance of re-deriving a lost asset with it. Adding a new local write root means four coordinated
+changes (compose mount, compose declaration, `Dockerfile` `mkdir`, `entrypoint.sh` chown/chmod);
+`tests/Feature/Config/ProductionStoragePersistenceTest.php` holds them in agreement in both
+directions.
+
+**Removed 2026-07-25:** `app-private` (`storage/app/private`). Children's-talk assets and
+section-publication preview clips now live on the sermon disk in Spaces, so nothing writes there.
+The named volume is not deleted by a deploy — remove the orphan on the host with
+`docker volume rm crockenhill_app-private` once a post-removal deploy is up. It is verified empty
+(see the archived children's-talk storage plan, WP1).
 
 ## Queues (Horizon)
 
@@ -59,16 +74,70 @@ that the `ScheduleCheck` health check verifies.
 
 ## Deploy and rollback
 
-Push to `master` → `.github/workflows/deploy.yml`:
+Push to `master` → `.github/workflows/deploy.yml`. These run side by side: **Guards & PHPStan**,
+**Pint** (parallel, cached), **PHPUnit** (core + dedicated), **Dusk**, and the **candidate
+build**, which pushes the image tagged with the commit SHA. **smoke** then boots that image by
+digest. Only when every one of these has passed does `latest` move to the digest and the
+**deploy** job start.
 
-1. **master-validation** — Pint, PHPStan, core + dedicated test suites (parallel with **dusk**).
-2. **build** — image pushed to GHCR tagged with the git SHA.
-3. **smoke** — boots the built image and probes it.
-4. **deploy** — SSH to the server, `docker compose pull` + `up -d` with `IMAGE_TAG={sha}`
-   (mysql/redis first, health-gated, then the app swap).
+The deploy job holds the `production` lock (shared with rollback). Its first step skips the
+release unless the commit is still the tip of `master`. This covers builds that finish out of
+order and re-runs of old commits. A failure to read the tip fails the job. Nothing is written to
+the host before that check.
 
-Rollback: `rollback.yml` via manual workflow dispatch — supply a previously deployed git-SHA
-`image_tag` and type `rollback` to confirm.
+Both workflows then upload and run `scripts/release.sh`, the one release procedure:
+
+1. Preflight. The host's `docker-compose.prod.yml` must match `docker/production/compose.sha256`.
+   MySQL and Redis must already be healthy, because a release never starts or recreates them.
+   The script also records the dependency container IDs and logs their images.
+2. Use the image already on the host, or pull it by digest if Docker has `MIN_FREE_GB` (8) free.
+   Before a pull, it removes this repository's images except the current and previous releases.
+3. Record the attempt in `releases/attempted.env`.
+4. **Deploy only:** take a verified backup to `backups/`, then migrate forward with
+   `run --rm --no-deps`. A failed backup stops the release before any migration.
+5. Run `horizon:terminate`, then `up -d --no-deps app`. Check that the container runs the
+   release's image ID and reports its SHA, and write `releases/running.env`.
+6. Run `cache:clear`, `optimize --except=views`, `schedule-monitor:sync` and `sitemap:generate`.
+   Job locks and scheduler mutexes live in their own Redis database (`REDIS_LOCK_DB`, 2), so the
+   cache clear cannot release them.
+7. Run `scripts/post-deploy-smoke.sh`: `/up` inside the app must answer 200; storage writes are
+   tested as `www`; then database, Redis, Horizon, scheduler and the public TLS route canaries.
+   Check that the dependency containers are unchanged.
+8. Advance `releases/known-good.env`, the current and previous successful SHA/digest pairs,
+   in a single rename. A failed release never becomes known good.
+
+On failure the script prints the running release and the recovery target.
+
+**Rollback** (`rollback.yml`, manual, from `master`, type `rollback`). Leave the target empty
+for the default. When the known-good release is running, that is the previous one. After a
+failed deploy has left something else running, it is the last known-good one. You can also
+give `previous`, `last-good` or the SHA of a recorded release. A rollback uses the retained
+local image, so it works without the registry. It takes no backup, runs no migration and leaves
+the schema as it is. Database restore is manual.
+
+Manual Compose commands need the running release's variables:
+
+```bash
+cd /srv/crockenhill
+docker compose -f docker-compose.prod.yml --env-file .env.production \
+  --env-file releases/running.env exec -T app php artisan about
+```
+
+Until D7 of the [deployment plan](../plans/DEPLOYMENT-IMPROVEMENTS-2026-12-15.md), release
+outside active media processing, and wait if a job is running.
+
+## Changing infrastructure
+
+A release replaces only the app. Edits to `docker-compose.prod.yml` (dependency images, mounts,
+networks) are staged by hand in a quiet window:
+
+1. Update `docker-compose.prod.yml` and `docker/production/compose.sha256` together.
+   `ProductionReleaseWorkflowTest` fails if they disagree.
+2. Before touching MySQL, take and verify a backup. The release script's `backup_database` shows
+   the procedure.
+3. Copy the file to `/srv/crockenhill/`, check `sha256sum` against the recorded value, then
+   apply dependency changes deliberately, e.g. `docker compose ... up -d --no-deps redis`.
+4. The next release checks the new checksum.
 
 ## One-shot data convergence
 

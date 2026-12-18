@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Processing;
 
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Models\MediaProcessingLog;
@@ -52,8 +53,9 @@ class ProcessingInitiator
      *     file_hash?: string|null,
      *     dedup_key?: string|null,
      *     file_size?: int,
-     *     duration?: float,
-     *     processing_metadata?: array<string, mixed>
+     *     duration?: float|null,
+     *     processing_metadata?: array<string, mixed>,
+     *     processing_intent?: ProcessingIntent
      * }  $additionalLogData  Extra columns to merge into the log record
      * @param  array{
      *     id3_metadata?: array{
@@ -64,6 +66,7 @@ class ProcessingInitiator
      *     }
      * }|null  $preExtractedMetadata  When non-null, replaces standard identity extraction
      * @param  SermonService|null  $serviceOverride  Operator-selected service; when set, overrides automatic detection
+     * @param  string|null  $serviceDateOverride  Server-derived service date; when set, overrides inferred recording dates
      * @return MediaProcessingLog The newly created processing log
      *
      * @throws UniqueConstraintViolationException If a duplicate processing run is initiated concurrently.
@@ -75,13 +78,25 @@ class ProcessingInitiator
         array $additionalLogData = [],
         ?array $preExtractedMetadata = null,
         ?SermonService $serviceOverride = null,
+        ?string $serviceDateOverride = null,
     ): MediaProcessingLog {
         $processingId = Str::uuid()->toString();
 
-        $extractedIdentity = [];
+        $extractedIdentity = $serviceDateOverride === null
+            ? []
+            : ['extracted_date' => $serviceDateOverride];
 
         if ($preExtractedMetadata !== null) {
             $baseMetadata = $preExtractedMetadata;
+
+            if ($serviceDateOverride !== null) {
+                $baseMetadata['date_extraction_method'] = 'service_context';
+            } else {
+                $extractedIdentity['extracted_date'] = $this->metadataService
+                    ->extractDateFromVideo($file, $clientFileDate)
+                    ->toDateString();
+                $baseMetadata['date_extraction_method'] = 'video_metadata_or_filename';
+            }
 
             if ($serviceOverride instanceof SermonService) {
                 $extractedIdentity['extracted_service'] = $serviceOverride;
@@ -95,7 +110,9 @@ class ProcessingInitiator
                 'service_override' => $serviceOverride?->value,
             ]));
         } else {
-            $extractedDateTime = $this->metadataService->extractDateFromVideo($file, $clientFileDate);
+            $extractedDateTime = $serviceDateOverride === null
+                ? $this->metadataService->extractDateFromVideo($file, $clientFileDate)
+                : Carbon::parse($serviceDateOverride)->startOfDay();
             $extractedService = $serviceOverride ?? $this->determineService($extractedDateTime, $file->getClientOriginalName());
 
             Log::info('Extracted metadata from media file', $this->sanitizeArrayForLog([
@@ -114,7 +131,7 @@ class ProcessingInitiator
             ];
 
             $baseMetadata = [
-                'date_extraction_method' => 'video_metadata_or_filename',
+                'date_extraction_method' => $serviceDateOverride === null ? 'video_metadata_or_filename' : 'service_context',
                 'service_extraction_method' => $serviceOverride instanceof SermonService ? 'manual_override' : 'datetime_timestamp',
             ];
         }

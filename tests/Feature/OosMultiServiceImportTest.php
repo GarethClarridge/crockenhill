@@ -12,6 +12,7 @@ use App\Enums\SermonService;
 use App\Jobs\ProcessInboundOosEmail;
 use App\Models\ChurchService;
 use App\Models\InboundEmail;
+use App\Models\Song;
 use App\Models\User;
 use App\Services\ChurchService\ChurchServiceSongLinker;
 use App\Services\Email\InboundEmailImportService;
@@ -117,24 +118,32 @@ class OosMultiServiceImportTest extends TestCase
     }
 
     #[Test]
-    public function the_job_imports_the_confident_plan_and_holds_the_weak_one(): void
+    public function the_job_imports_the_confident_plan_and_admits_the_weak_one_as_evidence(): void
     {
+        // IC1/REV-D2: the evening plan's identity is unambiguous (service + date resolved, no
+        // identity-gate hold reason), so its low confidence alone no longer holds it outright —
+        // it imports as unreviewed, unfinalised evidence, exactly as the archive path does.
         $this->bindMultiServiceExtractor(eveningConfidence: 0.20);
         $email = $this->multiServiceEmail();
 
         app()->call([new ProcessInboundOosEmail($email), 'handle']);
 
-        $services = ChurchService::query()->get();
-        $this->assertCount(1, $services);
-        $this->assertSame(SermonService::Morning, $services->first()->service);
+        $services = ChurchService::query()->orderBy('service')->get();
+        $this->assertCount(2, $services);
+
+        $evening = $services->firstWhere('service', SermonService::Evening);
+        $this->assertTrue((bool) $evening->needs_review);
+        $this->assertSame([false], array_column($evening->import_metadata->toArray()['email_evidence'], 'finalised'));
+        $this->assertSame('review_required', $evening->import_metadata->toArray()['plan']['disposition']);
 
         $email->refresh();
-        // A held plan means the email is not fully resolved, so it stays in the inbox.
-        $this->assertSame(InboundEmailStatus::Pending, $email->status);
+        // Both plans reached a terminal outcome, so the email leaves the inbox even though the
+        // evening service still needs review — that review now lives in the census, not here.
+        $this->assertSame(InboundEmailStatus::Processed, $email->status);
 
         $outcomes = collect($email->processing_metadata['plan_outcomes']);
         $this->assertSame('created', $outcomes->firstWhere('service', 'morning')['outcome']);
-        $this->assertSame('held_for_review', $outcomes->firstWhere('service', 'evening')['outcome']);
+        $this->assertSame('created', $outcomes->firstWhere('service', 'evening')['outcome']);
     }
 
     #[Test]
@@ -345,5 +354,55 @@ class OosMultiServiceImportTest extends TestCase
             ['morning:2026-07-12', 'evening:2026-07-12'],
             $email->processing_metadata['resolved_plan_keys'],
         );
+    }
+
+    #[Test]
+    public function an_unattended_import_writes_the_titles_a_reviewer_would_have_seen(): void
+    {
+        $song = Song::factory()->create([
+            'title' => 'Holy Spirit, living breath of God',
+            'canonical_key' => 'holy spirit living breath of god',
+        ]);
+
+        $this->bindExtractor(new OosEmailItemExtractionResult(
+            items: [],
+            confidence: 0.95,
+            services: [
+                ['service' => 'morning', 'date' => '2026-07-12', 'items' => [
+                    ['type' => 'notices', 'title' => 'Notices (see above)'],
+                    ['type' => 'song', 'title' => 'NIP ‘Holy, Spirit, living breath of God’'],
+                    ['type' => 'bible_reading', 'title' => 'Bible Reading: Joshua 5:13-6:27'],
+                ], 'confidence' => 0.95],
+            ],
+        ));
+
+        $email = InboundEmail::factory()->create([
+            'subject' => 'Order of Service - Sunday 12 July 2026',
+            'body_plain' => "Notices (see above)\nNIP ‘Holy, Spirit, living breath of God’\nBible Reading: Joshua 5:13-6:27",
+            'status' => InboundEmailStatus::Pending->value,
+            'received_at' => '2026-07-10 09:00:00',
+        ]);
+
+        app()->call([new ProcessInboundOosEmail($email), 'handle']);
+
+        $items = ChurchService::query()->sole()->items()->orderBy('position')->get();
+
+        // Nobody reviewed this import, so it is the only proof that an unattended run and a
+        // reviewed one now agree: cleaned titles, the catalogue's name for a matched song,
+        // and the passage recorded — with every raw email line still on the item.
+        $this->assertSame(
+            ['Notices', 'Holy Spirit, living breath of God', 'Joshua 5:13-6:27'],
+            $items->pluck('title')->all(),
+        );
+        $this->assertSame(
+            [
+                'Notices (see above)',
+                'NIP ‘Holy, Spirit, living breath of God’',
+                'Bible Reading: Joshua 5:13-6:27',
+            ],
+            $items->pluck('source_title')->all(),
+        );
+        $this->assertSame($song->id, $items[1]->song_id);
+        $this->assertSame('Joshua 5:13-6:27', $items[2]->metadata['reading_reference'] ?? null);
     }
 }

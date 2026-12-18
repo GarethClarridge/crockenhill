@@ -21,6 +21,7 @@ final readonly class ChurchServiceProcessingRunView
         public bool $hasSections,
         public bool $isInProgress,
         public bool $needsSermonReview,
+        public bool $offersSegmentConfirmation,
         public bool $needsSectionReview,
         public bool $hasPendingPublications,
     ) {}
@@ -37,12 +38,19 @@ final readonly class ChurchServiceProcessingRunView
 
     public function hasClassifiedSections(): bool
     {
-        return $this->serviceTimeline !== [];
+        return $this->hasSections && $this->serviceTimeline !== [];
+    }
+
+    public function isFailedWithoutSections(): bool
+    {
+        return $this->run->isFailed()
+            && ! $this->hasSections
+            && ! $this->needsSermonReview;
     }
 
     public function hasReviewActions(): bool
     {
-        return $this->needsSermonReview
+        return $this->offersSegmentConfirmation
             || $this->needsSectionReview
             || $this->hasPendingPublications;
     }

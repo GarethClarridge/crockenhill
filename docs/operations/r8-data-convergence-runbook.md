@@ -1,1383 +1,679 @@
 # R8 data convergence and one-shot retirement runbook
 
-Written 2026-07-20. This is the operator runbook for R8 items 2.4 and 2.6 in the
+> **Superseded 2026-08-14 — do not execute this runbook.** The one-shot windowed operation it
+> describes was retired by REV-D1
+> (`docs/reports/historic-import-plan-review-2026-08-14.md`); the production procedure is now §7
+> of the [incremental convergence plan](../plans/HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md).
+> This file is retained only as a command-surface reference (§11) until IC8 retirement deletes the
+> one-shot commands it lists.
+
+> **Status (revised 2026-08-14): command surface implemented, but this runbook is still not
+> executable as written; rehearsal and production execution have not started.**
+>
+> **What the 2026-08-14 revision changed.** Three instructions below were not merely stale, they
+> were wrong against the deployed code, and two of them would have caused an operator following this
+> document to fail a gate:
+>
+> - the OpenLP accounting `536/105/3/428/7` was hard-coded in two places and is wrong on three
+>   figures. Counts are no longer stated here at all; the approved manifest's own `expected_counts`
+>   is the authority. See §4 and §5.3.
+> - "complete one final Manual canonical review per affected service" and "every multi-source
+>   service has a completed Manual review session" **contradict the auditor**. A service finalised
+>   as `automatic` must carry *no* completed human review, and
+>   `ChurchServiceConvergenceAuditor` asserts exactly that. Following the old instruction would have
+>   failed the audit on every automatically finalised service. See §5.6 and §10.
+> - the apply example omitted `--operation-id` and `--expires-at`, both of which
+>   `service-tracking:converge-historic-service --apply` now refuses to run without. See §7.
+>
+> It also adds §5.0, the source-acquisition sequence, which became executable on 2026-08-14 (F66),
+> and §11, which names the complete current command surface so the remaining gaps in this document
+> are visible rather than silent.
+>
+> The original WP0–WP10 and WP11 export/convergence/audit command surfaces exist on `master`, but
+> the 2026-07-31 readiness audit found release-blocking defects. Do not run the production mutation
+> sequence until the remediation plan reaches Gate G8. In particular, do not treat an individual
+> command's successful dry run as approval for the production maintenance window.
+>
+> The complete-operation authority is the
+> [Historic Archive Final Import Readiness Plan](../archived-plans/HISTORIC-ARCHIVE-FINAL-IMPORT-READINESS-2026-08-07.md).
+> Its supporting implementation contracts live in
+> [Historic Archive Import Readiness Remediation](../archived-plans/HISTORIC-ARCHIVE-READINESS-REMEDIATION-2026-07-31.md).
+> [R8 Data Convergence Correctness](../archived-plans/R8-DATA-CONVERGENCE-CORRECTNESS-2026-07-29.md)
+> is retained as a decision/prior-art record. The previous runbook re-ran OoS extraction and
+> historic-video processing in production and used aggregate parity checks; that sequence remains
+> superseded in git history.
+>
+> **Production has not been mutated for this operation.**
+>
+> This remains the intended location of the sole production operator runbook, but it does not
+> become production authority until the final-readiness plan's replacement sequence is written and
+> executed verbatim in the required rehearsal. References below to R8/HM work-package numbers are
+> retained as historical decision context, not independent release gates.
+
+This runbook closes R8 items 2.4 and 2.6 in the
 [July 2026 simplification remainder plan](../plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md).
-The command implementations and `docker-compose.prod.yml` win if this document drifts.
-
-## Outcome and authority
-
-Converge durable church data before deleting its one-shot importers. This is deliberately not a
-bidirectional database sync:
-
-1. Original source artifacts are imported through the current application paths.
-2. Production becomes authoritative after the promotion is reviewed.
-3. Local is a rehearsal/projection environment. Keep it close by importing the same sources and
-   comparing stable domain identities, not by copying production primary keys or operational state.
-
-Authorities by domain:
-
-| Domain | Authority | Production action | Local action |
-|---|---|---|---|
-| Song catalogue | Current OpenLP songs SQLite | Sync from the checksummed SQLite | Sync from the identical SQLite |
-| Historic service plans | Original OpenLP `.osz` archive | Import the complete checksummed directory | Import/rehearse the same directory |
-| Historic email OoS | Original Markdown archive | Evaluate, then create-only import | Already imported; rerun only from the same/newer artifact |
-| Legacy MP3 sermons | Local processed records plus their verified Spaces objects and source hashes | Promote selected local-only records through a purpose-built create-only bundle; do not upload or reprocess the audio again | Preserve until every local-only candidate is classified and promoted/rejected |
-| Other sermons/video | Original media plus its metadata | Re-import selected material through the current pipeline when no safe portable record exists | Preserve until every local-only candidate is classified |
-| Legacy song usage | Production `play_date` IDs | Dump and import in production | Do not import the production dump locally |
-| Runtime/auth data | Production | Keep in production | Never copy raw users, tokens, sessions or real inbound email bodies |
-
-### Never run the old sermon patch
-
-`storage/app/sermon-patch.sql` is abandoned. Do not apply, regenerate or modernise it. The
-2026-05-12 artifact contains 99 updates and 711 inserts, matches only `(date, service)` even though
-the application identity is `(date, service, content_type)`, contains 17 duplicate identity
-groups, omits processing provenance and related records, and inserts no `preacher_id`. Its media
-paths are now known to be real Spaces keys, but that does not make its row matching or foreign-key
-handling safe. Applying it would immediately reopen the passed preacher gate.
-
-Delete `GenerateProdSermonPatchCommand` only after the private sermon reconciliation ledger has
-no unresolved local-only candidate.
-
-## Evidence at the start
-
-These are aggregate operator counts, not a migration manifest:
-
-| Check | Production | Local |
-|---|---:|---:|
-| Sermons | 704 | 830 |
-| Sermon date range | 2012-06-03–2026-01-25 | 2003-08-30–2026-06-28 |
-| Duplicate `(date, service, content_type)` groups | 8 | 17 |
-| Sermon source types | 666 manual, 23 livestream, 13 video, 2 audio | 808 audio, 15 livestream, 4 manual; plus 3 manual children's talks |
-| OpenLP church services | 2 | 395 |
-| Other church services | 1 livestream | 3 livestream, 2 email, 1 manual |
-| Bad song canonical keys | 1,207 | 0 (1,151 songs total) |
-| Unaccounted `play_date` rows | 6,203 | 0 rows in the source table; no imported legacy items |
-| Song-link drift | 3 | 1 |
-
-The local storage audit adds stronger evidence for the legacy MP3s:
-
-- local is configured with both `sermon_disk` and `transcript_disk` set to `do_spaces`;
-- all 808 `audio_upload` sermon rows reference a canonical `sermons/audio/...` key;
-- all 808 keys are distinct, and the full audit found all 823 referenced sermon audio objects
-  present on the configured disk;
-- the 808 rows have 819 linked processing logs and 4,092 processing-step rows; 805 sermons have at
-  least one completed log and three have only failed logs, so those three require explicit review;
-- 669 of the 808 rows have 912 derived scripture-filter rows; these should be regenerated from
-  `sermons.reference`, not copied by primary key;
-- the rows use 111 canonical preacher records and have no linked speaker samples or published
-  service sections;
-- one transcript reference elsewhere in the 830-row local database is missing. That does not block
-  the MP3 audio transfer, but the affected row must not be promoted with an unverified transcript
-  path.
-
-The net difference of 126 sermons is not the promotion count. Overlap, duplicates, children's
-talks and production-only records must be resolved from private identity manifests.
-
-## Hard stops
-
-Do not start a real production mutation when any of these is true:
-
-- The current OpenLP SQLite or original `.osz` archive cannot be identified.
-- A staged artifact checksum differs from its source checksum.
-- The `.osz` dry run reports unexpected updates, review items or any failures.
-- A song-link dry run proposes unexpected clears.
-- A fresh production DB backup cannot be located, decrypted and tied to a tested restore path.
-- A media-processing run is active, or the operator cannot monitor Horizon after it resumes.
-- The OoS extractor model/key, API quota or network access has not been confirmed for the
-  101-entry evaluation.
-- The sermon ledger still relies on counts rather than per-identity classification.
-- Local and production do not produce the same non-secret Spaces location fingerprint, or a
-  selected asset fails existence, size or hash verification.
-- The temporary sermon promotion exporter/importer described in Phase 6 has not been implemented,
-  reviewed, tested and deployed. The old SQL patch is not a fallback.
-
-The default local `storage/mnt/services` directory contained zero `.osz` files on 2026-07-20, but
-the original archive was subsequently located on the operator's external drive. Its 536 files
-contain a byte-identical 105-file nested duplicate set, leaving 431 unique sources. Operator
-curation retains 428 imports after 7 explicit date/service aliases and 3 explicit exclusions.
-Use the private curated manifest from the 2026-07-20 evidence directory; the database rows are not
-a substitute for those source files. The external source was verified through a read-only Sail
-mount because copying the roughly 9 GiB recursive archive would exhaust the local system disk.
-
-Keep SQL dumps, manifests, import reports and archive contents private. `oos:import-archive`
-reports can contain subjects, message IDs and unmatched titles. Store local evidence under
-`storage/scratch/`; never commit it.
-
-## Command shells
-
-### Local Mac/Sail shell
-
-Run from the repository root:
-
-```bash
-cd /Users/garethclarridge/Projects/crockenhill
-set -o pipefail
-./vendor/bin/sail up -d
-docker compose ps
-
-local_art() {
-  ./vendor/bin/sail artisan "$@"
-}
-
-local_dbq() {
-  docker compose exec -T mysql sh -lc \
-    'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --batch --skip-column-names -u"$MYSQL_USER" "$MYSQL_DATABASE" -e "$1"' \
-    sh "$1"
-}
-
-R8_RUN_ID="$(date +%Y%m%d-%H%M%S)"
-R8_EVIDENCE="storage/scratch/r8/$R8_RUN_ID"
-mkdir -p "$R8_EVIDENCE"
-```
-
-### Production server/Docker shell
-
-SSH to the production server, change to `/srv/crockenhill`, and define these wrappers. Do not
-paste `.env.production` contents into a terminal transcript or report.
-
-```bash
-cd /srv/crockenhill
-set -o pipefail
-
-dc() {
-  docker compose -f docker-compose.prod.yml --env-file .env.production "$@"
-}
-
-art() {
-  dc exec -T -u www app php artisan "$@"
-}
-
-dbq() {
-  dc exec -T mysql sh -lc \
-    'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --batch --skip-column-names -u"$MYSQL_USER" "$MYSQL_DATABASE" -e "$1"' \
-    sh "$1"
-}
-
-# Use the same literal run ID as the local evidence directory.
-R8_RUN_ID="<YYYYMMDD-HHMMSS>"
-R8_HOST_EVIDENCE="/srv/crockenhill/storage/scratch/r8/$R8_RUN_ID"
-R8_STAGE="/var/www/html/storage/app/temp/r8/$R8_RUN_ID"
-umask 077
-mkdir -p "$R8_HOST_EVIDENCE"
-dc exec -T -u www app mkdir -p "$R8_STAGE"
-```
-
-## Phase 1 — Preserve local and inventory the sources
-
-### 1.1 Back up local before replacing anything
-
-```bash
-docker compose exec -T mysql sh -lc \
-  'MYSQL_PWD="$MYSQL_PASSWORD" exec mysqldump --no-tablespaces --single-transaction --quick -u"$MYSQL_USER" "$MYSQL_DATABASE"' \
-  | gzip > "$R8_EVIDENCE/local-before-r8.sql.gz"
-
-gzip -t "$R8_EVIDENCE/local-before-r8.sql.gz"
-ls -lh "$R8_EVIDENCE/local-before-r8.sql.gz"
-```
-
-Preserve this dump until every local-only sermon and OoS source has been classified. It can
-contain local credentials or email material; keep it private and on an encrypted disk.
-
-### 1.2 Checksum the known artifacts
-
-The hashes recorded on 2026-07-20 were:
-
-- `crockenhill_orders_of_service_archive.md`:
-  `e199ddf1af85d7e247b5b9b7c1456881f3008a66708750f16d65ae8bb7fb748b`
-- `songs (1).sqlite`:
-  `e8a926f4cd123d8514ec1f9366f40ea39a7c06fa3e4a7322f32789d069e2a9ca`
-
-Treat those only as identities for the current local files. If OpenLP has changed, close OpenLP,
-make a fresh consistent SQLite copy, and use its new checksum in both environments.
-
-```bash
-shasum -a 256 \
-  storage/scratch/crockenhill_orders_of_service_archive.md \
-  "storage/scratch/songs (1).sqlite" \
-  | tee "$R8_EVIDENCE/source-files.sha256"
-```
-
-Locate the original `.osz` directory and make a deterministic private manifest:
-
-```bash
-OPENLP_OSZ_SOURCE="<absolute-path-to-original-osz-directory>"
-
-find "$OPENLP_OSZ_SOURCE" -type f -iname '*.osz' | wc -l
-
-(
-  cd "$OPENLP_OSZ_SOURCE"
-  find . -type f -iname '*.osz' -print | LC_ALL=C sort | while IFS= read -r archive
-  do
-    shasum -a 256 "$archive"
-  done
-) > "$R8_EVIDENCE/openlp-osz.sha256"
-
-shasum -a 256 "$R8_EVIDENCE/openlp-osz.sha256"
-```
-
-Stop if this source set cannot account for the historic local import. Do not reverse-engineer
-`.osz` files from the local database.
-
-### 1.3 Capture local sermon identities and duplicates
-
-```bash
-local_dbq "
-SELECT CONCAT_WS('|', DATE_FORMAT(date, '%Y-%m-%d'), service, content_type)
-FROM sermons
-GROUP BY date, service, content_type
-ORDER BY date, service, content_type;
-" | LC_ALL=C sort -u > "$R8_EVIDENCE/local-sermon-keys.txt"
-
-local_dbq "
-SELECT
-    DATE_FORMAT(date, '%Y-%m-%d'), service, content_type, COUNT(*),
-    GROUP_CONCAT(CONCAT(id, ':', COALESCE(title, ''), ':', COALESCE(source_type, 'NULL'))
-                 ORDER BY id SEPARATOR ' || ')
-FROM sermons
-GROUP BY date, service, content_type
-HAVING COUNT(*) > 1
-ORDER BY date, service, content_type;
-" > "$R8_EVIDENCE/local-sermon-duplicates.tsv"
-
-local_dbq "
-SELECT
-    id,
-    CONCAT_WS('|', DATE_FORMAT(date, '%Y-%m-%d'), service, content_type),
-    REPLACE(REPLACE(COALESCE(title, ''), CHAR(9), ' '), CHAR(10), ' '),
-    COALESCE(source_type, 'NULL'),
-    COALESCE(audio_file_path, ''),
-    COALESCE(video_file_path, ''),
-    COALESCE(livestream_processing_id, '')
-FROM sermons
-ORDER BY date, service, content_type, id;
-" > "$R8_EVIDENCE/local-sermon-rows.tsv"
-
-local_dbq "
-SELECT
-    s.id,
-    s.audio_file_path,
-    mpl.processing_id,
-    mpl.status,
-    COALESCE(mpl.file_hash, ''),
-    COALESCE(mpl.file_size, ''),
-    REPLACE(REPLACE(COALESCE(mpl.original_filename, ''), CHAR(9), ' '), CHAR(10), ' '),
-    COALESCE(mpl.source_file_path, '')
-FROM sermons s
-INNER JOIN media_processing_logs mpl ON mpl.sermon_id = s.id
-WHERE s.source_type = 'audio_upload'
-ORDER BY s.id, mpl.completed_at DESC, mpl.id DESC;
-" > "$R8_EVIDENCE/local-legacy-sermon-provenance.tsv"
-```
-
-Do not include titles, paths or detailed manifests in a public issue or PR.
-
-## Phase 2 — Stage and verify production inputs
-
-From the Mac, transfer the current SQLite, Markdown archive and complete `.osz` source to a
-private directory on the production host using the configured SSH-key login. Replace the host
-placeholder; do not weaken SSH authentication for this transfer.
-
-```bash
-ssh <production-user>@<production-host> \
-  'umask 077; mkdir -p /srv/crockenhill/storage/scratch/r8-input/openlp-osz'
-
-scp "storage/scratch/songs (1).sqlite" \
-  <production-user>@<production-host>:/srv/crockenhill/storage/scratch/r8-input/openlp-songs.sqlite
-
-scp storage/scratch/crockenhill_orders_of_service_archive.md \
-  <production-user>@<production-host>:/srv/crockenhill/storage/scratch/r8-input/oos-archive.md
-
-rsync -a "$OPENLP_OSZ_SOURCE/" \
-  <production-user>@<production-host>:/srv/crockenhill/storage/scratch/r8-input/openlp-osz/
-
-scp "$R8_EVIDENCE/openlp-osz.sha256" \
-  <production-user>@<production-host>:/srv/crockenhill/storage/scratch/r8-input/openlp-osz.sha256
-```
-
-On production, copy the artifacts into the persisted app temp volume immediately before the run:
-
-```bash
-dc cp /srv/crockenhill/storage/scratch/r8-input/openlp-songs.sqlite \
-  "app:$R8_STAGE/openlp-songs.sqlite"
-dc cp /srv/crockenhill/storage/scratch/r8-input/oos-archive.md \
-  "app:$R8_STAGE/oos-archive.md"
-dc exec -T -u www app mkdir -p "$R8_STAGE/openlp-osz"
-dc cp /srv/crockenhill/storage/scratch/r8-input/openlp-osz/. \
-  "app:$R8_STAGE/openlp-osz/"
-dc exec -T app chown -R www:www "$R8_STAGE"
-
-dc exec -T -u www app sha256sum \
-  "$R8_STAGE/openlp-songs.sqlite" \
-  "$R8_STAGE/oos-archive.md" \
-  | tee "$R8_HOST_EVIDENCE/staged-source-files.sha256"
-```
-
-Regenerate the `.osz` manifest inside the app container:
-
-```bash
-dc exec -T -u www app sh -lc '
-  cd "$1"
-  find . -type f -iname "*.osz" -print | LC_ALL=C sort | while IFS= read -r archive
-  do
-    sha256sum "$archive"
-  done
-' sh "$R8_STAGE/openlp-osz" > "$R8_HOST_EVIDENCE/openlp-osz.sha256"
-
-diff -u \
-  /srv/crockenhill/storage/scratch/r8-input/openlp-osz.sha256 \
-  "$R8_HOST_EVIDENCE/openlp-osz.sha256"
-```
-
-`diff` must produce no output. The relative filenames and hashes must match exactly.
-
-### 2.1 Capture production sermon identities
-
-```bash
-dbq "
-SELECT CONCAT_WS('|', DATE_FORMAT(date, '%Y-%m-%d'), service, content_type)
-FROM sermons
-GROUP BY date, service, content_type
-ORDER BY date, service, content_type;
-" | LC_ALL=C sort -u > "$R8_HOST_EVIDENCE/prod-sermon-keys.txt"
-
-dbq "
-SELECT
-    DATE_FORMAT(date, '%Y-%m-%d'), service, content_type, COUNT(*),
-    GROUP_CONCAT(CONCAT(id, ':', COALESCE(title, ''), ':', COALESCE(source_type, 'NULL'))
-                 ORDER BY id SEPARATOR ' || ')
-FROM sermons
-GROUP BY date, service, content_type
-HAVING COUNT(*) > 1
-ORDER BY date, service, content_type;
-" > "$R8_HOST_EVIDENCE/prod-sermon-duplicates.tsv"
-
-dbq "
-SELECT
-    id,
-    CONCAT_WS('|', DATE_FORMAT(date, '%Y-%m-%d'), service, content_type),
-    REPLACE(REPLACE(COALESCE(title, ''), CHAR(9), ' '), CHAR(10), ' '),
-    COALESCE(source_type, 'NULL'),
-    COALESCE(audio_file_path, ''),
-    COALESCE(video_file_path, ''),
-    COALESCE(livestream_processing_id, '')
-FROM sermons
-ORDER BY date, service, content_type, id;
-" > "$R8_HOST_EVIDENCE/prod-sermon-rows.tsv"
-
-dbq "
-SELECT
-    s.id,
-    s.audio_file_path,
-    mpl.processing_id,
-    mpl.status,
-    COALESCE(mpl.file_hash, ''),
-    COALESCE(mpl.file_size, ''),
-    REPLACE(REPLACE(COALESCE(mpl.original_filename, ''), CHAR(9), ' '), CHAR(10), ' '),
-    COALESCE(mpl.source_file_path, '')
-FROM sermons s
-INNER JOIN media_processing_logs mpl ON mpl.sermon_id = s.id
-WHERE s.source_type = 'audio_upload'
-ORDER BY s.id, mpl.completed_at DESC, mpl.id DESC;
-" > "$R8_HOST_EVIDENCE/prod-legacy-sermon-provenance.tsv"
-```
-
-Copy only the key and duplicate manifests back to the private local evidence directory:
-
-```bash
-scp <production-user>@<production-host>:\
-/srv/crockenhill/storage/scratch/r8/<run-id>/prod-sermon-keys.txt \
-  "$R8_EVIDENCE/prod-sermon-keys.txt"
-
-scp <production-user>@<production-host>:\
-/srv/crockenhill/storage/scratch/r8/<run-id>/prod-sermon-duplicates.tsv \
-  "$R8_EVIDENCE/prod-sermon-duplicates.tsv"
-
-scp <production-user>@<production-host>:\
-/srv/crockenhill/storage/scratch/r8/<run-id>/prod-sermon-rows.tsv \
-  "$R8_EVIDENCE/prod-sermon-rows.tsv"
-
-scp <production-user>@<production-host>:\
-/srv/crockenhill/storage/scratch/r8/<run-id>/prod-legacy-sermon-provenance.tsv \
-  "$R8_EVIDENCE/prod-legacy-sermon-provenance.tsv"
-```
-
-Then compare the sorted natural-key sets:
-
-```bash
-comm -23 \
-  "$R8_EVIDENCE/local-sermon-keys.txt" \
-  "$R8_EVIDENCE/prod-sermon-keys.txt" \
-  > "$R8_EVIDENCE/local-only-sermon-keys.txt"
-
-comm -13 \
-  "$R8_EVIDENCE/local-sermon-keys.txt" \
-  "$R8_EVIDENCE/prod-sermon-keys.txt" \
-  > "$R8_EVIDENCE/prod-only-sermon-keys.txt"
-```
-
-The three-column files are candidate-key comparisons only. They deliberately do not prove that
-two rows sharing a key are the same sermon. Compare the row-level manifests and create a private
-ledger for every one of the 830 local sermon rows with one of these decisions:
-
-- already represented in production under a corrected identity;
-- already represented in production by the same Spaces key or source SHA-256;
-- promote the verified Spaces-backed local MP3 record through the portable bundle;
-- promote from original video;
-- re-import original media only when no verified portable record/object exists;
-- manually recreate metadata-only record;
-- discard duplicate/test record;
-- unresolved.
-
-Add the matching production ID (when any), local sermon ID, Spaces key, processing UUID, source
-filename, source-media SHA-256, recorded size, content type and review notes. An exact file hash or
-exact canonical Spaces key is stronger evidence than `(date, service, content_type)`; a date key
-alone never authorises an update. Different singleton rows sharing a candidate key and unequal
-duplicate counts must be resolved explicitly. Do not proceed to sermon promotion or delete either
-sermon importer while any entry remains unresolved.
-
-## Phase 3 — Local rehearsal from the authoritative sources
-
-Run this before production mutation. A dry run is not permission to ignore unexpected metrics.
-
-### 3.1 Songs
-
-```bash
-local_art service-tracking:sync-songs \
-  --path="/var/www/html/storage/scratch/songs (1).sqlite" \
-  --dry-run | tee "$R8_EVIDENCE/local-sync-songs-dry-run.txt"
-
-local_art service-tracking:sync-songs \
-  --path="/var/www/html/storage/scratch/songs (1).sqlite" \
-  | tee "$R8_EVIDENCE/local-sync-songs.txt"
-
-local_dbq "
-SELECT COUNT(*)
-FROM songs
-WHERE canonical_key IS NULL
-   OR canonical_key = ''
-   OR canonical_key LIKE 'legacy-song-%';
-"
-```
-
-The final count must remain zero.
-
-### 3.2 Historic OpenLP services
-
-Copy the authoritative `.osz` set under `storage/scratch/r8-input/openlp-osz` so Sail can see it,
-then run:
-
-```bash
-mkdir -p storage/scratch/r8-input/openlp-osz
-rsync -a "$OPENLP_OSZ_SOURCE/" storage/scratch/r8-input/openlp-osz/
-
-local_art service-tracking:import-openlp-services \
-  --path=/var/www/html/storage/scratch/r8-input/openlp-osz \
-  --dry-run | tee "$R8_EVIDENCE/local-openlp-services-dry-run.txt"
-```
-
-The command can update existing services. Review created/updated/review/failure counts. The
-2026-07-20 curated rehearsal processed 428 archives with 29 creates, 399 updates, 21 review
-outcomes and zero failures. Eighteen reviews are pre-existing local service flags, one additional
-livestream/OpenLP structure merge would be staged, and two email/OpenLP conflicts would
-auto-merge. The operator explicitly accepted those two email auto-merges because OpenLP is the
-authority over email-derived plans. Inspect or explicitly accept the remaining 19 cases before
-continuing. Run the real command locally only when this is the complete intended archive and the
-local DB backup has been verified:
-
-```bash
-local_art service-tracking:import-openlp-services \
-  --path=/var/www/html/storage/scratch/r8-input/openlp-osz \
-  | tee "$R8_EVIDENCE/local-openlp-services.txt"
-```
-
-### 3.3 Markdown OoS archive
-
-The current artifact has already produced 101 synthetic emails and two local email-sourced
-services. Structural validation is safe to repeat:
-
-```bash
-local_art oos:import-archive \
-  /var/www/html/storage/scratch/crockenhill_orders_of_service_archive.md \
-  --dry-run \
-  --report="$R8_EVIDENCE/oos-structural.json"
-```
-
-`--dry-run` only splits and validates; it does not call the extractor and is not an import
-preview. A run without `--dry-run` or `--import` invokes the extractor and writes/synchronises
-synthetic `InboundEmail` rows. Do not rerun evaluation/import locally unless the source hash or
-parser has changed. If it has, back up first, evaluate, privately review the JSON report, then run
-`--import`; the import is create-only.
-
-### 3.4 Local linking and other local drift
-
-```bash
-local_art service-tracking:link-songs --dry-run \
-  | tee "$R8_EVIDENCE/local-link-songs-dry-run.txt"
-```
-
-The known local result was one update and no clears. Stop for an unexpected clear. Otherwise:
-
-```bash
-local_art service-tracking:link-songs \
-  | tee "$R8_EVIDENCE/local-link-songs.txt"
-local_art service-tracking:link-songs --dry-run
-local_art backfill:audit --json | tee "$R8_EVIDENCE/local-backfill-audit.json"
-```
-
-The starting local audit also reported 5 missing scripture-filter rows, missing speaker profiles,
-and 693 sermons with a reference but no cached passage. Only the filter rows are a failing derived
-data gate:
-
-```bash
-local_art sermons:sync-scripture-filters --only-missing --dry-run
-local_art sermons:sync-scripture-filters --only-missing
-local_art backfill:audit --json
-```
-
-Speaker profiles are environment-specific model artifacts; they do not need to match production
-unless local speaker-identification testing is required. In that case, first require a configured
-provider and accessible source audio, then inspect `speaker-profiles:bootstrap --dry-run` before a
-real run. Cached scripture passages are advisory and API-backed; inspect
-`sermons:enrich-scripture --dry-run --limit=100` and only run it locally when api.bible is enabled
-and its quota/cost is accepted.
-
-Run the local media-identity backfill only if its own dry run finds work. Equality of processing
-logs is not a convergence target:
-
-```bash
-local_art media-processing:backfill-extracted-identity --dry-run
-# If Would update is greater than zero:
-local_art media-processing:backfill-extracted-identity
-local_art media-processing:backfill-extracted-identity --dry-run
-```
-
-Do not run the production `play_date` dump locally. Its song IDs belong to production; existence
-of the same numeric ID locally would not prove it represents the same song.
-
-## Phase 4 — Production dry runs
-
-Confirm production is on the intended application revision and healthy:
-
-```bash
-dc ps
-art horizon:status
-art about --only=environment
-art config:show service-tracking \
-  | tee "$R8_HOST_EVIDENCE/prod-service-tracking-config.txt"
-dc exec -T app df -h /var/www/html/storage/app/temp
-dc exec -T app sh -lc 'test -n "$OPENAI_API_KEY"'
-
-dbq "
-SELECT status, COUNT(*)
-FROM media_processing_logs
-WHERE status IN ('pending', 'started', 'processing')
-GROUP BY status;
-"
-```
-
-Wait for every active media run to become terminal.
-
-Confirm that `service-tracking.email_parsing.model` is the intended production model. The key check
-must exit zero without printing the key. Confirm API quota/network availability and budget enough
-time for 101 extractor calls; `--dry-run` does not exercise this dependency.
-
-Capture the failed-job baseline for the post-resume check:
-
-```bash
-R8_FAILED_JOB_BASELINE="$(dbq "SELECT COALESCE(MAX(id), 0) FROM failed_jobs;")"
-printf '%s\n' "$R8_FAILED_JOB_BASELINE" \
-  > "$R8_HOST_EVIDENCE/failed-job-baseline.txt"
-```
-
-Run and save the dry runs in dependency order:
-
-```bash
-art service-tracking:sync-songs \
-  --path="$R8_STAGE/openlp-songs.sqlite" \
-  --dry-run | tee "$R8_HOST_EVIDENCE/prod-sync-songs-dry-run.txt"
-
-art service-tracking:import-openlp-services \
-  --path="$R8_STAGE/openlp-osz" \
-  --dry-run | tee "$R8_HOST_EVIDENCE/prod-openlp-services-dry-run.txt"
-
-art oos:import-archive "$R8_STAGE/oos-archive.md" \
-  --dry-run \
-  --report="$R8_STAGE/oos-structural.json" \
-  | tee "$R8_HOST_EVIDENCE/prod-oos-structural.txt"
-
-art service-tracking:link-songs --dry-run \
-  | tee "$R8_HOST_EVIDENCE/prod-link-songs-before.txt"
-
-art media-processing:backfill-extracted-identity --dry-run \
-  | tee "$R8_HOST_EVIDENCE/prod-media-identity-dry-run.txt"
-```
-
-The `.osz` import must precede the Markdown import. Production has only two OpenLP services while
-local has 395; importing the create-only Markdown archive first would let the lower-fidelity email
-source occupy slots that should be represented by OpenLP.
-
-### 4.1 Make the production `play_date` source dump
-
-Use ordinary `mysqldump` output. Do not use `--complete-insert`; the importer expects
-`INSERT INTO \`play_date\` VALUES ...`.
-
-```bash
-set -a
-. ./.env.production
-set +a
-
-dc exec -T -e MYSQL_PWD="$DB_PASSWORD" mysql \
-  mysqldump --no-tablespaces --single-transaction --quick --no-create-info --skip-triggers \
-  -u"$DB_USERNAME" "$DB_DATABASE" play_date \
-  > "$R8_HOST_EVIDENCE/play_date.sql"
-
-chmod 600 "$R8_HOST_EVIDENCE/play_date.sql"
-grep -m 1 '^INSERT INTO `play_date` VALUES ' "$R8_HOST_EVIDENCE/play_date.sql"
-
-dc cp "$R8_HOST_EVIDENCE/play_date.sql" "app:$R8_STAGE/play_date.sql"
-dc exec -T app chown www:www "$R8_STAGE/play_date.sql"
-
-art service-tracking:import-legacy-song-usage \
-  --path="$R8_STAGE/play_date.sql" \
-  --dry-run | tee "$R8_HOST_EVIDENCE/prod-play-date-dry-run.txt"
-```
-
-Stop if referenced song IDs are missing. Catalogue reconciliation must run before the real usage
-import so the reconciler can preserve the production legacy song IDs.
-
-## Phase 5 — Production maintenance window and mutation
-
-Song sync and `play_date` import are single transactions. The `.osz` directory import is
-transactional per archive, the Markdown import per entry, and song linking/media identity are
-chunked. A later failure can therefore leave completed earlier units. Save every output and rely
-on idempotent reruns/audits; do not issue compensating deletes.
-
-Plan enough time for the `.osz` directory and 101-entry archive evaluation. If the maintenance
-window would be unacceptably long, split this into separately backed-up windows at the phase
-boundaries; never let the desire for a shorter outage remove the backup/Horizon gates.
-
-### 5.1 Pause work and take two verifiable backups
-
-Enter maintenance mode first so no new HTTP upload can be accepted. Leave Horizon running until
-every already-accepted media run is terminal; otherwise pausing it can strand a `pending` or
-`started` run in the backup.
-
-```bash
-art down --retry=60
-
-dbq "
-SELECT status, COUNT(*)
-FROM media_processing_logs
-WHERE status IN ('pending', 'started', 'processing')
-GROUP BY status;
-"
-```
-
-Repeat that query until it returns no rows, while monitoring Horizon. Account separately for any
-scheduled or non-HTTP ingress that can create a run. Then pause Horizon and prove no run appeared
-in the hand-off window:
-
-```bash
-art horizon:pause
-art horizon:status
-art horizon:supervisors
-
-dbq "
-SELECT status, COUNT(*)
-FROM media_processing_logs
-WHERE status IN ('pending', 'started', 'processing')
-GROUP BY status;
-"
-```
-
-The final query must return no rows and the Horizon dashboard must show the supervisor paused.
-Now take the backups:
-
-```bash
-art backup:run --only-db
-art backup:list | tee "$R8_HOST_EVIDENCE/backup-list.txt"
-
-dc exec -T -e MYSQL_PWD="$DB_PASSWORD" mysql \
-  mysqldump --no-tablespaces --single-transaction --quick -u"$DB_USERNAME" "$DB_DATABASE" \
-  | gzip > "$R8_HOST_EVIDENCE/prod-before-r8.sql.gz"
-
-chmod 600 "$R8_HOST_EVIDENCE/prod-before-r8.sql.gz"
-gzip -t "$R8_HOST_EVIDENCE/prod-before-r8.sql.gz"
-ls -lh "$R8_HOST_EVIDENCE/prod-before-r8.sql.gz"
-```
-
-Do not continue until the encrypted application backup is visible and the private host dump
-passes `gzip -t`. The host dump must remain on the protected production host; do not copy it to a
-laptop or public file service.
-
-### 5.2 Sync songs
-
-```bash
-art service-tracking:sync-songs \
-  --path="$R8_STAGE/openlp-songs.sqlite" \
-  | tee "$R8_HOST_EVIDENCE/prod-sync-songs.txt"
-
-dbq "
-SELECT COUNT(*)
-FROM songs
-WHERE canonical_key IS NULL
-   OR canonical_key = ''
-   OR canonical_key LIKE 'legacy-song-%';
-" | tee "$R8_HOST_EVIDENCE/prod-song-canonical-gate.txt"
-```
-
-The count must be zero. Stop with the site in maintenance and Horizon paused if it is not.
-
-### 5.3 Import the complete historic `.osz` archive
-
-```bash
-art service-tracking:import-openlp-services \
-  --path="$R8_STAGE/openlp-osz" \
-  | tee "$R8_HOST_EVIDENCE/prod-openlp-services.txt"
-
-dbq "
-SELECT source, COUNT(*)
-FROM church_services
-GROUP BY source
-ORDER BY source;
-" | tee "$R8_HOST_EVIDENCE/prod-service-sources-after-openlp.txt"
-```
-
-Any failure makes the command fail but earlier archives may have committed. Retain the output,
-fix the cause, and rerun; do not delete the successful services. Review every service flagged for
-manual review before declaring the archive final. Compare the actual created/updated/review/failure
-metrics with the dry run and explain any difference caused by the now-reconciled song catalogue;
-the earlier dry run against the legacy catalogue is not by itself acceptance evidence.
-
-### 5.4 Evaluate and create-only import the Markdown OoS archive
-
-Evaluation is mutating: it writes/synchronises synthetic inbound emails and invokes the extractor.
-It is run after the backup and before `--import` so the private report can be reviewed.
-For the one-entry API preflight, replace `YYYY-MM-DD` with a resolved date selected from the
-structural report.
-
-```bash
-art oos:import-archive "$R8_STAGE/oos-archive.md" \
-  --date=YYYY-MM-DD \
-  --report="$R8_STAGE/oos-extractor-preflight.json" \
-  | tee "$R8_HOST_EVIDENCE/prod-oos-extractor-preflight.txt"
-
-dc cp "app:$R8_STAGE/oos-extractor-preflight.json" \
-  "$R8_HOST_EVIDENCE/oos-extractor-preflight.json"
-
-dc exec -T -u www app php -r '
-  $report = json_decode(file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
-  echo json_encode($report["aggregate"]["dispositions"], JSON_PRETTY_PRINT), PHP_EOL;
-' "$R8_STAGE/oos-extractor-preflight.json"
-
-art oos:import-archive "$R8_STAGE/oos-archive.md" \
-  --report="$R8_STAGE/oos-evaluate.json" \
-  | tee "$R8_HOST_EVIDENCE/prod-oos-evaluate.txt"
-
-dc cp "app:$R8_STAGE/oos-evaluate.json" \
-  "$R8_HOST_EVIDENCE/oos-evaluate.json"
-```
-
-The preflight dispositions must not contain `failed`; otherwise stop before the full evaluation.
-Privately inspect the full aggregate, blocked entries, failures and eligible plans. Then:
-
-```bash
-art oos:import-archive "$R8_STAGE/oos-archive.md" \
-  --import \
-  --report="$R8_STAGE/oos-import.json" \
-  | tee "$R8_HOST_EVIDENCE/prod-oos-import.txt"
-
-art oos:import-archive "$R8_STAGE/oos-archive.md" \
-  --import \
-  --report="$R8_STAGE/oos-idempotency.json" \
-  | tee "$R8_HOST_EVIDENCE/prod-oos-idempotency.txt"
-
-dc cp "app:$R8_STAGE/oos-import.json" \
-  "$R8_HOST_EVIDENCE/oos-import.json"
-dc cp "app:$R8_STAGE/oos-idempotency.json" \
-  "$R8_HOST_EVIDENCE/oos-idempotency.json"
-
-dc exec -T -u www app php -r '
-  $report = json_decode(file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
-  echo json_encode($report["aggregate"]["dispositions"], JSON_PRETTY_PRINT), PHP_EOL;
-' "$R8_STAGE/oos-import.json"
-
-dc exec -T -u www app php -r '
-  $report = json_decode(file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
-  echo json_encode($report["aggregate"]["dispositions"], JSON_PRETTY_PRINT), PHP_EOL;
-' "$R8_STAGE/oos-idempotency.json"
-
-dbq "
-SELECT status, COUNT(*)
-FROM inbound_emails
-WHERE message_id LIKE '%oos-archive-%'
-GROUP BY status
-ORDER BY status;
-"
-
-dbq "
-SELECT source, COUNT(*)
-FROM church_services
-GROUP BY source
-ORDER BY source;
-"
-```
-
-The first report must contain no `failed` or `import_failed` disposition. The second must contain
-no `created`, `failed` or `import_failed`; eligible occupied slots should report
-`skipped_existing`. The console summary alone is not sufficient evidence.
-
-### 5.5 Import production legacy song usage
-
-Repeat the dry run now that catalogue/service reconciliation has committed. This is the dry run
-that authorises the real usage import:
-
-```bash
-art service-tracking:import-legacy-song-usage \
-  --path="$R8_STAGE/play_date.sql" \
-  --dry-run | tee "$R8_HOST_EVIDENCE/prod-play-date-after-songs-dry-run.txt"
-
-art service-tracking:import-legacy-song-usage \
-  --path="$R8_STAGE/play_date.sql" \
-  | tee "$R8_HOST_EVIDENCE/prod-play-date.txt"
-
-dbq "
-SELECT COUNT(*)
-FROM play_date pd
-WHERE NOT EXISTS (
-    SELECT 1
-    FROM church_service_items csi
-    WHERE csi.deleted_at IS NULL
-      AND CAST(JSON_UNQUOTE(JSON_EXTRACT(csi.metadata, '$.legacy_play_date_id')) AS UNSIGNED) = pd.id
-)
-AND NOT EXISTS (
-    SELECT 1
-    FROM church_services cs
-    INNER JOIN church_service_items csi
-        ON csi.church_service_id = cs.id
-       AND csi.deleted_at IS NULL
-    WHERE cs.date = pd.date
-      AND cs.service = CASE pd.time
-          WHEN 'a' THEN 'morning'
-          WHEN 'p' THEN 'evening'
-      END
-      AND csi.song_id = CAST(pd.song_id AS UNSIGNED)
-);
-" | tee "$R8_HOST_EVIDENCE/prod-play-date-gate.txt"
-```
-
-The count must be zero. Rerunning the importer should report only existing-row/existing-song skips.
-
-### 5.6 Converge song links and praise numbers
-
-```bash
-art songs:backfill-praise-numbers --dry-run \
-  | tee "$R8_HOST_EVIDENCE/prod-praise-dry-run.txt"
-
-art service-tracking:link-songs --dry-run \
-  | tee "$R8_HOST_EVIDENCE/prod-link-songs-after-imports-dry-run.txt"
-```
-
-Praise-number updates must remain zero. Stop for unexpected link clears; otherwise run and prove
-the linker is then a no-op:
-
-```bash
-art service-tracking:link-songs \
-  | tee "$R8_HOST_EVIDENCE/prod-link-songs.txt"
-art service-tracking:link-songs --dry-run \
-  | tee "$R8_HOST_EVIDENCE/prod-link-songs-idempotency.txt"
-```
-
-The final dry run must report `Links updated = 0` and `Links cleared = 0`.
-
-### 5.7 Backfill media-processing identity
-
-```bash
-art media-processing:backfill-extracted-identity \
-  | tee "$R8_HOST_EVIDENCE/prod-media-identity.txt"
-art media-processing:backfill-extracted-identity --dry-run \
-  | tee "$R8_HOST_EVIDENCE/prod-media-identity-idempotency.txt"
-```
-
-`Would update` must be zero. The five rows with no usable metadata are accepted residue.
-
-### 5.8 Resume and verify
-
-On a successful run, leave maintenance mode and resume Horizon:
-
-```bash
-art up
-art horizon:continue
-art horizon:status
-art horizon:supervisors
-dc ps
-
-R8_FAILED_JOB_BASELINE="$(cat "$R8_HOST_EVIDENCE/failed-job-baseline.txt")"
-dbq "
-SELECT COUNT(*)
-FROM failed_jobs
-WHERE id > $R8_FAILED_JOB_BASELINE;
-" | tee "$R8_HOST_EVIDENCE/new-failed-job-count.txt"
-
-dbq "
-SELECT status, COUNT(*)
-FROM media_processing_logs
-WHERE status IN ('pending', 'started', 'processing')
-GROUP BY status;
-"
-
-art backfill:audit --json \
-  | tee "$R8_HOST_EVIDENCE/prod-backfill-audit.json"
-
-curl --fail --silent --show-error https://crockenhill.org/ > /dev/null
-```
-
-Watch the Horizon dashboard and repeat the non-terminal media query until the reconciliation and
-processing queues have drained. Stop and investigate if the failed-job count is non-zero.
-
-Require:
-
-- `songs_missing_praise_numbers = 0`;
-- `song_link_drift = 0`;
-- `songs_catalogue_missing = false`;
-- the canonical-key and `play_date` gates above both equal zero;
-- no failed import or unexpected review outcome;
-- the Horizon dashboard queues have drained, the new failed-job count is zero, and any queued
-  `.osz` reconciliation work completed successfully;
-- Horizon and the Compose services are healthy.
-
-## Phase 6 — Promote local-only sermons separately
-
-Do this after the synchronous data maintenance window. Never infer a promotion set from the net
-count difference. Promote only rows whose private ledger decision is `promote`.
-
-The 808 local legacy MP3 rows already point at verified objects on `do_spaces`. The preferred path
-is therefore a create-only database promotion with asset verification. It must not upload the MP3,
-transcribe it, run analysis again or overwrite a production sermon. Re-ingestion is the fallback
-only for a row whose object/provenance cannot be verified.
-
-### 6.0 Prove that local and production address the same Spaces location
-
-Create a non-secret location fingerprint locally. This hashes the bucket, endpoint and effective
-region; it deliberately excludes access keys and secrets:
-
-```bash
-docker compose exec -T laravel.test sh -lc '
-  printf "%s\n%s\n%s\n" \
-    "$DO_SPACES_BUCKET" \
-    "$DO_SPACES_ENDPOINT" \
-    "${DO_SPACES_REGION:-$DO_SPACES_DEFAULT_REGION}" \
-    | sha256sum
-' | awk '{print $1}' > "$R8_EVIDENCE/local-spaces-location.sha256"
-
-local_art config:show media-processing.storage \
-  | tee "$R8_EVIDENCE/local-sermon-storage-config.txt"
-local_art audit:sermon-assets --json \
-  | tee "$R8_EVIDENCE/local-sermon-assets.json"
-```
-
-The current local whole-database audit exits non-zero because one transcript is missing, but its
-audio section must still say `823 referenced`, `823 present`, `0 missing`, `0 check_errors`.
-
-Create the corresponding production evidence:
-
-```bash
-dc exec -T app sh -lc '
-  printf "%s\n%s\n%s\n" \
-    "$DO_SPACES_BUCKET" \
-    "$DO_SPACES_ENDPOINT" \
-    "${DO_SPACES_REGION:-$DO_SPACES_DEFAULT_REGION}" \
-    | sha256sum
-' | awk '{print $1}' > "$R8_HOST_EVIDENCE/prod-spaces-location.sha256"
-
-art config:show media-processing.storage \
-  | tee "$R8_HOST_EVIDENCE/prod-sermon-storage-config.txt"
-art audit:sermon-assets --json \
-  | tee "$R8_HOST_EVIDENCE/prod-sermon-assets.json"
-```
-
-Copy the production fingerprint back and compare it:
-
-```bash
-scp <production-user>@<production-host>:\
-/srv/crockenhill/storage/scratch/r8/<run-id>/prod-spaces-location.sha256 \
-  "$R8_EVIDENCE/prod-spaces-location.sha256"
-
-diff -u \
-  "$R8_EVIDENCE/local-spaces-location.sha256" \
-  "$R8_EVIDENCE/prod-spaces-location.sha256"
-```
-
-`diff` must produce no output. If it differs, stop: the objects need an explicit server-side
-bucket copy plus verification before their rows can be promoted.
-
-### 6.1 Engineering prerequisite: portable sermon promotion commands
-
-There is no safe command for this operation in the repository yet. Implement, review and deploy a
-temporary pair before any production write. The names below are the required interface, not
-commands that can be run from the current release:
+It coordinates:
+
+- song catalogue and legacy `play_date` convergence;
+- media identity backfill;
+- manifest-gated OpenLP evidence;
+- portable historic OoS assertions;
+- legacy MP3 create-only promotion;
+- historic Bundle A media results;
+- Bundle B reviewed Email/OpenLP/Livestream convergence;
+- exact closeout before deleting spent one-shot commands.
+
+## 1. Authority and ownership
+
+| Domain | Local authority | Production action |
+|---|---|---|
+| Song catalogue | Approved checksummed OpenLP songs SQLite | Deterministic catalogue sync |
+| OpenLP services | Private curation manifest over the complete raw archive | Import exact normalized assertions |
+| Historic OoS email | Validated local assertion bundle | Import assertions; no extractor call |
+| Historic recordings | Current pipeline result in private staging | Apply Bundle A; no media/AI jobs |
+| Canonical services | Final combined local Email/OpenLP/Livestream review | Apply Bundle B only on exact base hash |
+| Legacy MP3 sermons | Existing verified create-only bundle | Promote rows/assets without reprocessing |
+| Legacy song usage | Production `play_date` source identities | Import with zero-loss audit |
+| Runtime/auth state | Production | Never copy users, tokens, sessions or raw private email bodies |
+
+[Historic Media Acquisition and Result Promotion](../archived-plans/HISTORIC-ARCHIVE-IMPORT-AND-PROMOTION-2026-07-24.md)
+owns local drive processing, technical media review and Bundle A. R8 owns source evidence,
+projection, Bundle B and this production sequence.
+
+## 2. Hard stops
+
+Stop before any production write unless all are true:
+
+- R8 WP0–WP10, historic HM0–HM6 and safety packages HIR0–HIR7 are deployed;
+- focused, PHPStan, Pint, full-suite and required browser gates passed on the deployed commit;
+- `historic-import:verify-source-acquisition` passed against the exact two protected copies, and its
+  custody artifact is version 2 — version 1 artifacts were signed against a gate that never looked
+  at the disk and cannot satisfy G5/G7 (HIR4);
+- an operation exists from `historic-import:prepare-operation`, and its id and expiry are the ones
+  the approved dry runs printed;
+- the production database backup and restore procedure was tested;
+- a private non-served staging root exists for this exact run;
+- source, OpenLP manifest, OoS, legacy MP3, Bundle A and Bundle B hashes are recorded;
+- every importer dry run emits the expected plan hash;
+- Bundle A readiness proves the complete normal-pipeline graph and settled fan-outs;
+- Bundle A and Bundle B share the expected evidence/source/processing hashes;
+- explicit historic date/service identity is present for every recording;
+- processing/import ingress is blocked, accepted work is drained, and affected queues have no
+  queued, reserved or delayed jobs and no live batches;
+- affected failed jobs are snapshotted and explicitly adjudicated before Horizon is paused;
+- the production command configuration disables network extraction and historic media processing;
+- the exact local manifest and explicit production-only allowlist are present;
+- the operator has a written abort/rollback decision for conflicts.
+
+Counts are diagnostics, not authority. No file count identifies the approved OpenLP set; the
+private manifest does. This runbook deliberately states no fixed count anywhere — a number written
+here is a number that can rot, and the 2026-08-14 revision found exactly that in three places.
+
+## 3. Private staging
+
+Create one run-specific private staging root with mode `0700`; files use `0600`.
+
+Required logical layout:
 
 ```text
-sermons:export-promotion-bundle --ids=<comma-separated-local-ids> --output=<private-json-path>
-sermons:import-promotion-bundle --path=<private-json-path> [--verify-hashes] [--apply]
+<private-run-root>/
+  source-manifests/
+  song-catalogue/
+  openlp/
+  oos/
+  legacy-sermons/
+  bundle-a/
+    manifest/
+    assets/
+  bundle-b/
+  reports/
 ```
 
-Both command docblocks must state their deletion trigger: delete them with their tests after the
-R8 ledger has no unresolved/promote entries and the production idempotency run passes.
+Requirements:
 
-The versioned JSON bundle must be portable domain data, not SQL. For each selected sermon it must
-contain:
+- the root is not on the public, sermon, transcript or CDN-served disks;
+- reject symlinks, path traversal, absolute paths in bundles and files outside the run root;
+- use exact manifest entries, never a recursive wildcard as mutation authority;
+- do not use `rsync --delete` against a shared or unresolved root;
+- verify size and SHA-256 after staging and again immediately before apply;
+- retain the root through closeout and the rollback window;
+- clean only paths named by the retained run manifest.
 
-- the local ID only as audit evidence, never as the production primary key;
-- every portable sermon field, including canonical Spaces asset paths and original timestamps,
-  while omitting the local download counter and environment-specific relationships;
-- preacher name/slug and aliases needed to resolve or create the canonical production preacher;
-- the source filename, SHA-256, recorded size and globally unique processing UUID;
-- the selected processing provenance and its step history, while omitting local auto-increment IDs,
-  `owner_user_id`, `church_service_id`, `job_id`, queue state and other machine-local correlation;
-- scripture-filter book/chapter entries as derived natural values, never their IDs;
-- all thumbnail paths embedded in `thumbnail_metadata`, so they are verified as assets too.
+Local historic processing uses its own isolated private storage root. It must not write production's
+canonical asset keys.
 
-Do not copy `scripture_passage_id`, scripture-passage API payloads, scripture-filter primary keys,
-speaker profiles/samples or published service-section links. The importer must resolve an existing
-production scripture passage by the reference where possible, verify the bundled book/chapter
-entries against the current parser, and rebuild those derived filters against the new sermon ID.
+## 4. Required private ledger
 
-The importer must be dry-run by default. Its preflight must classify every bundle entry as exactly
-one of `already_present`, `create` or `conflict`, using exact source SHA-256 and canonical asset key
-before considering the non-unique date/service/content-type candidate identity. It must:
+Maintain one private ledger outside git:
 
-- reject a slug, processing UUID, asset-key or hash collision that points at a different sermon;
-- resolve preacher IDs by stable slug/name/alias, creating a minimal canonical preacher only when
-  neither slug nor name conflicts;
-- verify every referenced Spaces object before writing; `--verify-hashes` must stream and compare
-  SHA-256 rather than merely accepting an object-exists response;
-- treat local sermons 35, 36 and 37 as manual-review conflicts because they only have failed
-  provenance logs despite valid audio, and treat sermon 39's missing transcript as a conflict until
-  the object is restored or the stale local reference is deliberately cleared before export;
-- insert only `create` entries in one database transaction, preserve provenance with remapped
-  sermon IDs, and leave every existing production row untouched;
-- fail the whole batch before writes on any conflict or failed asset/FK check;
-- be idempotent: a second dry run after apply must report only `already_present` and zero changes.
+| Entry | Required identity |
+|---|---|
+| Deployment | git commit and image/release identifier |
+| Song catalogue | source file SHA-256 and sync plan hash |
+| OpenLP | manifest hash, `batch_key`, and the manifest's own `expected_counts` block copied verbatim |
+| OoS | source archive hash, assertion bundle hash and extractor fingerprint |
+| Legacy MP3 | bundle/asset hashes and selected natural identities |
+| Historic media | source corpus manifest, Bundle A hash and processing fingerprint |
+| Reviewed convergence | Bundle B hash, evidence-set hash and exact canonical hash |
+| Production allowlist | natural identity plus reason for every intentional production-only row |
+| Backups | backup identifier and restore verification |
+| Results | every dry-run/apply/idempotency report and exact final manifest |
 
-Write focused tests for create-only import, preacher remapping/creation, duplicate date identities,
-slug/path/hash/processing-UUID conflicts, missing assets, hash mismatch, transaction rollback,
-provenance remapping and the second-run idempotency result. Do not build this by repairing the SQL
-dump parser.
+Never put raw email bodies, secrets, credentials or real user IDs in the ledger.
 
-### 6.2 Export, transfer and dry-run a small approved MP3 bundle
+## 5. Local assembly and review
 
-After that release is deployed, start with a small set of approved local IDs:
+### 5.0 Source acquisition and custody (drive-day)
+
+Everything else in §5 assumes two protected copies already exist. This is how they come to exist,
+and it is the only part of the operation where a mistake means re-mounting the original. Nothing
+here touches the database.
+
+The operator half — the written acquisition procedure, the named custodian, malware tooling and the
+physical device identification — is workstream D of the final-readiness plan and is **not yet
+written**. The tooling half became executable on 2026-08-14 (F66). Do not run these commands from
+this section alone until workstream D's procedure exists.
+
+1. Mount the original read-only. Identify the physical device and filesystem, and record health and
+   read errors. Never point any importer at the original.
+2. Make two protected copies whose **failure domains differ** — not two directories on one disk.
+   Both commands below refuse copies that share a mount source and device, and refuse a copy a write
+   probe can still write to.
+3. Malware-scan in isolation and retain the checksummed report.
+4. Draft the whole-tree disposition worksheet. This is read-only against the copy and decides
+   nothing:
 
 ```bash
-PROMOTE_SERMON_IDS="<id,id,id>"
-LOCAL_SERMON_BUNDLE="$R8_EVIDENCE/legacy-sermons-batch-01.json"
-
-local_art sermons:export-promotion-bundle \
-  --ids="$PROMOTE_SERMON_IDS" \
-  --output="/var/www/html/$LOCAL_SERMON_BUNDLE"
-
-shasum -a 256 "$LOCAL_SERMON_BUNDLE" \
-  | awk '{print $1}' > "$R8_EVIDENCE/legacy-sermons-batch-01.sha256"
-
-scp "$LOCAL_SERMON_BUNDLE" \
-  <production-user>@<production-host>:/srv/crockenhill/storage/scratch/r8-input/
-scp "$R8_EVIDENCE/legacy-sermons-batch-01.sha256" \
-  <production-user>@<production-host>:/srv/crockenhill/storage/scratch/r8-input/
+vendor/bin/sail artisan historic-import:draft-source-dispositions \
+  "<evidence-copy-absolute-path>" \
+  --worksheet="acquisition/<batch-key>/dispositions.json"
 ```
 
-On production, stage the private bundle in the persisted app temp volume and verify its checksum:
+   It fails, naming the paths, on read errors, dangling or escaping symlinks and case/Unicode
+   collisions. Each of those is a source problem to fix before continuing, not a warning to note.
+
+5. Adjudicate the worksheet: set an explicit `disposition` on **every** path, and write one reason
+   per disposition class in `disposition_reasons`. Both are required — capture refuses an undecided
+   path and refuses a disposition class with no written reason. The custody artifact has no room for
+   per-path reasons, so the worksheet is retained as evidence alongside it.
+6. Write the facts file: `batch_key`, `key_id`, `physical_source` (device/volume identity,
+   filesystem, health-report digest, zero read errors, and the five proven mount facts),
+   `malware_scan`, `retention`, a `storage_identity` per copy, and the planned `capacity_plan`.
+   **The capacity plan must not declare `source_bytes`** — that total is measured from the working
+   copy, and capture refuses a hand-typed one.
+7. Capture and sign the custody artifact:
 
 ```bash
-dc cp /srv/crockenhill/storage/scratch/r8-input/legacy-sermons-batch-01.json \
-  "app:$R8_STAGE/legacy-sermons-batch-01.json"
-dc exec -T app chown www:www "$R8_STAGE/legacy-sermons-batch-01.json"
-
-dc exec -T -u www app sha256sum "$R8_STAGE/legacy-sermons-batch-01.json" \
-  | awk '{print $1}' > "$R8_HOST_EVIDENCE/legacy-sermons-batch-01.sha256"
-
-diff -u \
-  /srv/crockenhill/storage/scratch/r8-input/legacy-sermons-batch-01.sha256 \
-  "$R8_HOST_EVIDENCE/legacy-sermons-batch-01.sha256"
-
-art sermons:import-promotion-bundle \
-  --path="$R8_STAGE/legacy-sermons-batch-01.json" \
-  --verify-hashes \
-  | tee "$R8_HOST_EVIDENCE/legacy-sermons-batch-01-dry-run.txt"
+vendor/bin/sail artisan historic-import:capture-source-acquisition \
+  "<private-absolute-path>/dispositions.json" \
+  "<private-absolute-path>/acquisition-facts.json" \
+  "<evidence-copy-absolute-path>" \
+  "<working-copy-absolute-path>" \
+  --custody="acquisition/<batch-key>/custody.json"
 ```
 
-`diff` must be empty. The dry run must contain only the ledger-approved `create` entries (or an
-explained `already_present`) and zero conflicts.
+   Record the printed worksheet SHA-256 in the ledger next to the custody path. Any extended
+   attribute reported as unclaimable is a signal that one copy was made with the wrong tool —
+   investigate before proceeding.
 
-### 6.3 Apply the MP3 bundle and prove idempotency
-
-Take/record a fresh production backup, enter maintenance mode and pause Horizon using the Phase 4
-procedure. Re-run the dry run immediately before apply, then:
+8. Verify the acquisition. This is the gate; the two commands above only produce its input:
 
 ```bash
-art sermons:import-promotion-bundle \
-  --path="$R8_STAGE/legacy-sermons-batch-01.json" \
-  --verify-hashes \
+vendor/bin/sail artisan historic-import:verify-source-acquisition \
+  "<private-absolute-path>/custody.json" \
+  "<evidence-copy-absolute-path>" \
+  "<working-copy-absolute-path>" \
+  --report="acquisition/<batch-key>/acquisition-report.json"
+```
+
+All four artifacts are create-once below `storage/app/private` at mode `0600`. A re-run needs a new
+path, which is deliberate: an acquisition you can silently overwrite is not custody.
+
+**Abort conditions:** any read error, any collision, any unprotected copy, any shared failure
+domain, a capacity plan that cannot cover source plus temporary plus staging plus rollback plus the
+approved contingency, or a worksheet whose path set no longer matches the copies. Each aborts with
+zero effects and no artifact written.
+
+**Retention:** keep the original and both protected copies read-only until exact production
+acceptance plus the rollback window, and record who may later delete or return them.
+
+### 5.1 Preserve inputs
+
+1. Preserve the CBC drive and source archive.
+2. Preserve the local database before the operation and after each media batch.
+3. Verify source hashes and private manifests.
+4. Verify all configured transcription/analysis services are the intended non-mock implementations.
+5. Record code/model/prompt/schema/config fingerprints.
+
+### 5.2 Song catalogue
+
+1. Dry-run the approved song catalogue sync.
+2. Resolve every collision or rejected identity.
+3. Apply locally.
+4. Rerun and require no changes.
+5. Preserve the source and plan hashes.
+
+### 5.3 OpenLP evidence
+
+1. Inventory the complete raw archive recursively.
+2. Validate the private curation manifest against the archive. **Take every count from the
+   manifest's own `expected_counts` block and record it in the ledger; do not carry a count in from
+   this document or from a previous run.** The importer reconciles raw artifacts, byte-identical
+   duplicates, explicit exclusions, includes and corrected aliases against that block and refuses a
+   mismatch.
+3. Reject extra/missing files, path traversal, hash mismatch, duplicate logical services and
+   contradictory aliases.
+4. Dry-run and record the plan hash.
+5. Apply normalized OpenLP source records/assertions locally.
+6. Rerun and require no writes.
+
+Manual copied/deleted/renamed “curated directories” are not authority.
+
+> **Why no numbers appear here.** This runbook previously hard-coded `536/105/3/428/7`. On
+> 2026-08-14 the approved manifest (`crockenhill-openlp-curation` v3, batch
+> `openlp-curated-2026-08-13`) declared a different exclusion count, a different include count and a
+> different alias count. An operator reconciling against this document rather than against the
+> manifest would have rejected a valid archive. The manifest is versioned and hashed; this sentence
+> is not.
+
+### 5.4 Historic OoS evidence
+
+1. Extract and structurally validate the archive locally.
+2. Hold invalid/ambiguous entries for review.
+3. Export the versioned normalized assertion bundle.
+4. Verify entry/source/fingerprint hashes.
+5. Import the bundle into a clean test database with different primary keys.
+6. Require zero extractor calls and an entirely no-op second import.
+
+### 5.5 Historic recordings and Bundle A
+
+Follow the historic-media plan:
+
+1. process approved work items through the current livestream pipeline;
+2. pass manifest date/service as explicit overrides;
+3. use isolated private output storage;
+4. wait for the main chain and all fan-out outputs;
+5. run historic asset and normal-output readiness audits;
+6. complete technical media/publication review;
+7. ingest/check the final Livestream assertions;
+8. export Bundle A and verify every row/object relationship and hash;
+9. cross-database round-trip Bundle A with different primary keys;
+10. rerun export/import and require stable hash/no writes.
+
+Bundle A must include the complete durable graph: sermons/children's talks, processing log/steps,
+segments, sections, accepted Livestream `summary`/`notices`/`chapter_markers` content, permanent
+publications, `song_videos`, durable artifacts and assets. It does not carry canonical review
+state.
+
+#### The manifest is immutable for the life of a batch
+
+The approved manifest's hash determines the plan hash, and the plan hash names the batch's private
+storage root (`historic-batches/<plan-hash>`) and every manifest item's dispatch identity. Amending
+the manifest — adding a discovered recording, correcting a date, changing an exclusion — changes all
+three. That is by design: a different manifest is a different approved batch.
+
+Consequences to plan for before starting a bulk pass:
+
+- Recordings already processed under the superseded manifest keep their old batch root. They are
+  **not** reprocessed, and the existence checks skip them, but they can no longer be exported in the
+  same Bundle A as anything processed afterwards.
+- `historic:export-processing-results` refuses a mixed selection and names which runs belong to which
+  plan hash. Export each plan hash as its own Bundle A, with its own `--batch-hash`, and converge
+  them as separate pairs.
+- So: settle the manifest before the pass. If an amendment is genuinely unavoidable mid-pass, export
+  the completed portion as its own Bundle A **first**, while its runs are still the only ones in the
+  selection, then amend and start the next batch.
+
+This is the §13.1 completion gate doing its job — `discovered = included + excluded` is a statement
+about one approved manifest, not about whatever the drive happened to hold on a given day.
+
+### 5.6 Final combined review and Bundle B
+
+Only after Email, OpenLP and Livestream evidence is complete:
+
+1. run the deterministic projector;
+2. resolve every multi-source conflict and planned-only/observed-only anomaly;
+3. complete a final Manual canonical review **only on the services that require one** — see the
+   warning below;
+4. require zero pending/stale proposals and unexplained review states;
+5. export Bundle B and the exact ordered local manifest;
+6. verify Bundle A/B source, evidence and pre-review hashes agree;
+7. rerun and require stable hashes/no writes.
+
+Do not treat earlier technical media review as final canonical review.
+
+> **Do not review every multi-source service.** `ChurchServiceCanonicalFinalization` has two values,
+> and the auditor treats them as opposites. For a service exported as `manual`,
+> `ChurchServiceConvergenceAuditor` requires the named `review_uuid`, a completed session, a matching
+> `resulting_canonical_hash` and `reviewed_canonical_revision == canonical_revision`. For a service
+> exported as `automatic` it asserts that **no** review ever completed against it and that
+> `reviewed_canonical_revision` is null.
+>
+> So a completed human review on an automatically finalised service is not harmless diligence — it
+> is an audit failure, and one that cannot be undone by reviewing more. The bundle exporter records
+> which services are which; work that list, not "every multi-source service". This runbook's
+> previous instruction predated automatic finalisation.
+
+### 5.7 Legacy MP3 and `play_date`
+
+Retain the existing create-only, natural-key, asset-verified legacy sermon bundle flow and the
+production-derived `play_date` import. Before production:
+
+- classify every local-only sermon candidate;
+- require preacher/scripture/asset provenance;
+- resolve duplicate natural identities;
+- preserve the production song-usage baseline;
+- prove all dry runs are idempotent.
+
+The abandoned `storage/app/sermon-patch.sql` must never be applied or regenerated.
+
+## 6. Production preflight
+
+1. Deploy the exact approved commit.
+2. Verify migrations and application health.
+3. Confirm backup/restore evidence.
+4. Block new processing/import ingress and drain all accepted work.
+5. Prove the affected queues have no queued, reserved or delayed jobs and no live batches.
+6. Snapshot and explicitly adjudicate affected failed jobs, then pause Horizon.
+7. Create and permission the private run staging root.
+8. Stage exact manifests, sources, Bundle A, Bundle B and assets.
+9. Verify every staged hash and fingerprint.
+10. Run every importer in dry-run mode.
+11. Record all plan hashes and classifications.
+12. Compare them with the approved local ledger.
+13. Abort on unexpected `create`, `conflict`, extractor/media call or field difference.
+
+No production apply begins until the entire operation—not merely the first batch—passes preflight.
+
+### 6.1 Implemented bundle commands
+
+All paths below must be private and must refer to the exact retained rehearsal artifacts.
+Substitute the recorded values; do not reconstruct hashes during the production window.
+
+Neither export takes a `--fingerprint`. Bundle A reads the processing fingerprint back out of the
+runs it is exporting, so the bundle records the configuration that actually produced the media rather
+than whatever was typed at the prompt. Bundle B then reads both the media-bundle hash and that same
+fingerprint out of Bundle A. Convergence and the auditor refuse any pair whose fingerprints do not
+hash-match, so there is deliberately no way to supply them independently.
+
+`--batch-hash` must equal the approved manifest hash that authorised the runs' staging context; the
+exporter refuses otherwise.
+
+Export Bundle A after readiness and technical review pass:
+
+```bash
+vendor/bin/sail artisan historic:export-processing-results \
+  --processing-ids="<comma-separated-processing-uuids>" \
+  --batch-hash="<approved-manifest-sha256>" \
+  --output="<private-absolute-path>/bundle-a.json"
+```
+
+Export Bundle B only after final combined canonical review, pointing it at the exact Bundle A file
+written above:
+
+```bash
+vendor/bin/sail artisan service-tracking:export-convergence \
+  --service-ids="<comma-separated-reviewed-service-ids>" \
+  --batch-hash="<approved-manifest-sha256>" \
+  --media-bundle="<private-absolute-path>/bundle-a.json" \
+  --output="<private-absolute-path>/bundle-b.json"
+```
+
+For each matching Bundle A/Bundle B service index, validate the pair and record the printed plan
+hash. This command performs no database or asset writes without `--apply`:
+
+```bash
+vendor/bin/sail artisan service-tracking:converge-historic-service \
+  "<private-absolute-path>/bundle-a.json" \
+  "<private-absolute-path>/bundle-b.json" \
+  --media-index=<zero-based-index> \
+  --convergence-index=<zero-based-index>
+```
+
+The plan hash is bound to both exact bundle hashes and both service indexes. Any artifact or index
+change requires a fresh dry run and approval.
+
+**Omitting both indexes is not a narrower run — it is `--all`.** The command treats a missing
+`--media-index` *and* `--convergence-index` as a whole-batch plan over every matching service. Supply
+both or neither deliberately; a half-typed invocation is refused, but a fully untyped one is the
+largest possible operation.
+
+The dry run prints the operation id, the plan hash, the expiry **and the exact apply invocation to
+copy**. Use that printed line rather than assembling §7's template by hand: it already carries the
+three bound values, and hand-assembly is where a wrong index or a renewed expiry gets introduced.
+
+## 7. Production apply
+
+1. Apply the song catalogue sync.
+2. Apply legacy `play_date` and media-identity convergence where their individual gates pass.
+3. Import OpenLP normalized evidence through the manifest-gated importer.
+4. Import OoS normalized evidence with network extraction disabled.
+5. Promote approved legacy MP3 bundles.
+6. For each affected natural service identity, run the convergence orchestrator in one outer
+   database transaction:
+   - allocate production identities and copy/verify assets into production-canonical paths;
+   - create/remap the complete Bundle A media graph;
+   - ingest Livestream assertions and service content;
+   - run the projector over complete Email/OpenLP/Livestream evidence;
+   - require the pre-review hash to equal Bundle B's reviewed local base;
+   - apply Bundle B's Manual revision and review decisions;
+   - link sections/publications through assertion and stable bundle identities;
+   - run strict per-service media, canonical and public-song-usage database gates;
+   - dispatch no jobs/external calls and emit events only after the outer commit.
+7. Run cross-service exact media/canonical audits.
+8. Rerun every source and bundle; require all `already_present`/no-op.
+
+For each approved service, apply only the exact dry-run token. **All three of `--operation-id`,
+`--expires-at` and `--plan-hash` are required** — the command refuses `--apply` without them, and
+each must be the value the approved dry run printed, not a value composed at the prompt:
+
+```bash
+vendor/bin/sail artisan service-tracking:converge-historic-service \
+  "<private-absolute-path>/bundle-a.json" \
+  "<private-absolute-path>/bundle-b.json" \
+  --media-index=<zero-based-index> \
+  --convergence-index=<zero-based-index> \
+  --operation-id="<operation-id-from-the-approved-dry-run>" \
+  --expires-at="<iso-8601-expiry-from-the-approved-dry-run>" \
   --apply \
-  | tee "$R8_HOST_EVIDENCE/legacy-sermons-batch-01-apply.txt"
-
-art sermons:import-promotion-bundle \
-  --path="$R8_STAGE/legacy-sermons-batch-01.json" \
-  --verify-hashes \
-  | tee "$R8_HOST_EVIDENCE/legacy-sermons-batch-01-idempotency.txt"
-
-art audit:sermon-assets --json \
-  | tee "$R8_HOST_EVIDENCE/prod-sermon-assets-after-batch.json"
-
-dbq "SELECT COUNT(*) FROM sermons WHERE preacher_id IS NULL;"
+  --plan-hash="<recorded-dry-run-plan-hash>"
 ```
 
-The second importer run must report zero creates/updates/conflicts, and the importer must report
-that every expected scripture-filter entry is present. Review every new public page, audio URL,
-preacher and scripture reference, then resume the site/Horizon and verify health as in Phase 5.
-Promote further small batches only after this one passes. The preacher query must remain zero; the
-audio audit must have zero missing/check errors.
+The dry run prints all three; copy them from its output. An expired plan is refused rather than
+renewed — a plan that has outlived its window has outlived the state it was approved against, so the
+remedy is a fresh dry run and a fresh approval, never a later `--expires-at`.
 
-### 6.4 Stage an approved historic-video batch
+`--all` applies every matching service in manifest order under one operation, and `--resume`
+continues a run from the private operation ledger after an interruption. Neither is a substitute for
+the per-service dry run: the plan hash still binds both bundle hashes and both service indexes.
 
-Video records that do not have a verified portable Spaces-backed record still use their original
-media and the current pipeline. Stage only selected source files:
+Expected success output identifies the natural service identity, canonical hash and created-asset
+count. Stop on the first non-zero exit. Do not generate a replacement token during an apply run.
+
+A failure at any per-service step rolls back all database writes for that service and removes only
+final assets created by that attempt from its exact manifest. Never overwrite different existing
+content.
+
+## 8. Exact verification
+
+Aggregate counts do not prove convergence. The final audit compares, per natural service identity:
+
+- ordered canonical item identities;
+- type, title, reference and song canonical identity;
+- service summary, notices and chapter markers;
+- planned/observed occurrence state;
+- contributing source assertion hashes and field authority;
+- Manual revision/review decision;
+- processing UUID/source/fingerprint;
+- sermon and children’s-talk identities;
+- segments, sections and their remapped relationships;
+- published `song_videos`;
+- durable artifacts and asset hashes;
+- public song-usage eligibility.
+
+The audit exits non-zero for:
+
+- missing, extra or reordered items;
+- aggregate-equal but item-different services;
+- pending/stale proposals or unexplained review state;
+- missing/extra media rows or assets;
+- local IDs, staging paths or runtime correlation in production durable state;
+- any unapproved local/production difference;
+- any unexpected production extraction, AI or video-processing call.
+
+Intentional production-only fixtures/live services require the private natural-key allowlist and
+reason. Counts are never an allowlist.
+
+Run the exact Bundle B comparison after all services apply and again after the required no-op
+rerun:
 
 ```bash
-LOCAL_VIDEO_BATCH="storage/scratch/r8-input/historic-videos/batch-01"
-mkdir -p "$LOCAL_VIDEO_BATCH"
-
-# Place only the selected video source files in this directory.
-(
-  cd "$LOCAL_VIDEO_BATCH"
-  find . -type f -print | LC_ALL=C sort | while IFS= read -r source_file
-  do
-    shasum -a 256 "$source_file"
-  done
-) > "$R8_EVIDENCE/historic-videos-batch-01.sha256"
-
-ssh <production-user>@<production-host> \
-  'umask 077; mkdir -p /srv/crockenhill/storage/scratch/r8-input/historic-videos/batch-01'
-rsync -a "$LOCAL_VIDEO_BATCH/" \
-  <production-user>@<production-host>:/srv/crockenhill/storage/scratch/r8-input/historic-videos/batch-01/
-scp "$R8_EVIDENCE/historic-videos-batch-01.sha256" \
-  <production-user>@<production-host>:/srv/crockenhill/storage/scratch/r8-input/historic-videos-batch-01.sha256
+vendor/bin/sail artisan service-tracking:audit-convergence \
+  "<private-absolute-path>/bundle-b.json" \
+  --media-bundle="<private-absolute-path>/bundle-a.json" \
+  --operation-id="<operation-id>" \
+  --report="r8/<run-identity>/convergence-audit.json"
 ```
 
-On production:
+Pass `--media-bundle` so the media graph and asset equality are audited in the same pass rather than
+left to a separate gate, and `--operation-id` so the result is recorded as a closeout measurement
+against the operation instead of an unbound report. Afterwards, prove the retained report and its
+ledger binding rather than trusting the exit code you saw at the time:
 
 ```bash
-dc exec -T -u www app mkdir -p "$R8_STAGE/historic-videos/batch-01"
-dc cp /srv/crockenhill/storage/scratch/r8-input/historic-videos/batch-01/. \
-  "app:$R8_STAGE/historic-videos/batch-01/"
-dc exec -T app chown -R www:www "$R8_STAGE/historic-videos"
-
-dc exec -T -u www app sh -lc '
-  cd "$1"
-  find . -type f -print | LC_ALL=C sort | while IFS= read -r source_file
-  do
-    sha256sum "$source_file"
-  done
-' sh "$R8_STAGE/historic-videos/batch-01" \
-  > "$R8_HOST_EVIDENCE/historic-videos-batch-01.sha256"
-
-diff -u \
-  /srv/crockenhill/storage/scratch/r8-input/historic-videos-batch-01.sha256 \
-  "$R8_HOST_EVIDENCE/historic-videos-batch-01.sha256"
+vendor/bin/sail artisan service-tracking:audit-convergence \
+  "<private-absolute-path>/bundle-b.json" \
+  --operation-id="<operation-id>" \
+  --verify-closeout
 ```
 
-`diff` must produce no output. Do not stage the whole historic archive.
+The command is read-only. It exits non-zero and emits dotted field paths for canonical item/order
+differences, service-content drift, evidence-set drift, missing/incomplete review sessions,
+pending/stale proposals, `needs_review`, or reviewed-revision mismatch. Bundle A readiness,
+media-graph and asset equality remain separate hard gates owned by the historic-processing
+inventory/importer; a passing Bundle B audit does not replace them.
 
-### 6.5 Historic video batch
+## 9. Rollback
 
-Use the existing historic-video runbook pattern: dry-run first, then one serial production item
-before any larger batch.
+Before resuming ingress:
+
+- stop on the first failed hard gate;
+- preserve reports, manifests, hashes and application logs;
+- roll back the affected service transaction;
+- clean only newly-created final assets named by that attempt's manifest;
+- leave verified private staging intact;
+- restore the database when a committed cross-service invariant cannot be repaired safely;
+- rerun the exact audit after restore.
+
+Object storage and database rollback are separate. Do not delete a final object merely because its
+row rolled back; first prove it was created by this attempt and is not referenced by an existing
+record.
+
+## 10. Closeout
+
+Do not resume normal operation or delete one-shot commands until:
+
+- every approved source is applied or explicitly excluded;
+- OpenLP accounting reconciles exactly against the approved manifest's `expected_counts`;
+- Bundle A contains every required normal-pipeline output;
+- Bundle A's evidence reproduces Bundle B's reviewed base;
+- every service finalised as `manual` has a completed review session whose
+  `resulting_canonical_hash` and `reviewed_canonical_revision` match, and every service finalised as
+  `automatic` has **no** completed review session and a null `reviewed_canonical_revision`;
+- zero actionable archive emails remain, and every deferred inbound email reached the terminal
+  `processed` state with a non-null `processed_at` — `dispatched` is a queue handoff, not an outcome
+  (HIR6);
+- zero pending/stale proposals remain;
+- every planned-only/observed-only anomaly is adjudicated;
+- exact local/production manifests match, except recorded accepted differences;
+- public song usage has zero unapproved loss;
+- every source/bundle rerun is no-op;
+- no unexpected production extraction/media-processing call occurred;
+- production health, public sermon, song and members-only children's-talk smoke checks pass;
+- backup, ledger and private hashes are retained;
+- staging cleanup is scheduled after the rollback window.
+
+Closeout is a command, not a judgement. Verify and retain the operational evidence, then the
+recovery evidence, rather than asserting either:
 
 ```bash
-art sermons:import-historic-videos \
-  --dir="$R8_STAGE/historic-videos/batch-01" \
-  --dry-run
+vendor/bin/sail artisan historic-import:verify-operational-closeout \
+  "<operation-id>" "<private-absolute-path>/operational-evidence.json"
 
-art sermons:import-historic-videos \
-  --dir="$R8_STAGE/historic-videos/batch-01" \
-  --parallel=1 \
-  --limit=1
+vendor/bin/sail artisan historic-import:verify-recovery \
+  "<operation-id>" "<private-absolute-path>/recovery-evidence.json" \
+  --artifact="<artifact-id>=<verification-path>"
 ```
 
-See [LLM structure promotion soak](llm-structure-promotion-soak.md) for staging, disk-space and
-end-to-end review details. Keep this importer through R12's bulk backfill.
+Both artifacts are signed and version 2. Version 1 recovery evidence cannot satisfy the repaired
+gate (HIR5), and the resolver refuses two artifact ids that resolve to one inode — an on-host and an
+off-host restore must be two objects.
 
-### 6.6 Manual and children's-talk records
-
-Use the supported admin/upload flow for genuinely metadata-only records and children's talks.
-The legacy MP3 batch importer is a sermon importer; do not silently coerce a children's talk into
-the sermon content type. Preserve manual title/preacher/scripture decisions explicitly.
-
-### 6.7 Sermon completion gate
-
-Regenerate both environment row/key/duplicate manifests after each completed batch. For every
-local row, record the production sermon ID and source checksum or the explicit discard decision.
-The gate is not equal total counts; it is:
-
-- no unresolved local-only candidate;
-- every promoted asset exists on its configured production disk;
-- every promoted record has a non-null `preacher_id`;
-- duplicates in both environments have been deliberately resolved or accepted;
-- tape digitisation is declared final before deleting `LegacySermonImporter`.
-
-## Phase 7 — Local end state
-
-Exact numeric IDs, complete processing history, queue history and synthetic email cache rows do
-not need to match. Each promoted legacy MP3 does need one portable provenance log so its source
-hash and automated origin survive. The intended local convergence is:
-
-- identical source hashes for songs and historic OoS;
-- equivalent song `canonical_key` values;
-- equivalent service `(date, service)` coverage from the source archives;
-- every valuable local-only sermon promoted or deliberately retained/discarded;
-- zero local song-link drift after its own source imports.
-
-Do not restore an unsanitized production backup locally. It contains authentication data, real
-email bodies/headers, webhook data, operational paths and error context. There is currently no
-purpose-built sanitized snapshot tool. Until one is designed, prefer the same source imports plus
-private natural-key manifests. Keep the pre-convergence local backup until R8 closes.
-
-The production `play_date` usage may remain an intentional local difference. A future local refresh
-must use a purpose-built, sanitized domain export with explicit ID remapping; that is not part of
-this one-shot run.
-
-### 7.1 Compare the resulting domain keys
-
-Capture the local keys after all local source imports:
+**Release is a separate authorised act after closeout, not part of the import.** Imported sermons
+and song videos land quarantined on the private disk; publishing them is
+`historic-import:release-batch` against its own signed authorisation, gated on the operation being
+`Complete`. Run it with `--dry-run` first, which verifies everything and publishes nothing:
 
 ```bash
-local_dbq "
-SELECT canonical_key
-FROM songs
-WHERE deleted_at IS NULL
-ORDER BY canonical_key;
-" | LC_ALL=C sort -u > "$R8_EVIDENCE/local-song-keys.txt"
-
-local_dbq "
-SELECT CONCAT_WS('|', DATE_FORMAT(date, '%Y-%m-%d'), service)
-FROM church_services
-GROUP BY date, service
-ORDER BY date, service;
-" | LC_ALL=C sort -u > "$R8_EVIDENCE/local-service-keys.txt"
+vendor/bin/sail artisan historic-import:release-batch \
+  "<private-absolute-path>/release-authorisation.json" --dry-run
 ```
 
-Capture the equivalent production files in the production shell:
+Under D10 one person may hold the release-owner, verifier and rollback-owner roles; the names are
+accountability fields and are not compared for uniqueness.
 
-```bash
-dbq "
-SELECT canonical_key
-FROM songs
-WHERE deleted_at IS NULL
-ORDER BY canonical_key;
-" | LC_ALL=C sort -u > "$R8_HOST_EVIDENCE/prod-song-keys.txt"
+Only then update remainder R8, delete commands whose docblock triggers are satisfied and archive
+this runbook with the two plans.
 
-dbq "
-SELECT CONCAT_WS('|', DATE_FORMAT(date, '%Y-%m-%d'), service)
-FROM church_services
-GROUP BY date, service
-ORDER BY date, service;
-" | LC_ALL=C sort -u > "$R8_HOST_EVIDENCE/prod-service-keys.txt"
-```
+## 11. Command surface and what this runbook still does not cover
 
-Copy the production files into `$R8_EVIDENCE`:
+The deployed surface is larger than the sequence above. This table exists so a missing step is
+visible rather than silent; **a command with no runbook step is not approved for the production
+window**, and assembling one at the prompt is what §C7 of the final-readiness plan forbids.
 
-```bash
-scp <production-user>@<production-host>:\
-/srv/crockenhill/storage/scratch/r8/<run-id>/prod-song-keys.txt \
-  "$R8_EVIDENCE/prod-song-keys.txt"
-scp <production-user>@<production-host>:\
-/srv/crockenhill/storage/scratch/r8/<run-id>/prod-service-keys.txt \
-  "$R8_EVIDENCE/prod-service-keys.txt"
-```
+| Command | Covered here | Note |
+|---|---|---|
+| `historic-import:draft-source-dispositions` | §5.0 | New 2026-08-14 (F66) |
+| `historic-import:capture-source-acquisition` | §5.0 | New 2026-08-14 (F66) |
+| `historic-import:verify-source-acquisition` | §5.0 | The acquisition gate |
+| `service-tracking:sync-songs` | §5.2 | |
+| `service-tracking:import-openlp-services` | §5.3 | |
+| `oos:import-archive` | §5.4 | |
+| `sermons:import-historic-videos` | §5.5 | Needs a video curation manifest **that nothing builds** |
+| `historic:export-processing-results` | §6.1 | Bundle A |
+| `service-tracking:export-convergence` | §6.1 | Bundle B |
+| `service-tracking:converge-historic-service` | §6.1, §7 | |
+| `service-tracking:audit-convergence` | §8, §10 | |
+| `historic-import:verify-operational-closeout` | §10 | |
+| `historic-import:verify-recovery` | §10 | |
+| `historic-import:release-batch` | §10 | Post-closeout, separately authorised |
+| `historic-import:prepare-operation` | **no step** | Produces the operation id and expiry §7 requires |
+| `historic-import:provision-rehearsal-database` | **no step** | Rehearsal only; reprovision before every staging run |
+| `historic-import:enrich-scripture-passages` | **no step** | HIR3: outcomes must be settled before Bundle A export |
+| `historic-import:row-manifest` | **no step** | Exact row membership for a disposable restore |
+| `audit:historic-import-assets` | **no step** | Retained-artifact audit |
+| `services:generate-corpus-membership` | **no step** | F53/PR26 exact per-batch membership certification |
+| `service-tracking:promotion-budget` | **no step** | F58 production-window measurement |
+| `service-tracking:import-historic-song-usage-reports` | **no step** | Hymn lane, F61/F62 |
+| `service-tracking:reproject-current-era` | **no step** | Current-era re-projection after the evidence back-fill |
 
-Then record both sides of each comparison:
+### What still blocks approval of this document
 
-```bash
-comm -23 "$R8_EVIDENCE/local-song-keys.txt" "$R8_EVIDENCE/prod-song-keys.txt" \
-  > "$R8_EVIDENCE/song-keys-local-only.txt"
-comm -13 "$R8_EVIDENCE/local-song-keys.txt" "$R8_EVIDENCE/prod-song-keys.txt" \
-  > "$R8_EVIDENCE/song-keys-prod-only.txt"
+Correcting the errors above does not make this runbook production authority. Outstanding, in the
+order they gate:
 
-comm -23 "$R8_EVIDENCE/local-service-keys.txt" "$R8_EVIDENCE/prod-service-keys.txt" \
-  > "$R8_EVIDENCE/service-keys-local-only.txt"
-comm -13 "$R8_EVIDENCE/local-service-keys.txt" "$R8_EVIDENCE/prod-service-keys.txt" \
-  > "$R8_EVIDENCE/service-keys-prod-only.txt"
-```
-
-Song differences after the identical catalogue sync and service differences inside the imported
-historic source range require an explicit explanation. Record intentional local fixtures,
-production-only live services and the production-only `play_date` usage as allowed differences.
-Source hashes alone are not a parity result.
-
-## Remaining non-data R8 checks
-
-- `PreacherCutoverCommand`: passed; production null `preacher_id` count is zero. Recheck after
-  sermon promotion.
-- `ConvertJpgToWebp`: delete the command, but do not run it for real. The remaining JPGs are
-  classified live assets/counterparts, not a conversion backlog.
-- `MeetingMigratePhotosCommand`: mapped folders produced zero migrations and zero errors. Resolve
-  the `sunday-services` folder-to-current-meeting mapping and visually verify the relevant public
-  pages before deleting its legacy folders/service.
-- `FixUploadDirectories`: do not run it as a test. Mounted runtime roots are writable; confirm no
-  cron, systemd or provisioning process invokes `upload:fix-directories`.
-- `ImportOpenLpDirectoryCommand`: keep until the complete `.osz` source set has been imported and
-  reviewed in production and declared final.
-- `ImportOosArchiveCommand`: keep until the Markdown import/idempotency run passes in production and
-  the archive is declared final.
-- `HistoricVideoImporter`: keep until R12 completes.
-
-## Failure and rollback
-
-For an interrupted chunked/per-archive run, retain the output and rerun only after understanding
-the failure. Song linking, media identity and the import commands are designed for repeatable
-postcondition checks. Do not manually delete rows to make counts look right.
-
-At a failed production gate, stop further mutations and keep Horizon paused while deciding whether
-to retry or restore. Do not leave the public site in maintenance mode unattended, but do not run
-`art up` merely to shorten the outage: the partial state must first be explicitly judged safe for
-public reads. If it is safe and the decision is deferred, bring the site up; resume Horizon only
-after confirming that queued reconciliation or processing jobs are also safe against that state.
-
-For a semantically incorrect successful production mutation:
-
-1. Pause Horizon and enter maintenance mode.
-2. Stop all further imports and preserve command output/reports.
-3. Identify every legitimate write made after the pre-run backup. A whole-DB restore will remove
-   those writes too.
-4. Use the already-tested restore procedure and the exact private backup recorded for this run.
-5. Re-run migrations/health checks, leave maintenance mode, resume Horizon and re-verify the site.
-
-Do not improvise the restore command during the incident. A code/image rollback does not undo
-committed data.
-
-Pipeline-based sermon imports also create queue work and assets in Spaces. A database restore alone
-is not a complete rollback for those imports: cancel/drain the processing runs first, then
-reconcile storage artifacts against the restored database with the existing asset-audit tooling.
-The portable MP3 bundle is different: it must create no object and queue no work, so roll it back
-through the database only and never delete its shared pre-existing Spaces objects.
-
-## R8 closeout checklist
-
-- [ ] Source SQLite, `.osz`, Markdown, Tape Index, portable sermon bundles and any fallback-media
-      checksums recorded privately.
-- [ ] Complete `.osz` archive imported/reviewed in production and rehearsed locally.
-- [ ] Markdown OoS import and idempotency rerun passed in production.
-- [ ] Song canonical-key count is zero in production and local.
-- [ ] Production `play_date` accounting count is zero.
-- [ ] Production and local song-link drift are zero.
-- [ ] Production media-identity dry run reports `Would update = 0`.
-- [ ] Local-only sermon ledger has no unresolved entries.
-- [ ] Local and production Spaces location fingerprints match; promoted MP3 hashes/sizes pass.
-- [ ] Portable promotion bundle second dry run reports only already-present/no-op entries.
-- [ ] Every promoted sermon asset and relationship has been reviewed.
-- [ ] Preacher null count remains zero after sermon promotion.
-- [ ] Meeting `sunday-services` photo mapping and external upload-directory automation checks closed.
-- [ ] Horizon, health checks and public smoke check pass.
-- [ ] Only staged temp copies are removed; original source archives and private backups are retained.
-- [ ] Aggregate counts, artifact date/label and completion dates recorded in the R8 plan; source
-      hashes and raw evidence remain private.
+1. **No per-step expected output, exit code, evidence captured, abort condition or rollback action.**
+   §C2 requires all five for every step; most steps here have prose only.
+2. **No T-minus preparation, ingress/admin/deploy freeze, queue and scheduler snapshot, or
+   per-checkpoint admission sequence.**
+3. **No decision tree** for source or hash mismatch, low disk, timeout or live work, failed job,
+   provider rate or cost breach, database or object failure, expired token, plan drift, concurrent
+   edit and missed deadline. Which cases stop, resume, compensate or restore must be written down
+   before the window, never improvised inside it.
+4. **No measured timings.** §E2's stratified calibration has not run, so no step here carries a
+   duration and the window cannot be budgeted.
+5. **The eight commands above with no step.**
+6. **Never rehearsed verbatim.** D10 removed the second-operator walkthrough; the verbatim rehearsal
+   is what replaces it, and it is the stronger half — a reader can miss a wrong command, executing
+   the document as written cannot. Until that rehearsal happens with timings and retained reports,
+   this document is a draft.

@@ -1,29 +1,34 @@
 <?php
 
+use App\Enums\SermonService;
 use App\Http\Controllers\Admin\SermonThumbnailCandidateController;
+use App\Http\Controllers\Admin\ServiceArtifactAudioController;
 use App\Http\Controllers\Admin\ServiceSectionCandidateMediaController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\CalendarController;
-use App\Http\Controllers\ChildrensCornerController;
 use App\Http\Controllers\LandingPageController;
+use App\Http\Controllers\LegacyTalkRedirectController;
 use App\Http\Controllers\MeetingController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\PageController;
 use App\Http\Controllers\PodcastFeedController;
+use App\Http\Controllers\PublicChurchServiceController;
 use App\Http\Controllers\PublicSongListController;
 use App\Http\Controllers\SermonAssetController;
 use App\Http\Controllers\SermonController;
 use App\Http\Controllers\SitemapController;
+use App\Http\Controllers\SongVideoController;
+use App\Http\Middleware\RedirectAbsorbedSermon;
 use App\Livewire\Admin\CalendarEvents\EditCalendarEvent;
 use App\Livewire\Admin\CalendarEvents\ListCalendarEvents;
+use App\Livewire\Admin\ChurchServices\AddToService;
 use App\Livewire\Admin\ChurchServices\ListChurchServices;
+use App\Livewire\Admin\ChurchServices\ListHeldSermonRuns;
 use App\Livewire\Admin\ChurchServices\ListSongs;
 use App\Livewire\Admin\ChurchServices\ManageChurchService;
-use App\Livewire\Admin\ChurchServices\ReviewInbox;
+use App\Livewire\Admin\ChurchServices\ReviewChurchServiceProposalQueue;
 use App\Livewire\Admin\ChurchServices\ShowChurchService;
 use App\Livewire\Admin\ChurchServices\ShowSong;
-use App\Livewire\Admin\ChurchServices\SubmitEmailText;
-use App\Livewire\Admin\ChurchServices\UploadChurchService;
 use App\Livewire\Admin\MediaUpload;
 use App\Livewire\Admin\Meetings\CreateMeeting;
 use App\Livewire\Admin\Meetings\EditMeeting;
@@ -41,8 +46,10 @@ use App\Livewire\Admin\Users\CreateUser;
 use App\Livewire\Admin\Users\EditUser;
 use App\Livewire\Admin\Users\ListUsers;
 use App\Models\MediaProcessingLog;
+use App\Support\ChristmasEvents;
 use Illuminate\Support\Facades\Route;
 use Spatie\Health\Http\Controllers\HealthCheckResultsController;
+use Symfony\Component\HttpFoundation\Response;
 
 /*
 |--------------------------------------------------------------------------
@@ -59,13 +66,35 @@ Route::get('/', [LandingPageController::class, 'home'])->name('home');
 
 // Special pages route
 Route::view('/christmas', 'full-width-pages.christmas')->name('pages.christmas');
+Route::get('/christmas/christmas-holiday-hopes', function (): Response {
+    foreach (ChristmasEvents::upcoming() as $event) {
+        if ($event['slug'] === 'christmas-holiday-hopes') {
+            return response()->view('full-width-pages.christmas-holiday-hopes', ['event' => $event])
+                ->header('Cache-Control', 'no-store');
+        }
+    }
+
+    return redirect()->route('pages.christmas')->header('Cache-Control', 'no-store');
+})->name('pages.christmas-holiday-hopes');
 
 // Full width pages
 Route::view('/christ', 'full-width-pages.christ')->name('pages.christ');
-Route::get('/christ/childrens-corner', [ChildrensCornerController::class, 'index'])->middleware('childrens-corner.access')->name('childrens-corner.index');
-Route::get('/christ/childrens-corner/{sermon:slug}', [ChildrensCornerController::class, 'show'])->middleware('childrens-corner.access')->name('childrens-corner.show');
+Route::get('/christ/childrens-corner', [LegacyTalkRedirectController::class, 'childrensCorner']);
+Route::get('/christ/childrens-corner/{slug}', [LegacyTalkRedirectController::class, 'childrensTalk'])
+    ->middleware('throttle:public-not-found');
+Route::get('/christ/sermons/{path?}', [LegacyTalkRedirectController::class, 'sermons'])->where('path', '.*');
 Route::get('/church', [LandingPageController::class, 'church'])->name('pages.church');
 Route::get('/community', [LandingPageController::class, 'community'])->name('pages.community');
+
+Route::middleware(['service-tracking.enabled', 'auth', 'verified'])->prefix('church/services')->name('church.services.')->group(function () {
+    Route::get('', [PublicChurchServiceController::class, 'index'])->name('index');
+    Route::get('{date}/{service}', [PublicChurchServiceController::class, 'show'])
+        ->where([
+            'date' => '[0-9]{4}-[0-9]{2}-[0-9]{2}',
+            'service' => implode('|', array_column(SermonService::cases(), 'value')),
+        ])
+        ->name('show');
+});
 
 // High priority redirect that needs to be processed early
 Route::permanentRedirect('whats-on/buzz-club', '/community/buzz-club');
@@ -77,8 +106,8 @@ Route::get('/meetings/{meeting}/events', [CalendarController::class, 'eventsForM
 // Community meetings - always loads a Meeting (which gets content from its related Page)
 Route::get('/community/{meeting:slug}', [MeetingController::class, 'show'])->name('meetings.show');
 
-// Sermon routes
-Route::group(['prefix' => 'christ/sermons'], function () {
+// Talk routes: every talk type, sermons first. Route names keep the `sermons.` prefix.
+Route::group(['prefix' => 'christ/talks', 'middleware' => [RedirectAbsorbedSermon::class]], function () {
     Route::get('/', [SermonController::class, 'index'])->name('sermons.index');
     Route::get('all', [SermonController::class, 'all'])->name('sermons.all');
     Route::get('preachers', [SermonController::class, 'preachers'])->name('sermons.preachers');
@@ -109,7 +138,7 @@ Route::group(['prefix' => 'christ/sermons'], function () {
         ->name('sermons.audio');
 
     // No auth middleware: access control is enforced inside SermonAssetController
-    // via canAccessChildrensCorner(), which also handles the public-release toggle.
+    // via SermonExposurePolicy::canAccessType(), which also handles the public-release toggle.
     Route::get('/{sermon:slug}/video', [SermonAssetController::class, 'serveVideo'])
         ->middleware('throttle:media-video')
         ->name('sermons.video');
@@ -189,32 +218,39 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
         ->where('variant', 'overlay|card|plain')
         ->name('sermons.thumbnails.preview');
 
+    // Recording upload remains available when service tracking is disabled.
+    Route::get('/services/upload-recording', MediaUpload::class)->name('services.upload-recording');
+
     // Church Services
     Route::middleware('service-tracking.enabled')->group(function () {
         Route::get('/services', ListChurchServices::class)->name('services.index');
-        Route::get('/services/inbox', ReviewInbox::class)->name('services.inbox');
+        Route::get('/services/held', ListHeldSermonRuns::class)->name('services.held');
+        Route::get('/services/proposals', ReviewChurchServiceProposalQueue::class)->name('services.proposals');
+        Route::redirect('/services/inbox', '/admin/services')->name('services.inbox');
+        Route::get('/services/add', AddToService::class)->name('services.add');
         Route::get('/services/create', ManageChurchService::class)->name('services.create');
-        Route::get('/services/upload', UploadChurchService::class)->name('services.upload');
-        Route::get('/services/upload-recording', MediaUpload::class)->name('services.upload-recording');
+        Route::redirect('/services/upload', '/admin/services/add?intent=plan')->name('services.upload');
         Route::get('/recordings/{processingLog:processing_id}/sermon-segment', SermonSegmentReview::class)
             ->name('recordings.sermon-segment');
-        Route::get('/services/submit-email', SubmitEmailText::class)->name('services.submit-email');
+        Route::redirect('/services/submit-email', '/admin/services/add?intent=plan')->name('services.submit-email');
         // Retired queue pages (P3.4/P5): triage moved to the review inbox, editing
         // to the service workbench. URLs 302 so bookmarks keep working.
-        Route::redirect('/services/review', '/admin/services/inbox')->name('services.review');
-        Route::redirect('/services/inbound-emails', '/admin/services/inbox?filter=emails')->name('services.inbound-emails');
-        Route::redirect('/services/section-publications', '/admin/services/inbox?filter=sections')->name('services.section-publications');
-        Route::redirect('/services/processing/review', '/admin/services/inbox?filter=segments')->name('services.processing.review.index');
+        Route::redirect('/services/review', '/admin/services')->name('services.review');
+        Route::redirect('/services/inbound-emails', '/admin/services')->name('services.inbound-emails');
+        Route::redirect('/services/section-publications', '/admin/services')->name('services.section-publications');
+        Route::redirect('/services/processing/review', '/admin/services')->name('services.processing.review.index');
         Route::get('/services/processing/{processingLog}/review', function (MediaProcessingLog $processingLog) {
             return redirect()->route('admin.recordings.sermon-segment', $processingLog->processing_id);
         })->name('services.processing.review');
         Route::get('/services/songs', ListSongs::class)->name('services.songs.index');
         Route::get('/services/songs/{song}', ShowSong::class)->name('services.songs.show');
+        Route::get('/recordings/{processingLog:processing_id}/service-audio', ServiceArtifactAudioController::class)
+            ->name('recordings.service-audio');
         Route::get('/services/section-publications/{serviceSection}/preview/audio', [ServiceSectionCandidateMediaController::class, 'serveAudio'])
             ->name('services.section-publications.preview-audio');
         Route::get('/services/section-publications/{serviceSection}/preview/video', [ServiceSectionCandidateMediaController::class, 'serveVideo'])
             ->name('services.section-publications.preview-video');
-        Route::get('/services/{churchService}/edit', ManageChurchService::class)->name('services.edit');
+        Route::redirect('/services/{churchService}/edit', '/admin/services/{churchService}?edit=1')->name('services.edit');
         Route::get('/services/{churchService}', ShowChurchService::class)->name('services.show');
     });
 
@@ -237,6 +273,10 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
 Route::middleware(['auth', 'verified'])->prefix('church/members')->group(function () {
     Route::get('', MemberController::class)->name('members.home');
 });
+
+Route::get('church/song-videos/{songVideo}', SongVideoController::class)
+    ->middleware(['auth', 'verified', 'service-tracking.enabled'])
+    ->name('church.song-videos.show');
 
 Route::middleware(['auth', 'verified'])->prefix('church/songs')->name('church.songs.')->group(function () {
     Route::middleware('service-tracking.enabled')->group(function () {
@@ -271,5 +311,5 @@ if (app()->isLocal()) {
 }
 
 // Catch-all dynamic page routes (these must be last!)
-Route::get('/{area}', [PageController::class, 'showPage'])->where('area', '(?!_dusk)[^/]+')->name('pages.showArea');
-Route::get('/{area}/{slug}', [PageController::class, 'show'])->where('area', '(?!_dusk)[^/]+')->name('pages.showPublic');
+Route::get('/{area}', [PageController::class, 'showPage'])->where('area', '(?!_dusk)[^/]+')->name('pages.show.area');
+Route::get('/{area}/{slug}', [PageController::class, 'show'])->where('area', '(?!_dusk)[^/]+')->name('pages.show.public');

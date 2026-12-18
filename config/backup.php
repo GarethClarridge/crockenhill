@@ -34,9 +34,6 @@ return [
                 'include' => [
                     // Medialibrary-managed files and site assets (local-only).
                     storage_path('app/public'),
-                    // Member-only sermon assets moved OFF Spaces by
-                    // MoveSermonToPrivateStorage — the local copy is the only copy.
-                    storage_path('app/private'),
                     // Google service-account credentials for calendar sync.
                     storage_path('app/google-calendar'),
                     // BritishEnglishConverter external word list.
@@ -51,9 +48,6 @@ return [
                 'exclude' => [
                     // Transient thumbnails/uploads inside the public disk.
                     storage_path('app/public/temp'),
-                    // Publication candidates; purged after 48 h by
-                    // media:cleanup-unpublished-section-assets.
-                    storage_path('app/private/section-publications'),
                 ],
 
                 /*

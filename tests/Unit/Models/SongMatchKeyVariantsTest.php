@@ -59,9 +59,15 @@ class SongMatchKeyVariantsTest extends TestCase
                 'input' => 'all creatures of our god and king,',
                 'expected' => 'all creatures of our god and king',
             ],
-            'digit runs stay separated' => [
+            // The catalogue writes "Bless the Lord, O my soul (10000 reasons)"; a heard or
+            // emailed "10,000" must reach the same key rather than "10 000".
+            'digit-group comma dropped' => [
                 'input' => '10,000 Reasons',
-                'expected' => '10 000 reasons',
+                'expected' => '10000 reasons',
+            ],
+            'separate numbers stay separated' => [
+                'input' => 'Psalms 23, 24 and 121',
+                'expected' => 'psalms 23 24 and 121',
             ],
             'strips OpenLP @ search text' => [
                 'input' => 'He Will Hold Me Fast@when i fear my faith will fail',
@@ -144,6 +150,18 @@ class SongMatchKeyVariantsTest extends TestCase
             'strips OpenLP @ search text' => [
                 'input' => 'O Jesus I Have Promised@F9',
                 'expected' => ['o jesus i have promised', 'oh jesus i have promised'],
+            ],
+            'title with a leading "The" (949, canary 12)' => [
+                'input' => 'The Man of Sorrows',
+                'expected' => ['the man of sorrows', 'man of sorrows'],
+            ],
+            'title with "The" but not as a word' => [
+                'input' => 'Therefore the Redeemed',
+                'expected' => ['therefore the redeemed'],
+            ],
+            '"The" alone keeps its only key' => [
+                'input' => 'The',
+                'expected' => ['the'],
             ],
         ];
     }
