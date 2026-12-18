@@ -49,10 +49,19 @@ class LivestreamChurchServiceProjectionService
      */
     public function project(MediaProcessingLog $processingLog, bool $refining = true): array
     {
+        // A queued pass can predate retirement. A supersession ranking alone is
+        // reversible after song matching, so only an explicit retirement is final.
+        $current = $processingLog->fresh();
+        if ($current?->retirementRecord() !== null) {
+            return $this->skipped('Run is retired', $current->church_service_id);
+        }
+
         // An operator excluded this run, which may have removed its service. A
         // retry or re-detection must not bring that service back.
-        if ($processingLog->isExcluded()) {
-            return $this->skipped("Run is excluded ({$processingLog->exclusionReason()})");
+        if ($current?->isExcluded() || $processingLog->isExcluded()) {
+            $reason = $current?->exclusionReason() ?? $processingLog->exclusionReason();
+
+            return $this->skipped("Run is excluded ({$reason})");
         }
 
         $identity = $this->identityResolver->resolve($processingLog);

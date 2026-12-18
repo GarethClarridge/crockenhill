@@ -150,6 +150,7 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
             ['type' => ServiceSectionType::Song, 'title' => 'Amazing Grace', 'confidence' => 0.95],
         ]);
         $first = $this->service->project($earlier);
+        $queuedRetry = $earlier->fresh();
         $earlier->putRetirement(['recorded_by' => 'operator', 'note' => 'test', 'lane' => 'historic']);
         $earlier->forceFill(['superseded_at' => now()])->save();
 
@@ -161,6 +162,11 @@ class LivestreamChurchServiceProjectionServiceTest extends TestCase
 
         $churchService = ChurchService::query()->findOrFail($first['church_service_id']);
 
+        $revisions = $churchService->sourceRecords()->count();
+        $retry = $this->service->project($queuedRetry);
+        $this->assertFalse($retry['projected']);
+        $this->assertStringContainsString('retired', $retry['reason']);
+        $this->assertSame($revisions, $churchService->sourceRecords()->count());
         $this->assertSame([], $churchService->mergeProposals()->where('status', 'pending')->get()->all());
         $this->assertSame(['How Great Thou Art'], $churchService->items()->pluck('title')->all());
     }
