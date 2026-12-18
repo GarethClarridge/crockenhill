@@ -6,15 +6,17 @@ admin), the projector notices, printed pieces and social graphics.
 Part A is the brand: how the church looks and sounds. It applies everywhere.
 Part B is how the website is built in this Laravel 13 + Livewire 4 + Tailwind v4 project.
 
-> **Status (2026-11-17).** This guide combines the website guide with the style built for the
-> animated notices. Its brand rules are the target; the site does not match them yet. See
-> [§B11 Moving the site to this guide](#b11-moving-the-site-to-this-guide) for the order of work and
-> for which parts of `docs/plans/DESIGN-SYSTEM-REFRESH-2026-07-20.md` this replaces.
+> **Website status (18 December 2026) — migration has not started.** Part A and the visual
+> specifications in Part B describe the destination. See [B11](#b11-moving-the-site-to-this-guide)
+> for the rollout and the parts of the July plan it replaces.
 >
-> **Until B11 step 1 lands, the B3 tokens and the Montserrat font do not exist in
-> `resources/css/app.css`.** Until that migration, website changes should use the tokens and
-> fonts already in `resources/css/app.css` (including Lato and Oswald), without introducing new
-> uses of gradients, patterns or rounded cards that this guide retires.
+> **For changes today**, use the shared components, variants, fonts (Lato and Oswald) and tokens
+> already shipped in `resources/css/app.css` and `resources/views/components/`. Reuse their
+> existing appearance without copying legacy effects into new markup. Follow B2 and the current
+> checklist in B12. The B13 examples are for migrated components only.
+>
+> **During rollout**, each B11 PR updates this status, the frontend skill and the gallery for the
+> components it migrates. Continue using the shipped styles on every other surface.
 
 ---
 
@@ -52,7 +54,7 @@ Church.
 ```
 
 - Montserrat 800, letter-spacing −0.035em, line-height 0.98, left-aligned.
-- White on `black`. Reverse (black on white) is acceptable in print.
+- White on `black` or over the homepage photograph with the protection in A6. Reverse (black on white) is acceptable in print.
 - Never on one line, never without the full stop, never in a colour, never outlined, never with
   effects.
 - Clear space: at least the height of the capital C on every side.
@@ -99,12 +101,19 @@ Neutrals: `black` `#000000`, `ink` `#0C1A1C` (a teal-black), `stone-600` `#5B676
 
 ### Grounds
 
-Every piece uses one ground, one text colour and one accent, sometimes two. Choose the ground by
-the kind of content and keep that choice consistent; never pick one at random.
+Use one ground, one text colour and one accent per composition. The table gives defaults for
+standalone notices. For the website, apply these rules in order.
+
+1. Reserve feedback colours for their B7 meanings in controls, alerts and status badges.
+2. Use white or paper, ink and teal for everyday pages. Use gold for emphasis on deep grounds.
+3. A section colour can identify the page header. On a listing, keep a consistent card style.
+   Reserve the wider palette for featured events and campaigns. Pick the main subject once and
+   inherit it across that campaign. For example, a children's Christmas evening service uses
+   Christmas crimson throughout, with the audience and time written out.
 
 | Ground | Text | Accent | Used for |
 | --- | --- | --- | --- |
-| `black` | `white` | `gold-500` | Wordmark, hero, welcome, section dividers |
+| `black` | `white` | `gold-500` | Wordmark, hero fallback, welcome, section dividers |
 | `teal-800` | `cream` | `gold-500` | The house ground: general information, what to expect, calls to action |
 | `teal-900` | `cream` | `gold-500`, `teal-500` (large) | Header, footer, deep panels |
 | `ink` | `cream` | `gold-500`, `teal-500`, `crimson-500` | Groups, studies, columns of detail |
@@ -113,7 +122,7 @@ the kind of content and keep that choice consistent; never pick one at random.
 | `crimson-500` | `ink` | `cream` (shapes) | Notices that need attention |
 | `coral-800` | `cream` | `gold-500` | Hospitality (Coffee Cup) |
 | `damson-800` | `cream` | `gold-500`, `damson-500` (large) | Social events, refreshments |
-| `teal-500` | `ink` | `gold-500`, `coral-500` (shapes) | Children and families |
+| `teal-500` | `ink` | `gold-500` and `coral-500` (decorative shapes only) | Children and families |
 | `moss-800` | `cream` | `gold-500` | Schedules and dates |
 | `gold-500` | `ink` | `cream` (shapes) | Wayfinding, practical signs |
 | `paper` / `white` | `ink` | `teal-700`, `crimson-800` | Long reading, editorial pages |
@@ -121,30 +130,57 @@ the kind of content and keep that choice consistent; never pick one at random.
 
 ### Contrast
 
-Measured WCAG ratios. **Small text (under 24px) needs 4.5:1; large text, rules, focus rings and
-control borders need 3:1.**
+Use at least 4.5:1 for text below 24px and 3:1 for larger text, focus indicators and essential
+control boundaries. This house rule also applies to bold type. Decorative marks carry no meaning.
+Measure against the adjacent surface, including the page outside an offset focus outline.
 
-- **Safe for small text:** cream on every 800/900 ground and on `ink` (6.8–16); white on black (21);
-  `gold-500` on black (11.3), ink (9.6), teal-900 (6.1), teal-800 (4.6), navy-900 (7.0), navy-700
-  (5.0), damson-800 (7.1), crimson-800 (6.6), coral-800 (4.9) and moss-800 (4.6); ink on every 500
-  bright (4.6–9.6) and every tint (14+); each hue's 800 on its own tint (6.7–10.7); `teal-700` on
-  white (6.5) or paper (5.5); `stone-600` on white (5.9) or paper (5.0).
-- **Large text only (24px and up):** `gold-500` on teal-700 (3.5); cream on teal-500 (3.1) and
-  crimson-500 (3.5); `teal-500` on teal-900 (3.8), `navy-500` on navy-900 (3.9), `damson-500` on
-  damson-800 (3.7), `rose-300` on crimson-800 (3.8), `moss-500` on moss-800 (3.3); `crimson-500` on
-  paper (3.3).
-- **Shapes only, never text:** `teal-500` on teal-800 (2.9) and `coral-500` on coral-800 (3.0).
-- **Never text:** `gold-500` on white or paper (1.9). `stone-300` is for decorative dividers only:
-  at 1.6 on white and 1.3 on paper it is too faint for input borders.
+Ratios below use the A4 hex values and WCAG relative luminance. Classify before rounding.
+Use the text column for labels, times and details whenever the accent falls short. Check any
+other combination, including hover states and photographs, before use.
+
+| Ground | Text | Gold accent | Other accent |
+| --- | --- | --- | --- |
+| `black` | `white` 21.00 | `gold-500` 11.29 | — |
+| `ink` | `cream` 15.95 | `gold-500` 9.57 | `teal-500` 5.21 |
+| `teal-900` | `cream` 10.13 | `gold-500` 6.08 | `teal-500` 3.31 (large) |
+| `teal-800` | `cream` 7.63 | `gold-500` 4.58 | — |
+| `teal-700` | `cream` 5.81 | `gold-500` 3.48 (large) | — |
+| `navy-900` | `cream` 11.74 | `gold-500` 7.04 | `navy-500` 3.91 (large) |
+| `navy-700` | `cream` 8.33 | `gold-500` 4.99 | — |
+| `damson-800` | `cream` 11.80 | `gold-500` 7.08 | `damson-500` 3.67 (large) |
+| `crimson-900` | `cream` 12.60 | `gold-500` 7.56 | — |
+| `crimson-800` | `cream` 11.02 | `gold-500` 6.61 | `rose-300` 3.78 (large) |
+| `coral-800` | `cream` 8.22 | `gold-500` 4.93 | — |
+| `gold-800` | `cream` 6.82 | `gold-500` 4.09 (large) | — |
+| `moss-800` | `cream` 7.67 | `gold-500` 4.60 | — |
+| `white` | `ink` 17.79 | `gold-500` 1.86 (decorative) | `teal-700` 6.48 |
+| `paper` | `ink` 15.00 | `gold-500` 1.57 (decorative) | `teal-700` 5.46 |
+| `cream` | `ink` 15.95 | `gold-500` 1.67 (decorative) | `teal-700` 5.81 |
+| `teal-500` | `ink` 5.21 | `gold-500` 1.84 (decorative) | — |
+| `teal-100` | `teal-800` 7.14 | `gold-500` 1.56 (decorative) | — |
+| `navy-500` | `ink` 5.31 | `gold-500` 1.80 (decorative) | — |
+| `navy-100` | `navy-900` 10.61 | `gold-500` 1.51 (decorative) | — |
+| `damson-500` | `ink` 4.96 | `gold-500` 1.93 (decorative) | — |
+| `damson-100` | `damson-800` 10.73 | `gold-500` 1.52 (decorative) | — |
+| `crimson-500` | `ink` 4.58 | `gold-500` 2.09 (decorative) | — |
+| `crimson-100` | `crimson-800` 9.90 | `gold-500` 1.50 (decorative) | — |
+| `coral-500` | `ink` 5.80 | `gold-500` 1.65 (decorative) | — |
+| `coral-100` | `coral-800` 7.58 | `gold-500` 1.54 (decorative) | — |
+| `gold-500` | `ink` 9.57 | — | — |
+| `gold-100` | `gold-800` 6.71 | `gold-500` 1.64 (decorative) | — |
+| `moss-500` | `ink` 6.79 | `gold-500` 1.41 (decorative) | — |
+| `moss-100` | `moss-800` 7.27 | `gold-500` 1.58 (decorative) | — |
+
+For secondary copy, `stone-600` on white or paper clears 4.5:1. Reserve `stone-300` for decoration.
+Use `stone-600` for essential public field boundaries on white or paper.
 
 ### Rules
 
-- `gold-500` is the one accent that appears everywhere. Use it for the single thing that should be
+- `gold-500` is the shared accent across the brand. Use it for the single thing that should be
   noticed: a highlight block, a time, a marker, the main button on a dark ground.
 - On `gold-500`, text is always `ink` or `black`, never cream or white.
-- Flat colour only: no gradients, no drop shadows, no transparency on text.
-- No more than three colours in one piece (the ground, the text and one accent), plus a second
-  accent at most.
+- Use flat fills and opaque text. See A6 for photographic overlays and B3 for floating controls.
+- No more than three colours in one piece (the ground, the text and one accent), excluding photographs.
 - For long reading use `paper` or `white` with `ink`. Keep the strong grounds for heroes, cards,
   bands and section breaks.
 
@@ -158,7 +194,7 @@ comes from weight, never from a second typeface.
 - **Light italic is the counterpoint:** 300 italic for the first word of a two-part headline
   ("*Next* **Sunday**", "*Concise* **Theology**").
 - **Labels:** 700, uppercase, letter-spacing 0.22em, small.
-- **Body text:** 500 with line-height 1.5–1.6. Montserrat is wide, so body text on the web is at
+- **Body text:** 500 with line-height 1.5–1.6. Montserrat is wide, so public prose is at
   least 18px. Use 600–700 for short descriptions on coloured grounds.
 - **Times and key details:** 800, often in the accent colour; use `font-feature-settings: 'tnum' 1`
   for columns of times.
@@ -192,10 +228,13 @@ headline 130–360, key details 60–150, body 44–76, labels 34–40.
 - **Geometric pictures:** objects built from circles, rectangles and simple paths in two or three
   flat colours (the cup from above, the mugs, the clock, the setting sun, the open Bible with its
   ribbon). No clip-art, and no icons that mix outlines and fills.
-- **Photographs** are welcome on the website (people, the building, events) but stay photographs:
-  full-bleed or in a square-cornered frame. Text goes on a solid ground beside or overlapping the
-  photo, never on the photo behind a gradient scrim.
-- **No** rounded cards, card shadows, gradient buttons or gradient text.
+- **Photographs** show the people, building and life of the church. The homepage hero and card
+  headers may carry live white text over an image. Keep faces clear and place a dark scrim
+  (uniform or graduated) behind the full text area. Check the lightest patch beneath each line
+  at every crop, including wrapped titles and hover states. A text shadow alone is insufficient.
+- For unpredictable images, use a solid backing or keep the title on the card below the image.
+  Keep text readable on a solid fallback while the image loads and if it fails.
+- Avoid rounded cards, decorative shadows, gradient buttons and gradient text.
 
 ## A7. Layout
 
@@ -222,13 +261,15 @@ Motion is part of the identity, but it must never make text harder to read.
 - **Once revealed, text stays still.** Only background shapes keep moving.
 - **No** fades as the main idea, no flashing, no parallax on scroll.
 - Respect `prefers-reduced-motion`: show the finished state with no movement.
-- On the web, reveal on first view only and never delay content a visitor is waiting for.
+- On the web, reserve expressive motion for the homepage hero and occasional campaign features.
+  Show essential information and actions immediately. Keep ordinary cards, prose, listings and
+  admin screens still. Use static backgrounds on the web. Projector loops stay on the projector.
 
 ## A9. Do not
 
 - Put the wordmark on one line, drop its full stop or colour it.
 - Number lists for decoration (01 / 02 / 03).
-- Use gradients, shadows, rounded cards or more than three colours at once.
+- Use decorative gradients or shadows, rounded cards or more than three designed colours at once.
 - Set small text in a large-only pair (A4 Contrast).
 - Animate text that people are trying to read.
 - Introduce a colour that is not in the palette. Need a new one? Add a step to an existing ramp
@@ -310,8 +351,7 @@ Shared admin components (all on `/dev/components`):
 
 ### Colour
 
-Every palette colour from A4 is a `@theme` variable with the `cbc-` prefix, so it never collides
-with Tailwind's own `teal`, `gold` and so on:
+Use Tailwind white and prefix the remaining A4 colours with `cbc-` to avoid collisions.
 
 ```css
 @theme {
@@ -339,9 +379,13 @@ Old names map to new ones. Keep them as aliases until no template uses them, the
 | `cbc-teal-light` | `cbc-teal-500` |
 | `cbc-teal` | `cbc-teal-700` |
 | `cbc-teal-dark` | `cbc-teal-800` |
-| `cbc-teal-deeper`, `cbc-teal-darkest` | `cbc-teal-900` |
+| `cbc-teal-deeper` | `cbc-teal-900` |
 | `cbc-crimson` | `cbc-crimson-800` |
 | `cbc-rose-muted` | `cbc-rose-300` |
+
+Keep `cbc-teal-darkest` at `#134e4a` during migration. Replacing its uses with `cbc-teal-900`
+(`#0f4143`) is a visible change to review with each component. Retain campaign-specific Christmas
+tokens until their artwork and templates have been reviewed together.
 
 **Admin neutrals:** admin screens keep Tailwind's `gray-*` scale for borders, table stripes and
 secondary text. Public pages use `cbc-paper`, `cbc-cream`, `white`, `cbc-stone-*` and `cbc-ink`.
@@ -355,15 +399,14 @@ secondary text. Public pages use `cbc-paper`, `cbc-cream`, `white`, `cbc-stone-*
 ```
 
 Self-host `Montserrat-Variable.woff2` and `Montserrat-Italic-Variable.woff2` in `resources/fonts/`
-with `font-weight: 100 900` and `font-display: swap`. Delete the Lato and Oswald faces and
-`--font-display`. During migration, `--font-display` can point at the same stack so `font-display`
-classes keep working.
+with `font-weight: 100 900` and `font-display: swap`. Point `--font-display` at the same stack
+during migration. Remove the old faces and alias only after checking all consumers.
 
 ### Radius, shadow, rules
 
 - Radius: `rounded-none` everywhere; `rounded-full` only for circles.
-- Shadow: none on public pages. Admin may use a single 1px border to separate surfaces, not a
-  shadow.
+- Use rules or borders to separate surfaces. A restrained shadow is acceptable on a floating
+  menu or dialog when a border alone does not separate it clearly from the page.
 - Rule: `border-t-[5px]` in the accent colour above a block of text or between rows.
 
 ### Spacing
@@ -375,10 +418,10 @@ Use Tailwind's scale. The brand steps map to it as: 8px `2`, 16px `4`, 24px `6`,
 
 - Page title (public): headline style, left-aligned, `font-extrabold tracking-[-0.03em]
   leading-[1.02]` at `text-[clamp(2.25rem,5vw,3.5rem)]`.
-- `<x-h2>`: title or headline style, left-aligned, with a 5px `gold-500` or hue-matched rule above.
+- `<x-h2>`: title or headline style, left-aligned, with a decorative 5px `gold-500` or hue-matched rule above.
   It replaces the current centred gradient text and rounded bar.
 - `<x-h3>`: title style, `ink` on light grounds.
-- Labels above headings: label style, accent colour.
+- Labels above headings: label style, using the A4 text colour or a small-text-safe accent.
 - Body: `prose` with the typography plugin themed to Montserrat 500, 18px, line-height 1.6, `ink`
   text, `teal-700` links (underlined), headings 800.
 - Admin page heading: title style.
@@ -405,24 +448,25 @@ Use `<x-button>` (link or button) and `<x-form-button>` (form submit/action). Sq
 | Variant | Look | Use |
 | --- | --- | --- |
 | `primary` | `teal-800` ground, `cream` text; hover `teal-900` | Main action on light grounds |
-| `feature` | `gold-500` ground, `ink` text; hover `cream` ground, `ink` text | Main action on dark or coloured grounds (hero, bands, cards) |
+| `feature` | `gold-500` ground, `ink` text; hover `cream` ground, `ink` text | Main action on deep grounds (hero, bands, cards) |
 | `secondary` | 2px outline in the current text colour, transparent ground; hover fills | Second action beside a primary or feature |
-| `outline` | 1px `gray-300` border, white ground, `gray-700` text | Neutral admin action |
+| `outline` | 1px `gray-500` border, white ground, `gray-700` text | Neutral admin action |
 | `ghost` | text only, hover `gray-100` | Toolbar and inline actions |
 | `danger` | `crimson-800` ground, `cream` text; hover `crimson-900` | Destructive |
 | `warning` | `gold-500` ground, `ink` text | Caution |
 | `success` | `moss-800` ground, `cream` text | Confirmation |
 
 `featureOutline` is removed (it was identical to `secondary`). Focus ring on every variant: 3px
-`gold-500` on dark grounds, 3px `teal-700` on light, with a 2px offset.
+`gold-500` on dark grounds, 3px `teal-700` on light, with a 2px offset. Choose by the surrounding surface. On bright
+backgrounds use `ink`. Check the indicator against the actual adjacent colour.
 
 ### Inputs and form controls
 
 Use `<x-input>`, `<x-select>`, `<x-textarea>`, `<x-toggle>`. They include label, hint and error
 states, loading indicators and clearable inputs.
 
-- Square corners, 1px `gray-300` border (`cbc-stone-600` where the border must reach 3:1 on a
-  public form), `teal-700` focus ring.
+- Square corners, 1px `cbc-stone-600` border on public forms or `gray-500` in admin. Use the
+  same focus treatment as buttons.
 - Errors in `crimson-800` text with a 5px `crimson-500` rule on the left of the field, never colour
   alone.
 - Livewire: `wire:model.live` where immediate feedback is intended.
@@ -431,12 +475,12 @@ states, loading indicators and clearable inputs.
 
 - **Public cards** (`<x-page-card>`, `<x-sermon-card>`, `<x-clickable-card>`,
   `<x-calendar-event-card>`, and the children's talk card): square, no shadow, no border radius. Either:
-  - a **colour ground** from A4 (event cards: ground by kind of event), with label, heavy headline
-    and "day ● time" in the accent; or
+  - a **colour ground** from A4 (event cards: follow the campaign guidance in A4), with label, heavy headline
+    and "day ● time" in a contrast-safe colour; or
   - a **white or paper card with a 5px rule on top** in the section's colour, for listings where
     many cards sit together (sermons).
-- Cards with a photo: photo in a square frame on top, text on the card's ground below. No dark
-  gradient overlay.
+- Photo headers may keep the title over the image using A6. Allow long sermon titles to wrap
+  without clipping. Keep metadata and actions on a solid surface below.
 - **`<x-card>`** (admin and utility surface): white, 1px `gray-200` border, square.
 - Placeholder images: replace the low-poly teal artwork with a flat ground and, where helpful, a
   geometric picture (A6).
@@ -454,8 +498,10 @@ The home page and Christmas use `black` and `crimson-800` respectively.
 
 ### Hero
 
-`black` ground, the wordmark as live text, one line beneath, the chevron field behind, one
-`feature` button. Text arrives by masked reveal (A8).
+Keep a real congregation photograph prominent. The stacked white wordmark can sit over the
+photograph with the A6 scrim or alongside it on black. Make Sunday service times and a clear
+“Plan your visit” action easy to find without waiting for animation. Keep the three statements
+from A2 as section headings with accessible links. Compare both compositions on mobile and desktop.
 
 ### Header and footer
 
@@ -471,7 +517,7 @@ rows, on `teal-800` or `moss-800`.
 
 - Wrapper `overflow-x-auto`; table `min-w-full divide-y divide-gray-200`.
 - Header `bg-gray-50`, label style (`text-xs uppercase tracking-[0.22em] font-bold`).
-- Row hover `hover:bg-gray-50`. Badges use a 100 tint with its 800 text, square.
+- Row hover `hover:bg-gray-50`. Badges use the A4 tint/text pairs, square.
 
 ## B7. Interaction
 
@@ -487,7 +533,8 @@ rows, on `teal-800` or `moss-800`.
 
 ### Feedback states
 
-- Inline alerts and toasts: a 100 tint ground with its 800 text and a 5px rule in the hue's 500
+- Inline alerts and toasts: the A4 tint/text pair (navy-900 on navy-100 for information)
+  and a decorative 5px rule in the hue’s 500
   (moss for success, crimson for error, gold for warning, navy for information).
 - `wire:loading` spinners on async actions; progress bars as solid `teal-700` fills, square.
 
@@ -498,12 +545,12 @@ rows, on `teal-800` or `moss-800`.
   Alpine elements.
 - Visible focus on every control (B6).
 - Keyboard operation for every interactive control.
-- Every text/ground pair from A4's safe list; nothing under 4.5:1 below 24px.
-- Never colour alone for meaning: pair it with a word, an icon or a rule.
+- Meet A4 contrast on every surface, including photographs, focus, hover and error states.
+- Never colour alone for meaning: pair it with a word or a recognisable icon with an accessible name.
 
 ## B9. Public and admin
 
-**Public:** the full brand. Wordmark, colour grounds, big type, motion on arrival.
+**Public:** the full brand. Wordmark, colour grounds, big type and selective motion (A8).
 
 **Admin:** same font, palette and square shapes, nothing else. Neutral gray surfaces, `teal-800`
 primary buttons, dense readable tables, compact filters, a consistent top row of title + primary
@@ -513,15 +560,15 @@ action + filters + table. No colour grounds, no reveals.
 
 - **One typeface.** The wordmark and the notices are Montserrat. A single family keeps the site,
   notices and print visibly one church, and weight alone gives enough hierarchy.
-- **18px body.** Montserrat is wider and rounder than Lato. At 18px with 1.6 line-height it reads
-  comfortably for older readers; smaller sizes lose that.
+- **18px body.** Start with Montserrat 500 at 18px and 1.6 line-height for public prose.
+  Check the result with older readers and adjust weight and spacing if needed.
 - **Flat colour instead of texture and gradients.** It projects well, prints well, matches the
   notices and is easier to keep consistent than a set of gradients.
 - **A palette grown from the old one.** Teal, navy and crimson are the church's existing colours.
   The new hues sit between them, so the site gains range without looking like a different
   organisation.
 - **Gold as the one accent.** One warm colour against deep teal, navy and crimson tells the eye
-  where to look, and it is legible on every deep ground.
+  where to look, and use it for text only where A4 allows.
 - **Left-aligned text.** Left alignment is easier to read for paragraphs and matches the notices.
   A heading centred over left-aligned text looks detached from it.
 - **Shared button and form components.** Focus rings, loading states and variant colours only stay
@@ -545,40 +592,51 @@ This guide supersedes parts of `docs/plans/DESIGN-SYSTEM-REFRESH-2026-07-20.md`:
 | 2.4 Header nav-link extraction | Still needed, unchanged |
 | 2.5 Token retirement | Replaced by B3's rename table |
 | 3.1 One prose rail, paragraphs left | Kept; headings are now left too |
-| 3.2 Hero bold Oswald + keep typewriter | Replaced by the black wordmark hero (decision below) |
+| 3.2 Hero bold Oswald + keep typewriter | Keep photography and the stacked wordmark. Compare motion options below |
 | 4 Retint placeholder artwork | Dropped: low-poly art is replaced with flat grounds |
-| 5 Docs truth-up | Done by this guide; the skill and gallery still need updating |
+| 5 Docs truth-up | Done by this guide; keep the skill and gallery in sync at each step |
 | "No new fonts or colours outside `cbc-*`" | Lifted: Montserrat and the A4 palette are the new set |
 
-**Open decision:** in July the typewriter hero was kept. This guide's hero uses the wordmark with a
-masked reveal. Confirm before the hero is changed.
+**Before rollout**, compare desktop and mobile prototypes with the current site using real content.
+Montserrat is settled across public pages, long-form reading and admin. Tune its weight, spacing
+and size against a long article, a sermon listing with long titles and the service workbench.
+Compare the two photographic hero layouts in B6. Check service times and directions are easy to
+find. Decide whether to retain the typewriter, use a brief reveal or keep the wordmark still.
+Review the proposed section colours against a mixed event listing.
 
-Suggested order, one PR each, each with Playwright baselines regenerated and reviewed by eye:
+Keep the ordinal correction independent. For each visual PR, review the Playwright comparisons
+before accepting new baselines and update the status note, frontend skill and gallery together.
 
-1. Tokens and fonts: add the A4 palette and Montserrat to `@theme`, alias old names (B3). No
-   visual change except type.
-2. Buttons, inputs and focus rings (B6).
-3. Header, footer and hero; remove `bg-cbc-pattern` and `.bg-gradient-teal`.
-4. Headings, prose and section colours (B4, B5, B6).
-5. Cards and placeholder images.
-6. Admin pass: fonts, square corners, button colours only.
-7. Update `.claude/skills/frontend-design/SKILL.md`, `.agents/skills/frontend-design/SKILL.md`
-   and `/dev/components` to match; regenerate `docs/design-references/`; remove the old aliases.
+1. Add the palette and exact aliases. Load Montserrat for both font stacks across the site.
+   Check wrapping, navigation, tables and form controls at small widths and increased zoom.
+2. Update buttons, inputs and focus indicators. Migrate all `featureOutline` callers, including
+   filters, error pages and `<x-public-cta>`, before deleting the variant. Check CTA wrappers too.
+3. Update the header, footer and photographic hero, including the shared navigation link.
+4. Update headings, prose and agreed section colours. Replace the gradient and `text-transparent`
+   together in `<x-h2>` so the heading stays visible.
+5. Update cards and placeholders. Check overlay contrast with light and dark photos, missing
+   images, long titles and responsive crops.
+6. Review admin density, neutral colours, controls and floating surfaces.
+7. Search CSS, Blade, scripts and component definitions for remaining consumers. Migrate them
+   before removing `bg-cbc-pattern`, `.bg-gradient-teal`, old fonts or aliases. Check error pages,
+   admin menus and the gallery. Move the screenshot loops to Playwright device emulation,
+   refresh the visual references and remove transition notes.
 
 ## B12. New feature UI checklist
 
-Before merging UI work:
+**Throughout migration**
 
-1. Existing components reused where possible.
-2. Internal links use `wire:navigate`.
-3. Colours come from the A4 palette and its grounds table; no new hex values in templates.
-4. Montserrat only; headings heavy and tight; body 18px.
-5. Square corners, no shadows, no gradients.
-6. Every text/ground pair is on the A4 safe list for its size.
-7. Mobile layout checked (stacking, wrapping, hit areas).
-8. Loading, empty, error and success states included.
-9. Keyboard and focus behaviour checked.
-10. Motion follows A8 and stops under reduced motion.
+1. Reuse shipped components and supported variants. Use `wire:navigate` on internal links.
+2. Check keyboard operation, focus visibility, contrast and reduced motion.
+3. Check stacking, wrapping, zoom and touch targets on mobile.
+4. Exercise loading, empty, error and success states, including failed images.
+
+**For migrated surfaces**
+
+1. Use B3 tokens and Montserrat. Check the reading measure and type hierarchy.
+2. Follow A4 colour roles, A6 photo and shape rules, and B3 surface guidance.
+3. Verify text, essential boundaries and focus contrast against the actual background.
+4. Restrict expressive motion to A8's permitted contexts.
 
 ## B13. Starter patterns
 
@@ -615,15 +673,17 @@ Before merging UI work:
       <span class="font-light italic">Come</span> and see
     </h2>
     <p class="mt-4 max-w-xl text-lg font-semibold">Morning service at 10:30am, evening service at 6:00pm.</p>
-    <x-button link="/visit" variant="feature" size="lg" class="mt-8">Plan your visit</x-button>
+    <x-button link="/community/sunday-mornings" variant="feature" size="lg" class="mt-8">Plan your visit</x-button>
   </div>
 </section>
 ```
 
 ### Event card
 
+On white or paper, the offset outline uses teal. Adapt it to the surrounding surface per B6.
+
 ```blade
-<a href="{{ $url }}" wire:navigate class="block bg-cbc-coral-800 p-10 text-cbc-cream focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-cbc-gold-500">
+<a href="{{ $url }}" wire:navigate class="block bg-cbc-coral-800 p-10 text-cbc-cream focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-cbc-teal-700">
   <p class="text-sm font-bold uppercase tracking-[0.22em] text-cbc-gold-500">Coffee Cup</p>
   <h3 class="mt-2 text-3xl font-extrabold tracking-[-0.02em]">Tea, coffee and cake</h3>
   <p class="mt-4 text-xl font-extrabold text-cbc-gold-500">Thursdays <span aria-hidden="true">●</span> 11:00–12:00</p>
