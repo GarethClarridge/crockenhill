@@ -14,6 +14,7 @@ use App\Events\ChurchServiceCanonicalListChanged;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\ChurchServiceMergeProposal;
+use App\Models\Song;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Support\CanonicalJson;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -146,8 +147,74 @@ class SettleAnsweredMergeProposalsCommandTest extends TestCase
         return [$service->fresh() ?? $service, $proposal, $legacy];
     }
 
+    /**
+     * The local corpus holds closing-hymn proposals staged under projection policy 8, before the
+     * projector checked an email's songs claim by claim. Ingestion no longer stages them, so the
+     * settlement command is what clears the ones already waiting, by the same projector rule.
+     */
+    #[Test]
+    public function a_closing_selection_staged_under_the_old_rule_settles_only_where_its_claims_hold(): void
+    {
+        $opening = ['position' => 1, 'type' => 'song', 'title' => 'Opening', 'song_id' => Song::factory()->create()->id];
+        $final = ['position' => 2, 'type' => 'song', 'title' => 'Grace', 'song_id' => Song::factory()->create()->id];
+        $communion = ['position' => 3, 'type' => 'song', 'title' => 'Bread', 'song_id' => Song::factory()->create()->id];
+        $email = [...$final, 'position' => 1, 'title' => 'Final hymn: Grace'];
+        foreach ([
+            [[$opening, $final], [$email], 'settled'],
+            [[$opening, $final, $communion], [$email, [...$communion, 'position' => 2, 'title' => 'Communion hymn: Bread']], 'settled'],
+            [[$opening, $final], [[...$email, 'song_id' => null]], 'settled'],
+            [[$opening, $final, $communion], [$email], 'held'],
+            [[$opening, $final], [[...$email, 'title' => 'Final hymn for evening service: Grace']], 'held'],
+            [[$opening, $final], [[...$email, 'title' => 'Final hymn: Something else', 'song_id' => null]], 'held'],
+            [[$opening, $final], [[...$email, 'title' => 'Hymn to follow sermon: Grace']], 'held'],
+        ] as $case => [$slides, $message, $expected]) {
+            $service = $this->stagedClosingSelection($slides, $message);
+            $this->artisan('service:settle-answered-merge-proposals', ['--apply' => true, '--report' => self::REPORT])->assertSuccessful();
+            $result = collect($this->report()['services'])->firstWhere('church_service_id', $service->id);
+            $this->assertSame($expected, $result['outcome'], "case {$case}");
+        }
+    }
+
+    #[Test]
+    public function a_corroborated_closing_selection_still_needs_acceptance_to_change_rows(): void
+    {
+        $final = ['position' => 2, 'type' => 'song', 'title' => 'Grace', 'song_id' => Song::factory()->create()->id];
+        $service = $this->stagedClosingSelection(
+            [['position' => 1, 'type' => 'song', 'title' => 'Opening', 'song_id' => Song::factory()->create()->id], $final],
+            [[...$final, 'position' => 1, 'title' => 'Final hymn: Grace']],
+        );
+        $service->items()->where('position', 1)->update(['title' => 'Revised opening']);
+
+        $this->artisan('service:settle-answered-merge-proposals', ['--apply' => true, '--report' => self::REPORT])->assertSuccessful();
+
+        $result = $this->report()['services'][0];
+        $this->assertSame('held', $result['outcome']);
+        $this->assertNotEmpty($result['changes']);
+        $this->assertSame(ChurchServiceProposalStatus::Pending, $service->mergeProposals()->sole()->status);
+    }
+
+    /**
+     * Slides applied, then an email recorded beside them with the proposal policy 8 staged for it.
+     *
+     * @param  list<array<string, mixed>>  $slides
+     * @param  list<array<string, mixed>>  $email
+     */
+    private function stagedClosingSelection(array $slides, array $email): ChurchService
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->ingest($service, ChurchServiceSource::OpenLp, $slides);
+        $this->ingest($service, ChurchServiceSource::Email, $email, project: false);
+        ChurchServiceMergeProposal::factory()->create([
+            'church_service_id' => $service->id,
+            'trigger_source_record_id' => $service->sourceRecords()->where('source', ChurchServiceSource::Email->value)->value('id'),
+            'conflicts' => [['kind' => 'corroboration_mismatch']],
+        ]);
+
+        return $service;
+    }
+
     /** @param list<array<string, mixed>> $items */
-    private function ingest(ChurchService $service, ChurchServiceSource $source, array $items): void
+    private function ingest(ChurchService $service, ChurchServiceSource $source, array $items, bool $project = true): void
     {
         app(IngestChurchServiceSourceRevision::class)->execute(
             $service,
@@ -156,8 +223,9 @@ class SettleAnsweredMergeProposalsCommandTest extends TestCase
                 sourceKey: "{$source->value}-{$service->getKey()}",
                 inputHash: CanonicalJson::hash($items),
                 assertions: app(ChurchServiceAssertionNormalizer::class)->normalize($items, ChurchServiceEvidenceKind::Planned),
-                processingFingerprint: ['format' => 'test', 'version' => 1],
+                processingFingerprint: ['format' => $source === ChurchServiceSource::Email ? 'email-plan' : 'test', 'version' => 1],
             ),
+            project: $project,
         );
     }
 

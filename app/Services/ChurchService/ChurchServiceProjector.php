@@ -10,6 +10,7 @@ use App\Enums\ChurchServiceEvidenceKind;
 use App\Enums\ChurchServiceOccurrenceState;
 use App\Enums\ChurchServiceSource;
 use App\Enums\HistoricVideoCorroborationGrade;
+use App\Models\ChurchService;
 use App\Models\ChurchServiceItemAssertion;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\LivestreamSegment;
@@ -46,8 +47,14 @@ class ChurchServiceProjector
      * such a pair project one reading where version 7 projected two. An item's title has its
      * whitespace collapsed, as the removed sync did: OpenLP catalogue titles carry double spaces
      * ("May The Mind Of Christ  My Saviour #810") that song matching copies onto sections.
+     *
+     * 9 (2026-12-18): an email song the catalogue could not name joins the song every witness has
+     * in its slot when its words fit that song or name none ("Song – still to be chosen"), so it
+     * projects once where version 8 projected it beside the slide. A below-threshold email's songs
+     * are corroborated claim by claim: a run reaching a stated end ("Final hymn: …") is
+     * corroborated without listing every song, and a mismatch names the songs a witness refutes.
      */
-    public const int PROJECTION_POLICY_VERSION = 8;
+    public const int PROJECTION_POLICY_VERSION = 9;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -179,7 +186,7 @@ class ChurchServiceProjector
             ...$this->orderConflicts($groups),
             ...$matching['conflicts'],
             ...$this->fieldConflicts($groups),
-            ...$this->contentCorroborationConflicts($projectionRecords),
+            ...$this->contentCorroborationConflicts($projectionRecords, $groups),
             ...$this->serviceContentConflicts($activeRecords, $manualRecord),
         ];
         $sourceSummary = $manualRecord instanceof ChurchServiceSourceRecord
@@ -478,6 +485,7 @@ class ChurchServiceProjector
         }
 
         $workingGroups = $this->joinHeardReadingsToPlannedReadings($workingGroups);
+        $workingGroups = $this->joinPlannedSongsToTheirSlots($workingGroups, $records);
 
         /** @var array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}> $groups */
         $groups = [];
@@ -666,6 +674,218 @@ class ChurchServiceProjector
         }
 
         return array_values($workingGroups);
+    }
+
+    /**
+     * Join a planned song the catalogue could not name to the song every witness has in its slot.
+     *
+     * An email names songs loosely ("NIP 'Come of fount of every blessing'") or leaves the choice
+     * open ("Song – still to be chosen"), so catalogue resolution misses them and the song projected
+     * twice: once as the email's unnamed line and once from the slides. Its slot is fixed by its
+     * neighbours: the email songs either side, each matched to exactly one song in the witness, or
+     * the end of the list when the line says it is the first or final song. When every witness
+     * (OpenLP, a full livestream) has exactly one song in that slot, the same one, the line joins
+     * it — but only if the line's own words fit that song or it named no song at all. A line that
+     * names a different song ("Mary, did you know" where the slides have "Jesus, Joy of the Highest
+     * Heaven") stays apart, because the plan changed and a reviewer should see that.
+     *
+     * @param  list<array{assertions: list<ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}>  $workingGroups
+     * @param  Collection<int, ChurchServiceSourceRecord>  $records
+     * @return list<array{assertions: list<ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}>
+     */
+    private function joinPlannedSongsToTheirSlots(array $workingGroups, Collection $records): array
+    {
+        $witnesses = $records->filter(fn (ChurchServiceSourceRecord $record): bool => $this->sourceProvesDimension($record, 'song_order'))->values();
+        if ($witnesses->isEmpty()) {
+            return $workingGroups;
+        }
+
+        $groupOf = $this->groupIndexByAssertion($workingGroups);
+        $merges = [];
+
+        foreach ($records->filter(fn (ChurchServiceSourceRecord $record): bool => $record->source === ChurchServiceSource::Email) as $email) {
+            $songs = $this->songAssertions($email);
+
+            foreach ($songs as $index => $song) {
+                $own = $groupOf[spl_object_id($song)] ?? null;
+                if ($own === null || $this->strongIdentity($song) !== null || count($workingGroups[$own]['assertions']) !== 1) {
+                    continue;
+                }
+
+                $position = $this->songClaimPosition($song, $email);
+                $slot = null;
+                foreach ($witnesses as $witness) {
+                    $sequence = array_map(fn (ChurchServiceItemAssertion $item): ?int => $groupOf[spl_object_id($item)] ?? null, $this->songAssertions($witness));
+                    $candidate = $this->slotBetween(
+                        $sequence,
+                        isset($songs[$index - 1]) ? ($groupOf[spl_object_id($songs[$index - 1])] ?? null) : null,
+                        isset($songs[$index + 1]) ? ($groupOf[spl_object_id($songs[$index + 1])] ?? null) : null,
+                        $index === 0,
+                        $index === count($songs) - 1,
+                        $position,
+                    );
+                    if ($candidate === null || ($slot !== null && $slot !== $candidate)) {
+                        $slot = null;
+
+                        break;
+                    }
+                    $slot = $candidate;
+                }
+
+                if ($slot === null
+                    || isset($merges[$slot])
+                    || collect($workingGroups[$slot]['assertions'])->contains(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source === ChurchServiceSource::Email)
+                    || ! $this->plannedSongFitsSlot($song, $workingGroups[$slot]['assertions'])) {
+                    continue;
+                }
+
+                $merges[$slot] = $own;
+            }
+        }
+
+        foreach ($merges as $slot => $own) {
+            $target = $workingGroups[$slot];
+            $target['assertions'] = [...$target['assertions'], ...$workingGroups[$own]['assertions']];
+            $workingGroups[$slot] = $target;
+            unset($workingGroups[$own]);
+        }
+
+        return array_values($workingGroups);
+    }
+
+    /**
+     * The one witness group between two neighbours, or at a list end a position label anchors.
+     *
+     * @param  list<?int>  $sequence  The witness's songs, as group indexes, in order.
+     */
+    private function slotBetween(array $sequence, ?int $previous, ?int $next, bool $firstClaim, bool $lastClaim, string $position): ?int
+    {
+        $at = function (?int $group) use ($sequence): ?int {
+            $hits = array_keys($sequence, $group, true);
+
+            return $group !== null && count($hits) === 1 ? $hits[0] : null;
+        };
+        $count = count($sequence);
+
+        $low = match (true) {
+            $previous !== null => $at($previous),
+            $firstClaim && $position === 'first' => -1,
+            $firstClaim && $lastClaim && $position === 'last' => $count - 2,
+            default => null,
+        };
+        $high = match (true) {
+            $next !== null => $at($next),
+            $lastClaim && $position === 'last' => $count,
+            $firstClaim && $position === 'first' => 1,
+            default => null,
+        };
+
+        if ($low === null || $high === null || $high - $low !== 2) {
+            return null;
+        }
+
+        return $sequence[$low + 1] ?? null;
+    }
+
+    /**
+     * Whether a planned song line fits the witnessed song: it names no song (a placeholder), its
+     * hymn number is that song's, or its words share at least two significant words with the song's
+     * title or alternate title — or all of them, for a one-word title.
+     *
+     * @param  list<ChurchServiceItemAssertion>|Collection<int, ChurchServiceItemAssertion>  $witnessed
+     */
+    private function plannedSongFitsSlot(ChurchServiceItemAssertion $planned, array|Collection $witnessed): bool
+    {
+        $witnessed = collect($witnessed)->filter(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source !== ChurchServiceSource::Email
+            && $this->strongIdentity($item) !== null
+            && str_starts_with((string) $this->strongIdentity($item), 'song:'));
+        if ($witnessed->isEmpty()) {
+            return false;
+        }
+
+        $line = (string) ($planned->source_title ?? $planned->title);
+        if (preg_match('/\b(?:to be (?:chosen|confirmed|decided|announced)|still to be|chosen by|tb[acd])\b/iu', $line) === 1) {
+            return true;
+        }
+
+        $songs = Song::query()->whereKey($witnessed->pluck('song_id')->filter()->unique()->all())->get(['id', 'title', 'alternate_title', 'praise_number']);
+        $titles = [...$witnessed->pluck('title')->all(), ...$songs->pluck('title')->all(), ...$songs->pluck('alternate_title')->filter()->all()];
+
+        preg_match_all('/\d{1,4}/', $line, $numbers);
+        $praiseNumbers = $songs->pluck('praise_number')->filter()->map(fn (string $number): string => ltrim($number, '0'))->all();
+        foreach ($titles as $title) {
+            if (preg_match('/#0*(\d{1,4})\b/', (string) $title, $match) === 1) {
+                $praiseNumbers[] = $match[1];
+            }
+        }
+        if (array_intersect(array_map(fn (string $number): string => ltrim($number, '0'), $numbers[0]), $praiseNumbers) !== []) {
+            return true;
+        }
+
+        $words = $this->significantWords($line);
+        if ($words === []) {
+            // Nothing but a label is a placeholder; a bare number naming another hymn is not.
+            return $numbers[0] === [];
+        }
+
+        foreach ($titles as $title) {
+            $other = $this->significantWords((string) $title);
+            $shared = array_intersect($words, $other);
+            if (count($shared) >= 2 || ($shared !== [] && $words === $other)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A title's words that can tell one song from another: no position labels, notes in
+     * brackets, hymnbook markers, numbers or short connecting words.
+     *
+     * @return list<string>
+     */
+    private function significantWords(string $text): array
+    {
+        $text = mb_strtolower($text);
+        $text = preg_replace('/[\(\[][^\)\]]*[\)\]]/u', ' ', $text) ?? $text;
+        $text = preg_replace('/^\s*(?:>\s*)?(?:(?:the\s+)?(?:final|closing|last|concluding|opening|first|communion)\s+)?(?:hymn|song)\b(?:\s+for\s+(?:sunday\s+)?(?:morning|evening)(?:\s+service)?)?/u', ' ', $text) ?? $text;
+        $text = str_replace(['’', "'"], '', $text);
+        $words = preg_split('/[^\p{L}]+/u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $stop = ['the', 'and', 'for', 'you', 'your', 'our', 'with', 'are', 'his', 'her', 'its', 'from', 'that', 'this', 'who', 'all', 'but', 'not',
+            'have', 'has', 'nip', 'new', 'song', 'songs', 'hymn', 'hymns', 'final', 'closing', 'opening', 'communion', 'praise', 'tune', 'version'];
+        $words = array_values(array_unique(array_filter($words, fn (string $word): bool => mb_strlen($word) >= 3 && ! in_array($word, $stop, true))));
+        sort($words);
+
+        return $words;
+    }
+
+    /**
+     * Group index of every assertion, by object identity: an assertion belongs to one group.
+     *
+     * @template TKey of array-key
+     *
+     * @param  iterable<TKey, array{assertions: list<ChurchServiceItemAssertion>|Collection<int, ChurchServiceItemAssertion>}>  $groups
+     * @return array<int, TKey>
+     */
+    private function groupIndexByAssertion(iterable $groups): array
+    {
+        $index = [];
+        foreach ($groups as $key => $group) {
+            foreach ($group['assertions'] as $assertion) {
+                $index[spl_object_id($assertion)] = $key;
+            }
+        }
+
+        return $index;
+    }
+
+    /** @return list<ChurchServiceItemAssertion> */
+    private function songAssertions(ChurchServiceSourceRecord $record): array
+    {
+        return array_values($this->orderedAssertions($record)
+            ->filter(fn (ChurchServiceItemAssertion $assertion): bool => $this->semanticType($assertion) === 'song')
+            ->all());
     }
 
     /**
@@ -1517,14 +1737,27 @@ class ChurchServiceProjector
      * dimension unfinalised and therefore stages a proposal. A contradictory
      * independent source is an explicit mismatch.
      *
+     * A source proves only what it witnesses (HIR-D8), and an email proves only what it claims. When
+     * its song list differs from a witness's, each song it names is checked as a claim against that
+     * witness ({@see self::songClaims()}). The witness corroborates the email when every claim holds
+     * and either the lists are the same songs in the same slots, or the claims are one unbroken run
+     * of the witness's songs reaching an end the email names ("Final hymn: …", "Opening hymn: …"). A
+     * bare subset never does: an email that lost a song in extraction looks exactly like one that
+     * listed only some, and only a stated end tells them apart. A mismatch names the claims each
+     * witness refutes, so the reviewer is asked about those songs rather than about a list.
+     *
      * @param  Collection<int, ChurchServiceSourceRecord>  $records
+     * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>}>  $groups
      * @return list<array<string, mixed>>
      */
-    private function contentCorroborationConflicts(Collection $records): array
+    private function contentCorroborationConflicts(Collection $records, array $groups): array
     {
         $conflicts = [];
+        $groupOf = $this->groupIndexByAssertion($groups);
 
         foreach ($records->filter(fn (ChurchServiceSourceRecord $record): bool => $this->requiresContentCorroboration($record)) as $email) {
+            $claimsBy = [];
+
             foreach (['song_membership', 'song_count', 'song_order'] as $dimension) {
                 $emailValue = $this->songDimensionValue($email, $dimension);
                 $candidates = $records
@@ -1538,10 +1771,22 @@ class ChurchServiceProjector
                 }
 
                 $mismatches = $candidates
-                    ->filter(fn (ChurchServiceSourceRecord $record): bool => $this->songDimensionValue($record, $dimension) !== $emailValue)
+                    ->filter(function (ChurchServiceSourceRecord $witness) use ($dimension, $emailValue, $email, $groups, $groupOf, &$claimsBy): bool {
+                        if ($this->songDimensionValue($witness, $dimension) === $emailValue) {
+                            return false;
+                        }
+
+                        $claimsBy[$witness->id] ??= $this->songClaims($email, $witness, $groups, $groupOf);
+
+                        return ! $claimsBy[$witness->id]['corroborates'];
+                    })
                     ->values();
 
                 if ($mismatches->isNotEmpty()) {
+                    $refuted = array_values($mismatches
+                        ->flatMap(fn (ChurchServiceSourceRecord $witness): array => $claimsBy[$witness->id]['refuted'])
+                        ->all());
+
                     $conflicts[] = [
                         'kind' => 'corroboration_mismatch',
                         'dimension' => $dimension,
@@ -1551,15 +1796,150 @@ class ChurchServiceProjector
                             ->sort()
                             ->values()
                             ->all(),
-                        'reason' => "An independent source disagrees with the Email plan about {$dimension}.",
+                        'refuted_claims' => $refuted,
+                        'reason' => $this->refutedClaimsReason($refuted, $dimension),
                     ];
-
-                    continue;
                 }
             }
         }
 
         return $conflicts;
+    }
+
+    /**
+     * Each song an email names, checked against one witness.
+     *
+     * A claim is identified when the catalogue named it, or when it fits the witnessed song it was
+     * matched to ({@see self::plannedSongFitsSlot()}). It is refuted when the witness lacks it, has
+     * it out of order, or has it away from the end its wording names; it is undetermined when it is
+     * unidentified, conditional ("Grace or Bread"), labelled for the other service, or repeated in
+     * the witness. A position the witness cannot show ("hymn to follow sermon") still confirms the
+     * song but cannot anchor a partial list.
+     *
+     * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>}>  $groups
+     * @param  array<int, string>  $groupOf
+     * @return array{corroborates: bool, refuted: list<array{claim: string, verdict: string, witness: string}>}
+     */
+    private function songClaims(ChurchServiceSourceRecord $email, ChurchServiceSourceRecord $witness, array $groups, array $groupOf): array
+    {
+        $claims = $this->songAssertions($email);
+        $sequence = array_map(fn (ChurchServiceItemAssertion $item): ?string => $groupOf[spl_object_id($item)] ?? null, $this->songAssertions($witness));
+        $count = count($sequence);
+        $positions = array_map(fn (ChurchServiceItemAssertion $claim): string => $this->songClaimPosition($claim, $email), $claims);
+        $verdicts = [];
+        $found = [];
+
+        foreach ($claims as $index => $claim) {
+            $group = $groupOf[spl_object_id($claim)] ?? null;
+            $position = $positions[$index];
+            $identified = $this->strongIdentity($claim) !== null
+                || ($group !== null && $this->plannedSongFitsSlot($claim, $groups[$group]['assertions']));
+            $hits = $group === null ? [] : array_keys($sequence, $group, true);
+
+            $verdicts[$index] = match (true) {
+                in_array($position, ['conditional', 'other_service'], true) => $position,
+                ! $identified => 'unidentified',
+                $hits === [] => 'absent',
+                count($hits) > 1 => 'repeated',
+                default => 'confirmed',
+            };
+            if ($verdicts[$index] !== 'confirmed') {
+                continue;
+            }
+
+            $at = $hits[0];
+            $communionFollows = ($positions[$index + 1] ?? null) === 'communion';
+            if ($position === 'last' && $at !== $count - 1 && ! ($communionFollows && $at === $count - 2)) {
+                $verdicts[$index] = 'not_last';
+            } elseif ($position === 'first' && $at !== 0) {
+                $verdicts[$index] = 'not_first';
+            } elseif ($position === 'communion' && ($positions[$index - 1] ?? null) === 'last' && $at !== $count - 1) {
+                $verdicts[$index] = 'not_last';
+            } else {
+                $found[$index] = $at;
+            }
+        }
+
+        $highest = -1;
+        foreach ($found as $index => $at) {
+            if ($at < $highest) {
+                $verdicts[$index] = 'order';
+                unset($found[$index]);
+            }
+            $highest = max($highest, $at);
+        }
+
+        $refuted = [];
+        foreach ($verdicts as $index => $verdict) {
+            if (in_array($verdict, ['absent', 'order', 'not_last', 'not_first'], true)) {
+                $refuted[] = ['claim' => (string) ($claims[$index]->source_title ?? $claims[$index]->title), 'verdict' => $verdict, 'witness' => $witness->source->value];
+            }
+        }
+
+        $slots = array_values($found);
+        $unbroken = $slots !== [] && count($slots) === count($claims) && $slots === range($slots[0], $slots[0] + count($slots) - 1);
+        $lastClaim = count($positions) - 1;
+        $reachesEnd = $unbroken && $lastClaim >= 0 && (
+            ($slots[0] === 0 && count($slots) === $count)
+            || (end($slots) === $count - 1 && ($positions[$lastClaim] === 'last' || ($positions[$lastClaim] === 'communion' && ($positions[$lastClaim - 1] ?? null) === 'last')))
+            || ($slots[0] === 0 && $positions[0] === 'first')
+        );
+        $anchorable = ! in_array('unverifiable', $positions, true) || ($unbroken && count($slots) === $count);
+
+        return ['corroborates' => $reachesEnd && $anchorable, 'refuted' => $refuted];
+    }
+
+    /**
+     * What position, if any, a planned song's own words give it.
+     *
+     * @return 'first'|'last'|'communion'|'unverifiable'|'conditional'|'other_service'|'none'
+     */
+    private function songClaimPosition(ChurchServiceItemAssertion $claim, ChurchServiceSourceRecord $email): string
+    {
+        $line = mb_strtolower((string) ($claim->source_title ?? $claim->title));
+
+        if (preg_match('/\b(?:or|either|choose|choice|depending|maybe|possibly)\b|\bif you\b/u', $line) === 1) {
+            return 'conditional';
+        }
+
+        if (preg_match('/\bfor\s+(?:sunday\s+)?(morning|evening)\b/u', $line, $match) === 1
+            && $match[1] !== ChurchService::query()->whereKey($email->church_service_id)->first(['id', 'service'])?->service->value) {
+            return 'other_service';
+        }
+
+        return match (true) {
+            preg_match('/^\s*(?:>\s*)?(?:the\s+)?(?:final|closing|last|concluding)\s+(?:hymn|song)\b|\bfor\s+the\s+(?:last|final)\s+(?:hymn|song)\b/u', $line) === 1 => 'last',
+            preg_match('/^\s*(?:>\s*)?(?:the\s+)?(?:opening|first)\s+(?:hymn|song)\b/u', $line) === 1 => 'first',
+            preg_match('/^\s*(?:>\s*)?communion\s+(?:hymn|song)\b/u', $line) === 1 => 'communion',
+            preg_match('/\b(?:after|before|following|to follow|follows?)\s+(?:the\s+)?(?:sermon|talk|reading|prayer|message|communion|notices)\b|\bresponse\b/u', $line) === 1 => 'unverifiable',
+            default => 'none',
+        };
+    }
+
+    /**
+     * The reviewer's question for a corroboration mismatch: the claims each witness refutes, by name.
+     *
+     * @param  list<array{claim: string, verdict: string, witness: string}>  $refuted
+     */
+    private function refutedClaimsReason(array $refuted, string $dimension): string
+    {
+        if ($refuted === []) {
+            return "An independent source disagrees with the Email plan about {$dimension}.";
+        }
+
+        $parts = array_map(function (array $claim): string {
+            $witness = $claim['witness'] === ChurchServiceSource::OpenLp->value ? 'OpenLP' : 'the livestream';
+            $why = match ($claim['verdict']) {
+                'absent' => "{$witness} does not include it",
+                'order' => "{$witness} has it in a different order",
+                'not_last' => "it is not the last song in {$witness}",
+                default => "it is not the first song in {$witness}",
+            };
+
+            return "‘{$claim['claim']}’ ({$why})";
+        }, $refuted);
+
+        return 'The Email plan names '.implode('; ', $parts).'.';
     }
 
     private function requiresContentCorroboration(ChurchServiceSourceRecord $record): bool

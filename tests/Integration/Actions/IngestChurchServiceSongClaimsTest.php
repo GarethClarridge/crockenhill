@@ -1,0 +1,322 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Integration\Actions;
+
+use App\Actions\IngestChurchServiceSourceRevision;
+use App\Data\ChurchServiceSourceRevision;
+use App\Enums\ChurchServiceEvidenceKind;
+use App\Enums\ChurchServiceProposalStatus;
+use App\Enums\ChurchServiceSource;
+use App\Models\ChurchService;
+use App\Models\ChurchServiceMergeProposal;
+use App\Models\Song;
+use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
+use App\Support\CanonicalJson;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/**
+ * A below-threshold email plan is checked claim by claim against the sources that witness the
+ * whole song list (OpenLP, a full livestream), in ordinary weekly ingestion. A claim is a song
+ * the email names, with any position its wording states. See the service review plan of
+ * 2026-12-12 and HIR-D8 (§2.5): a source proves only what it witnesses.
+ */
+class IngestChurchServiceSongClaimsTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    /** @var array<string, Song> */
+    private array $songs = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        foreach (['Opening', 'Middle', 'Grace', 'Bread'] as $title) {
+            $this->songs[$title] = Song::factory()->create(['title' => "{$title} Hymn", 'alternate_title' => null, 'praise_number' => null]);
+        }
+    }
+
+    #[Test]
+    public function an_explicit_final_hymn_at_the_end_of_the_slides_applies_directly(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+        $this->email($service, [['Final hymn: 412 Grace', 'Grace']]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Grace Hymn']);
+    }
+
+    #[Test]
+    public function the_closing_selection_applies_whichever_source_arrives_first(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->email($service, [['Final hymn: Grace', 'Grace']]);
+        $this->assertSame(1, $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->count());
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Grace Hymn']);
+    }
+
+    #[Test]
+    public function a_communion_hymn_after_the_final_hymn_applies_directly(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'evening']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace', 'Bread']);
+        $this->email($service, [
+            ['Final hymn for evening service – Grace', 'Grace'],
+            ['Communion hymn – Bread', 'Bread'],
+        ]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Grace Hymn', 'Bread Hymn']);
+    }
+
+    #[Test]
+    public function a_contiguous_run_ending_at_the_final_hymn_applies_directly(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle', 'Grace']);
+        $this->email($service, [['Middle', 'Middle'], ['Final song: Grace', 'Grace']]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Middle Hymn', 'Grace Hymn']);
+    }
+
+    #[Test]
+    public function an_agreeing_full_livestream_is_a_second_witness_not_a_blocker(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+        $this->livestream($service, ['Opening', 'Grace']);
+        $this->email($service, [['Final hymn: Grace', 'Grace']]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Grace Hymn']);
+    }
+
+    #[Test]
+    public function a_livestream_that_did_not_end_with_the_final_hymn_asks_about_that_claim(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+        $this->livestream($service, ['Grace', 'Opening']);
+        $this->email($service, [['Final hymn: Grace', 'Grace']]);
+
+        $refuted = $this->refutedClaims($service);
+        $this->assertContains(['claim' => 'Final hymn: Grace', 'verdict' => 'not_last', 'witness' => 'livestream'], $refuted);
+    }
+
+    /**
+     * @return iterable<string, array{0: list<string>, 1: list<array{0: string, 1: ?string}>, 2: string}>
+     */
+    public static function heldSelections(): iterable
+    {
+        yield 'final hymn not last in the slides' => [['Grace', 'Opening'], [['Final hymn: Grace', 'Grace']], 'morning'];
+        yield 'label names the other service' => [['Opening', 'Grace'], [['Final hymn for evening service: Grace', 'Grace']], 'morning'];
+        yield 'unidentified final hymn' => [['Opening', 'Grace'], [['Final hymn: Something else', null]], 'morning'];
+        yield 'position the slides cannot show' => [['Opening', 'Grace'], [['Hymn to follow sermon: Grace', 'Grace']], 'morning'];
+        yield 'unlabelled subset' => [['Opening', 'Grace'], [['Opening', 'Opening']], 'morning'];
+        yield 'conditional choice' => [['Opening', 'Grace'], [['Final hymn: Grace or Bread', 'Grace']], 'morning'];
+        yield 'final hymn repeated in the slides' => [['Grace', 'Opening', 'Grace'], [['Final hymn: Grace', 'Grace']], 'morning'];
+        yield 'a song missing inside the run' => [['Opening', 'Middle', 'Grace'], [['Opening', 'Opening'], ['Final hymn: Grace', 'Grace']], 'morning'];
+        yield 'communion hymn before the final hymn' => [['Opening', 'Bread', 'Grace'], [['Final hymn: Grace', 'Grace'], ['Communion hymn: Bread', 'Bread']], 'morning'];
+    }
+
+    /**
+     * @param  list<string>  $slides
+     * @param  list<array{0: string, 1: ?string}>  $email
+     */
+    #[Test]
+    #[DataProvider('heldSelections')]
+    public function selections_that_do_not_prove_their_claims_stage_for_review(array $slides, array $email, string $slot): void
+    {
+        $service = ChurchService::factory()->create(['service' => $slot]);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, $slides);
+        $this->email($service, $email);
+
+        $this->assertSame(1, $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->count());
+        $this->assertTrue($service->fresh()->needs_review);
+    }
+
+    #[Test]
+    public function a_refuted_claim_is_named_in_the_review_question(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle']);
+        $this->email($service, [['Opening', 'Opening'], ['Grace', 'Grace']]);
+
+        $proposal = $this->pendingProposal($service);
+        $mismatch = collect($proposal->conflicts)->firstWhere('kind', 'corroboration_mismatch');
+
+        $this->assertSame([['claim' => 'Grace', 'verdict' => 'absent', 'witness' => 'openlp']], $mismatch['refuted_claims']);
+        $this->assertStringContainsString('Grace', $mismatch['reason']);
+        $this->assertStringContainsString('OpenLP', $mismatch['reason']);
+    }
+
+    #[Test]
+    public function an_unidentified_song_with_a_compatible_title_takes_the_slide_in_its_slot(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $fount = Song::factory()->create(['title' => 'Come O Fount Of Every Blessing', 'alternate_title' => null, 'praise_number' => null]);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', $fount, 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ["NIP 'Come of fount of every blessing' (modern version)", null], ['Grace', 'Grace']]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Come O Fount Of Every Blessing', 'Grace Hymn']);
+        $this->assertSame($fount->id, $service->items()->where('position', 2)->value('song_id'));
+    }
+
+    #[Test]
+    public function a_placeholder_takes_the_slide_in_its_slot(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['Song - still to be chosen', null], ['Grace', 'Grace']]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Middle Hymn', 'Grace Hymn']);
+    }
+
+    #[Test]
+    public function a_matching_praise_number_takes_the_slide_in_its_slot(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $sorrows = Song::factory()->create(['title' => 'Man Of Sorrows #433', 'alternate_title' => null, 'praise_number' => '433']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', $sorrows, 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['- 433i', null], ['Grace', 'Grace']]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Man Of Sorrows #433', 'Grace Hymn']);
+    }
+
+    #[Test]
+    public function a_contradicting_title_does_not_take_the_slide(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $joy = Song::factory()->create(['title' => 'Jesus Joy Of The Highest Heaven', 'alternate_title' => null, 'praise_number' => null]);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', $joy, 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ["NIP 'Mary, did you know'", null], ['Grace', 'Grace']]);
+
+        $this->assertNotNull($this->pendingProposal($service));
+    }
+
+    #[Test]
+    public function a_slot_is_not_filled_when_a_witness_puts_another_song_there(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle', 'Grace']);
+        $this->livestream($service, ['Opening', 'Bread', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['Song: to be chosen', null], ['Grace', 'Grace']]);
+
+        $this->assertNotNull($this->pendingProposal($service));
+    }
+
+    /** @param list<string> $titles */
+    private function assertApplied(ChurchService $service, array $titles): void
+    {
+        $service->refresh();
+        $this->assertSame(
+            [],
+            $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->pluck('conflicts')->all(),
+        );
+        $this->assertSame($titles, $service->items()->orderBy('position')->pluck('title')->all());
+    }
+
+    private function pendingProposal(ChurchService $service): ChurchServiceMergeProposal
+    {
+        return $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->latest('id')->firstOrFail();
+    }
+
+    /** @return list<array<string, string>> */
+    private function refutedClaims(ChurchService $service): array
+    {
+        return collect($this->pendingProposal($service)->conflicts)
+            ->where('kind', 'corroboration_mismatch')
+            ->flatMap(fn (array $conflict): array => $conflict['refuted_claims'] ?? [])
+            ->values()
+            ->all();
+    }
+
+    /** @param list<string|Song> $songs */
+    private function plan(ChurchService $service, ChurchServiceSource $source, array $songs): void
+    {
+        $items = [];
+        foreach ($songs as $index => $song) {
+            $song = is_string($song) ? $this->songs[$song] : $song;
+            $items[] = ['position' => $index + 1, 'type' => 'song', 'title' => $song->title, 'song_id' => $song->id];
+        }
+
+        $this->ingest($service, $source, $items, ChurchServiceEvidenceKind::Planned, ['format' => 'test', 'version' => 1]);
+    }
+
+    /** @param list<string> $songs */
+    private function livestream(ChurchService $service, array $songs): void
+    {
+        $items = [];
+        foreach ($songs as $index => $name) {
+            $items[] = [
+                'position' => $index + 1,
+                'type' => 'song',
+                'section_type' => 'song',
+                'title' => $this->songs[$name]->title,
+                'song_id' => $this->songs[$name]->id,
+                'livestream_processing_id' => 'run-'.$service->id,
+            ];
+        }
+
+        $this->ingest($service, ChurchServiceSource::Livestream, $items, ChurchServiceEvidenceKind::Observed, ['format' => 'livestream-projection', 'version' => 1]);
+    }
+
+    /** @param list<array{0: string, 1: ?string}> $claims  The email line, and the song it resolved to. */
+    private function email(ChurchService $service, array $claims): void
+    {
+        $items = [];
+        foreach ($claims as $index => [$line, $song]) {
+            $items[] = [
+                'position' => $index + 1,
+                'type' => 'song',
+                'section_type' => 'song',
+                'title' => $line,
+                'source_title' => $line,
+                'song_id' => $song === null ? null : $this->songs[$song]->id,
+            ];
+        }
+
+        $this->ingest($service, ChurchServiceSource::Email, $items, ChurchServiceEvidenceKind::Planned, [
+            'format' => 'email-plan',
+            'version' => 2,
+            'unattended_content_finalization' => false,
+        ]);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     * @param  array<string, mixed>  $fingerprint
+     */
+    private function ingest(ChurchService $service, ChurchServiceSource $source, array $items, ChurchServiceEvidenceKind $kind, array $fingerprint): void
+    {
+        app(IngestChurchServiceSourceRevision::class)->execute(
+            $service,
+            new ChurchServiceSourceRevision(
+                source: $source,
+                sourceKey: "{$source->value}-{$service->getKey()}",
+                inputHash: CanonicalJson::hash($items),
+                assertions: app(ChurchServiceAssertionNormalizer::class)->normalize($items, $kind),
+                processingFingerprint: $fingerprint,
+            ),
+        );
+    }
+}
