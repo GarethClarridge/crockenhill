@@ -30,6 +30,49 @@ class IngestChurchServiceSourceRevisionStagingTest extends TestCase
     use DatabaseTransactions;
 
     #[Test]
+    public function a_new_source_explaining_legacy_rows_cannot_silently_expand_a_pending_order(): void
+    {
+        $service = ChurchService::factory()->create();
+        ChurchServiceItem::factory()->for($service, 'churchService')->create([
+            'position' => 1,
+            'type' => 'custom',
+            'title' => 'Welcome',
+            'source' => ChurchServiceItemSource::Email,
+        ]);
+        $this->ingest($service, ChurchServiceSource::OpenLp, [$this->item(1, 'images', 'Slide.jpg')]);
+        $original = $service->mergeProposals()->sole();
+
+        $this->ingest($service, ChurchServiceSource::Email, [$this->item(1, 'custom', 'Welcome')]);
+
+        $this->assertSame(['Welcome'], $service->items()->pluck('title')->all());
+        $this->assertSame(ChurchServiceProposalStatus::Stale, $original->refresh()->status);
+        $pending = $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->sole();
+        $this->assertContains('pending_order_changes', array_column($pending->conflicts, 'kind'));
+        $this->assertCount(2, $pending->proposed_items);
+    }
+
+    #[Test]
+    public function unchanged_pending_rows_can_still_gain_their_missing_evidence(): void
+    {
+        $service = ChurchService::factory()->create();
+        $row = ChurchServiceItem::factory()->for($service, 'churchService')->create([
+            'position' => 1,
+            'type' => 'bibles',
+            'title' => 'Joshua 1:1-9',
+            'source' => ChurchServiceItemSource::Email,
+        ]);
+        $reading = [$this->item(1, 'bibles', 'Joshua 1:1-9')];
+        $this->ingest($service, ChurchServiceSource::OpenLp, $reading);
+        $original = $service->mergeProposals()->sole();
+
+        $this->ingest($service, ChurchServiceSource::Email, $reading);
+
+        $this->assertSame(ChurchServiceProposalStatus::Stale, $original->refresh()->status);
+        $this->assertTrue($row->refresh()->hasNormalizedEvidence());
+        $this->assertSame(1, $service->mergeProposals()->count());
+    }
+
+    #[Test]
     public function an_email_reading_matches_the_same_passage_under_a_different_title(): void
     {
         $service = ChurchService::factory()->create();

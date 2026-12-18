@@ -19,6 +19,7 @@ use App\Models\ChurchServiceSourceRecord;
 use App\Services\ChurchService\ChurchServiceProjectionPersister;
 use App\Services\ChurchService\ChurchServiceProjector;
 use App\Services\ChurchService\ChurchServiceSourceRevisionLineageInspector;
+use App\Services\ChurchService\ProjectionRowChanges;
 use App\Support\CanonicalJson;
 use App\Support\ChurchServiceSourceKey;
 use Illuminate\Database\Eloquent\Collection;
@@ -32,6 +33,7 @@ class IngestChurchServiceSourceRevision
         private readonly ChurchServiceProjector $projector,
         private readonly ChurchServiceProjectionPersister $persister,
         private readonly ChurchServiceSourceRevisionLineageInspector $lineageInspector,
+        private readonly ProjectionRowChanges $rowChanges,
     ) {}
 
     public function execute(
@@ -308,7 +310,22 @@ class IngestChurchServiceSourceRevision
             return [];
         }
 
-        return $this->standingReasons($churchService, $records, $projection, $hasUnnormalizedLegacyItems);
+        $reasons = $this->standingReasons($churchService, $records, $projection, $hasUnnormalizedLegacyItems);
+
+        // New evidence can explain every legacy row while still changing the order awaiting review.
+        // Explicit settlement checks the same changes separately and can accept them.
+        if ($reasons === [] && $churchService->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->exists()) {
+            $items = $churchService->items()->get();
+            if ($items->contains(fn (ChurchServiceItem $item): bool => ! $item->hasNormalizedEvidence())
+                && ProjectionRowChanges::changesAnything($this->rowChanges->describe($churchService, $items, $projection))) {
+                $reasons[] = [
+                    'kind' => 'pending_order_changes',
+                    'reason' => 'New evidence changes the order already awaiting review. Check the proposed changes before replacing it.',
+                ];
+            }
+        }
+
+        return $reasons;
     }
 
     /**
