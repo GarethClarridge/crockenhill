@@ -339,6 +339,217 @@ Accepting the proposal's items would delete those rows, and hand entries are nev
 
 **A15: rejected as worded.** Of 253 flagged services locally, 62 carry recorded item conflicts and 25 `projection_requires_review`. Matching sections do not answer those. The other 165 carry no reason at all. Find out why they are flagged before clearing anything.
 
+## Second simulated volunteer pass (Opus) — 18 December 2026
+
+This repeated the 17 December pass with Opus reviewers on the current code, after V1, V4, V5, T15, the held-run routing and the speaker-naming fix. Nothing was answered or changed.
+
+**Method and limits.**
+- Pages were re-rendered on 18 December the same way (`Livewire::test(...)->html()`). Render with `tinker --execute 'require …'`, because `tinker <file>` runs the file and then waits at the prompt.
+- The inbox now shows 131 items in 97 groups: 50 service flags, 49 section decisions, 25 proposals, 3 emails, 3 held-run segments and 1 publication approval (178 in 129 on 17 December).
+- **Sample:** 40 items.
+  - The 24 items from the 17 December sample still in the inbox were carried over.
+  - Random items were added to bring each slice back to size: 10 flags, 16 sections, and 14 proposals, emails, held runs and the publication approval.
+  - Of the 39 earlier items, 15 had left the inbox: 14 of the 19 sections and flag 1010. All 10 proposals and emails remain.
+- The largest service page is now 56 KB of text (565 KB on 17 December), mostly because of V1.
+- Items marked **verified** were confirmed in the code or the rendered page by the parent session. The rest are the reviewers' readings.
+- 7 of the 16 sampled sections (510, 733, 1255, 1750, 4539, 174802, 190536) are among the 21 talks put back in review late on 17 December. Some of what they ask was caused by that reopen, not by the page.
+
+Evidence is in `storage/scratch/volunteer-review-opus-20261217/`:
+- `findings-opus-flags.md`
+- `findings-opus-sections.md`
+- `findings-opus-list-proposals.md`
+- `render-index.php` and `render-services.php`, with the renders and `sample.json`.
+
+### Status of V1–V9
+
+- **V1 fixed.** No stale cards were seen. All 8 proposal cards in the sample are Pending.
+- **V2 still present.** Every card still opens with the legacy-items guard posed as "Which one is right?".
+  - On 993, 1012 and 540 the guard is also stale: they are among the 12 services named under "What survives from A2".
+- **V3 still present, now root-caused (V10).** "Planned Only", raw source uuids and raw JSON remain. The repeated comparisons are gone.
+- **V4 partly fixed.**
+  - Speaker buttons appear where text or voice names someone.
+  - 2166 ("Stephen") still shows no suggestion. The name is in the transcript, not the plan text, and no preacher record matches.
+  - 799's "Owen" is offered from the text, but no speaker record exists, so someone still has to give the surname. This corrects the 17 December reading, which counted it as settleable.
+  - 790 would offer "Ezekiel", a Bible book (V16).
+- **V5 partly fixed.**
+  - Hold reasons, dates and re-checks are shown.
+  - Some reasons are still jargon: 790's "decode … 09-17 context fix … new_wrong or both_wrong", and "graded short_partial" on 1016 and 2172.
+  - 2897's re-check reads as good news ("no longer holds the content…") when it only means the span moved by 20 s. `ContentHoldRechecker` checks lyrics and cannot see a benediction.
+- **V6 still present, and wider (V15).**
+- **V7 still present** on 995, 991 and 1016. New dead ends are listed under V12.
+- **V8 partly fixed.**
+  - 717's repeat is gone.
+  - 991, 995, 790 and 1016 still ask about the same moment twice (V11).
+  - 174802 asks its interrupted-group question three times.
+- **V9 moved.** Held runs now open the service page, but check 1 there is disabled because the source recording is gone (`segment-confirmation.blade.php:84`). That applies to all three sampled runs (1092, 1143, 1155).
+  - In 1143 the flagged "Possible sermon" block is #5, but the detected sermon (section 2157, 2203–3419 s) lies in block #9. Two 0-second speech rows still offer "This is the sermon".
+
+### New problems
+
+**V10. Every proposal row says "No recorded match explanation" (verified).**
+- The card looks up `field_decisions[revision_hash:assertion_key]` (`partials/evidence-review.blade.php:105`).
+- `ChurchServiceProjector::fieldDecisionKey()` writes `source:source_key:revision_hash:assertion_key`, so the lookup never matches.
+- This affects all 25 pending proposals. The explanations exist. Most read "Only Openlp asserted this item".
+- The fix is display-only, with no risk.
+
+**V11. A dispute that touches a section's edge is not matched to it (verified).**
+- `SectionReviewQuestions.php:121-123` tests overlap with strict `<` and `>`.
+- 995's dispute ends at 253.246 s, exactly where the sermon starts. 991's dispute starts 0.13 s after *Love Divine* ends.
+- The section then gets its generic start or end question as well as the dispute's, so the volunteer is asked about the same moment twice.
+- Check whether the dispute actually asks about that edge before hiding a question (A17).
+
+**V12. Questions with no usable answer.**
+- **Whole-song question with no buttons.**
+  - 1016 asks "Is the whole song in the clip?" three times, with no Yes or No.
+  - The question opens from any publication-review reason, but its buttons render only while the section awaits approval (`section-review-panel.blade.php:21-29, 280`).
+  - 461695 has the same problem: its cut is blocked by `edge_word_timings_missing`, so it never awaits approval and no button shows.
+- **Passage question with nothing to answer with.** 1015's "Which passage was preached?" shows no passage and offers only "Yes, the passage is right". The form has no passage field.
+- **Yes-only buttons.**
+  - Six sampled sections offer only Yes: 1255, 190536, 3752, 2897, 3045 and 4539.
+  - On 2897 the honest answer is No: the benediction starts at 1:16:50 and the clip runs to 1:17:02.
+  - On 3045 the order shown is livestream-sourced, so "came out of the printed order" cannot be judged.
+  - 1016's "Does the music added … belong?" also offers only Yes. "No" means editing the end time by hand.
+- **Questions only a machine can answer.**
+  - On 3040 and 3045, `sermon_text_predates_evidence` asks whether the transcript matches, but only re-slicing clears it (`FlagSermonTextPredatesEvidence`). The page shows no saved text to compare.
+- **Withholding not mentioned.**
+  - 3752 is withheld under T15, but the page doesn't say so.
+  - Its remaining button reads "Yes, it's a whole talk".
+- **Pause banner that leads nowhere.**
+  - 3640's header says processing is paused until the sermon is checked.
+  - The page asks no sermon question, and the held-sermons link is hidden whenever other checks exist (`show-church-service.blade.php:45-48`).
+
+**V13. A talk can be published before the question about its missing ending (verified).**
+- On 1110, check 2 offers "Publish this clip" for 4536 (*God raises up the weak*).
+- Check 3 asks "Was this a talk?" of 4539, and only after that comes "Is this a whole talk?". That is the question that catches 4539 as 4536's ending, split off by Mary's song.
+- A volunteer working in order can publish 4536 without its last 38 s.
+- Asking 4539's type first also invites a wrong Yes.
+
+**V14. Reopening talks brought back questions already settled.**
+- "Was this a talk?" is asked of talks whose type is already confirmed: 510, 733, 1255 and 4539 in the sample, and 25 of the 29 open low-confidence talks locally.
+- `structure_low_confidence` maps to the type question (`SectionReviewQuestion.php:95`), but A8's verdict calls it a boundary doubt. The question asks neither boundary.
+- 733's type was answered by the operator on 11 November.
+- 190536's shared-item flag is stale: it now links item 33856 and 980 links item 4600. The page does not name the other part, and the question gates publication.
+
+**V15. Emails are hard to find and easy to lose.**
+- The group summary has no email part (`ListChurchServices.php:190-197`). None of the service pages for 791, 799 or 1010 mentions its email. A two-order email files under Morning only.
+- All three emails are `invalid_extraction`, so "Retain as evidence" is hidden. The only ways out are Re-parse and Reject.
+- 791's email shows "imported" for both orders, but the service holds no email items and `plan_outcomes` says `held_for_review`. That email is the only evidence of 791's Family Talk (probably section 460375, typed Other).
+- 799 offers "Edit & approve" for an order already imported, because the single-order branch ignores `resolved` (`inbound-email-attention-row.blade.php:31-35`).
+- No email source records exist locally (5,443 livestream and 614 OpenLP), so the emailed rows are exactly what the legacy-items guard protects.
+
+**V16. Smaller findings.**
+- **Speaker names.** 790's stored names are `["Ezekiel","Janet"]`, so the page would say "The service names “Ezekiel”…".
+- **Answers that contradict the order.**
+  - 995 and 717 show answers marked "applied" on 11 October that contradict the current order. 995's answer says the sermon runs from 0:00; the order starts it at 4:13.
+  - Check whether re-detection replaced those rulings before relying on stored answers (see A3's binding).
+- **Song pickers.** 991's options are invented titles ("Psalm 29 hymn") and omit the one the order shows as "Matches plan". 1016 offers three spellings of *Christians Awake*.
+- **Recordings that start or end mid-item without saying so.** 5 of 10 flagged services (995, 973, 735, 727, 1016).
+- **Plan junk.**
+  - ".pptx", "<copy>" and a WhatsApp jpeg appear as plan items.
+  - 973 lists its sermon and reading twice, and "1 Timothy 3:1-17" doesn't exist (the chapter has 16 verses).
+- **No section for 1016's prayer.** The prayer at 34:54–37:01 has no section, which is the flag's own cause, so the volunteer can't include it.
+- **Short recording graded partial.** 1016's full service is 39.85 min, so it is graded `short_partial` against a 40-minute cut-off (`HistoricVideoCorroborationGrade.php:39`).
+- **Mixed times and phantom questions.**
+  - 2162 gives its reason in seconds ("224.79s") and its player end in m:ss ("3:44"), and the two disagree.
+  - 2162 and 2172 show "1 more question: Should we publish?" even though Yes already publishes.
+- **Overlapping clips.** 540's proposed sermon end of 1:05:55 carries the hymn announcement and overlaps the next song's clip by 10 s.
+- **1121 may only be bookkeeping.** The other run's processing log (1374) was superseded on 16 October, but its source record still asserts. The card shows one run's summary twice. The operator should confirm.
+- **Counts.**
+  - The header's "Needs attention 840" sums unlike units, against 131 items shown and a table total of 740.
+  - Older services show one item while their pages ask 3–6 questions: 631, 649, 587, 577, 540, 617 and 1121.
+  - The 55 held runs appear in neither total, apart from the 3 listed.
+  - 727 still shows a shell command in its technical details.
+
+### Automation and review candidates (A16–A27)
+
+The reviewers estimated that existing evidence could settle about half the sampled questions. That estimate includes clearer explanations, duplicate questions and work moved to the operator. Track those improvements separately. Count a decision as saved only after the repair or answer has been applied and verified against the outstanding question. The A2–A15 safety decisions still apply.
+
+| # | Proposed action | Examples or scope | Risk and safeguards |
+|---|---|---|---|
+| A16 | Fix the field-decision key (V10) | Every proposal row's explanation | None; display only |
+| A17 | Suppress only the edge question that an open dispute asks about the same section (V11) | 991, 995 | Proximity alone can hide a neighbour's question or the opposite edge. Keep both questions if the match is uncertain |
+| A18 | Ask fragment, type and interruption questions before publication. Block approval and publication while a related fragment or interruption could change the clip | 1110 (4536/4539) | High. A volunteer can skip ahead and a queued job can bypass the page |
+| A19 | Where the current talk type is confirmed, ask about the boundaries doubted by `structure_low_confidence` | 510, 733, 1255, 4539. Check all 25 local cases against A3 | A stale answer can hide a real doubt. A type confirmation alone settles neither edge |
+| A20 | Withdraw the shared-item flag when the two sections no longer link the same item | 190536/980 | The links may be wrong, but that affects the plan row only. Must not write a Manual revision or mark the service reviewed |
+| A21 | Route machine-only flags away from volunteers: `sermon_text_predates_evidence` (5 open) to the operator's re-slice step, `edge_word_timings_missing` to a word-timing re-run, "source gone" held runs to an operator list | 3040, 3045, 461695, 1092, 1143, 1155 | None if the question is hidden, never answered, and cuts stay quarantined. Regeneration stays per run and operator-run |
+| A22 | Don't ask the whole-song question until the clip awaits approval | 1016 (×3), 2172 | A clipped song is asked later, at approval |
+| A23 | Read-only comparison of OpenLP proposals whose songs already appear in the plan with the same song IDs | 973, 790 | High. Rejecting through `ChurchServiceProposalRuleService` writes a Manual revision and can mark the service reviewed |
+| A24 | The safe A2 from the safety check: re-evaluate the 12 pending proposals whose staging reasons are gone | 993, 1012, 540 | Slide and image items ("24May", ".pptx", WhatsApp jpeg) enter the plan. Operator-run, test first |
+| A25 | Ingest emails as email source records through `EmailSourceAdapter`, so the guard has evidence and emails can close | 791, 799, 1010, 798 | All three parses are `invalid_extraction` (a validator nit), and 798's is wrong in substance: hymn 568's title went to the sermon. Fix the validator first, then an operator rule |
+| A26 | Assess pending approvals with `AutomaticPublicationJudgement` in a read-only report | 1928 among 86 local pending approvals | High. A clean result can include a deliberate deferral. No approval or dispatch in this pass |
+| A27 | Drop speaker candidates equal to a Bible book or reading reference in the same service | 790 | Daniel, John and Mark are also people's names; never turn a name into an answer |
+
+### Checks before implementation
+
+- **A17.** Test exact contact (995) and a 0.13 s gap (991). In each case verify which item and edge the dispute covers. `SectionReviewQuestions::askedByEnsembleQuestion()` currently suppresses both edge questions together. Keep the opposite edge and any adjacent item's independent question available.
+- **A18.** Test service 1110 through direct approval, automatic publication and a job queued before the doubt arose. Recheck the related sections on the server at approval and again before publication. If 4539 belongs to 4536, keep the old clip blocked until the corrected cut is ready. If the items are separate, allow the usual checks to proceed. An unrelated talk must remain eligible.
+- **A19.** Apply A3 to previous answers. Require the same flag, section type and time window. Update both `SectionReviewQuestions::open()` and `ConfirmServiceSection::apply()` so the displayed question and the flag it settles agree. Test that confirming one edge leaves the other open, that both can be settled and that a changed window invalidates the earlier answer. Preserve any separate fragment question.
+- **A23.** Song IDs alone cannot establish the order, repetitions or non-song items. Under `ReviewChurchServiceEvidence`, rejecting the last pending proposal with no legacy merge outstanding can complete manual review. Leave proposals pending. Any future rejection based on song matches alone would need a separate path proven to preserve the canonical revision and review state, including on the last proposal.
+- **A26.** Record why each section entered pending approval. A save can park a section there (`SaveServiceSection.php:276–291`). Keep deliberate deferrals and unknown histories pending. Before considering any write, require evidence that the section was parked by a save without a deliberate hold, the A18 safeguard, a fresh eligibility check and an explicit operator decision.
+
+**Smaller candidates, not ranked:**
+- Ask an interrupted group once and write the answer to every section in it (174802, 2060, 174804). Presentation only. The A4 caveat still applies: different type labels don't prove separate talks.
+- Recompute the same-type inversion against OpenLP or email positions only, so a livestream-sourced order can't confirm itself (3045).
+- A trailing-speech re-check for kept benedictions that can only confirm a defect, never clear one (2897).
+- Check adjacent clips for overlap (540). Risk: the edge that moves may be the wrong one.
+- Song identity from transcript lyrics plus the OpenLP song (617). Identity only, never completeness.
+- Pre-select the segment holding the detected sermon (1143). This is a suggestion only, and it is moot until the masters are re-attached.
+- Limit `uncorroborated_partial_recording` to songs touching the recording's ends (1016 ×4). This needs an operator decision. It differs from rejected A14 because it uses position, not agreement between sources, but mid-recording dropouts are a risk.
+
+**Still unsafe, as already ruled:** auto-accepting proposals or "plan is correct"; A2 as worded (798, 799 and 972 would lose rows); closing an email because it shows "imported"; treating 1121 as a no-op.
+
+**Earlier per-item calls reversed by this pass:**
+- Don't dismiss 791's email or reject 799's.
+- Don't accept 798's proposed hymns. The hymn was lost by the email parse, and the fix is a plan edit.
+- 1121 can't be judged from its card.
+
+### Held recordings on 18 December
+
+The original `services:reconcile-stale-sermon-review` dry run wrongly proposed cancelling eight holds. Six were composition holds (1066, 1128, 1208, 1211, 1335 and 1382) and two failed structure validation (1092 and 1155). All eight had linked sermons. The missing files were staged under `livestream/temp`, which says nothing about the archive originals. The action now considers only segment-selection reasons. The repeat dry run proposed zero cancellations and zero resumptions. All 55 holds remain.
+
+The original dry run saved composition state. All 55 processing logs and sections 1302, 1482, 2157, 2395 and 465820 showed updates during the run (13:02:29–13:04:23 UTC). All five already appeared in the 17 December review inventory. There was no exact before-image to restore. Both the eligibility check and the weekly recheck after an ensemble answer now use the resolver without persisting the proposed cut. Extraction still records its decision.
+
+Run 1145 failed the 20-minute speech threshold. Its existing X3 exclusion already accounts for the missing sermon. On 1244, section 3037 is a 43-second *All Hail The Lamb* clip. Its recorded item relink preserved both endpoints (329.964–373 seconds). The short-song check remains unresolved.
+
+### A23 follow-up on 18 December — ordered songs
+
+Compared the 24 pending local OpenLP proposals with their plans, keeping every `songs` row in position order, including repeats and missing IDs. Checked the trigger assertions separately in source order.
+
+| Proposal compared with current plan | Services |
+|---|---|
+| All IDs known and identical in order across all three versions | 540, 607, 694, 785, 790, 972, 973, 994, 1012 |
+| Same sequence including an unidentified song | 996 |
+| Proposal drops a song row | 415, 476, 489, 549, 627 |
+| Proposal drops a song and reorders others | 546 |
+| Same rows by song ID in a different order | 617 |
+| Proposal adds an unidentified song | 1128 |
+| At least one proposed ID absent from the plan | 784, 798, 799, 993, 999, 1018 |
+
+Even the nine complete matches all differ in the ordered list of item types and titles. Start manual comparison with 973. Its five proposed rows omit seven current rows, including the sermon and the 1 Timothy reading. On 790 the proposal adds an Ezekiel image and changes Notices from custom to image. On 694 the current sermon title and Luke reference disappear from the proposed titles. Check the underlying evidence before deciding whether to retain those rows. No automatic disposition follows from matching songs. No writes or decisions saved.
+
+### What still needs a person
+
+- **Names and facts:**
+  - The surnames for "Stephen" (2166) and "Owen" (799).
+  - The organisation or presenter for 790's video.
+  - The passage for 1015: the operator preached it.
+  - Whether 991's Psalm 16 was read or sung.
+  - The 174802 group, asked once.
+  - 4539, which is kept deliberately: the answer is No, it is the end of 4536.
+- **Listening, usually 10–60 s each:**
+  - 2897's end and 1750's dropout at 16:34–17:18.
+  - Clip ends on 2162, 2172 and 3640.
+  - Song starts on 991, 993, 1016 and 972.
+  - 617's *As With Gladness*, 540's song introduction, and 791's possible Family Talk.
+
+### Suggested order
+
+1. A16. Restore the proposal explanations.
+2. V13/A18. Enforce the publication block and verify it on 1110 before relying on question order.
+3. V12, A17, A19 and A22. Give each outstanding question a usable answer and preserve independent doubts.
+4. A21, A20 and V15. Route machine checks to the operator, verify stale links and surface email evidence.
+5. Assess A24, A25 and A26 separately. A24 and A25 each need a test, dry run and operator decision before writing. A26 stays read-only. Keep A23 read-only as well.
+
 ## Sermon endings over a hymn announcement — automation for a separate change
 
 Seven of the 102 disputes (974, 1020, 1025, 1042, 1104, 1154 and 1197) arise in `SongSpeechEdges::sermonsAskedAboutExposedSpeech()`. When a trim moves a song's start later, a sermon or concluding prayer before it is extended to the new start. Some versions trimmed the song and some did not, so the sermon end differs.

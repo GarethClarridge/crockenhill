@@ -10,7 +10,7 @@ The first deliverable is an exact count of those decisions. Until then there is 
 
 ## December 16 delivery sequence
 
-Prioritise removing unnecessary questions before further work on the [volunteer review page](SERVICE-REVIEW-2026-12-12.md). The volunteer walkthrough remains open. The investigations below are proposed work. No saving is credited until the answer or repair has been applied and verified.
+Prioritise removing unnecessary questions before further work on the [volunteer review page](SERVICE-REVIEW-2026-12-12.md). The volunteer walkthrough remains open. The [simulated volunteer pass on 17 December](SERVICE-REVIEW-2026-12-12.md#simulated-volunteer-pass--17-december-2026) ranks automation candidates A1–A15 against the inbox as it stood then. The investigations below are proposed work. No saving is credited until the answer or repair has been applied and verified.
 
 ### Local progress
 
