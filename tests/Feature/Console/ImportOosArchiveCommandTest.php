@@ -2366,6 +2366,23 @@ class ImportOosArchiveCommandTest extends TestCase
     }
 
     #[Test]
+    public function an_additional_evening_order_is_checked_before_any_archive_write(): void
+    {
+        $this->stubMorningExtractor();
+        $corpus = $this->corpus([['key' => '2026-07-12', 'date' => '2026-07-12', 'additional_services' => ['evening']]]);
+        $service = ChurchService::factory()->create(['date' => '2026-07-12', 'service' => 'evening']);
+        ChurchServiceItem::factory()->for($service, 'churchService')->create(['metadata' => []]);
+
+        $this->artisan('oos:import-archive', [
+            ...$corpus,
+            '--import' => true, '--plan-hash' => $this->planHash(),
+        ])->expectsOutputToContain('1 of 2 curated identities already hold items with no normalized evidence')
+            ->assertFailed();
+
+        $this->assertDatabaseCount('inbound_emails', 0);
+    }
+
+    #[Test]
     public function import_proceeds_over_unevidenced_items_when_explicitly_accepted(): void
     {
         $this->stubMorningExtractor();
@@ -2466,6 +2483,7 @@ class ImportOosArchiveCommandTest extends TestCase
                 'payload' => 'verbatim',
                 'resolved_date' => $entry['date'],
                 'resolved_service' => $entry['service'] ?? 'morning',
+                'additional_services' => $entry['additional_services'] ?? [],
                 'date_decision' => 'explicit',
                 'content_scope' => $entry['scope'] ?? 'full',
                 'partial_scope_reason' => ($entry['scope'] ?? 'full') === 'partial' ? 'hymn list only' : null,

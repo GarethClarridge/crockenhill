@@ -56,10 +56,8 @@ class UnevidencedCanonicalItemGuard
         }
 
         return sprintf(
-            '%s would stage evidence over canonical items that no source explains: %d of %d curated '
-            ."identities already hold items with no normalized evidence.\n"
-            ."Those services will each raise an `unnormalized_legacy_items` proposal instead of projecting, so the\n"
-            ."proposal census would measure the previous import rather than the projector (readiness plan §13.5, F2).\n"
+            '%s stopped because %d of %d curated identities already hold items with no normalized evidence.'."\n"
+            ."Check those items against the incoming evidence. Unexplained items require a merge proposal.\n"
             .'Stage into a clean rehearsal database, or pass --accept-unevidenced-items if that is genuinely what you want.',
             $operation,
             $affected,

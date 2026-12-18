@@ -219,12 +219,16 @@ class ImportOosArchiveCommand extends Command
          * serious refusal first, and only for the entries this run would stage.
          */
         if ($shouldImport && ! $this->option('accept-unevidenced-items')) {
+            $identities = [];
+            foreach ($entries as $entry) {
+                foreach ($entry->servicesPresent as $slot) {
+                    $identities[$entry->groundTruthDate.'|'.$slot] = [$entry->groundTruthDate, $slot];
+                }
+            }
+
             $refusal = $unevidencedItemGuard->refusalFor(
                 'oos:import-archive --import',
-                array_map(
-                    static fn (array $include): array => [$include['resolved_date'], $include['resolved_service']],
-                    $plan->includes,
-                ),
+                array_values($identities),
             );
 
             if ($refusal !== null) {
