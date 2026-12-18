@@ -58,6 +58,7 @@ use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\Concerns\SeedsSpeakerVoices;
 use Tests\Support\BanksNoWordOutputEdges;
@@ -1278,10 +1279,12 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
     /**
      * S6/I4: reused media is judged by the cut it recorded. A recorded cut that misses its own
      * section is never republished: it differs from the cut planned now, so it is cut again.
-     * Provenance recorded before cuts were (no `segments`) keeps today's reuse.
+     * A previously blocked candidate with no recorded spans must also prove its replacement.
      */
     #[Test]
-    public function reused_media_whose_recorded_cut_misses_its_section_is_cut_again(): void
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function an_incorrect_cut_or_a_blocked_clip_without_recorded_spans_is_cut_again(bool $blockedLegacy): void
     {
         Storage::fake('local');
         Storage::fake('public');
@@ -1310,14 +1313,16 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         ]);
         $section->metadata = ServiceSectionMetadata::fromArray([
             'confidence_level' => 'high',
+            ...($blockedLegacy ? ['publication_candidate_extraction_blocked' => ['reason' => 'cut_plan_invalid']] : []),
             'publication_candidate_extraction' => [
                 'processing_id' => $processingLog->processing_id,
                 'media_signature' => $section->mediaSignature(),
                 ...$this->cutUnderCurrentProcessing(),
-                'segments' => [['start_time' => 10.0, 'end_time' => 50.0]],
+                ...($blockedLegacy ? [] : ['segments' => [['start_time' => 10.0, 'end_time' => 50.0]]]),
             ],
         ]);
         $section->save();
+        PublicationCandidateFixture::recordDigests($section);
         $this->bankNoWordOutputEdges($processingLog);
         Storage::disk('local')->put('temp/section-video.mp4', 'fresh-section-video');
         $videoExtractor = $this->createMock(VideoExtractionService::class);

@@ -682,7 +682,9 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         $metadata = $section->metadata?->toArray() ?? [];
         $provenance = $metadata['publication_candidate_extraction'] ?? null;
 
-        if (! is_array($provenance)) {
+        // With no recorded spans a previous refusal can only be cleared by a fresh cut.
+        if (! is_array($provenance)
+            || (PublicationCandidate::blockedCut($section) !== null && ! is_array($provenance['segments'] ?? null))) {
             return false;
         }
 
