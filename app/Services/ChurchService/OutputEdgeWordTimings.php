@@ -235,7 +235,7 @@ class OutputEdgeWordTimings
 
         throw new OutputEdgeTimingsMissing(
             sprintf('edge_word_timings_missing: run %s window %.6f–%.6f model %s', $log->processing_id, $window['start'], $window['end'], $identity['model']),
-            array_intersect_key($window, array_flip(['start', 'end', 'window_rule'])),
+            array_intersect_key($window, array_flip(['start', 'end', 'window_rule', 'word_timing'])),
         );
     }
 

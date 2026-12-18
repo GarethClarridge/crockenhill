@@ -40,6 +40,21 @@ class WordTimedOutputEdgesTest extends TestCase
     use DatabaseTransactions;
 
     #[Test]
+    public function a_missing_aligned_window_retains_the_identity_needed_to_decode_it(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create();
+        $window = ['start' => 20.0, 'end' => 24.0, 'window_rule' => 'test', 'word_timing' => 'dtw'];
+        $evidence = app(OutputEdgeWordTimings::class);
+        try {
+            $evidence->read($run, [...$window, 'cues' => []]);
+            $this->fail('No words have been recorded.');
+        } catch (OutputEdgeTimingsMissing $missing) {
+            $this->assertSame($window, $missing->window);
+            $this->assertSame($evidence->identity($run, $window), $evidence->identity($run, $missing->window));
+        }
+    }
+
+    #[Test]
     #[TestWith(['983'])]
     #[TestWith(['1206'])]
     #[TestWith(['1294'])]
