@@ -219,8 +219,17 @@ Never re-run the full suite just to discover which test failed.
 - Console commands in `app/Console/Commands/` auto-register.
 - Service providers are auto-discovered (no manual `providers` array in `config/app.php`).
 - Casts: prefer the `casts()` method on a model (not the `$casts` property).
+### Database migration policy
+
+- **Move forward only.** Do not edit, rename or remove a migration that has run in a deployed environment. Ship a new corrective migration instead. The verified squash procedure below is the only exception for removal.
 - When modifying a column in a migration, **include all previously defined attributes** — anything omitted is dropped.
 - Destructive schema changes (dropping columns, tables, or indexes) deploy **expand/contract**: one release stops reading the fields, a later release ships the drop migration. The deploy pipeline migrates before the container swap, so a drop that lands in the same release as the code that stops using it leaves the outgoing release serving unknown-column errors during the swap window.
+
+**Fresh CI vs upgrade tests.** The normal PR gate starts with an empty MySQL database, bootstraps from `database/schema/mysql-schema.sql` through `php artisan migrate`, and runs `scripts/check-schema-dump-current.sh`. Use that path for additive changes whose correctness does not depend on existing data (for example, a new table or a nullable column with no backfill). Apply local migrations and refresh the dump with `vendor/bin/sail artisan schema:dump` without `--prune`. Commit both the migration and the refreshed dump.
+
+Add a focused upgrade test to the PR when the migration changes existing rows, tightens a constraint, adds a unique index, changes a type or default, removes or renames a schema object, or relies on the shape or state of a previously deployed schema. In a disposable MySQL test database, recreate the relevant pre-change schema with representative rows and migration history (including nulls, duplicates or legacy values where relevant). Run the actual pending migration against that fixture rather than importing the refreshed dump, then assert preserved or transformed data and the intended constraints. For a destructive change, also demonstrate that the outgoing release can coexist with the expanded schema before shipping the later contract migration. Never use production credentials or a production data export for the test.
+
+**Pruning is a separate maintenance change.** Before a deliberate quarterly squash with `schema:dump --prune`, verify that every included migration is recorded as applied and that its relevant schema and data effects are present in every long-lived environment. Record the migration range, environments checked, date and verification evidence in the dedicated squash PR before deleting files. If any environment is missing evidence or has not applied a migration, keep the migration file and defer the squash. Verify that the proposed dump still boots a fresh CI database.
 
 ## Frontend Conventions
 
