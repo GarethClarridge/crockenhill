@@ -16,6 +16,7 @@ use App\Enums\OosEmailImportOutcome;
 use App\Enums\OosEmailParseDisposition;
 use App\Enums\OosEmailPlanHoldReason;
 use App\Enums\SermonService;
+use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
 use App\Models\InboundEmail;
 use App\Models\ServiceSection;
@@ -274,7 +275,9 @@ class InboundEmailImportService
             $storedItems[] = [
                 'position' => $position,
                 'type' => $type,
-                'section_type' => is_string($sectionType) ? $sectionType : null,
+                'section_type' => is_string($sectionType)
+                    ? (ServiceSectionType::tryFromStored($sectionType)->value ?? $sectionType)
+                    : null,
                 'title' => $title,
                 'source_title' => is_string($sourceTitle) ? $sourceTitle : null,
                 'openlp_search_title' => is_string($openLpSearchTitle) ? $openLpSearchTitle : null,

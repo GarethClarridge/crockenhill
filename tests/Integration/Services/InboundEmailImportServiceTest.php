@@ -48,6 +48,20 @@ class InboundEmailImportServiceTest extends TestCase
     }
 
     #[Test]
+    public function cached_short_talks_decode_in_both_item_lists_without_rewriting_the_evidence(): void
+    {
+        $items = [['position' => 1, 'type' => 'custom', 'section_type' => 'childrens_talk', 'title' => 'Family talk']];
+        $stored = ['items' => $items, 'service_plans' => [['date' => '2026-04-05', 'service' => 'morning', 'items' => $items]]];
+
+        $result = $this->service->decodeParseResult($stored);
+
+        $this->assertNotNull($result);
+        $this->assertSame('short_talk', $result->items[0]['section_type']);
+        $this->assertSame('short_talk', $result->servicePlans[0]->items[0]['section_type']);
+        $this->assertSame('childrens_talk', $stored['items'][0]['section_type']);
+    }
+
+    #[Test]
     public function test_stores_and_round_trips_a_parse_result(): void
     {
         $inboundEmail = InboundEmail::factory()->create();
