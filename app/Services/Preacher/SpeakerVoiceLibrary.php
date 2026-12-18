@@ -28,6 +28,16 @@ class SpeakerVoiceLibrary
     /** @var list<array{sermon_id: int|null, section_id: int|null, preacher_id: int, date: string|null, vector: list<float>}>|null */
     private ?array $entries = null;
 
+    public function fingerprint(): string
+    {
+        $hash = hash_init('sha256');
+        foreach ($this->entries() as $entry) {
+            hash_update($hash, serialize($entry));
+        }
+
+        return hash_final($hash);
+    }
+
     /**
      * Confirmed speakers ranked by their closest recording to the subject's voice.
      *

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Console;
 
+use App\Jobs\RecheckUnresolvedTalkSpeakers;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use PHPUnit\Framework\Attributes\Test;
@@ -31,12 +32,22 @@ class SchedulerRegistrationTest extends TestCase
     private function findEvent(string $commandFragment): ?Event
     {
         foreach ($this->scheduledEvents() as $event) {
-            if (str_contains($event->command, $commandFragment)) {
+            if (str_contains((string) $event->command, $commandFragment)) {
                 return $event;
             }
         }
 
         return null;
+    }
+
+    #[Test]
+    public function speaker_rechecks_are_scheduled_daily_in_production(): void
+    {
+        $event = collect($this->scheduledEvents())->firstWhere('description', RecheckUnresolvedTalkSpeakers::class);
+
+        $this->assertNotNull($event);
+        $this->assertSame('30 4 * * *', $event->expression);
+        $this->assertSame(['production'], $event->environments);
     }
 
     #[Test]

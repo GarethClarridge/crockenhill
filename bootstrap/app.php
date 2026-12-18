@@ -9,6 +9,7 @@ use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\EnsureValidMailgunWebhookSignature;
 use App\Http\Middleware\RefuseBlockedImportIngress;
 use App\Http\Middleware\SecurityHeaders;
+use App\Jobs\RecheckUnresolvedTalkSpeakers;
 use App\Services\Import\HistoricImportMutationFreeze;
 use App\Services\Import\ImportIngressGate;
 use Illuminate\Console\Scheduling\Schedule;
@@ -34,6 +35,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // the runtime a task is allowed before ScheduledTasksCheck reports it
         // overdue. Tasks without one accept schedule-monitor's 5-minute
         // package default.
+        $schedule->job(new RecheckUnresolvedTalkSpeakers)
+            ->dailyAt('04:30')
+            ->skip(fn (): bool => app(ImportIngressGate::class)->isBlocked())
+            ->environments(['production']);
+
         $schedule->command('calendar:sync')
             ->cron('0 */4 * * *')
             ->environments(['production']);

@@ -77,9 +77,23 @@ class TalkSpeakerService
             return;
         }
 
+        $this->storePrediction($section, $this->predictionPayload($section));
+    }
+
+    public function applyNamingVerdict(ServiceSection $section, SpeakerNamingVerdict $verdict): void
+    {
+        if ($section->section_type !== ServiceSectionType::ShortTalk || $section->reviewedTalkSpeaker() !== null || $section->isWithheldTalk()) {
+            return;
+        }
+
+        $this->storePrediction($section, $this->predictionFromVerdict($verdict));
+    }
+
+    /** @param array<string, mixed> $prediction */
+    private function storePrediction(ServiceSection $section, array $prediction): void
+    {
         $metadata = $section->metadata?->toArray() ?? [];
         $speakerMetadata = $section->metadata?->talkSpeaker?->toArray() ?? [];
-        $prediction = $this->predictionPayload($section);
 
         $speakerMetadata['predicted'] = $prediction;
 
@@ -106,7 +120,9 @@ class TalkSpeakerService
                 'reviewed_by_user_id' => null,
             ];
 
-            unset($metadata['review_reason']);
+            if (str_starts_with((string) ($metadata['review_reason'] ?? ''), 'talk_speaker_')) {
+                unset($metadata['review_reason']);
+            }
             $metadata['review_flags'] = $this->removeReviewFlag($metadata['review_flags'] ?? [], 'talk_speaker_review');
             $section->needs_manual_review = $this->stillAsked($section, $metadata['review_flags']);
         } elseif (! in_array((string) $prediction['outcome'], self::REVIEW_OPENING_OUTCOMES, true)) {

@@ -45,6 +45,11 @@ class SpeakerNaming
         ];
     }
 
+    public function voiceLibraryFingerprint(): string
+    {
+        return $this->library->fingerprint();
+    }
+
     public function verdictForSection(ServiceSection $section): SpeakerNamingVerdict
     {
         $evidence = $this->evidenceForSection($section);
@@ -63,13 +68,19 @@ class SpeakerNaming
      */
     public function evidenceForSection(ServiceSection $section, ?int $excludingPreacherId = null): array
     {
+        return [
+            'written' => $this->writtenEvidenceForSection($section),
+            'voice' => $this->voiceEvidence(['service_section_id' => $section->id], $excludingPreacherId),
+        ];
+    }
+
+    /** @return list<array{preacher_ids: list<int>, exact_service: bool, spoken_name: string}> */
+    public function writtenEvidenceForSection(ServiceSection $section): array
+    {
         $service = $section->churchServiceItem?->churchService;
         $roles = $section->publicationTalkType() === TalkType::ChildrensTalk ? ['childrens_talk'] : ['childrens_talk', 'other_talk'];
 
-        return [
-            'written' => $service === null ? [] : $this->writtenEvidence($service->date->toDateString(), $service->service->value, $roles),
-            'voice' => $this->voiceEvidence(['service_section_id' => $section->id], $excludingPreacherId),
-        ];
+        return $service === null ? [] : $this->writtenEvidence($service->date->toDateString(), $service->service->value, $roles);
     }
 
     /**
