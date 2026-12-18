@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Presenters;
 
+use App\Actions\ServiceReview\MergeInterruptedTalk;
 use App\Data\ChurchServiceProcessingRunView;
 use App\Data\ChurchServiceShowReadModel;
 use App\Data\ChurchServiceStatusSummary;
+use App\Enums\ChurchServiceItemSource;
 use App\Enums\ChurchServiceRollupStatus;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Models\ChurchService;
@@ -20,7 +22,6 @@ use App\Queries\ServiceReviewDashboardQuery;
 use App\Services\ChurchService\ProcessingRunTimelineBuilder;
 use App\Services\ChurchService\ServiceFlowBuilder;
 use App\Services\Media\Video\VideoStorageService;
-use BackedEnum;
 use Illuminate\Database\Eloquent\Collection;
 
 class ChurchServiceShowPresenter
@@ -45,11 +46,6 @@ class ChurchServiceShowPresenter
             ? array_values(array_filter($importMetadata['warnings'], is_string(...)))
             : [];
         $confidenceScore = $importMetadata['confidence_score'] ?? null;
-        $pendingMerge = $churchService->import_metadata?->pendingStructureMerge;
-        $pendingMergeSource = is_string($churchService->pending_structure_merge_source)
-            ? trim($churchService->pending_structure_merge_source)
-            : null;
-        $hasPendingMerge = $pendingMerge !== null && $pendingMergeSource !== null && $pendingMergeSource !== '';
         $processingRuns = $this->processingRunQuery->forService($churchService);
 
         /** @var Collection<int, ChurchServiceItem> $items */
@@ -75,8 +71,6 @@ class ChurchServiceShowPresenter
             otherProcessingRunViews: array_values(collect($processingRunViews)
                 ->reject(fn (ChurchServiceProcessingRunView $view): bool => $view->run->id === $primaryRunId)
                 ->all()),
-            pendingMerge: $hasPendingMerge ? $pendingMerge : null,
-            pendingMergeSource: $hasPendingMerge ? $pendingMergeSource : null,
             pipelineSteps: $rollup['steps'],
             statusSummary: $this->statusSummary(
                 $churchService,
@@ -85,10 +79,12 @@ class ChurchServiceShowPresenter
                 $primaryProcessingRunView,
             ),
             attentionCount: $rollup['attention_count'],
+            planSourceLabel: $this->planSourceLabel($items),
             planSourceNote: $this->planSourceNote($items),
             reviewNeedsAttention: $rollup['attention_count'] > 0,
             sectionReviewPanels: $this->sectionReviewPanels($processingRuns),
             mergeCandidatePairs: $this->mergeCandidatePairs($processingRuns),
+            interruptedTalkPairs: $this->interruptedTalkPairs($processingRuns),
             segmentConfirmations: $this->segmentConfirmations($processingRuns),
             pendingApprovalCount: $processingRuns
                 ->flatMap(fn (MediaProcessingLog $run) => $run->serviceSections)
@@ -138,21 +134,21 @@ class ChurchServiceShowPresenter
             ),
             ChurchServiceRollupStatus::NeedsReview => new ChurchServiceStatusSummary(
                 $status,
-                "{$attentionCount} ".str('item')->plural($attentionCount).' need attention.',
-                'Jump to first attention row',
+                $attentionCount === 1 ? 'One item needs checking.' : "{$attentionCount} items need checking.",
                 null,
-                'service-record',
+                null,
+                null,
             ),
             ChurchServiceRollupStatus::Published => new ChurchServiceStatusSummary(
                 $status,
-                'Published outputs are available.',
+                'Published recordings are available below.',
                 null,
                 null,
                 null,
             ),
             ChurchServiceRollupStatus::Ready => new ChurchServiceStatusSummary(
                 $status,
-                'Processing completed and nothing needs attention.',
+                'The recording has been checked.',
                 null,
                 null,
                 null,
@@ -165,27 +161,54 @@ class ChurchServiceShowPresenter
      */
     private function planSourceNote(Collection $items): string
     {
-        $sources = $items
-            ->pluck('source')
-            ->map(fn (mixed $source): mixed => $source instanceof BackedEnum ? $source->value : $source)
-            ->filter(fn (mixed $source): bool => is_string($source) && $source !== '')
-            ->map(fn (string $source): string => strtolower($source))
-            ->unique()
-            ->values();
-
-        if ($sources->contains(fn (string $source): bool => str_contains($source, 'openlp'))) {
-            return 'Presentation plan from OpenLP. It usually contains slide-backed items only, so other parts of the service may appear only in the recording.';
-        }
-
-        if ($sources->contains(fn (string $source): bool => str_contains($source, 'email'))) {
-            return 'Plan imported from an email. It may describe more of the service than the presentation slides.';
-        }
+        $sources = collect($this->planSources($items));
 
         if ($sources->count() > 1) {
             return 'This plan combines items from more than one source. Recording-only sections are expected where the plan does not describe the whole service.';
         }
 
+        if ($sources->contains(ChurchServiceItemSource::OpenLp)) {
+            return 'Presentation plan from OpenLP. It usually contains slide-backed items only, so other parts of the service may appear only in the recording.';
+        }
+
+        if ($sources->contains(ChurchServiceItemSource::Email)) {
+            return 'Plan imported from an email. It may describe more of the service than the presentation slides.';
+        }
+
         return 'This service plan was entered manually. It may not describe every part of the recording.';
+    }
+
+    /**
+     * @param  Collection<int, ChurchServiceItem>  $items
+     */
+    private function planSourceLabel(Collection $items): string
+    {
+        $label = collect($this->planSources($items))
+            ->map(fn (ChurchServiceItemSource $source): string => $source->label())
+            ->implode(' + ');
+
+        return $label !== '' ? $label.' plan' : 'Service plan';
+    }
+
+    /**
+     * @param  Collection<int, ChurchServiceItem>  $items
+     * @return list<ChurchServiceItemSource>
+     */
+    private function planSources(Collection $items): array
+    {
+        $sources = [];
+
+        foreach ($items as $item) {
+            foreach ($item->provenanceSources() as $source) {
+                $sources[$source->value] = $source;
+            }
+        }
+
+        if (count($sources) > 1) {
+            unset($sources[ChurchServiceItemSource::Manual->value]);
+        }
+
+        return array_values($sources);
     }
 
     /**
@@ -198,9 +221,9 @@ class ChurchServiceShowPresenter
      *     section: ServiceSection,
      *     reasons: array<int, array{key: string, label: string, classes: string}>,
      *     review_reason: string|null,
-     *     confirmable: bool,
      *     audio_url: string|null,
-     *     video_url: string|null
+     *     video_url: string|null,
+     *     composition_sections: Collection<int, ServiceSection>
      * }>
      */
     private function sectionReviewPanels(Collection $processingRuns): array
@@ -212,7 +235,7 @@ class ChurchServiceShowPresenter
                 $entry = $this->dashboardQuery->reviewEntryFor($section);
 
                 if ($entry !== null) {
-                    $panels[$section->id] = ['section' => $section, ...$entry];
+                    $panels[$section->id] = ['section' => $section, 'composition_sections' => $run->serviceSections, ...$entry];
                 }
             }
         }
@@ -234,7 +257,7 @@ class ChurchServiceShowPresenter
     private function segmentConfirmations(Collection $processingRuns): array
     {
         $pausedRuns = $processingRuns->filter(
-            fn (MediaProcessingLog $run): bool => $run->requiresManualSermonReview()
+            fn (MediaProcessingLog $run): bool => $run->offersSermonSegmentConfirmation()
         );
 
         if ($pausedRuns->isEmpty()) {
@@ -295,6 +318,24 @@ class ChurchServiceShowPresenter
     }
 
     /**
+     * Talks separated from a later talk only by readings or prayers, keyed by the earlier
+     * talk's id, with the later talk's id {@see MergeInterruptedTalk}.
+     *
+     * @param  Collection<int, MediaProcessingLog>  $processingRuns
+     * @return array<int, int>
+     */
+    private function interruptedTalkPairs(Collection $processingRuns): array
+    {
+        $pairs = [];
+
+        foreach ($processingRuns as $run) {
+            $pairs += MergeInterruptedTalk::candidates($run->serviceSections->sortBy('section_order')->values());
+        }
+
+        return $pairs;
+    }
+
+    /**
      * @param  Collection<int, MediaProcessingLog>  $processingRuns
      * @param  array<int, list<array<string, mixed>>>  $processingTimelines
      * @param  array<int, list<array<string, mixed>>>  $serviceTimelines
@@ -316,6 +357,7 @@ class ChurchServiceShowPresenter
                 hasSections: $run->serviceSections->isNotEmpty(),
                 isInProgress: $run->status->isInProgress(),
                 needsSermonReview: $run->requiresManualSermonReview(),
+                offersSegmentConfirmation: $run->offersSermonSegmentConfirmation(),
                 needsSectionReview: $run->serviceSections->contains('needs_manual_review', true),
                 hasPendingPublications: $run->serviceSections->contains(
                     fn ($section): bool => in_array($section->publication_status, [

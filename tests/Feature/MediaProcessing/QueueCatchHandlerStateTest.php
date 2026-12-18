@@ -19,6 +19,7 @@ use App\Services\Processing\ProcessingRunFailureHandler;
 use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\UnifiedMediaProcessor;
 use App\Services\Sermon\LivestreamSegmentationService;
+use Carbon\Carbon;
 use Illuminate\Bus\PendingBatch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -44,6 +45,8 @@ class QueueCatchHandlerStateTest extends TestCase
         $metadataService->expects($this->once())
             ->method('extractId3Metadata')
             ->willReturn(['title' => 'Test Sermon']);
+        $metadataService->method('extractDateFromVideo')
+            ->willReturn(Carbon::parse('2026-11-29'));
 
         $mediaValidation = $this->createMock(MediaValidationService::class);
         $mediaValidation->expects($this->once())
@@ -105,6 +108,8 @@ class QueueCatchHandlerStateTest extends TestCase
         $metadataService->expects($this->once())
             ->method('extractId3Metadata')
             ->willReturn(['title' => 'Test Sermon']);
+        $metadataService->method('extractDateFromVideo')
+            ->willReturn(Carbon::parse('2026-11-29'));
 
         $mediaValidation = $this->createMock(MediaValidationService::class);
         $mediaValidation->expects($this->once())

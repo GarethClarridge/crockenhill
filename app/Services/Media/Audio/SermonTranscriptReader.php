@@ -54,7 +54,7 @@ class SermonTranscriptReader
             return $cached;
         }
 
-        $transcript = $this->transcriptStorageService->readTranscriptFromPath($path);
+        $transcript = $this->transcriptStorageService->readTranscriptFromPath($path, $sermon->asset_disk);
 
         if ($transcript !== null) {
             // Cache successful reads for 24 hours
@@ -65,6 +65,7 @@ class SermonTranscriptReader
 
         Log::warning('Transcript file not found on any configured disk', $this->sanitizeArrayForLog([
             'disks_checked' => $this->transcriptStorageService->getTranscriptReadDisks(),
+            'owner_disk' => $sermon->asset_disk,
             'sermon_id' => $sermon->id,
             'transcript_file_path' => $path,
         ]));

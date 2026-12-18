@@ -22,10 +22,38 @@
             @endif
         </x-slot:actions>
 
+        {{-- §15.2 import window: the API refuses uploads with a 503, and this screen calls the
+             processor directly, so the operator is told before choosing a file rather than after
+             submitting one. An explanation replaces the form; greyed-out controls that cannot be
+             used would say less. --}}
+        @if($this->importIngressBlocked)
+            <x-alert type="warning" title="Uploads are paused for a scheduled archive import">
+                @if($importIngressRefused)
+                    <p class="font-semibold">Your recording was not accepted.</p>
+                @endif
+                <p @class(['mt-2' => $importIngressRefused])>
+                    New recordings are not being accepted while the import window is open. Keep your file —
+                    nothing has been lost — and upload it once the window closes.
+                </p>
+                @if($this->importIngressOperation)
+                    <p class="mt-2">
+                        Import operation: <span class="font-mono">{{ $this->importIngressOperation }}</span>
+                    </p>
+                @endif
+                <p class="mt-2">
+                    Order-of-service emails arriving now are still being stored and will process automatically
+                    when the window closes.
+                </p>
+            </x-alert>
+        @endif
+
         {{-- Upload Form --}}
         @if(
-            in_array($status, [\App\Enums\UploadState::Idle, \App\Enums\UploadState::Uploading], true)
-            || ($status === \App\Enums\UploadState::Failed && $processingId === null && $tempFilePath === null)
+            ! $this->importIngressBlocked
+            && (
+                in_array($status, [\App\Enums\UploadState::Idle, \App\Enums\UploadState::Uploading], true)
+                || ($status === \App\Enums\UploadState::Failed && $processingId === null && $tempFilePath === null)
+            )
         )
             @if($contextChurchService)
                 <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cbc-teal/30 bg-cbc-teal/5 px-4 py-3">
@@ -104,6 +132,23 @@
                         </div>
                     @endif
 
+                    @if($mediaType === 'audio')
+                        <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                            <x-toggle
+                                label="Whole service"
+                                hint="Turn this on when the recording is the whole service, not just the sermon: for example a week the camera failed, or an old cassette. Songs, readings and other talks are found and cut, and the sermon is cut on the preacher's own words."
+                                wire:model.live="wholeService" />
+
+                            <div class="mt-3 text-sm text-gray-600">
+                                @if($wholeService)
+                                    <p><strong>Whole service:</strong> Transcribe the service → Find its parts → Cut the sermon, talks and songs as MP3s → AI Analysis</p>
+                                @else
+                                    <p><strong>Sermon only:</strong> Upload the recording as-is when it is the sermon alone.</p>
+                                @endif
+                            </div>
+                        </div>
+                    @endif
+
                     {{-- File Upload Area --}}
                     @if($mediaType)
                         <div>
@@ -136,12 +181,12 @@
                                     </svg>
 
                                     @if($mediaFile)
-                                        <p id="media-file-help" class="text-sm text-gray-600 mb-2">File selected: <strong>{{ $mediaFile->getClientOriginalName() }}</strong>. Ready to upload.</p>
+                                        <p id="media-file-selected" class="text-sm text-gray-600 mb-2">File selected: <strong>{{ $mediaFile->getClientOriginalName() }}</strong></p>
+                                        <p id="media-file-ready" class="text-sm text-gray-500">Ready to upload</p>
                                     @else
                                         <p class="text-lg text-gray-600 mb-2">Drop your file here or click to browse</p>
-                                        <p id="media-file-help" class="text-sm text-gray-500">
-                                            Maximum file size: {{ $maxFileSize ?? 'N/A' }}. Accepted formats: {{ $allowedExtensions ?? 'N/A' }}.
-                                        </p>
+                                        <p id="media-file-size" class="text-sm text-gray-500">Maximum file size: {{ $maxFileSize ?? 'N/A' }}</p>
+                                        <p id="media-file-formats" class="text-sm text-gray-500">Accepted formats: {{ $allowedExtensions ?? 'N/A' }}</p>
                                     @endif
                                 </div>
 
@@ -161,9 +206,9 @@
                                     id="media-file"
                                     class="sr-only"
                                     accept="{{ $acceptAttribute }}"
+                                    aria-describedby="{{ $mediaFile ? 'media-file-selected media-file-ready' : 'media-file-size media-file-formats' }}{{ $errors->has('mediaFile') ? ' media-file-error' : '' }}"
+                                    @error('mediaFile') aria-invalid="true" @enderror
                                     x-on:change="handleFileInputChange($event)"
-                                    aria-describedby="media-file-help{{ $errors->has('mediaFile') ? ' media-file-error' : '' }}"
-                                    @if($errors->has('mediaFile')) aria-invalid="true" @endif
                                 />
                                 <input type="hidden" x-model="fileModifiedDate" />
                                 <label for="media-file" class="cursor-pointer inline-block align-middle">

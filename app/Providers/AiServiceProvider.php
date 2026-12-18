@@ -4,29 +4,63 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
-use App\Contracts\OosEmailItemExtractor;
+use App\Contracts\OosSemanticAnnotator;
+use App\Contracts\OosSemanticRepairer;
 use App\Contracts\SermonAnalysisInterface;
 use App\Contracts\ServiceStructureInterface;
 use App\Contracts\ServiceTranscriptionInterface;
+use App\Contracts\SpeakerNameExtractor;
+use App\Contracts\TalkTypeClassifier;
 use App\Contracts\TranscriptionServiceInterface;
+use App\Services\ChurchService\OpenAiTalkTypeClassifier;
 use App\Services\ChurchService\Structure\MockServiceStructureService;
 use App\Services\ChurchService\Structure\OpenAiServiceStructureService;
-use App\Services\Email\OpenAiOosEmailItemExtractor;
+use App\Services\ChurchService\Structure\ServiceStructureEvaluationTelemetry;
+use App\Services\Email\OosParserEvaluationTelemetry;
+use App\Services\Email\OpenAiOosSemanticAnnotator;
+use App\Services\Email\OpenAiOosSemanticRepairer;
 use App\Services\Media\Audio\AudioTranscriptionService;
 use App\Services\Media\Audio\LocalWhisperServiceTranscriptionService;
 use App\Services\Media\Audio\LocalWhisperTranscriptionService;
 use App\Services\Media\Audio\MockServiceTranscriptionService;
 use App\Services\Media\Audio\MockTranscriptionService;
 use App\Services\Media\Audio\OpenAiServiceTranscriptionService;
+use App\Services\Preacher\OpenAiSpeakerNameExtractor;
 use App\Services\Sermon\MockSermonAnalysisService;
+use App\Services\Sermon\SermonAnalysisEvaluationTelemetry;
 use App\Services\Sermon\SermonAnalysisService;
+use GuzzleHttp\Client;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
+use OpenAI;
+use OpenAI\Contracts\ClientContract;
 
 class AiServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->singleton(ClientContract::class, static function (): ClientContract {
+            $client = OpenAI::factory()
+                ->withApiKey((string) config('openai.api_key'))
+                ->withOrganization(is_string(config('openai.organization')) ? config('openai.organization') : null)
+                ->withHttpClient(new Client([
+                    'connect_timeout' => (int) config('openai.connect_timeout', 10),
+                    'timeout' => (int) config('openai.request_timeout', 900),
+                ]));
+
+            if (is_string(config('openai.project'))) {
+                $client->withProject(config('openai.project'));
+            }
+
+            if (is_string(config('openai.base_uri'))) {
+                $client->withBaseUri(config('openai.base_uri'));
+            }
+
+            return $client->make();
+        });
+
+        $this->app->alias(ClientContract::class, 'openai');
+        $this->app->singleton(SermonAnalysisEvaluationTelemetry::class);
         $this->app->bind(SermonAnalysisInterface::class, function ($app): SermonAnalysisInterface {
             $serviceType = config('media-processing.analysis.service', 'openai');
 
@@ -60,6 +94,7 @@ class AiServiceProvider extends ServiceProvider
             };
         });
 
+        $this->app->singleton(ServiceStructureEvaluationTelemetry::class);
         $this->app->bind(ServiceStructureInterface::class, function ($app): ServiceStructureInterface {
             $detector = (string) config('media-processing.service_structure.detector', 'mock');
 
@@ -72,6 +107,11 @@ class AiServiceProvider extends ServiceProvider
             };
         });
 
-        $this->app->bind(OosEmailItemExtractor::class, OpenAiOosEmailItemExtractor::class);
+        $this->app->bind(TalkTypeClassifier::class, OpenAiTalkTypeClassifier::class);
+        $this->app->bind(SpeakerNameExtractor::class, OpenAiSpeakerNameExtractor::class);
+
+        $this->app->singleton(OosParserEvaluationTelemetry::class);
+        $this->app->bind(OosSemanticAnnotator::class, OpenAiOosSemanticAnnotator::class);
+        $this->app->bind(OosSemanticRepairer::class, OpenAiOosSemanticRepairer::class);
     }
 }

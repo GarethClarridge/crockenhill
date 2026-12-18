@@ -46,7 +46,52 @@ class SongTitleResolverTest extends TestCase
             ['id' => 24, 'canonical_key' => 'all praise to him', 'title' => 'All Praise To Him'],
             ['id' => 25, 'canonical_key' => 'my heart is full 494', 'title' => 'My Heart Is Full #494', 'praise_number' => '494'],
             ['id' => 26, 'canonical_key' => 'yes finished the messiah dies 452', 'title' => 'Yes Finished! The Messiah Dies #452', 'praise_number' => '452'],
+            // A catalogued title that opens with a role word, so the label rung has something
+            // real it could damage.
+            ['id' => 27, 'canonical_key' => 'song of the redeemed', 'title' => 'Song Of The Redeemed'],
+            ['id' => 28, 'canonical_key' => 'carol of the bells', 'title' => 'Carol Of The Bells'],
         ], $options);
+    }
+
+    /**
+     * The naming question is not the linking question. `resolve()` refuses to choose between
+     * the two catalogued settings of "Abide With Me", which is right when the answer becomes
+     * a link and wrong when the caller only needs to know the line is a song title at all.
+     */
+    #[Test]
+    public function an_ambiguous_song_title_still_names_a_catalogued_song(): void
+    {
+        $resolver = $this->resolver();
+
+        $this->assertNull($resolver->resolve('Abide With Me'));
+        $this->assertTrue($resolver->namesACataloguedSong('Abide With Me'));
+    }
+
+    #[Test]
+    public function a_resolvable_title_names_a_catalogued_song(): void
+    {
+        $this->assertTrue($this->resolver()->namesACataloguedSong('All heaven declares'));
+    }
+
+    /**
+     * The class this question exists to exclude: the detector's own chapter labels, which
+     * describe a slot in the service rather than naming what filled it.
+     */
+    #[Test]
+    public function a_structural_label_names_no_catalogued_song(): void
+    {
+        $resolver = $this->resolver();
+
+        foreach ([
+            'Opening worship',
+            'Opening Songs',
+            'Opening hymn',
+            'Closing song',
+            'Congregational singing',
+            'Closing prayer and blessing',
+        ] as $label) {
+            $this->assertFalse($resolver->namesACataloguedSong($label), $label);
+        }
     }
 
     #[Test]
@@ -68,14 +113,27 @@ class SongTitleResolverTest extends TestCase
             'leading praise number' => ["299 'How sweet the name of Jesus sounds'", 1, SongTitleMatch::TYPE_PRAISE_NUMBER],
             'letter-variant praise number' => ["46a 'Crown him'", 2, SongTitleMatch::TYPE_PRAISE_NUMBER],
             'plain title vs number-suffixed key' => ['All heaven declares', 3, SongTitleMatch::TYPE_STRIPPED_NUMBER],
-            'NIP marker without a number' => ["NIP 'Speak O Lord'", 8, SongTitleMatch::TYPE_STRIPPED_NUMBER],
-            'NIP with mismatched quote' => ["NIP When I was lost'", 9, SongTitleMatch::TYPE_STRIPPED_NUMBER],
+            // These NIP lines already reached the right song; since the marker now selects it,
+            // the provenance names the reason rather than the number-stripping that got there.
+            'NIP marker without a number' => ["NIP 'Speak O Lord'", 8, SongTitleMatch::TYPE_HYMNBOOK_ABSENT],
+            'NIP with mismatched quote' => ["NIP When I was lost'", 9, SongTitleMatch::TYPE_HYMNBOOK_ABSENT],
             'alternate title behind NIP' => ["NIP 'His mercy is more'", 4, SongTitleMatch::TYPE_ALTERNATE_TITLE],
             'decorated alternate title' => ['#203 All Creatures Of Our God And King', 6, SongTitleMatch::TYPE_ALTERNATE_TITLE],
             'openlp @-segment probes the alternate search text' => ['unknown working title@when i fear my faith will fail', 5, SongTitleMatch::TYPE_EXACT],
             'alternate title from openlp search title' => ['he will hold me fast@when i fear my faith will fail', 5, SongTitleMatch::TYPE_ALTERNATE_TITLE],
             'communion song prefix with no space' => ["Communion song:344 'There is a Redeemer", 10, SongTitleMatch::TYPE_PRAISE_NUMBER],
             'communion song prefix with en-dash' => ["Communion song – 1118 'Behold the Lamb'", 22, SongTitleMatch::TYPE_PRAISE_NUMBER],
+            // A qualified "hymn" label has to strip exactly as a qualified "song" label does.
+            // The alternation used to bind the qualifier words to `song` alone, so the two
+            // lines above resolved and these did not — 125 of the 283 unresolved titles in the
+            // 2026-08-16 item ground truth carried a label this rung should have seen through.
+            'communion hymn prefix with en-dash' => ["Communion hymn – 1118 'Behold the Lamb'", 22, SongTitleMatch::TYPE_PRAISE_NUMBER],
+            'final hymn prefix with a colon' => ["Final hymn: 344 'There is a Redeemer'", 10, SongTitleMatch::TYPE_PRAISE_NUMBER],
+            'closing hymn prefix with a dash' => ['Closing Hymn - All heaven declares', 3, SongTitleMatch::TYPE_STRIPPED_NUMBER],
+            // "Carol" is the third role word the orders use, and it is followed by the quoted
+            // title with no separator at all.
+            'carol label before a quoted title' => ["Carol 'Speak O Lord'", 8, SongTitleMatch::TYPE_STRIPPED_NUMBER],
+            'hymn label before a bare praise number' => ['Hymn 299', 1, SongTitleMatch::TYPE_PRAISE_NUMBER],
             'possessive song label with trailing parenthetical' => ["Jade's song: See him in Jerusalem (Jerusalem)", 11, SongTitleMatch::TYPE_EXACT],
             'leading hash before praise number' => ['#1190 To see the king of heaven fall (Gethsemane)', 12, SongTitleMatch::TYPE_PRAISE_NUMBER],
             'title starting with the word Praise is not stripped' => ['Praise to the Lord, the Almighty', 13, SongTitleMatch::TYPE_LOOSE_TITLE],
@@ -87,9 +145,14 @@ class SongTitleResolverTest extends TestCase
             'praise-no label resolved by number when the title differs' => ['Praise no 452: Messiah dies', 26, SongTitleMatch::TYPE_PRAISE_NUMBER],
             // A NIP number is a supplement number, not a Praise! book number — this must
             // resolve by title, never via the praise_number map (26 has praise_number 452).
-            'nip number is not read as a praise number' => ["NIP 452 'Speak O Lord'", 8, SongTitleMatch::TYPE_STRIPPED_NUMBER],
+            'nip number is not read as a praise number' => ["NIP 452 'Speak O Lord'", 8, SongTitleMatch::TYPE_HYMNBOOK_ABSENT],
             'hymn label prefix' => ['Hymn: All heaven declares', 3, SongTitleMatch::TYPE_STRIPPED_NUMBER],
-            'two-word song label' => ["Alternative final song: NIP 'Speak O Lord'", 8, SongTitleMatch::TYPE_STRIPPED_NUMBER],
+            // Same song as before; the marker no longer has to lead the line to count, so this
+            // now names the marker as the reason rather than the number-stripping behind it.
+            'two-word song label' => ["Alternative final song: NIP 'Speak O Lord'", 8, SongTitleMatch::TYPE_HYMNBOOK_ABSENT],
+            'bullet before a hymn label' => ['- Hymn: All heaven declares', 3, SongTitleMatch::TYPE_STRIPPED_NUMBER],
+            'planning duration before a song label' => ["[3m] Song: 344 'There is a Redeemer'", 10, SongTitleMatch::TYPE_PRAISE_NUMBER],
+            'planning duration and bullet before a hymn label' => ['[3m] - Hymn 299', 1, SongTitleMatch::TYPE_PRAISE_NUMBER],
             'shared first line resolved by the title tier' => ['All creatures of our God and King', 6, SongTitleMatch::TYPE_STRIPPED_NUMBER],
         ];
     }
@@ -99,6 +162,29 @@ class SongTitleResolverTest extends TestCase
     public function it_leaves_unresolvable_titles_unmatched(string $searchTitle): void
     {
         $this->assertNull($this->resolver()->resolve($searchTitle));
+    }
+
+    /**
+     * Why widening the label rung is safe on the live linking path: the raw title is probe zero,
+     * so every deterministic rung sees it before any cleaned form. A title that resolves today
+     * therefore resolves to the same song afterwards, and the widened rung can only add matches
+     * the resolver previously missed — it can never redirect one it already had.
+     */
+    #[Test]
+    public function it_never_lets_the_label_rung_override_a_title_that_already_resolved(): void
+    {
+        $resolver = $this->resolver();
+
+        foreach ([
+            'Song Of The Redeemed' => 27,
+            'Carol Of The Bells' => 28,
+            'Come, Let Us Join Our Cheerful Songs' => 17,
+        ] as $title => $expectedSongId) {
+            $match = $resolver->resolve($title);
+
+            $this->assertNotNull($match, "Expected a match for: {$title}");
+            $this->assertSame($expectedSongId, $match->songId, "Wrong song for: {$title}");
+        }
     }
 
     public static function unresolvableProvider(): array
@@ -184,5 +270,77 @@ class SongTitleResolverTest extends TestCase
     {
         // Both Abide With Me hymns share every loose key, so the best two scores tie exactly.
         $this->assertNull($this->resolver()->resolve('Abide with me evening hymn'));
+    }
+
+    /**
+     * §1705 (run 1073) heard "Bless the Lord, O my soul (10,000 Reasons)". The raw line
+     * reduced to "… 10 000 reasons", which no key held, so the parenthetical-stripped probe
+     * won and linked the short chorus the catalogue files as "Bless the Lord, O My Soul".
+     * The pianist's workbook row for 2024-07-07 resolved the same way.
+     */
+    #[Test]
+    public function a_digit_group_comma_reaches_the_song_its_parenthetical_names(): void
+    {
+        $resolver = SongTitleResolver::fromRows([
+            ['id' => 131, 'canonical_key' => 'bless the lord o my soul 10000 reasons', 'title' => 'Bless the Lord, O my soul (10000 reasons)', 'alternate_title' => 'Ten Thousand Reasons'],
+            ['id' => 132, 'canonical_key' => 'bless the lord o my soul', 'title' => 'Bless the Lord, O My Soul'],
+        ]);
+
+        $this->assertSame(131, $resolver->resolve('Bless the Lord, O my soul (10,000 Reasons)')?->songId);
+        $this->assertSame(131, $resolver->resolve('Bless the Lord, O my soul  (10,000 reasons)')?->songId);
+        $this->assertSame(132, $resolver->resolve('Bless the Lord, O my soul')?->songId);
+    }
+
+    #[Test]
+    public function it_names_the_catalogue_title_behind_a_match(): void
+    {
+        $resolver = $this->resolver();
+        $match = $resolver->resolve('299');
+
+        $this->assertInstanceOf(SongTitleMatch::class, $match);
+        $this->assertSame('How Sweet The Name Of Jesus Sounds #299', $resolver->catalogueTitle($match->songId));
+    }
+
+    #[Test]
+    public function it_has_no_catalogue_title_for_a_row_that_carried_none(): void
+    {
+        // Rows are allowed to omit a title — the songs table forbids a blank one, but
+        // fromRows() takes plain arrays, so callers must cope with the gap.
+        $resolver = SongTitleResolver::fromRows([
+            ['id' => 1, 'canonical_key' => 'speak o lord'],
+        ]);
+
+        $this->assertNull($resolver->catalogueTitle(1));
+        $this->assertNull($resolver->catalogueTitle(999));
+    }
+
+    /**
+     * The old website's catalogue rows keep a placeholder key and no lyrics. One beside the
+     * catalogued song must neither win the match nor make the line ambiguous.
+     */
+    #[Test]
+    public function a_current_song_is_preferred_to_a_legacy_placeholder_row(): void
+    {
+        $resolver = SongTitleResolver::fromRows([
+            ['id' => 1, 'canonical_key' => 'o for a thousand tongues 324', 'title' => 'O For A Thousand Tongues #324', 'praise_number' => '324'],
+            ['id' => 2, 'canonical_key' => 'legacy-song-347', 'title' => 'O for a thousand tongues to sing'],
+            ['id' => 3, 'canonical_key' => 'gods people', 'title' => "God's People"],
+            ['id' => 4, 'canonical_key' => 'legacy-song-9', 'title' => "God's People"],
+        ]);
+
+        $this->assertSame(1, $resolver->resolve('O for a thousand tongues to sing')?->songId);
+        $this->assertSame(3, $resolver->resolve("God's people")?->songId);
+    }
+
+    #[Test]
+    public function a_song_only_a_legacy_row_holds_is_still_found(): void
+    {
+        $resolver = SongTitleResolver::fromRows([
+            ['id' => 1, 'canonical_key' => 'speak o lord', 'title' => 'Speak O Lord'],
+            ['id' => 2, 'canonical_key' => 'legacy-song-12', 'title' => 'Awake, my soul, and rise'],
+        ]);
+
+        $this->assertSame(2, $resolver->resolve('Awake my soul and rise')?->songId);
+        $this->assertSame('Awake, my soul, and rise', $resolver->catalogueTitle(2));
     }
 }

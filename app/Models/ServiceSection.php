@@ -4,19 +4,29 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Data\ChildrensTalkSpeakerMetadata;
+use App\Actions\MarkPlayedRecordingSongs;
 use App\Data\ServiceSectionMetadata;
 use App\Data\ServiceSectionMetadataCast;
+use App\Data\TalkSpeakerMetadata;
+use App\Enums\MediaOutputKind;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionStatus;
 use App\Enums\ServiceSectionType;
+use App\Enums\TalkType;
+use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\TalkReadingPairing;
+use App\Support\BirthdaySong;
 use App\Support\MediaAssetPath;
+use App\Support\MediaProcessingVersion;
+use App\Support\PlayedRecordingPartners;
 use Database\Factories\ServiceSectionFactory;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 
@@ -43,6 +53,8 @@ use Illuminate\Validation\Rule;
  * @property int|null $published_sermon_id
  * @property string|null $extracted_video_path
  * @property string|null $extracted_audio_path
+ * @property MediaOutputKind|null $output_media_kind
+ * @property string|null $asset_disk
  * @property Carbon|null $published_at
  * @property Carbon|null $extracted_at
  * @property Carbon|null $unpublished_expires_at
@@ -50,6 +62,7 @@ use Illuminate\Validation\Rule;
  * @property Carbon|null $updated_at
  * @property-read ChurchServiceItem|null $churchServiceItem
  * @property-read Sermon|null $publishedSermon
+ * @property-read Collection<int, SongVideo> $songVideos
  * @property-read MediaProcessingLog $processingLog
  *
  * @method static \Database\Factories\ServiceSectionFactory factory(...$parameters)
@@ -90,6 +103,8 @@ class ServiceSection extends Model
         'published_at',
         'extracted_video_path',
         'extracted_audio_path',
+        'output_media_kind',
+        'asset_disk',
         'extracted_at',
         'unpublished_expires_at',
     ];
@@ -104,6 +119,7 @@ class ServiceSection extends Model
             'media_processing_log_id' => 'integer',
             'church_service_item_id' => 'integer',
             'section_type' => ServiceSectionType::class,
+            'output_media_kind' => MediaOutputKind::class,
             'section_order' => 'integer',
             'start_time' => 'float',
             'end_time' => 'float',
@@ -150,6 +166,14 @@ class ServiceSection extends Model
     }
 
     /**
+     * @return HasMany<SongVideo, $this>
+     */
+    public function songVideos(): HasMany
+    {
+        return $this->hasMany(SongVideo::class, 'service_section_id');
+    }
+
+    /**
      * Exclude sections belonging to a superseded processing run (a duplicate or
      * earlier processing of the same service). They are kept for audit but never
      * count toward review — the winning run owns the service's structure. Mirrors
@@ -164,6 +188,19 @@ class ServiceSection extends Model
         return $query->whereDoesntHave('processingLog', function (Builder $log): void {
             $log->whereNotNull('superseded_at');
         });
+    }
+
+    /**
+     * Exclude sections of a run excluded from the archive (register X2, X3: rehearsals,
+     * funerals, a recording with no sermon). Release refuses their rows, so no review
+     * answer about them can publish anything.
+     *
+     * @param  Builder<ServiceSection>  $query
+     * @return Builder<ServiceSection>
+     */
+    public function scopeNotExcluded(Builder $query): Builder
+    {
+        return $query->whereDoesntHave('processingLog', fn (Builder $log): Builder => $log->excluded());
     }
 
     /**
@@ -184,13 +221,7 @@ class ServiceSection extends Model
     }
 
     /**
-     * @return array{
-     *     church_service_item_id: int|null,
-     *     section_type: string,
-     *     title: ?string,
-     *     start_time: float,
-     *     end_time: float
-     * }
+     * @return array<string, mixed>
      */
     public function classificationSignaturePayload(): array
     {
@@ -202,21 +233,121 @@ class ServiceSection extends Model
             'end_time' => (float) $this->end_time,
         ];
 
-        if ($this->section_type === ServiceSectionType::ChildrensTalk) {
+        if ($this->section_type === ServiceSectionType::ShortTalk) {
             $payload['publication_speaker'] = $this->publicationSpeakerSignaturePayload();
+
+            // Present only once confirmed, so an unreviewed talk's signature (and the
+            // candidate media stamped with it) is unchanged by the key's existence.
+            if ($this->publicationTalkType() instanceof TalkType) {
+                $payload['talk_type'] = $this->publicationTalkType()->value;
+            }
+
+            // Present only once the operator accepted a series, so every other talk's approval stands.
+            if (($series = $this->publicationTalkSeries()) !== null) {
+                $payload['talk_series'] = $series;
+            }
+
+            // Present only for a talk cut with its reading, so every other talk's signature stands.
+            if (($reading = $this->pairedReadingPayload()) !== null) {
+                $payload['with_reading'] = $reading;
+            }
         }
 
         return $payload;
     }
 
+    /**
+     * What an approval is of: the classification plus, for a short talk, the
+     * confirmed speaker and type. Changing any of it invalidates the approval.
+     */
     public function classificationSignature(): string
     {
         return hash('sha256', (string) json_encode($this->classificationSignaturePayload()));
     }
 
+    /**
+     * What a candidate cut depends on: which handler cuts it and where. Titles,
+     * item bindings and publication facts (speaker, talk type) do not change the
+     * bytes, so confirming them never makes a candidate look due for re-cutting.
+     *
+     * A talk cut with its reading ({@see TalkReadingPairing}) depends on the reading's bounds too,
+     * and any cut on the operator's "start here" and "end here" ({@see OutputEdgeAnswers}): the
+     * planner applies them after every rule, so a clip cut before one was set is stale without
+     * its section moving (10-24: nineteen songs' recorded starts reached their clips only through
+     * a whole re-extraction).
+     *
+     * @return array{section_type: string, start_time: float, end_time: float, media_processing: array<string, mixed>, with_reading?: array{section_id: int, start_time: float, end_time: float}, output_edges?: array{start?: float, end?: float}}
+     */
+    public function mediaSignaturePayload(): array
+    {
+        $payload = [
+            'section_type' => $this->section_type->value,
+            'start_time' => (float) $this->start_time,
+            'end_time' => (float) $this->end_time,
+            'media_processing' => MediaProcessingVersion::signature(),
+        ];
+
+        if (($reading = $this->pairedReadingPayload()) !== null) {
+            $payload['with_reading'] = $reading;
+        }
+
+        $edges = array_map(static fn (array $record): float => $record['time'], OutputEdgeAnswers::recordsOf($this));
+
+        if ($edges !== []) {
+            $payload['output_edges'] = $edges;
+        }
+
+        return $payload;
+    }
+
+    /** @return array{section_id: int, start_time: float, end_time: float}|null */
+    private function pairedReadingPayload(): ?array
+    {
+        if ($this->section_type !== ServiceSectionType::ShortTalk || ! isset($this->metadata?->raw[TalkReadingPairing::METADATA_KEY])) {
+            return null;
+        }
+
+        $reading = app(TalkReadingPairing::class)->includedReading($this);
+
+        return $reading === null ? null : ['section_id' => $reading->id, 'start_time' => (float) $reading->start_time, 'end_time' => (float) $reading->end_time];
+    }
+
+    public function mediaSignature(): string
+    {
+        return hash('sha256', (string) json_encode($this->mediaSignaturePayload()));
+    }
+
+    /**
+     * What this section is cut as. Rows cut before the kind was recorded are video.
+     */
+    public function outputMediaKind(): MediaOutputKind
+    {
+        return $this->output_media_kind ?? MediaOutputKind::Video;
+    }
+
+    /**
+     * The one file a song clip is published from: its video, or for a service
+     * recorded as sound only, its MP3.
+     */
+    public function songClipPath(): ?string
+    {
+        return $this->outputMediaKind() === MediaOutputKind::Audio
+            ? $this->extracted_audio_path
+            : $this->extracted_video_path;
+    }
+
+    /**
+     * The disk holding this section's extracted candidate media.
+     *
+     * A promoted historic candidate records its own disk, because the globally
+     * configured media disk is rebound during a historic batch and moves on
+     * afterwards -- so resolving through configuration would look for quarantined
+     * bytes wherever the *current* run happens to point. Rows with no recorded
+     * disk keep resolving through configuration exactly as before.
+     */
     public function extractedAssetDisk(): string
     {
-        return MediaAssetPath::disk();
+        return filled($this->asset_disk) ? (string) $this->asset_disk : MediaAssetPath::disk();
     }
 
     public function hasConfirmedSongMatch(): bool
@@ -234,44 +365,142 @@ class ServiceSection extends Model
         return $this->song_match_type === ServiceSectionSongMatchType::Unmatched;
     }
 
+    /** A birthday song: a place in the order of service, no output and no question (S13). */
+    public function isBirthdaySong(): bool
+    {
+        return $this->section_type === ServiceSectionType::Song
+            && ($this->metadata?->toArray()[BirthdaySong::METADATA_KEY] ?? false) === true;
+    }
+
+    /**
+     * A song section that plays a recording another song section also plays (register S18): it keeps
+     * its place and title in the order of service but makes no clip. Written by
+     * {@see MarkPlayedRecordingSongs}.
+     */
+    public function isPlayedRecording(): bool
+    {
+        return $this->section_type === ServiceSectionType::Song
+            && ($this->playedRecordingPartnerKeys() !== [] || $this->legacyPlayedRecordingPartnerIds() !== []);
+    }
+
+    /**
+     * The song sections found playing the same recording as this one.
+     *
+     * @return list<int>
+     */
+    public function playedRecordingPartners(): array
+    {
+        $ids = [
+            ...$this->legacyPlayedRecordingPartnerIds(),
+            ...array_map(static fn (ServiceSection $section): int => $section->id, array_values(PlayedRecordingPartners::resolve($this->playedRecordingPartnerKeys()))),
+        ];
+        sort($ids);
+
+        return array_values(array_unique($ids));
+    }
+
+    /** @return list<string> */
+    public function playedRecordingPartnerKeys(): array
+    {
+        $partners = $this->metadata?->toArray()[MarkPlayedRecordingSongs::METADATA_KEY]['partner_keys'] ?? [];
+
+        return is_array($partners) ? array_values(array_filter($partners, 'is_string')) : [];
+    }
+
+    /** @return list<int> */
+    public function legacyPlayedRecordingPartnerIds(): array
+    {
+        $partners = $this->metadata?->toArray()[MarkPlayedRecordingSongs::METADATA_KEY]['partners'] ?? [];
+
+        return is_array($partners) ? array_values(array_map('intval', $partners)) : [];
+    }
+
+    /**
+     * The catalogue song this section is bound to: its order-of-service item's song, else the
+     * song the transcript matcher recorded.
+     */
+    public function resolvedSongId(): ?int
+    {
+        $songId = $this->churchServiceItem?->song_id;
+
+        if (is_int($songId)) {
+            return $songId;
+        }
+
+        $matched = $this->metadata?->toArray()['transcript_song_match']['song_id'] ?? null;
+
+        return is_int($matched) ? $matched : null;
+    }
+
     /**
      * @return array<string, mixed>
      */
-    public function childrensTalkSpeakerMetadata(): array
+    public function talkSpeakerMetadata(): array
     {
-        $speaker = $this->metadata?->childrensTalkSpeaker;
+        $speaker = $this->metadata?->talkSpeaker;
 
-        return $speaker instanceof ChildrensTalkSpeakerMetadata ? $speaker->toArray() : [];
+        return $speaker instanceof TalkSpeakerMetadata ? $speaker->toArray() : [];
     }
 
     /**
      * @return array<string, mixed>|null
      */
-    public function predictedChildrensTalkSpeaker(): ?array
+    public function predictedTalkSpeaker(): ?array
     {
-        return $this->metadata?->childrensTalkSpeaker?->predicted;
+        return $this->metadata?->talkSpeaker?->predicted;
     }
 
     /**
      * @return array<string, mixed>|null
      */
-    public function reviewedChildrensTalkSpeaker(): ?array
+    public function reviewedTalkSpeaker(): ?array
     {
-        return $this->metadata?->childrensTalkSpeaker?->reviewed;
+        return $this->metadata?->talkSpeaker?->reviewed;
     }
 
     /**
      * @return array{preacher_id:int|null,preacher_name:string,source:string,confidence:float|null}|null
      */
-    public function publicationChildrensTalkSpeaker(): ?array
+    public function publicationTalkSpeaker(): ?array
     {
-        return $this->metadata?->childrensTalkSpeaker?->publicationSpeaker();
+        return $this->metadata?->talkSpeaker?->publicationSpeaker();
     }
 
-    public function hasResolvedChildrensTalkSpeaker(): bool
+    /**
+     * The talk type an operator confirmed; never the detector's proposal.
+     */
+    public function publicationTalkType(): ?TalkType
     {
-        return $this->section_type !== ServiceSectionType::ChildrensTalk
-            || $this->publicationChildrensTalkSpeaker() !== null;
+        return $this->metadata?->talkType?->publicationTalkType();
+    }
+
+    /**
+     * The series an operator accepted with the confirmed type; never the proposed series.
+     */
+    public function publicationTalkSeries(): ?string
+    {
+        return $this->metadata?->talkType?->publicationSeries();
+    }
+
+    public function hasResolvedTalkType(): bool
+    {
+        return $this->section_type !== ServiceSectionType::ShortTalk
+            || $this->publicationTalkType() !== null;
+    }
+
+    /**
+     * A short talk answered "not a talk": withheld, and no longer a talk-type question.
+     */
+    public function isWithheldTalk(): bool
+    {
+        return $this->section_type === ServiceSectionType::ShortTalk
+            && ($this->metadata?->talkType?->isWithheld() ?? false);
+    }
+
+    public function hasResolvedTalkSpeaker(): bool
+    {
+        return $this->section_type !== ServiceSectionType::ShortTalk
+            || $this->publicationTalkSpeaker() !== null;
     }
 
     /**
@@ -300,6 +529,7 @@ class ServiceSection extends Model
             'published_sermon_id' => ['nullable', 'integer', 'min:1', 'max:4294967295', 'exists:sermons,id'],
             'extracted_video_path' => ['nullable', 'string', 'max:255'],
             'extracted_audio_path' => ['nullable', 'string', 'max:255'],
+            'asset_disk' => ['nullable', 'string', 'max:255'],
         ];
     }
 
@@ -308,7 +538,7 @@ class ServiceSection extends Model
      */
     private function publicationSpeakerSignaturePayload(): ?array
     {
-        $speaker = $this->publicationChildrensTalkSpeaker();
+        $speaker = $this->publicationTalkSpeaker();
         if ($speaker === null) {
             return null;
         }

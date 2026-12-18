@@ -56,6 +56,10 @@ class ConfirmLivestreamSermonSegment
                 throw new SafeInvalidArgumentException('This run is not currently awaiting manual sermon review.');
             }
 
+            if (! $log->offersSermonSegmentConfirmation()) {
+                throw new SafeInvalidArgumentException('This run\'s hold is not answered by choosing a speech segment; answer it on the service page.');
+            }
+
             $segment = LivestreamSegment::query()
                 ->where('id', $segmentId)
                 ->where('media_processing_log_id', $log->id)

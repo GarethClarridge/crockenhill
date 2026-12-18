@@ -1,173 +1,254 @@
 # Plans index
 
-Reconciled **2026-07-24**, amended **2026-07-25** (children's-talk storage archived; sermon-asset
-disk-migration recovery added, completed and archived the same day), against the live code (not against commit messages — every status below
-was checked by looking for the class, migration, config key or test it claims). This directory
-holds only **active** plans; completed or superseded plans move to `docs/archived-plans/` with an
-archival header explaining what superseded them. Open audit findings (Mortician dead-code reports,
-Pathfinder link/SEO crawls) are consolidated in `docs/issues/README.md`, not here.
+Last comprehensively reconciled **2026-08-24**. The historic programme's three prior
+authorities were superseded by the single
+[incremental convergence plan](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) under
+maintainer decisions REV-D1–REV-D4 and archived as evidence records. This directory contains
+executable active plans only; completed or superseded decision records live in
+`docs/archived-plans/`.
 
-## What changed since the 2026-07-20 reconciliation
+The OoS email-parser redesign is archived and the shared semantic parser is the sole weekly/
+historic implementation. The historic programme and video plan are current worklists; their completed execution
+journals are archived evidence, not backlog. **Media-plan cleanup, 2026-11-06:** current work and
+acceptance were reconciled from recorded evidence; no fresh corpus or production census was run.
 
-- **The simplification spine is nearly finished.** R1–R11 all merged (2026-07-20/21). The heuristic
-  service-structure cluster, the media visual stack and the song clusters are gone; transcription,
-  audio preparation, song matching and the phase registry are each consolidated to one owner;
-  1.7f shipped too, though it had been left unscheduled. **R12–R15 remain**, and R8's deletions
-  remain entirely unexecuted (its *evidence* is what shipped).
-- **The review-queue noise plan is complete and archived** (Workstreams A, B and C1–C6). Its
-  follow-on discovery — phantom review state from superseded runs — was fixed in seven more commits.
-- **The service workbench redesign largely landed** (steps A–D). Step E's Dusk and Playwright
-  coverage is the outstanding piece.
-- **Three gates released:** WP7 of the code-quality plan (needed R9–R11), the semantic-search and
-  OBS-transcript plans (both needed 1.7a), and newcomer O19 (needed backlog 3.1).
-- **Two new plans arrived** on 2026-07-24: children's-talk private storage, and historic archive
-  import + promotion. The first contains a live production data-loss bug.
+## Deploy-time actions
 
-## Amendments — 2026-07-25
+Changes merged in code that still need applying to production by hand live in
+[`PROD-ACTIONS-PENDING.md`](PROD-ACTIONS-PENDING.md). Check it after any deploy that
+touched `.env` or production data. It is a running list, not a complete audit.
 
-- **`CHILDRENS-TALK-STORAGE-TO-SPACES` is complete and archived.** All work packages landed, the
-  `private/` prefix is gone from the application entirely, and the interim `app-private` volume has
-  been removed. **The data-loss bug never had a victim:** WP1's production audit found zero
-  children's talks and zero private references, so WP0 and the observer removal were preventative
-  and the migration run was cancelled as a no-op. Two operator items survive it — the
-  `crockenhill_app-private` orphan volume on the host, and WP0's two-deploy acceptance check, now
-  narrowed to `app-livestream` only. **This deletes the historic-archive plan's WP8 in full.**
-- **A new plan came out of that audit, and is already complete and archived:**
-  [SERMON-ASSET-DISK-MIGRATION-RECOVERY-2026-07-25.md](../archived-plans/SERMON-ASSET-DISK-MIGRATION-RECOVERY-2026-07-25.md).
-  91 production sermon assets — transcripts and every thumbnail sub-kind, none of them children's
-  talks — resolved to Spaces keys that did not exist, because the disk *config* was repointed without
-  the *files* being moved. **The 56 stranded thumbnails were restored in production the same day**
-  (748/839 present → 804/839, 0 stranded); the 35 destroyed transcripts are closed as accepted loss,
-  because the only surviving corpus covers sermon ids 1–261 and the losses are 718–757 — an empty
-  intersection, so §2.6's identity-verification problem never had a candidate set. **`audit:sermon-assets`
-  now distinguishes `stranded on <disk>` from `missing`**, which is the durable outcome: the next disk
-  repointing that orphans its objects is one command away from being visible.
+## How to use this index
 
-## Do these first
+**Post-round service review (2026-12-09).** The [service review backlog plan](SERVICE-REVIEW-BACKLOG-2026-12-09.md) owns the weekly pipeline and workbench changes to bring the local backlog of 1,948 attention entries below 100 outstanding human decisions. Its follow-on, [remove the old item sync](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md), routes livestream runs and admin saves through the evidence projector so that no new item is written without evidence.
 
-1. ~~**Deploy `CHILDRENS-TALK-STORAGE-TO-SPACES` WP0.**~~ **Done 2026-07-25** — deployed, audited,
-   and the whole plan is archived. See the amendments above for what it did and did not turn out
-   to be.
-2. ~~**`CODE-QUALITY-REMEDIATION` WP2.1 — the `#[Computed]` call-syntax fix.**~~ **Done 2026-07-24**
-   (ten call sites, not nine). The 3× multiplication was reproduced as a failing test before the
-   fix and now guards it (WP6.1). Two things fell out of it: a genuine pre-render staleness hazard
-   in `dispatchMetadataUpdate()`, and gapped-key `preacherOptions()` in `ReviewsServiceSections`.
+**Historic work (reconciled 2026-11-06):** start with the
+[video worklist](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md) for the next local
+round, or the [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16)
+for production convergence. The six documents have distinct responsibilities:
 
-Everything else is a project, not a one-sitting fix.
-
-## The spine
-
-**[JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md)**
-sequences the simplification work R1–R15 and now carries a per-item status column. **R1–R11 are
-merged.** What is left:
-
-| Item | State |
+| Document | Owns |
 |---|---|
-| R8 (spent one-shot deletions) | Evidence, runbook and production counts are done; **not one tool has been deleted** — every gate is BLOCKED or PARTIAL on data convergence. Now effectively an operator workstream (`docs/operations/r8-data-convergence-runbook.md`), and several rows are entangled with the historic-archive plan |
-| R12 (bulk historic backfill) | **Ownership moved** to the historic-archive plan's Stage A, which supersedes R12's paragraph with a retention prerequisite and a promotion stage |
-| R13 (5.3/5.4 re-measures) | Open. R1 recorded the soak's D6/5.3 observations as *not captured*, so this starts with a measurement window |
-| R14 (test-suite fold-ins) | Open, and no longer blocked — all five flat suites still exist. Re-diff `AdminChurchServiceTest.php`: the workbench redesign modified it |
-| R15 (archive the trackers) | Open; last |
+| This index | Navigation and ownership, no execution checklist |
+| [Programme](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Cross-source convergence, production census/apply, release policy and IC8 |
+| [Video worklist](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md) | Current processing work, dependencies and acceptance status |
+| [Round runbook](HISTORIC-ROUND-RUNBOOK.md) | Local round execution, isolation, watching and recovery |
+| [Rulings register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md) | Binding operator rulings and supersession |
+| [Output audit](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md) | Quality checks, samples, agent-first review and acceptance ledger |
+| [Audio-only services](AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md) | The 2003–2013 sound-only services: build, both implementation reviews (§13, §15), the stage C canary (§14, checklist §15.5) and the gates before the 773-recording dispatch (§15.3) |
 
-**[JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md](JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md)**
-is the parent decision record and historical context. All 20 removal decisions are signed off; six
-Definition-of-done boxes are now ticked. The remainder plan is authoritative for status and order.
+The specialist [song measurement protocol](HISTORIC-SONG-ACCEPTANCE-MEASUREMENT-2026-10-11.md)
+continues to own its units and sampling contract. Complete pre-consolidation snapshots are in
+`../archived-plans/` with dated headers and links back to their active owners. Historical session
+notes, old counts and superseded “next” instructions are evidence, never a second backlog.
 
-## Dependency map
+**Keep this structure:** update current status in place; record each procedure once and link to it;
+link completed work to durable evidence; archive detailed execution journals. When retiring an
+old checkbox, cite its closure or carry it as explicitly unverified—do not silently drop it.
+Do not append another dated handoff below an obsolete one.
 
+- The historic import has **one** plan. Its §2 decision record, §3 safety model and §4 finding
+  dispositions are binding; the archived predecessors hold finding/decision evidence only.
+  Wherever an older document says "G9" or "G9/WP10", read the new plan's **historic
+  closeout / IC8**.
+- The numbered product order below optimises for independently usable functionality. Maintenance,
+  historic readiness and operator tasks can run in parallel where their own gates allow.
+- A plan's “next slice” is the smallest useful deliverable, not permission to execute later gated
+  phases.
+- The code and tests remain authoritative. Re-check every dated file/line inventory before coding.
+
+## Ownership boundaries (do not duplicate these elsewhere)
+
+| Concern | Sole owner | Consumers / boundary |
+|---|---|---|
+| Historic source acquisition, Email/OpenLP/video manifests, Bundle A/B, hymn evidence, production rounds, releases and retirement | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Other plans may consume admitted sermons/songs later; they do not add import steps or gates |
+| Permanent weekly/historic OoS email normalisation, semantic annotation, deterministic compilation, targeted repair and parser evaluation | Implemented; [archived OoS email parser redesign](../archived-plans/ORDER-OF-SERVICE-EMAIL-PARSER-REDESIGN-2026-08-19.md) records its acceptance | Historic IC3 supplies authoritative ground truth and consumes the parser; it still owns evidence tiers, finalisation policy and every historic round/release |
+| Generic exception capture, release tags and Sentry privacy/noise policy | `SENTRY-ERROR-TRACKING.md` | Optional independent layer; historic D7 accepted rotating logs instead. It reports the architectural plan's final terminal-failure owner rather than defining state transitions |
+| Generic storage durability, queue timing, rotating logs, schema-compatible rollback, runtime versions/startup and permanent processing/UI ownership | `ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md` | Historic plans may impose stricter operation evidence; July/code-quality/design/search retain the narrower ownership listed here |
+| July deferred workflow decisions and duplicate-suite cleanup | Simplification closeout plan | No historic one-shot or bulk-backfill work remains in that plan |
+| Public metadata keyword search and `/search` | `SITE-SEARCH` | Semantic sermon search later swaps only the sermon-archive ranking branch; site-wide search remains deterministic metadata search |
+| Shared `EmbeddingServiceInterface`, `VectorMath`, embedding config and `themes` table | `SONG-SCRIPTURE-AND-THEME-SEARCH` | Semantic sermon search consumes these contracts and adds only sermon chunks/pivots |
+| Song title cleanup, genuine alternative titles and naming ownership across OpenLP sync | [Song title curation](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) | Search and historic matching consume effective names; historic relinking/publication remain with the historic plans |
+| Timestamped sermon indexing and semantic sermon ranking | `SEMANTIC-SERMON-SEARCH` | It consumes durable current/historic artifacts but does not alter acquisition or promotion |
+| Future live OBS sidecars | `LIVESTREAM-TRANSCRIPT-REUSE` | Never a historic-import shortcut; invalid/missing sidecars fall back to the normal full-service transcriber |
+| Brand tokens, shared component variants and broad visual baselines | `DESIGN-SYSTEM-REFRESH` | Feature plans own their information architecture, copy and behaviour; rebase onto final tokens |
+
+## Recommended product delivery order
+
+These slices put working visitor/operator value ahead of infrastructure-only phases.
+
+1. **Quick operator/content wins:** complete GA6 in the GA4 console; execute newcomer O16/O20/O21
+   production content/data fixes; delete the workbench orphan partial and add its Dusk behaviour
+   coverage.
+2. **Design correctness only:** design refresh PR1a (title ordinal bug) and PR1b (font faces). They
+   fix defects without imposing the broad token/baseline churn of later design phases.
+3. **Newcomer arrival and path:** O17, then N1/N2/N5. This is the core first-visit journey and is
+   valuable without new infrastructure. Coordinate its one header edit with search; neither feature
+   owns a header refactor.
+4. **Public keyword search:** Site Search Delivery 1, then the complete `/search` page plus its
+   header entry. Each release is usable without embeddings or a new dependency.
+5. **Small planning aids:** song familiarity list/detail, then its picker; then the song plan's exact
+   scripture-reference search and curated theme browsing, both before semantic infrastructure.
+6. **Visual consolidation:** design refresh Phases 2-5 after the preceding public header/page work,
+   then create/approve the service-workbench Playwright baselines once against final tokens.
+7. **Shared semantic layer:** the song plan owns the generic embedding foundation; song semantic
+   search and sermon semantic indexing build on it independently. Site Search Delivery 1 must exist
+   before the sermon archive switches its `q` ranking branch.
+8. **Optional/deferred:** OBS sidecar Phase 0 evaluation; GA5 Measurement Protocol; trust assets,
+   weekly content and other decision-gated newcomer work.
+
+Search/semantic backfills may launch against the current admitted corpus. Historic completion is
+not a launch dependency: as import rounds land (and finally at historic closeout), rerun
+stale/idempotent backfills and calibration so newly admitted sermons, songs and service evidence
+join the same features.
+
+## Parallel programme and maintenance lanes
+
+```text
+HISTORIC Email+OpenLP RG-A ──> thin round/video fixes ──> video ──> hymn ──> rounds/releases ──> IC8
+            │
+            └── current-era source back-fill after production remeasurement
+
+OOS PARSER D0-D5 deterministic build ──> D6 paid evaluation ──> D7 approved shared cutover
+                 └── consumes IC3 truth; does not own or block historic rounds by omission
+
+ARCHITECTURE AM1-AM5/AM11 safety ────────────────────────────────────────────> independent value
+ARCHITECTURE AM8-AM10 permanent processing ──> waits for historic closeout unless a gate requires it
+ARCHITECTURE AM15 cut planner ──> AM15.0 tests before the freeze ──> refactor after the last round closes
+
+SIMPLIFICATION R13 measurement ───────────────┐
+SIMPLIFICATION R14 test fold-ins ─────────────┴──> R15 archive
+
+CODE QUALITY WP2/WP6 ─> WP3 / independent WP4 slices ─> PHPStan level-9 sessions/flip
 ```
-CHILDRENS-TALK-STORAGE  ──(deleted WP8, §5.1)──▶  HISTORIC-ARCHIVE (Stage A)
-      [ARCHIVED 2026-07-25 — gate released]            │
-                                                       ├─ needs WP-A1..A6 retention BEFORE first batch
-                                                       ├─ needs WP6 thumbnail env BEFORE first batch
-                                                       ├─ needs WP1 song-usage baseline BEFORE any prod write
-                                                       └──▶ closes remainder R8's importer rows + R12
 
-SENTRY ──(release-tagged errors during the long import)──▶ HISTORIC-ARCHIVE (Stage B)
+None of these lanes blocks the public product sequence except where a plan explicitly says so.
 
-remainder R9–R11 (merged) ──▶ CODE-QUALITY WP7 (phpstan level 9)      [gate released]
-                          └─▶ SERVICE-WORKBENCH (A–D landed; E open)  [gate released]
+## Active plans
 
-backlog 1.7a (merged) ──▶ SEMANTIC-SERMON-SEARCH (re-plan Phase 1)    [gate released]
-                      └─▶ LIVESTREAM-TRANSCRIPT-REUSE (Part B re-scope) [gate released]
+[Deployment improvements](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) covers release safety, CI time, rollback and media worker continuity.
 
-SONG-SCRIPTURE-AND-THEME ──(builds Phase 0 embeddings + shared `themes` table)──▶ SEMANTIC-SEARCH
-HISTORIC-ARCHIVE WP-A1/WP-A3 ──(transcript retention decides what is searchable)──▶ SEMANTIC-SEARCH
+**Historic video:** the [focused video plan](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md)
+owns execution and acceptance; the [rulings register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md) holds
+every ruling in force; the [round runbook](HISTORIC-ROUND-RUNBOOK.md) is the procedure.
+The [ensemble follow-up](HISTORIC-VIDEO-ENSEMBLE-DETECTION-2026-09-28.md) carries evaluation ownership;
+[talks](TALKS-AND-SHORT-TALK-DETECTION-2026-09-18.md) retains unverified visual/production work.
+[Music and silence](MUSIC-AND-SILENCE-DETECTION-2026-09-25.md) remains a design reference;
+[song acceptance](HISTORIC-SONG-ACCEPTANCE-MEASUREMENT-2026-10-11.md) owns its measurement protocol.
+Nothing here authorises a dispatch, a provider call or a release.
 
-SITE-SEARCH ──(occupies the `?q=` UI slot; semantic swaps the backend later)──▶ SEMANTIC-SEARCH
+**Outcome review, agreed 2026-11-06:** [Claude handoff and implementation follow-up](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#11-outcome-review--handoff-for-claude-operator-agreed-2026-11-06).
+Weekly stays paused until historic completion. Minimise manual review; judge complete talk/song
+outputs, generalisation and operator effort. The register records supersession; the existing
+video, audit, round and architecture plans own the remaining work.
 
-backlog 3.1 (merged) ──▶ NEWCOMER-UX O19                              [gate released]
+**Pre-round review automation (planned 2026-11-06):** [video §4.1d](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#41d-pre-round-review-automation-build-plan-2026-11-06)
+owns the measured queue baseline and RA1–RA6 build sequence: evidence routing, stale-text refresh,
+song boundaries/identity, repetition recovery, consequential structure checks and reusable answers.
+Talk-type confirmation and other reserved decisions remain explicit; no round or data apply is started.
 
-DESIGN-SYSTEM-REFRESH ⇄ SERVICE-WORKBENCH step E  (Playwright baseline churn — see order note)
-```
+**Last-round checklist (planned 2026-11-10; work packages 2026-11-17):** [video §4.1f](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#41f-making-the-next-round-the-last-review-2026-11-10)
+lists what must be done or disposed of before the freeze so the next round is the last corpus-wide
+one (G13). **Start at its "Work packages to the last round" block (W1–W17):** an ordered list
+with a done-when for each package and the operator decisions it needs, written for an agent to
+follow. The first is W1: master is red in CI at `37a913cd6` (three staging-context media tests).
 
-## Active plans, in recommended implementation order
+**Cut-planner refactor (planned 2026-11-11):** [architecture AM15](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am15--cut-planner-ordered-typed-rules-over-evidence-loaded-once)
+owns the restructuring of the code that places each talk's and song's cut. It changes no cut and is
+not a prerequisite for the round. Its test-only plan snapshot may land before the freeze; the rest
+waits for the last round to close (AM-D5). Outputs may still overlap (E27, E28).
 
-| # | Plan | Status (verified 2026-07-24) | Why here |
+The [post-round audit work package](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md)
+records discovery stopped at 45 services on 11-05, supplemental review stopped after 100 services
+on 11-06, and a completed 2,127-file decode. Old October and November unfinished review batches
+are not resume instructions. Current-output acceptance, semantic audio and delivery remain open;
+changed hashes invalidate dependent checks.
+
+| Order | Plan | Verified status | Next independently useful slice |
 |---|---|---|---|
-| 1 | [HISTORIC-ARCHIVE-IMPORT-AND-PROMOTION-2026-07-24.md](HISTORIC-ARCHIVE-IMPORT-AND-PROMOTION-2026-07-24.md) | Drafted; all questions answered (Q1–Q6); **Stage A gated on the WP-A\* retention workstream**; now also owns remainder R12 | Brings production to the state it would be in if every historic recording on the CBC drive had been processed by today's pipeline — sermon archive **and** the service structure feeding public song usage. **Start with Stage A0 (WP-A1–WP-A6):** the drive is a one-shot resource and the pipeline discards artifacts it cannot re-derive — most sharply, the full-service transcript is written to the temp disk and deleted 24h later by `media:cleanup-temp-files` (confirmed by test), despite a comment in `temporaryFilePaths()` claiming it is preserved. Also unretained: full-service audio (produced at 32 kbps then `unlink()`ed), RMS logs, raw `verbose_json` payloads, and any record of which drive files fed which run. Then Stage A (local import + review via `sermons:import-historic-videos`), then Stage B (promotion). **WP1 (song-usage baseline) must precede any production write** — the §6.1 usage policy means a botched promotion silently *deletes* currently-public song usage. Note that transcription and detection both default to `mock`, and a mocked run completes without error. **WP8 is now CANCELLED** — the children's-talk storage plan landed on 2026-07-25 and removed its reason to exist entirely (children's talks promote as ordinary sermons, no manifest, no restore command, no relaxed guard) |
-| 2 | [SENTRY-ERROR-TRACKING.md](SENTRY-ERROR-TRACKING.md) | Not started; no dependencies; **not installed** (no `sentry/sentry-laravel` in `composer.json`) | Its original motivation — land before the `SERVICE_STRUCTURE_MODE` flip — is spent; the flip happened 2026-07-19. Its **new** motivation is plan 2: a long, unattended, irreversible-in-practice production import is exactly when you want release-tagged error tracking. Land it before Stage B, not after |
-| 3 | [CODE-QUALITY-REMEDIATION-2026-07-19.md](CODE-QUALITY-REMEDIATION-2026-07-19.md) | **WP2.1 + WP6.1 done 2026-07-24**; rest not started; **WP7's gate is now released** | WP2.1 (the `#[Computed]` perf fix) and its WP6.1 query-duplication guard have landed — remaining WP2 items are 2.2–2.8, and WP6.2's structural test is still open. WP1 is now routine drift (its CVE premise was a stale local vendor tree — the lock has carried medialibrary 11.23.1 since 2026-07-03). WP2/WP3/WP6 any time; WP4 as maintainer answers arrive; WP5 rides R8; **WP7 (PHPStan level 9, ~800 errors, `phpstan.neon` still at `level: 8`) is unblocked now that R9–R11 have merged** — only Q4 sign-off stands in front of it |
-| 4 | [SERVICE-WORKBENCH-REDESIGN-2026-07-23.md](SERVICE-WORKBENCH-REDESIGN-2026-07-23.md) | **Steps A–D implemented** (`98dd4cab5`, `473ba42c9`); step E outstanding | Remaining: Dusk coverage for edit-plan/review-row/technical-details/keyboard operation, a deterministic Playwright fixture at desktop and mobile widths, and deletion of the now-orphaned `partials/processing-run-header.blade.php` (no include, no PHP, no test references it). Sequence with plan 9: doing the design refresh first means generating the workbench's Playwright baselines once, against the final tokens |
-| 5 | [NEWCOMER-UX-BACKLOG-2026-07-11.md](NEWCOMER-UX-BACKLOG-2026-07-11.md) | Approved; not started; **O19's gate released** | Highest visitor-facing value per hour in the directory, and Phase 0 is mostly production content rather than code. Start with O16/O20/O21 (production/data + copy), then O17 (address + map), then the newcomer path (N1/N2/N5). O19 can now be reassessed — backlog 3.1 landed 2026-07-16 and `RelatedPagePresenter` survived at `app/Presenters/`. O18/N3/N4 still need maintainer input |
-| 6 | [SITE-SEARCH-2026-07-20.md](SITE-SEARCH-2026-07-20.md) | Approved; not started; no dependencies | Keyword (LIKE) search: Phase A adds a `?q=` box to the public sermon archive, Phase B a site-wide `/search` page + header entry. No AI, no new dependencies. Deliberately front-runs plan 10's UI slot — the semantic plan later swaps the ranking backend behind the same `q` param (contract recorded in both plans) |
-| 7 | [SONG-SCRIPTURE-AND-THEME-SEARCH-2026-07-20.md](SONG-SCRIPTURE-AND-THEME-SEARCH-2026-07-20.md) | Approved; not started; no dependencies | Songs never touch the media pipeline, so this is independent of everything above. Scripture search + shared theme vocabulary + semantic lyric search on the members' song catalogue. **Builds plan 10's Phase 0 embedding foundations and the shared `themes` table** — neither exists yet — so running it first means plan 10 inherits both. Flag flips gated on two maintainer calibration reviews |
-| 8 | [DESIGN-SYSTEM-REFRESH-2026-07-20.md](DESIGN-SYSTEM-REFRESH-2026-07-20.md) | Approved; not started; no dependencies | Five PRs: correctness fixes (sermon-title ordinals + backfill, font-face repairs), token/component consolidation, left-aligned prose + real display bold, placeholder-artwork retint, docs truth-up. Source review: `docs/reviews/design-system-review-2026-07-20.md`. The workbench redesign has already landed, so the "rebase over in-flight UI PRs" caution now points at plan 5's step E and plan 6's newcomer path. Typewriter hero stays (maintainer decision); the prod title backfill is maintainer-gated |
-| 9 | [SEMANTIC-SERMON-SEARCH-AND-QA-2026-06-18.md](SEMANTIC-SERMON-SEARCH-AND-QA-2026-06-18.md) | Not started; **both backlog gates cleared**; re-scoped 2026-07-20 to retrieval-only | Items 2.3 and 1.7a have both landed, so the header's "re-plan Phase 1 first" instruction is now the next action — written against `CreateSermonTranscriptFromService` + `ChurchServiceTranscript::sliceText()`, not the drafted `TranscriptionServiceInterface` extension. Best done after plan 8 (inherits Phase 0 + `themes`) and after plan 2's WP-A1/WP-A3 decide whether transcripts and word-level timestamps are retained at all |
-| 10 | [SONG-FAMILIARITY-RATING-2026-07-20.md](SONG-FAMILIARITY-RATING-2026-07-20.md) | Drafted; **awaiting maintainer sign-off on D1**; no dependencies | Traffic-light familiarity badge (green > 3×/2y, amber = sung within 5y, red = not sung in 5y) on the three admin song surfaces. Computed on read via the existing usage-subquery pattern — no migration, no stored counters. Picker work goes through `ChurchServiceFormData`. Admin-only; no badge on members' `BrowseSongs`. Small enough to slot anywhere once D1 is answered |
-| 11 | [LIVESTREAM-TRANSCRIPT-REUSE-FROM-OBS-2026-06-20.md](LIVESTREAM-TRANSCRIPT-REUSE-FROM-OBS-2026-06-20.md) | Deferred; **Part B's re-scope trigger has fired** | 1.5 and 1.7a both landed, so Part B is now "one more `ServiceTranscriptionInterface` implementation" plus ingest and trust-gate plumbing. The cost case halved with the second Whisper pass, and a prod-local whisper.cpp sidecar (`TRANSCRIPTION_SERVICE_TYPE=local`) reaches the same saving for less work — compare before building. Part A (OBS live subtitles) is operational and can happen any time |
-| 12 | [GOOGLE-ANALYTICS-ENHANCEMENT-2026-06-19.md](GOOGLE-ANALYTICS-ENHANCEMENT-2026-06-19.md) | GA1–GA4 shipped | Remaining GA6 is a **manual GA4-admin task for the maintainer** (register custom dimensions, mark conversions). GA5 is optional and needs a maintainer decision before anyone builds it |
+| H0 | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Programme authority; media worklists reconciled 11-06, last-round work packages written 11-17. November round closed; **12-04: candidate `529f768f4` replayed clean and a draft freeze record built (W13)**; weekly remains paused. | Local preflight (runbook §6; video plan "State 12-04"), then the last round (W14) on the operator's dispatch authority: video first, then audio stage D; then production convergence. |
+| M0 | [Architectural maintainability delivery](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | Not started; immediate safety lane and post-G9 permanent-core lane are explicitly separated. **AM15 (cut planner) planned 2026-11-11** from a code review of how services are split into talks and songs; nothing built | Record D1-D6; AM2 timing and AM3 log-rotation tests can start independently; AM15.0's plan snapshot (tests only) can land before the last-round freeze |
+| H1 | [Sentry error tracking](SENTRY-ERROR-TRACKING.md) | Optional; not installed; dependency approval required | If approved, install/configure errors-only capture; sequence caught terminal processing reporting after architecture AM8 |
+| M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2.1/WP6.1 done; other items open; level 8 | WP2's small fail-closed/config/signature fixes plus the computed-call structural guard |
+| M2 | [Simplification closeout](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md) | Only R13/R14/R15 remain; R8/R12 delegated | Start R13 measurement and fold the five flat suites in parallel |
+| P1 | [Google Analytics enhancement](GOOGLE-ANALYTICS-ENHANCEMENT-2026-06-19.md) | GA1-GA4 shipped; GA6 manual; GA5 optional | Register dimensions/key events in GA4; decide GA5 separately |
+| P1a | [Talks acceptance and production follow-up](TALKS-AND-SHORT-TALK-DETECTION-2026-09-18.md) | PR1–PR4 recorded landed 09-23/24; separate PR3 evaluation/PR5 transferred to historic work. Implementation history archived 11-06. | Verify remaining visual baselines and production actions; reconcile current talk-type/identity candidates and historic detection acceptance. Do not rebuild the feature from its old plan. |
+| P2 | [Service workbench redesign](SERVICE-WORKBENCH-REDESIGN-2026-07-23.md) | A-D shipped; E coverage incomplete | Delete orphan partial and add Dusk behaviour coverage now; visual fixture after design refresh |
+| P3 | [Design system refresh](DESIGN-SYSTEM-REFRESH-2026-07-20.md) | Not started | Split correctness PR1 into ordinal and font slices; defer broad visual phases until current public feature work lands |
+| P4 | [Newcomer UX](NEWCOMER-UX-BACKLOG-2026-07-11.md) | Not started; O19 gate cleared | O16/O20/O21 operator fixes, then O17; none waits for the newcomer page |
+| P5 | [Site search](SITE-SEARCH-2026-07-20.md) | Not started | Sermon metadata keyword search (Delivery 1), then a complete linked `/search` release |
+| P6 | [Song familiarity](SONG-FAMILIARITY-RATING-2026-07-20.md) | Not started; non-blocking default is Occasional | Implement list/detail as one usable release; picker badge can follow independently |
+| P6a | [Song title curation and OpenLP sync](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) | Planned 2026-09-22; direction revised to one-off local correction and manual SQLite export back to authoritative OpenLP; no data changed | ST1 inventory, ST2 number/identity protection, local cleanup/research, then ST5 verified export and round trip |
+| P7 | [Song scripture/theme/semantic search](SONG-SCRIPTURE-AND-THEME-SEARCH-2026-07-20.md) | Not started | Exact tagged scripture search first, then themes; embeddings are a later shared foundation |
+| P8 | [Semantic sermon search](SEMANTIC-SERMON-SEARCH-AND-QA-2026-06-18.md) | Not started; old backlog gates cleared | Define/index the already-durable timestamped eligible corpus; do not wait for full archive re-transcription |
+| P9 | [OBS transcript reuse](LIVESTREAM-TRANSCRIPT-REUSE-FROM-OBS-2026-06-20.md) | Deferred pending real sidecar evidence | Operational live-caption trial + Phase 0 comparison; app plumbing only after go/no-go |
 
-## Waiting on the operator or maintainer (no agent can advance these)
+## Decisions and operator inputs
 
-| What | Where | Note |
-|---|---|---|
-| **Decide whether to delete the retained thumbnail sources on `public`** | archived sermon-asset disk-migration plan, §9.6 | ~61 files under production's `storage/app/public/sermons/thumbnails`. WP2 copied rather than moved, so these are its rollback — deleting them gives that up deliberately, and is not tidying. No deadline: they sit on a mounted volume and cost only disk. Reasonable trigger is having seen thumbnails render across the archive, not just the smoke-tested sermons |
-| **Verify `app-livestream` survives two deploys** | archived children's-talk plan, WP0 | The last unverified piece of that plan. Upload a recording, deploy, confirm the source file is still there. `app-private` no longer needs proving — it was removed once WP1 showed it had never held anything |
-| **Remove the orphaned `crockenhill_app-private` volume** | archived children's-talk plan; `docs/operations/production.md` | Dropping the mount does not delete the volume. After a post-removal deploy is up: `docker volume rm crockenhill_app-private`. Verified empty by WP1 |
-| R8 data convergence — song catalogue sync, `play_date` import, media identity backfill, OpenLP archive apply, sermon promotion | remainder plan R8 + `docs/operations/r8-data-convergence-runbook.md` | Every one-shot deletion is blocked behind these. The local rehearsal is done and checkpointed; production has not been touched |
-| Run `CleanupReviewQueueNoiseCommand` against production | archived review-queue-noise plan, OD3 | The command shipped 2026-07-20 (dry-run-first, counts-only). No record it has been run in production |
-| Answer D1 (song familiarity: "sung exactly once in 5 years") | plan 11 | Blocks the whole plan; the draft defaults it to amber |
-| Answer Q3/Q4 (podcast `enabled` key; PHPStan ratchet sequencing) | plan 4 | Q4 is the last thing in front of WP7 |
-| O32 production asset audit | `docs/issues/README.md` | Needs production access this checkout does not have |
-| O16/O20/O21 production content fixes | plan 6, Phase 0 | Content/deployment actions, not code |
-| GA6 GA4-admin configuration | plan 13 | Manual console work |
-
-## Gated follow-up
-
-- **Phase 9 code-quality review — COMPLETE 2026-07-19** (ran early; maintainer waived the
-  structural-work gate). Findings:
-  [../reviews/july-2026-simplification/code-quality-review-2026-07-19.md](../reviews/july-2026-simplification/code-quality-review-2026-07-19.md).
-  Implementation is plan 4 above.
-
-## Recently archived
-
-| Plan | Archived | Why |
-|---|---|---|
-| `SERMON-ASSET-DISK-MIGRATION-RECOVERY-2026-07-25.md` | 2026-07-25 | Complete, and written/shipped/run inside one day. WP4 taught `audit:sermon-assets` to report `stranded on <disk>` distinct from `missing` — the durable outcome, since it reproduces the whole investigation in one command. WP2 (`media:restore-stranded-thumbnails`) restored all 56 stranded thumbnail references in production (50 distinct objects, 0 unrecoverable, 0 size mismatches), taking the audit from 748/839 present to **804/839, 0 stranded**; verified at the read path, not just the bucket, by five thumbnail URLs returning 200. WP1 needed no bespoke work — WP4 plus WP2's dry run *were* the measurement. **WP3 closed as accepted loss:** the 35 destroyed transcripts are sermons 718–757, the only surviving corpus covers ids 1–261, so §2.6's identity-verification problem never had a candidate set to work on. One operator decision recorded in its archival header (the retained `public` sources, which are WP2's rollback) |
-| `CHILDRENS-TALK-STORAGE-TO-SPACES-2026-07-24.md` | 2026-07-25 | Complete: WP0 (both volume mounts), WP1 (audits run against production), WP3a (observer hook), WP3b (the `private/` machinery), WP4 (section-publication candidates), and finally the removal of the `app-private` volume itself. WP2's migration run was **cancelled as a no-op** — WP1 found zero children's talks and zero private references in production, so the data-loss bug it was written for never had a victim. `grep -rn "private/" app` now returns comments only. Two operator items and one unrelated finding (the 91 missing assets, which became its own plan — also complete and archived, see the row above) are recorded in its archival header |
-| `REVIEW-QUEUE-NOISE-AND-REVIEW-UI-2026-07-18.md` | 2026-07-24 | Complete: Workstream A (`c71ac1221`), Workstream B (`5843d40eb`), C1/C2/C4/C5/C6; C3 was superseded before work began. Residue recorded in its archival header — the production run of the cleanup command, the unmeasured before/after counts, and the follow-on phantom-review-state fixes (`684cacee4`..`36e32670f`) |
-| `SERVICE-SCREENS-CONSOLIDATION-2026-07-19.md` | 2026-07-23 | All four phases present in the route/component structure; its Phase 1 view split superseded by the service-workbench redesign |
-| `OOS-ARCHIVE-IMPORT-AND-PIPELINE-EVAL-2026-07-10.md` | 2026-07-20 | Complete 2026-07-11: harness + pipeline fixes shipped (PRs #1162/#1163/#1170), three eval runs done, gated create-only import executed. Unfixed eval findings recorded in its archival header for any future import work |
-
-### 2026-07-05 reconciliation
-
-| Plan | Why |
+| Decision/input | Blocks only |
 |---|---|
-| `SIMPLIFICATION-PLAN.md` | All phases complete except 9/25, which became backlog items 2.3/2.4 |
-| `JULY-2026-SIMPLIFICATION-REVIEW-PLAN-2026-07-02.md` | Review complete through Phase 8; only the Phase 9 brief remained live (now also complete) |
-| `LLM-FIRST-SERVICE-STRUCTURE-PIPELINE-2026-07-01.md` | Phases 1–5 shipped; Phase 6 superseded by backlog Workstream 1 (whose list corrects it in four places) |
-| `LLM-SERVICE-SECTION-CLASSIFICATION-SPIKE-2026-06-19.md` | Superseded by the LLM-first plan |
-| `SERMON-SECTION-EXTRACTION-REMAINING-FIXES-2026-06-21.md` | All items done or superseded |
-| `LIVESTREAM-DAEMON-UPLOAD-2026-05-01.md` | Never started; designed around the heuristic analysis stack the backlog deleted. The 5 GB-upload problem is real — if it still hurts now that Workstream 1 is done, write a fresh (much simpler) plan |
+| Approve adding the current compatible `sentry/sentry-laravel` release | Sentry SDK/install slice (not release tagging) |
+| Architecture D1 source-recording archive/retention policy | Architecture AM1 only |
+| Architecture D2 normal rollback policy | Architecture AM4b only |
+| Architecture D3 supported PHP/Node/Playwright matrix | Architecture AM12 only |
+| Architecture D4 live Shadow-mode value | Architecture AM10 only |
+| Architecture D5 when the cut-planner refactor runs relative to the last round | Architecture AM15.1–AM15.7 only; AM15.0 is ungated |
+| Architecture D6 whether an operator-set song end keeps the planner's fade and voice removal | That behaviour change only (video §4.1f row 3 lists it) |
+| Code quality Q3 (`podcast.enabled`) and Q4 (level-9 config flip); approve removal of `spatie/laravel-data` | Respective code-quality slices only |
+| Provide/approve song scripture import columns, theme vocabulary and calibration reports | Corresponding song data/flag flips |
+| Fresh operational OpenLP database and manual installation of the verified corrected SQLite copy | Song title ST5 handoff; inventory and local rehearsal can proceed |
+| Newcomer photographs/consent, weekly editor, Christianity Explored decision | N3/N4/O18 only |
+| GA4 console access and key-event choice | GA6 |
+| Real OBS recordings + LocalVocal sidecars and preferred format | OBS Phase 0/1 |
+| Historic operator inputs: review consequential unresolved media questions; recover current-era sources after remeasurement; decide irreducible residue after the post-video census; approve exact era releases and verify the already-decided §8.4 access policy on production | Only the historic programme; see the incremental convergence plan §0 and §10 |
 
-## Conventions for new plans
+## Recently archived or superseded
 
-- One plan per change; if a new plan overlaps an existing one, supersede explicitly (header on the
-  loser pointing at the winner) rather than letting both stay "active".
-- Every plan opens with a dated **status header**: started/not started, dependencies on backlog
-  items, and what an agent must *not* do without maintainer input.
-- When work lands, amend that header with what was verified in the code — not just a commit hash.
-  A plan whose status is stale costs the next session a re-derivation.
-- Work generated by audits (Mortician/Pathfinder) goes into `docs/issues/README.md` first, and is
-  folded into a plan from there — per-issue report files do not accumulate.
+- **Media-plan evidence cleanup, 2026-11-06:** full pre-cleanup snapshots preserve
+  [video execution](../archived-plans/HISTORIC-VIDEO-EXECUTION-RECORD-THROUGH-2026-11-06.md),
+  [audit discovery/checkpoints](../archived-plans/HISTORIC-POST-ROUND-AUDIT-EVIDENCE-2026-11-06.md),
+  [ensemble implementation](../archived-plans/HISTORIC-ENSEMBLE-IMPLEMENTATION-RECORD-2026-11-06.md),
+  [talks implementation](../archived-plans/TALKS-IMPLEMENTATION-RECORD-2026-11-06.md) and
+  [ruling narratives](../archived-plans/HISTORIC-RULINGS-REGISTER-SNAPSHOT-2026-11-06.md).
+  Current files retain the agreed decisions, unresolved work and evidence owners; archival does
+  not certify completion. The Claude handoff remains in video §1.1.
+- [OoS email parser redesign](../archived-plans/ORDER-OF-SERVICE-EMAIL-PARSER-REDESIGN-2026-08-19.md)
+  — archived 2026-08-21 after Delivery 7 acceptance passed, the semantic parser became the sole
+  weekly/historic path, the legacy whole-document path was deleted, and every remaining evaluation
+  surface received explicit IC8 retirement ownership. Gate 5 now measures both REV-D2 unattended
+  tiers and passes on the recompiled v6 artifact; Email RG-A is unblocked.
+- [OoS parser Luna non-inferiority evaluation](../archived-plans/OOS-PARSER-MODEL-EVALUATION-2026-08-17.md)
+  — closed 2026-08-18 without a model verdict. Both `effort=none` arms materially disagreed with
+  themselves on the same deterministic 30-source sample (nano 24/30; Luna 19/30), so the planned
+  non-inferiority inference was refused. Nano remains configured only as the status quo; Luna was
+  neither adopted nor rejected; the 536 discordant sources are not adjudicated.
+  **Round six then ran the effort arms: `nano/low` is 77.0% at `n = 100` against `none`'s 80.0%, and
+  routing stability got *worse*.** Reasoning effort is not the lever; do not run higher efforts or
+  another model-only evaluation. The permanent response is now owned by the
+  [OoS email parser redesign](../archived-plans/ORDER-OF-SERVICE-EMAIL-PARSER-REDESIGN-2026-08-19.md): narrow semantic
+  annotation plus deterministic compilation, measured against IC3 truth rather than another
+  whole-document prompt/model comparison.
+- [Historic archive final import readiness](../archived-plans/HISTORIC-ARCHIVE-FINAL-IMPORT-READINESS-2026-08-07.md),
+  [historic archive readiness remediation](../archived-plans/HISTORIC-ARCHIVE-READINESS-REMEDIATION-2026-07-31.md)
+  and [historic import safety remediation](../archived-plans/HISTORIC-IMPORT-SAFETY-REMEDIATION-2026-08-12.md)
+  — archived 2026-08-14, superseded by the incremental convergence plan (REV-D1–D4); they remain
+  the F/B/HIR finding and FR-D/HIR-D decision evidence record.
+- [July 2026 simplification backlog](../archived-plans/JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md)
+  — archived 2026-08-12; completed parent decision record. The closeout plan is self-contained.
+- [R8 data convergence correctness](../archived-plans/R8-DATA-CONVERGENCE-CORRECTNESS-2026-07-29.md)
+  and [historic archive import/promotion](../archived-plans/HISTORIC-ARCHIVE-IMPORT-AND-PROMOTION-2026-07-24.md)
+  — prior art only; their work-package sequences were superseded by the archived 2026-07/08
+  historic plans and now by the incremental convergence plan.
+- [Local processing portability](../archived-plans/LOCAL-PROCESSING-PORTABILITY-2026-07-28.md)
+  — superseded by portable source assertions and Bundle A/B contracts.
+
+## Conventions for active plans
+
+- Open with a dated status, verified against code, and state what cannot proceed without a human.
+- Give every PR/slice an observable outcome; infrastructure phases name their first consumer.
+- Prefer an independently usable vertical slice. When a dependency is real, name one owner and
+  make consumers reference it rather than copying its specification.
+- Move completed/superseded plans to `docs/archived-plans/`; do not retain parallel executable
+  sequences as “context”. Git history is the detailed archive.
+- Work generated by audits lands in `docs/issues/README.md` first and is folded into one active
+  owner from there.

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
+use App\Actions\IngestChurchServiceSourceRevision;
+use App\Actions\WithdrawRetiredRunEvidence;
+use App\Data\ServiceSermonAbsence;
 use App\Data\ServiceStructure;
 use App\Enums\ChurchServiceItemSource;
 use App\Enums\SermonService;
@@ -11,9 +14,9 @@ use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\SourceAdapters\LivestreamSourceAdapter;
 use App\Services\Processing\MediaProcessingIdentityResolver;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -22,11 +25,13 @@ class LivestreamChurchServiceProjectionService
     public function __construct(
         private readonly MediaProcessingIdentityResolver $identityResolver,
         private readonly LivestreamSectionToServiceItemMapper $mapper,
-        private readonly ChurchServiceItemSyncService $itemSyncService,
         private readonly ChurchServiceCanonicalStateService $canonicalStateService,
         private readonly ChurchServiceCanonicalUpdateService $canonicalUpdateService,
         private readonly ChurchServiceReviewSynchronizer $reviewSynchronizer,
         private readonly ProcessingRunSupersessionService $supersessionService,
+        private readonly IngestChurchServiceSourceRevision $ingestSourceRevision,
+        private readonly LivestreamSourceAdapter $sourceAdapter,
+        private readonly WithdrawRetiredRunEvidence $withdrawRetiredRunEvidence,
     ) {}
 
     /**
@@ -35,14 +40,21 @@ class LivestreamChurchServiceProjectionService
      * The pipeline projects twice. The first pass runs before song matching, so
      * its anchors rest on automated title text alone and it routinely produces
      * duplicates that the refining pass then collapses. Those are working
-     * guesses, not findings — raising merge conflicts from them would set
+     * guesses, not findings — recording a review verdict from them would set
      * needs_review permanently, and no later pass can clear it. So only the
-     * refining pass reports on the quality of the merge.
+     * refining pass records a verdict: the provisional pass suppresses the review
+     * state finalisation would otherwise derive from its canonical changes.
      *
      * @return array{projected: bool, reason: string, church_service_id: int|null, items_projected: int}
      */
     public function project(MediaProcessingLog $processingLog, bool $refining = true): array
     {
+        // An operator excluded this run, which may have removed its service. A
+        // retry or re-detection must not bring that service back.
+        if ($processingLog->isExcluded()) {
+            return $this->skipped("Run is excluded ({$processingLog->exclusionReason()})");
+        }
+
         $identity = $this->identityResolver->resolve($processingLog);
 
         if ($identity === null) {
@@ -65,8 +77,12 @@ class LivestreamChurchServiceProjectionService
             // state (an all-OTHER or all-low-confidence run is the run most in
             // need of a reviewer) — link and roll up before skipping.
             if ($churchService !== null) {
-                $this->persistStructureContent($churchService, $structureContent);
+                if ($churchService->reviewed_canonical_revision === null) {
+                    $this->persistStructureContent($churchService, $structureContent);
+                }
+
                 $this->linkProcessingLogToService($processingLog, $churchService);
+                $this->persistDetectedOccasion($churchService, $processingLog);
                 $this->reviewSynchronizer->openReviewFromSections($churchService, $sections);
             }
 
@@ -95,10 +111,8 @@ class LivestreamChurchServiceProjectionService
         $isNewService = $churchService === null;
         $beforeSnapshot = $this->canonicalStateService->snapshot($churchService);
 
-        /**
-         * @var array{church_service: ChurchService, sync_result: array{conflicts: array<int, array<string, mixed>>}, needs_review: bool} $result
-         */
-        $result = DB::transaction(function () use ($processingLog, $sections, $itemPayloads, $churchService, $identity, $isNewService, $structureContent, $refining): array {
+        /** @var array{church_service: ChurchService, needs_review: bool, staged: bool} $result */
+        $result = DB::transaction(function () use ($processingLog, $sections, $itemPayloads, $churchService, $identity, $isNewService, $structureContent): array {
             $projectionMetadata = [
                 'projected_at' => now()->toIso8601String(),
                 'confidence_summary' => $this->buildConfidenceSummary($itemPayloads),
@@ -119,36 +133,50 @@ class LivestreamChurchServiceProjectionService
                 ]);
             } else {
                 /** @var ChurchService $churchService */
-                $churchService->forceFill(array_merge([
+                $serviceUpdates = [
                     'import_metadata' => array_replace_recursive(
                         $churchService->import_metadata?->toArray() ?? [],
                         [
                             'livestream_projection' => $projectionMetadata,
                         ]
                     ),
-                ], $contentFields))->saveQuietly();
+                ];
+
+                if ($churchService->reviewed_canonical_revision === null) {
+                    $serviceUpdates = array_merge($serviceUpdates, $contentFields);
+                }
+
+                $churchService->forceFill($serviceUpdates)->saveQuietly();
             }
 
             $this->linkProcessingLogToService($processingLog, $churchService);
+            $this->persistDetectedOccasion($churchService, $processingLog);
 
-            try {
-                $syncResult = $this->itemSyncService->sync(
-                    $churchService,
-                    $itemPayloads,
-                    ChurchServiceItemSource::Livestream,
-                    ['emit_merge_evidence' => $refining],
-                );
-            } catch (UniqueConstraintViolationException $exception) {
-                if (str_contains($exception->getMessage(), 'church_service_items_active_position_unique')) {
-                    Log::warning('Church service item ordering constraint violated during projection', [
-                        'processing_id' => $processingLog->processing_id,
-                        'church_service_id' => $churchService->id,
-                    ]);
+            /**
+             * The run's evidence is the only write. The projector rebuilds the item list from every
+             * source the service has, so each row it writes carries the evidence it came from. The
+             * item sync that used to rewrite the same rows afterwards dropped that evidence, which
+             * is why every livestream pass left rows the ingest guard then read as legacy content
+             * (remove the old item sync plan, 2026-12-10).
+             *
+             * A reviewed service, or evidence that disagrees with what the service holds, stages
+             * a proposal instead and leaves the rows as they are.
+             */
+            $ingestion = $this->ingestSourceRevision->execute(
+                $churchService,
+                $this->sourceAdapter->adapt($processingLog, $itemPayloads, $structureContent),
+                // finalize() announces the list change once, measured across the whole projection.
+                dispatchEvents: false,
+            );
+            // This run replaces any retired run on the service, so their evidence leaves it (1130).
+            $this->withdrawRetiredRunEvidence->forService($churchService);
 
-                    return $this->skipped('Service item ordering constraint violated during livestream projection', $churchService->id);
-                }
-
-                throw $exception;
+            if ($ingestion->staged) {
+                return [
+                    'church_service' => $churchService->fresh() ?? $churchService,
+                    'needs_review' => true,
+                    'staged' => true,
+                ];
             }
 
             $freshService = $churchService->fresh() ?? $churchService;
@@ -169,20 +197,22 @@ class LivestreamChurchServiceProjectionService
 
             return [
                 'church_service' => $freshService,
-                'sync_result' => $syncResult,
                 'needs_review' => $needsReview,
+                'staged' => false,
             ];
         });
 
         $churchService = $result['church_service'];
         $needsReview = $result['needs_review'];
 
-        $churchService = $this->canonicalUpdateService->finalize(
-            $churchService,
-            $beforeSnapshot,
-            ChurchServiceItemSource::Livestream,
-            $result['sync_result'],
-        );
+        if (! $result['staged']) {
+            $churchService = $this->canonicalUpdateService->finalize(
+                $churchService,
+                $beforeSnapshot,
+                ChurchServiceItemSource::Livestream,
+                recordReviewState: $refining,
+            );
+        }
 
         $itemCount = $churchService->items()->count();
 
@@ -192,11 +222,14 @@ class LivestreamChurchServiceProjectionService
             'is_new_service' => $isNewService,
             'items_projected' => $itemCount,
             'needs_review' => $needsReview,
+            'review_reason_counts' => $this->reviewReasonCounts($sections),
         ]);
 
         return [
-            'projected' => true,
-            'reason' => $isNewService ? 'Created new service from livestream projection' : 'Refreshed existing livestream-only service',
+            'projected' => ! $result['staged'],
+            'reason' => $result['staged']
+                ? 'Staged livestream evidence for review without changing the service'
+                : ($isNewService ? 'Created new service from livestream projection' : 'Refreshed existing livestream-only service'),
             'church_service_id' => $churchService->id,
             'items_projected' => $itemCount,
         ];
@@ -312,6 +345,35 @@ class LivestreamChurchServiceProjectionService
     }
 
     /**
+     * @param  Collection<int, ServiceSection>  $sections
+     * @return array<string, int>
+     */
+    private function reviewReasonCounts(Collection $sections): array
+    {
+        $counts = [];
+
+        foreach ($sections as $section) {
+            $metadata = $section->metadata?->toArray() ?? [];
+            $flags = is_array($metadata['review_flags'] ?? null) ? $metadata['review_flags'] : [];
+
+            foreach (array_filter($flags, 'is_string') as $flag) {
+                $counts[$flag] = ($counts[$flag] ?? 0) + 1;
+            }
+
+            if ($section->needs_manual_review && $flags === []) {
+                $reason = is_string($metadata['review_reason'] ?? null)
+                    ? $metadata['review_reason']
+                    : 'unspecified_manual_review';
+                $counts[$reason] = ($counts[$reason] ?? 0) + 1;
+            }
+        }
+
+        ksort($counts);
+
+        return $counts;
+    }
+
+    /**
      * Read the content fields produced by the accepted LLM structure. A
      * missing structure payload means this projection came from an older run
      * and should not erase any content already stored on the service.
@@ -349,6 +411,30 @@ class LivestreamChurchServiceProjectionService
         }
 
         $churchService->forceFill($structureContent)->saveQuietly();
+    }
+
+    /**
+     * Carry a detected service occasion onto the service it belongs to.
+     *
+     * Deliberately not part of the structure content fields: those are rewritten
+     * wholesale on every projection, and an occasion an operator has confirmed
+     * must survive a re-detection that no longer proposes one. The proposal is
+     * written; the confirmation is never touched, and a confirmed service is
+     * left entirely alone (D2, 2026-09-03).
+     */
+    private function persistDetectedOccasion(ChurchService $churchService, MediaProcessingLog $processingLog): void
+    {
+        if ($churchService->occasion_confirmed_at !== null) {
+            return;
+        }
+
+        $absence = $processingLog->assertedSermonAbsence();
+
+        if (! $absence instanceof ServiceSermonAbsence) {
+            return;
+        }
+
+        $churchService->forceFill(['occasion' => $absence->occasion])->saveQuietly();
     }
 
     private function linkProcessingLogToService(MediaProcessingLog $processingLog, ChurchService $churchService): void

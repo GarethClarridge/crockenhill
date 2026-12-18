@@ -62,7 +62,7 @@ class ListChurchServicesAttentionTest extends TestCase
 
         Livewire::test(ListChurchServices::class)
             ->assertSee('7 Jun 2026 — Morning')
-            ->assertSee('2 sections to confirm · 1 sermon segment needs choosing · 1 plan conflict to resolve · 1 service needs checking')
+            ->assertSee('2 processing decisions to review · 1 sermon segment needs choosing · 1 plan conflict to resolve · 1 service needs checking')
             ->assertSeeHtml(route('admin.services.show', $service))
             ->assertDontSee('Choose segment')
             ->assertDontSee('Mark reviewed');
@@ -115,6 +115,32 @@ class ListChurchServicesAttentionTest extends TestCase
     }
 
     #[Test]
+    public function reviewer_can_retain_an_uncertain_email_as_supporting_evidence(): void
+    {
+        $processingMetadata = $this->processingMetadata('2026-06-07', 'morning', [
+            ['position' => 1, 'type' => 'songs', 'title' => 'Amazing Grace'],
+        ]);
+        $processingMetadata['parsing']['service_plans'][0]['content_scope'] = 'unknown';
+        $email = InboundEmail::factory()->create([
+            'status' => InboundEmailStatus::Pending->value,
+            'processing_metadata' => $processingMetadata,
+        ]);
+
+        Livewire::test(ListChurchServices::class)
+            ->assertSee('Retain as evidence')
+            ->call('retainEmailEvidence', $email->id)
+            ->assertDispatched('notify', type: 'success', message: 'Inbound email processed: 1 evidence retained.');
+
+        $service = ChurchService::query()->sole();
+        $sourceRecord = $service->sourceRecords()->with('assertions')->sole();
+
+        $this->assertFalse($sourceRecord->payload_complete);
+        $this->assertCount(1, $sourceRecord->assertions);
+        $this->assertCount(0, $service->items);
+        $this->assertSame(InboundEmailStatus::Processed, $email->fresh()->status);
+    }
+
+    #[Test]
     public function edit_and_approve_email_opens_the_prefilled_editor(): void
     {
         $email = InboundEmail::factory()->create(['status' => InboundEmailStatus::Pending->value]);
@@ -122,6 +148,62 @@ class ListChurchServicesAttentionTest extends TestCase
         Livewire::test(ListChurchServices::class)
             ->call('editAndApproveEmail', $email->id)
             ->assertRedirect(route('admin.services.create', ['inboundEmailId' => $email->id]));
+    }
+
+    #[Test]
+    public function per_plan_edit_buttons_wire_the_plan_key_into_the_click_expression(): void
+    {
+        $email = InboundEmail::factory()->create([
+            'status' => InboundEmailStatus::Pending->value,
+            'processing_metadata' => $this->multiServiceProcessingMetadata([
+                ['date' => '2026-06-07', 'service' => 'morning', 'items' => [['title' => 'Welcome', 'type' => 'custom']]],
+                ['date' => '2026-06-07', 'service' => 'evening', 'items' => [['title' => 'Closing hymn', 'type' => 'songs']]],
+            ]),
+        ]);
+
+        $html = html_entity_decode(Livewire::test(ListChurchServices::class)->html(), ENT_QUOTES);
+
+        $this->assertStringNotContainsString('@js(', $html, 'Blade directives are not compiled inside component tag attributes.');
+        $this->assertStringContainsString("editAndApproveEmail({$email->id}, 'morning:2026-06-07')", $html);
+        $this->assertStringContainsString("editAndApproveEmail({$email->id}, 'evening:2026-06-07')", $html);
+    }
+
+    #[Test]
+    public function multi_service_emails_do_not_offer_the_ambiguous_whole_email_editor(): void
+    {
+        $email = InboundEmail::factory()->create([
+            'status' => InboundEmailStatus::Pending->value,
+            'processing_metadata' => $this->multiServiceProcessingMetadata([
+                ['date' => '2026-06-07', 'service' => 'morning', 'items' => [['title' => 'Welcome', 'type' => 'custom']]],
+                ['date' => '2026-06-07', 'service' => 'evening', 'items' => [['title' => 'Closing hymn', 'type' => 'songs']]],
+            ]),
+        ]);
+
+        $html = html_entity_decode(Livewire::test(ListChurchServices::class)->html(), ENT_QUOTES);
+
+        // The plan-less editor only ever prefills the primary plan, silently dropping the evening
+        // order, so a multi-service email must be edited one plan at a time.
+        $this->assertStringNotContainsString("editAndApproveEmail({$email->id})", $html);
+        $this->assertStringContainsString('2 service orders — edit each order separately', $html);
+    }
+
+    #[Test]
+    public function edit_and_approve_email_targets_a_single_plan_of_a_multi_service_email(): void
+    {
+        $email = InboundEmail::factory()->create([
+            'status' => InboundEmailStatus::Pending->value,
+            'processing_metadata' => $this->multiServiceProcessingMetadata([
+                ['date' => '2026-06-07', 'service' => 'morning', 'items' => [['title' => 'Welcome', 'type' => 'custom']]],
+                ['date' => '2026-06-07', 'service' => 'evening', 'items' => [['title' => 'Closing hymn', 'type' => 'songs']]],
+            ]),
+        ]);
+
+        Livewire::test(ListChurchServices::class)
+            ->call('editAndApproveEmail', $email->id, 'evening:2026-06-07')
+            ->assertRedirect(route('admin.services.create', [
+                'inboundEmailId' => $email->id,
+                'planKey' => 'evening:2026-06-07',
+            ]));
     }
 
     #[Test]
@@ -187,7 +269,7 @@ class ListChurchServicesAttentionTest extends TestCase
         $email = InboundEmail::factory()->create(['status' => InboundEmailStatus::Pending->value]);
         $this->actingAs(User::factory()->create(['is_admin' => false, 'email_verified_at' => now()]));
 
-        foreach (['approveEmail', 'editAndApproveEmail', 'reparseEmail', 'rejectEmail'] as $action) {
+        foreach (['approveEmail', 'retainEmailEvidence', 'editAndApproveEmail', 'reparseEmail', 'rejectEmail'] as $action) {
             Livewire::test(ListChurchServices::class)->call($action, $email->id)->assertForbidden();
         }
     }

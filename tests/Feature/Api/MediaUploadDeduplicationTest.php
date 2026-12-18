@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Data\SourceMediaCapabilities;
 use App\Enums\ApiTokenAbility;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
+use App\Services\Media\SourceMediaCapabilityProbe;
 use App\Services\Processing\ProcessingInitiator;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -190,6 +193,72 @@ class MediaUploadDeduplicationTest extends TestCase
     // -------------------------------------------------------------------------
     // Livestream deduplication
     // -------------------------------------------------------------------------
+
+    /**
+     * A whole service recorded as sound is uploaded as audio with the whole-service intent: it is
+     * probed, stored where the service chain reads it, and cut by that chain.
+     */
+    #[Test]
+    public function an_audio_upload_marked_as_a_whole_service_starts_a_service_run(): void
+    {
+        Bus::fake();
+        $this->probeFindsSoundOnly();
+
+        $file = MediaUploadScenario::withContent('service.mp3', self::AUDIO_CONTENT, 'audio/mpeg');
+
+        $this->withToken($this->tokenFor($this->admin))
+            ->postJson('/api/media/audio', ['file' => $file, 'processing_intent' => 'whole_service'])
+            ->assertStatus(202);
+
+        $run = MediaProcessingLog::query()->sole();
+        $this->assertSame(MediaType::Audio, $run->processing_type);
+        $this->assertSame(ProcessingIntent::WholeService, $run->processing_intent);
+        $this->assertSame('service_audio', $run->processingPipelineProfile());
+        $this->assertSame(SourceMediaCapabilities::PICTURE_ATTACHED_ONLY, $run->sourceCapabilities()?->picture);
+        $this->assertStringEndsWith(':whole_service', (string) $run->dedup_key);
+        Bus::assertBatched(fn ($batch): bool => true);
+    }
+
+    #[Test]
+    public function the_same_file_uploaded_as_a_sermon_is_a_different_request_from_a_whole_service(): void
+    {
+        Bus::fake();
+        $this->probeFindsSoundOnly();
+        $hash = hash('sha256', self::AUDIO_CONTENT);
+        ProcessingLogScenario::audio()->pending()->withOwner($this->admin)->state([
+            'file_hash' => $hash,
+            'processing_intent' => ProcessingIntent::WholeService,
+            'dedup_key' => MediaProcessingLog::makeDedupKey($hash, MediaType::Audio, MediaProcessingLog::VIDEO_PROCESSING_MODE_FULL_VIDEO, $this->admin->id, ProcessingIntent::WholeService),
+        ])->create();
+
+        $this->withToken($this->tokenFor($this->admin))
+            ->postJson('/api/media/audio', ['file' => MediaUploadScenario::withContent('sermon.mp3', self::AUDIO_CONTENT, 'audio/mpeg')])
+            ->assertStatus(202);
+
+        $this->assertDatabaseCount('media_processing_logs', 2);
+    }
+
+    #[Test]
+    public function only_an_audio_upload_can_be_marked_as_a_whole_service(): void
+    {
+        Bus::fake();
+
+        $this->withToken($this->tokenFor($this->admin))
+            ->postJson('/api/media/video', [
+                'file' => MediaUploadScenario::withContent('talk.mp4', self::VIDEO_CONTENT, 'video/mp4'),
+                'processing_intent' => 'whole_service',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('processing_intent');
+    }
+
+    private function probeFindsSoundOnly(): void
+    {
+        $this->mock(SourceMediaCapabilityProbe::class)->shouldReceive('probe')->andReturn(new SourceMediaCapabilities(
+            hasAudio: true, audioStreamIndex: 0, audioCodec: 'mp3', audioSampleRate: 44100, audioChannels: 2,
+            picture: SourceMediaCapabilities::PICTURE_ATTACHED_ONLY, pictureStreamIndex: 1, pictureCodec: 'mjpeg', durationSeconds: 2700.0,
+        ));
+    }
 
     #[Test]
     public function it_returns_existing_processing_id_when_same_livestream_file_is_uploaded_while_pending(): void

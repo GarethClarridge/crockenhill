@@ -5,16 +5,27 @@ declare(strict_types=1);
 namespace Tests\Integration\Jobs;
 
 use App\Enums\ProcessingStatus;
+use App\Enums\ServiceSectionPublicationStatus;
 use App\Jobs\CleanupTemporaryFiles;
+use App\Jobs\StoreSermonVideo;
+use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;
+use App\Models\SermonProcessingStep;
+use App\Models\ServiceSection;
 use App\Services\Media\Video\VideoStorageService;
+use App\Services\Processing\HistoricWorkingCopyReachability;
+use App\Services\Processing\SermonProcessingStepTransitions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
 
 class CleanupTemporaryFilesTest extends TestCase
 {
+    use CreatesHistoricImportOperations;
     use RefreshDatabase;
 
     #[Test]
@@ -38,6 +49,104 @@ class CleanupTemporaryFilesTest extends TestCase
 
         $log->refresh();
         $this->assertEquals('completed', $log->status->value);
+    }
+
+    #[Test]
+    #[DataProvider('reviewSourceRetentionCases')]
+    public function it_retains_the_source_for_each_current_review_signal(
+        ProcessingStatus $status,
+        string $currentStep,
+        ?array $sectionAttributes,
+        ?array $processingMetadata,
+    ): void {
+        $sourcePath = 'temp/source-video.mp4';
+        $log = MediaProcessingLog::factory()->livestream()->create([
+            'status' => $status,
+            'current_step' => $currentStep,
+            'source_file_path' => $sourcePath,
+            'enhanced_audio_file_path' => 'temp/enhanced-audio.mp3',
+            'processing_metadata' => $processingMetadata,
+        ]);
+
+        if ($sectionAttributes !== null) {
+            ServiceSection::factory()->create([
+                'media_processing_log_id' => $log->id,
+                ...$sectionAttributes,
+            ]);
+        }
+
+        $mockStorage = $this->createMock(VideoStorageService::class);
+        $mockStorage->expects($this->once())
+            ->method('cleanupTemporaryFiles')
+            ->with($this->callback(static function (array $files) use ($sourcePath): bool {
+                return ! in_array($sourcePath, $files, true)
+                    && in_array('temp/enhanced-audio.mp3', $files, true);
+            }));
+
+        Log::shouldReceive('info')->atLeast()->once();
+
+        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+
+        $expectedStatus = $status === ProcessingStatus::Failed
+            ? ProcessingStatus::Failed
+            : ProcessingStatus::Completed;
+
+        $this->assertSame($expectedStatus, $log->fresh()->status);
+    }
+
+    /**
+     * @return array<string, array{ProcessingStatus, string, array<string, mixed>|null, array<string, mixed>|null}>
+     */
+    public static function reviewSourceRetentionCases(): array
+    {
+        return [
+            'pending section approval' => [
+                ProcessingStatus::Completed,
+                'completed',
+                ['publication_status' => ServiceSectionPublicationStatus::PendingApproval],
+                null,
+            ],
+            'section manual review flag' => [
+                ProcessingStatus::Completed,
+                'completed',
+                ['needs_manual_review' => true],
+                null,
+            ],
+            'video quality needs review' => [
+                ProcessingStatus::Completed,
+                'completed',
+                null,
+                ['video_quality' => ['status' => 'needs_review']],
+            ],
+            'run manual review status' => [
+                ProcessingStatus::Failed,
+                'manual_review_required',
+                null,
+                null,
+            ],
+        ];
+    }
+
+    /**
+     * Operator pause (2026-09-23): restaged historic sources must survive the next
+     * pipeline pass over their runs, so cleanup deletes nothing while paused but the
+     * run still completes.
+     */
+    #[Test]
+    public function it_deletes_nothing_while_cleanup_is_paused_but_still_completes_the_run(): void
+    {
+        config(['media-processing.processing.pause_temporary_file_cleanup' => true]);
+
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'source_file_path' => 'temp/source-audio.mp3',
+        ]);
+
+        $mockStorage = $this->createMock(VideoStorageService::class);
+        $mockStorage->expects($this->never())->method('cleanupTemporaryFiles');
+
+        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+
+        $this->assertSame(ProcessingStatus::Completed, $log->refresh()->status);
     }
 
     #[Test]
@@ -224,5 +333,214 @@ class CleanupTemporaryFilesTest extends TestCase
 
         $this->assertEquals(1, $job->tries);
         $this->assertEquals(300, $job->timeout);
+    }
+
+    #[Test]
+    public function it_refuses_to_delete_working_copies_while_historic_video_storage_is_unsettled(): void
+    {
+        $operation = $this->createHistoricImportOperation();
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'historic_import_operation_id' => $operation->id,
+            'source_file_path' => 'temp/source-video.mp4',
+            'video_file_path' => 'temp/sermon-video.mp4',
+            'enhanced_audio_file_path' => 'temp/enhanced-audio.mp3',
+        ]);
+        HistoricImportNestedJob::query()->create([
+            'historic_import_operation_id' => $operation->id,
+            'media_processing_log_id' => $log->id,
+            'job_key' => StoreSermonVideo::nestedJobKey($log->processing_id),
+            'job_type' => StoreSermonVideo::class,
+            'state' => 'retryable',
+            'attempts' => 1,
+            'dispatched_at' => now(),
+        ]);
+
+        Queue::fake();
+
+        $mockStorage = $this->createMock(VideoStorageService::class);
+        $mockStorage->expects($this->never())->method('cleanupTemporaryFiles');
+
+        Log::shouldReceive('info')->atLeast()->once();
+        Log::shouldReceive('warning')->once();
+
+        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+
+        $log->refresh();
+        $this->assertSame('processing', $log->status->value);
+        Queue::assertPushed(CleanupTemporaryFiles::class);
+    }
+
+    #[Test]
+    public function it_refuses_to_delete_working_copies_while_historic_speaker_work_is_active(): void
+    {
+        $operation = $this->createHistoricImportOperation();
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'historic_import_operation_id' => $operation->id,
+            'source_file_path' => 'temp/source-video.mp4',
+        ]);
+        SermonProcessingStep::factory()->create([
+            'processing_id' => $log->processing_id,
+            'step' => 'identifying_speaker',
+            'status' => ProcessingStatus::Started,
+        ]);
+
+        Queue::fake();
+
+        $mockStorage = $this->createMock(VideoStorageService::class);
+        $mockStorage->expects($this->never())->method('cleanupTemporaryFiles');
+
+        Log::shouldReceive('info')->atLeast()->once();
+        Log::shouldReceive('warning')->once();
+
+        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+
+        $log->refresh();
+        $this->assertSame('processing', $log->status->value);
+        Queue::assertPushed(CleanupTemporaryFiles::class);
+    }
+
+    #[Test]
+    public function cancelling_an_interrupted_quality_step_releases_cleanup_without_accepting_the_video(): void
+    {
+        $operation = $this->createHistoricImportOperation();
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'historic_import_operation_id' => $operation->id,
+            'processing_metadata' => ['video_quality' => ['status' => 'unassessed', 'reason' => 'interrupted']],
+        ]);
+        $transitions = app(SermonProcessingStepTransitions::class);
+        $started = $transitions->markAsStarted($log->processing_id, 'assessing_video_quality');
+        $reachability = app(HistoricWorkingCopyReachability::class);
+        $this->assertNotNull($reachability->unsettledWork($log));
+        $cancelled = $transitions->markAsCancelled($log->processing_id, 'assessing_video_quality', 'Interrupted round retired; fresh quality assessment is still required.');
+        $this->assertSame($started->id, $cancelled->id);
+        $this->assertTrue($started->started_at->equalTo($cancelled->started_at));
+        $this->assertSame(ProcessingStatus::Cancelled, $cancelled->status);
+        $this->assertNotNull($cancelled->completed_at);
+        $this->assertNull($reachability->unsettledWork($log));
+
+        config(['media-processing.processing.pause_temporary_file_cleanup' => true]);
+        Queue::fake();
+        $storage = $this->createMock(VideoStorageService::class);
+        $storage->expects($this->never())->method('cleanupTemporaryFiles');
+        (new CleanupTemporaryFiles($log))->handle($storage);
+
+        $this->assertSame(ProcessingStatus::Completed, $log->refresh()->status);
+        $this->assertSame('unassessed', $log->videoQualityMetadata()['status']);
+        $this->assertSame('interrupted', $log->videoQualityMetadata()['reason']);
+        Queue::assertNotPushed(CleanupTemporaryFiles::class);
+    }
+
+    #[Test]
+    public function it_fails_the_run_rather_than_stranding_it_when_storage_failed_permanently(): void
+    {
+        $operation = $this->createHistoricImportOperation();
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'historic_import_operation_id' => $operation->id,
+            'source_file_path' => 'temp/source-video.mp4',
+        ]);
+        HistoricImportNestedJob::query()->create([
+            'historic_import_operation_id' => $operation->id,
+            'media_processing_log_id' => $log->id,
+            'job_key' => StoreSermonVideo::nestedJobKey($log->processing_id),
+            'job_type' => StoreSermonVideo::class,
+            'state' => 'failed',
+            'attempts' => 3,
+            'dispatched_at' => now(),
+        ]);
+
+        Queue::fake();
+
+        $mockStorage = $this->createMock(VideoStorageService::class);
+        $mockStorage->expects($this->never())->method('cleanupTemporaryFiles');
+
+        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+
+        $log->refresh();
+        $this->assertSame('failed', $log->status->value);
+        $this->assertStringContainsString('never settled', (string) $log->error_message);
+        Queue::assertNotPushed(CleanupTemporaryFiles::class);
+    }
+
+    #[Test]
+    public function it_fails_the_run_once_the_historic_deferral_budget_is_exhausted(): void
+    {
+        $operation = $this->createHistoricImportOperation();
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'historic_import_operation_id' => $operation->id,
+            'source_file_path' => 'temp/source-video.mp4',
+        ]);
+        HistoricImportNestedJob::query()->create([
+            'historic_import_operation_id' => $operation->id,
+            'media_processing_log_id' => $log->id,
+            'job_key' => StoreSermonVideo::nestedJobKey($log->processing_id),
+            'job_type' => StoreSermonVideo::class,
+            'state' => 'retryable',
+            'attempts' => 1,
+            'dispatched_at' => now(),
+        ]);
+
+        Queue::fake();
+
+        $mockStorage = $this->createMock(VideoStorageService::class);
+        $mockStorage->expects($this->never())->method('cleanupTemporaryFiles');
+
+        (new CleanupTemporaryFiles($log, historicDeferrals: 12))->handle($mockStorage);
+
+        $log->refresh();
+        $this->assertSame('failed', $log->status->value);
+        Queue::assertNotPushed(CleanupTemporaryFiles::class);
+    }
+
+    #[Test]
+    public function it_does_not_defer_cleanup_for_an_ordinary_livestream_run(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'source_file_path' => 'temp/source-video.mp4',
+        ]);
+        SermonProcessingStep::factory()->create([
+            'processing_id' => $log->processing_id,
+            'step' => 'identifying_speaker',
+            'status' => ProcessingStatus::Started,
+        ]);
+
+        Queue::fake();
+
+        $mockStorage = $this->createMock(VideoStorageService::class);
+        $mockStorage->expects($this->once())->method('cleanupTemporaryFiles');
+
+        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+
+        $log->refresh();
+        $this->assertSame('completed', $log->status->value);
+        Queue::assertNotPushed(CleanupTemporaryFiles::class);
+    }
+
+    #[Test]
+    public function it_cleans_up_after_a_non_blocking_historic_speaker_failure(): void
+    {
+        $operation = $this->createHistoricImportOperation();
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'historic_import_operation_id' => $operation->id,
+            'source_file_path' => 'temp/source-video.mp4',
+        ]);
+
+        // IdentifySpeaker records a deterministic failure and lets the chain
+        // continue, so the working copies it used are released, not in flight.
+        SermonProcessingStep::factory()->create([
+            'processing_id' => $log->processing_id,
+            'step' => 'identifying_speaker',
+            'status' => ProcessingStatus::Failed,
+        ]);
+
+        Queue::fake();
+
+        $mockStorage = $this->createMock(VideoStorageService::class);
+        $mockStorage->expects($this->once())->method('cleanupTemporaryFiles');
+
+        (new CleanupTemporaryFiles($log))->handle($mockStorage);
+
+        $log->refresh();
+        $this->assertSame('completed', $log->status->value);
+        Queue::assertNotPushed(CleanupTemporaryFiles::class);
     }
 }

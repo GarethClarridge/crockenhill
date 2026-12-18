@@ -220,6 +220,74 @@ class GoogleCalendarSyncServiceTest extends TestCase
         );
     }
 
+    #[Test]
+    public function it_keeps_projector_notices_off_the_website_and_excludes_private_and_redacted_events_from_both(): void
+    {
+        $this->travelTo(Carbon::parse('2026-03-10 10:00:00'));
+        foreach (['moved-projector', 'now-private', 'redacted'] as $id) {
+            CalendarEvent::factory()->create([
+                'google_event_id' => $id,
+                'title' => 'Old public copy '.$id,
+                'start_datetime' => now()->addDays(5),
+                'end_datetime' => now()->addDays(5)->addHour(),
+            ]);
+        }
+
+        $private = $this->makeGoogleEvent('now-private', '[projector:trustees-meeting] A private meeting');
+        $private->googleEvent->setVisibility('private');
+        $unknown = $this->makeGoogleEvent('unknown', '[projector:unknown] Never publish');
+        $service = $this->partiallyMockedService();
+        $service->shouldReceive('fetchEventsFromGoogle')->once()->andReturn(collect([
+            $this->makeGoogleEvent('moved-projector', '[projector:members-meeting] Members’ meeting'),
+            $this->makeGoogleEvent('trustees', '[projector:trustees-meeting] An internal title'),
+            $private,
+            $unknown,
+            $this->makeGoogleEvent('redacted', ' Busy '),
+            $this->makeGoogleEvent('visible', 'A public event'),
+        ]));
+
+        $service->syncFromGoogleCalendar();
+
+        foreach (['moved-projector', 'trustees', 'now-private', 'unknown', 'redacted'] as $id) {
+            $this->assertDatabaseMissing('calendar_events', ['google_event_id' => $id]);
+        }
+        $this->assertDatabaseHas('calendar_events', ['google_event_id' => 'visible']);
+        $this->assertDatabaseCount('projector_calendar_slots', 2);
+
+        $this->withoutVite();
+        $this->get('/calendar')->assertOk()
+            ->assertSee('A public event')
+            ->assertDontSee('Old public copy')
+            ->assertDontSee('Members’ meeting')
+            ->assertDontSee('An internal title');
+        $this->get('/api/notices/calendar')->assertOk()
+            ->assertSee('"members-meeting":[{"start":"2026-03-15T10:00","end":"2026-03-15T11:00"}]', false)
+            ->assertSee('"trustees-meeting":[{"start":"2026-03-15T10:00","end":"2026-03-15T11:00"}]', false)
+            ->assertDontSee('A private meeting')
+            ->assertDontSee('An internal title')
+            ->assertDontSee('Calendar event description')
+            ->assertDontSee('Church hall');
+    }
+
+    #[Test]
+    public function it_clears_a_projector_slot_if_the_event_later_becomes_private(): void
+    {
+        $this->travelTo(Carbon::parse('2026-03-10 10:00:00'));
+        $event = $this->makeGoogleEvent('trustees', '[projector:trustees-meeting] Trustees');
+        $first = $this->partiallyMockedService();
+        $first->shouldReceive('fetchEventsFromGoogle')->once()->andReturn(collect([$event]));
+        $first->syncFromGoogleCalendar();
+        $this->get('/api/notices/calendar')->assertOk()->assertSee('trustees-meeting');
+
+        $event->googleEvent->setVisibility('private');
+        $second = $this->partiallyMockedService();
+        $second->shouldReceive('fetchEventsFromGoogle')->once()->andReturn(collect([$event]));
+        $second->syncFromGoogleCalendar();
+
+        $this->assertDatabaseCount('projector_calendar_slots', 0);
+        $this->get('/api/notices/calendar')->assertOk()->assertDontSee('trustees-meeting');
+    }
+
     /**
      * @return GoogleCalendarSyncService&Mockery\MockInterface
      */

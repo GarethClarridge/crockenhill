@@ -9,9 +9,9 @@ DROP TABLE IF EXISTS `calendar_events`;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `calendar_events` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `google_event_id` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `google_event_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `meeting_slug` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `title` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
   `speaker` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `location` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -35,6 +35,40 @@ CREATE TABLE `calendar_events` (
   CONSTRAINT `calendar_events_title_format_check` CHECK (((cast(`title` as char charset binary) = trim(`title`)) and (`title` <> _utf8mb4'')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `church_service_item_assertions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `church_service_item_assertions` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `source_record_id` bigint unsigned NOT NULL,
+  `assertion_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_position` int unsigned NOT NULL,
+  `evidence_kind` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `type` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `section_type` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `normalized_title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `song_id` int unsigned DEFAULT NULL,
+  `song_canonical_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `scripture_reference` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `normalized_scripture_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `start_seconds` decimal(10,3) DEFAULT NULL,
+  `end_seconds` decimal(10,3) DEFAULT NULL,
+  `confidence` decimal(5,4) DEFAULT NULL,
+  `metadata` json DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `church_service_item_assertions_record_key_unique` (`source_record_id`,`assertion_key`),
+  KEY `service_assertions_record_position_index` (`source_record_id`,`source_position`),
+  KEY `church_service_item_assertions_song_canonical_key_index` (`song_canonical_key`),
+  KEY `church_service_item_assertions_normalized_scripture_key_index` (`normalized_scripture_key`),
+  KEY `church_service_item_assertions_song_id_foreign` (`song_id`),
+  CONSTRAINT `church_service_item_assertions_song_id_foreign` FOREIGN KEY (`song_id`) REFERENCES `songs` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `church_service_item_assertions_source_record_id_foreign` FOREIGN KEY (`source_record_id`) REFERENCES `church_service_source_records` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `church_service_items`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -43,7 +77,7 @@ CREATE TABLE `church_service_items` (
   `church_service_id` bigint unsigned NOT NULL,
   `position` int unsigned NOT NULL,
   `type` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-  `section_type` enum('welcome','prayer','notices','song','childrens_talk','bible_reading','sermon','other') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `section_type` enum('welcome','prayer','notices','song','short_talk','bible_reading','sermon','other') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `source` enum('email','openlp','manual','livestream') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `source_title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -56,6 +90,9 @@ CREATE TABLE `church_service_items` (
   `updated_at` timestamp NULL DEFAULT NULL,
   `deleted_at` timestamp NULL DEFAULT NULL,
   `active_position` int GENERATED ALWAYS AS ((case when (`deleted_at` is null) then `position` else NULL end)) STORED,
+  `canonical_identity` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `occurrence_state` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `manual_occurrence_decision` tinyint(1) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `church_service_items_active_position_unique` (`church_service_id`,`active_position`),
   KEY `church_service_items_church_service_id_position_index` (`church_service_id`,`position`),
@@ -65,6 +102,7 @@ CREATE TABLE `church_service_items` (
   KEY `church_service_items_section_type_index` (`section_type`),
   KEY `church_service_items_livestream_service_section_id_foreign` (`livestream_service_section_id`),
   KEY `church_service_items_livestream_processing_id_index` (`livestream_processing_id`),
+  KEY `church_service_items_canonical_identity_index` (`canonical_identity`),
   CONSTRAINT `church_service_items_church_service_id_foreign` FOREIGN KEY (`church_service_id`) REFERENCES `church_services` (`id`) ON DELETE CASCADE,
   CONSTRAINT `church_service_items_livestream_service_section_id_foreign` FOREIGN KEY (`livestream_service_section_id`) REFERENCES `service_sections` (`id`) ON DELETE SET NULL,
   CONSTRAINT `church_service_items_song_id_foreign` FOREIGN KEY (`song_id`) REFERENCES `songs` (`id`) ON DELETE SET NULL,
@@ -72,6 +110,165 @@ CREATE TABLE `church_service_items` (
   CONSTRAINT `church_service_items_source_title_format_check` CHECK (((`source_title` is null) or ((cast(`source_title` as char charset binary) = trim(`source_title`)) and (`source_title` <> _utf8mb4'')))),
   CONSTRAINT `church_service_items_title_format_check` CHECK (((cast(`title` as char charset binary) = trim(`title`)) and (`title` <> _utf8mb4''))),
   CONSTRAINT `church_service_items_type_format_check` CHECK (((cast(`type` as char charset binary) = trim(`type`)) and (`type` <> _utf8mb4'')))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `church_service_merge_proposals`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `church_service_merge_proposals` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `church_service_id` bigint unsigned NOT NULL,
+  `trigger_source_record_id` bigint unsigned NOT NULL,
+  `base_canonical_revision` int unsigned NOT NULL,
+  `base_canonical_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `included_source_hashes` json NOT NULL,
+  `proposed_items` json NOT NULL,
+  `proposed_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `field_decisions` json NOT NULL,
+  `conflicts` json NOT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
+  `resolved_by_user_id` int unsigned DEFAULT NULL,
+  `resolved_at` timestamp NULL DEFAULT NULL,
+  `decision_rule_id` bigint unsigned DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `church_service_merge_proposals_trigger_source_record_id_foreign` (`trigger_source_record_id`),
+  KEY `church_service_merge_proposals_church_service_id_status_index` (`church_service_id`,`status`),
+  KEY `church_service_merge_proposals_proposed_hash_index` (`proposed_hash`),
+  KEY `church_service_merge_proposals_resolved_by_user_id_foreign` (`resolved_by_user_id`),
+  KEY `church_service_merge_proposals_decision_rule_id_foreign` (`decision_rule_id`),
+  CONSTRAINT `church_service_merge_proposals_church_service_id_foreign` FOREIGN KEY (`church_service_id`) REFERENCES `church_services` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `church_service_merge_proposals_decision_rule_id_foreign` FOREIGN KEY (`decision_rule_id`) REFERENCES `church_service_proposal_decision_rules` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `church_service_merge_proposals_resolved_by_user_id_foreign` FOREIGN KEY (`resolved_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `church_service_merge_proposals_trigger_source_record_id_foreign` FOREIGN KEY (`trigger_source_record_id`) REFERENCES `church_service_source_records` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `church_service_proposal_class_reviews`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `church_service_proposal_class_reviews` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `class_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reason` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `seconds_per_decision` int unsigned DEFAULT NULL,
+  `marked_by_user_id` int unsigned NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `church_service_proposal_class_reviews_class_key_unique` (`class_key`),
+  KEY `proposal_class_reviews_reviewer_fk` (`marked_by_user_id`),
+  CONSTRAINT `proposal_class_reviews_reviewer_fk` FOREIGN KEY (`marked_by_user_id`) REFERENCES `users` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `church_service_proposal_decision_rules`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `church_service_proposal_decision_rules` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `class_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `match_tier` tinyint unsigned DEFAULT NULL,
+  `disposition` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `proposal_identities` json NOT NULL,
+  `rationale` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reviewed_by_user_id` int unsigned NOT NULL,
+  `applied_at` timestamp NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `proposal_rules_class_created_idx` (`class_key`,`created_at`),
+  KEY `proposal_rules_reviewer_fk` (`reviewed_by_user_id`),
+  CONSTRAINT `proposal_rules_reviewer_fk` FOREIGN KEY (`reviewed_by_user_id`) REFERENCES `users` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `church_service_review_decisions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `church_service_review_decisions` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `review_session_id` bigint unsigned NOT NULL,
+  `selected_assertion_id` bigint unsigned DEFAULT NULL,
+  `included` tinyint(1) NOT NULL,
+  `final_position` int unsigned DEFAULT NULL,
+  `custom_value` json DEFAULT NULL,
+  `song_id` int unsigned DEFAULT NULL,
+  `song_canonical_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `scripture_reference` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `occurrence_decision` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `rationale` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `church_service_review_decisions_selected_assertion_id_foreign` (`selected_assertion_id`),
+  KEY `service_review_decisions_position_index` (`review_session_id`,`final_position`),
+  KEY `church_service_review_decisions_song_id_foreign` (`song_id`),
+  CONSTRAINT `church_service_review_decisions_review_session_id_foreign` FOREIGN KEY (`review_session_id`) REFERENCES `church_service_review_sessions` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `church_service_review_decisions_selected_assertion_id_foreign` FOREIGN KEY (`selected_assertion_id`) REFERENCES `church_service_item_assertions` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `church_service_review_decisions_song_id_foreign` FOREIGN KEY (`song_id`) REFERENCES `songs` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `church_service_review_sessions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `church_service_review_sessions` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `review_uuid` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `church_service_id` bigint unsigned NOT NULL,
+  `base_canonical_revision` int unsigned NOT NULL,
+  `base_canonical_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `included_proposal_ids` json NOT NULL,
+  `proposal_dispositions` json DEFAULT NULL,
+  `decision_rules` json DEFAULT NULL,
+  `service_field_decisions` json NOT NULL,
+  `manual_source_record_id` bigint unsigned DEFAULT NULL,
+  `resulting_canonical_revision` int unsigned DEFAULT NULL,
+  `resulting_canonical_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reviewed_by_user_id` int unsigned NOT NULL,
+  `completed_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `church_service_review_sessions_review_uuid_unique` (`review_uuid`),
+  KEY `church_service_review_sessions_manual_source_record_id_foreign` (`manual_source_record_id`),
+  KEY `service_review_sessions_created_index` (`church_service_id`,`created_at`),
+  KEY `church_service_review_sessions_reviewed_by_user_id_foreign` (`reviewed_by_user_id`),
+  CONSTRAINT `church_service_review_sessions_church_service_id_foreign` FOREIGN KEY (`church_service_id`) REFERENCES `church_services` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `church_service_review_sessions_manual_source_record_id_foreign` FOREIGN KEY (`manual_source_record_id`) REFERENCES `church_service_source_records` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `church_service_review_sessions_reviewed_by_user_id_foreign` FOREIGN KEY (`reviewed_by_user_id`) REFERENCES `users` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `church_service_source_records`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `church_service_source_records` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `church_service_id` bigint unsigned NOT NULL,
+  `source` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_key_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `revision_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `input_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `supersedes_id` bigint unsigned DEFAULT NULL,
+  `batch_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `processing_fingerprint` json NOT NULL,
+  `service_content` json DEFAULT NULL,
+  `payload_complete` tinyint(1) NOT NULL DEFAULT '1',
+  `captured_at` timestamp NOT NULL,
+  `created_by_user_id` int unsigned DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `church_service_source_records_revision_unique` (`source`,`source_key_hash`,`revision_hash`),
+  UNIQUE KEY `church_service_source_records_one_successor_unique` (`supersedes_id`),
+  KEY `church_service_source_records_service_source_index` (`church_service_id`,`source`,`captured_at`),
+  KEY `church_service_source_records_batch_hash_index` (`batch_hash`),
+  KEY `church_service_source_records_created_by_user_id_foreign` (`created_by_user_id`),
+  KEY `church_service_source_records_supersedes_id_foreign` (`supersedes_id`),
+  KEY `church_service_source_records_lineage_lookup_index` (`church_service_id`,`source`,`source_key_hash`),
+  CONSTRAINT `church_service_source_records_church_service_id_foreign` FOREIGN KEY (`church_service_id`) REFERENCES `church_services` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `church_service_source_records_created_by_user_id_foreign` FOREIGN KEY (`created_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `church_service_source_records_supersedes_id_foreign` FOREIGN KEY (`supersedes_id`) REFERENCES `church_service_source_records` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `church_services`;
@@ -84,8 +281,10 @@ CREATE TABLE `church_services` (
   `source` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `original_filename` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `needs_review` tinyint(1) NOT NULL DEFAULT '0',
-  `review_reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `summary` text COLLATE utf8mb4_unicode_ci,
+  `review_reason` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `summary` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `occasion` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `occasion_confirmed_at` timestamp NULL DEFAULT NULL,
   `notices` json DEFAULT NULL,
   `chapter_markers` json DEFAULT NULL,
   `review_state` enum('not_reviewed','reviewed','reopened') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'not_reviewed',
@@ -103,6 +302,12 @@ CREATE TABLE `church_services` (
   `pending_structure_merge_source` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
+  `canonical_revision` int unsigned NOT NULL DEFAULT '0',
+  `canonical_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reviewed_canonical_revision` int unsigned DEFAULT NULL,
+  `canonical_finalization` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `projection_policy_version` int unsigned DEFAULT NULL,
+  `source_summary` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `church_services_date_service_unique` (`date`,`service`),
   KEY `church_services_needs_review_index` (`needs_review`),
@@ -150,19 +355,343 @@ DROP TABLE IF EXISTS `health_check_result_history_items`;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `health_check_result_history_items` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `check_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `check_label` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `status` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `notification_message` text COLLATE utf8mb4_unicode_ci,
-  `short_summary` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `check_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `check_label` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `notification_message` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `short_summary` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `meta` json NOT NULL,
   `ended_at` timestamp NOT NULL,
-  `batch` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `batch` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `health_check_result_history_items_created_at_index` (`created_at`),
   KEY `health_check_result_history_items_batch_index` (`batch`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `historic_import_alerts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `historic_import_alerts` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `historic_import_operation_id` bigint unsigned NOT NULL,
+  `media_processing_log_id` bigint unsigned DEFAULT NULL,
+  `alert_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `severity` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `payload` json NOT NULL,
+  `recorded_at` timestamp NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `historic_alert_operation_key_unique` (`historic_import_operation_id`,`alert_key`),
+  KEY `historic_alert_processing_log_foreign` (`media_processing_log_id`),
+  CONSTRAINT `historic_alert_operation_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `historic_alert_processing_log_foreign` FOREIGN KEY (`media_processing_log_id`) REFERENCES `media_processing_logs` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `historic_import_artifacts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `historic_import_artifacts` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `historic_import_operation_id` bigint unsigned NOT NULL,
+  `historic_import_checkpoint_id` bigint unsigned DEFAULT NULL,
+  `artifact_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `storage_disk` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `relative_path` varchar(1024) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `sha256` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `byte_size` bigint unsigned NOT NULL,
+  `encrypted` tinyint(1) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `historic_artifact_operation_key_unique` (`historic_import_operation_id`,`artifact_key`),
+  KEY `historic_import_artifacts_historic_import_checkpoint_id_foreign` (`historic_import_checkpoint_id`),
+  CONSTRAINT `historic_import_artifacts_historic_import_checkpoint_id_foreign` FOREIGN KEY (`historic_import_checkpoint_id`) REFERENCES `historic_import_checkpoints` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `historic_import_artifacts_historic_import_operation_id_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `historic_import_asset_transfers`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `historic_import_asset_transfers` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `historic_import_operation_id` bigint unsigned NOT NULL,
+  `historic_import_checkpoint_id` bigint unsigned DEFAULT NULL,
+  `transfer_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_disk` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `destination_disk` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `destination_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `byte_size` bigint unsigned NOT NULL,
+  `sha256` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `state` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `attempts` int unsigned NOT NULL DEFAULT '0',
+  `started_at` timestamp NULL DEFAULT NULL,
+  `verified_at` timestamp NULL DEFAULT NULL,
+  `retain_until` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `historic_transfer_operation_key_unique` (`historic_import_operation_id`,`transfer_key`),
+  UNIQUE KEY `historic_transfer_operation_destination_unique` (`historic_import_operation_id`,`destination_disk`,`destination_path`),
+  KEY `historic_transfer_checkpoint_foreign` (`historic_import_checkpoint_id`),
+  CONSTRAINT `historic_transfer_checkpoint_foreign` FOREIGN KEY (`historic_import_checkpoint_id`) REFERENCES `historic_import_checkpoints` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `historic_transfer_operation_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `historic_import_checkpoints`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `historic_import_checkpoints` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `historic_import_operation_id` bigint unsigned NOT NULL,
+  `checkpoint_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `ordinal` int unsigned NOT NULL,
+  `membership_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `item_keys` json NOT NULL,
+  `forecast_seconds` int unsigned NOT NULL,
+  `runtime_fingerprint` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `accepted_cost_minor_units` bigint unsigned NOT NULL DEFAULT '0',
+  `deadline_at` timestamp NULL DEFAULT NULL,
+  `state` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'planned',
+  `admitted_at` timestamp NULL DEFAULT NULL,
+  `settled_at` timestamp NULL DEFAULT NULL,
+  `last_reconciled_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `historic_checkpoint_operation_key_unique` (`historic_import_operation_id`,`checkpoint_key`),
+  UNIQUE KEY `historic_checkpoint_operation_ordinal_unique` (`historic_import_operation_id`,`ordinal`),
+  CONSTRAINT `historic_import_checkpoints_historic_import_operation_id_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `historic_import_item_outcomes`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `historic_import_item_outcomes` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `historic_import_operation_id` bigint unsigned NOT NULL,
+  `historic_import_checkpoint_id` bigint unsigned DEFAULT NULL,
+  `historic_import_source_snapshot_id` bigint unsigned DEFAULT NULL,
+  `source_kind` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `item_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `expectation` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `disposition` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `approved_source_sha256` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `observed_source_sha256` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `output_hashes` json NOT NULL,
+  `reason_code` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `settled_at` timestamp NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `historic_outcome_operation_item_unique` (`historic_import_operation_id`,`source_kind`,`item_key`),
+  KEY `historic_outcome_checkpoint_foreign` (`historic_import_checkpoint_id`),
+  KEY `historic_outcome_snapshot_foreign` (`historic_import_source_snapshot_id`),
+  CONSTRAINT `historic_outcome_checkpoint_foreign` FOREIGN KEY (`historic_import_checkpoint_id`) REFERENCES `historic_import_checkpoints` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `historic_outcome_operation_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `historic_outcome_snapshot_foreign` FOREIGN KEY (`historic_import_source_snapshot_id`) REFERENCES `historic_import_source_snapshots` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `historic_import_journal_entries`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `historic_import_journal_entries` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `historic_import_operation_id` bigint unsigned NOT NULL,
+  `historic_import_checkpoint_id` bigint unsigned DEFAULT NULL,
+  `sequence` bigint unsigned NOT NULL,
+  `event` varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `disposition` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `payload` json NOT NULL,
+  `previous_entry_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `entry_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `recorded_at` timestamp NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `historic_journal_operation_sequence_unique` (`historic_import_operation_id`,`sequence`),
+  UNIQUE KEY `historic_import_journal_entries_entry_hash_unique` (`entry_hash`),
+  KEY `historic_journal_checkpoint_foreign` (`historic_import_checkpoint_id`),
+  CONSTRAINT `historic_journal_checkpoint_foreign` FOREIGN KEY (`historic_import_checkpoint_id`) REFERENCES `historic_import_checkpoints` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `historic_journal_operation_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `historic_import_nested_jobs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `historic_import_nested_jobs` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `historic_import_operation_id` bigint unsigned NOT NULL,
+  `media_processing_log_id` bigint unsigned NOT NULL,
+  `job_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `job_type` varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `state` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `attempts` int unsigned NOT NULL DEFAULT '0',
+  `error_fingerprint` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `dispatched_at` timestamp NOT NULL,
+  `settled_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `historic_nested_operation_job_unique` (`historic_import_operation_id`,`job_key`),
+  KEY `historic_nested_processing_foreign` (`media_processing_log_id`),
+  CONSTRAINT `historic_nested_operation_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `historic_nested_processing_foreign` FOREIGN KEY (`media_processing_log_id`) REFERENCES `media_processing_logs` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `historic_import_operations`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `historic_import_operations` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `operation_id` varchar(41) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `binding_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `batch_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `manifest_hashes` json NOT NULL,
+  `plan_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `target_fingerprint` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `runtime_fingerprint` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `notification_mode` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'external_disabled',
+  `max_cost_minor_units` bigint unsigned NOT NULL DEFAULT '0',
+  `state` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'planned',
+  `accepted_deadline` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `historic_import_operations_operation_id_unique` (`operation_id`),
+  UNIQUE KEY `historic_import_operations_binding_hash_unique` (`binding_hash`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `historic_import_release_assets`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `historic_import_release_assets` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `historic_import_release_attempt_id` bigint unsigned NOT NULL,
+  `record_type` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `record_id` bigint unsigned NOT NULL,
+  `source_disk` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_path` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `destination_disk` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `destination_path` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `destination_identity` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `size` bigint unsigned DEFAULT NULL,
+  `sha256` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `state` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'claimed',
+  `create_result` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `provider_receipt` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `provider_version_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `verified_at` timestamp NULL DEFAULT NULL,
+  `published_at` timestamp NULL DEFAULT NULL,
+  `compensated_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `historic_release_destination_unique` (`destination_identity`),
+  KEY `historic_release_asset_attempt_state_index` (`historic_import_release_attempt_id`,`state`),
+  KEY `historic_release_asset_record_index` (`record_type`,`record_id`),
+  CONSTRAINT `historic_release_asset_attempt_foreign` FOREIGN KEY (`historic_import_release_attempt_id`) REFERENCES `historic_import_release_attempts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `historic_import_release_attempts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `historic_import_release_attempts` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `attempt_id` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `historic_import_operation_id` bigint unsigned NOT NULL,
+  `authorisation_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `batch_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `authorisation_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `membership_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `state` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'claimed',
+  `lease_token` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `lease_expires_at` timestamp NOT NULL,
+  `failure_summary` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `started_at` timestamp NOT NULL,
+  `completed_at` timestamp NULL DEFAULT NULL,
+  `failed_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `historic_release_attempt_batch_unique` (`historic_import_operation_id`,`authorisation_hash`,`membership_hash`),
+  UNIQUE KEY `historic_import_release_attempts_attempt_id_unique` (`attempt_id`),
+  KEY `historic_release_attempt_lease_index` (`state`,`lease_expires_at`),
+  CONSTRAINT `historic_release_attempt_operation_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `historic_import_source_snapshots`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `historic_import_source_snapshots` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `historic_import_operation_id` bigint unsigned NOT NULL,
+  `historic_import_checkpoint_id` bigint unsigned DEFAULT NULL,
+  `historic_import_artifact_id` bigint unsigned NOT NULL,
+  `source_kind` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `item_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `file_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `relative_path` varchar(1024) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `approved_sha256` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `observed_sha256` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `byte_size` bigint unsigned NOT NULL,
+  `file_identity` json NOT NULL,
+  `captured_at` timestamp NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `historic_snapshot_operation_item_file_unique` (`historic_import_operation_id`,`source_kind`,`item_key`,`file_key`),
+  UNIQUE KEY `historic_snapshot_artifact_unique` (`historic_import_artifact_id`),
+  KEY `historic_snapshot_checkpoint_foreign` (`historic_import_checkpoint_id`),
+  CONSTRAINT `historic_snapshot_artifact_foreign` FOREIGN KEY (`historic_import_artifact_id`) REFERENCES `historic_import_artifacts` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `historic_snapshot_checkpoint_foreign` FOREIGN KEY (`historic_import_checkpoint_id`) REFERENCES `historic_import_checkpoints` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `historic_snapshot_operation_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `import_deferred_inbound_emails`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `import_deferred_inbound_emails` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `operation_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `inbound_email_id` bigint unsigned NOT NULL,
+  `state` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
+  `dispatch_token` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `dispatch_claimed_at` timestamp NULL DEFAULT NULL,
+  `lease_expires_at` timestamp NULL DEFAULT NULL,
+  `dispatch_attempts` int unsigned NOT NULL DEFAULT '0',
+  `deferred_at` timestamp NOT NULL,
+  `dispatched_at` timestamp NULL DEFAULT NULL,
+  `processed_at` timestamp NULL DEFAULT NULL,
+  `last_failed_at` timestamp NULL DEFAULT NULL,
+  `last_error` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `failure_count` int unsigned NOT NULL DEFAULT '0',
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `import_deferred_operation_email_unique` (`operation_id`,`inbound_email_id`),
+  KEY `import_deferred_inbound_emails_inbound_email_id_foreign` (`inbound_email_id`),
+  KEY `import_deferred_operation_state_index` (`operation_id`,`state`,`id`),
+  KEY `import_deferred_operation_lease_index` (`operation_id`,`state`,`lease_expires_at`,`id`),
+  CONSTRAINT `import_deferred_inbound_emails_inbound_email_id_foreign` FOREIGN KEY (`inbound_email_id`) REFERENCES `inbound_emails` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `import_deferred_operation_foreign` FOREIGN KEY (`operation_id`) REFERENCES `import_ingress_locks` (`operation_id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `import_ingress_locks`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `import_ingress_locks` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `operation_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reason` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `blocked_by` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `blocked_at` timestamp NOT NULL,
+  `released_at` timestamp NULL DEFAULT NULL,
+  `queue_pause_accounting` json DEFAULT NULL,
+  `is_active` tinyint unsigned DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `import_ingress_locks_operation_id_unique` (`operation_id`),
+  UNIQUE KEY `import_ingress_locks_is_active_unique` (`is_active`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `inbound_emails`;
@@ -176,7 +705,7 @@ CREATE TABLE `inbound_emails` (
   `body_plain` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
   `body_html` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
   `received_at` timestamp NOT NULL,
-  `status` enum('pending','processed','failed','rejected','archive_eval') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
+  `status` enum('pending','processed','failed','rejected','archive_eval') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
   `processing_metadata` json DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
@@ -291,7 +820,9 @@ DROP TABLE IF EXISTS `media_processing_logs`;
 CREATE TABLE `media_processing_logs` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `processing_id` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `historic_import_operation_id` bigint unsigned DEFAULT NULL,
   `processing_type` enum('audio','video','livestream') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `processing_intent` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `status` enum('pending','started','processing','completed','skipped','failed','cancelled') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
   `current_step` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `superseded_at` timestamp NULL DEFAULT NULL,
@@ -310,6 +841,7 @@ CREATE TABLE `media_processing_logs` (
   `video_file_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `transcript_file_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `rms_log_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `audio_timeline_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `sermon_start_time` double DEFAULT NULL,
   `sermon_end_time` double DEFAULT NULL,
   `ai_analysis` json DEFAULT NULL,
@@ -347,6 +879,8 @@ CREATE TABLE `media_processing_logs` (
   KEY `media_processing_logs_original_filename_index` (`original_filename`),
   KEY `media_processing_logs_job_id_index` (`job_id`),
   KEY `media_processing_logs_superseded_at_index` (`superseded_at`),
+  KEY `media_processing_historic_operation_foreign` (`historic_import_operation_id`),
+  CONSTRAINT `media_processing_historic_operation_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `media_processing_logs_church_service_id_foreign` FOREIGN KEY (`church_service_id`) REFERENCES `church_services` (`id`) ON DELETE SET NULL,
   CONSTRAINT `media_processing_logs_owner_user_id_foreign` FOREIGN KEY (`owner_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
   CONSTRAINT `media_processing_logs_sermon_id_foreign` FOREIGN KEY (`sermon_id`) REFERENCES `sermons` (`id`) ON DELETE SET NULL,
@@ -368,7 +902,7 @@ CREATE TABLE `meetings` (
   `type` enum('SundayAndBibleStudies','ChildrenAndYoungPeople','Adults','Occasional') CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
   `start_time` time DEFAULT NULL,
   `end_time` time DEFAULT NULL,
-  `day` varchar(75) COLLATE utf8mb3_unicode_ci DEFAULT NULL,
+  `day` varchar(75) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `location` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `who` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
   `pictures` tinyint(1) NOT NULL,
@@ -405,7 +939,7 @@ DROP TABLE IF EXISTS `monitored_scheduled_task_log_items`;
 CREATE TABLE `monitored_scheduled_task_log_items` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `monitored_scheduled_task_id` bigint unsigned NOT NULL,
-  `type` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `type` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `meta` json DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
@@ -419,11 +953,11 @@ DROP TABLE IF EXISTS `monitored_scheduled_tasks`;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `monitored_scheduled_tasks` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `type` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `cron_expression` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `timezone` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `ping_url` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `type` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `cron_expression` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `timezone` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `ping_url` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `last_started_at` datetime DEFAULT NULL,
   `last_finished_at` datetime DEFAULT NULL,
   `last_failed_at` datetime DEFAULT NULL,
@@ -551,6 +1085,18 @@ CREATE TABLE `preachers` (
   CONSTRAINT `preachers_slug_format_check` CHECK (regexp_like(`slug`,_utf8mb4'^[a-z0-9]+(?:-[a-z0-9]+)*$',_utf8mb4'c'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `projector_calendar_slots`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `projector_calendar_slots` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `notice_slug` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `start_datetime` datetime NOT NULL,
+  `end_datetime` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `projector_calendar_slots_start_datetime_index` (`start_datetime`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `scripture_passages`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -562,7 +1108,7 @@ CREATE TABLE `scripture_passages` (
   `display_reference` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `html_content` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `copyright` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-  `fums_token` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `fums_token` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
   `fetched_at` timestamp NOT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
@@ -587,6 +1133,23 @@ CREATE TABLE `scripture_references` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `sermon_audio_fingerprints`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `sermon_audio_fingerprints` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `sermon_id` int unsigned NOT NULL,
+  `version` smallint unsigned NOT NULL,
+  `audio_sha256` char(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `seconds` int unsigned NOT NULL,
+  `envelope` mediumblob NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `sermon_audio_fingerprints_sermon_id_unique` (`sermon_id`),
+  CONSTRAINT `sermon_audio_fingerprints_sermon_id_foreign` FOREIGN KEY (`sermon_id`) REFERENCES `sermons` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `sermon_processing_steps`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -604,6 +1167,29 @@ CREATE TABLE `sermon_processing_steps` (
   UNIQUE KEY `sermon_processing_steps_processing_id_step_unique` (`processing_id`,`step`),
   KEY `sermon_processing_steps_processing_id_status_index` (`processing_id`,`status`),
   CONSTRAINT `sermon_processing_steps_processing_id_foreign` FOREIGN KEY (`processing_id`) REFERENCES `media_processing_logs` (`processing_id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `sermon_redirects`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `sermon_redirects` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `from_sermon_id` int unsigned NOT NULL,
+  `to_sermon_id` int unsigned NOT NULL,
+  `historic_import_operation_id` bigint unsigned NOT NULL,
+  `release_batch_key` varchar(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `prior_publication_state` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reason` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `rolled_back_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `sermon_redirects_from_sermon_id_unique` (`from_sermon_id`),
+  KEY `sermon_redirects_release_batch_index` (`historic_import_operation_id`,`release_batch_key`),
+  KEY `sermon_redirects_to_sermon_id_index` (`to_sermon_id`),
+  CONSTRAINT `sermon_redirects_from_sermon_id_foreign` FOREIGN KEY (`from_sermon_id`) REFERENCES `sermons` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `sermon_redirects_historic_import_operation_id_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `sermon_redirects_to_sermon_id_foreign` FOREIGN KEY (`to_sermon_id`) REFERENCES `sermons` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `sermon_scripture_filters`;
@@ -633,21 +1219,27 @@ CREATE TABLE `sermons` (
   `livestream_processing_id` char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `date` date NOT NULL,
   `service` enum('morning','evening','other') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `content_type` enum('sermon','childrens_talk') CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'sermon',
+  `content_type` enum('sermon','childrens_talk','partner_update','testimony','church_update') CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'sermon',
+  `publication_state` varchar(24) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'published',
+  `asset_disk` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
+  `historic_import_operation_id` bigint unsigned DEFAULT NULL,
   `audio_file_path` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `video_file_path` varchar(500) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `video_quality_status` enum('unassessed','approved','rejected','needs_review') CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'unassessed',
   `video_quality_reason` varchar(64) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `video_visibility_override` enum('default','force_show','force_hide') CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'default',
   `video_quality_assessed_at` timestamp NULL DEFAULT NULL,
-  `source_type` enum('manual','audio_upload','livestream','video_upload') CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'manual',
+  `source_type` enum('manual','audio_upload','livestream','video_upload','audio_service') CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'manual',
   `segment_start_time` decimal(10,3) DEFAULT NULL,
   `segment_end_time` decimal(10,3) DEFAULT NULL,
   `duration` double DEFAULT NULL,
+  `audio_duration` double DEFAULT NULL,
   `filetype` varchar(8) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'mp3',
   `title` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
+  `title_provenance` varchar(20) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `slug` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
   `reference` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL COMMENT 'Denormalized scripture reference cache for display/search compatibility. scripture_passage_id is the canonical normalized identity when present.',
+  `reference_provenance` varchar(20) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `scripture_passage_id` bigint unsigned DEFAULT NULL COMMENT 'Canonical normalized scripture identity for the published sermon. The reference text column is a synchronized cache.',
   `download_count` int unsigned NOT NULL DEFAULT '0',
   `preacher` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL DEFAULT 'Mark Drury' COMMENT 'Denormalized preacher display cache. preacher_id is the canonical preacher identity for the published sermon.',
@@ -660,6 +1252,9 @@ CREATE TABLE `sermons` (
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `points` text CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci,
   `show_points` tinyint(1) NOT NULL DEFAULT '0',
+  `partial_recording` tinyint(1) NOT NULL DEFAULT '0',
+  `recording_metadata` json DEFAULT NULL,
+  `recording_availability` varchar(16) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `transcript_file_path` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `thumbnail_file_path` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `thumbnail_generated_at` timestamp NULL DEFAULT NULL,
@@ -667,6 +1262,7 @@ CREATE TABLE `sermons` (
   `summary` text CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci,
   `meta_description` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `show_summary` tinyint(1) NOT NULL DEFAULT '0',
+  `media_replacement_history` json DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `sermons_slug_unique` (`slug`),
   KEY `sermons_date_service_index` (`date`,`service`),
@@ -682,6 +1278,9 @@ CREATE TABLE `sermons` (
   KEY `sermons_download_count_index` (`download_count`),
   KEY `sermons_preacher_id_foreign` (`preacher_id`),
   KEY `sermons_preacher_id_date_index` (`preacher_id`,`date`),
+  KEY `sermons_historic_import_operation_id_foreign` (`historic_import_operation_id`),
+  KEY `sermons_publication_state_index` (`publication_state`),
+  CONSTRAINT `sermons_historic_import_operation_id_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `sermons_livestream_processing_id_foreign` FOREIGN KEY (`livestream_processing_id`) REFERENCES `media_processing_logs` (`processing_id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `sermons_preacher_id_foreign` FOREIGN KEY (`preacher_id`) REFERENCES `preachers` (`id`) ON DELETE SET NULL,
   CONSTRAINT `sermons_scripture_passage_id_foreign` FOREIGN KEY (`scripture_passage_id`) REFERENCES `scripture_passages` (`id`) ON DELETE SET NULL,
@@ -761,6 +1360,25 @@ CREATE TABLE `sermons_prod_import` (
   CONSTRAINT `sermons_prod_import_chk_8` CHECK (((cast(`title` as char charset binary) = trim(`title`)) and (`title` <> _utf8mb3'')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `service_section_audio_fingerprints`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `service_section_audio_fingerprints` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `service_section_id` bigint unsigned NOT NULL,
+  `version` smallint unsigned NOT NULL,
+  `rms_log_path` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `start_time` double NOT NULL,
+  `end_time` double NOT NULL,
+  `envelope` blob NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  `rms_log_sha256` char(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `service_section_audio_fingerprints_service_section_id_unique` (`service_section_id`),
+  CONSTRAINT `service_section_audio_fingerprints_service_section_id_foreign` FOREIGN KEY (`service_section_id`) REFERENCES `service_sections` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `service_sections`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -768,14 +1386,14 @@ CREATE TABLE `service_sections` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `media_processing_log_id` bigint unsigned NOT NULL,
   `church_service_item_id` bigint unsigned DEFAULT NULL,
-  `section_type` enum('welcome','prayer','notices','song','childrens_talk','bible_reading','sermon','other') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `section_type` enum('welcome','prayer','notices','song','short_talk','bible_reading','sermon','other') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `section_order` int unsigned NOT NULL,
   `title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `summary` text COLLATE utf8mb4_unicode_ci,
+  `summary` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
   `start_time` double NOT NULL,
   `end_time` double NOT NULL,
   `duration` double NOT NULL,
-  `status` enum('identified') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('identified') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `needs_manual_review` tinyint(1) NOT NULL DEFAULT '0',
   `source_segment_ids` json NOT NULL,
   `metadata` json DEFAULT NULL,
@@ -788,6 +1406,8 @@ CREATE TABLE `service_sections` (
   `published_at` timestamp NULL DEFAULT NULL,
   `extracted_video_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `extracted_audio_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `output_media_kind` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `asset_disk` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `extracted_at` timestamp NULL DEFAULT NULL,
   `unpublished_expires_at` timestamp NULL DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
@@ -814,7 +1434,7 @@ CREATE TABLE `service_sections` (
   CONSTRAINT `service_sections_published_sermon_id_foreign` FOREIGN KEY (`published_sermon_id`) REFERENCES `sermons` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `service_sections_confidence_range_check` CHECK (((`confidence` is null) or ((`confidence` >= 0.000) and (`confidence` <= 1.000)))),
   CONSTRAINT `service_sections_publication_link_check` CHECK ((((`publication_status` = _utf8mb4'published') and (`published_at` is not null)) or ((`publication_status` <> _utf8mb4'published') and (`published_sermon_id` is null) and (`published_at` is null)))),
-  CONSTRAINT `service_sections_publication_media_check` CHECK ((((`publication_status` in (_utf8mb4'approved',_utf8mb4'published')) and (`extracted_video_path` is not null) and (`extracted_at` is not null) and ((`section_type` = _utf8mb4'song') or (`extracted_audio_path` is not null))) or (`publication_status` in (_utf8mb4'not_applicable',_utf8mb4'pending_approval',_utf8mb4'rejected')))),
+  CONSTRAINT `service_sections_publication_media_check` CHECK (((`publication_status` in (_utf8mb4'not_applicable',_utf8mb4'pending_approval',_utf8mb4'rejected')) or ((`publication_status` in (_utf8mb4'approved',_utf8mb4'published')) and (`extracted_at` is not null) and (((coalesce(`output_media_kind`,_utf8mb4'video') = _utf8mb4'video') and (`extracted_video_path` is not null) and ((`section_type` = _utf8mb4'song') or (`extracted_audio_path` is not null))) or ((coalesce(`output_media_kind`,_utf8mb4'video') = _utf8mb4'audio') and (`extracted_audio_path` is not null) and (`extracted_video_path` is null)))))),
   CONSTRAINT `service_sections_timing_invariants_check` CHECK (((`start_time` >= 0) and (`end_time` > `start_time`) and (`duration` >= 0) and (abs(((`end_time` - `start_time`) - `duration`)) <= 0.050)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -889,6 +1509,40 @@ CREATE TABLE `song_books` (
   CONSTRAINT `song_books_publisher_format_check` CHECK (((`publisher` is null) or ((cast(`publisher` as char charset binary) = trim(`publisher`)) and (`publisher` <> _utf8mb4''))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `song_usage_reports`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `song_usage_reports` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `song_id` int unsigned DEFAULT NULL,
+  `used_on` date NOT NULL,
+  `reported_service` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `resolved_church_service_item_id` bigint unsigned DEFAULT NULL,
+  `reported_title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reported_number` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `catalog_title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `match_method` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `source_workbook` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_sheet` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_row` int unsigned NOT NULL,
+  `source_fingerprint` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `metadata` json DEFAULT NULL,
+  `publication_state` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'quarantined',
+  `historic_import_operation_id` bigint unsigned DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `song_usage_reports_source_fingerprint_unique` (`source_fingerprint`),
+  KEY `song_usage_reports_song_date_index` (`song_id`,`used_on`),
+  KEY `song_usage_reports_date_service_index` (`used_on`,`reported_service`),
+  KEY `song_usage_reports_resolved_church_service_item_id_foreign` (`resolved_church_service_item_id`),
+  KEY `song_usage_reports_historic_import_operation_id_foreign` (`historic_import_operation_id`),
+  KEY `song_usage_reports_publication_state_index` (`publication_state`),
+  CONSTRAINT `song_usage_reports_historic_import_operation_id_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `song_usage_reports_resolved_church_service_item_id_foreign` FOREIGN KEY (`resolved_church_service_item_id`) REFERENCES `church_service_items` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `song_usage_reports_song_id_foreign` FOREIGN KEY (`song_id`) REFERENCES `songs` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `song_videos`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -898,9 +1552,15 @@ CREATE TABLE `song_videos` (
   `service_section_id` bigint unsigned DEFAULT NULL,
   `church_service_id` bigint unsigned DEFAULT NULL,
   `video_file_path` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `media_kind` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'video',
+  `mime_type` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'video/mp4',
   `duration` double DEFAULT NULL,
   `recorded_date` date DEFAULT NULL,
   `is_featured` tinyint(1) NOT NULL DEFAULT '0',
+  `quiet_recording` tinyint(1) NOT NULL DEFAULT '0',
+  `publication_state` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'published',
+  `asset_disk` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `historic_import_operation_id` bigint unsigned DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
@@ -908,10 +1568,14 @@ CREATE TABLE `song_videos` (
   KEY `song_videos_church_service_id_foreign` (`church_service_id`),
   KEY `song_videos_song_id_is_featured_index` (`song_id`,`is_featured`),
   KEY `song_videos_song_id_recorded_date_index` (`song_id`,`recorded_date`),
+  KEY `song_videos_historic_import_operation_id_foreign` (`historic_import_operation_id`),
+  KEY `song_videos_publication_state_index` (`publication_state`),
   CONSTRAINT `song_videos_church_service_id_foreign` FOREIGN KEY (`church_service_id`) REFERENCES `church_services` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `song_videos_historic_import_operation_id_foreign` FOREIGN KEY (`historic_import_operation_id`) REFERENCES `historic_import_operations` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `song_videos_service_section_id_foreign` FOREIGN KEY (`service_section_id`) REFERENCES `service_sections` (`id`) ON DELETE SET NULL,
   CONSTRAINT `song_videos_song_id_foreign` FOREIGN KEY (`song_id`) REFERENCES `songs` (`id`) ON DELETE CASCADE,
   CONSTRAINT `song_videos_duration_check` CHECK (((`duration` >= 0) or (`duration` is null))),
+  CONSTRAINT `song_videos_media_kind_check` CHECK ((((`media_kind` = _utf8mb4'video') and (`mime_type` = _utf8mb4'video/mp4')) or ((`media_kind` = _utf8mb4'audio') and (`mime_type` = _utf8mb4'audio/mpeg')))),
   CONSTRAINT `song_videos_video_file_path_format_check` CHECK (((`video_file_path` <> _utf8mb4'') and (cast(`video_file_path` as char charset binary) = trim(`video_file_path`))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -927,13 +1591,12 @@ CREATE TABLE `songs` (
   `copyright` text CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  `alternative_title` varchar(100) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `current` tinyint(1) NOT NULL DEFAULT '1',
   `notes` text CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci,
   `major_category` enum('Psalms','Approaching God','Children’s','Christ’s Lordship over all of life','The Bible','The Christian life','The church','The Father','The future','The gospel','The Holy Spirit','The Son') CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `minor_category` enum('The eternal Trinity','Adoration and thanksgiving','Creator and sustainer','Morning and evening','The Lord’s Day','Beginning and ending of the year','His character','His providence','His love','His covenant','His name and praise','His birth and childhood','His life and ministry','His suffering and death','His resurrection','His ascension and reign','His priesthood and intercession','His return in glory','His person and power','His presence in the church','His work in revival','Authority and sufficiency','Enjoyment and obedience','Character and privileges','Fellowship','Gifts and ministries','The life of prayer','Evangelism and mission','Baptism','The Lord’s Supper','Invitation and warning','Crying out for God','New birth and new life','Repentance and faith','Union with Christ','Love for Christ','Freedom in Christ','Submission and trust','Assurance and hope','Peace and joy','Holiness','Humbling and restoration','Commitment and obedience','Zeal in service','Guidance','Suffering and trial','Spiritual warfare','Perseverance','Facing death','The earth and harvest','Christian citizenship','Christian marriage','Families and children','Health and healing','Work and leisure','Those in need','Government and nations','The resurrection of the body','Judgement and hell','Heaven and glory') CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `canonical_key` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
-  `first_line_key` varchar(255) COLLATE utf8mb3_unicode_ci DEFAULT NULL,
+  `first_line_key` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `slug` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
   `alternate_title` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
   `lyrics_xml` longtext CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci,
@@ -957,6 +1620,79 @@ CREATE TABLE `songs` (
   CONSTRAINT `songs_slug_format_check` CHECK (regexp_like(`slug`,_utf8mb3'^[a-z0-9]+(?:-[a-z0-9]+)*$',_utf8mb4'c')),
   CONSTRAINT `songs_title_check` CHECK (((cast(`title` as char charset binary) = trim(`title`)) and (`title` <> _utf8mb3'')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `speaker_embeddings`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `speaker_embeddings` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `sermon_id` int unsigned DEFAULT NULL,
+  `service_section_id` bigint unsigned DEFAULT NULL,
+  `provider` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `model_version` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `audio_sha256` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `embedding` json DEFAULT NULL,
+  `window_count` tinyint unsigned DEFAULT NULL,
+  `duration_used` double DEFAULT NULL,
+  `audible_share` double DEFAULT NULL,
+  `error` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `speaker_embeddings_sermon_id_model_version_unique` (`sermon_id`,`model_version`),
+  UNIQUE KEY `speaker_embeddings_service_section_id_model_version_unique` (`service_section_id`,`model_version`),
+  CONSTRAINT `speaker_embeddings_sermon_id_foreign` FOREIGN KEY (`sermon_id`) REFERENCES `sermons` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `speaker_embeddings_service_section_id_foreign` FOREIGN KEY (`service_section_id`) REFERENCES `service_sections` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `speaker_name_extractions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `speaker_name_extractions` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `source_type` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_id` bigint unsigned NOT NULL,
+  `input_hash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `extractor_version` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `document_date` date DEFAULT NULL,
+  `document_service` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `mention_count` int unsigned NOT NULL DEFAULT '0',
+  `provenance` json DEFAULT NULL,
+  `superseded_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `speaker_name_extractions_source_current_index` (`source_type`,`source_id`,`superseded_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `speaker_name_mentions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `speaker_name_mentions` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `speaker_name_extraction_id` bigint unsigned NOT NULL,
+  `target_date` date DEFAULT NULL,
+  `target_service` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `service_reference` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `role` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `spoken_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `organisation` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `quote` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `cue_start` double DEFAULT NULL,
+  `resolution` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `preacher_id` bigint unsigned DEFAULT NULL,
+  `candidate_preacher_ids` json DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `speaker_name_mentions_speaker_name_extraction_id_foreign` (`speaker_name_extraction_id`),
+  KEY `speaker_name_mentions_preacher_id_foreign` (`preacher_id`),
+  KEY `speaker_name_mentions_target_index` (`target_date`,`target_service`,`role`),
+  CONSTRAINT `speaker_name_mentions_preacher_id_foreign` FOREIGN KEY (`preacher_id`) REFERENCES `preachers` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `speaker_name_mentions_speaker_name_extraction_id_foreign` FOREIGN KEY (`speaker_name_extraction_id`) REFERENCES `speaker_name_extractions` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `speaker_profiles`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1233,3 +1969,69 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_07_20_124817_add_r
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_07_20_124837_backfill_church_service_review_reasons',83);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_07_21_000000_add_llm_content_fields_to_church_service_tables',84);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_07_22_211419_add_superseded_at_to_media_processing_logs',84);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_07_29_210105_create_church_service_evidence_tables',85);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_07_29_210107_add_canonical_columns_to_church_service_tables',85);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_02_120000_add_church_service_source_revision_lineage_constraints',86);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_03_000001_add_projection_state_to_church_services_table',86);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_03_000002_add_proposal_review_metadata',87);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_03_000003_create_church_service_proposal_decision_rules',87);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_03_000004_create_church_service_proposal_class_reviews',88);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_06_121022_create_import_ingress_locks_table',89);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_06_144658_add_queue_pause_accounting_to_import_ingress_locks_table',90);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_120000_add_portable_source_key_identity_to_church_service_source_records',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_155251_create_song_usage_reports_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_200000_create_historic_import_operations_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_200001_create_historic_import_checkpoints_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_200002_create_historic_import_artifacts_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_200003_create_historic_import_source_snapshots_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_200004_create_historic_import_journal_entries_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_200005_create_historic_import_item_outcomes_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_210000_add_runtime_contract_to_historic_import_operations',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_210001_create_historic_import_usage_entries_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_210002_create_historic_import_alerts_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_210003_create_historic_import_nested_jobs_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_210004_create_historic_import_asset_transfers_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_220000_create_import_deferred_inbound_emails_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_223000_add_publication_quarantine_to_sermons_table',91);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_09_224000_add_runtime_fingerprint_to_historic_import_operations',92);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_10_090000_add_publication_quarantine_to_song_videos_table',92);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_13_092457_add_dispatch_lease_to_import_deferred_inbound_emails_table',93);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_13_093747_create_historic_import_release_ledger_tables',94);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_13_193205_add_publication_quarantine_to_song_usage_reports_table',95);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_31_132413_add_title_provenance_to_sermons_table',96);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_31_140000_add_asset_disk_to_song_videos_table',97);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_08_31_211617_add_asset_disk_to_service_sections_table',97);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_09_02_184415_drop_historic_import_usage_entries_table',98);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_09_03_104053_add_occasion_to_church_services_table',99);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_09_18_111240_drop_alternative_title_from_songs_table',100);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_09_23_205555_widen_sermons_content_type_to_talk_types',101);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_09_23_212016_rename_sermons_nav_page_to_talks',102);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_09_23_215702_rename_childrens_talk_section_type_to_short_talk',103);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_09_23_215704_move_short_talk_section_metadata_keys',103);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_09_24_061346_restamp_short_talk_classification_signatures',104);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_09_24_073158_confirm_talk_type_of_approved_short_talks',105);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_09_24_073200_stamp_candidate_media_signatures',105);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_09_25_222923_add_audio_timeline_path_to_media_processing_logs_table',106);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_10_22_120331_add_partial_recording_to_sermons_table',107);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_01_222802_add_quiet_recording_to_song_videos_table',108);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_05_184631_widen_fums_token_on_scripture_passages_table',109);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_12_100000_add_church_update_talk_type',110);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_14_184435_add_media_replacement_history_to_sermons_table',111);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_15_202544_add_reference_provenance_to_sermons_table',112);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_17_144430_create_speaker_name_evidence_tables',113);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_17_172952_create_speaker_embeddings_table',114);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_181832_add_processing_intent_to_media_processing_logs_table',115);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_185217_add_audio_service_to_sermon_source_type',116);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_18_191116_add_output_media_kind_to_service_sections_and_song_videos',117);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_19_110103_create_sermon_redirects_table',118);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_19_112100_add_recording_metadata_to_sermons_table',119);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_19_115136_add_recording_availability_to_sermons_table',120);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_25_083414_add_rolled_back_at_to_sermon_redirects_table',121);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_25_151806_add_audio_duration_to_sermons_table',121);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_26_090000_add_service_section_id_to_speaker_embeddings_table',121);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_26_150000_add_audible_share_to_speaker_embeddings_table',121);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_27_090000_create_sermon_audio_fingerprints_table',121);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_27_173758_create_service_section_audio_fingerprints_table',121);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_02_130000_add_rms_log_digest_to_service_section_audio_fingerprints',122);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_02_130100_expand_sermon_audio_fingerprint_envelope_capacity',122);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_05_170000_create_projector_calendar_slots_table',123);

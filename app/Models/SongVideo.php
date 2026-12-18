@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\MediaOutputKind;
+use App\Enums\SermonPublicationState;
 use Database\Factories\SongVideoFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -18,10 +20,16 @@ use Illuminate\Validation\Rule;
  * @property int $song_id
  * @property int|null $service_section_id
  * @property int|null $church_service_id
- * @property string $video_file_path
+ * @property string $video_file_path the clip's one file, video or (for a service recorded as sound) MP3
+ * @property MediaOutputKind $media_kind
+ * @property string $mime_type
  * @property float|null $duration
  * @property Carbon|null $recorded_date
  * @property bool $is_featured
+ * @property bool $quiet_recording
+ * @property SermonPublicationState $publication_state
+ * @property string|null $asset_disk
+ * @property int|null $historic_import_operation_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Song $song
@@ -34,6 +42,7 @@ use Illuminate\Validation\Rule;
  * @method static Builder<SongVideo> query()
  * @method static Builder<SongVideo> featured()
  * @method static Builder<SongVideo> forSong(int $songId)
+ * @method static Builder<SongVideo> publiclyReleased()
  *
  * @mixin \Eloquent
  */
@@ -43,6 +52,16 @@ class SongVideo extends Model
     use HasFactory;
 
     /**
+     * Every clip is a video unless it is cut from a service recorded as sound only.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'media_kind' => 'video',
+        'mime_type' => 'video/mp4',
+    ];
+
+    /**
      * @var list<string>
      */
     protected $fillable = [
@@ -50,9 +69,15 @@ class SongVideo extends Model
         'service_section_id',
         'church_service_id',
         'video_file_path',
+        'media_kind',
+        'mime_type',
         'duration',
         'recorded_date',
         'is_featured',
+        'quiet_recording',
+        'publication_state',
+        'asset_disk',
+        'historic_import_operation_id',
     ];
 
     /**
@@ -62,8 +87,11 @@ class SongVideo extends Model
     {
         return [
             'is_featured' => 'boolean',
+            'quiet_recording' => 'boolean',
             'recorded_date' => 'date',
             'duration' => 'float',
+            'publication_state' => SermonPublicationState::class,
+            'media_kind' => MediaOutputKind::class,
         ];
     }
 
@@ -79,6 +107,19 @@ class SongVideo extends Model
     public function scopeFeatured(Builder $query): Builder
     {
         return $query->where('is_featured', true);
+    }
+
+    /**
+     * A historic import stages its song recordings on the private quarantine
+     * disk, so every public read has to consume the same whole-content
+     * publication decision the imported sermons do.
+     *
+     * @param  Builder<SongVideo>  $query
+     * @return Builder<SongVideo>
+     */
+    public function scopePubliclyReleased(Builder $query): Builder
+    {
+        return $query->where('publication_state', SermonPublicationState::Published);
     }
 
     /**

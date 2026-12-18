@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Enums\PageArea;
-use App\Enums\SermonContentType;
+use App\Enums\TalkType;
 use App\Models\Meeting;
 use App\Models\Page;
 use App\Models\Preacher;
@@ -44,6 +44,17 @@ class SitemapTest extends TestCase
     }
 
     #[Test]
+    public function church_updates_are_absent_even_when_configuration_lists_the_type_as_public(): void
+    {
+        config(['church.talks.public_types' => ['sermon', 'church_update']]);
+        $talk = Sermon::factory()->create(['content_type' => TalkType::ChurchUpdate, 'slug' => 'private-church-update']);
+
+        $this->get('/sitemap.xml')->assertOk()
+            ->assertDontSee($talk->slug)
+            ->assertDontSee('type=church_update');
+    }
+
+    #[Test]
     public function it_generates_sitemap_xml_successfully(): void
     {
         $response = $this->get('/sitemap.xml');
@@ -59,6 +70,8 @@ class SitemapTest extends TestCase
 
         $content = $response->getContent();
 
+        $this->assertStringNotContainsString('/church/services', $content);
+
         // Check for main static URLs
         $this->assertStringContainsString('<loc>http://localhost</loc>', $content);
         $this->assertStringContainsString('<loc>http://localhost/christ</loc>', $content);
@@ -66,12 +79,12 @@ class SitemapTest extends TestCase
         $this->assertStringContainsString('<loc>http://localhost/church</loc>', $content);
         $this->assertStringContainsString('<loc>http://localhost/community</loc>', $content);
         $this->assertStringContainsString('<loc>http://localhost/calendar</loc>', $content);
-        $this->assertStringContainsString('<loc>http://localhost/christ/sermons</loc>', $content);
-        $this->assertStringNotContainsString('<loc>http://localhost/christ/sermons/all</loc>', $content);
-        $this->assertStringContainsString('<loc>http://localhost/christ/sermons/preachers</loc>', $content);
-        $this->assertStringContainsString('<loc>http://localhost/christ/sermons/series</loc>', $content);
-        $this->assertStringContainsString('<loc>http://localhost/christ/sermons/morning</loc>', $content);
-        $this->assertStringContainsString('<loc>http://localhost/christ/sermons/evening</loc>', $content);
+        $this->assertStringContainsString('<loc>http://localhost/christ/talks</loc>', $content);
+        $this->assertStringNotContainsString('<loc>http://localhost/christ/talks/all</loc>', $content);
+        $this->assertStringContainsString('<loc>http://localhost/christ/talks/preachers</loc>', $content);
+        $this->assertStringContainsString('<loc>http://localhost/christ/talks/series</loc>', $content);
+        $this->assertStringContainsString('<loc>http://localhost/christ/talks/morning</loc>', $content);
+        $this->assertStringContainsString('<loc>http://localhost/christ/talks/evening</loc>', $content);
     }
 
     #[Test]
@@ -87,7 +100,7 @@ class SitemapTest extends TestCase
 
         // Check for date-based URL format
         $this->assertStringContainsString(
-            '<loc>http://localhost/christ/sermons/2024/01/test-sermon</loc>',
+            '<loc>http://localhost/christ/talks/2024/01/test-sermon</loc>',
             $content
         );
     }
@@ -104,7 +117,7 @@ class SitemapTest extends TestCase
         $content = $response->getContent();
 
         $this->assertStringContainsString(
-            '<loc>http://localhost/christ/sermons/preachers/test-preacher</loc>',
+            '<loc>http://localhost/christ/talks/preachers/test-preacher</loc>',
             $content
         );
     }
@@ -120,7 +133,7 @@ class SitemapTest extends TestCase
         $content = $response->getContent();
 
         $this->assertStringContainsString(
-            '<loc>http://localhost/christ/sermons/series/test-series</loc>',
+            '<loc>http://localhost/christ/talks/series/test-series</loc>',
             $content
         );
     }
@@ -131,33 +144,33 @@ class SitemapTest extends TestCase
         Sermon::factory()->create([
             'slug' => 'hidden-childrens-talk',
             'date' => '2026-02-15',
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
         ]);
 
         $response = $this->get('/sitemap.xml');
         $content = $response->getContent();
 
-        $this->assertStringNotContainsString('/christ/childrens-corner', $content);
+        $this->assertStringNotContainsString('type=childrens_talk', $content);
         $this->assertStringNotContainsString('hidden-childrens-talk', $content);
     }
 
     #[Test]
-    public function sitemap_uses_childrens_corner_urls_when_public_release_is_enabled(): void
+    public function sitemap_lists_childrens_talks_on_the_talks_page_when_public_release_is_enabled(): void
     {
-        config(['church.sermons.childrens_talks.public' => true]);
+        config(['church.talks.public_types' => ['sermon', 'childrens_talk']]);
 
         Sermon::factory()->create([
             'slug' => 'public-childrens-talk',
             'date' => '2026-02-15',
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
         ]);
 
         $response = $this->get('/sitemap.xml');
         $content = $response->getContent();
 
-        $this->assertStringContainsString('<loc>http://localhost/christ/childrens-corner</loc>', $content);
-        $this->assertStringContainsString('<loc>http://localhost/christ/childrens-corner/public-childrens-talk</loc>', $content);
-        $this->assertStringNotContainsString('/christ/sermons/2026/02/public-childrens-talk', $content);
+        $this->assertStringContainsString('<loc>http://localhost/christ/talks?type=childrens_talk</loc>', $content);
+        $this->assertStringContainsString('<loc>http://localhost/christ/talks/2026/02/public-childrens-talk</loc>', $content);
+        $this->assertStringNotContainsString('/christ/childrens-corner', $content);
     }
 
     #[Test]
@@ -233,7 +246,7 @@ class SitemapTest extends TestCase
     #[Test]
     public function sitemap_does_not_duplicate_the_christ_sermons_index_page(): void
     {
-        // /christ/sermons is the canonical sermons index, emitted by addStaticUrls()
+        // /christ/talks is the canonical sermons index, emitted by addStaticUrls()
         // via route('sermons.index'). It also exists as a public Page (area christ,
         // slug sermons), so addPages() must suppress it to avoid a duplicate <loc>.
         // Guarantee the precondition explicitly rather than relying on $seed, which is
@@ -251,8 +264,8 @@ class SitemapTest extends TestCase
 
         $this->assertSame(
             1,
-            substr_count($content, '<loc>http://localhost/christ/sermons</loc>'),
-            'The canonical /christ/sermons index URL should appear exactly once in the sitemap.'
+            substr_count($content, '<loc>http://localhost/christ/talks</loc>'),
+            'The canonical /christ/talks index URL should appear exactly once in the sitemap.'
         );
     }
 
@@ -388,10 +401,10 @@ class SitemapTest extends TestCase
         // has no canonical dated URL; before the fix it reached the
         // visible-in-sitemap scope and threw UrlGenerationException, failing the
         // deploy's `sitemap:generate` step. It must now be skipped.
-        $this->createSermonWithBlankSlug(['content_type' => SermonContentType::Sermon]);
+        $this->createSermonWithBlankSlug(['content_type' => TalkType::Sermon]);
         Sermon::factory()->create([
             'slug' => 'has-a-slug',
-            'content_type' => SermonContentType::Sermon,
+            'content_type' => TalkType::Sermon,
             'date' => '2025-05-20',
         ]);
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Providers;
 
 use App\Contracts\SpeakerIdentificationInterface;
+use App\Services\Preacher\EcapaSpeakerIdentificationService;
 use App\Services\Preacher\NullSpeakerIdentificationService;
 use App\Services\Preacher\ResemblyzerSpeakerIdentificationService;
 use App\Services\Processing\UnifiedMediaProcessor;
@@ -52,6 +53,16 @@ class MediaProcessingServiceProviderTest extends TestCase
 
         $this->assertInstanceOf(SpeakerIdentificationInterface::class, $resolved);
         $this->assertInstanceOf(ResemblyzerSpeakerIdentificationService::class, $resolved);
+    }
+
+    #[Test]
+    public function it_resolves_speaker_identification_interface_to_ecapa_when_configured(): void
+    {
+        Config::set('media-processing.speaker_identification.provider', 'ecapa');
+
+        $this->app->forgetInstance(SpeakerIdentificationInterface::class);
+
+        $this->assertInstanceOf(EcapaSpeakerIdentificationService::class, app(SpeakerIdentificationInterface::class));
     }
 
     #[Test]

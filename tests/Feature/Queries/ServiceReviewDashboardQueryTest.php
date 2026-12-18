@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Queries;
 
+use App\Actions\MarkPlayedRecordingSongs;
+use App\Enums\MediaOutputKind;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
@@ -16,6 +19,7 @@ use App\Models\ServiceSection;
 use App\Models\SpeakerProfile;
 use App\Queries\ServiceReviewDashboardQuery;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Support\RetiredSectionReviewFlags;
 use App\Support\ServiceSectionConfidence;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -234,6 +238,45 @@ class ServiceReviewDashboardQueryTest extends TestCase
     }
 
     #[Test]
+    public function song_boundary_review_exposes_its_reason_and_blocks_batch_readiness(): void
+    {
+        $service = ChurchService::factory()->create([
+            'date' => '2026-05-27',
+            'service' => SermonService::Morning,
+        ]);
+        $run = MediaProcessingLog::factory()->livestream()->create([
+            'church_service_id' => $service->id,
+            'extracted_date' => '2026-05-27',
+            'extracted_service' => SermonService::Morning->value,
+        ]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Song,
+            'song_match_type' => ServiceSectionSongMatchType::Confirmed,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'needs_manual_review' => false,
+            'metadata' => [
+                'song_publication_review' => [
+                    'reasons' => [[
+                        'kind' => 'song_boundary_evidence_unavailable',
+                        'detail' => 'Transcript and RMS evidence are unavailable.',
+                    ]],
+                    'decided_at' => '2026-05-27T10:00:00+00:00',
+                ],
+            ],
+        ]);
+
+        $reasons = $this->query->reviewReasons($section);
+        $songReason = collect($reasons)->firstWhere('key', 'song_publication_review');
+
+        $this->assertIsArray($songReason);
+        $this->assertStringContainsString('Transcript and RMS evidence are unavailable.', $songReason['label']);
+        $this->assertSame('blocked by other review flags', $this->query->batchApprovalSkipReason($section));
+        $this->assertSame(1, $this->query->reviewCandidateSectionCount());
+        $this->assertSame($section->id, $this->query->reviewSectionsForService($service)->sole()->id);
+    }
+
+    #[Test]
     public function review_groups_generate_guarded_preview_urls_for_candidate_media(): void
     {
         Storage::fake('local');
@@ -260,6 +303,33 @@ class ServiceReviewDashboardQueryTest extends TestCase
             route('admin.services.section-publications.preview-video', $section),
             $groups[0]['sections'][0]['video_url'],
         );
+    }
+
+    /** The review panel plays the file that will be served: for a song cut as audio, its MP3. */
+    #[Test]
+    public function an_audio_song_candidate_previews_its_own_mp3_and_no_video(): void
+    {
+        Storage::fake('local');
+
+        $run = MediaProcessingLog::factory()->audio()->completed()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'extracted_date' => '2008-05-25',
+            'extracted_service' => SermonService::Morning->value,
+        ]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Song,
+            'output_media_kind' => MediaOutputKind::Audio,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
+            'extracted_audio_path' => 'section-publications/503/song.mp3',
+            'extracted_video_path' => null,
+        ]);
+
+        $entry = $this->query->reviewGroups()[0]['sections'][0];
+
+        $this->assertSame($section->songClipPath(), $section->extracted_audio_path);
+        $this->assertSame(route('admin.services.section-publications.preview-audio', $section), $entry['audio_url']);
+        $this->assertNull($entry['video_url']);
     }
 
     #[Test]
@@ -380,6 +450,29 @@ class ServiceReviewDashboardQueryTest extends TestCase
         $this->assertContains('low_confidence', $keys);
     }
 
+    /**
+     * Operator 2026-11-27: a reading makes no clip, so its low confidence alone asks nothing (a
+     * reading the sermon cuts is asked through the sermon's composition review). This replaced the
+     * dashboard's own benediction exemption: the benediction flag is only ever set on readings.
+     */
+    #[Test]
+    public function a_low_confidence_reading_is_not_a_review_candidate(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->create();
+        $reading = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::BibleReading,
+            'needs_manual_review' => false,
+            'confidence' => ServiceSectionConfidence::HIGH_THRESHOLD - 0.05,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => ['review_flags' => [ServiceStructureValidator::FLAG_LOW_CONFIDENCE]],
+        ]);
+
+        $this->assertNotContains('low_confidence', array_column($this->query->reviewReasons($reading), 'key'));
+        $this->assertFalse($this->query->isReviewCandidate($reading));
+        $this->assertSame(0, $this->query->reviewCandidateSectionCount());
+    }
+
     #[Test]
     public function a_suspected_closing_benediction_is_exempt_from_low_confidence_review(): void
     {
@@ -402,13 +495,58 @@ class ServiceReviewDashboardQueryTest extends TestCase
             'metadata' => ['review_flags' => []],
         ]);
 
-        // The suspected benediction drops out of both the live PHP reasons and
-        // the SQL candidate set; an identical reading without the flag stays
-        // flagged. reviewCandidateSectionCount() exercises the base query, and
-        // with RefreshDatabase only these two sections exist.
+        // A suspected benediction is a reading, so it stays out of both the live
+        // PHP reasons and the SQL candidate set with or without the flag: a
+        // reading's low confidence alone asks nothing (it is asked through the
+        // sermon composition that cuts it), so the dashboard needs no exemption.
+        // reviewCandidateSectionCount() exercises the base query, and with
+        // RefreshDatabase only these two sections exist.
         $this->assertFalse($this->query->isReviewCandidate($benediction));
-        $this->assertTrue($this->query->isReviewCandidate($plainReading));
-        $this->assertSame(1, $this->query->reviewCandidateSectionCount());
+        $this->assertFalse($this->query->isReviewCandidate($plainReading));
+        $this->assertSame(0, $this->query->reviewCandidateSectionCount());
+    }
+
+    /**
+     * Register S18: a played recording makes no clip, so its placement score is no question; which
+     * song it was still is.
+     */
+    #[Test]
+    public function a_played_recording_is_exempt_from_low_confidence_review_but_keeps_its_identity_question(): void
+    {
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
+            'section_type' => ServiceSectionType::Song,
+            'needs_manual_review' => false,
+            'confidence' => ServiceSectionConfidence::HIGH_THRESHOLD - 0.05,
+            'song_match_type' => ServiceSectionSongMatchType::Inferred->value,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => [MarkPlayedRecordingSongs::METADATA_KEY => ['partners' => [3345]]],
+        ]);
+
+        $keys = array_column($this->query->reviewReasons($section), 'key');
+
+        $this->assertNotContains('low_confidence', $keys);
+        $this->assertContains('inferred_song_label', $keys);
+    }
+
+    /** The base query's low-confidence branch exempts a played recording as the PHP reasons do. */
+    #[Test]
+    public function a_reviewed_played_recording_is_not_a_low_confidence_review_candidate(): void
+    {
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->livestream()->create()->id,
+            'section_type' => ServiceSectionType::Song,
+            'needs_manual_review' => false,
+            'confidence' => ServiceSectionConfidence::HIGH_THRESHOLD - 0.05,
+            'song_match_type' => ServiceSectionSongMatchType::Unmatched->value,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
+            'metadata' => [
+                MarkPlayedRecordingSongs::METADATA_KEY => ['partners' => [3345]],
+                'manual_review' => ['song_match_reviewed_at' => '2026-11-27T00:00:00Z'],
+            ],
+        ]);
+
+        $this->assertSame(0, $this->query->reviewCandidateSectionCount());
     }
 
     #[Test]
@@ -454,12 +592,13 @@ class ServiceReviewDashboardQueryTest extends TestCase
         ]);
 
         $section = ServiceSection::factory()->create([
-            'section_type' => ServiceSectionType::ChildrensTalk,
+            'section_type' => ServiceSectionType::ShortTalk,
             'needs_manual_review' => false,
             'confidence' => 0.99,
             'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
             'metadata' => [
-                'childrens_talk_speaker' => [
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
+                'talk_speaker' => [
                     'predicted' => ['outcome' => 'no_profiles'],
                 ],
             ],
@@ -482,12 +621,12 @@ class ServiceReviewDashboardQueryTest extends TestCase
         ]);
 
         $section = ServiceSection::factory()->create([
-            'section_type' => ServiceSectionType::ChildrensTalk,
+            'section_type' => ServiceSectionType::ShortTalk,
             'needs_manual_review' => false,
             'confidence' => 0.99,
             'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
             'metadata' => [
-                'childrens_talk_speaker' => [
+                'talk_speaker' => [
                     'predicted' => ['outcome' => 'no_match'],
                 ],
             ],
@@ -549,33 +688,6 @@ class ServiceReviewDashboardQueryTest extends TestCase
     }
 
     #[Test]
-    public function review_entry_marks_one_click_confirmable_sections(): void
-    {
-        $run = MediaProcessingLog::factory()->livestream()->create();
-
-        $confirmable = ServiceSection::factory()->create([
-            'media_processing_log_id' => $run->id,
-            'section_type' => ServiceSectionType::Other->value,
-            'needs_manual_review' => true,
-            'confidence' => 0.99,
-            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
-        ]);
-
-        $unmatchedSong = ServiceSection::factory()->create([
-            'media_processing_log_id' => $run->id,
-            'section_type' => ServiceSectionType::Song->value,
-            'church_service_item_id' => null,
-            'needs_manual_review' => false,
-            'confidence' => 0.99,
-            'song_match_type' => 'unmatched',
-            'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
-        ]);
-
-        $this->assertTrue($this->query->reviewEntryFor($confirmable)['confirmable']);
-        $this->assertFalse($this->query->reviewEntryFor($unmatchedSong)['confirmable']);
-    }
-
-    #[Test]
     public function is_review_candidate_returns_false_for_clean_section(): void
     {
         $run = MediaProcessingLog::factory()->livestream()->create();
@@ -632,8 +744,13 @@ class ServiceReviewDashboardQueryTest extends TestCase
         $this->assertSame('blocked by other review flags', $this->query->batchApprovalSkipReason($section));
     }
 
+    /**
+     * `heuristic_demotion` used to block batch approval on its own. Its raiser was deleted
+     * with the heuristic pipeline, so the flag is retired {@see RetiredSectionReviewFlags}
+     * and a section carrying nothing else has no live question left to answer.
+     */
     #[Test]
-    public function batch_approval_skip_reason_returns_blocked_for_heuristic_demotion_flag(): void
+    public function batch_approval_is_not_blocked_by_a_retired_review_flag(): void
     {
         $run = MediaProcessingLog::factory()->livestream()->create();
 
@@ -648,7 +765,7 @@ class ServiceReviewDashboardQueryTest extends TestCase
             ],
         ]);
 
-        $this->assertSame('blocked by other review flags', $this->query->batchApprovalSkipReason($section));
+        $this->assertNull($this->query->batchApprovalSkipReason($section));
     }
 
     #[Test]
@@ -728,8 +845,15 @@ class ServiceReviewDashboardQueryTest extends TestCase
         $this->assertSame($section->id, $result->first()->id);
     }
 
+    /**
+     * The dashboard used to pull a section into review on this flag alone, and to render it
+     * as "Heuristic classification". Nothing can raise it any more, so a section carrying
+     * only it is asking a question no code will ever ask again — it belongs nowhere near an
+     * operator's queue. This is the read side of {@see RetiredSectionReviewFlags}; the write
+     * side withdraws the flag from the rows still holding it.
+     */
     #[Test]
-    public function review_groups_includes_sections_flagged_only_by_heuristic_demotion(): void
+    public function a_section_flagged_only_by_a_retired_review_flag_is_not_in_review(): void
     {
         $run = MediaProcessingLog::factory()->livestream()->create([
             'extracted_date' => '2026-05-31',
@@ -738,25 +862,70 @@ class ServiceReviewDashboardQueryTest extends TestCase
 
         ServiceSection::factory()->create([
             'media_processing_log_id' => $run->id,
-            'section_type' => ServiceSectionType::ChildrensTalk->value,
+            'section_type' => ServiceSectionType::ShortTalk->value,
             'title' => 'Demoted Talk',
             'needs_manual_review' => false,
             'confidence' => 0.99,
             'publication_status' => ServiceSectionPublicationStatus::NotApplicable->value,
             'metadata' => [
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
                 'confidence_level' => 'high',
                 'review_flags' => ['heuristic_demotion'],
             ],
         ]);
 
-        $groups = $this->query->reviewGroups();
+        $this->assertSame([], $this->query->reviewGroups());
+    }
 
-        $this->assertCount(1, $groups);
-        $this->assertCount(1, $groups[0]['sections']);
-        $this->assertSame('Demoted Talk', $groups[0]['sections'][0]['section']->title);
-        $this->assertContains(
-            'heuristic_demotion',
-            array_column($groups[0]['sections'][0]['reasons'], 'key')
-        );
+    #[Test]
+    public function an_unconfirmed_short_talk_is_in_review_for_its_talk_type(): void
+    {
+        $section = ServiceSection::factory()->create([
+            'section_type' => ServiceSectionType::ShortTalk,
+            'needs_manual_review' => false,
+            'confidence' => 0.99,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
+            'metadata' => ['talk_type' => ['proposed' => 'testimony']],
+        ]);
+
+        $this->assertTrue($this->query->isReviewCandidate($section));
+        $this->assertContains('talk_type_review', array_column($this->query->reviewReasons($section), 'key'));
+    }
+
+    #[Test]
+    public function a_withheld_short_talk_is_not_a_talk_type_question(): void
+    {
+        $section = ServiceSection::factory()->create([
+            'section_type' => ServiceSectionType::ShortTalk,
+            'needs_manual_review' => false,
+            'confidence' => 0.99,
+            'publication_status' => ServiceSectionPublicationStatus::NotApplicable,
+            'metadata' => ['talk_type' => ['proposed' => null, 'reviewed' => ['value' => 'none', 'source' => 'automatic', 'rule' => 'T11']]],
+        ]);
+
+        $this->assertNotContains('talk_type_review', array_column($this->query->reviewReasons($section), 'key'));
+    }
+
+    /**
+     * A published or rejected talk can no longer be approved, so an unconfirmed
+     * type on it is nothing to review.
+     */
+    #[Test]
+    public function a_published_or_rejected_short_talk_is_not_in_review_for_its_talk_type(): void
+    {
+        foreach ([ServiceSectionPublicationStatus::Published, ServiceSectionPublicationStatus::Rejected] as $status) {
+            $section = ServiceSection::factory()->create([
+                'section_type' => ServiceSectionType::ShortTalk,
+                'needs_manual_review' => false,
+                'confidence' => 0.99,
+                'publication_status' => $status,
+                'metadata' => ['talk_type' => ['proposed' => 'childrens_talk']],
+            ]);
+
+            $this->assertFalse($this->query->isReviewCandidate($section), $status->value);
+            $this->assertNotContains('talk_type_review', array_column($this->query->reviewReasons($section), 'key'), $status->value);
+        }
+
+        $this->assertSame([], $this->query->reviewGroups());
     }
 }

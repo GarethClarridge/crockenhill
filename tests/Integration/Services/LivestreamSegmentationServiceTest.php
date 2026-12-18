@@ -8,6 +8,7 @@ use App\Data\LivestreamProcessingResult;
 use App\Data\ProcessingResult;
 use App\Data\StandardProcessingResponse;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\Video\VideoSegmentationService;
@@ -24,10 +25,12 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Mail;
 use Mockery;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
 
 class LivestreamSegmentationServiceTest extends TestCase
 {
+    use CreatesHistoricImportOperations;
     use RefreshDatabase;
 
     private LivestreamSegmentationService $service;
@@ -150,6 +153,27 @@ class LivestreamSegmentationServiceTest extends TestCase
     }
 
     #[Test]
+    public function historic_operation_metadata_binds_the_processing_log_before_dispatch(): void
+    {
+        $operation = $this->createHistoricImportOperation();
+        $file = UploadedFile::fake()->create('2024-01-14_morning.mp4', 50000, 'video/mp4');
+        $this->setupLivestreamMocks('2024-01-14_morning.mp4');
+
+        $result = $this->service->startProcessing($file, processingMetadata: [
+            'historic_import' => [
+                'operation_id' => $operation->operation_id,
+                'job_key' => 'historic-video-job',
+            ],
+        ]);
+
+        $processingLog = MediaProcessingLog::query()
+            ->where('processing_id', $result->processingId)
+            ->sole();
+
+        $this->assertSame($operation->id, $processingLog->historic_import_operation_id);
+    }
+
+    #[Test]
     public function it_throws_when_insufficient_storage_space(): void
     {
         $file = UploadedFile::fake()->create('video.mp4', 50000, 'video/mp4');
@@ -222,6 +246,24 @@ class LivestreamSegmentationServiceTest extends TestCase
     }
 
     // ---- retryProcessing ----
+
+    #[Test]
+    public function it_retries_a_failed_service_recorded_as_sound(): void
+    {
+        MediaProcessingLog::factory()->audio()->failed()->create([
+            'processing_id' => 'retry-audio-service',
+            'processing_intent' => ProcessingIntent::WholeService,
+            'current_step' => 'transcribing_audio_failed',
+        ]);
+
+        $this->pipelineBuilder->shouldReceive('serviceAudioChainJobClasses')
+            ->andReturn((new ProcessingPipelineBuilder)->serviceAudioChainJobClasses());
+        $dummyLog = MediaProcessingLog::factory()->audio()->pending()->make();
+        $this->pipelineBuilder->shouldReceive('buildLivestreamParallelJobs')->andReturn([new CleanupTemporaryFiles($dummyLog)]);
+        $this->pipelineBuilder->shouldReceive('buildLivestreamChainJobs')->andReturn([new CleanupTemporaryFiles($dummyLog)]);
+
+        $this->assertSame('pending', $this->service->retryProcessing('retry-audio-service')->status);
+    }
 
     #[Test]
     public function it_retries_failed_processing(): void

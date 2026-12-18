@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
+use App\Actions\HoldSectionForContentReview;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
@@ -17,6 +18,7 @@ use Illuminate\Support\Str;
 class SongContinuationMerger
 {
     public function __construct(
+        private readonly HoldSectionForContentReview $contentHolds,
         private readonly ServiceSectionSyncService $syncService,
     ) {}
 
@@ -118,6 +120,7 @@ class SongContinuationMerger
             $anchor->save();
 
             foreach ($absorbed as $section) {
+                $this->contentHolds->carry($section, $anchor);
                 $this->syncService->removeSection($section);
             }
         });

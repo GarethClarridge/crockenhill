@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
+use App\Enums\MediaOutputKind;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionStatus;
 use App\Enums\ServiceSectionType;
@@ -75,7 +76,10 @@ class ServiceSectionFactory extends Factory
                     ServiceSectionPublicationStatus::Published,
                 ], true)
             ) {
-                $section->extracted_video_path ??= 'sermons/sections/'.($section->id ?? 'pending').'/video.mp4';
+                // A section cut as audio has its MP3 alone; the publication media check refuses a video.
+                if ($section->outputMediaKind() !== MediaOutputKind::Audio) {
+                    $section->extracted_video_path ??= 'sermons/sections/'.($section->id ?? 'pending').'/video.mp4';
+                }
                 $section->extracted_audio_path ??= 'sermons/audio/section-'.($section->id ?? 'pending').'.mp3';
                 $section->extracted_at ??= now();
             }
@@ -93,13 +97,24 @@ class ServiceSectionFactory extends Factory
     public function definition(): array
     {
         $startTime = (float) $this->faker->numberBetween(0, 3000);
-        $duration = (float) $this->faker->numberBetween(30, 900);
+        // Capped below the six-minute ceiling a sung item is held to
+        // {@see \App\Services\ChurchService\Structure\ServiceStructureValidator::FLAG_MACRO_SECTION}.
+        // The old 30-900s range straddled it, so a default `song` section drew a
+        // review flag about 40% of the time and any test asserting its exact
+        // flags failed at that rate. A test that wants an implausible length
+        // must now say so.
+        $duration = (float) $this->faker->numberBetween(30, 300);
         $endTime = $startTime + $duration;
 
         return [
             'media_processing_log_id' => MediaProcessingLog::factory()->livestream(),
             'church_service_item_id' => ChurchServiceItem::factory(),
-            'section_type' => $this->faker->randomElement(ServiceSectionType::cases()),
+            // Never a short talk by chance: an unconfirmed short talk always awaits its
+            // talk type, so a random one would put an unrelated test's section in review.
+            'section_type' => $this->faker->randomElement(array_values(array_filter(
+                ServiceSectionType::cases(),
+                static fn (ServiceSectionType $type): bool => $type !== ServiceSectionType::ShortTalk,
+            ))),
             'section_order' => $this->faker->unique()->numberBetween(1, 100),
             'title' => $this->faker->optional()->sentence(3),
             'start_time' => $startTime,

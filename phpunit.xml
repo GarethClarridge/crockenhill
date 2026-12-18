@@ -43,8 +43,22 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing" force="true"/>
+        <!-- Clones lack .env.testing: never inherit the live database from .env. -->
+        <env name="DB_DATABASE" value="testing" force="true"/>
         <env name="CACHE_DRIVER" value="array"/>
         <env name="CACHE_PREFIX" value="test_process"/>
+        <!-- .env.testing replaces .env rather than merging with it, so REDIS_HOST
+             would fall back to 127.0.0.1 and every Redis-touching test would skip.
+             Not forced: a real environment variable still wins, and CI (which runs
+             no Redis service) simply skips those tests. -->
+        <env name="REDIS_HOST" value="redis"/>
+        <!-- Redis databases of their own (queue 6, cache 7, locks 10): CacheQueueRedisIsolationTest
+             flushes the cache store, and FLUSHDB ignores prefixes, so the default 1 would
+             clear the live workers' cache, queue pause flags included. Dusk uses 8/9/11, a
+             running app 0/1/2 (docs/plans/HISTORIC-ROUND-RUNBOOK.md §2.3). -->
+        <env name="REDIS_DB" value="6" force="true"/>
+        <env name="REDIS_CACHE_DB" value="7" force="true"/>
+        <env name="REDIS_LOCK_DB" value="10" force="true"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="LOG_CHANNEL" value="testing" force="true"/>
@@ -71,11 +85,28 @@
         <env name="PROCESSING_PERMANENT_DISK" value="local"/>
         <env name="PROCESSING_TEMP_DISK" value="local"/>
         <env name="SERMON_STORAGE_DISK" value="public"/>
+        <!--
+            The public service archive fails closed without a cutoff. An early
+            bound is the "no lower bound" baseline every test that is not about
+            the boundary itself expects; the boundary's own tests override it.
+        -->
+        <env name="CHURCH_SERVICES_PUBLIC_FROM" value="1980-01-01"/>
         <env name="LIVESTREAM_STORAGE_DISK" value="local"/>
         <env name="LIVESTREAM_SERMON_DISK" value="public"/>
         <env name="LEGACY_SERMON_DISK" value="public"/>
 
         <!-- Transcription Configuration -->
         <env name="TRANSCRIPTION_SERVICE_TYPE" value="mock"/>
+        <env name="AUDIO_CLASSIFIER_URL" value="" force="true"/>
+
+        <!--
+            Non-secret production anchor placeholders. Every environment capable
+            of historic mutation must carry syntactically valid anchors, and
+            these deliberately match nothing: a test run is a rehearsal target,
+            so the historic production guard must observe neither anchor. Tests
+            about the guard configure their own.
+        -->
+        <env name="HISTORIC_IMPORT_PRODUCTION_DATABASE_ANCHOR" value="0000000000000000000000000000000000000000000000000000000000000000"/>
+        <env name="HISTORIC_IMPORT_PRODUCTION_STORAGE_ANCHOR" value="1111111111111111111111111111111111111111111111111111111111111111"/>
     </php>
 </phpunit>

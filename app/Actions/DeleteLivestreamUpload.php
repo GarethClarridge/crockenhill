@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Enums\ChurchServiceItemSource;
-use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
@@ -137,8 +136,8 @@ class DeleteLivestreamUpload
 
     private function ensureDeletable(MediaProcessingLog $processingLog): void
     {
-        if ($processingLog->processing_type !== MediaType::Livestream) {
-            throw new \InvalidArgumentException('Only livestream uploads can be deleted.');
+        if (! $processingLog->isWholeServiceRun()) {
+            throw new \InvalidArgumentException('Only whole-service uploads can be deleted.');
         }
 
         if (in_array($processingLog->status, [
@@ -382,7 +381,12 @@ class DeleteLivestreamUpload
 
     private function shouldDeleteService(ChurchService $service): bool
     {
-        return $service->source === MediaType::Livestream->value
+        $hasLivestreamProjection = $service->sourceRecords()
+            ->where('source', 'livestream')
+            ->exists()
+            || is_array($service->import_metadata?->toArray()['livestream_projection'] ?? null);
+
+        return $hasLivestreamProjection
             && ! $service->items()->exists()
             && ! $service->mediaProcessingLogs()->exists();
     }

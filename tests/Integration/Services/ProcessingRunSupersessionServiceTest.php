@@ -30,17 +30,15 @@ class ProcessingRunSupersessionServiceTest extends TestCase
     }
 
     #[Test]
-    public function the_higher_confidence_run_wins_even_when_it_failed(): void
+    public function a_failed_run_with_more_confirmed_songs_wins_over_a_completed_run(): void
     {
         $churchService = $this->churchService();
 
-        // The "completed" run carries a weaker structure.
         $weakRun = $this->processingRun($churchService, status: 'completed');
         $this->sections($weakRun, [0.3, 0.3, 0.4]);
 
-        // The "failed" re-run carries the stronger structure — it must still win.
         $strongRun = $this->processingRun($churchService, status: 'failed');
-        $this->sections($strongRun, [0.9, 0.95, 0.98]);
+        $this->sections($strongRun, [0.9, 0.95, 0.98], songMatch: ServiceSectionSongMatchType::Confirmed);
 
         $result = $this->service->reconcile($churchService);
 
@@ -50,6 +48,88 @@ class ProcessingRunSupersessionServiceTest extends TestCase
         $this->assertNotNull($weakRun->fresh()->superseded_at);
         $this->assertSame($strongRun->id, $weakRun->fresh()->superseded_by_processing_log_id);
         $this->assertNull($strongRun->fresh()->superseded_at);
+    }
+
+    #[Test]
+    public function an_excluded_run_never_wins_however_strong_its_sections(): void
+    {
+        // A recording set aside for its better master (pairs 873/1045, 969/1307,
+        // 1296/1297) still projects onto the service; it must never take it.
+        $churchService = $this->churchService();
+
+        $excludedRun = $this->processingRun($churchService, status: 'completed');
+        $this->sections($excludedRun, [0.9, 0.95, 0.98], songMatch: ServiceSectionSongMatchType::Confirmed);
+        $excludedRun->putExclusion(MediaProcessingLog::EXCLUSION_REASON_DUPLICATE_RECORDING, ['note' => 'Poorer copy.']);
+
+        $keptRun = $this->processingRun($churchService, status: 'failed');
+        $this->sections($keptRun, [0.3]);
+
+        $result = $this->service->reconcile($churchService);
+
+        $this->assertTrue($result['winner']->is($keptRun));
+        $this->assertSame([$excludedRun->id], $result['superseded']);
+    }
+
+    #[Test]
+    public function a_retired_run_never_wins_its_service_back(): void
+    {
+        // A weekly run retired into a round (plan §4.1a step 3b) still projects onto the
+        // service; when the re-import projects beside it, the retired run must stay out.
+        $churchService = $this->churchService();
+
+        $retiredRun = $this->processingRun($churchService, status: 'completed');
+        $this->sections($retiredRun, [0.9, 0.95, 0.98], songMatch: ServiceSectionSongMatchType::Confirmed);
+        $retiredRun->putRetirement(['recorded_by' => 'operator', 'note' => 'Re-imported in the round.']);
+        $retiredRun->forceFill(['superseded_at' => now()])->save();
+
+        $reimport = $this->processingRun($churchService, status: 'completed');
+        $this->sections($reimport, [0.3]);
+
+        $result = $this->service->reconcile($churchService);
+
+        $this->assertTrue($result['winner']->is($reimport));
+        $this->assertSame([$retiredRun->id], $result['superseded']);
+        $this->assertNotNull($retiredRun->fresh()->superseded_at);
+    }
+
+    #[Test]
+    public function a_failed_run_does_not_win_on_confidence_alone(): void
+    {
+        // Reproduces run 936 (service 544): re-detection merged a completed run's
+        // fragments, so an old failed run with more high-confidence sections and no
+        // more confirmed songs took the service away from it.
+        $churchService = $this->churchService();
+
+        $completedRun = $this->processingRun($churchService, status: 'completed');
+        $this->sections($completedRun, [0.97, 0.97]);
+
+        $failedRun = $this->processingRun($churchService, status: 'failed');
+        $this->sections($failedRun, [0.9, 0.9, 0.9, 0.9]);
+
+        $result = $this->service->reconcile($churchService);
+
+        $this->assertTrue($result['winner']->is($completedRun));
+        $this->assertSame([$failedRun->id], $result['superseded']);
+        $this->assertNull($completedRun->fresh()->superseded_at);
+    }
+
+    #[Test]
+    public function a_run_being_re_detected_is_not_handed_over_to_a_failed_run_on_confidence_alone(): void
+    {
+        // Canary 4: re-detection re-opens run 936, and projection reconciles before the run
+        // completes again, so a ranking on completion still gave the service to failed 934.
+        $churchService = $this->churchService();
+
+        $reDetectedRun = $this->processingRun($churchService, status: 'processing');
+        $this->sections($reDetectedRun, [0.97, 0.97]);
+
+        $failedRun = $this->processingRun($churchService, status: 'failed');
+        $this->sections($failedRun, [0.9, 0.9, 0.9, 0.9]);
+
+        $result = $this->service->reconcile($churchService);
+
+        $this->assertTrue($result['winner']->is($reDetectedRun));
+        $this->assertSame([$failedRun->id], $result['superseded']);
     }
 
     #[Test]
@@ -85,9 +165,9 @@ class ProcessingRunSupersessionServiceTest extends TestCase
     {
         // Service 785's two surviving candidates confirmed the identical songs and
         // had equal high-confidence coverage; the only real difference was that one
-        // completed and the other failed. Status breaks the tie *after* the grounded
-        // evidence terms, so it never vetoes better structure — but here, all else
-        // equal, the run that actually finished the pipeline is the record to keep.
+        // completed and the other failed. Status ranks after confirmed songs, so it
+        // never vetoes better song evidence — but here, all else equal, the run that
+        // actually finished the pipeline is the record to keep.
         $churchService = $this->churchService();
 
         // The failed run has a marginally higher mean confidence, so without a
@@ -127,9 +207,9 @@ class ProcessingRunSupersessionServiceTest extends TestCase
         $weakRun = $this->processingRun($churchService, status: 'completed');
         $this->sections($weakRun, [0.3, 0.3, 0.4, 0.4], needsManualReview: true);
 
-        // The stronger "failed" re-run wins and is clean.
+        // The "failed" re-run confirmed its songs, so it wins, and is clean.
         $strongRun = $this->processingRun($churchService, status: 'failed');
-        $this->sections($strongRun, [0.9, 0.95, 0.98]);
+        $this->sections($strongRun, [0.9, 0.95, 0.98], songMatch: ServiceSectionSongMatchType::Confirmed);
 
         $result = $this->service->reconcile($churchService);
 
@@ -228,7 +308,11 @@ class ProcessingRunSupersessionServiceTest extends TestCase
     private function processingRun(ChurchService $service, string $status = 'completed'): MediaProcessingLog
     {
         $factory = MediaProcessingLog::factory()->livestream();
-        $factory = $status === 'failed' ? $factory->failed() : $factory->completed();
+        $factory = match ($status) {
+            'failed' => $factory->failed(),
+            'processing' => $factory->processing(),
+            default => $factory->completed(),
+        };
 
         return $factory->create([
             'church_service_id' => $service->id,

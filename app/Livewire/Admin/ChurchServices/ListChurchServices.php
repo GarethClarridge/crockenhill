@@ -12,6 +12,7 @@ use App\Livewire\Traits\WithFilterableListing;
 use App\Livewire\Traits\WithNotifications;
 use App\Livewire\Traits\WithSortableListing;
 use App\Models\ChurchService;
+use App\Models\MediaProcessingLog;
 use App\Queries\AdminAttentionCounts;
 use App\Queries\ChurchServiceRollupQuery;
 use App\Queries\ReviewInboxQuery;
@@ -49,12 +50,14 @@ class ListChurchServices extends Component
     ];
 
     /**
-     * Columns the hub needs per row. `import_metadata` is included because the
-     * run matcher harvests fallback processing ids from it (contract C2).
+     * Columns the hub sorts and pages on. `import_metadata` is deliberately
+     * absent: a historic import can make it larger than MySQL's sort buffer,
+     * and sorting rows that carry it fails with error 1038. It is loaded
+     * afterwards for the returned rows only by `loadImportMetadata()`.
      */
     protected const LIST_COLUMNS = [
         'id', 'date', 'service', 'source', 'original_filename', 'needs_review', 'updated_at',
-        'pending_structure_merge_source', 'import_metadata',
+        'pending_structure_merge_source',
     ];
 
     /** Days either side of today considered for the "This Sunday" hero. */
@@ -134,6 +137,8 @@ class ListChurchServices extends Component
         /** @var EloquentCollection<int, ChurchService> $rollupInput */
         $rollupInput = $pageServices->concat($heroCandidates)->unique('id')->values();
 
+        $this->loadImportMetadata($rollupInput);
+
         $rollups = $rollupQuery->forServices($rollupInput);
 
         $heroService = $this->selectHeroService($heroCandidates, $rollups);
@@ -157,6 +162,7 @@ class ListChurchServices extends Component
             'attentionGroups' => $this->summariseAttentionGroups($attention['groups']),
             'attentionShown' => $attention['counts']['all'],
             'attentionTotal' => $attentionCounts->total($attentionTotals),
+            'heldRunCount' => MediaProcessingLog::query()->awaitingManualSermonReview()->count(),
             'heroService' => $heroService,
             'heroRollup' => $heroService !== null ? ($rollups[$heroService->id] ?? null) : null,
             'heroIsCurrent' => $heroService !== null && $this->isWithinHeroWindow($heroService),
@@ -182,9 +188,11 @@ class ListChurchServices extends Component
                 fn (array $item): bool => $item['kind'] === 'email',
             ));
             $group['summary'] = collect([
-                $this->summaryPart($kindCounts['section'] ?? 0, 'section to confirm', 'sections to confirm'),
+                $this->summaryPart($kindCounts['section_review'] ?? 0, 'processing decision to review', 'processing decisions to review'),
+                $this->summaryPart($kindCounts['publication_approval'] ?? 0, 'publication awaiting approval', 'publications awaiting approval'),
                 $this->summaryPart($kindCounts['segment'] ?? 0, 'sermon segment needs choosing', 'sermon segments need choosing'),
                 $this->summaryPart($kindCounts['merge'] ?? 0, 'plan conflict to resolve', 'plan conflicts to resolve'),
+                $this->summaryPart($kindCounts['proposal'] ?? 0, 'evidence proposal to review', 'evidence proposals to review'),
                 $this->summaryPart($kindCounts['service_flag'] ?? 0, 'service needs checking', 'service flags need checking'),
             ])->filter()->implode(' · ');
 
@@ -230,6 +238,32 @@ class ListChurchServices extends Component
             ->orderBy('service')
             ->limit(1)
             ->get();
+    }
+
+    /**
+     * Load `import_metadata` onto already-selected rows, which the run matcher
+     * reads for fallback processing ids (contract C2). Fetched by primary key
+     * with no ORDER BY, so MySQL never sorts the column.
+     *
+     * @param  EloquentCollection<int, ChurchService>  $services
+     */
+    private function loadImportMetadata(EloquentCollection $services): void
+    {
+        if ($services->isEmpty()) {
+            return;
+        }
+
+        $metadataById = ChurchService::query()
+            ->whereKey($services->modelKeys())
+            ->toBase()
+            ->pluck('import_metadata', 'id');
+
+        foreach ($services as $service) {
+            $service->setRawAttributes(
+                [...$service->getAttributes(), 'import_metadata' => $metadataById[$service->id] ?? null],
+                sync: true,
+            );
+        }
     }
 
     /**

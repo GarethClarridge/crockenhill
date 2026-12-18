@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
-use App\Enums\SermonContentType;
+use App\Enums\TalkType;
 use App\Models\ChurchServiceItem;
 use App\Models\Preacher;
 use App\Models\Sermon;
@@ -82,7 +82,7 @@ class BackfillAudit
     {
         return Sermon::query()
             ->select(['id', 'reference', 'content_type'])
-            ->where('content_type', SermonContentType::Sermon)
+            ->where('content_type', TalkType::Sermon)
             ->whereNotNull('reference')
             ->where('reference', '!=', '')
             ->doesntHave('scriptureFilters')
@@ -112,7 +112,9 @@ class BackfillAudit
     /**
      * Postcondition of service-tracking:link-songs: a dry run of the linker
      * itself reports how many links it would write or clear, so any drift is
-     * measured with the linker's own matching logic.
+     * measured with the linker's own matching logic. The linker titles items
+     * from the catalogue as well as linking them, so a title that no longer
+     * matches the song it points at counts as drift too.
      */
     public function songLinkDrift(): int
     {
@@ -165,9 +167,9 @@ class BackfillAudit
     }
 
     /**
-     * Advisory drift for sermons:enrich-scripture; mirrors
-     * ScriptureOperatorService::countEnrichmentCandidates() without its limit.
-     * Unparseable references and api.bible misses leave a permanent residue.
+     * Advisory drift for sermons:enrich-scripture: every unlinked reference, including
+     * the unparseable ones and recent api.bible misses its batches leave out, which
+     * are a permanent residue.
      */
     public function sermonsMissingScripturePassage(): int
     {

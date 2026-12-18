@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Jobs;
 
+use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Jobs\DetectServiceStructure;
 use App\Jobs\ReconcileServiceSections;
@@ -44,6 +46,27 @@ class ReconcileServiceSectionsTest extends TestCase
     }
 
     #[Test]
+    public function it_redetects_a_service_recorded_as_sound(): void
+    {
+        Storage::fake('local');
+        Bus::fake([DetectServiceStructure::class]);
+
+        [$churchService, $processingLog] = $this->reconcilableRun('2008-06-08');
+        $processingLog->forceFill([
+            'processing_type' => MediaType::Audio,
+            'processing_intent' => ProcessingIntent::WholeService,
+        ])->save();
+        $transcriptPath = 'temp/service_transcript_'.$processingLog->processing_id.'.json';
+        Storage::disk('local')->put($transcriptPath, (string) json_encode(['cues' => []]));
+        $processingLog->putServiceTranscriptPath($transcriptPath);
+
+        (new ReconcileServiceSections($processingLog, $churchService))
+            ->handle(new MediaProcessingIdentityResolver);
+
+        Bus::assertDispatched(DetectServiceStructure::class);
+    }
+
+    #[Test]
     public function it_does_not_dispatch_without_a_stored_transcript(): void
     {
         Storage::fake('local');
@@ -69,6 +92,23 @@ class ReconcileServiceSectionsTest extends TestCase
 
         (new ReconcileServiceSections($processingLog, $churchService))
             ->handle(new MediaProcessingIdentityResolver);
+
+        Bus::assertNotDispatched(DetectServiceStructure::class);
+        $this->assertNull($processingLog->fresh()->church_service_id);
+    }
+
+    /** Run 943: superseded by run 1148 while its reconciliation waited in the queue. */
+    #[Test]
+    public function a_run_superseded_while_queued_is_left_alone(): void
+    {
+        Storage::fake('local');
+        Bus::fake([DetectServiceStructure::class]);
+
+        [$churchService, $processingLog] = $this->reconcilableRun('2026-06-23');
+        $job = new ReconcileServiceSections($processingLog, $churchService);
+        $processingLog->forceFill(['superseded_at' => now()])->save();
+
+        $job->handle(new MediaProcessingIdentityResolver);
 
         Bus::assertNotDispatched(DetectServiceStructure::class);
         $this->assertNull($processingLog->fresh()->church_service_id);

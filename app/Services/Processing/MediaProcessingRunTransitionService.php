@@ -58,10 +58,36 @@ class MediaProcessingRunTransitionService
     }
 
     /**
+     * Reopen a settled run so a recoverable tail can be dispatched again.
+     *
+     * Distinct from {@see markAsProcessing()}, which advances a run through
+     * steps it has not yet reached and so never has terminal fields to clear.
+     * A run reopened from a terminal state keeps its old `completed_at` and
+     * `error_message` unless they are cleared here, and then reads as
+     * simultaneously active and failed in operator reporting and performance
+     * evidence. `started_at` is deliberately preserved: it is the run's real
+     * start, and duration measures are taken from it.
+     *
+     * @param  MediaProcessingLog  $processingLog  The log record to reopen
+     * @param  string|null  $step  The step the reopened run resumes at
+     * @return bool True if the transition was successful
+     */
+    public function markAsReopened(MediaProcessingLog $processingLog, ?string $step = null): bool
+    {
+        return $this->updateRunFields($processingLog, [
+            'status' => ProcessingStatus::Processing,
+            'current_step' => ProcessingStep::canonicalize($step),
+            'started_at' => $processingLog->started_at ?? now(),
+            'completed_at' => null,
+            'error_message' => null,
+        ]);
+    }
+
+    /**
      * Transition a run to the 'completed' state.
      *
-     * Marks the run as successful, records completion time, and clears the
-     * deduplication key to allow the same file to be processed again if needed.
+     * Marks the run as successful and records completion time. Historic runs
+     * retain their manifest key so a restarted import recognises finished work.
      *
      * @param  MediaProcessingLog  $processingLog  The log record to update
      * @param  string|null  $step  The final step name (defaults to 'completed')
@@ -73,20 +99,48 @@ class MediaProcessingRunTransitionService
         ?string $step = null,
         ?string $errorMessage = null
     ): bool {
-        return $this->updateRunFields($processingLog, [
+        $attributes = [
             'status' => ProcessingStatus::Completed,
             'current_step' => ProcessingStep::canonicalize($step ?? 'completed'),
             'completed_at' => now(),
             'error_message' => $errorMessage,
-            'dedup_key' => null,
-        ]);
+            'dedup_key' => $processingLog->historicImportJobKey(),
+        ];
+
+        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
+
+        if (data_get($metadata, 'manual_review.status') === 'required') {
+            $attributes['processing_metadata'] = $this->closeOpenReview($metadata);
+        }
+
+        return $this->updateRunFields($processingLog, $attributes);
+    }
+
+    /**
+     * A run reaches completion past its hold only by a route that settled it, such as a
+     * re-extraction rather than a confirmation, so a review still marked required is closed,
+     * keeping its reason as history.
+     *
+     * @param  array<string, mixed>  $metadata
+     * @return array<string, mixed>
+     */
+    private function closeOpenReview(array $metadata): array
+    {
+        $metadata['manual_review'] = [
+            ...$metadata['manual_review'],
+            'status' => 'resolved',
+            'resolved_by' => 'completion',
+            'resolved_at' => now()->toIso8601String(),
+        ];
+
+        return $metadata;
     }
 
     /**
      * Transition a run to the 'failed' state.
      *
-     * Records the error message and completion time, and clears the
-     * deduplication key so that a fresh upload attempt can be made.
+     * Records the error message and completion time. Ordinary uploads release
+     * their deduplication key; historic runs retain their immutable manifest key.
      *
      * @param  MediaProcessingLog  $processingLog  The log record to update
      * @param  string  $errorMessage  Descriptive error message for the failure
@@ -100,7 +154,7 @@ class MediaProcessingRunTransitionService
             'current_step' => ProcessingStep::canonicalize($step ?? $processingLog->current_step),
             'error_message' => $errorMessage,
             'completed_at' => now(),
-            'dedup_key' => null,
+            'dedup_key' => $processingLog->historicImportJobKey(),
         ]);
     }
 
@@ -109,7 +163,7 @@ class MediaProcessingRunTransitionService
      *
      * This terminal transition is allowed even if the run is already cancelled,
      * to ensure consistent state after user intervention. Clears the
-     * deduplication key to allow re-uploading.
+     * deduplication key to allow an explicitly cancelled source to be re-dispatched.
      *
      * @param  MediaProcessingLog  $processingLog  The log record to update
      * @param  string|null  $message  Optional cancellation reason
@@ -139,13 +193,15 @@ class MediaProcessingRunTransitionService
      * @param  string  $reasonCode  Machine-readable code for the review reason
      * @param  string  $reasonMessage  Human-readable explanation of why review is needed
      * @param  array<int, array{segment_id: int, start_time: float, end_time: float, duration: float}>  $speechSegments  Candidate segments for review
+     * @param  list<array<string, mixed>>  $blockers  The checks that stopped the run, each naming what answers it
      * @return bool True if the transition was successful
      */
     public function markForManualReview(
         MediaProcessingLog $processingLog,
         string $reasonCode,
         string $reasonMessage,
-        array $speechSegments = []
+        array $speechSegments = [],
+        array $blockers = [],
     ): bool {
         if ($this->isCancelled($processingLog)) {
             return false;
@@ -158,6 +214,7 @@ class MediaProcessingRunTransitionService
             reasonMessage: $reasonMessage,
             flaggedAt: now()->toIso8601String(),
             speechSegments: array_values($speechSegments),
+            raw: $blockers === [] ? [] : ['blockers' => $blockers],
         ))->toArray();
 
         return $processingLog->update([
@@ -165,8 +222,32 @@ class MediaProcessingRunTransitionService
             'current_step' => 'manual_review_required',
             'error_message' => $reasonMessage,
             'processing_metadata' => $metadata,
-            'dedup_key' => null,
+            'dedup_key' => $processingLog->historicImportJobKey(),
         ]);
+    }
+
+    /**
+     * Restate why a held run is still held, after a recheck on new evidence found another check open.
+     * The run stays held under its reason code; only what the operator is told to answer changes.
+     *
+     * @param  list<array<string, mixed>>  $blockers
+     */
+    public function restateManualReview(MediaProcessingLog $processingLog, string $reasonMessage, array $blockers): bool
+    {
+        if (! $processingLog->requiresManualSermonReview()) {
+            return false;
+        }
+
+        $processingLog->writeProcessingMetadata(static function (array $metadata) use ($reasonMessage, $blockers): array {
+            $review = is_array($metadata['manual_review'] ?? null) ? $metadata['manual_review'] : [];
+            $review['reason_message'] = $reasonMessage;
+            $review['blockers'] = $blockers;
+            $metadata['manual_review'] = $review;
+
+            return $metadata;
+        });
+
+        return $processingLog->update(['error_message' => $reasonMessage]);
     }
 
     /**
@@ -199,12 +280,7 @@ class MediaProcessingRunTransitionService
             confirmedAt: now()->toIso8601String(),
         ))->toArray();
 
-        return $processingLog->update([
-            'status' => ProcessingStatus::Pending,
-            'current_step' => 'manual_review_confirmed',
-            'error_message' => null,
-            'processing_metadata' => $metadata,
-        ]);
+        return $this->releaseHold($processingLog, $metadata);
     }
 
     /**
@@ -240,12 +316,96 @@ class MediaProcessingRunTransitionService
             confirmedAt: now()->toIso8601String(),
         ))->toArray();
 
-        return $processingLog->update([
+        return $this->releaseHold($processingLog, $metadata);
+    }
+
+    /**
+     * Resolve a run's manual review on the operator's decision, with no segment selection.
+     *
+     * Used when the review asked a question about the cut, not which segment to cut — a
+     * re-cut held for shortening — so the resumed run cuts from its sermon section as before.
+     */
+    public function confirmManualReview(MediaProcessingLog $processingLog, int $userId): bool
+    {
+        $manualReview = $processingLog->processing_metadata->manualReview
+            ?? ProcessingManualReviewMetadata::fromArray($processingLog->manualReviewMetadata());
+
+        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
+        $metadata['manual_review'] = (new ProcessingManualReviewMetadata(
+            status: 'confirmed',
+            reasonCode: $manualReview?->reasonCode,
+            reasonMessage: $manualReview?->reasonMessage,
+            flaggedAt: $manualReview?->flaggedAt,
+            speechSegments: $manualReview instanceof ProcessingManualReviewMetadata ? $manualReview->speechSegments : [],
+            confirmedSegmentId: null,
+            confirmedByUserId: $userId,
+            confirmedAt: now()->toIso8601String(),
+        ))->toArray();
+
+        return $this->releaseHold($processingLog, $metadata);
+    }
+
+    /**
+     * Put back the hold of a run whose release was never queued: the answer was saved and the run
+     * left held, but no chain took it on (service review backlog plan, December 10 journey 1). It
+     * keeps its reason code and message; a recheck restates its blockers.
+     */
+    public function reinstateManualReview(MediaProcessingLog $processingLog): bool
+    {
+        $manualReview = ProcessingManualReviewMetadata::fromArray($processingLog->refresh()->manualReviewMetadata());
+        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
+        $metadata['manual_review'] = (new ProcessingManualReviewMetadata(
+            status: 'required',
+            reasonCode: $manualReview?->reasonCode,
+            reasonMessage: $manualReview?->reasonMessage,
+            flaggedAt: $manualReview?->flaggedAt,
+            speechSegments: $manualReview instanceof ProcessingManualReviewMetadata ? $manualReview->speechSegments : [],
+        ))->toArray();
+        $processingLog->fill([
+            'status' => ProcessingStatus::Failed,
+            'current_step' => 'manual_review_required',
+            'error_message' => $manualReview?->reasonMessage,
+            'processing_metadata' => $metadata,
+        ]);
+
+        return $this->writeIfStill($processingLog, ProcessingStatus::Pending, 'manual_review_confirmed');
+    }
+
+    /**
+     * Release a held run to the pending state, once. The write is conditional on the run still being
+     * held, so of two answers that both saw the hold only the first releases it, and only a released
+     * run may be resumed: the loser's caller must not queue a second extraction.
+     *
+     * @param  array<string, mixed>  $metadata
+     */
+    private function releaseHold(MediaProcessingLog $processingLog, array $metadata): bool
+    {
+        $processingLog->fill([
             'status' => ProcessingStatus::Pending,
             'current_step' => 'manual_review_confirmed',
             'error_message' => null,
             'processing_metadata' => $metadata,
         ]);
+
+        return $this->writeIfStill($processingLog, ProcessingStatus::Failed, 'manual_review_required');
+    }
+
+    /**
+     * Write the model's pending changes only if the row is still in the expected state, then bring
+     * the model in line with the row whichever way it went.
+     */
+    private function writeIfStill(MediaProcessingLog $processingLog, ProcessingStatus $status, string $step): bool
+    {
+        $changes = $processingLog->getDirty();
+        $written = MediaProcessingLog::query()
+            ->whereKey($processingLog->getKey())
+            ->where('status', $status->value)
+            ->where('current_step', $step)
+            ->toBase()
+            ->update([...$changes, 'updated_at' => $processingLog->freshTimestampString()]) === 1;
+        $processingLog->refresh();
+
+        return $written;
     }
 
     /**
@@ -264,7 +424,7 @@ class MediaProcessingRunTransitionService
      * Reset a run's status and timestamps for a retry attempt.
      *
      * Clears error messages and completion times, transitions status to 'pending',
-     * and regenerates the deduplication key to prevent concurrent duplicate uploads.
+     * and restores the run's stable deduplication key to prevent concurrent duplicates.
      *
      * @param  MediaProcessingLog  $processingLog  The log record to reset
      * @return bool True if the reset was successful
@@ -276,7 +436,7 @@ class MediaProcessingRunTransitionService
             'error_message' => null,
             'started_at' => null,
             'completed_at' => null,
-            'dedup_key' => $processingLog->buildDedupKey(),
+            'dedup_key' => $processingLog->historicImportJobKey() ?? $processingLog->buildDedupKey(),
         ]);
     }
 

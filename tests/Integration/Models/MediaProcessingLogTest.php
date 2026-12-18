@@ -413,7 +413,10 @@ class MediaProcessingLogTest extends TestCase
     #[Test]
     public function it_confirms_manual_review_without_rehydrating_unmodelled_keys(): void
     {
+        // A confirmation releases only a run that is still held.
         $log = MediaProcessingLog::factory()->livestream()->create([
+            'status' => ProcessingStatus::Failed,
+            'current_step' => 'manual_review_required',
             'processing_metadata' => [
                 'manual_review' => [
                     'status' => 'required',

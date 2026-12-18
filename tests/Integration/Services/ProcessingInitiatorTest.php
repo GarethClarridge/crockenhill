@@ -230,11 +230,11 @@ class ProcessingInitiatorTest extends TestCase
     }
 
     #[Test]
-    public function it_skips_date_extraction_when_pre_extracted_metadata_is_provided(): void
+    public function pre_extracted_metadata_skips_service_detection_but_still_dates_the_run(): void
     {
         $file = UploadedFile::fake()->create('sermon.mp3', 1024, 'audio/mpeg');
 
-        $this->metadataService->expects($this->never())->method('extractDateFromVideo');
+        $this->metadataService->method('extractDateFromVideo')->willReturn(Carbon::create(2026, 1, 11));
         $this->metadataService->expects($this->never())->method('determineServiceFromTime');
         $this->metadataService->expects($this->never())->method('determineServiceFromFilename');
 
@@ -273,6 +273,8 @@ class ProcessingInitiatorTest extends TestCase
     public function it_merges_additional_processing_metadata_on_top_of_pre_extracted_metadata(): void
     {
         $file = UploadedFile::fake()->create('sermon.mp3', 1024, 'audio/mpeg');
+
+        $this->metadataService->method('extractDateFromVideo')->willReturn(Carbon::create(2026, 1, 11));
 
         $log = $this->initiator->initiateProcessing(
             $file,
@@ -317,7 +319,7 @@ class ProcessingInitiatorTest extends TestCase
     {
         $file = UploadedFile::fake()->create('2025-12-14-evening-service.mp4', 2048);
 
-        $this->metadataService->expects($this->never())->method('extractDateFromVideo');
+        $this->metadataService->method('extractDateFromVideo')->willReturn(Carbon::create(2026, 1, 11));
         $this->metadataService->expects($this->never())->method('determineServiceFromTime');
         $this->metadataService->expects($this->never())->method('determineServiceFromFilename');
 
@@ -341,7 +343,7 @@ class ProcessingInitiatorTest extends TestCase
     {
         $file = UploadedFile::fake()->create('sermon.mp3', 1024, 'audio/mpeg');
 
-        $this->metadataService->expects($this->never())->method('extractDateFromVideo');
+        $this->metadataService->method('extractDateFromVideo')->willReturn(Carbon::create(2026, 1, 11));
 
         $log = $this->initiator->initiateProcessing(
             $file,
@@ -377,5 +379,27 @@ class ProcessingInitiatorTest extends TestCase
         $this->assertEquals(SermonService::Morning, $log->extracted_service);
         $this->assertEquals('service_context', $log->processing_metadata['date_extraction_method']);
         $this->assertEquals('manual_override', $log->processing_metadata['service_extraction_method']);
+    }
+
+    #[Test]
+    public function audio_with_pre_extracted_metadata_uses_the_client_file_date_when_no_service_date_is_given(): void
+    {
+        $initiator = new ProcessingInitiator(app(MetadataExtractionService::class));
+        $file = UploadedFile::fake()->create('sermon.mp3', 1024, 'audio/mpeg');
+
+        $log = $initiator->initiateProcessing(
+            $file,
+            MediaType::Audio,
+            '2026-11-29',
+            ['source_file_path' => 'sermons/2026/11/audio.mp3'],
+            preExtractedMetadata: ['id3_metadata' => ['title' => 'Grace Alone']],
+            serviceOverride: SermonService::Morning,
+        );
+
+        $this->assertSame('2026-11-29', $log->extracted_date?->toDateString());
+        $this->assertSame(SermonService::Morning, $log->extracted_service);
+        $this->assertSame('video_metadata_or_filename', $log->processing_metadata['date_extraction_method']);
+        $this->assertSame('manual_override', $log->processing_metadata['service_extraction_method']);
+        $this->assertEquals(['title' => 'Grace Alone'], $log->processing_metadata['id3_metadata']);
     }
 }

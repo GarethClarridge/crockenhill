@@ -6,14 +6,25 @@ namespace App\Services\Media\Audio;
 
 use App\Contracts\ServiceTranscriptionInterface;
 use App\Data\ChurchServiceTranscript;
+use App\Jobs\ClassifyServiceAudio;
+use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\Processing\SermonProcessingLogger;
 
+/**
+ * A fixed transcript in place of a paid or local Whisper call.
+ *
+ * Only the words are mocked. The recording is compressed and archived exactly as the real
+ * services do it, because {@see ClassifyServiceAudio} classifies that archived audio
+ * and detection refuses a run without its timeline.
+ */
 class MockServiceTranscriptionService implements ServiceTranscriptionInterface
 {
     private static ?ChurchServiceTranscript $fixtureTranscript = null;
 
     public function __construct(
         private readonly SermonProcessingLogger $logger,
+        private readonly AudioChunkingService $chunkingService,
+        private readonly ServiceArtifactStorage $artifactStorage,
     ) {}
 
     /**
@@ -27,8 +38,31 @@ class MockServiceTranscriptionService implements ServiceTranscriptionInterface
         self::$fixtureTranscript = $transcript;
     }
 
-    public function transcribeService(string $audioOrVideoPath, string $processingId): ChurchServiceTranscript
+    /** @return list<array{start: float, end: float, word: string, aligned_end?: float}> */
+    public function transcribeEdgeWindow(string $audioPath, bool $aligned = false): array
     {
+        return [];
+    }
+
+    public function alignedEdgeWordTiming(): string
+    {
+        return SongEndSpeechOnset::WORD_TIMING;
+    }
+
+    public function transcribeService(string $audioOrVideoPath, string $processingId, ?string $prompt = null): ChurchServiceTranscript
+    {
+        $audioPath = $this->chunkingService->compressAudioForTranscription($audioOrVideoPath, $processingId);
+
+        try {
+            $this->artifactStorage->archiveAudio($processingId, $audioPath, [
+                'profile' => TranscriptionAudioProfile::fallback() + ['codec' => 'mp3'],
+            ]);
+        } finally {
+            if (file_exists($audioPath)) {
+                unlink($audioPath);
+            }
+        }
+
         $this->logger->logProcessingStep(
             $processingId,
             'mock_service_transcription',

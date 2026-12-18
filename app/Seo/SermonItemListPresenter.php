@@ -6,6 +6,7 @@ namespace App\Seo;
 
 use App\Models\Sermon;
 use App\Presenters\SermonViewPresenter;
+use App\Services\Sermon\SermonExposurePolicy;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -28,7 +29,9 @@ class SermonItemListPresenter
     public function toItemList(Collection $sermons): array
     {
         /** @var Collection<int, Sermon> $flatSermons */
-        $flatSermons = $sermons->flatten(1);
+        $flatSermons = $sermons->flatten(1)->filter(
+            fn (Sermon $sermon): bool => app(SermonExposurePolicy::class)->isTypePublic($sermon->content_type),
+        );
 
         $orgName = (string) config('church.name');
         $logoUrl = asset('images/Primary.png');
@@ -244,7 +247,9 @@ class SermonItemListPresenter
         $audio = [
             '@type' => 'AudioObject',
             'name' => $sermon->title,
-            'description' => $metaDescription,
+            'description' => $sermon->partial_recording
+                ? 'Only part of this '.strtolower($sermon->content_type->label()).' was recorded. '.$metaDescription
+                : $metaDescription,
             'thumbnailUrl' => $sermonView['thumbnail_url'] ?: $logoUrl,
             'contentUrl' => $sermonView['audio_url'],
             'encodingFormat' => 'audio/mpeg',
@@ -253,8 +258,11 @@ class SermonItemListPresenter
             'publisher' => $publisher,
         ];
 
-        if ($sermonView['duration_iso8601']) {
-            $audio['duration'] = $sermonView['duration_iso8601'];
+        // The MP3's own length, which can be shorter than the video's (review finding 5).
+        $audioDuration = $sermonView['audio_duration_iso8601'] ?? $sermonView['duration_iso8601'];
+
+        if ($audioDuration) {
+            $audio['duration'] = $audioDuration;
         }
 
         return $audio;

@@ -31,6 +31,28 @@ readonly class OosEmailImportResult
         ));
     }
 
+    /**
+     * Plans applied to a service that already existed, as opposed to one this import created.
+     *
+     * @return list<OosEmailImportPlanOutcome>
+     */
+    public function merged(): array
+    {
+        return array_values(array_filter(
+            $this->plans,
+            static fn (OosEmailImportPlanOutcome $plan): bool => $plan->outcome === OosEmailImportOutcome::Merged,
+        ));
+    }
+
+    /** @return list<OosEmailImportPlanOutcome> */
+    public function evidenceRetained(): array
+    {
+        return array_values(array_filter(
+            $this->plans,
+            static fn (OosEmailImportPlanOutcome $plan): bool => $plan->outcome === OosEmailImportOutcome::EvidenceRetained,
+        ));
+    }
+
     public function firstCreatedService(): ?ChurchService
     {
         foreach ($this->plans as $plan) {
@@ -44,7 +66,7 @@ readonly class OosEmailImportResult
 
     /**
      * The service a caller should surface after importing: the first created service, else the
-     * first plan that resolved to any service (merged/skipped), so redirects still land somewhere.
+     * first plan that resolved to any service (merged or staged), so redirects still land somewhere.
      */
     public function primaryService(): ?ChurchService
     {
@@ -104,13 +126,29 @@ readonly class OosEmailImportResult
     }
 
     /**
-     * Every plan reached a terminal outcome (created/merged/skipped) and there was at least one.
+     * Every plan reached a terminal outcome (created/merged) and there was at least one.
      */
     public function isFullyResolved(): bool
     {
         return $this->plans !== [] && array_reduce(
             $this->plans,
             static fn (bool $carry, OosEmailImportPlanOutcome $plan): bool => $carry && $plan->outcome->isTerminal(),
+            true,
+        );
+    }
+
+    /**
+     * The email is resolved when every plan either reached a terminal outcome or was attached
+     * to a service whose canonical merge is awaiting separate service-level review.
+     *
+     * A held plan without a service still needs email-level attention and must remain pending.
+     */
+    public function isResolvedForEmail(): bool
+    {
+        return $this->plans !== [] && array_reduce(
+            $this->plans,
+            static fn (bool $carry, OosEmailImportPlanOutcome $plan): bool => $carry
+                && ($plan->outcome->isTerminal() || $plan->churchService instanceof ChurchService),
             true,
         );
     }

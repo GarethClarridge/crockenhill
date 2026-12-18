@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Enums\SermonContentType;
+use App\Enums\TalkType;
 use App\Livewire\Auth\Register as RegisterComponent;
 use App\Models\Sermon;
 use App\Models\Song;
 use App\Models\User;
+use App\Services\Sermon\SermonExposurePolicy;
 use Illuminate\Auth\Notifications\VerifyEmail as VerifyEmailNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -24,7 +25,7 @@ class MembersAreaAccessModelTest extends TestCase
     public function self_registered_unverified_user_cannot_access_members_or_songs_routes(): void
     {
         Notification::fake();
-        config()->set('church.sermons.childrens_talks.public', false);
+        config()->set('church.talks.public_types', ['sermon']);
 
         $song = Song::factory()->create([
             'title' => 'Members Song',
@@ -34,7 +35,7 @@ class MembersAreaAccessModelTest extends TestCase
         $talk = Sermon::factory()->create([
             'title' => 'Members Talk',
             'slug' => 'members-talk',
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
         ]);
 
         Livewire::test(RegisterComponent::class)
@@ -63,8 +64,8 @@ class MembersAreaAccessModelTest extends TestCase
         $this->get(route('members.home'))->assertRedirect(route('verification.notice'));
         $this->get(route('church.songs.index'))->assertRedirect(route('verification.notice'));
         $this->get(route('church.songs.show', $song))->assertRedirect(route('verification.notice'));
-        $this->get(route('childrens-corner.index'))->assertRedirect(route('login'));
-        $this->get(route('childrens-corner.show', $talk))->assertRedirect(route('login'));
+        $this->get(route('sermons.index', ['type' => 'childrens_talk']))->assertRedirect(route('login'));
+        $this->get(app(SermonExposurePolicy::class)->canonicalUrl($talk))->assertRedirect(route('login'));
     }
 
     #[Test]
@@ -110,7 +111,7 @@ class MembersAreaAccessModelTest extends TestCase
     #[Test]
     public function guests_cannot_access_account_only_surfaces_when_childrens_corner_is_private(): void
     {
-        config()->set('church.sermons.childrens_talks.public', false);
+        config()->set('church.talks.public_types', ['sermon']);
 
         $song = Song::factory()->create([
             'title' => 'Guest Blocked Song',
@@ -120,13 +121,13 @@ class MembersAreaAccessModelTest extends TestCase
         $talk = Sermon::factory()->create([
             'title' => 'Guest Blocked Talk',
             'slug' => 'guest-blocked-talk',
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
         ]);
 
         $this->get(route('members.home'))->assertRedirect('/login');
         $this->get(route('church.songs.index'))->assertRedirect('/login');
         $this->get(route('church.songs.show', $song))->assertRedirect('/login');
-        $this->get(route('childrens-corner.index'))->assertRedirect('/login');
-        $this->get(route('childrens-corner.show', $talk))->assertRedirect('/login');
+        $this->get(route('sermons.index', ['type' => 'childrens_talk']))->assertRedirect('/login');
+        $this->get(app(SermonExposurePolicy::class)->canonicalUrl($talk))->assertRedirect('/login');
     }
 }

@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace App\Services\Song;
 
+use App\Enums\MediaOutputKind;
+use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Models\ChurchServiceItem;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\SongVideo;
+use App\Services\ChurchService\Structure\SongMusicalIntroduction;
+use App\Services\HistoricMedia\HistoricStagingUrlGuard;
+use App\Support\MediaAssetPath;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -24,14 +29,17 @@ use Illuminate\Support\Str;
 class SongVideoService
 {
     /**
-     * Get the publicly accessible URL for a song video.
+     * Get the authenticated playback route for a song video.
      *
      * @param  SongVideo  $video  The video model to get the URL for
-     * @return string The absolute URL to the video file
+     * @return string The absolute URL to the playback gate
      */
     public function getVideoUrl(SongVideo $video): string
     {
-        return Storage::disk($this->sermonDisk())->url($video->video_file_path);
+        $disk = $this->assetDisk($video);
+        HistoricStagingUrlGuard::assertAllowed($disk);
+
+        return route('church.song-videos.show', $video);
     }
 
     /**
@@ -94,7 +102,7 @@ class SongVideoService
     {
         $sectionId = $video->service_section_id;
 
-        Storage::disk($this->sermonDisk())->delete($video->video_file_path);
+        Storage::disk($this->assetDisk($video))->delete($video->video_file_path);
         $video->delete();
 
         if ($sectionId !== null) {
@@ -113,15 +121,22 @@ class SongVideoService
     {
         $storagePath = 'sermons/songs/'.$song->id.'/'.Str::ulid()->toBase32().'.mp4';
 
-        Storage::disk($this->sermonDisk())->putFileAs(
+        $disk = $this->storageDisk();
+        $stored = Storage::disk($disk)->putFileAs(
             dirname($storagePath),
             $file,
             basename($storagePath),
+            ['visibility' => 'private'],
         );
+
+        if ($stored === false) {
+            throw new \RuntimeException('Unable to store private song video');
+        }
 
         return SongVideo::query()->create([
             'song_id' => $song->id,
             'video_file_path' => $storagePath,
+            'asset_disk' => $disk,
             'is_featured' => false,
         ]);
     }
@@ -134,11 +149,15 @@ class SongVideoService
      *
      * @param  ServiceSection  $section  The service section the video was extracted from
      * @param  string  $videoPath  The path to the extracted video file in storage
+     * @param  float|null  $clipSeconds  The length measured from the published file. The section
+     *                                   span is only what was asked for, and copying it hid every
+     *                                   clip that lost its opening; it stands in only when the file
+     *                                   could not be measured.
      * @return SongVideo The newly created video record
      *
      * @throws \RuntimeException If the section does not have a linked song or church service item
      */
-    public function createFromExtraction(ServiceSection $section, string $videoPath): SongVideo
+    public function createFromExtraction(ServiceSection $section, string $videoPath, ?float $clipSeconds = null): SongVideo
     {
         $item = $section->churchServiceItem;
         if (! $item instanceof ChurchServiceItem || $item->song_id === null) {
@@ -148,15 +167,48 @@ class SongVideoService
         $processingLog = $section->processingLog;
         $churchService = $processingLog->churchService;
 
-        return SongVideo::query()->create([
+        $existing = SongVideo::query()->where('service_section_id', $section->id)->first();
+        $attributes = [
+            'is_featured' => $existing->is_featured ?? false,
+            // E25: the pipeline sets it for an opening far quieter than the song; it never clears
+            // a flag the clip already has, whether measured before or set by hand.
+            'quiet_recording' => ($existing->quiet_recording ?? false) || SongMusicalIntroduction::opensOnQuietRecording($section),
             'song_id' => $item->song_id,
             'service_section_id' => $section->id,
             'church_service_id' => $processingLog->church_service_id,
             'video_file_path' => $videoPath,
-            'duration' => $section->duration,
+            'media_kind' => $section->outputMediaKind() === MediaOutputKind::Audio ? MediaOutputKind::Audio : MediaOutputKind::Video,
+            'mime_type' => $section->outputMediaKind() === MediaOutputKind::Audio ? 'audio/mpeg' : 'video/mp4',
+            'asset_disk' => $this->storageDisk(),
+            'duration' => $clipSeconds ?? $section->duration,
             'recorded_date' => $churchService?->date,
-            'is_featured' => false,
-        ]);
+            'publication_state' => SermonPublicationState::Published,
+        ];
+
+        if ($processingLog->historic_import_operation_id !== null || MediaAssetPath::holdingDisk() !== null) {
+            $attributes['publication_state'] = SermonPublicationState::Quarantined;
+            $attributes['historic_import_operation_id'] = $processingLog->historic_import_operation_id;
+        }
+
+        return SongVideo::query()->updateOrCreate(['service_section_id' => $section->id], $attributes);
+    }
+
+    /**
+     * Release a section's song videos that are not of the song it now holds; null releases them all.
+     *
+     * The binding goes and the single-copy published or quarantined file stays. A section that
+     * changed song kept the old song's clip: 17 historic sections did, 1096's "Christ is risen"
+     * showing "I Know That My Redeemer" (2026-10-24).
+     */
+    public function releaseFromSection(int $sectionId, ?int $keepSongId = null): int
+    {
+        return SongVideo::query()
+            ->where('service_section_id', $sectionId)
+            ->when($keepSongId !== null, static fn ($query) => $query->where('song_id', '!=', $keepSongId))
+            ->update([
+                'service_section_id' => null,
+                'publication_state' => SermonPublicationState::Quarantined,
+            ]);
     }
 
     private function resetLinkedSectionForReExtraction(int $sectionId): void
@@ -176,8 +228,21 @@ class SongVideoService
         $section->save();
     }
 
+    /** New local song files must stay outside the web-served public disk. */
+    public function storageDisk(): string
+    {
+        $disk = $this->sermonDisk();
+
+        return $disk === 'public' ? 'local' : $disk;
+    }
+
     private function sermonDisk(): string
     {
         return (string) config('media-processing.storage.sermon_disk', config('filesystems.default', 'local'));
+    }
+
+    public function assetDisk(SongVideo $video): string
+    {
+        return filled($video->asset_disk) ? (string) $video->asset_disk : $this->sermonDisk();
     }
 }

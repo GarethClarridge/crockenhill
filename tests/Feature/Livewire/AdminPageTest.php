@@ -41,6 +41,21 @@ class AdminPageTest extends TestCase
     }
 
     #[Test]
+    public function it_links_to_the_public_page_from_the_admin_list(): void
+    {
+        $this->actingAs($this->admin);
+
+        Page::factory()->create([
+            'area' => PageArea::Christ,
+            'slug' => 'public-preview',
+            'heading' => 'Public preview',
+        ]);
+
+        Livewire::test(ListPages::class)
+            ->assertSeeHtml('href="'.url('/christ/public-preview').'"');
+    }
+
+    #[Test]
     public function it_can_search_pages(): void
     {
         $this->actingAs($this->admin);

@@ -17,9 +17,12 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
  * overlapping sections. This picks the single authoritative run and marks the
  * rest superseded so review and timeline surfaces show one coherent structure.
  *
- * Best-run-wins (decision OD-2, revised): the winner is ranked by
- * transcript-confirmed song count, then high-confidence coverage, then completed
- * status, then mean confidence, section count, and recency.
+ * Best-run-wins (decision OD-2, revised): an excluded or retired run never wins — an
+ * operator set it aside, for a better master of the same recording among other reasons,
+ * or retired it so a round re-imports the service (plan §4.1a step 3b).
+ * Among the rest the winner is ranked by transcript-confirmed song count, then
+ * whether the run failed, then high-confidence
+ * coverage, mean confidence, section count, and recency.
  *
  * Confirmed song matches lead the ordering because they are grounded evidence —
  * the section's transcript matched the catalogue lyrics/title above the writeback
@@ -28,11 +31,13 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
  * A run that only *inferred* its songs by projecting the plan has verified
  * nothing, so it must not supersede a run that confirmed them (service 785).
  *
- * Completed status sits *below* the grounded evidence terms, never above them:
- * it only breaks ties once song evidence and high-confidence coverage are equal,
- * so it can never veto a failed re-run that carries genuinely better structure
- * (OD-2's original point). When everything grounded is equal, the run that
- * actually finished the pipeline is the record worth keeping.
+ * Failure sits *below* confirmed songs, so a failed re-run that confirmed more of
+ * them still wins (OD-2's original point), but *above* the confidence terms: a
+ * failed run never takes a service on the classifier's self-assessment alone.
+ * Coverage is a count, so a re-detection that merges a run's fragments lowers it;
+ * ranked first, it handed run 936's service to a failed run with no confirmed songs
+ * (2026-09-25 ruling). The term is "not failed" rather than "completed" because
+ * projection reconciles while its own run is still processing, before it completes.
  */
 class ProcessingRunSupersessionService
 {
@@ -116,7 +121,7 @@ class ProcessingRunSupersessionService
     /**
      * Higher is better, compared element by element.
      *
-     * @return array{int, int, int, float, int, int}
+     * @return array{int, int, int, int, float, int, int}
      */
     private function score(MediaProcessingLog $run): array
     {
@@ -136,9 +141,10 @@ class ProcessingRunSupersessionService
             : 0.0;
 
         return [
+            $run->isExcluded() || $run->retirementRecord() !== null ? 0 : 1,
             $confirmedSongs,
+            $run->isFailed() ? 0 : 1,
             $highConfidence,
-            $run->isComplete() ? 1 : 0,
             $meanConfidence,
             $count,
             (int) $run->id,

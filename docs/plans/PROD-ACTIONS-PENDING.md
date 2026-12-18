@@ -1,0 +1,291 @@
+# Pending production actions
+
+Changes that are merged in code but still need applying to production by hand, because
+they touch `.env.production` or production data rather than the repository.
+
+**Started 2026-09-04. This is not a complete audit of everything outstanding on prod** —
+it begins with the speaker-identification items and should be added to as further
+deploy-time actions arise. Tick items off here when they are done, with the date.
+
+**2026-11-17 W10 reconciliation** against deployed image `589d2d5a6`. The visit was read-only.
+The dated dispositions below supersede the earlier counts and statuses where they differ.
+
+| Item | Disposition |
+|---|---|
+| 1 | **Open before processing.** The effective setting and `.env.production` both had speaker identification enabled. |
+| 2 | **Carried.** 21 of 25 active profiles have zero centroids. Deactivation is still pending. |
+| 3 | **Carried for confirmation.** One sermon currently has the exact fallback label and default source, production ID 764 (2026-01-25 morning). The earlier list of 53 needs reconciling against current sermon IDs and assignments before using its proposals. |
+| 4 | **Carried for listening.** The three probable voice mismatches still need identification and a disposition before enumerating bindings. |
+| 5 | **Effective behaviour verified.** Only sermons are public. Neither exposure variable is set explicitly, so the desired restricted default is in effect. |
+| 6 | **Carried for directory verification.** Both old RSS endpoints return 301 and both new feeds advertise their new URL. Apple Podcasts Connect and Spotify for Podcasters still need checking. |
+| 7 | **Public heading checked.** Page 58 is Talks, has attached media, and its rendered heading image returns 200. A separate Talks page card image remains unverified. |
+
+**2026-12-02/03 W10 refresh** on production image `55fc49797`. The visit was read-only.
+
+| Item | Current disposition |
+|---|---|
+| 1 | **Open before processing.** Effective configuration and `.env.production` both show speaker identification enabled in `enforce` mode. |
+| 2 | **Open.** 21 of 25 active profiles still have all-zero centroids. |
+| 3 | **One production fallback remains.** ID 764 (2026-01-25 morning) is the only exact default "Visiting Speaker" label. Hold its binding to local 960 pending confirmation. The historical 53 were a local worklist and are not a production patch. |
+| 4 | **Listening remains open.** The three voice discrepancies map to production IDs 26 (Andy Laws), 130/475/543 (Dave Manderscheid) and 92 (John Stevens). Keep these rows and labels as they stand and exclude the disputed recordings from any newly confirmed voice reference set until adjudicated. |
+| 5 | **Restricted default verified.** Only sermons are public. Neither exposure variable is explicitly set. |
+| 6 | **Public endpoints verified.** Both legacy feeds return 301 and the current feeds advertise the new canonical URLs. Directory-side confirmation remains open. |
+| 7 | **Page heading verified.** Page 58 has a heading media record and its publicly rendered image responds. A separate Talks page card was not found on the public home, Christ or Church pages. |
+
+---
+
+## 1. Disable speaker identification (from `619634926`)
+
+**Status:** not yet applied · **Urgency:** before the next historic video processing run
+
+Speaker identification is disabled in the repository's `.env` but production reads its own.
+Until this is set, production keeps scoring against four profiles built from a single
+four-month window, on an encoder measured at 28% EER on this corpus, gated by a threshold
+calibrated in one acoustic domain.
+
+In `/srv/crockenhill/.env.production`:
+
+```
+SPEAKER_IDENTIFICATION_ENABLED=false
+```
+
+Then restart the app container so the config cache picks it up.
+
+**Verify:**
+
+```bash
+cd /srv/crockenhill && docker compose -f docker-compose.prod.yml --env-file .env.production \
+  exec -T app php artisan config:show media-processing.speaker_identification.enabled
+```
+
+Expect `false`. `IdentifySpeaker`'s first gate then records `outcome=skipped` and returns,
+so no job chain changes and nothing else is affected.
+
+## 2. Retire the 21 zero-vector speaker profiles (from `619634926`)
+
+**Status:** not yet applied · **Urgency:** low — tidying, not a fault
+
+Production carries 25 active speaker profiles of which **21 are literal zero vectors**,
+left behind by the old bootstrap command when every extraction for a preacher failed. They
+are inert (cosine similarity against a zero-norm vector is 0.0, so they sort below every
+real candidate and never distort a match or a margin) but they misreport 21 preachers as
+identifiable when they can never be identified.
+
+Dry run first — it lists what it would change and makes no writes:
+
+```bash
+cd /srv/crockenhill && docker compose -f docker-compose.prod.yml --env-file .env.production \
+  exec -T app php artisan speaker-profiles:deactivate-empty
+```
+
+Then apply:
+
+```bash
+cd /srv/crockenhill && docker compose -f docker-compose.prod.yml --env-file .env.production \
+  exec -T app php artisan speaker-profiles:deactivate-empty --apply
+```
+
+**Expect 21 rows.** Four real profiles (Mark Drury, Gareth Clarridge, Peter Clarridge,
+Laurie Everest) must remain active. The bootstrap command no longer creates profiles in
+this state, so this is a one-off cleanup of rows predating the fix.
+
+## 3. Correct the 53 "Visiting Speaker" sermons
+
+**Status:** not started · **Urgency:** low · **Needs a person, not a command**
+
+`IdentifySpeaker` used to stamp a "Visiting Speaker" fallback on every declined match. The
+cause is fixed; the existing rows are untouched and still carry a name nobody chose
+(`preacher_source=default`).
+
+[`SPEAKER-IDENTIFICATION-ROOT-CAUSE-2026-09-03.md`](SPEAKER-IDENTIFICATION-ROOT-CAUSE-2026-09-03.md)
+§11.5 holds proposals for 32 of those recordings — 24 at a confidence band measured at
+96–99% accuracy, 8 at ~87%, 2 too weak to use. They are proposals for confirmation, not
+assignments.
+
+## 4. Listen to three probable mislabels
+
+**Status:** not started · **Urgency:** low · **Needs an ear**
+
+Three preachers hold one archive and one production recording whose voices sit in impostor
+territory, so one record of each pair is wrong (different people average 0.197, the same
+person 0.662):
+
+| name | across-set similarity |
+|---|---|
+| Andy Laws | **0.232** |
+| Dave Manderscheid | **0.335** |
+| John Stevens | **0.396** |
+
+Detail in §11.6 of the same record, which also lists nine preacher name variants (typos and
+organisation suffixes) each currently holding a separate preacher record and public sermon
+listing.
+
+---
+
+## 5. Rename the children's-talk exposure variable (talks plan PR1)
+
+**Status:** not yet applied · **Urgency:** with the deploy that ships `TalkType`
+
+`CHILDRENS_TALKS_PUBLIC` is gone; per-type exposure is now one list. Sermons are always public
+whatever the list says. In `/srv/crockenhill/.env.production`, remove `CHILDRENS_TALKS_PUBLIC`
+if present and set the equivalent:
+
+```
+# was CHILDRENS_TALKS_PUBLIC=false (or unset)
+PUBLIC_TALK_TYPES=sermon
+# was CHILDRENS_TALKS_PUBLIC=true
+PUBLIC_TALK_TYPES=sermon,childrens_talk
+```
+
+Then restart the app container so the config cache picks it up.
+
+**Verify:**
+
+```bash
+cd /srv/crockenhill && docker compose -f docker-compose.prod.yml --env-file .env.production \
+  exec -T app php artisan config:show church.talks.public_types
+```
+
+Leaving the old variable in place does nothing; forgetting the new one leaves children's talks
+members-only, which is the safe default.
+
+---
+
+## 6. Move the podcast feeds in the directories (talks plan PR2)
+
+**Status:** not yet applied · **Urgency:** soon after the deploy that moves `/christ/sermons` to `/christ/talks`
+
+The feeds moved from `/christ/sermons/{morning,evening}/feed` to `/christ/talks/{morning,evening}/feed`.
+The old URLs 301 and both feeds now carry `<itunes:new-feed-url>`, so subscribers' apps follow on
+their own — but the directory listings are the one step that cannot be automated:
+
+- **Apple Podcasts Connect:** for each show, confirm the feed URL has updated to the
+  `/christ/talks/…/feed` address (Apple normally picks up `new-feed-url` itself; update by hand if not).
+- **Spotify for Podcasters:** Settings → RSS feed → change each feed URL to the new address.
+
+Keep `<itunes:new-feed-url>` in the feeds until both directories show the new URL, and keep
+the 301s indefinitely.
+
+## 7. Check the Talks nav page's heading image (talks plan PR2)
+
+**Status:** not yet applied · **Urgency:** after the deploy
+
+The migration `rename_sermons_nav_page_to_talks` renames nav page 58 from `sermons` / "Sermons"
+to `talks` / "Talks" — no hand step. One thing to look at: if that page's heading image is
+served from the storage fallback (`pages/headings/{size}/sermons.webp`) rather than a media-library
+upload, it will stop showing, because the fallback path is built from the slug. Open
+`/christ/talks` and the page card that links to it; if the image is missing, upload it on the
+page in admin (or copy the files to `…/talks.webp`).
+
+---
+
+## 8. Archive every production sermon media file before any re-cut (audio-only service plan Q3a)
+
+**Status:** not started · **Urgency:** before any re-cut of a public sermon is published
+
+Re-cutting replaces a sermon's published audio. The 2014–2020 recordings exist only on production, and
+production's copies of every other year are not proven to match the local archive. Take a listing of every
+sermon media object production serves (path, size, sha256), copy every object to storage outside production,
+and verify each copy against the listing. Nothing is deleted or changed on production. Also check that production
+holds the 35 2003–13 files that are local only and absent from the August archive copy (`reclaimed-20260826`),
+listed in the audio-only plan §2 and `storage/scratch/q6q7-20261118/hashes.json`. Done when the copy's
+manifest matches the listing exactly, with the manifest kept beside the copy. See
+`docs/plans/AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md` §7 Q3.
+
+---
+
+## 9. Turn on the new speaker naming in shadow (video plan §4.1f W12)
+
+**Status:** not started · **Urgency:** with or after the deploy that ships `b0c5d67aa` and later
+
+The W10 refresh found the two November 26 migrations and baked ECAPA weights already present
+on production. The restored snapshot has zero `speaker_embeddings` rows and 698 manually named
+sermons, including 28 "Mark Drury" labels dated 2025 onward. Review those labels before enrolling
+them. The effective setting is already `enforce` with speaker identification enabled.
+
+This replaces the profile matching that item 1 switches off. The weekly job now embeds the recording with
+ECAPA and applies the naming rule (register P9–P11). Until step 4 passes, `enforce` is not allowed.
+
+1. **Before the deploy:** make sure `.env.production` does not have both
+   `SPEAKER_IDENTIFICATION_ENABLED=true` and `SPEAKER_IDENTIFICATION_MODE=enforce`. The deployed setting was
+   enabled on 11-17 (item 1) and its mode was not recorded; with both, the new code names sermons at once.
+2. **Deploy.** The pipeline migrates before the container swap, which covers
+   `2026_11_26_090000_add_service_section_id_to_speaker_embeddings_table` and
+   `2026_11_26_150000_add_audible_share_to_speaker_embeddings_table`. The image bakes in the ECAPA
+   weights, so check its size fits the droplet.
+3. **Build the voice library on production.** `speaker_embeddings` starts empty there, and an empty library
+   names nobody. The library counts only sermons whose `preacher_source` is `id3` or `manual`, so first
+   count production's rows by `preacher_source`, and review any 2025-or-later "Mark Drury" labels in that
+   set (the operator doubts those: the old pipeline sometimes defaulted to Mark). Then preview
+   `php artisan speakers:embed`, and run it with `--apply` (about 9 s a recording on the development
+   machine; production capacity is unmeasured). Check with `php artisan speakers:name --measure`.
+4. **Enable in shadow:** `SPEAKER_IDENTIFICATION_ENABLED=true`, `SPEAKER_IDENTIFICATION_MODE=shadow`;
+   restart the app and queue containers. Shadow records each verdict on the run
+   (`processing_metadata.speaker_identification`) and in the talk's `predicted` entry, and names nothing.
+   Check the first weeks by ear, then decide on `enforce`.
+   **Decide it on the visitor false-name rate**, not the overall figure: unnamed weekly sermons are mostly
+   visitors, and the measurement has only 5 voice-named visitor recordings: 3 right, and the other 2 are
+   faults in the data, not in the voice (video plan §4.1f W12, 11-26). With an empty library the weekly job records `skipped_no_library` and flags nothing.
+
+**Known limit:** the weekly pipeline does not collect written names. `speakers:extract-names` is a command
+only, so on a new recording only the voice-alone bar can name; a speaker with fewer than ten confirmed
+recordings is proposed or waits.
+
+---
+
+## 10. Withdraw sermon audio that holds another sermon's recording
+
+After the release that adds the `wrong_recording` reason, and before item 9 step 3 so no copy enters the
+voice library. First: production's sermon of 2006-05-28 evening, "God's Soverign Favour To David", holds
+a copy of the 2006-05-14 "Ambition" recording (local row 284; operator listened 2026-11-26). The same applies to
+four more (local rows 205, 271, 283 and 526, copies of 78, 116, 279 and 525). Confirm each production file
+is the same copy, then run `php artisan sermons:record-without-recording <production id> wrong_recording
+--evidence="Copy of <date> <title>" --judged-sha256=<hash of that file>`. 194 and 291 are to be
+flagged, not unlinked (their audio is not the filed sermon; video plan §4.1f W12).
+
+## 11. Stage the release procedure before the next push (deployment plan D1–D6)
+
+**Status:** done 2026-12-17. Steps 1–5 were applied, and the first release (`052154b8e`, run 50092066248) went live with the release records seeded. The old host file is kept as `docker-compose.prod.yml.pre-release-script-20261217`. Still open: the pins from step 2, recorded in the plan's D2 and applied in a maintenance window. The orphan volume `crockenhill_app-transcripts` (0 files) can be removed with `docker volume rm` once you are happy. The rehearsals below are also still owed.
+
+The next deploy refuses to touch the host until its `docker-compose.prod.yml` matches
+`docker/production/compose.sha256`. It stops before any write, so pushing first is safe, but the
+deploy fails until this is done. In a quiet window, with no media job running:
+
+1. **Reconcile.** Diff the host file against the repository's previous version
+   (`git show HEAD~1:docker-compose.prod.yml`, or the commit before `scripts/release.sh` landed),
+   paying most attention to the persistent mounts. Fold any host-only difference that matters
+   into the repository before staging. Note whether `.env.production` sets `IMAGE_TAG`; it is
+   now unused.
+2. **Record dependency versions** for D2's pins:
+   `docker compose -f docker-compose.prod.yml --env-file .env.production images mysql redis caddy`
+   (pins land in a later staged change, with a verified backup before any MySQL change).
+3. **Stage.** Copy the repository's `docker-compose.prod.yml` to `/srv/crockenhill/` and check
+   `sha256sum docker-compose.prod.yml` against `docker/production/compose.sha256`.
+4. **Write `releases/running.env`** for the release now running, so manual Compose commands and
+   the Production Audit workflow keep working until the first new release rewrites it:
+
+   ```bash
+   cd /srv/crockenhill && mkdir -p releases
+   c=$(docker ps -q --filter label=com.docker.compose.service=app | head -n1)
+   sha=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$c" | sed -n 's/^APP_RELEASE_IDENTIFIER=//p')
+   digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$(docker inspect --format '{{.Image}}' "$c")" | sed -n 's|^ghcr.io/garethclarridge/crockenhill@||p' | head -n1)
+   printf 'APP_IMAGE_DIGEST=%s\nRELEASE_SHA=%s\n' "$digest" "$sha" > releases/running.env
+   ```
+
+5. **Push.** The first release seeds `releases/known-good.env` from the verified running
+   release, so a rollback target exists from then on.
+
+From now on, the Compose commands elsewhere in this file need `--env-file releases/running.env`
+after `--env-file .env.production`.
+
+Rehearsals still owed, each recorded in the plan against its slice: two builds finishing in
+reverse order and a re-run of an old run (D1). Dependency container IDs unchanged through a
+deploy and a rollback (D2). A forced failed check promoting nothing, plus five-run timings
+before and after (D4). A previous image starting with registry access disabled (D5). A failed
+backup, a failed post-swap canary and a confirmed rollback against the migrated schema (D6).
+
+---
+
+## Not on this list
+
+The old Resemblyzer profiles are not re-enrolled: the ECAPA library (item 9) replaced them.

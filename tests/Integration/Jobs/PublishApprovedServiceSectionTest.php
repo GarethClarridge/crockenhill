@@ -4,22 +4,26 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Jobs;
 
+use App\Enums\AudioProfile;
+use App\Enums\MediaOutputKind;
 use App\Enums\PreacherSource;
-use App\Enums\SermonContentType;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
+use App\Enums\TalkType;
 use App\Jobs\PublishApprovedServiceSection;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
-use App\Services\ChurchService\SectionPublication\SermonPublicationHandler;
+use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
 use App\Services\Sermon\SermonCreationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\PublicationCandidateFixture;
 use Tests\TestCase;
 
 class PublishApprovedServiceSectionTest extends TestCase
@@ -36,7 +40,7 @@ class PublishApprovedServiceSectionTest extends TestCase
             'media-processing.storage.sermon_disk' => 'public',
             'media-processing.section_publishing.enabled' => true,
             'media-processing.section_publishing.handlers' => [
-                'welcome' => SermonPublicationHandler::class,
+                'welcome' => TalkPublicationHandler::class,
             ],
         ]);
 
@@ -57,6 +61,7 @@ class PublishApprovedServiceSectionTest extends TestCase
             'title' => "Children's Talk",
         ]);
         $section->metadata = array_merge($section->metadata?->toArray() ?? [], [
+            'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
             'publication' => [
                 'approved_signature' => $section->classificationSignature(),
                 'approved_at' => now()->toIso8601String(),
@@ -95,6 +100,122 @@ class PublishApprovedServiceSectionTest extends TestCase
     }
 
     #[Test]
+    public function it_publishes_an_approved_talk_from_a_service_recorded_as_sound(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+
+        config([
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => [
+                'welcome' => TalkPublicationHandler::class,
+            ],
+        ]);
+
+        $processingLog = MediaProcessingLog::factory()->audio()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'extracted_date' => '2008-05-11',
+            'extracted_service' => SermonService::Morning->value,
+        ]);
+
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $processingLog->id,
+            'section_type' => ServiceSectionType::Welcome->value,
+            'publication_status' => ServiceSectionPublicationStatus::Approved->value,
+            'output_media_kind' => MediaOutputKind::Audio,
+            'extracted_audio_path' => 'section-publications/12/section-12.mp3',
+            'start_time' => 500.0,
+            'end_time' => 900.0,
+            'duration' => 400.0,
+            'title' => "Children's Talk",
+        ]);
+        $section->metadata = array_merge($section->metadata?->toArray() ?? [], [
+            'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
+            'publication' => [
+                'approved_signature' => $section->classificationSignature(),
+                'approved_at' => now()->toIso8601String(),
+            ],
+        ]);
+        $section->save();
+
+        Storage::disk('public')->put('section-publications/12/section-12.mp3', 'audio');
+
+        $createdSermon = Sermon::factory()->create();
+        $sermonCreationService = $this->createMock(SermonCreationService::class);
+        $sermonCreationService->expects($this->once())->method('createSermon')->willReturn($createdSermon);
+        $this->instance(SermonCreationService::class, $sermonCreationService);
+
+        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+
+        $section->refresh();
+        $this->assertSame(ServiceSectionPublicationStatus::Published, $section->publication_status);
+        $this->assertSame($createdSermon->id, $section->published_sermon_id);
+        $this->assertNull($section->extracted_video_path);
+    }
+
+    #[Test]
+    public function an_approved_song_marked_as_a_played_recording_does_not_publish(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->create();
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Song,
+            'publication_status' => ServiceSectionPublicationStatus::Approved,
+            'metadata' => ['played_recording' => ['partners' => [123]]],
+        ]);
+
+        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+
+        $this->assertNotSame(ServiceSectionPublicationStatus::Published, $section->fresh()->publication_status);
+        $this->assertDatabaseMissing('song_videos', ['service_section_id' => $section->id]);
+    }
+
+    /**
+     * An approval queued before the section's re-cut failed (or made from a page opened before it)
+     * must not publish the earlier files: the section goes back to approval with the repair outstanding.
+     */
+    #[Test]
+    public function an_approved_talk_whose_replacement_cut_then_failed_returns_to_approval_unpublished(): void
+    {
+        Storage::fake('public');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+        Storage::disk('public')->put('section-publications/31/video.mp4', 'video');
+        Storage::disk('public')->put('section-publications/31/section-31.mp3', 'audio');
+        $run = MediaProcessingLog::factory()->livestream()->create(['extracted_date' => '2026-05-10', 'extracted_service' => SermonService::Morning->value]);
+        $section = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'publication_status' => ServiceSectionPublicationStatus::Approved,
+            'extracted_video_path' => 'section-publications/31/video.mp4',
+            'extracted_audio_path' => 'section-publications/31/section-31.mp3',
+            'metadata' => [
+                'talk_speaker' => ['reviewed' => ['preacher_id' => null, 'preacher_name' => 'Visiting Speaker', 'source' => 'manual', 'confidence' => null]],
+                'talk_type' => ['reviewed' => ['value' => TalkType::ChildrensTalk->value]],
+                'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
+                'publication_candidate_extraction_blocked' => ['reason' => 'cut_plan_invalid', 'plan_violations' => [['kind' => 'edge_unresolved', 'section_ids' => [31]]]],
+            ],
+        ]);
+        $section->metadata = array_merge($section->metadata?->toArray() ?? [], [
+            'publication' => ['approved_signature' => $section->classificationSignature(), 'approved_at' => now()->toIso8601String()],
+        ]);
+        $section->save();
+
+        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+
+        $section->refresh();
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->publication_status);
+        $this->assertNull($section->published_sermon_id);
+        $this->assertSame(0, Sermon::query()->count());
+        Storage::disk('public')->assertExists('section-publications/31/video.mp4');
+
+        // Replaying the job publishes nothing either: the section is no longer approved.
+        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->refresh()->publication_status);
+        $this->assertSame(0, Sermon::query()->count());
+    }
+
+    #[Test]
     public function it_is_a_no_op_for_non_approved_sections(): void
     {
         Storage::fake('public');
@@ -103,7 +224,7 @@ class PublishApprovedServiceSectionTest extends TestCase
             'media-processing.storage.sermon_disk' => 'public',
             'media-processing.section_publishing.enabled' => true,
             'media-processing.section_publishing.handlers' => [
-                'welcome' => SermonPublicationHandler::class,
+                'welcome' => TalkPublicationHandler::class,
             ],
         ]);
 
@@ -146,7 +267,7 @@ class PublishApprovedServiceSectionTest extends TestCase
             'media-processing.storage.sermon_disk' => 'public',
             'media-processing.section_publishing.enabled' => true,
             'media-processing.section_publishing.handlers' => [
-                'welcome' => SermonPublicationHandler::class,
+                'welcome' => TalkPublicationHandler::class,
             ],
         ]);
 
@@ -164,6 +285,7 @@ class PublishApprovedServiceSectionTest extends TestCase
             'metadata' => [
                 'confidence_level' => 'high',
                 'classification_mode' => 'openlp_aligned',
+                'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
                 'publication' => [
                     'approved_signature' => 'outdated-signature',
                     'approved_at' => now()->subMinute()->toIso8601String(),
@@ -178,14 +300,11 @@ class PublishApprovedServiceSectionTest extends TestCase
         $sermonCreationService->expects($this->never())->method('createSermon');
         $this->instance(SermonCreationService::class, $sermonCreationService);
 
-        $job = new PublishApprovedServiceSection($section->id);
+        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Section classification changed since approval');
-
-        $job->handle(
-            app(SectionPublicationHandlerFactory::class),
-        );
+        // Back to approval rather than a failed job that leaves it approved with nothing to retry it.
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->fresh()->publication_status);
+        $this->assertNull($section->fresh()->published_sermon_id);
     }
 
     #[Test]
@@ -194,7 +313,7 @@ class PublishApprovedServiceSectionTest extends TestCase
         config([
             'media-processing.section_publishing.enabled' => true,
             'media-processing.section_publishing.handlers' => [
-                'childrens_talk' => SermonPublicationHandler::class,
+                'short_talk' => TalkPublicationHandler::class,
             ],
         ]);
 
@@ -230,7 +349,7 @@ class PublishApprovedServiceSectionTest extends TestCase
             'media-processing.storage.sermon_disk' => 'public',
             'media-processing.section_publishing.enabled' => true,
             'media-processing.section_publishing.handlers' => [
-                'childrens_talk' => SermonPublicationHandler::class,
+                'short_talk' => TalkPublicationHandler::class,
             ],
         ]);
 
@@ -243,7 +362,7 @@ class PublishApprovedServiceSectionTest extends TestCase
 
         $section = ServiceSection::factory()->create([
             'media_processing_log_id' => $processingLog->id,
-            'section_type' => ServiceSectionType::ChildrensTalk,
+            'section_type' => ServiceSectionType::ShortTalk,
             'publication_status' => ServiceSectionPublicationStatus::Approved->value,
             'extracted_video_path' => 'sermons/sections/13/video.mp4',
             'extracted_audio_path' => 'sermons/audio/section-13.mp3',
@@ -252,7 +371,8 @@ class PublishApprovedServiceSectionTest extends TestCase
             'duration' => 480.0,
             'title' => "Children's Talk",
             'metadata' => [
-                'childrens_talk_speaker' => [
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
+                'talk_speaker' => [
                     'reviewed' => [
                         'preacher_id' => $preacher->id,
                         'preacher_name' => $preacher->name,
@@ -263,6 +383,7 @@ class PublishApprovedServiceSectionTest extends TestCase
             ],
         ]);
         $section->metadata = array_merge($section->metadata?->toArray() ?? [], [
+            'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
             'publication' => [
                 'approved_signature' => $section->classificationSignature(),
                 'approved_at' => now()->toIso8601String(),
@@ -282,13 +403,13 @@ class PublishApprovedServiceSectionTest extends TestCase
         $sermon = Sermon::query()->findOrFail($section->published_sermon_id);
 
         $this->assertSame(ServiceSectionPublicationStatus::Published, $section->publication_status);
-        $this->assertSame(SermonContentType::ChildrensTalk, $sermon->content_type);
+        $this->assertSame(TalkType::ChildrensTalk, $sermon->content_type);
         $this->assertSame($preacher->id, $sermon->preacher_id);
         $this->assertSame($preacher->name, $sermon->preacher);
     }
 
     #[Test]
-    public function it_requires_a_confirmed_childrens_talk_speaker_before_publishing(): void
+    public function it_requires_a_confirmed_talk_speaker_before_publishing(): void
     {
         Storage::fake('public');
 
@@ -296,7 +417,7 @@ class PublishApprovedServiceSectionTest extends TestCase
             'media-processing.storage.sermon_disk' => 'public',
             'media-processing.section_publishing.enabled' => true,
             'media-processing.section_publishing.handlers' => [
-                'childrens_talk' => SermonPublicationHandler::class,
+                'short_talk' => TalkPublicationHandler::class,
             ],
         ]);
 
@@ -308,12 +429,13 @@ class PublishApprovedServiceSectionTest extends TestCase
 
         $section = ServiceSection::factory()->create([
             'media_processing_log_id' => $processingLog->id,
-            'section_type' => ServiceSectionType::ChildrensTalk,
+            'section_type' => ServiceSectionType::ShortTalk,
             'publication_status' => ServiceSectionPublicationStatus::Approved->value,
             'extracted_video_path' => 'sermons/sections/14/video.mp4',
             'extracted_audio_path' => 'sermons/audio/section-14.mp3',
             'metadata' => [
-                'childrens_talk_speaker' => [
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
+                'talk_speaker' => [
                     'predicted' => [
                         'outcome' => 'ambiguous',
                         'preacher_name' => 'Detected Speaker',
@@ -323,6 +445,7 @@ class PublishApprovedServiceSectionTest extends TestCase
             ],
         ]);
         $section->metadata = array_merge($section->metadata?->toArray() ?? [], [
+            'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
             'publication' => [
                 'approved_signature' => $section->classificationSignature(),
                 'approved_at' => now()->toIso8601String(),
@@ -333,13 +456,76 @@ class PublishApprovedServiceSectionTest extends TestCase
         Storage::disk('public')->put('sermons/sections/14/video.mp4', 'video');
         Storage::disk('public')->put('sermons/audio/section-14.mp3', 'audio');
 
-        $job = new PublishApprovedServiceSection($section->id);
+        (new PublishApprovedServiceSection($section->id))->handle(app(SectionPublicationHandlerFactory::class));
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage("Children's talk speaker must be reviewed before publication");
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->fresh()->publication_status);
+        $this->assertSame(0, Sermon::query()->count());
+    }
 
-        $job->handle(
-            app(SectionPublicationHandlerFactory::class),
-        );
+    /**
+     * The reading cut with a talk publishes inside it, so a hold placed on the reading after the
+     * talk's approval must stop the talk too, and leave it where the operator will see why.
+     */
+    #[Test]
+    public function an_approved_talk_whose_paired_reading_was_then_held_returns_to_approval_unpublished(): void
+    {
+        $talk = $this->approvedTalk();
+        $reading = ServiceSection::factory()->create(['media_processing_log_id' => $talk->media_processing_log_id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 380.0, 'end_time' => 499.0]);
+        $talk->metadata = [...$talk->metadata->toArray(), 'reading_pairing' => ['include' => true, 'reading_section_id' => $reading->id, 'answered_by' => 'operator']];
+        $talk->save();
+        $this->approve($talk);
+        $reading->update(['metadata' => ['review_flags' => ['content_defect_hold']]]);
+
+        (new PublishApprovedServiceSection($talk->id))->handle(app(SectionPublicationHandlerFactory::class));
+
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $talk->fresh()->publication_status);
+        $this->assertSame(0, Sermon::query()->count());
+        Storage::disk('public')->assertExists('section-publications/41/section-41.mp3');
+    }
+
+    /** A testimony publishes only on the operator's consent, which an approval given to another type is not. */
+    #[Test]
+    public function an_approved_talk_retyped_as_a_testimony_returns_to_approval_unpublished(): void
+    {
+        $talk = $this->approve($this->approvedTalk());
+        $talk->metadata = [...$talk->metadata->toArray(), 'talk_type' => ['reviewed' => ['value' => TalkType::Testimony->value, 'source' => 'manual']]];
+        $talk->save();
+
+        (new PublishApprovedServiceSection($talk->id))->handle(app(SectionPublicationHandlerFactory::class));
+
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $talk->fresh()->publication_status);
+        $this->assertSame(0, Sermon::query()->count());
+    }
+
+    private function approvedTalk(): ServiceSection
+    {
+        Storage::fake('public');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+        Storage::disk('public')->put('section-publications/41/video.mp4', 'video');
+        Storage::disk('public')->put('section-publications/41/section-41.mp3', 'audio');
+        $run = MediaProcessingLog::factory()->livestream()->create(['extracted_date' => '2026-05-10', 'extracted_service' => SermonService::Morning->value]);
+
+        return ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'publication_status' => ServiceSectionPublicationStatus::Approved,
+            'extracted_video_path' => 'section-publications/41/video.mp4',
+            'extracted_audio_path' => 'section-publications/41/section-41.mp3',
+            'start_time' => 500.0,
+            'end_time' => 700.0,
+            'metadata' => [
+                'talk_speaker' => ['reviewed' => ['preacher_id' => null, 'preacher_name' => 'Visiting Speaker', 'source' => 'manual', 'confidence' => null]],
+                'talk_type' => ['reviewed' => ['value' => TalkType::ChildrensTalk->value, 'source' => 'manual']],
+                'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
+            ],
+        ]);
+    }
+
+    private function approve(ServiceSection $section): ServiceSection
+    {
+        $section->metadata = [...$section->metadata->toArray(), 'publication' => ['approved_signature' => $section->classificationSignature(), 'approved_at' => now()->toIso8601String()]];
+        $section->save();
+
+        return $section;
     }
 }

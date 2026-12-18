@@ -1,8 +1,15 @@
 <x-admin.page
     title="Choose sermon segment"
-    description="Confirm which speech segment contains the sermon so processing can continue."
+    :description="$requiresReview
+        ? 'Confirm which speech segment contains the sermon so processing can continue.'
+        : 'This run has no segment to choose. Its questions are answered on the service page.'"
 >
     <x-slot:actions>
+        @if($processingLog->church_service_id !== null)
+            <x-button :link="route('admin.services.show', $processingLog->church_service_id)" variant="primary" icon="arrow-right" iconPosition="trailing" inline>
+                Open the service
+            </x-button>
+        @endif
         <x-button link="{{ route('admin.services.upload-recording') }}" variant="outline" inline>
             Back to recording upload
         </x-button>

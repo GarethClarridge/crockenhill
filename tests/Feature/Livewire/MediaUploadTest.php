@@ -10,21 +10,27 @@ use App\Enums\SermonService;
 use App\Enums\UploadState;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
+use App\Jobs\ClassifyServiceAudio;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\CreateSermonTranscriptFromService;
 use App\Jobs\DetectServiceStructure;
-use App\Jobs\EnhanceAudio;
+use App\Jobs\ExtendSongsOverOwnLyrics;
 use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateThumbnail;
 use App\Jobs\IdentifySpeaker;
+use App\Jobs\MarkPlayedRecordings;
 use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\MergeSongContinuations;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\ProjectLivestreamServiceStructure;
+use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\ProposeSectionTalkTypes;
+use App\Jobs\PublishWeeklySermon;
 use App\Jobs\SendCompletionNotification;
 use App\Jobs\SubmitToProcessing;
 use App\Jobs\TranscribeFullService;
+use App\Jobs\TranscribeOutputEdges;
 use App\Livewire\Admin\MediaUpload;
 use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
@@ -143,23 +149,23 @@ class MediaUploadTest extends TestCase
     {
         $this->actingAs($this->admin);
 
-        // When Idle/No errors
-        Livewire::test(MediaUpload::class)
-            ->set('mediaType', 'audio')
-            ->assertSeeHtml('id="media-file-help"')
-            ->assertSee('aria-describedby="media-file-help"', false)
-            ->assertDontSee('aria-invalid="true"', false);
-
-        // When file validation fails
         $invalidFile = UploadedFile::fake()->create('test.txt', 100);
+
         Livewire::test(MediaUpload::class)
             ->set('mediaType', 'audio')
+            ->assertSeeHtml('id="media-file-size"')
+            ->assertSeeHtml('id="media-file-formats"')
+            ->assertSeeHtml('aria-describedby="media-file-size media-file-formats"')
+            ->assertDontSeeHtml('aria-invalid="true"')
             ->set('mediaFile', $invalidFile)
+            ->assertSeeHtml('id="media-file-selected"')
+            ->assertSeeHtml('id="media-file-ready"')
+            ->assertSeeHtml('aria-describedby="media-file-selected media-file-ready"')
             ->call('uploadComplete')
             ->assertHasErrors(['mediaFile'])
             ->assertSeeHtml('id="media-file-error"')
-            ->assertSee('aria-describedby="media-file-help media-file-error"', false)
-            ->assertSee('aria-invalid="true"', false);
+            ->assertSeeHtml('aria-describedby="media-file-size media-file-formats media-file-error"')
+            ->assertSeeHtml('aria-invalid="true"');
     }
 
     #[Test]
@@ -229,6 +235,41 @@ class MediaUploadTest extends TestCase
             ->call('uploadComplete')
             ->assertSet('processingId', $expectedId)
             ->assertSet('status', UploadState::Processing);
+    }
+
+    #[Test]
+    public function it_marks_an_audio_upload_as_a_whole_service_when_asked(): void
+    {
+        $this->actingAs($this->admin);
+
+        $expectedId = '00000000-0000-0000-0000-000000000322';
+        $mockProcessor = $this->createMock(UnifiedMediaProcessor::class);
+        $mockProcessor->expects($this->once())
+            ->method('process')
+            ->with('audio', $this->isInstanceOf(UploadedFile::class), null, ['processing_intent' => 'whole_service'], SermonService::Evening)
+            ->willReturn(ProcessingResult::success($expectedId, 'Started'));
+        $this->app->instance(UnifiedMediaProcessor::class, $mockProcessor);
+
+        Livewire::test(MediaUpload::class)
+            ->set('mediaType', 'audio')
+            ->assertSee('Whole service')
+            ->set('wholeService', true)
+            ->set('mediaFile', UploadedFile::fake()->create('service.mp3', 2048, 'audio/mpeg'))
+            ->call('uploadComplete')
+            ->assertSet('processingId', $expectedId);
+    }
+
+    #[Test]
+    public function changing_away_from_audio_clears_the_whole_service_choice(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(MediaUpload::class)
+            ->set('mediaType', 'audio')
+            ->set('wholeService', true)
+            ->set('mediaType', 'video')
+            ->assertSet('wholeService', false)
+            ->assertDontSee('Whole service');
     }
 
     #[Test]
@@ -567,21 +608,27 @@ class MediaUploadTest extends TestCase
         Bus::assertChained([
             AnalyzeSegments::class,
             TranscribeFullService::class,
+            ClassifyServiceAudio::class,
             DetectServiceStructure::class,
             ProjectLivestreamServiceStructure::class,
             MatchSongsFromTranscript::class,
             MergeSongContinuations::class,
+            ExtendSongsOverOwnLyrics::class,
             ProjectLivestreamServiceStructure::class,
+            MarkPlayedRecordings::class,
+            ProposeSectionTalkTypes::class,
+            TranscribeOutputEdges::class,
             ExtractSermon::class,
             SubmitToProcessing::class,
-            EnhanceAudio::class,
             IdentifySpeaker::class,
             CreateSermonTranscriptFromService::class,
             ProcessTranscriptWithAI::class,
             AssessSermonVideoQuality::class,
             GenerateThumbnail::class,
             PrepareSectionPublicationCandidates::class,
+            PublishWeeklySermon::class,
             SendCompletionNotification::class,
+            PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,
         ]);
     }

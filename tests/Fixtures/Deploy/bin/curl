@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Fake host-side curl for the deploy-script tests: the public canaries. Writes
+# $FAKE_CANARY_BODY to the -o file and prints $FAKE_CANARY_STATUS for -w.
+set -u
+
+printf 'curl %s\n' "$*" >>"${FAKE_DOCKER_LOG:-/dev/null}"
+
+out=/dev/null
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+
+printf '%s' "${FAKE_CANARY_BODY:-ok}" >"$out"
+printf '%s' "${FAKE_CANARY_STATUS:-200}"

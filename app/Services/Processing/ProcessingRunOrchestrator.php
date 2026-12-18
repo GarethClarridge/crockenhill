@@ -4,14 +4,31 @@ declare(strict_types=1);
 
 namespace App\Services\Processing;
 
+use App\Actions\RedetectForCorpusRerun;
 use App\Contracts\ProvidesSafeMessage;
+use App\Data\HistoricStagingContext;
 use App\Data\ProcessingResult;
+use App\Enums\HistoricImportOperationState;
 use App\Enums\ProcessingStatus;
+use App\Enums\ProcessingStep;
+use App\Enums\StructureRedetectionGrounds;
+use App\Jobs\AwaitHistoricSermonVideoStorage;
+use App\Jobs\CleanupTemporaryFiles;
+use App\Jobs\ExtractSermon;
+use App\Jobs\PromoteHistoricAssets;
+use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\Structure\EnsembleReviewGate;
+use App\Services\HistoricMedia\HistoricPassInFlightProbe;
+use App\Services\HistoricMedia\HistoricProcessingThroughput;
+use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Media\Video\VideoStorageService;
+use Carbon\CarbonInterface;
 use Illuminate\Bus\Batch;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Central dispatcher and state manager for media processing runs.
@@ -25,12 +42,26 @@ use Illuminate\Support\Facades\Log;
  */
 class ProcessingRunOrchestrator
 {
+    /** @var list<string> */
+    private const HistoricTailSteps = [
+        'notification_sent',
+        'notification_skipped',
+        'notification_failed',
+        'notification_failed_permanently',
+        'promoting_historic_assets',
+        'cleanup',
+    ];
+
+    private const DefaultHistoricTailRecoveryStaleAfterSeconds = 3600;
+
     public function __construct(
         private readonly ProcessingPipelineBuilder $pipelineBuilder,
         private readonly ProcessingPhaseRegistry $phaseRegistry,
         private readonly ProcessingPhaseResetService $phaseResetService,
         private readonly MediaProcessingRunTransitionService $processingRunTransitions,
         private readonly VideoStorageService $videoStorageService,
+        private readonly HistoricProcessingThroughput $historicProcessingThroughput,
+        private readonly HistoricStagingContextRegistry $stagingContextRegistry,
     ) {}
 
     /**
@@ -45,32 +76,64 @@ class ProcessingRunOrchestrator
      * @throws \InvalidArgumentException If the processing pipeline profile is unrecognized
      * @throws \Throwable If dispatching the job chain or batch fails
      */
-    public function start(MediaProcessingLog $processingLog): void
+    /**
+     * @param  bool  $resuming  True when this dispatch is resuming a failed run rather
+     *                          than starting one. Only a resume may adopt the artifacts a
+     *                          previous attempt left behind; a fresh run has none, and a
+     *                          deliberate re-run is asking for the work to be redone.
+     */
+    public function start(MediaProcessingLog $processingLog, bool $resuming = false): void
     {
         match ($processingLog->processingPipelineProfile()) {
             'audio' => $this->dispatchChain(
                 $this->pipelineBuilder->buildAudioPipeline($processingLog),
                 $this->audioQueue(),
-                $processingLog->processing_id,
+                $processingLog,
                 ProcessingRunFailureHandler::PROFILE_AUDIO
             ),
             'video' => $this->dispatchChain(
                 $this->pipelineBuilder->buildDirectVideoPipeline($processingLog),
                 $this->videoQueue(),
-                $processingLog->processing_id,
+                $processingLog,
                 ProcessingRunFailureHandler::PROFILE_VIDEO
             ),
             'video_auto_trim' => $this->dispatchChain(
                 $this->pipelineBuilder->buildAutoTrimVideoPipeline($processingLog),
                 $this->videoQueue(),
-                $processingLog->processing_id,
+                $processingLog,
                 ProcessingRunFailureHandler::PROFILE_VIDEO_AUTO_TRIM
             ),
-            'livestream' => $this->dispatchLivestreamStart($processingLog),
+            'livestream', 'service_audio' => $this->dispatchLivestreamStart(
+                $processingLog,
+                $this->pipelineBuilder->buildLivestreamParallelJobs($processingLog, $resuming),
+                $this->pipelineBuilder->buildLivestreamChainJobs($processingLog, $resuming),
+            ),
             default => throw new \InvalidArgumentException(
                 'Unknown processing pipeline profile: '.$processingLog->processingPipelineProfile()
             ),
         };
+    }
+
+    /**
+     * Start a livestream run from the top, but stop before detection: the corpus re-run's
+     * Tier A round (plan §4.0).
+     *
+     * Transcription runs afresh, as in {@see self::start()}, and the chain ends once the new text
+     * is recorded ({@see ProcessingPipelineBuilder::buildLivestreamTranscriptionOnlyChainJobs()}).
+     * A Tier B round detects it and {@see self::reExtract()} cuts the media, both on the frozen
+     * commit.
+     */
+    public function startTranscriptionRound(MediaProcessingLog $processingLog): void
+    {
+        if (! in_array($processingLog->processingPipelineProfile(), ['livestream', 'service_audio'], true)) {
+            throw new \InvalidArgumentException('Only a livestream run can start a transcription round.');
+        }
+
+        $this->dispatchLivestreamStart(
+            $processingLog,
+            $this->pipelineBuilder->buildLivestreamTranscriptionOnlyParallelJobs($processingLog),
+            $this->pipelineBuilder->buildLivestreamTranscriptionOnlyChainJobs($processingLog),
+        );
     }
 
     /**
@@ -82,25 +145,89 @@ class ProcessingRunOrchestrator
      * @param  MediaProcessingLog  $processingLog  The log record awaiting resumption
      *
      * @throws \InvalidArgumentException If manual review is not supported for this profile
+     *                                   A chain the queue refuses puts the run's hold back before the failure is rethrown: the caller
+     *                                   has already released the hold, and a released run with no chain is otherwise never resumed by
+     *                                   the same answer again (service review backlog plan, December 10 journey 1).
      * @throws \Throwable If dispatching the resumed job chain fails
      */
     public function resumeAfterManualReview(MediaProcessingLog $processingLog): void
     {
+        $stagingContext = $processingLog->historicStagingContext();
+
+        try {
+            if ($stagingContext instanceof HistoricStagingContext) {
+                $this->stagingContextRegistry->within($stagingContext, fn () => $this->dispatchPostReviewChain($processingLog));
+
+                return;
+            }
+
+            $this->dispatchPostReviewChain($processingLog);
+        } catch (\Throwable $exception) {
+            $this->processingRunTransitions->reinstateManualReview($processingLog);
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * The chain is serialised with the staging context active at dispatch, so a historic run resumed
+     * from outside its batch must enter that context first or its workers look for the run's
+     * retained source under the plain temp root.
+     */
+    private function dispatchPostReviewChain(MediaProcessingLog $processingLog): void
+    {
         match ($processingLog->processingPipelineProfile()) {
-            'livestream' => $this->dispatchChain(
+            'livestream', 'service_audio' => $this->dispatchChain(
                 $this->pipelineBuilder->buildLivestreamPostReviewChainJobs($processingLog),
                 $this->livestreamQueue(),
-                $processingLog->processing_id,
+                $processingLog,
                 ProcessingRunFailureHandler::PROFILE_LIVESTREAM
             ),
             'video_auto_trim' => $this->dispatchChain(
                 $this->pipelineBuilder->buildAutoTrimVideoPostReviewChainJobs($processingLog),
                 $this->videoQueue(),
-                $processingLog->processing_id,
+                $processingLog,
                 ProcessingRunFailureHandler::PROFILE_VIDEO_AUTO_TRIM
             ),
             default => throw new \InvalidArgumentException('Manual sermon review is only available for segmentation-style processing runs.'),
         };
+    }
+
+    /**
+     * Finish a run whose service genuinely held no sermon.
+     *
+     * The detector asserted the absence and the deterministic gate accepted the
+     * structure, so the sections are real and the run has done its work; it just
+     * has no sermon to extract. Dispatching the custody tail through the same
+     * machinery as every other chain keeps the historic per-stage queue routing
+     * and the failure handler intact, which a bare `dispatch()` would lose.
+     *
+     * The service is still held unconfirmed: the run keeps its source until an
+     * operator approves the occasion, and nothing about the absence reaches a
+     * public surface before then (D1, 2026-09-03).
+     */
+    public function concludeWithoutSermon(MediaProcessingLog $processingLog): void
+    {
+        $this->dispatchChain(
+            $this->pipelineBuilder->buildSermonlessServiceChainJobs($processingLog),
+            $this->queueForPipeline($processingLog->processingPipelineProfile()),
+            $processingLog,
+            $this->failureProfileForPipeline($processingLog->processingPipelineProfile()),
+        );
+    }
+
+    /**
+     * Finish a run whose sermon a better recording of the same service already holds: its
+     * song clips are prepared and its custody tail runs, but no sermon of its own is made.
+     */
+    public function concludeWithAdoptedSermon(MediaProcessingLog $processingLog): void
+    {
+        $this->dispatchChain(
+            $this->pipelineBuilder->buildAdoptedSermonServiceChainJobs($processingLog),
+            $this->queueForPipeline($processingLog->processingPipelineProfile()),
+            $processingLog,
+            $this->failureProfileForPipeline($processingLog->processingPipelineProfile()),
+        );
     }
 
     /**
@@ -118,22 +245,10 @@ class ProcessingRunOrchestrator
     public function retry(MediaProcessingLog $processingLog): ProcessingResult
     {
         try {
-            if (! $processingLog->status->isRetryable()) {
-                return ProcessingResult::failure(
-                    processingId: $processingLog->processing_id,
-                    message: 'Processing is not in failed or cancelled state',
-                    errorCode: 'PROCESSING_NOT_FAILED'
-                );
-            }
-
-            /** @var RetryPlan $retryPlan */
-            $retryPlan = $this->phaseRegistry->retryPlanFor($processingLog);
-
-            return match ($retryPlan['action']) {
-                'dispatch_chain', 'dispatch_livestream_chain' => $this->retryWithChainFromPlan($processingLog, $retryPlan),
-                'restart_livestream' => $this->restartLivestream($processingLog),
-                'manual_review' => $this->markForManualReviewFromPlan($processingLog, $retryPlan),
-            };
+            return $this->withRecordedStagingContext(
+                $processingLog,
+                fn (): ProcessingResult => $this->runRetry($processingLog),
+            );
         } catch (\Throwable $exception) {
             Log::error('Failed to retry processing run', [
                 'processing_id' => $processingLog->processing_id,
@@ -151,6 +266,655 @@ class ProcessingRunOrchestrator
                 errorCode: 'RETRY_FAILED'
             );
         }
+    }
+
+    /**
+     * Recover only the promotion and cleanup tail of an interrupted historic run.
+     *
+     * This is deliberately separate from {@see self::retry()}: a stale processing
+     * row is not a failed run, and retrying it through the phase registry could
+     * repeat paid or otherwise irreversible stages. The caller must name the
+     * immutable operation that owns the run; both the foreign key and the
+     * operation identity recorded in the run metadata are checked before the two
+     * idempotent tail jobs are dispatched.
+     */
+    public function recoverHistoricTail(
+        MediaProcessingLog $processingLog,
+        HistoricImportOperation $operation,
+    ): ProcessingResult {
+        return $this->withRecordedStagingContext($processingLog, function () use ($processingLog, $operation): ProcessingResult {
+            return DB::transaction(function () use ($processingLog, $operation): ProcessingResult {
+                $lockedLog = MediaProcessingLog::query()
+                    ->whereKey($processingLog->getKey())
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $lockedLog instanceof MediaProcessingLog) {
+                    return ProcessingResult::failure(
+                        processingId: $processingLog->processing_id,
+                        message: 'The processing run disappeared before recovery could be claimed.',
+                        errorCode: 'HISTORIC_TAIL_RUN_MISSING',
+                    );
+                }
+
+                $metadata = $lockedLog->processing_metadata?->toArray() ?? [];
+                $claim = $metadata['historic_tail_recovery'] ?? null;
+                $validationError = $this->historicTailValidationError(
+                    $lockedLog,
+                    $operation,
+                    checkStaleness: $claim === null,
+                    allowFailedRetry: $claim !== null,
+                );
+
+                if ($validationError !== null) {
+                    return ProcessingResult::failure(
+                        processingId: $lockedLog->processing_id,
+                        message: $validationError['message'],
+                        errorCode: $validationError['code'],
+                    );
+                }
+
+                if ($claim !== null) {
+                    if (! is_array($claim)
+                        || ($claim['operation_id'] ?? null) !== $operation->operation_id
+                        || ($claim['processing_id'] ?? null) !== $lockedLog->processing_id) {
+                        return ProcessingResult::failure(
+                            processingId: $lockedLog->processing_id,
+                            message: 'The processing run has an invalid or foreign historic tail recovery claim.',
+                            errorCode: 'HISTORIC_TAIL_CLAIM_MISMATCH',
+                        );
+                    }
+
+                    // A claim on a run that is still processing means the chain it
+                    // dispatched is genuinely in flight; do not duplicate it.
+                    if ($lockedLog->status === ProcessingStatus::Processing) {
+                        return ProcessingResult::success(
+                            processingId: $lockedLog->processing_id,
+                            message: 'Historic promotion and cleanup tail was already claimed; no duplicate chain dispatched.',
+                            statusUrl: route('api.media.processing.status', ['processingId' => $lockedLog->processing_id]),
+                            details: ['already_claimed' => true],
+                        );
+                    }
+
+                    // The run failed under its own claim, so that attempt has
+                    // settled and nothing is in flight. Re-claiming is what makes
+                    // AwaitHistoricSermonVideoStorage's promise true: it fails a
+                    // run precisely so that the tail stays recoverable.
+                    $this->processingRunTransitions->markAsReopened(
+                        $lockedLog,
+                        $lockedLog->current_step,
+                    );
+                    $lockedLog->refresh();
+                    $metadata = $lockedLog->processing_metadata?->toArray() ?? [];
+                }
+
+                $metadata['historic_tail_recovery'] = [
+                    'operation_id' => $operation->operation_id,
+                    'processing_id' => $lockedLog->processing_id,
+                    'job_key' => $lockedLog->historicImportJobKey(),
+                    'claimed_at' => now()->toISOString(),
+                ];
+                $lockedLog->forceFill(['processing_metadata' => $metadata])->save();
+
+                $pipeline = $lockedLog->processingPipelineProfile();
+                $this->dispatchChain(
+                    [
+                        new AwaitHistoricSermonVideoStorage($lockedLog),
+                        new PromoteHistoricAssets($lockedLog),
+                        new CleanupTemporaryFiles($lockedLog),
+                    ],
+                    $this->queueForPipeline($pipeline),
+                    $lockedLog,
+                    $this->failureProfileForPipeline($pipeline),
+                );
+
+                return ProcessingResult::success(
+                    processingId: $lockedLog->processing_id,
+                    message: 'Historic promotion and cleanup tail dispatched.',
+                    statusUrl: route('api.media.processing.status', ['processingId' => $lockedLog->processing_id]),
+                );
+            });
+        });
+    }
+
+    /**
+     * Re-cut a finished run's sermon from the structure it already has.
+     *
+     * Confirming or correcting a service's structure changes where the sermon
+     * starts and ends, so the published audio has to be rebuilt — but the
+     * transcript, RMS log and sections are all still right, and re-running
+     * detection would spend an LLM call to produce a different answer, since the
+     * detector is not deterministic across passes. So this resumes at the
+     * extraction phase, exactly as a retry from that phase would.
+     *
+     * Unlike {@see self::retry()} it accepts a completed run: that is the whole
+     * point. It refuses one whose source media has already been cleaned up, which
+     * is the common case for a run that finished — see the command for what an
+     * operator can do about that.
+     */
+    /**
+     * Re-derive a completed run's service structure from its corrected transcript.
+     *
+     * Structure detection reads the full-service transcript. A run whose
+     * transcript was unobservable in places had its sections drawn over that
+     * void — either as a low-confidence placeholder spanning it, or as no
+     * section at all — and once recovery restores the speech, those boundaries
+     * describe evidence the run no longer holds.
+     *
+     * Deliberately separate from {@see self::retry()}, for the reason
+     * {@see self::recoverHistoricTail()} is: `retry()` refuses anything that is
+     * not failed or cancelled, and these runs are *completed*. Widening that
+     * guard would let every caller of `retry()` — the admin retry button
+     * included — re-open a terminal run. This entry point states the one case
+     * where that is intended and checks it here.
+     *
+     * The run leaves `completed` while the chain runs and is completed again by
+     * it. That is the cost of this operation: an interrupted chain leaves a run
+     * that was finished in a failed state, so the caller is expected to have
+     * recorded what it replaced.
+     *
+     * Transcription is not repeated — it precedes this phase — so the corrected
+     * transcript is exactly what detection reads. Everything after it is:
+     * extraction re-cuts the sermon media, and analysis is re-derived.
+     *
+     * The corpus re-run (plan §4.0) uses the same entry point on different
+     * grounds: the transcript is unchanged and the detection code is not.
+     */
+    public function redetectServiceStructure(
+        MediaProcessingLog $processingLog,
+        StructureRedetectionGrounds $grounds = StructureRedetectionGrounds::RecoveredTranscript,
+    ): ProcessingResult {
+        try {
+            return $this->withRecordedStagingContext($processingLog, function () use ($processingLog, $grounds): ProcessingResult {
+                $error = $this->structureRedetectionValidationError($processingLog, $grounds);
+
+                if ($error !== null) {
+                    return ProcessingResult::failure(
+                        processingId: $processingLog->processing_id,
+                        message: $error['message'],
+                        errorCode: $error['code'],
+                    );
+                }
+
+                $plan = $this->phaseRegistry->structureRedetectionPlanFor($processingLog);
+
+                if ($plan === null) {
+                    return ProcessingResult::failure(
+                        processingId: $processingLog->processing_id,
+                        message: 'This run has no structure detection phase to resume from.',
+                        errorCode: 'NO_DETECTION_PHASE'
+                    );
+                }
+
+                // A corpus re-run round stops before extraction (plan §4.0): it is repeated
+                // after every detector fix, and the frozen commit's re-extraction cuts the
+                // media once.
+                $detectionOnly = $grounds === StructureRedetectionGrounds::CorpusRerun;
+
+                if (! $detectionOnly) {
+                    // Extraction follows detection and will re-cut media this run has
+                    // already published; without this the store step refuses.
+                    $processingLog->markAsReExtraction();
+                }
+
+                Log::info('Re-deriving service structure', [
+                    'processing_id' => $processingLog->processing_id,
+                    'historic_import_operation_id' => $processingLog->historic_import_operation_id,
+                    'grounds' => $grounds->value,
+                    'detection_only' => $detectionOnly,
+                ]);
+
+                return $this->retryWithChainFromPlan($processingLog->fresh() ?? $processingLog, $plan, $detectionOnly);
+            });
+        } catch (\Throwable $exception) {
+            Log::error('Failed to re-derive service structure', [
+                'processing_id' => $processingLog->processing_id,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return ProcessingResult::failure(
+                processingId: $processingLog->processing_id,
+                message: 'Failed to re-derive service structure: '.$exception->getMessage(),
+                errorCode: 'STRUCTURE_REDETECTION_FAILED'
+            );
+        }
+    }
+
+    /**
+     * Why this run may not be re-detected, or null when it may — for a caller
+     * that wants to report before dispatching.
+     *
+     * Runs inside the run's staging context, because the source check does.
+     *
+     * @return array{code: string, message: string}|null
+     */
+    public function structureRedetectionRefusal(
+        MediaProcessingLog $processingLog,
+        StructureRedetectionGrounds $grounds = StructureRedetectionGrounds::RecoveredTranscript,
+    ): ?array {
+        $context = $processingLog->historicStagingContext();
+        $check = fn (): ?array => $this->structureRedetectionValidationError($processingLog, $grounds);
+
+        // Mirrors withRecordedStagingContext(): a run that records no context and
+        // claims no batch resolves its keys as configured, and only a run that
+        // claims a batch without an active context cannot be resolved at all.
+        if (! $context instanceof HistoricStagingContext) {
+            if ($processingLog->historicImportJobKey() !== null && ! $this->stagingContextRegistry->isActive()) {
+                return [
+                    'code' => 'HISTORIC_STAGING_CONTEXT_MISSING',
+                    'message' => 'This historic run records no staging context, so its retained artifacts cannot be resolved.',
+                ];
+            }
+
+            return $check();
+        }
+
+        try {
+            return $this->stagingContextRegistry->within($context, $check);
+        } catch (\Throwable $exception) {
+            return ['code' => 'STAGING_CONTEXT_UNAVAILABLE', 'message' => $exception->getMessage()];
+        }
+    }
+
+    /**
+     * Why this run may not be re-detected, or null when it may.
+     *
+     * Narrow on purpose. On recovered-transcript grounds the transcript-replay
+     * stamp is the load-bearing check: it is the evidence that this run's
+     * transcript actually changed after its structure was projected, so the set
+     * can only ever be runs a recovery replay touched. On corpus re-run grounds
+     * the caller proves membership of a snapshotted batch
+     * ({@see RedetectForCorpusRerun}). Neither is a general
+     * "re-run a completed run" facility.
+     *
+     * @return array{code: string, message: string}|null
+     */
+    private function structureRedetectionValidationError(MediaProcessingLog $processingLog, StructureRedetectionGrounds $grounds): ?array
+    {
+        if ($processingLog->historic_import_operation_id === null) {
+            return ['code' => 'NOT_HISTORIC_RUN', 'message' => 'Structure re-detection is a historic-import operation.'];
+        }
+
+        if ($processingLog->isRetired() || $processingLog->superseded_at !== null) {
+            return ['code' => 'RUN_RETIRED', 'message' => 'A retired or superseded run holds no structure worth re-deriving.'];
+        }
+
+        /**
+         * A failed run belongs here as much as a completed one, and for a
+         * plainer reason: there is nothing to re-open. Run #1035 projected its
+         * structure from a transcript holding 22 words, then failed downstream
+         * at ExtractSermon on "no speech block met the 20-minute threshold" —
+         * a verdict inherited from a projection made against almost nothing.
+         * Its ordinary retry resumes at the extraction phase and re-reads that
+         * same structure, so only re-detection reaches the evidence that
+         * changed. What must stay excluded is a run still in flight.
+         */
+        if (! in_array($processingLog->status, [ProcessingStatus::Completed, ProcessingStatus::Failed], true)) {
+            return [
+                'code' => 'RUN_NOT_SETTLED',
+                'message' => 'Structure re-detection needs a run that has settled; this one is '.$processingLog->status->value.'.',
+            ];
+        }
+
+        // On corpus re-run grounds the transcript is meant to be unchanged: the
+        // detection code is what moved.
+        $refusal = $grounds === StructureRedetectionGrounds::RecoveredTranscript
+            ? $this->recoveredTranscriptRefusal($processingLog)
+            : null;
+
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
+        $source = $processingLog->source_file_path;
+
+        /**
+         * Resolved exactly as {@see ExtractSermon} resolves it, and
+         * only ever from inside the run's staging context: the staging guard
+         * rewrites `temp_disk` to the staging disk and re-roots that at the
+         * batch, so naming a disk here instead of asking the config would report
+         * every retained source as lost.
+         */
+        $tempDisk = (string) config('media-processing.storage.temp_disk', 'local');
+
+        if (! is_string($source) || $source === '' || ! Storage::disk($tempDisk)->exists($source)) {
+            return [
+                'code' => 'SOURCE_UNAVAILABLE',
+                'message' => 'The source recording is gone, so extraction would fail after detection succeeded.',
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * Why a recovery replay does not justify re-detection, or null when it does.
+     *
+     * @return array{code: string, message: string}|null
+     */
+    private function recoveredTranscriptRefusal(MediaProcessingLog $processingLog): ?array
+    {
+        $replay = $processingLog->transcriptRecoveryReplay();
+
+        if ($replay === null) {
+            return [
+                'code' => 'TRANSCRIPT_UNCHANGED',
+                'message' => 'This run\'s transcript has not changed since its structure was projected.',
+            ];
+        }
+
+        /**
+         * The stamp says a replay ran, not that it found anything. Run #1004 is
+         * the case: 4,317 blind seconds, both banked retries empty, nought words
+         * before and nought after. Re-detecting reads the same transcript the
+         * first projection read and costs two provider calls to reach the same
+         * answer.
+         *
+         * Fail closed, like every guard around it: the stamp must *demonstrate*
+         * a gain, so a stamp that carries no counts is refused rather than
+         * assumed good.
+         */
+        if ((int) ($replay['words_after'] ?? 0) <= (int) ($replay['words_before'] ?? 0)) {
+            return [
+                'code' => 'RECOVERY_ADDED_NOTHING',
+                'message' => 'The recovery replay shows no words recovered, so re-detection would read the same evidence.',
+            ];
+        }
+
+        return null;
+    }
+
+    public function reExtract(MediaProcessingLog $processingLog, bool $corpusRerun = false): ProcessingResult
+    {
+        $projectionRefusal = app(EnsembleReviewGate::class)->projectionRefusal($processingLog);
+
+        if ($projectionRefusal !== null) {
+            return ProcessingResult::failure(processingId: $processingLog->processing_id, message: $projectionRefusal, errorCode: 'STRUCTURE_RECOMPOSE_REQUIRED');
+        }
+
+        try {
+            return $this->withRecordedStagingContext($processingLog, function () use ($processingLog, $corpusRerun): ProcessingResult {
+                $plan = $this->phaseRegistry->reExtractionPlanFor($processingLog);
+
+                if ($plan === null) {
+                    return ProcessingResult::failure(
+                        processingId: $processingLog->processing_id,
+                        message: 'This run has no extraction phase to resume from.',
+                        errorCode: 'NO_EXTRACTION_PHASE'
+                    );
+                }
+
+                // The store step refuses to overwrite a published video unless the run
+                // says it is deliberately re-cutting one.
+                $processingLog->markAsReExtraction($corpusRerun);
+
+                return $this->retryWithChainFromPlan($processingLog, $plan);
+            });
+        } catch (\Throwable $exception) {
+            Log::error('Failed to re-extract sermon', [
+                'processing_id' => $processingLog->processing_id,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return ProcessingResult::failure(
+                processingId: $processingLog->processing_id,
+                message: 'Failed to re-extract sermon: '.$exception->getMessage(),
+                errorCode: 'RE_EXTRACTION_FAILED'
+            );
+        }
+    }
+
+    /**
+     * Run a callback with the historic staging context the run recorded, so its
+     * retained artifacts resolve against the batch root they were written under.
+     *
+     * @param  \Closure(): ProcessingResult  $callback
+     */
+    private function withRecordedStagingContext(MediaProcessingLog $processingLog, \Closure $callback): ProcessingResult
+    {
+        $stagingContext = $processingLog->historicStagingContext();
+
+        if ($stagingContext instanceof HistoricStagingContext) {
+            return $this->stagingContextRegistry->within($stagingContext, $callback);
+        }
+
+        if ($processingLog->historicImportJobKey() !== null && ! $this->stagingContextRegistry->isActive()) {
+            return ProcessingResult::failure(
+                processingId: $processingLog->processing_id,
+                message: 'This historic run records no staging context, so its retained artifacts cannot be resolved.',
+                errorCode: 'HISTORIC_STAGING_CONTEXT_MISSING'
+            );
+        }
+
+        return $callback();
+    }
+
+    /**
+     * A historic run left non-terminal with no historic work in flight.
+     *
+     * The status alone cannot say this: a run whose first job failed inside the
+     * `Queue::before` staging activation keeps reading `pending` or `processing`
+     * for ever, and `isRetryable()` accepts neither, so recovery required
+     * hand-forcing the row (2026-09-03). Requiring every historic queue to be
+     * empty is deliberately conservative — a run genuinely mid-flight holds a
+     * reserved job, so it can never be mistaken for stranded — and it means no
+     * staleness threshold has to be guessed.
+     *
+     * The probe is resolved late rather than injected, for the same reason
+     * {@see HistoricProcessingThroughput::historicQueueFor()} resolves its
+     * registry late: it depends on the queue factory, and this orchestrator is
+     * itself resolved while the queue manager is being built, so constructor
+     * injection closes a container cycle that crashes the process outright
+     * rather than raising anything catchable.
+     */
+    private function isStrandedHistoricRun(MediaProcessingLog $processingLog): bool
+    {
+        if ($processingLog->historic_import_operation_id === null) {
+            return false;
+        }
+
+        $isOpen = in_array($processingLog->status, [
+            ProcessingStatus::Pending,
+            ProcessingStatus::Started,
+            ProcessingStatus::Processing,
+        ], true);
+
+        return $isOpen && app(HistoricPassInFlightProbe::class)->inFlightCount() === 0;
+    }
+
+    /**
+     * Resolve and dispatch the retry plan. Always runs with the run's historic staging
+     * context active when it has one, so artifact keys resolve against the same batch root
+     * the original attempt wrote them under.
+     */
+    private function runRetry(MediaProcessingLog $processingLog): ProcessingResult
+    {
+        if (! $processingLog->status->isRetryable() && ! $this->isStrandedHistoricRun($processingLog)) {
+            return ProcessingResult::failure(
+                processingId: $processingLog->processing_id,
+                message: 'Processing is not in failed or cancelled state',
+                errorCode: 'PROCESSING_NOT_FAILED'
+            );
+        }
+
+        /** @var RetryPlan $retryPlan */
+        $retryPlan = $this->phaseRegistry->retryPlanFor($processingLog);
+
+        return match ($retryPlan['action']) {
+            'dispatch_chain', 'dispatch_livestream_chain' => $this->retryWithChainFromPlan($processingLog, $retryPlan),
+            'restart_livestream' => $this->restartLivestream($processingLog),
+            'manual_review' => $this->markForManualReviewFromPlan($processingLog, $retryPlan),
+            default => throw new \InvalidArgumentException(
+                'Unknown retry plan action: '.get_debug_type($retryPlan['action'])
+            ),
+        };
+    }
+
+    /**
+     * @return array{code: string, message: string}|null
+     */
+    private function historicTailValidationError(
+        MediaProcessingLog $processingLog,
+        HistoricImportOperation $operation,
+        bool $checkStaleness = true,
+        bool $allowFailedRetry = false,
+    ): ?array {
+        // A run that failed while holding its own tail claim is the retry case,
+        // not a foreign failure: its previous tail attempt has already settled.
+        $statusIsRecoverable = $processingLog->status === ProcessingStatus::Processing
+            || ($allowFailedRetry && $processingLog->status === ProcessingStatus::Failed);
+
+        if (! $statusIsRecoverable) {
+            return [
+                'code' => 'HISTORIC_TAIL_NOT_PROCESSING',
+                'message' => 'Historic tail recovery requires a run that must still be processing.',
+            ];
+        }
+
+        if ($processingLog->historic_import_operation_id === null
+            || $processingLog->historicImportJobKey() === null) {
+            return [
+                'code' => 'HISTORIC_TAIL_NOT_HISTORIC',
+                'message' => 'The processing run is not a historic run owned by an import operation.',
+            ];
+        }
+
+        if ($processingLog->historic_import_operation_id !== $operation->id) {
+            return [
+                'code' => 'HISTORIC_TAIL_OPERATION_MISMATCH',
+                'message' => 'The processing run does not belong to the named historic operation.',
+            ];
+        }
+
+        $recordedOperationId = data_get(
+            $processingLog->processing_metadata?->toArray(),
+            'historic_import.operation_id',
+        );
+
+        if (! is_string($recordedOperationId) || $recordedOperationId !== $operation->operation_id) {
+            return [
+                'code' => 'HISTORIC_TAIL_METADATA_OPERATION_MISMATCH',
+                'message' => 'The processing metadata operation identity does not match the named historic operation.',
+            ];
+        }
+
+        $stagingContext = $processingLog->historicStagingContext();
+
+        if ($stagingContext instanceof HistoricStagingContext
+            && ! $this->stagingContextMatchesOperation($stagingContext, $operation)) {
+            return [
+                'code' => 'HISTORIC_TAIL_STAGING_CONTEXT_MISMATCH',
+                'message' => 'The staging context manifest and plan hashes do not match the named historic operation.',
+            ];
+        }
+
+        if (in_array($operation->state, [
+            HistoricImportOperationState::RoundCloseoutRequired,
+            HistoricImportOperationState::Complete,
+        ], true)) {
+            return [
+                'code' => 'HISTORIC_TAIL_OPERATION_CLOSED',
+                'message' => 'The named historic operation is closing or already closed.',
+            ];
+        }
+
+        if ($operation->accepted_deadline?->isPast() === true) {
+            return [
+                'code' => 'HISTORIC_TAIL_OPERATION_EXPIRED',
+                'message' => 'The named historic operation deadline has elapsed.',
+            ];
+        }
+
+        if ($checkStaleness && ! $this->historicTailIsStale($processingLog)) {
+            return [
+                'code' => 'HISTORIC_TAIL_NOT_STALE',
+                'message' => 'The processing run is not stale; refusing to recover a fresh or live run.',
+            ];
+        }
+
+        // AwaitHistoricSermonVideoStorage is the tail's first link and records
+        // SermonSubmitted when it fails, so a run failed under its own tail claim
+        // sits there rather than at the step it reached. Treating that as off-tail
+        // would mean the gate's failure destroyed the state its own recovery needs.
+        $tailSteps = $allowFailedRetry
+            ? [...self::HistoricTailSteps, ProcessingStep::SermonSubmitted->value]
+            : self::HistoricTailSteps;
+
+        if (! in_array($this->canonicalTailStep($processingLog->current_step), $tailSteps, true)) {
+            return [
+                'code' => 'HISTORIC_TAIL_WRONG_STEP',
+                'message' => 'The processing run is not at the promotion/cleanup tail.',
+            ];
+        }
+
+        return null;
+    }
+
+    private function stagingContextMatchesOperation(
+        HistoricStagingContext $stagingContext,
+        HistoricImportOperation $operation,
+    ): bool {
+        $manifestHashes = $operation->manifest_hashes;
+        $expectedManifestHash = $manifestHashes['historic_video'] ?? $manifestHashes['video'] ?? null;
+
+        if (! is_string($expectedManifestHash) || $expectedManifestHash === '') {
+            return false;
+        }
+
+        if ($operation->plan_hash === '') {
+            return false;
+        }
+
+        return hash_equals($expectedManifestHash, $stagingContext->manifestHash)
+            && hash_equals($operation->plan_hash, $stagingContext->planHash);
+    }
+
+    private function historicTailIsStale(MediaProcessingLog $processingLog): bool
+    {
+        $lastActivity = collect([$processingLog->started_at, $processingLog->updated_at])
+            ->filter(static fn (mixed $timestamp): bool => $timestamp instanceof CarbonInterface)
+            ->sortByDesc(static fn (CarbonInterface $timestamp): int => $timestamp->getTimestamp())
+            ->first();
+
+        if (! $lastActivity instanceof CarbonInterface) {
+            return false;
+        }
+
+        $configuredThreshold = config(
+            'media-processing.historic_import.tail_recovery_stale_after_seconds',
+            self::DefaultHistoricTailRecoveryStaleAfterSeconds,
+        );
+        $threshold = is_numeric($configuredThreshold) ? (int) $configuredThreshold : 0;
+
+        if ($threshold <= 0) {
+            return false;
+        }
+
+        return $lastActivity->isBefore(now()->subSeconds($threshold));
+    }
+
+    private function canonicalTailStep(?string $step): ?string
+    {
+        return $step === null ? null : ProcessingStep::canonicalize($step);
+    }
+
+    private function queueForPipeline(string $pipeline): string
+    {
+        return match ($pipeline) {
+            'video', 'video_auto_trim' => $this->videoQueue(),
+            'livestream', 'service_audio' => $this->livestreamQueue(),
+            default => $this->audioQueue(),
+        };
+    }
+
+    private function failureProfileForPipeline(string $pipeline): string
+    {
+        return match ($pipeline) {
+            'video' => ProcessingRunFailureHandler::PROFILE_VIDEO,
+            'video_auto_trim' => ProcessingRunFailureHandler::PROFILE_VIDEO_AUTO_TRIM,
+            'livestream', 'service_audio' => ProcessingRunFailureHandler::PROFILE_LIVESTREAM,
+            default => ProcessingRunFailureHandler::PROFILE_AUDIO,
+        };
     }
 
     /**
@@ -187,13 +951,16 @@ class ProcessingRunOrchestrator
     /**
      * @param  array<int, object>  $jobs
      */
-    private function dispatchChain(array $jobs, string $queueName, string $processingId, string $failureProfile): void
+    private function dispatchChain(array $jobs, string $queueName, MediaProcessingLog $processingLog, string $failureProfile): void
     {
+        $processingId = $processingLog->processing_id;
+
         if (! $this->shouldDispatch($processingId)) {
             return;
         }
 
-        Bus::chain($jobs)
+        $mainChainId = $this->historicMainChainId($processingLog);
+        $chain = Bus::chain($mainChainId === null ? $jobs : $this->assignHistoricQueues($jobs))
             ->catch(function (\Throwable $exception) use ($processingId, $failureProfile): void {
                 /**
                  * Late-resolve the failure handler instead of capturing $this so that the
@@ -202,34 +969,46 @@ class ProcessingRunOrchestrator
                  * collaborators like swapped-in test doubles).
                  */
                 app(ProcessingRunFailureHandler::class)->handle($processingId, $exception, $failureProfile);
-            })
-            ->onQueue($queueName)
-            ->dispatch();
+            });
+
+        /**
+         * A historic chain carries a per-job queue from `assignHistoricQueues`,
+         * so naming one queue for the whole chain here would flatten the
+         * per-stage routing back into a single pool.
+         */
+        if ($mainChainId === null) {
+            $chain->onQueue($queueName);
+        }
+
+        $chain->dispatch();
+
+        $this->recordHistoricQueueDispatch($processingId, $mainChainId, mainChainDispatched: true);
     }
 
-    private function dispatchLivestreamStart(MediaProcessingLog $processingLog): void
+    /**
+     * @param  non-empty-list<object>  $parallelJobs
+     * @param  non-empty-list<object>  $chainJobs
+     */
+    private function dispatchLivestreamStart(MediaProcessingLog $processingLog, array $parallelJobs, array $chainJobs): void
     {
         $queueName = $this->livestreamQueue();
         $processingId = $processingLog->processing_id;
-        $parallelJobs = $this->pipelineBuilder->buildLivestreamParallelJobs($processingLog);
-        $chainJobs = $this->pipelineBuilder->buildLivestreamChainJobs($processingLog);
+        $mainChainId = $this->historicMainChainId($processingLog);
 
-        Bus::batch($parallelJobs)
+        $batch = Bus::batch($parallelJobs)
             ->then(function (Batch $batch) use ($chainJobs, $queueName, $processingId): void {
-                if (! $this->shouldDispatch($processingId)) {
+                $processingLog = MediaProcessingLog::query()->where('processing_id', $processingId)->first();
+
+                if (! $processingLog instanceof MediaProcessingLog || ! $this->shouldDispatch($processingId)) {
                     return;
                 }
 
-                Bus::chain($chainJobs)
-                    ->catch(function (\Throwable $exception) use ($processingId): void {
-                        app(ProcessingRunFailureHandler::class)->handle(
-                            $processingId,
-                            $exception,
-                            ProcessingRunFailureHandler::PROFILE_LIVESTREAM
-                        );
-                    })
-                    ->onQueue($queueName)
-                    ->dispatch();
+                $this->dispatchChain(
+                    $chainJobs,
+                    $queueName,
+                    $processingLog,
+                    ProcessingRunFailureHandler::PROFILE_LIVESTREAM,
+                );
             })
             ->catch(function (Batch $batch, \Throwable $exception) use ($processingId): void {
                 app(ProcessingRunFailureHandler::class)->handle(
@@ -238,11 +1017,20 @@ class ProcessingRunOrchestrator
                     ProcessingRunFailureHandler::PROFILE_LIVESTREAM
                 );
             })
-            ->onQueue($queueName)
+            ->onQueue($mainChainId === null ? $queueName : $this->historicProcessingThroughput->fanOutQueue())
             ->dispatch();
+
+        if ($mainChainId !== null) {
+            $this->recordHistoricQueueDispatch($processingId, $mainChainId, $batch->id);
+        }
     }
 
-    private function retryWithChain(MediaProcessingLog $processingLog, string $pipeline, int $jobOffset): ProcessingResult
+    /**
+     * @param  bool  $detectionOnly  end a livestream chain before extraction; the offset counts
+     *                               over the same jobs, because the detection-only chain shares
+     *                               the full chain's prefix
+     */
+    private function retryWithChain(MediaProcessingLog $processingLog, string $pipeline, int $jobOffset, bool $detectionOnly = false): ProcessingResult
     {
         $this->processingRunTransitions->resetForRetry($processingLog);
 
@@ -252,7 +1040,9 @@ class ProcessingRunOrchestrator
             'audio' => array_slice($this->pipelineBuilder->buildAudioPipeline($freshLog), $jobOffset),
             'video' => array_slice($this->pipelineBuilder->buildDirectVideoPipeline($freshLog), $jobOffset),
             'video_auto_trim' => array_slice($this->pipelineBuilder->buildAutoTrimVideoPipeline($freshLog), $jobOffset),
-            'livestream' => array_slice($this->pipelineBuilder->buildLivestreamChainJobs($freshLog), $jobOffset),
+            'livestream', 'service_audio' => array_slice($detectionOnly
+                ? $this->pipelineBuilder->buildLivestreamDetectionOnlyChainJobs($freshLog, resuming: true)
+                : $this->pipelineBuilder->buildLivestreamChainJobs($freshLog, resuming: true), $jobOffset),
             default => [],
         };
 
@@ -272,18 +1062,9 @@ class ProcessingRunOrchestrator
 
         $this->dispatchChain(
             $jobs,
-            match ($pipeline) {
-                'video', 'video_auto_trim' => $this->videoQueue(),
-                'livestream' => $this->livestreamQueue(),
-                default => $this->audioQueue(),
-            },
-            $processingLog->processing_id,
-            match ($pipeline) {
-                'video' => ProcessingRunFailureHandler::PROFILE_VIDEO,
-                'video_auto_trim' => ProcessingRunFailureHandler::PROFILE_VIDEO_AUTO_TRIM,
-                'livestream' => ProcessingRunFailureHandler::PROFILE_LIVESTREAM,
-                default => ProcessingRunFailureHandler::PROFILE_AUDIO,
-            }
+            $this->queueForPipeline($pipeline),
+            $processingLog,
+            $this->failureProfileForPipeline($pipeline),
         );
 
         return ProcessingResult::success(
@@ -296,7 +1077,7 @@ class ProcessingRunOrchestrator
     /**
      * @param  RetryPlan  $retryPlan
      */
-    private function retryWithChainFromPlan(MediaProcessingLog $processingLog, array $retryPlan): ProcessingResult
+    private function retryWithChainFromPlan(MediaProcessingLog $processingLog, array $retryPlan, bool $detectionOnly = false): ProcessingResult
     {
         $pipeline = $retryPlan['pipeline'] ?? null;
         $jobOffset = $retryPlan['job_offset'] ?? null;
@@ -311,7 +1092,7 @@ class ProcessingRunOrchestrator
 
         $this->phaseResetService->resetForRetry($processingLog, $retryPlan);
 
-        return $this->retryWithChain($processingLog, $pipeline, $jobOffset);
+        return $this->retryWithChain($processingLog, $pipeline, $jobOffset, $detectionOnly);
     }
 
     private function restartLivestream(MediaProcessingLog $processingLog): ProcessingResult
@@ -319,7 +1100,7 @@ class ProcessingRunOrchestrator
         $this->processingRunTransitions->resetForRetry($processingLog);
         $processingLog->segments()->delete();
 
-        $this->start($processingLog->fresh() ?? $processingLog);
+        $this->start($processingLog->fresh() ?? $processingLog, resuming: true);
 
         return ProcessingResult::success(
             processingId: $processingLog->processing_id,
@@ -406,5 +1187,83 @@ class ProcessingRunOrchestrator
         }
 
         return true;
+    }
+
+    private function historicMainChainId(MediaProcessingLog $processingLog): ?string
+    {
+        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
+        $jobKey = data_get($metadata, 'historic_import.job_key');
+
+        if (! is_string($jobKey) || $jobKey === '') {
+            return null;
+        }
+
+        return hash('sha256', "historic-main-chain\0{$jobKey}");
+    }
+
+    /**
+     * @param  array<int, object>  $jobs
+     * @return array<int, object>
+     */
+    private function assignHistoricQueues(array $jobs): array
+    {
+        foreach ($jobs as $job) {
+            if (! method_exists($job, 'onQueue')) {
+                throw new \LogicException('Historic processing job '.get_class($job).' cannot be routed to a calibrated queue.');
+            }
+
+            $job->onQueue($this->historicProcessingThroughput->queueFor($job));
+        }
+
+        return $jobs;
+    }
+
+    /**
+     * Record what a historic run was dispatched as, so the readiness auditor can
+     * wait for the whole shape of the work rather than just the parent log. The
+     * row is re-read rather than written through the caller's instance because
+     * the pipeline may have advanced it since.
+     */
+    private function recordHistoricQueueDispatch(
+        string $processingId,
+        ?string $mainChainId,
+        ?string $fanOutBatchId = null,
+        bool $mainChainDispatched = false,
+    ): void {
+        if ($mainChainId === null && $fanOutBatchId === null) {
+            return;
+        }
+
+        $processingLog = MediaProcessingLog::query()->where('processing_id', $processingId)->first();
+
+        if (! $processingLog instanceof MediaProcessingLog) {
+            return;
+        }
+
+        $metadata = $processingLog->processing_metadata?->toArray() ?? [];
+        $historicImport = $metadata['historic_import'] ?? null;
+
+        if (! is_array($historicImport) || ! is_string($historicImport['job_key'] ?? null)) {
+            return;
+        }
+
+        $queue = $historicImport['queue'] ?? [];
+        $queue = is_array($queue) ? $queue : [];
+
+        if ($mainChainId !== null) {
+            $queue['main_chain_id'] = $mainChainId;
+        }
+
+        if ($fanOutBatchId !== null) {
+            $queue['fan_out_batch_id'] = $fanOutBatchId;
+        }
+
+        if ($mainChainDispatched) {
+            $queue['main_chain_dispatched_at'] = now()->toISOString();
+        }
+
+        $historicImport['queue'] = $queue;
+        $metadata['historic_import'] = $historicImport;
+        $processingLog->forceFill(['processing_metadata' => $metadata])->save();
     }
 }

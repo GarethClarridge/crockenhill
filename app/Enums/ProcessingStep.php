@@ -37,6 +37,8 @@ enum ProcessingStep: string
     case Segmenting = 'segmenting';
     case AnalyzingSegments = 'analyzing_segments';
     case TranscribeFullService = 'transcribe_full_service';
+    case TranscribeOutputEdges = 'transcribe_output_edges';
+    case ClassifyServiceAudio = 'classify_service_audio';
     case DetectServiceStructure = 'detect_service_structure';
     case ProjectLivestreamServiceStructure = 'project_livestream_service_structure';
     case MatchSongsFromTranscript = 'match_songs_from_transcript';
@@ -77,6 +79,7 @@ enum ProcessingStep: string
     // -------------------------------------------------------------------------
     case GeneratingThumbnail = 'generating_thumbnail';
     case PreparingSectionPublicationCandidates = 'preparing_section_publication_candidates';
+    case PromotingHistoricAssets = 'promoting_historic_assets';
     case Cleanup = 'cleanup';
 
     // -------------------------------------------------------------------------

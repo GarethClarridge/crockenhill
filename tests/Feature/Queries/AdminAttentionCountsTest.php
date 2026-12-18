@@ -40,6 +40,7 @@ class AdminAttentionCountsTest extends TestCase
             'pending_emails' => 0,
             'awaiting_segment_runs' => 0,
             'flagged_sections' => 0,
+            'pending_publication_approvals' => 0,
             'pending_merges' => 0,
             'services_needing_review' => 0,
         ], $counts);
@@ -67,6 +68,33 @@ class AdminAttentionCountsTest extends TestCase
     }
 
     #[Test]
+    public function it_counts_only_held_runs_whose_segment_page_offers_a_choice(): void
+    {
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired('multiple_qualifying_speech_blocks')->create();
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired('sermon_composition_review')->create();
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired('service_structure_ensemble_review')->create();
+
+        $this->assertSame(1, $this->query->counts()['awaiting_segment_runs']);
+    }
+
+    #[Test]
+    public function an_excluded_run_no_longer_waits_for_sermon_review(): void
+    {
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create();
+        $excluded = MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create();
+        $metadata = $excluded->processing_metadata->toArray();
+        $metadata['exclusion'] = [
+            'reason' => MediaProcessingLog::EXCLUSION_REASON_NO_SERMON_IN_SOURCE,
+            'evidence' => ['note' => 'Children\'s programme only.', 'recorded_by' => 'operator'],
+            'recorded_at' => now()->toIso8601String(),
+        ];
+        $excluded->forceFill(['processing_metadata' => $metadata])->save();
+
+        $this->assertSame(1, $this->query->counts()['awaiting_segment_runs']);
+        $this->assertFalse($excluded->fresh()->requiresManualSermonReview());
+    }
+
+    #[Test]
     public function it_counts_sections_flagged_for_low_confidence_only_not_just_pending_approval(): void
     {
         $run = MediaProcessingLog::factory()->livestream()->completed()->create([
@@ -85,6 +113,24 @@ class AdminAttentionCountsTest extends TestCase
         ]);
 
         $this->assertSame(1, $this->query->counts()['flagged_sections']);
+    }
+
+    #[Test]
+    public function it_reports_publication_approval_separately_from_processing_review(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create();
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::Prayer,
+            'needs_manual_review' => false,
+            'confidence' => 0.99,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+        ]);
+
+        $counts = $this->query->counts();
+
+        $this->assertSame(0, $counts['flagged_sections']);
+        $this->assertSame(1, $counts['pending_publication_approvals']);
     }
 
     #[Test]
@@ -108,6 +154,48 @@ class AdminAttentionCountsTest extends TestCase
         $this->assertSame(1, $counts['services_needing_review']);
     }
 
+    /**
+     * A historic round imports hundreds of services flagged `needs_review` on purpose (REV-D2),
+     * and this count feeds the members-home badge. Counting them would make the badge a constant
+     * three-figure number that tells the operator nothing about the week's actual work.
+     */
+    #[Test]
+    public function it_does_not_count_pre_era_historic_services_needing_review(): void
+    {
+        config(['church.services.public_from' => '2020-01-01']);
+
+        ChurchService::factory()->create([
+            'date' => '2026-05-31',
+            'service' => SermonService::Morning,
+            'needs_review' => true,
+        ]);
+        ChurchService::factory()->create([
+            'date' => '2011-04-17',
+            'service' => SermonService::Morning,
+            'needs_review' => true,
+        ]);
+
+        $this->assertSame(1, $this->query->counts()['services_needing_review']);
+    }
+
+    /**
+     * The public read paths fail closed on an unset boundary; this one must not. Silently
+     * dropping work out of the operator's own queue is the worse failure.
+     */
+    #[Test]
+    public function an_unset_era_boundary_hides_nothing_from_the_operator(): void
+    {
+        config(['church.services.public_from' => null]);
+
+        ChurchService::factory()->create([
+            'date' => '2011-04-17',
+            'service' => SermonService::Morning,
+            'needs_review' => true,
+        ]);
+
+        $this->assertSame(1, $this->query->counts()['services_needing_review']);
+    }
+
     #[Test]
     public function flagged_sections_count_is_zero_when_section_publishing_is_disabled(): void
     {
@@ -119,7 +207,10 @@ class AdminAttentionCountsTest extends TestCase
             'needs_manual_review' => true,
         ]);
 
-        $this->assertSame(0, $this->query->counts()['flagged_sections']);
+        $counts = $this->query->counts();
+
+        $this->assertSame(0, $counts['flagged_sections']);
+        $this->assertSame(0, $counts['pending_publication_approvals']);
     }
 
     #[Test]
@@ -145,7 +236,9 @@ class AdminAttentionCountsTest extends TestCase
     public function total_sums_every_count(): void
     {
         InboundEmail::factory()->create(['status' => InboundEmailStatus::Pending->value]);
-        ChurchService::factory()->create(['needs_review' => true]);
+        // Pinned to the current era: the factory's default date is `faker->date()`, which ranges
+        // back to 1970 and so can land behind the era boundary this count is now scoped to.
+        ChurchService::factory()->create(['date' => '2026-05-31', 'needs_review' => true]);
 
         $this->assertSame(2, $this->query->total());
     }

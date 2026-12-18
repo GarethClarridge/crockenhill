@@ -4,11 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
+use App\Actions\HoldSectionForContentReview;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\SectionPublication\UnrecordedSongReview;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Support\BirthdaySong;
 use App\Support\SectionReviewFlagPolicy;
+use App\Support\SongCatalogueTitlePolicy;
+use App\Support\SongPublicationReviewHold;
 
 /**
  * Re-derives a section's review state from its own persisted metadata, so
@@ -22,6 +28,29 @@ use App\Support\SectionReviewFlagPolicy;
 class SectionReviewFlagRecalculator
 {
     /**
+     * Flags that ask about a section's alignment to a printed *song* item, and
+     * so mean nothing once the section is retyped away from `song`.
+     *
+     * Only `unmatched_song_section` was stripped originally, which left
+     * `song_alignment_inferred` behind on a section that is no longer a song.
+     * That residue is not inert: the policy reads it as review-worthy, so the
+     * two passes disagreed about rows a retype had deliberately cleared, and
+     * {@see SectionStructureFlagRederiver} had to carry a note explaining why it
+     * declined to act on them. The retype owns this, so it strips the whole set.
+     *
+     * @var list<string>
+     */
+    public const SONG_ALIGNMENT_FLAGS = [
+        'unmatched_song_section',
+        'song_alignment_inferred',
+        'song_name_reference_only',
+        'song_title_marker_mismatch',
+        SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT,
+        SongCatalogueTitlePolicy::FLAG_IDENTITY_CONTRADICTED_BY_LYRICS,
+        SongCatalogueTitlePolicy::FLAG_IDENTITY_SINGLE_SOURCE,
+    ];
+
+    /**
      * @return array<string, mixed>
      */
     public function updatesFor(ServiceSection $section): array
@@ -30,6 +59,18 @@ class SectionReviewFlagRecalculator
         $reviewFlags = is_array($metadata['review_flags'] ?? null)
             ? array_values(array_filter($metadata['review_flags'], 'is_string'))
             : [];
+
+        $birthdayUpdates = BirthdaySong::updatesFor($section);
+
+        if ($birthdayUpdates !== []) {
+            return $birthdayUpdates;
+        }
+
+        $unrecordedUpdates = app(UnrecordedSongReview::class)->updatesFor($section);
+
+        if ($unrecordedUpdates !== []) {
+            return $unrecordedUpdates;
+        }
 
         // A `song` section the segmenter detected as speech that never matched a
         // song is a spoken announcement, not a sung item — retype it to `Other`
@@ -40,22 +81,67 @@ class SectionReviewFlagRecalculator
             return $this->spokenAnnouncementUpdates($metadata, $reviewFlags);
         }
 
-        $updates = [];
+        // A section retyped away from `song` before the strip above covered the
+        // whole set keeps flags that ask about song alignment, and the retype
+        // cannot revisit it: isSpokenSongAnnouncement() requires `song`, so once
+        // retyped nothing matches it again. Strip the residue where it sits.
+        if ($section->section_type !== ServiceSectionType::Song
+            && array_intersect($reviewFlags, self::SONG_ALIGNMENT_FLAGS) !== []) {
+            return $this->songAlignmentResidueUpdates($section, $metadata, $reviewFlags);
+        }
 
-        $needsManualReview = SectionReviewFlagPolicy::requiresManualReview($section->section_type, $reviewFlags);
+        $updates = [];
+        $sources = is_array($metadata['identity_sources'] ?? null) ? $metadata['identity_sources'] : [];
+
+        if (in_array(SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT, $reviewFlags, true)
+            && ! SongCatalogueTitlePolicy::suspectTranscriptVetoStands($sources)) {
+            $reviewFlags = array_values(array_diff($reviewFlags, [SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT]));
+            $metadata['review_flags'] = $reviewFlags;
+
+            if (($metadata['review_reason'] ?? null) === SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT) {
+                unset($metadata['review_reason']);
+            }
+
+            $updates['metadata'] = ServiceSectionMetadata::fromArray($metadata);
+        }
+
+        if ($section->section_type === ServiceSectionType::Song
+            && $section->song_match_type === ServiceSectionSongMatchType::Confirmed
+            && in_array(ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION, $reviewFlags, true)
+            && SongCatalogueTitlePolicy::performanceExplainsOrder($sources)) {
+            $reviewFlags = array_values(array_diff($reviewFlags, [ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION]));
+            $metadata['review_flags'] = $reviewFlags;
+
+            if (($metadata['review_reason'] ?? null) === ServiceStructureValidator::FLAG_OOS_SAME_TYPE_INVERSION) {
+                unset($metadata['review_reason']);
+            }
+
+            $updates['metadata'] = ServiceSectionMetadata::fromArray($metadata);
+        }
+
+        // The flags are only one of the two sources of a song's hold; the
+        // publication review's is not in them, and is not this pass's to clear.
+        $needsManualReview = SectionReviewFlagPolicy::requiresManualReview(
+            $section->section_type,
+            $reviewFlags,
+            is_string($metadata['sermon_reference'] ?? null) ? $metadata['sermon_reference'] : null,
+        ) || SongPublicationReviewHold::keepsHold($section, $metadata);
 
         if ($section->needs_manual_review !== $needsManualReview) {
             $updates['needs_manual_review'] = $needsManualReview;
         }
 
         $matchConfidence = $metadata['transcript_song_match']['confidence'] ?? null;
-        $writebackThreshold = (float) config('media-processing.song_matching.title_writeback_min_confidence', 0.75);
 
+        // Promotion asks the same question the matching job asked, so it must
+        // ask it the same way: confidence alone would re-confirm the very
+        // sections a marker mismatch holds back, which score 0.95–1.00 precisely
+        // because confidence was never what demoted them.
         if (
             $section->section_type === ServiceSectionType::Song
             && $section->song_match_type === ServiceSectionSongMatchType::Inferred
             && is_numeric($matchConfidence)
-            && (float) $matchConfidence >= $writebackThreshold
+            && SongCatalogueTitlePolicy::writesCatalogueTitle((float) $matchConfidence, $reviewFlags, $sources)
         ) {
             $updates['song_match_type'] = ServiceSectionSongMatchType::Confirmed;
         }
@@ -82,6 +168,46 @@ class SectionReviewFlagRecalculator
     }
 
     /**
+     * Drop song-alignment flags from a section that is no longer a song, and
+     * re-derive its review state from whatever genuinely remains.
+     *
+     * Deliberately re-derives rather than forcing `false`: a section may hold
+     * other flags that still warrant review on their own terms, and this pass
+     * has no standing to withdraw those.
+     *
+     * @param  array<string, mixed>  $metadata
+     * @param  array<int, string>  $reviewFlags
+     * @return array<string, mixed>
+     */
+    private function songAlignmentResidueUpdates(
+        ServiceSection $section,
+        array $metadata,
+        array $reviewFlags,
+    ): array {
+        $remaining = array_values(array_filter(
+            $reviewFlags,
+            static fn (string $flag): bool => ! in_array($flag, self::SONG_ALIGNMENT_FLAGS, true),
+        ));
+
+        $metadata['review_flags'] = $remaining;
+
+        if (in_array($metadata['review_reason'] ?? null, self::SONG_ALIGNMENT_FLAGS, true)) {
+            unset($metadata['review_reason']);
+        }
+
+        $needsManualReview = SectionReviewFlagPolicy::requiresManualReview(
+            $section->section_type,
+            $remaining,
+            is_string($metadata['sermon_reference'] ?? null) ? $metadata['sermon_reference'] : null,
+        );
+
+        return [
+            'needs_manual_review' => $needsManualReview,
+            'metadata' => ServiceSectionMetadata::fromArray($metadata),
+        ];
+    }
+
+    /**
      * @param  array<string, mixed>  $metadata
      * @param  array<int, string>  $reviewFlags
      * @return array<string, mixed>
@@ -90,17 +216,19 @@ class SectionReviewFlagRecalculator
     {
         $metadata['review_flags'] = array_values(array_filter(
             $reviewFlags,
-            static fn (string $flag): bool => $flag !== 'unmatched_song_section',
+            static fn (string $flag): bool => ! in_array($flag, self::SONG_ALIGNMENT_FLAGS, true),
         ));
 
-        if (($metadata['review_reason'] ?? null) === 'unmatched_song_section') {
+        if (in_array($metadata['review_reason'] ?? null, self::SONG_ALIGNMENT_FLAGS, true)) {
             unset($metadata['review_reason']);
         }
 
+        // The retype settles whether this is a song. It says nothing about an
+        // operator's content hold, so it must not withdraw one.
         return [
             'section_type' => ServiceSectionType::Other,
             'song_match_type' => null,
-            'needs_manual_review' => false,
+            'needs_manual_review' => HoldSectionForContentReview::isHeld($metadata['review_flags']),
             'metadata' => ServiceSectionMetadata::fromArray($metadata),
         ];
     }

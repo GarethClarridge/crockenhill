@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Data;
 
 use App\Data\StandardProcessingResponse;
+use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -38,7 +39,7 @@ class StandardProcessingResponseTest extends TestCase
             progressPercentage: 70,
             errorMessage: null,
             sermonId: 42,
-            sermonUrl: '/christ/sermons/test-sermon',
+            sermonUrl: '/christ/talks/test-sermon',
             startedAt: $startedAt,
             updatedAt: $updatedAt,
             estimatedCompletion: '2026-01-15T10:10:00Z',
@@ -52,7 +53,7 @@ class StandardProcessingResponseTest extends TestCase
         $this->assertEquals(70, $response->progressPercentage);
         $this->assertNull($response->errorMessage);
         $this->assertEquals(42, $response->sermonId);
-        $this->assertEquals('/christ/sermons/test-sermon', $response->sermonUrl);
+        $this->assertEquals('/christ/talks/test-sermon', $response->sermonUrl);
         $this->assertEquals($startedAt, $response->startedAt);
         $this->assertEquals($updatedAt, $response->updatedAt);
         $this->assertEquals('2026-01-15T10:10:00Z', $response->estimatedCompletion);
@@ -98,6 +99,14 @@ class StandardProcessingResponseTest extends TestCase
         $this->assertSame('extraction', $response->additionalData['processing_steps'][0]['step']);
         $this->assertTrue($response->additionalData['processing_metadata']['trim_requested']);
         $this->assertSame('media-processing', $response->additionalData['queue_name']);
+    }
+
+    #[Test]
+    public function a_service_recorded_as_sound_reports_its_segments_like_a_livestream(): void
+    {
+        $log = MediaProcessingLog::factory()->audio()->completed()->create(['processing_intent' => ProcessingIntent::WholeService]);
+
+        $this->assertArrayHasKey('segments_count', StandardProcessingResponse::fromProcessingLog($log)->additionalData);
     }
 
     #[Test]
@@ -260,14 +269,14 @@ class StandardProcessingResponseTest extends TestCase
             status: 'failed',
             errorMessage: 'Transcription timed out',
             sermonId: 7,
-            sermonUrl: '/christ/sermons/sunday',
+            sermonUrl: '/christ/talks/sunday',
             estimatedCompletion: '2026-01-15T10:10:00Z',
             additionalData: ['segments_count' => 3],
         )->toArray();
 
         $this->assertEquals('Transcription timed out', $array['error_message']);
         $this->assertEquals(7, $array['sermon_id']);
-        $this->assertEquals('/christ/sermons/sunday', $array['sermon_url']);
+        $this->assertEquals('/christ/talks/sunday', $array['sermon_url']);
         $this->assertEquals('2026-01-15T10:10:00Z', $array['estimated_completion']);
         $this->assertEquals(3, $array['segments_count']); // merged from additionalData
     }

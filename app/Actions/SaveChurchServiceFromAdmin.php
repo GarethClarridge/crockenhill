@@ -9,11 +9,10 @@ use App\Models\ChurchService;
 use App\Models\InboundEmail;
 use App\Services\ChurchService\ChurchServiceCanonicalStateService;
 use App\Services\ChurchService\ChurchServiceCanonicalUpdateService;
-use App\Services\ChurchService\ChurchServiceItemSyncService;
 use App\Services\ChurchService\ChurchServiceSongLinker;
+use App\Services\ChurchService\SourceAdapters\ManualSourceAdapter;
 use App\Services\Email\InboundEmailImportService;
 use App\Traits\SanitizesLogData;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -25,9 +24,10 @@ class SaveChurchServiceFromAdmin
     public function __construct(
         private readonly ChurchServiceCanonicalStateService $canonicalStateService,
         private readonly ChurchServiceCanonicalUpdateService $canonicalUpdateService,
-        private readonly ChurchServiceItemSyncService $itemSyncService,
         private readonly ChurchServiceSongLinker $songLinker,
         private readonly InboundEmailImportService $inboundEmailImportService,
+        private readonly IngestChurchServiceSourceRevision $ingestSourceRevision,
+        private readonly ManualSourceAdapter $manualSourceAdapter,
     ) {}
 
     /**
@@ -48,20 +48,50 @@ class SaveChurchServiceFromAdmin
         int $userId,
         ?int $inboundEmailId = null,
         ?string $planKey = null,
+        ?int $expectedCanonicalRevision = null,
     ): ChurchService {
-        $beforeSnapshot = $this->canonicalStateService->snapshot($churchService);
+        $inboundEmail = $inboundEmailId !== null
+            ? InboundEmail::query()->find($inboundEmailId)
+            : null;
 
         /**
-         * @var array{0: ChurchService, 1: array{conflicts: array<int, array<string, mixed>>}} $transactionResult
+         * Always manual, including when an inbound email is being finished off.
+         * The email is where the plan came from, but this write is a person stating
+         * the whole list from the screen — which is what lets the save delete and
+         * reorder rows other sources authored, and what stops the next re-parse of
+         * the same email undoing the review. The email link itself is preserved by
+         * markAsProcessedFromManualReview() below.
          */
-        $transactionResult = DB::transaction(function () use ($validated, $syncPayload, $churchService, $userId): array {
-            $model = $churchService ?? new ChurchService;
+        $incomingSource = ChurchServiceItemSource::Manual;
+
+        $churchService = DB::transaction(function () use (
+            $validated,
+            $syncPayload,
+            $churchService,
+            $userId,
+            $incomingSource,
+            $expectedCanonicalRevision,
+        ): ChurchService {
+            $model = $churchService instanceof ChurchService
+                ? ChurchService::query()
+                    ->whereKey($churchService->getKey())
+                    ->lockForUpdate()
+                    ->firstOrFail()
+                : new ChurchService;
+            $loadedRevision = $expectedCanonicalRevision
+                ?? ($churchService instanceof ChurchService ? $churchService->canonical_revision : 0);
+
+            if ($model->exists && $model->canonical_revision !== $loadedRevision) {
+                throw new RuntimeException('This service changed since you opened it. Reload the page and review the latest version before saving.');
+            }
+
+            $beforeSnapshot = $this->canonicalStateService->snapshot($model);
             $existingMetadata = $model->import_metadata?->toArray() ?? [];
 
             $model->fill([
                 'date' => $validated['date'],
                 'service' => $validated['service'],
-                'source' => ChurchServiceItemSource::Manual->value,
+                'source' => $incomingSource->value,
                 'needs_review' => false,
                 'import_metadata' => array_replace_recursive($existingMetadata, [
                     'manual_edit' => [
@@ -73,29 +103,41 @@ class SaveChurchServiceFromAdmin
             ]);
             $model->save();
 
-            try {
-                $syncResult = $this->itemSyncService->sync($model, $syncPayload, ChurchServiceItemSource::Manual);
-            } catch (UniqueConstraintViolationException $exception) {
-                if (str_contains($exception->getMessage(), 'church_service_items_active_position_unique')) {
-                    throw new RuntimeException('Service item ordering conflict: the service could not be saved because two items share the same position. Please reload and try again.');
-                }
-
-                throw $exception;
-            }
-
+            /*
+             * The person's list is recorded as Manual evidence, and the projector writes the rows
+             * from it: Manual outranks every machine source, so the list on screen is the list
+             * saved, with the evidence it came from on every row. Songs are linked afterwards,
+             * because linking reads the rows the projection wrote. finalize() below announces
+             * the change once, measured across the whole save, so the ingest does not.
+             */
+            $this->ingestSourceRevision->execute(
+                $model,
+                $this->manualSourceAdapter->adapt(
+                    array_values($syncPayload),
+                    $userId,
+                    [
+                        'summary' => $model->summary,
+                        'notices' => $model->notices,
+                        'chapter_markers' => $model->chapter_markers,
+                    ],
+                ),
+                dispatchEvents: false,
+            );
             $this->songLinker->linkForService($model);
 
-            return [$model->fresh(['items']) ?? $model, $syncResult];
+            $model = $this->canonicalUpdateService->finalize(
+                $model,
+                $beforeSnapshot,
+                $incomingSource,
+            );
+            $model->forceFill([
+                'reviewed_canonical_revision' => $model->canonical_revision,
+                'source_summary' => 'manual',
+                'source' => ChurchServiceItemSource::Manual->value,
+            ])->saveQuietly();
+
+            return $model->fresh(['items']) ?? $model;
         });
-
-        [$churchService, $syncResult] = $transactionResult;
-
-        $churchService = $this->canonicalUpdateService->finalize(
-            $churchService,
-            $beforeSnapshot,
-            ChurchServiceItemSource::Manual,
-            $syncResult,
-        );
 
         Log::warning('Church service saved by admin', $this->sanitizeArrayForLog([
             'admin_id' => $userId,
@@ -105,12 +147,8 @@ class SaveChurchServiceFromAdmin
             'item_count' => count($syncPayload),
         ]));
 
-        if ($inboundEmailId !== null) {
-            $inboundEmail = InboundEmail::query()->find($inboundEmailId);
-
-            if ($inboundEmail instanceof InboundEmail) {
-                $this->inboundEmailImportService->markAsProcessedFromManualReview($inboundEmail, $churchService, $userId, $planKey);
-            }
+        if ($inboundEmail instanceof InboundEmail) {
+            $this->inboundEmailImportService->markAsProcessedFromManualReview($inboundEmail, $churchService, $userId, $planKey);
         }
 
         return $churchService;

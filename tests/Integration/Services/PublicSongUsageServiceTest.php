@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
@@ -11,7 +12,9 @@ use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
+use App\Models\SongUsageReport;
 use App\Services\Public\PublicSongUsageService;
+use App\Services\Song\SongUsageQuery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -52,6 +55,83 @@ class PublicSongUsageServiceTest extends TestCase
             'usage_count' => 2,
             'last_sung_date' => '2025-03-09',
         ], $this->service->statsForSong($song));
+    }
+
+    #[Test]
+    public function it_includes_unresolved_date_only_reports_without_inventing_a_service(): void
+    {
+        $song = Song::factory()->create();
+        SongUsageReport::factory()->create([
+            'song_id' => $song->id,
+            'used_on' => '2007-06-17',
+            'reported_service' => null,
+            'reported_title' => 'Historic title',
+        ]);
+
+        $this->assertSame([
+            'usage_count' => 1,
+            'last_sung_date' => '2007-06-17',
+        ], $this->service->statsForSong($song));
+
+        $occurrence = $this->service->usageHistoryForSong($song)->sole();
+
+        $this->assertSame('2007-06-17', $occurrence->date->toDateString());
+        $this->assertNull($occurrence->service);
+        $this->assertNull($occurrence->churchService);
+        $this->assertSame('Historic title', $occurrence->title);
+    }
+
+    /**
+     * F61's read-side boundary: importing hymn evidence is not publishing it. A quarantined
+     * report is admin-visible and absent from every public read until the batch is released.
+     */
+    #[Test]
+    public function it_withholds_quarantined_date_only_reports_from_public_reads(): void
+    {
+        $song = Song::factory()->create();
+        $report = SongUsageReport::factory()->quarantined()->create([
+            'song_id' => $song->id,
+            'used_on' => '2007-06-17',
+            'reported_service' => null,
+            'reported_title' => 'Historic title',
+        ]);
+
+        $this->assertSame([
+            'usage_count' => 0,
+            'last_sung_date' => null,
+        ], $this->service->statsForSong($song));
+        $this->assertCount(0, $this->service->usageHistoryForSong($song));
+
+        $this->assertSame(
+            1,
+            app(SongUsageQuery::class)->occurrences(publicOnly: false)->where('song_id', $song->id)->count(),
+            'Admin song usage reads the evidence as soon as it is imported.',
+        );
+
+        $report->forceFill(['publication_state' => SermonPublicationState::Published])->save();
+
+        $this->assertSame(1, $this->service->statsForSong($song)['usage_count']);
+        $this->assertCount(1, $this->service->usageHistoryForSong($song));
+    }
+
+    #[Test]
+    public function it_does_not_double_count_a_report_resolved_to_a_canonical_item(): void
+    {
+        $song = Song::factory()->create();
+        $service = ChurchService::factory()->create(['date' => '2007-06-17']);
+        $item = ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'song_id' => $song->id,
+            'type' => 'songs',
+        ]);
+        SongUsageReport::factory()->create([
+            'song_id' => $song->id,
+            'used_on' => '2007-06-17',
+            'resolved_church_service_item_id' => $item->id,
+        ]);
+
+        $this->assertSame(1, $this->service->statsForSong($song)['usage_count']);
+        $this->assertCount(1, $this->service->usageHistoryForSong($song));
     }
 
     #[Test]
@@ -128,7 +208,7 @@ class PublicSongUsageServiceTest extends TestCase
         ]);
 
         $this->assertSame(1, $this->service->statsForSong($song)['usage_count']);
-        $this->assertSame([$item->id], $this->service->usageHistoryForSong($song)->modelKeys());
+        $this->assertSame([$item->id], $this->service->usageHistoryForSong($song)->pluck('sourceId')->all());
     }
 
     #[Test]
@@ -152,7 +232,7 @@ class PublicSongUsageServiceTest extends TestCase
         ]);
 
         $this->assertSame(1, $this->service->statsForSong($song)['usage_count']);
-        $this->assertSame([$item->id], $this->service->usageHistoryForSong($song)->modelKeys());
+        $this->assertSame([$item->id], $this->service->usageHistoryForSong($song)->pluck('sourceId')->all());
     }
 
     /** @return array<string, array{string, string}> */

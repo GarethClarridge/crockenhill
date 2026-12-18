@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Sermon;
 
+use App\Enums\SermonPublicationState;
 use App\Models\Sermon;
+use App\Services\HistoricMedia\HistoricStagingUrlGuard;
 use App\Support\Path;
 use App\Traits\SanitizesLogData;
 use Exception;
@@ -104,7 +106,7 @@ class SermonStorageService
     {
         $audioPath = $sermon->audio_file_path ?? '';
 
-        return ($sermon->id ?? 'u'.spl_object_id($sermon))."_{$audioPath}";
+        return ($sermon->id ?? 'u'.spl_object_id($sermon))."_{$sermon->asset_disk}_{$audioPath}";
     }
 
     /**
@@ -119,7 +121,7 @@ class SermonStorageService
 
         return [
             'type' => 'storage',
-            'disk' => $this->sermonDisk,
+            'disk' => $this->assetDisk($sermon, $this->sermonDisk),
             'path' => $audioPath,
         ];
     }
@@ -138,10 +140,14 @@ class SermonStorageService
             return null;
         }
 
+        if ($sermon->publication_state === SermonPublicationState::Quarantined) {
+            return route('sermons.video', ['sermon' => $sermon->slug]);
+        }
+
         $this->validatePath($sermon->video_file_path, 'video file');
 
         return $this->resolvePublicUrl(
-            $this->sermonDisk,
+            $this->assetDisk($sermon, $this->sermonDisk),
             $sermon->video_file_path,
             $this->videoVersion($sermon),
         );
@@ -157,6 +163,12 @@ class SermonStorageService
      */
     public function getThumbnailUrl(Sermon $sermon): ?string
     {
+        if ($sermon->publication_state === SermonPublicationState::Quarantined) {
+            return filled($sermon->thumbnail_file_path)
+                ? route('sermons.thumbnail', ['sermon' => $sermon->slug])
+                : null;
+        }
+
         return $this->resolveThumbnailUrl($sermon, $sermon->thumbnail_file_path);
     }
 
@@ -172,6 +184,12 @@ class SermonStorageService
      */
     public function getCardThumbnailUrl(Sermon $sermon): ?string
     {
+        if ($sermon->publication_state === SermonPublicationState::Quarantined) {
+            return filled($sermon->card_thumbnail_file_path)
+                ? route('sermons.thumbnail.card', ['sermon' => $sermon->slug])
+                : null;
+        }
+
         return $this->resolveThumbnailUrl($sermon, $sermon->card_thumbnail_file_path);
     }
 
@@ -185,6 +203,12 @@ class SermonStorageService
      */
     public function getPlainThumbnailUrl(Sermon $sermon): ?string
     {
+        if ($sermon->publication_state === SermonPublicationState::Quarantined) {
+            return filled($sermon->plain_thumbnail_file_path)
+                ? route('sermons.thumbnail.plain', ['sermon' => $sermon->slug])
+                : null;
+        }
+
         return $this->resolveThumbnailUrl($sermon, $sermon->plain_thumbnail_file_path);
     }
 
@@ -269,6 +293,10 @@ class SermonStorageService
      */
     public function getPublicUrl(Sermon $sermon): string
     {
+        if ($sermon->publication_state === SermonPublicationState::Quarantined) {
+            return route('sermons.audio', ['sermon' => $sermon->slug]);
+        }
+
         $info = $this->getSermonFileInfo($sermon);
 
         return $this->resolvePublicUrl($info['disk'], $info['path'], $this->audioVersion($sermon));
@@ -286,6 +314,10 @@ class SermonStorageService
     public function getAudioDeliveryUrl(Sermon $sermon): ?string
     {
         if (! filled($sermon->audio_file_path)) {
+            return null;
+        }
+
+        if ($this->isWithheldFromPublicUrl($sermon, $this->getSermonFileInfo($sermon)['disk'])) {
             return null;
         }
 
@@ -309,6 +341,10 @@ class SermonStorageService
         }
 
         $this->validatePath((string) $videoPath, 'video file');
+
+        if ($this->isWithheldFromPublicUrl($sermon, $this->assetDisk($sermon, $this->sermonDisk))) {
+            return null;
+        }
 
         return $this->getVideoUrl($sermon);
     }
@@ -437,7 +473,7 @@ class SermonStorageService
 
         // resolveThumbnailDisk() validates the path, so no separate check here.
         return $this->resolvePublicUrl(
-            $this->resolveThumbnailDisk((string) $path),
+            $this->assetDisk($sermon, $this->resolveThumbnailDisk((string) $path)),
             (string) $path,
             $this->thumbnailVersion($sermon, (string) $path),
         );
@@ -453,6 +489,10 @@ class SermonStorageService
         }
 
         $this->validatePath((string) $path, $type);
+
+        if ($this->isWithheldFromPublicUrl($sermon, $this->assetDisk($sermon, $this->resolveThumbnailDisk((string) $path)))) {
+            return null;
+        }
 
         return match ($type) {
             'thumbnail' => $this->getThumbnailUrl($sermon),
@@ -486,6 +526,8 @@ class SermonStorageService
 
     private function resolvePublicUrl(string $disk, string $path, string $version): string
     {
+        HistoricStagingUrlGuard::assertAllowed($disk);
+
         $baseUrl = ($disk === 'do_spaces' && $this->cdnEndpoint)
             ? $this->cdnEndpoint
             : ($this->memoizedDiskUrls[$disk] ??= rtrim(Storage::disk($disk)->url('/'), '/'));
@@ -571,5 +613,21 @@ class SermonStorageService
         if (is_string($path) && Path::isUnsafe($path)) {
             throw new InvalidArgumentException("Invalid {$type} path: Unsafe path detected.");
         }
+    }
+
+    /**
+     * Delivery URLs are built while a page renders, so media on a historic
+     * staging or quarantine disk reads as absent instead of failing the page.
+     * Quarantined sermons are excluded: they deliver through guarded app routes.
+     */
+    private function isWithheldFromPublicUrl(Sermon $sermon, string $disk): bool
+    {
+        return $sermon->publication_state !== SermonPublicationState::Quarantined
+            && HistoricStagingUrlGuard::isStagingDisk($disk);
+    }
+
+    public function assetDisk(Sermon $sermon, string $fallback): string
+    {
+        return $sermon->assetDisk($fallback);
     }
 }

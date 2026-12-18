@@ -8,6 +8,7 @@ use App\Contracts\SpeakerIdentificationInterface;
 use App\Services\BritishEnglishConverter;
 use App\Services\Media\Video\VideoSegmentationService;
 use App\Services\Media\Video\VideoStorageService;
+use App\Services\Preacher\EcapaSpeakerIdentificationService;
 use App\Services\Preacher\NullSpeakerIdentificationService;
 use App\Services\Preacher\ResemblyzerSpeakerIdentificationService;
 use App\Services\Processing\ProcessingInitiator;
@@ -45,6 +46,7 @@ class MediaProcessingServiceProvider extends ServiceProvider
 
             return match ($provider) {
                 'resemblyzer' => $app->make(ResemblyzerSpeakerIdentificationService::class),
+                EcapaSpeakerIdentificationService::PROVIDER => $app->make(EcapaSpeakerIdentificationService::class),
                 default => $app->make(NullSpeakerIdentificationService::class),
             };
         });

@@ -8,11 +8,11 @@ use App\Enums\MediaType;
 use App\Enums\ProcessingStep;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
+use App\Jobs\ClassifyServiceAudio;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\CreateSermonRecord;
 use App\Jobs\CreateSermonTranscriptFromService;
 use App\Jobs\DetectServiceStructure;
-use App\Jobs\EnhanceAudio;
 use App\Jobs\ExtractAudioFromVideo;
 use App\Jobs\ExtractSermon;
 use App\Jobs\GenerateRmsLog;
@@ -21,10 +21,14 @@ use App\Jobs\MatchSongsFromTranscript;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\ProjectLivestreamServiceStructure;
+use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\ProposeSectionTalkTypes;
+use App\Jobs\PublishWeeklySermon;
 use App\Jobs\SendCompletionNotification;
 use App\Jobs\SubmitToProcessing;
 use App\Jobs\TranscribeAudio;
 use App\Jobs\TranscribeFullService;
+use App\Jobs\TranscribeOutputEdges;
 use App\Jobs\ValidateAudioFile;
 use App\Jobs\ValidateVideoFile;
 use App\Models\MediaProcessingLog;
@@ -48,6 +52,7 @@ class ProcessingPhaseRegistry
 
     public function __construct(
         private readonly ProcessingPipelineBuilder $pipelineBuilder,
+        private readonly ProcessingArtifactReuse $artifactReuse,
     ) {}
 
     /**
@@ -55,25 +60,7 @@ class ProcessingPhaseRegistry
      */
     public function phasesForPipeline(string $pipeline): array
     {
-        $definitions = $this->phaseDefinitionsForPipeline($pipeline);
-
-        $jobClasses = $this->jobClassesForPipeline($pipeline);
-        $lastOffset = max(1, count($jobClasses) - 1);
-
-        return array_map(function (array $phase) use ($jobClasses, $lastOffset): array {
-            $offset = array_search($phase['anchor_job'], $jobClasses, true);
-            $resolvedOffset = $offset === false ? null : $offset;
-
-            return [
-                ...$phase,
-                'job_offset' => $resolvedOffset,
-                'progress' => isset($phase['progress'])
-                    ? $phase['progress']
-                    : ($resolvedOffset === null
-                    ? ($phase['retry_action'] ?? null) === 'restart_livestream' ? 10 : 50
-                    : min(95, 10 + (int) round(($resolvedOffset / $lastOffset) * 85))),
-            ];
-        }, $definitions);
+        return $this->resolvePhasesForJobClasses($pipeline, $this->jobClassesForPipeline($pipeline));
     }
 
     public function progressForStep(?string $step, ?MediaType $mediaType = null): int
@@ -104,11 +91,9 @@ class ProcessingPhaseRegistry
 
     public function progressForLog(MediaProcessingLog $processingLog): int
     {
-        /** @var 'audio'|'video'|'video_auto_trim'|'livestream' $pipeline */
-        $pipeline = $processingLog->processingPipelineProfile();
         $step = $this->canonicalStep($processingLog->current_step);
 
-        foreach ($this->phasesForPipeline($pipeline) as $phase) {
+        foreach ($this->phasesForProcessingLog($processingLog) as $phase) {
             if ($phase['step'] === $step) {
                 return $phase['progress'];
             }
@@ -141,7 +126,39 @@ class ProcessingPhaseRegistry
         }
 
         $pipeline = $processingLog->processingPipelineProfile();
-        $phase = $this->phaseForPipelineStep($pipeline, $step);
+
+        if ($step === 'detect_service_structure'
+            && $processingLog->serviceTranscriptPath() !== null
+            && ! $this->artifactReuse->serviceTranscriptIsUsable($processingLog)) {
+            $phase = $this->phaseForProcessingLogStep($processingLog, 'transcribe_full_service');
+
+            if ($phase !== null && $phase['job_offset'] !== null) {
+                return [
+                    'action' => $phase['retry_action'] ?? 'dispatch_chain',
+                    'pipeline' => $pipeline,
+                    'job_offset' => $phase['job_offset'],
+                    'rerun_strategy' => 'safe_to_rerun',
+                    'reset_scope' => 'invalid_service_transcript',
+                ];
+            }
+        }
+
+        if ($step === 'manual_review_required'
+            && ($processingLog->manualReviewMetadata()['reason_code'] ?? null) === 'llm_structure_validation_failed') {
+            $phase = $this->phaseForProcessingLogStep($processingLog, 'detect_service_structure');
+
+            if ($phase !== null && $phase['job_offset'] !== null) {
+                return [
+                    'action' => $phase['retry_action'] ?? 'dispatch_chain',
+                    'pipeline' => $pipeline,
+                    'job_offset' => $phase['job_offset'],
+                    'rerun_strategy' => 'targeted_reset',
+                    'reset_scope' => 'service_structure_validation',
+                ];
+            }
+        }
+
+        $phase = $this->phaseForProcessingLogStep($processingLog, $step);
 
         if ($phase !== null && $phase['job_offset'] !== null) {
             return [
@@ -153,7 +170,7 @@ class ProcessingPhaseRegistry
             ];
         }
 
-        if ($processingLog->processing_type === MediaType::Livestream) {
+        if (in_array($pipeline, ['livestream', 'service_audio'], true)) {
             return ['action' => 'restart_livestream'];
         }
 
@@ -199,10 +216,133 @@ class ProcessingPhaseRegistry
         };
     }
 
-    /** @return ProcessingPhase|null */
-    private function phaseForPipelineStep(string $pipeline, ?string $step): ?array
+    /**
+     * Resume from structure detection, for a run whose transcript changed after
+     * its structure was projected.
+     *
+     * Detection reads the full-service transcript, so a structure derived while
+     * part of that transcript was unobservable describes evidence the run no
+     * longer holds. Re-running from here re-reads the corrected transcript —
+     * transcription itself sits *before* this phase and is not repeated.
+     *
+     * Deliberately its own plan rather than a step assignment plus
+     * {@see self::retryPlanFor()}: that path is reached only through
+     * {@see ProcessingRunOrchestrator::retry()},
+     * which refuses a completed run, and widening that guard would let every
+     * caller re-open a terminal run.
+     *
+     * @return RetryPlan|null
+     */
+    public function structureRedetectionPlanFor(MediaProcessingLog $processingLog): ?array
     {
-        foreach ($this->phasesForPipeline($pipeline) as $phase) {
+        $phase = $this->phaseForProcessingLogStep($processingLog, 'detect_service_structure');
+
+        if ($phase === null || $phase['job_offset'] === null) {
+            return null;
+        }
+
+        return [
+            'action' => $phase['retry_action'] ?? 'dispatch_chain',
+            'pipeline' => $processingLog->processingPipelineProfile(),
+            'job_offset' => $phase['job_offset'],
+            'rerun_strategy' => 'targeted_reset',
+            'reset_scope' => 'service_structure_validation',
+        ];
+    }
+
+    /**
+     * The plan for re-cutting a finished run's sermon from its existing structure.
+     *
+     * Re-extraction is a retry that starts at the extraction phase: the sections,
+     * transcript and RMS log are already right, and only the published span needs
+     * rebuilding. Reusing the retry plan shape keeps chain construction in one
+     * place rather than growing a parallel dispatch path.
+     *
+     * @return RetryPlan|null
+     */
+    public function reExtractionPlanFor(MediaProcessingLog $processingLog): ?array
+    {
+        $pipeline = $processingLog->processingPipelineProfile();
+        $phase = $this->phaseForProcessingLogStep($processingLog, 'transcribe_output_edges')
+            ?? $this->phaseForProcessingLogStep($processingLog, 'extraction');
+
+        if ($phase === null || $phase['job_offset'] === null) {
+            return null;
+        }
+
+        return [
+            'action' => $phase['retry_action'] ?? 'dispatch_chain',
+            'pipeline' => $pipeline,
+            'job_offset' => $phase['job_offset'],
+            'rerun_strategy' => 'targeted_reset',
+            'reset_scope' => 'submit_to_processing',
+        ];
+    }
+
+    /**
+     * Resolve offsets against the exact chain shape that will be dispatched for
+     * this run. Historic livestreams have one additional wait gate; ordinary
+     * runs continue to use the cached live pipeline shape.
+     *
+     * @return list<ProcessingPhase>
+     */
+    private function phasesForProcessingLog(MediaProcessingLog $processingLog): array
+    {
+        return $this->resolvePhasesForJobClasses(
+            $processingLog->processingPipelineProfile(),
+            $this->jobClassesForProcessingLog($processingLog),
+        );
+    }
+
+    /**
+     * @param  list<class-string>  $jobClasses
+     * @return list<ProcessingPhase>
+     */
+    private function resolvePhasesForJobClasses(string $pipeline, array $jobClasses): array
+    {
+        $lastOffset = max(1, count($jobClasses) - 1);
+
+        return array_map(function (array $phase) use ($jobClasses, $lastOffset): array {
+            $offset = array_search($phase['anchor_job'], $jobClasses, true);
+            $resolvedOffset = $offset === false ? null : $offset;
+
+            return [
+                ...$phase,
+                'job_offset' => $resolvedOffset,
+                'progress' => isset($phase['progress'])
+                    ? $phase['progress']
+                    : ($resolvedOffset === null
+                    ? ($phase['retry_action'] ?? null) === 'restart_livestream' ? 10 : 50
+                    : min(95, 10 + (int) round(($resolvedOffset / $lastOffset) * 85))),
+            ];
+        }, $this->phaseDefinitionsForPipeline($pipeline));
+    }
+
+    /** @return list<class-string> */
+    private function jobClassesForProcessingLog(MediaProcessingLog $processingLog): array
+    {
+        if ($processingLog->historic_import_operation_id === null) {
+            return $this->jobClassesForPipeline($processingLog->processingPipelineProfile());
+        }
+
+        $jobs = match ($processingLog->processingPipelineProfile()) {
+            'audio' => $this->pipelineBuilder->buildAudioPipeline($processingLog),
+            'video' => $this->pipelineBuilder->buildDirectVideoPipeline($processingLog),
+            'video_auto_trim' => $this->pipelineBuilder->buildAutoTrimVideoPipeline($processingLog),
+            'livestream', 'service_audio' => $this->pipelineBuilder->buildLivestreamChainJobs($processingLog),
+            default => [],
+        };
+
+        return array_values(array_map(
+            static fn (object $job): string => $job::class,
+            $jobs,
+        ));
+    }
+
+    /** @return ProcessingPhase|null */
+    private function phaseForProcessingLogStep(MediaProcessingLog $processingLog, ?string $step): ?array
+    {
+        foreach ($this->phasesForProcessingLog($processingLog) as $phase) {
             if ($phase['step'] === $step) {
                 return $phase;
             }
@@ -220,6 +360,10 @@ class ProcessingPhaseRegistry
 
         if ($pipeline === 'livestream') {
             return $this->jobClassCache[$pipeline] = $this->pipelineBuilder->livestreamChainJobClasses();
+        }
+
+        if ($pipeline === 'service_audio') {
+            return $this->jobClassCache[$pipeline] = $this->pipelineBuilder->serviceAudioChainJobClasses();
         }
 
         $log = new MediaProcessingLog;
@@ -245,7 +389,9 @@ class ProcessingPhaseRegistry
             'audio' => $this->audioPhases(),
             'video' => $this->videoPhases(),
             'video_auto_trim' => $this->videoAutoTrimPhases(),
-            'livestream' => $this->livestreamPhases(),
+            // A service recorded as sound runs the service chain without its picture jobs, whose
+            // phases then resolve to no offset: such a run never reaches those steps.
+            'livestream', 'service_audio' => $this->livestreamPhases(),
             default => [],
         };
     }
@@ -271,8 +417,10 @@ class ProcessingPhaseRegistry
             $this->phase('create_sermon_record', CreateSermonRecord::class, 'sermon_creation', progress: 60),
             $this->phase('transcribe_audio', TranscribeAudio::class, 'transcribing_audio', progress: 70),
             $this->phase('analyze_transcript', ProcessTranscriptWithAI::class, 'analyzing_transcript', progress: 85),
+            $this->phase('publish_weekly_sermon', PublishWeeklySermon::class, PublishWeeklySermon::STEP, progress: 91),
             $this->phase('send_notification', SendCompletionNotification::class, 'sending_notification', progress: 92),
             $this->phase('notification_complete', SendCompletionNotification::class, 'notification_sent', progress: 92),
+            $this->phase('promote_historic_assets', PromoteHistoricAssets::class, 'promoting_historic_assets', progress: 94),
             $this->phase('cleanup', CleanupTemporaryFiles::class, 'cleanup', progress: 95),
         ];
     }
@@ -289,8 +437,10 @@ class ProcessingPhaseRegistry
             $this->phase('analyze_transcript', ProcessTranscriptWithAI::class, 'analyzing_transcript', progress: 85),
             $this->phase('assess_video_quality', AssessSermonVideoQuality::class, 'assessing_video_quality', progress: 87),
             $this->phase('generate_thumbnail', GenerateThumbnail::class, 'generating_thumbnail', progress: 89),
+            $this->phase('publish_weekly_sermon', PublishWeeklySermon::class, PublishWeeklySermon::STEP, progress: 91),
             $this->phase('send_notification', SendCompletionNotification::class, 'sending_notification', progress: 92),
             $this->phase('notification_complete', SendCompletionNotification::class, 'notification_sent', progress: 92),
+            $this->phase('promote_historic_assets', PromoteHistoricAssets::class, 'promoting_historic_assets', progress: 94),
             $this->phase('cleanup', CleanupTemporaryFiles::class, 'cleanup', progress: 95),
         ];
     }
@@ -305,17 +455,23 @@ class ProcessingPhaseRegistry
             $this->phase('analyze_segments', AnalyzeSegments::class, 'segmentation', progress: 30, resetScope: 'analyze_segments', rerunStrategy: 'targeted_reset'),
             $this->phase('legacy_analyze_segments', AnalyzeSegments::class, 'analyzing_segments', progress: 40),
             $this->phase('transcribe_full_service', TranscribeFullService::class, 'transcribe_full_service'),
+            $this->phase('classify_service_audio', ClassifyServiceAudio::class, 'classify_service_audio'),
             $this->phase('detect_service_structure', DetectServiceStructure::class, 'detect_service_structure'),
+            $this->phase('propose_section_talk_types', ProposeSectionTalkTypes::class, 'propose_section_talk_types'),
+            $this->phase('transcribe_output_edges', TranscribeOutputEdges::class, 'transcribe_output_edges'),
             $this->phase('manual_review', ExtractSermon::class, 'manual_review_required'),
             $this->phase('extract_sermon', ExtractSermon::class, 'extraction', progress: 57),
-            $this->phase('enhance_audio', EnhanceAudio::class, 'audio_enhancement'),
+            // The chain no longer enhances audio; a run left at this step resumes at the next job.
+            $this->phase('enhance_audio', CreateSermonRecord::class, 'audio_enhancement'),
             $this->phase('create_sermon_record', CreateSermonRecord::class, 'sermon_creation', progress: 60),
             $this->phase('transcribe_audio', CreateSermonTranscriptFromService::class, 'transcribing_audio', progress: 70),
             $this->phase('analyze_transcript', ProcessTranscriptWithAI::class, 'analyzing_transcript', progress: 85),
             $this->phase('assess_video_quality', AssessSermonVideoQuality::class, 'assessing_video_quality', progress: 87),
             $this->phase('generate_thumbnail', GenerateThumbnail::class, 'generating_thumbnail', progress: 89),
+            $this->phase('publish_weekly_sermon', PublishWeeklySermon::class, PublishWeeklySermon::STEP, progress: 91),
             $this->phase('send_notification', SendCompletionNotification::class, 'sending_notification', progress: 92),
             $this->phase('notification_complete', SendCompletionNotification::class, 'notification_sent', progress: 92),
+            $this->phase('promote_historic_assets', PromoteHistoricAssets::class, 'promoting_historic_assets', progress: 94),
             $this->phase('cleanup', CleanupTemporaryFiles::class, 'cleanup', progress: 95),
         ];
     }
@@ -329,9 +485,12 @@ class ProcessingPhaseRegistry
             $this->phase('analyze_segments', AnalyzeSegments::class, 'segmentation', progress: 30, retryAction: 'dispatch_livestream_chain', resetScope: 'analyze_segments', rerunStrategy: 'targeted_reset'),
             $this->phase('legacy_analyze_segments', AnalyzeSegments::class, 'analyzing_segments', progress: 40),
             $this->phase('transcribe_full_service', TranscribeFullService::class, 'transcribe_full_service', retryAction: 'dispatch_livestream_chain'),
+            $this->phase('classify_service_audio', ClassifyServiceAudio::class, 'classify_service_audio', retryAction: 'dispatch_livestream_chain'),
             $this->phase('detect_service_structure', DetectServiceStructure::class, 'detect_service_structure', retryAction: 'dispatch_livestream_chain'),
             $this->phase('project_livestream_service_structure', ProjectLivestreamServiceStructure::class, 'project_livestream_service_structure', retryAction: 'dispatch_livestream_chain'),
             $this->phase('match_songs_from_transcript', MatchSongsFromTranscript::class, 'match_songs_from_transcript', retryAction: 'dispatch_livestream_chain'),
+            $this->phase('propose_section_talk_types', ProposeSectionTalkTypes::class, 'propose_section_talk_types', retryAction: 'dispatch_livestream_chain'),
+            $this->phase('transcribe_output_edges', TranscribeOutputEdges::class, 'transcribe_output_edges', retryAction: 'dispatch_livestream_chain'),
             $this->phase('manual_review', ExtractSermon::class, 'manual_review_required'),
             $this->phase('extract_sermon', ExtractSermon::class, 'extraction', progress: 57, retryAction: 'dispatch_livestream_chain'),
             $this->phase('submit_to_processing', SubmitToProcessing::class, 'sermon_submitted', retryAction: 'dispatch_livestream_chain', resetScope: 'submit_to_processing', rerunStrategy: 'targeted_reset'),
@@ -340,8 +499,10 @@ class ProcessingPhaseRegistry
             $this->phase('assess_video_quality', AssessSermonVideoQuality::class, 'assessing_video_quality', progress: 87, retryAction: 'dispatch_livestream_chain'),
             $this->phase('thumbnail', GenerateThumbnail::class, 'generating_thumbnail', progress: 89, retryAction: 'dispatch_livestream_chain'),
             $this->phase('prepare_section_publication_candidates', PrepareSectionPublicationCandidates::class, 'preparing_section_publication_candidates', progress: 84, retryAction: 'dispatch_livestream_chain'),
+            $this->phase('publish_weekly_sermon', PublishWeeklySermon::class, PublishWeeklySermon::STEP, progress: 91, retryAction: 'dispatch_livestream_chain'),
             $this->phase('send_notification', SendCompletionNotification::class, 'sending_notification', progress: 92, retryAction: 'dispatch_livestream_chain'),
             $this->phase('notification_complete', SendCompletionNotification::class, 'notification_sent', progress: 92, retryAction: 'dispatch_livestream_chain'),
+            $this->phase('promote_historic_assets', PromoteHistoricAssets::class, 'promoting_historic_assets', progress: 94, retryAction: 'dispatch_livestream_chain'),
             $this->phase('cleanup', CleanupTemporaryFiles::class, 'cleanup', progress: 95, retryAction: 'dispatch_livestream_chain'),
         ];
     }

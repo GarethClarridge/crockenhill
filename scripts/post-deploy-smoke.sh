@@ -5,14 +5,19 @@ COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
 ENV_FILE="${ENV_FILE:-.env.production}"
 APP_SERVICE="${APP_SERVICE:-app}"
 REDIS_SERVICE="${REDIS_SERVICE:-redis}"
-# The cheap liveness probe hits the app container's plain-HTTP port directly, so
-# it works before TLS/DNS and without leaving the host.
-WEB_URL="${WEB_URL:-http://localhost/up}"
-# Canaries must exercise the real public edge (Caddy vhost, TLS, redirects) — the
-# same origin supplied by APP_URL/CANARY_BASE_URL in the deploy workflow.
-# Requesting http://localhost here never matches the crockenhill.org vhost, so Caddy
-# returns redirects instead of the app and every non-redirect canary fails. The
-# deploy workflow passes the real APP_URL; this default keeps a standalone run honest.
+# The liveness probe runs inside the app container against its own nginx. From the
+# host, localhost reaches Caddy, which answers with a redirect, and `curl -f`
+# treats a redirect as success, so a host-side probe could pass with the app down.
+UP_URL="${UP_URL:-http://127.0.0.1/up}"
+UP_MAX_TIME="${UP_MAX_TIME:-5}"
+# Every local write root the app uses, written as the www user php-fpm and Horizon
+# run as. Root can write to a root-owned volume, so a root probe proves nothing.
+# Keep in step with PERSISTED_STORAGE_PATHS in ProductionStoragePersistenceTest.
+WRITABLE_PATHS="${WRITABLE_PATHS:-storage/app/public storage/app/temp storage/app/livewire-tmp storage/app/livestream storage/logs}"
+WRITE_USER="${WRITE_USER:-www}"
+# Canaries exercise the real public edge (Caddy vhost, TLS, redirects): the release
+# script passes APP_URL, and this default keeps a standalone run honest. They
+# remain the public TLS check that the in-container /up probe cannot be.
 CANARY_BASE_URL="${CANARY_BASE_URL:-https://crockenhill.org}"
 CANARY_MAX_TIME="${CANARY_MAX_TIME:-20}"
 CHECK_RETRIES="${CHECK_RETRIES:-15}"
@@ -49,7 +54,12 @@ run_check() {
 }
 
 check_web() {
-  curl -fsS "$WEB_URL" >/dev/null
+  local code
+
+  code="$(compose exec -T "$APP_SERVICE" curl -sS -o /dev/null -w '%{http_code}' \
+    --max-time "$UP_MAX_TIME" "$UP_URL" | tr -d '\r')" || return 1
+
+  [ "$code" = '200' ]
 }
 
 # Request a single canary URL `hits` times against the live site, asserting the
@@ -94,8 +104,9 @@ check_route_canaries() {
     return 1
   }
 
-  if [ -z "$manifest" ]; then
-    printf '[FAIL] %s\n' 'Route canary manifest was empty' >&2
+  # A manifest with no route rows would otherwise pass by checking nothing.
+  if ! grep -q '^/' <<<"$manifest"; then
+    printf '[FAIL] %s\n' 'Route canary manifest has no usable routes' >&2
     return 1
   fi
 
@@ -123,16 +134,16 @@ check_redis() {
 }
 
 check_storage() {
-  compose exec -T "$APP_SERVICE" sh -lc '
+  # shellcheck disable=SC2016 # expanded by the container shell
+  compose exec -T -u "$WRITE_USER" "$APP_SERVICE" sh -c '
     set -eu
 
-    temp_file="storage/app/temp/.post-deploy-smoke.$$"
-    public_file="storage/app/public/.post-deploy-smoke.$$"
-    log_file="storage/logs/.post-deploy-smoke.$$"
-
-    touch "$temp_file" "$public_file" "$log_file"
-    rm -f "$temp_file" "$public_file" "$log_file"
-  ' >/dev/null
+    for dir in "$@"; do
+      probe="$dir/.post-deploy-smoke.$$"
+      touch "$probe"
+      rm -f "$probe"
+    done
+  ' sh $WRITABLE_PATHS >/dev/null
 }
 
 # Horizon replaced the per-queue `queue-worker:*` supervisor programs (June 2026
@@ -192,10 +203,10 @@ main() {
 
   printf 'Running production post-deploy smoke checks with %s and %s\n' "$COMPOSE_FILE" "$ENV_FILE"
 
-  run_check 'Web responds on /up' check_web || failed=1
+  run_check 'App answers /up with HTTP 200' check_web || failed=1
   run_check 'Application can reach the database' check_db || failed=1
   run_check 'Redis queue backend responds' check_redis || failed=1
-  run_check 'Writable storage volumes are writable' check_storage || failed=1
+  run_check "Storage volumes are writable by ${WRITE_USER}" check_storage || failed=1
   run_check 'Horizon is running under Supervisor' check_horizon || failed=1
   run_check 'Scheduler is running under Supervisor' check_scheduler || failed=1
   run_check 'Expected scheduled commands are registered' check_schedule_registration || failed=1

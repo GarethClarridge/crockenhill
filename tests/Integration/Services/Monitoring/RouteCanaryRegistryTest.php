@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Services\Monitoring;
 
 use App\Enums\PageArea;
-use App\Enums\SermonContentType;
+use App\Enums\TalkType;
 use App\Models\Meeting;
 use App\Models\Page;
 use App\Models\Preacher;
@@ -35,7 +35,7 @@ class RouteCanaryRegistryTest extends TestCase
         $urls = array_column($canaries, 'url');
 
         $this->assertContains('/', $urls);
-        $this->assertContains('/christ/sermons', $urls);
+        $this->assertContains('/christ/talks', $urls);
         $this->assertContains('/sitemap.xml', $urls);
         $this->assertContains('/church/members', $urls);
 
@@ -113,38 +113,38 @@ class RouteCanaryRegistryTest extends TestCase
             ->create([
                 'slug' => 'the-glory-of-christ',
                 'date' => '2024-05-19',
-                'content_type' => SermonContentType::Sermon,
+                'content_type' => TalkType::Sermon,
             ]);
 
         // Ineligible sermon: children's talk (depending on config, usually hidden from sitemap)
-        config(['church.sermons.childrens_talks.public' => false]);
+        config(['church.talks.public_types' => ['sermon']]);
         Sermon::factory()->create([
             'slug' => 'kids-talk',
-            'content_type' => SermonContentType::ChildrensTalk,
+            'content_type' => TalkType::ChildrensTalk,
         ]);
 
         $canaries = $this->registry->all();
         $urls = array_column($canaries, 'url');
 
         // Dated canonical route
-        $this->assertContains('/christ/sermons/2024/05/the-glory-of-christ', $urls);
+        $this->assertContains('/christ/talks/2024/05/the-glory-of-christ', $urls);
         // Legacy slug-only redirect
-        $this->assertContains('/christ/sermons/the-glory-of-christ', $urls);
+        $this->assertContains('/christ/talks/the-glory-of-christ', $urls);
         // Preacher route
-        $this->assertContains('/christ/sermons/preachers/john-owen', $urls);
+        $this->assertContains('/christ/talks/preachers/john-owen', $urls);
 
-        $this->assertNotContains('/christ/sermons/kids-talk', $urls);
+        $this->assertNotContains('/christ/talks/kids-talk', $urls);
 
-        $datedCanary = collect($canaries)->firstWhere('url', '/christ/sermons/2024/05/the-glory-of-christ');
+        $datedCanary = collect($canaries)->firstWhere('url', '/christ/talks/2024/05/the-glory-of-christ');
         $this->assertSame(200, $datedCanary->expectedStatus);
         $this->assertSame(2, $datedCanary->hits);
 
-        $legacyCanary = collect($canaries)->firstWhere('url', '/christ/sermons/the-glory-of-christ');
+        $legacyCanary = collect($canaries)->firstWhere('url', '/christ/talks/the-glory-of-christ');
         $this->assertSame(301, $legacyCanary->expectedStatus);
         $this->assertSame(1, $legacyCanary->hits);
         $this->assertSame('', $legacyCanary->marker);
 
-        $preacherCanary = collect($canaries)->firstWhere('url', '/christ/sermons/preachers/john-owen');
+        $preacherCanary = collect($canaries)->firstWhere('url', '/christ/talks/preachers/john-owen');
         $this->assertSame(200, $preacherCanary->expectedStatus);
         $this->assertSame(1, $preacherCanary->hits);
     }
@@ -156,15 +156,15 @@ class RouteCanaryRegistryTest extends TestCase
         Sermon::factory()->create([
             'slug' => 'no-profile-sermon',
             'preacher_id' => null,
-            'content_type' => SermonContentType::Sermon,
+            'content_type' => TalkType::Sermon,
         ]);
 
         $canaries = $this->registry->all();
         $urls = array_column($canaries, 'url');
 
         // Note: representativeSermon() picks latest by date.
-        $this->assertContains('/christ/sermons/no-profile-sermon', $urls);
-        $this->assertStringNotContainsString('/christ/sermons/preachers/', implode(' ', $urls));
+        $this->assertContains('/christ/talks/no-profile-sermon', $urls);
+        $this->assertStringNotContainsString('/christ/talks/preachers/', implode(' ', $urls));
     }
 
     #[Test]
@@ -177,8 +177,8 @@ class RouteCanaryRegistryTest extends TestCase
 
         $canaries = $this->registry->all();
 
-        $this->assertCount(4, $canaries);
+        $this->assertCount(5, $canaries);
         $urls = array_column($canaries, 'url');
-        $this->assertSame(['/', '/christ/sermons', '/sitemap.xml', '/church/members'], $urls);
+        $this->assertSame(['/', '/christ/talks', '/christ/sermons', '/sitemap.xml', '/church/members'], $urls);
     }
 }

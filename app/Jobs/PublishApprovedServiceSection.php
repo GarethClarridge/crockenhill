@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Enums\MediaType;
+use App\Actions\Publication\ApproveSectionForPublication;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
+use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -38,7 +39,7 @@ class PublishApprovedServiceSection implements ShouldQueue
         return [
             (new WithoutOverlapping('publish-service-section-'.$this->serviceSectionId))
                 ->releaseAfter(60)
-                ->expireAfter(300),
+                ->expireAfter($this->timeout + 120),
         ];
     }
 
@@ -73,9 +74,15 @@ class PublishApprovedServiceSection implements ShouldQueue
                 return;
             }
 
+            if ($section->isPlayedRecording()) {
+                Log::info('Withheld an approved song identified as a played recording', ['service_section_id' => $section->id]);
+
+                return;
+            }
+
             $processingLog = $section->processingLog;
-            if ($processingLog->processing_type !== MediaType::Livestream) {
-                throw new \RuntimeException('Only livestream sections can be published');
+            if (! $processingLog->isWholeServiceRun()) {
+                throw new \RuntimeException('Only sections of a whole-service run can be published');
             }
 
             $handler = $handlerFactory->forSection($section);
@@ -83,8 +90,36 @@ class PublishApprovedServiceSection implements ShouldQueue
                 throw new \RuntimeException('No publication handler registered for section type: '.$section->section_type->value);
             }
 
+            // Approved earlier, but something approval required no longer holds: its cut failed or went
+            // stale, its paired reading was held, or its classification (speaker, type) changed. It goes
+            // back to approval, where the precheck names the repair; a refusal thrown from publish would
+            // leave it approved once the job's tries ran out, with nothing to dispatch it again.
+            if (($blocker = $this->approvalNoLongerHolds($section)) !== null) {
+                app(ServiceSectionPublicationTransitionService::class)->revokeApproval($section);
+                $section->save();
+                Log::warning('Returned an approved section to approval: '.$blocker, [
+                    'service_section_id' => $section->id,
+                    'reason' => $blocker,
+                ]);
+
+                return;
+            }
+
             $handler->publish($section);
         });
+    }
+
+    private function approvalNoLongerHolds(ServiceSection $section): ?string
+    {
+        $blocker = app(ApproveSectionForPublication::class)->approvalBlocker($section);
+        if ($blocker !== null) {
+            return $blocker;
+        }
+        $approved = $section->metadata?->publication?->approvedSignature;
+
+        return $approved !== null && ! hash_equals($approved, $section->classificationSignature())
+            ? 'its classification changed since approval'
+            : null;
     }
 
     public function failed(\Throwable $exception): void

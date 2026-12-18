@@ -64,7 +64,7 @@ class SermonSegmentReview extends Component
         return view('livewire.admin.sermon-segment-review', [
             'segments' => $this->processingLog->segments->sortBy('start_time')->values(),
             'confirmedSegmentId' => $this->processingLog->manuallyConfirmedSegmentId(),
-            'requiresReview' => $this->processingLog->requiresManualSermonReview(),
+            'requiresReview' => $this->processingLog->offersSermonSegmentConfirmation(),
             'sourceAvailable' => $sourceAvailable,
         ])->layout('layouts.admin', [
             'title' => 'Choose sermon segment',

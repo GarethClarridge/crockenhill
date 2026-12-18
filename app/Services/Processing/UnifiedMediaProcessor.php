@@ -11,9 +11,11 @@ use App\Data\SermonMetadata;
 use App\Data\StandardProcessingResponse;
 use App\Data\VideoProcessingOptions;
 use App\Enums\MediaType;
+use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Exceptions\InvalidFileException;
 use App\Models\MediaProcessingLog;
+use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Sermon\LivestreamSegmentationService;
 use App\Traits\SanitizesLogData;
 use Illuminate\Contracts\Container\BindingResolutionException;
@@ -39,6 +41,7 @@ class UnifiedMediaProcessor
         private readonly MediaValidationService $mediaValidation,
         private readonly ProcessingRunOrchestrator $processingRunOrchestrator,
         private readonly GetMediaProcessingStatus $getMediaProcessingStatus,
+        private readonly HistoricStagingContextRegistry $stagingContextRegistry,
     ) {}
 
     /**
@@ -50,7 +53,7 @@ class UnifiedMediaProcessor
      * @param  string  $type  The media type string (audio, video, livestream)
      * @param  UploadedFile  $file  The uploaded media file
      * @param  string|null  $clientFileDate  Optional date provided by the client
-     * @param  array{auto_trim?: bool, video_processing_mode?: string, processing_metadata?: array<string, mixed>}  $options  Processing configuration
+     * @param  array{auto_trim?: bool, video_processing_mode?: string, processing_metadata?: array<string, mixed>, dedup_key?: string, skip_file_hash?: bool, processing_intent?: string}  $options  Processing configuration
      * @param  SermonService|null  $serviceOverride  Operator-selected service; when set, overrides automatic detection
      * @param  string|null  $serviceDateOverride  Server-derived service date; when set, overrides inferred recording dates
      * @return ProcessingResult The result of the initiation attempt
@@ -97,10 +100,15 @@ class UnifiedMediaProcessor
             );
         }
 
-        $fileHash = $this->computeFileHash($file);
+        $fileHash = $this->shouldSkipHistoricFileHash($mediaType, $options)
+            ? null
+            : $this->computeFileHash($file);
         $videoMode = VideoProcessingOptions::resolveMode($options);
         $ownerUserId = $this->authenticatedOwnerUserId();
-        $dedupKey = $fileHash !== null ? $this->buildDedupKey($fileHash, $mediaType, $videoMode, $ownerUserId) : null;
+        $intent = ProcessingIntent::tryFrom((string) ($options['processing_intent'] ?? ''));
+        $dedupKey = is_string($options['dedup_key'] ?? null)
+            ? $options['dedup_key']
+            : ($fileHash !== null ? $this->buildDedupKey($fileHash, $mediaType, $videoMode, $ownerUserId, $intent) : null);
 
         $duplicate = $this->findActiveDuplicate($dedupKey);
 
@@ -110,7 +118,19 @@ class UnifiedMediaProcessor
 
         try {
             return match ($mediaType) {
-                MediaType::Audio => $this->processAudio($file, $clientFileDate, $fileHash, $dedupKey, $serviceOverride, $serviceDateOverride),
+                // A whole service recorded as sound takes the service intake, cut by the service chain.
+                MediaType::Audio => $intent === ProcessingIntent::WholeService
+                    ? $this->livestreamService()->startProcessing(
+                        $file,
+                        $clientFileDate,
+                        $fileHash,
+                        $dedupKey,
+                        $serviceOverride,
+                        $serviceDateOverride,
+                        $options['processing_metadata'] ?? [],
+                        MediaType::Audio,
+                    )
+                    : $this->processAudio($file, $clientFileDate, $fileHash, $dedupKey, $serviceOverride, $serviceDateOverride),
                 MediaType::Video => $this->processDirectVideo($file, $clientFileDate, $fileHash, $options, $dedupKey, $serviceOverride, $serviceDateOverride),
                 MediaType::Livestream => $this->livestreamService()->startProcessing(
                     $file,
@@ -122,6 +142,70 @@ class UnifiedMediaProcessor
                     $options['processing_metadata'] ?? [],
                 ),
             };
+        } catch (UniqueConstraintViolationException) {
+            return $this->reuseRacedDuplicate($dedupKey);
+        }
+    }
+
+    /**
+     * Start a whole service recorded as sound in more than one part, given in
+     * playing order.
+     *
+     * The run's identity is its ordered membership: the same parts in the same
+     * order are the same request, in another order another service. Its file
+     * hash is that membership hash, never one part's.
+     *
+     * @param  list<UploadedFile>  $parts  in playing order
+     * @param  array{processing_metadata?: array<string, mixed>, dedup_key?: string}  $options
+     *
+     * @throws \Exception For underlying assembly, service or storage failures
+     */
+    public function processServiceParts(
+        array $parts,
+        ?string $clientFileDate = null,
+        array $options = [],
+        ?SermonService $serviceOverride = null,
+        ?string $serviceDateOverride = null,
+    ): ProcessingResult {
+        $partHashes = [];
+
+        foreach ($parts as $part) {
+            $hash = $this->computeFileHash($part);
+
+            if ($hash === null) {
+                throw new InvalidFileException(['A part of the service could not be read.']);
+            }
+
+            $partHashes[] = $hash;
+        }
+
+        $membershipHash = MediaProcessingLog::serviceMembershipHash($partHashes);
+        // A historic dispatch names its own job key, the durable lock on its manifest item.
+        $dedupKey = is_string($options['dedup_key'] ?? null) ? $options['dedup_key'] : $this->buildDedupKey(
+            $membershipHash,
+            MediaType::Audio,
+            VideoProcessingOptions::resolveMode([]),
+            $this->authenticatedOwnerUserId(),
+            ProcessingIntent::WholeService,
+        );
+
+        $duplicate = $this->findActiveDuplicate($dedupKey);
+
+        if ($duplicate !== null) {
+            return $duplicate;
+        }
+
+        try {
+            return $this->livestreamService()->startPartsProcessing(
+                $parts,
+                $partHashes,
+                $membershipHash,
+                $clientFileDate,
+                $dedupKey,
+                $serviceOverride,
+                $serviceDateOverride,
+                $options['processing_metadata'] ?? [],
+            );
         } catch (UniqueConstraintViolationException) {
             return $this->reuseRacedDuplicate($dedupKey);
         }
@@ -339,9 +423,75 @@ class UnifiedMediaProcessor
         return $hash !== false ? $hash : null;
     }
 
-    private function buildDedupKey(string $fileHash, MediaType $mediaType, string $videoMode, ?int $ownerUserId): string
+    /**
+     * Historic dispatches already carry a frozen manifest identity and use an operation-scoped
+     * staging root. Only the importer may request the optimisation, and only while that exact
+     * staging context is active with approved source metadata attached.
+     *
+     * @param  array<string, mixed>  $options
+     */
+    private function shouldSkipHistoricFileHash(MediaType $mediaType, array $options): bool
     {
-        return MediaProcessingLog::makeDedupKey($fileHash, $mediaType, $videoMode, $ownerUserId);
+        if ($mediaType !== MediaType::Livestream || ($options['skip_file_hash'] ?? false) !== true) {
+            return false;
+        }
+
+        $dedupKey = $options['dedup_key'] ?? null;
+        $processingMetadata = $options['processing_metadata'] ?? null;
+        $historicImport = is_array($processingMetadata)
+            ? ($processingMetadata['historic_import'] ?? null)
+            : null;
+
+        if (! is_string($dedupKey) || $dedupKey === '' || ! is_array($historicImport)) {
+            return false;
+        }
+
+        $operationId = $historicImport['operation_id'] ?? null;
+        $manifestItemKey = $historicImport['manifest_item_key'] ?? null;
+        $stagingContext = $historicImport['staging_context'] ?? null;
+        $sources = $historicImport['sources'] ?? null;
+
+        if (
+            ! is_string($operationId)
+            || $operationId === ''
+            || ! is_string($manifestItemKey)
+            || $manifestItemKey === ''
+            || ($historicImport['job_key'] ?? null) !== $dedupKey
+            || ($historicImport['sha256_basis'] ?? null) !== 'approved_manifest_not_reverified_at_dispatch'
+            || ! is_array($stagingContext)
+            || ! is_array($sources)
+            || ! array_is_list($sources)
+            || $sources === []
+        ) {
+            return false;
+        }
+
+        foreach ($sources as $source) {
+            if (
+                ! is_array($source)
+                || ! is_string($source['path'] ?? null)
+                || $source['path'] === ''
+                || str_starts_with($source['path'], '/')
+                || str_contains($source['path'], '\\')
+                || in_array('..', explode('/', $source['path']), true)
+                || ! is_int($source['size'] ?? null)
+                || $source['size'] < 0
+                || ! is_string($source['sha256'] ?? null)
+                || preg_match('/\A[0-9a-f]{64}\z/', $source['sha256']) !== 1
+            ) {
+                return false;
+            }
+        }
+
+        $activeContext = $this->stagingContextRegistry->activeContext();
+
+        return $activeContext !== null
+            && $activeContext->toArray() === $stagingContext;
+    }
+
+    private function buildDedupKey(string $fileHash, MediaType $mediaType, string $videoMode, ?int $ownerUserId, ?ProcessingIntent $intent = null): string
+    {
+        return MediaProcessingLog::makeDedupKey($fileHash, $mediaType, $videoMode, $ownerUserId, $intent);
     }
 
     private function authenticatedOwnerUserId(): ?int

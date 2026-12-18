@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Sermon;
 
 use App\Enums\LivestreamSegmentClassification;
-use App\Enums\MediaType;
 use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\Video\VideoStorageService;
@@ -42,8 +41,8 @@ class LivestreamCreateSermonService
                 throw new \InvalidArgumentException("Processing log not found for ID: {$processingId}");
             }
 
-            if ($processingLog->processing_type !== MediaType::Livestream) {
-                throw new \InvalidArgumentException('Only livestream runs can be resumed with this command.');
+            if (! $processingLog->isWholeServiceRun()) {
+                throw new \InvalidArgumentException('Only whole-service runs can be resumed with this command.');
             }
 
             if (! $processingLog->requiresManualSermonReview()) {
@@ -87,11 +86,11 @@ class LivestreamCreateSermonService
     private function ensureSourceVideoExists(MediaProcessingLog $processingLog): void
     {
         if (! is_string($processingLog->source_file_path) || $processingLog->source_file_path === '') {
-            throw new \InvalidArgumentException('No source video path recorded for this run. The file may have been removed.');
+            throw new \InvalidArgumentException('No source recording path recorded for this run. The file may have been removed.');
         }
 
         if (! $this->videoStorageService->sourceVideoExistsForPath($processingLog->source_file_path)) {
-            throw new \InvalidArgumentException('The source video file is no longer available. This run cannot be resumed.');
+            throw new \InvalidArgumentException('The source recording is no longer available. This run cannot be resumed.');
         }
     }
 }

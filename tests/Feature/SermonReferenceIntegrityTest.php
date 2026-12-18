@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\ProcessingIntent;
+use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -125,5 +127,20 @@ class SermonReferenceIntegrityTest extends TestCase
         );
 
         $this->assertTrue($validator->passes());
+    }
+
+    /**
+     * The run a sermon was cut from may be a whole service recorded as sound; a sermon only
+     * cut from a plain upload of itself names no service run.
+     */
+    #[Test]
+    public function the_service_run_a_sermon_was_cut_from_may_be_a_service_recorded_as_sound(): void
+    {
+        $serviceRun = MediaProcessingLog::factory()->audio()->create(['processing_intent' => ProcessingIntent::WholeService]);
+        $sermonUpload = MediaProcessingLog::factory()->audio()->create();
+        $rules = ['livestream_processing_id' => Sermon::validationRules()['livestream_processing_id']];
+
+        $this->assertTrue(Validator::make(['livestream_processing_id' => $serviceRun->processing_id], $rules)->passes());
+        $this->assertTrue(Validator::make(['livestream_processing_id' => $sermonUpload->processing_id], $rules)->fails());
     }
 }

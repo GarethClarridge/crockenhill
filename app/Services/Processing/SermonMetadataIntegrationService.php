@@ -8,6 +8,7 @@ use App\Enums\SermonSourceType;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Presenters\SermonViewPresenter;
+use App\Services\Media\RecordedVideoOutput;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Log;
@@ -85,16 +86,41 @@ class SermonMetadataIntegrationService
 
         $sourceFileSize = filesize($videoPath);
 
+        if ($sourceFileSize === false) {
+            throw new \RuntimeException("Unable to determine sermon video size: {$videoPath}");
+        }
+
         Log::info('Preparing sermon video for permanent storage', [
             'processing_id' => $processingId,
             'sermon_id' => $sermonId,
             'source_path' => $videoPath,
-            'source_size_bytes' => $sourceFileSize === false ? null : $sourceFileSize,
+            'source_size_bytes' => $sourceFileSize,
             'sermon_disk' => config('media-processing.storage.sermon_disk', 'public'),
         ]);
 
+        $processing = MediaProcessingLog::query()->where('processing_id', $processingId)->first();
+        $isReExtraction = $processing instanceof MediaProcessingLog && $processing->isReExtraction();
+        $outputs = app(RecordedVideoOutput::class);
+        $provenance = $processing instanceof MediaProcessingLog ? $outputs->provenance($processing) : null;
+
         // Simple organization by sermon ID
-        $finalVideoPath = $this->organizeVideoFile($videoPath, $sermonId);
+        $generation = $processing?->corpusRerunOutputGeneration();
+        $finalVideoPath = $this->organizeVideoFile($videoPath, $sermonId, $sourceFileSize, $isReExtraction && $generation === null, $generation);
+        if ($processing instanceof MediaProcessingLog && $provenance !== null) {
+            $outputs->record($processing, 'sermon', (string) config('media-processing.storage.sermon_disk', 'public'), $finalVideoPath, $provenance);
+        }
+
+        /**
+         * The request is spent here, but a historic re-cut still has to pass
+         * promotion's own overwrite guard. Clearing outright strands the new
+         * video in staging, so the authority is narrowed rather than dropped.
+         * {@see MediaProcessingLog::authoriseVideoReplacementOnPromotion()}
+         */
+        if ($isReExtraction) {
+            $processing->authoriseVideoReplacementOnPromotion();
+        } else {
+            $processing?->clearReExtraction();
+        }
 
         return $finalVideoPath;
     }
@@ -220,15 +246,25 @@ class SermonMetadataIntegrationService
         return hash_equals($sourceHash, $storedHash);
     }
 
-    private function organizeVideoFile(string $videoPath, int $sermonId): string
-    {
+    /**
+     * @param  bool  $replaceExisting  Whether a stored video with different content may be
+     *                                 replaced. Only a deliberate re-cut sets this; see
+     *                                 {@see MediaProcessingLog::isReExtraction()}.
+     */
+    private function organizeVideoFile(
+        string $videoPath,
+        int $sermonId,
+        int $sourceFileSize,
+        bool $replaceExisting = false,
+        ?string $generation = null,
+    ): string {
         $sermonDiskName = config('media-processing.storage.sermon_disk', 'public');
 
         // Get the sermon storage disk
         $sermonDisk = Storage::disk($sermonDiskName);
 
         // Create directory structure based on sermon ID
-        $directory = "sermons/{$sermonId}";
+        $directory = "sermons/{$sermonId}".($generation === null ? '' : '/'.$generation);
         $finalPath = "{$directory}/video.mp4";
 
         if ($sermonDisk->exists($finalPath)) {
@@ -236,7 +272,19 @@ class SermonMetadataIntegrationService
                 return $finalPath;
             }
 
-            throw new \RuntimeException("Refusing to overwrite existing sermon video with different content: {$finalPath}");
+            if (! $replaceExisting) {
+                throw new \RuntimeException("Refusing to overwrite existing sermon video with different content: {$finalPath}");
+            }
+
+            // Re-cutting a sermon means replacing its video. The old file is removed only
+            // here, with the replacement already validated and in hand, so the sermon is
+            // never left with neither.
+            Log::info('Replacing sermon video for a re-extraction', [
+                'sermon_id' => $sermonId,
+                'final_path' => $finalPath,
+            ]);
+
+            $sermonDisk->delete($finalPath);
         }
 
         // Ensure the directory exists
@@ -266,6 +314,13 @@ class SermonMetadataIntegrationService
             throw new \RuntimeException("Persisted sermon video has zero size on {$sermonDiskName}: {$finalPath}");
         }
 
+        if ($storedFileSize !== $sourceFileSize) {
+            throw new \RuntimeException(
+                "Persisted sermon video size mismatch on {$sermonDiskName}: {$finalPath} "
+                ."(expected {$sourceFileSize} bytes, got {$storedFileSize} bytes)",
+            );
+        }
+
         Log::info('Video file organized', [
             'source_path' => $videoPath,
             'final_path' => $finalPath,
@@ -286,7 +341,7 @@ class SermonMetadataIntegrationService
             return null;
         }
 
-        // A concat cut spans a gap between source segments, so its true media
+        // A concat cut spans a gap between source segments, so its planned
         // duration is the sum of the extracted spans recorded on the processing
         // log — not segment_end_time - segment_start_time, which would count the
         // gap. Only trust the recorded duration while the plan still describes

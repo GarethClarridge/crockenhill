@@ -4,27 +4,70 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Actions\HoldSectionForContentReview;
+use App\Console\Commands\DemoteHeldPublicationsCommand;
 use App\Contracts\SectionPublicationHandler;
+use App\Data\HistoricStagingContext;
 use App\Data\ServiceSectionMetadata;
-use App\Enums\MediaType;
+use App\Enums\MediaOutputKind;
+use App\Enums\ProcessingStatus;
 use App\Enums\ProcessingStep;
 use App\Enums\ServiceSectionPublicationStatus;
+use App\Enums\ServiceSectionType;
+use App\Exceptions\OutputEdgeTimingsMissing;
+use App\Exceptions\OutputPlanInvalid;
+use App\Exceptions\OutputSpanCrossesHeldSection;
+use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
+use App\Services\ChurchService\SectionPublication\SongPublicationHandler;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Services\ChurchService\TalkReadingPairing;
+use App\Services\HistoricMedia\HistoricProcessingThroughput;
+use App\Services\HistoricMedia\HistoricStagingContextRegistry;
+use App\Services\Media\Audio\AudioTreatmentSettings;
+use App\Services\Media\RecordedVideoOutput;
 use App\Services\Media\Video\VideoExtractionService;
+use App\Services\Processing\ProcessingRunFailureHandler;
+use App\Services\Processing\ProcessingRunOrchestrator;
+use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Support\ChurchServiceProcessingTimeline;
 use App\Support\MediaAssetPath;
+use App\Support\MediaProcessingVersion;
+use App\Support\PublicationCandidate;
 use App\Traits\DetectsStorageType;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+use Throwable;
 
+/**
+ * Prepare each of a run's sections for publication review.
+ *
+ * **This job promotes; it never demotes.** Each of the three branches below that
+ * meets an already-`published` section leaves it published, even when the handler
+ * now finds it ineligible or the section has since been held for review. That is
+ * deliberate, not an oversight (P8-Q16 gap 1): every re-extraction passes through
+ * here — the 30 runs of the P8-Q13a repair among them — and demoting from inside
+ * the pipeline would let a routine re-cut withdraw public content with nobody
+ * deciding to.
+ *
+ * Reconciling those sections is
+ * {@see DemoteHeldPublicationsCommand}'s job, which reports
+ * before it writes and names every section it would take out of view.
+ */
 class PrepareSectionPublicationCandidates extends ProcessingJob implements ShouldQueue
 {
     use DetectsStorageType;
@@ -36,19 +79,144 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
     public int $timeout = 1800;
 
+    /**
+     * A historic run's automatic publications, run next in its chain so that promotion, later in
+     * the chain, finds what they publish. Queued apart, a talk published after its run promoted
+     * and stayed on staging (runs 956 and 964, 2026-12-06).
+     *
+     * @var list<AutoPublishServiceSection>
+     */
+    private array $chainedPublications = [];
+
     public function __construct(
-        public MediaProcessingLog $processingLog
+        public MediaProcessingLog $processingLog,
+        public bool $standalone = false,
     ) {}
+
+    /**
+     * Register and dispatch preparation started by a review-panel recut. The
+     * normal pipeline supplies the cleanup successor through its chain; this
+     * path must create that lifecycle explicitly because it has no chain.
+     *
+     * A recut is dispatched from a web request, where no historic staging
+     * context is active, so the queue payload would carry none and the worker
+     * would resolve `source_file_path` against the plain disk root instead of
+     * the batch root the run was staged under. Dispatch inside the run's own
+     * recorded context so the payload carries it, exactly as
+     * {@see ProcessingRunOrchestrator} does for a retry.
+     */
+    public static function dispatchStandalone(MediaProcessingLog $processingLog): void
+    {
+        if (! self::registerHistoricNestedJob($processingLog)) {
+            return;
+        }
+
+        $stagingContext = $processingLog->historicStagingContext();
+
+        if (! $stagingContext instanceof HistoricStagingContext) {
+            self::dispatchPrepared($processingLog);
+
+            return;
+        }
+
+        app(HistoricStagingContextRegistry::class)->within(
+            $stagingContext,
+            static fn (): null => self::dispatchPrepared($processingLog),
+        );
+    }
+
+    /**
+     * Queue the standalone preparation on the lane that owns this run.
+     */
+    private static function dispatchPrepared(MediaProcessingLog $processingLog): null
+    {
+        $pendingDispatch = self::dispatch($processingLog, true);
+        $queue = $processingLog->historic_import_operation_id === null
+            ? (string) config('media-processing.queues.livestream', 'livestream-processing')
+            : app(HistoricProcessingThroughput::class)->queueForClass(self::class);
+
+        $pendingDispatch->onQueue($queue);
+
+        return null;
+    }
+
+    /**
+     * Register this standalone preparation as historic nested work before the
+     * queue message is visible. A queued/running/retryable row owns the source
+     * already; terminal rows are reopened only for a new operator recut.
+     *
+     * @return bool Whether a new queue message should be dispatched
+     */
+    public static function registerHistoricNestedJob(MediaProcessingLog $processingLog): bool
+    {
+        $operationId = $processingLog->historic_import_operation_id;
+
+        if ($operationId === null) {
+            return true;
+        }
+
+        $jobKey = self::nestedJobKey($processingLog->processing_id);
+        $nestedJob = HistoricImportNestedJob::query()->firstOrNew([
+            'historic_import_operation_id' => $operationId,
+            'job_key' => $jobKey,
+        ]);
+
+        if ($nestedJob->exists
+            && ($nestedJob->media_processing_log_id !== $processingLog->id
+                || $nestedJob->job_type !== self::class)) {
+            throw new \RuntimeException(
+                'Historic section publication preparation is owned by a different processing run: '
+                .$processingLog->processing_id,
+            );
+        }
+
+        if ($nestedJob->exists && in_array($nestedJob->state, ['queued', 'running', 'retryable'], true)) {
+            return false;
+        }
+
+        if ($nestedJob->exists && ! in_array($nestedJob->state, ['failed', 'cancelled', 'completed'], true)) {
+            throw new \RuntimeException(
+                "Historic section publication preparation has an unknown nested state '{$nestedJob->state}' for processing ID: "
+                .$processingLog->processing_id,
+            );
+        }
+
+        $nestedJob->forceFill([
+            'media_processing_log_id' => $processingLog->id,
+            'job_type' => self::class,
+            'state' => 'queued',
+            'attempts' => 0,
+            'error_fingerprint' => null,
+            'dispatched_at' => now(),
+            'settled_at' => null,
+        ])->save();
+
+        return true;
+    }
+
+    public static function nestedJobKey(string $processingId): string
+    {
+        return 'prepare-section-publication-candidates-'.$processingId;
+    }
 
     /**
      * @return array<int, object>
      */
     public function middleware(): array
     {
+        /**
+         * The lock has to outlive the job it guards.
+         *
+         * It expired after 300 seconds against an 1800-second timeout, so any
+         * run past five minutes — which extraction of a full service routinely
+         * is — left its own lock open and let a second copy start extracting the
+         * same sections. The bulk run makes that the normal case rather than the
+         * unlucky one.
+         */
         return [
             (new WithoutOverlapping('prepare-section-publications-'.$this->processingLog->id))
                 ->releaseAfter(60)
-                ->expireAfter(300),
+                ->expireAfter($this->timeout + 120),
         ];
     }
 
@@ -61,24 +229,31 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         if (! (bool) config('media-processing.section_publishing.enabled', true)) {
             $this->initializeStepLogging($this->processingLog->processing_id);
             $this->logStepSkipped(ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES, 'Section publishing disabled');
+            $this->finishStandalonePreparation();
 
             return;
         }
 
         if ($this->refreshAndCheckCancellation($this->processingLog)) {
             $this->logStepSkipped(ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES, 'Processing cancelled or log missing');
+            $this->cancelStandalonePreparation();
 
             return;
         }
 
-        if ($this->processingLog->processing_type !== MediaType::Livestream) {
+        if (! $this->processingLog->isWholeServiceRun()) {
             $this->logStepSkipped(ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES, 'Section publication preparation only runs for livestream processing');
+            $this->failStandalonePreparation('Section publication preparation requires a livestream processing run.');
 
             return;
         }
 
         $this->logStepStart(ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES);
-        $this->markProcessingRunAsProcessing($this->processingLog, ProcessingStep::PreparingSectionPublicationCandidates->value);
+        if ($this->standalone || $this->processingLog->status !== ProcessingStatus::Failed
+            || $this->processingLog->processing_metadata?->manualReview?->status !== 'required') {
+            $this->markProcessingRunAsProcessing($this->processingLog, ProcessingStep::PreparingSectionPublicationCandidates->value);
+        }
+        $this->markHistoricNestedJobRunning();
 
         $retainHours = (int) config('media-processing.section_publishing.retain_unpublished_hours', 48);
 
@@ -90,6 +265,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
         if ($sections->isEmpty()) {
             $this->logStepSkipped(ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES, 'No classified sections available for publication review');
+            $this->finishStandalonePreparation();
 
             return;
         }
@@ -114,11 +290,59 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                 continue;
             }
 
+            $flags = $section->metadata->reviewFlags ?? [];
+            if (in_array(ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES, $flags, true)
+                || ($section->section_type === ServiceSectionType::Sermon && HoldSectionForContentReview::isHeld($flags))) {
+                $this->moveToNotApplicable($section, $publicationTransitions);
+
+                continue;
+            }
+
             // Extract early and run post-extraction hooks (e.g. speaker detection).
             // This must happen before status checks because afterExtraction may
             // enrich the section with data needed for approval review.
-            $this->extractCandidateMediaIfNeeded($section, $handler, $videoExtractor, $storageHelper);
+            try {
+                $this->extractCandidateMediaIfNeeded($section, $handler, $videoExtractor, $storageHelper);
+            } catch (OutputEdgeTimingsMissing $exception) {
+                $section->metadata = ServiceSectionMetadata::fromArray([
+                    ...($section->metadata?->toArray() ?? []),
+                    'publication_candidate_extraction_blocked' => ['reason' => 'edge_word_timings_missing', 'detail' => $exception->getMessage()],
+                ]);
+                $this->saveSectionIfDirty($section);
+                Log::warning('Section extraction blocked by missing edge word timings', ['section_id' => $section->id, 'reason' => $exception->getMessage()]);
+
+                continue;
+            } catch (OutputSpanCrossesHeldSection $exception) {
+                $section->metadata = ServiceSectionMetadata::fromArray([
+                    ...($section->metadata?->toArray() ?? []),
+                    'publication_candidate_extraction_blocked' => ['reason' => 'span_crosses_held_section', 'crossed_held_section_ids' => $exception->sectionIds],
+                ]);
+                $this->saveSectionIfDirty($section);
+                Log::warning('Section extraction blocked: its cut reaches held content', ['section_id' => $section->id, 'held_section_ids' => $exception->sectionIds]);
+
+                continue;
+            } catch (OutputPlanInvalid $exception) {
+                $section->metadata = ServiceSectionMetadata::fromArray([
+                    ...($section->metadata?->toArray() ?? []),
+                    'publication_candidate_extraction_blocked' => ['reason' => 'cut_plan_invalid', 'plan_violations' => $exception->violations, 'detail' => $exception->getMessage()],
+                ]);
+                $this->saveSectionIfDirty($section);
+                Log::warning('Section extraction blocked: its cut fails validation', ['section_id' => $section->id, 'detail' => $exception->getMessage()]);
+
+                continue;
+            }
+            $metadata = $section->metadata?->toArray() ?? [];
+            unset($metadata['publication_candidate_extraction_blocked']);
+            $section->metadata = ServiceSectionMetadata::fromArray($metadata);
             $handler->afterExtraction($section);
+
+            // A talk's output also carries the reading cut with it, and that reading's hold.
+            if (HoldSectionForContentReview::isHeld($section->metadata->reviewFlags ?? []) || app(TalkReadingPairing::class)->heldReading($section) !== null) {
+                $section->needs_manual_review = true;
+                $this->moveToNotApplicable($section, $publicationTransitions);
+
+                continue;
+            }
 
             if ($section->needs_manual_review) {
                 if (
@@ -126,7 +350,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                     || $section->publication_status === ServiceSectionPublicationStatus::Approved
                     || $section->publication_status === ServiceSectionPublicationStatus::Rejected
                 ) {
-                    $section->save();
+                    $this->saveSectionIfDirty($section);
 
                     continue;
                 }
@@ -137,14 +361,50 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             }
 
             if ($section->publication_status === ServiceSectionPublicationStatus::Published) {
-                $section->save();
+                if ($handler instanceof SongPublicationHandler) {
+                    $handler->refreshPublished($section);
+                }
+                $this->saveSectionIfDirty($section);
 
                 continue;
             }
 
-            if (! $handler->requiresApproval()) {
-                $section->save();
-                AutoPublishServiceSection::dispatch($section->id);
+            if (! $handler->requiresApproval($section)) {
+                $this->saveSectionIfDirty($section);
+                $jobKey = 'auto-publish-section-'.$section->id;
+
+                if ($this->processingLog->historic_import_operation_id !== null) {
+                    HistoricImportNestedJob::query()->firstOrCreate(
+                        [
+                            'historic_import_operation_id' => $this->processingLog->historic_import_operation_id,
+                            'job_key' => $jobKey,
+                        ],
+                        [
+                            'media_processing_log_id' => $this->processingLog->id,
+                            'job_type' => AutoPublishServiceSection::class,
+                            'state' => 'queued',
+                            'attempts' => 0,
+                            'dispatched_at' => now(),
+                        ],
+                    );
+                }
+
+                if ($this->processingLog->historic_import_operation_id !== null) {
+                    $this->chainedPublications[] = (new AutoPublishServiceSection($section->id, publishWithinChain: true))
+                        ->onQueue(app(HistoricProcessingThroughput::class)->queueForClass(AutoPublishServiceSection::class));
+                    $autoPublishCount++;
+
+                    continue;
+                }
+
+                $autoPublish = AutoPublishServiceSection::dispatch($section->id);
+                $historicQueue = app(HistoricProcessingThroughput::class)
+                    ->historicQueueFor(AutoPublishServiceSection::class);
+
+                if ($historicQueue !== null) {
+                    $autoPublish->onQueue($historicQueue);
+                }
+
                 $autoPublishCount++;
 
                 continue;
@@ -157,8 +417,10 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                 continue;
             }
 
-            $section->unpublished_expires_at = now()->addHours($retainHours);
-            $section->save();
+            if ($section->unpublished_expires_at === null) {
+                $section->unpublished_expires_at = now()->addHours($retainHours);
+            }
+            $this->saveSectionIfDirty($section);
             $pendingApprovalCount++;
         }
 
@@ -166,6 +428,14 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES,
             sprintf('Prepared %d approval candidate(s), dispatched %d auto-publish job(s)', $pendingApprovalCount, $autoPublishCount)
         );
+
+        if (! $this->standalone) {
+            foreach (array_reverse($this->chainedPublications) as $publication) {
+                $this->prependToChain($publication);
+            }
+        }
+
+        $this->finishStandalonePreparation();
     }
 
     private function moveToNotApplicable(
@@ -181,7 +451,14 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         }
 
         $section->unpublished_expires_at = now();
-        $section->save();
+        $this->saveSectionIfDirty($section);
+    }
+
+    private function saveSectionIfDirty(ServiceSection $section): void
+    {
+        if ($section->isDirty()) {
+            $section->save();
+        }
     }
 
     private function extractCandidateMediaIfNeeded(
@@ -190,8 +467,23 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         VideoExtractionService $videoExtractor,
         StorageAdapterHelper $storageHelper
     ): void {
+        $cutPlans = app(CueSafeExtractionPlan::class);
         if ($this->shouldReuseExtractedMedia($section, $handler)) {
-            return;
+            // Provenance written before cuts were recorded has no segments to judge.
+            $candidate = $section->metadata?->raw['publication_candidate_extraction'] ?? [];
+            $recorded = $candidate['segments'] ?? null;
+            if (! is_array($recorded)) {
+                return;
+            }
+            $recorded = PublicationCandidate::canonicalSegments($recorded);
+            // The bounds and media version match, but the cut also follows the transcript,
+            // edge words and cutting rules (I4): media is reused only for the cut it holds.
+            $planned = $cutPlans->forSection($section);
+            if (PublicationCandidate::sameMediaPlan($candidate, $planned)) {
+                $this->refuseInvalidCut($section, $recorded, $planned['cue_edge_widening']);
+
+                return;
+            }
         }
 
         $sourceFilePath = $this->processingLog->source_file_path;
@@ -221,56 +513,134 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         }
 
         try {
-            $segment = (object) [
-                'start_time' => (float) $section->start_time,
-                'end_time' => (float) $section->end_time,
-            ];
+            $outputs = app(RecordedVideoOutput::class);
+            $provenance = $outputs->provenance($this->processingLog->fresh() ?? $this->processingLog);
+            $cutPlan = $cutPlans->forSection($section);
+            $this->refuseInvalidCut($section, $cutPlan['segments'], $cutPlan['cue_edge_widening']);
+            $removal = $cutPlan['audio_voice_removal'] ?? null;
+            $instrumentsDownloaded = $removal !== null && $storageHelper->isS3CompatibleDisk(Storage::disk($removal['instruments']['disk']));
+            $instrumentsPath = $removal === null ? null : ($instrumentsDownloaded
+                ? $storageHelper->downloadToTemp($removal['instruments']['path'], $removal['instruments']['disk'], 'local', 'temp/song-end-stems')
+                : Storage::disk($removal['instruments']['disk'])->path($removal['instruments']['path']));
 
-            $tempVideoPath = $videoExtractor->extractSegmentAsFile(
+            // Candidates carry the sound that will publish (§6.3): listening hears it, and
+            // publication promotes the file without treating it again. A service recorded as
+            // sound only is cut as the MP3 alone, songs included, and split at its joins.
+            $withVideo = app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog);
+            $media = $videoExtractor->extractMedia(
                 $localSourcePath,
-                $segment,
-                $this->processingLog->processing_id.'_section_'.$section->id.'.mp4'
+                array_map(static fn (array $segment): array => ['start_time' => (float) $segment['start_time'], 'end_time' => (float) $segment['end_time']], $cutPlan['segments']),
+                $handler->audioProfile(),
+                $this->processingLog->processing_id.'_section_'.$section->id.'.mp4',
+                $cutPlan['audio_fade_out'],
+                AudioTreatmentSettings::overridesFor($this->processingLog, $handler->audioProfile()),
+                withPublicAudio: $handler->requiresAudioExtraction() || ! $withVideo,
+                voiceRemoval: $removal === null || $instrumentsPath === null ? null
+                    : ['from' => $removal['from'], 'instruments_path' => $instrumentsPath, 'instruments_start' => $removal['instruments_start']],
+                withVideo: $withVideo,
+                sourceMap: $this->processingLog->serviceSourceMap(),
+                speechRun: $this->processingLog,
             );
-
-            $videoStoragePath = $this->candidateVideoPath($section);
-            $videoReadStream = Storage::disk($tempDisk)->readStream($tempVideoPath);
-            if (! is_resource($videoReadStream)) {
-                throw new \RuntimeException('Failed to read extracted section video stream');
+            $tempAudioPath = $media->audioPath;
+            $candidateId = (string) Str::uuid();
+            $directory = $this->candidateAudioDirectory($section);
+            $corpusGeneration = $this->processingLog->corpusRerunOutputGeneration();
+            if ($corpusGeneration !== null) {
+                $directory .= '/'.$candidateId;
             }
 
-            Storage::disk($this->candidateDisk())->put($videoStoragePath, $videoReadStream);
-            fclose($videoReadStream);
-            Storage::disk($tempDisk)->delete($tempVideoPath);
+            if ($withVideo) {
+                $tempVideoPath = $media->requireVideoPath();
+                $videoStoragePath = $directory.'/video.mp4';
+                $videoReadStream = Storage::disk($tempDisk)->readStream($tempVideoPath);
+                if (! is_resource($videoReadStream)) {
+                    throw new \RuntimeException('Failed to read extracted section video stream');
+                }
 
-            $section->extracted_video_path = $videoStoragePath;
+                Storage::disk($this->candidateDisk())->put($videoStoragePath, $videoReadStream);
+                fclose($videoReadStream);
+                $outputs->record($this->processingLog, 'section_'.$section->id, $this->candidateDisk(), $videoStoragePath, $provenance);
+            }
 
-            if ($handler->requiresAudioExtraction()) {
-                $audioResult = $videoExtractor->extractOptimizedAudio(
-                    $localSourcePath,
-                    $segment,
+            $section->extracted_video_path = $withVideo ? $videoStoragePath : null;
+            $section->output_media_kind = $withVideo ? MediaOutputKind::Video : MediaOutputKind::Audio;
+
+            if ($handler->requiresAudioExtraction() || ! $withVideo) {
+                if ($tempAudioPath === null) {
+                    throw new \RuntimeException('Section extraction produced no public audio');
+                }
+                $section->extracted_audio_path = $videoExtractor->storePublicAudio(
+                    $tempAudioPath,
                     $this->processingLog->processing_id.'_section_'.$section->id.'.mp3',
                     $this->candidateDisk(),
-                    $this->candidateAudioDirectory($section)
-                );
-
-                $section->extracted_audio_path = $audioResult['audio_path'];
+                    $directory,
+                )['audio_path'];
+                $tempAudioPath = null;
             }
 
+            // The candidate was written to the *candidate* disk, so the row has to
+            // say so. A section promoted to another disk once keeps naming it
+            // otherwise, and every later read — `hasReusableExtractedMedia()`,
+            // `HistoricAssetPromotion` — looks where the bytes are not. That is how
+            // run 1220 failed a whole re-extraction with "on neither staging nor
+            // quarantine" while the replacement sat on staging (P8-Q3's root cause).
+            $section->asset_disk = $this->candidateDisk();
             $section->extracted_at = now();
             $section->metadata = ServiceSectionMetadata::fromArray(array_replace(
                 $section->metadata?->toArray() ?? [],
                 [
                     'publication_candidate_extraction' => [
+                        ...$cutPlan,
+                        // Publication records which cut it promoted, so a later re-cut is never mistaken for it.
+                        'candidate_id' => $candidateId,
+                        ...($corpusGeneration === null ? [] : ['corpus_generation' => $corpusGeneration]),
                         'processing_id' => $this->processingLog->processing_id,
-                        'classification_signature' => $section->classificationSignature(),
+                        'media_signature' => $section->mediaSignature(),
+                        'media_processing' => MediaProcessingVersion::signature(),
+                        'audio_treatment' => $media->audio,
+                        PublicationCandidate::DIGESTS_KEY => PublicationCandidate::digests($section, $this->candidateDisk()),
                         'extracted_at' => now()->toIso8601String(),
                     ],
                 ]
             ));
         } finally {
+            if (isset($tempVideoPath)) {
+                Storage::disk($tempDisk)->delete($tempVideoPath);
+            }
+            if (isset($tempAudioPath)) {
+                Storage::disk($tempDisk)->delete($tempAudioPath);
+            }
             if ($isS3TempDisk) {
                 $storageHelper->cleanupTempFile($localSourcePath);
             }
+            if (($instrumentsDownloaded ?? false) && isset($instrumentsPath)) {
+                $storageHelper->cleanupTempFile($instrumentsPath);
+            }
+        }
+    }
+
+    /**
+     * The cut a candidate executes, judged by the rules a sermon's is (S6): holds are checked
+     * against section bounds, and the edges widen afterwards and can reach a held neighbour
+     * through a cue they share, or miss the section altogether.
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $segments
+     * @param  list<array<string, mixed>>  $edges  the planned cut's `cue_edge_widening` audit
+     */
+    private function refuseInvalidCut(ServiceSection $section, array $segments, array $edges): void
+    {
+        try {
+            $violations = app(PublicationPlanValidator::class)->validate($this->processingLog, app(TalkReadingPairing::class)->sectionsCut($section), $segments, $edges);
+        } catch (InvalidArgumentException $exception) {
+            throw new OutputPlanInvalid([], $exception->getMessage());
+        }
+        foreach ($violations as $violation) {
+            if ($violation['kind'] === 'crosses_held_section') {
+                throw new OutputSpanCrossesHeldSection($violation['section_ids']);
+            }
+        }
+        if ($violations !== []) {
+            throw new OutputPlanInvalid($violations);
         }
     }
 
@@ -303,11 +673,6 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         );
     }
 
-    private function candidateVideoPath(ServiceSection $section): string
-    {
-        return $this->candidateAudioDirectory($section).'/video.mp4';
-    }
-
     private function shouldReuseExtractedMedia(ServiceSection $section, SectionPublicationHandler $handler): bool
     {
         if (! $handler->hasReusableExtractedMedia($section)) {
@@ -318,19 +683,183 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         $provenance = $metadata['publication_candidate_extraction'] ?? null;
 
         if (! is_array($provenance)) {
-            return true;
+            return false;
         }
 
+        // A candidate cut under other processing or other audio settings does not sound as
+        // publication would: publication no longer treats it again, so it is re-cut.
+        // Reused only while the files are still the bytes the candidate was cut to.
         return ($provenance['processing_id'] ?? null) === $this->processingLog->processing_id
-            && ($provenance['classification_signature'] ?? null) === $section->classificationSignature();
+            && ($provenance['media_signature'] ?? null) === $section->mediaSignature()
+            && MediaProcessingVersion::matches($provenance['media_processing'] ?? null)
+            && PublicationCandidate::settingsMatch($provenance['audio_treatment']['settings'] ?? null, $this->processingLog, $handler->audioProfile())
+            && PublicationCandidate::bytesMatch($section);
     }
 
-    protected function onJobFailure(\Throwable $exception): void
+    protected function onJobFailure(Throwable $exception): void
     {
         $this->initializeStepLogging($this->processingLog->processing_id);
         $this->logStepFailed(
             ChurchServiceProcessingTimeline::PREPARE_SECTION_PUBLICATION_CANDIDATES,
             $exception->getMessage()
         );
+
+        if (! $this->standalone) {
+            return;
+        }
+
+        $processingLog = $this->processingLog->fresh() ?? $this->processingLog;
+        $this->markHistoricNestedJobFailed($exception);
+        $this->markProcessingRunAsFailed(
+            $processingLog,
+            $exception->getMessage(),
+            ProcessingStep::PreparingSectionPublicationCandidates->value,
+        );
+    }
+
+    private function finishStandalonePreparation(): void
+    {
+        if (! $this->standalone) {
+            return;
+        }
+
+        $processingLog = $this->processingLog->fresh();
+
+        if (! $processingLog instanceof MediaProcessingLog || $processingLog->isCancelled()) {
+            $this->cancelStandalonePreparation();
+
+            return;
+        }
+
+        $this->markHistoricNestedJobCompleted();
+
+        if ($processingLog->historic_import_operation_id === null) {
+            $this->markProcessingRunAsCompleted($processingLog, 'completed');
+            CleanupTemporaryFiles::dispatch($processingLog);
+
+            return;
+        }
+
+        $this->dispatchHistoricTail($processingLog);
+    }
+
+    /**
+     * End a historic run as its chain does: promotion, then cleanup, which closes the run. A recut
+     * after the chain failed at this step is the run's first chance to promote; on 11-02 ten such
+     * repairs closed their runs without it and quarantine kept each main video's previous
+     * generation. Promotion is idempotent, so a run promoted before its recut only re-verifies.
+     */
+    private function dispatchHistoricTail(MediaProcessingLog $processingLog): void
+    {
+        $throughput = app(HistoricProcessingThroughput::class);
+        $processingId = $processingLog->processing_id;
+
+        Bus::chain([
+            ...$this->chainedPublications,
+            (new PromoteHistoricAssets($processingLog))->onQueue($throughput->queueForClass(PromoteHistoricAssets::class)),
+            (new CleanupTemporaryFiles($processingLog))->onQueue($throughput->queueForClass(CleanupTemporaryFiles::class)),
+        ])->catch(static function (Throwable $exception) use ($processingId): void {
+            app(ProcessingRunFailureHandler::class)->handle($processingId, $exception, ProcessingRunFailureHandler::PROFILE_LIVESTREAM);
+        })->dispatch();
+    }
+
+    private function cancelStandalonePreparation(): void
+    {
+        if (! $this->standalone) {
+            return;
+        }
+
+        $nestedJob = $this->historicNestedJob();
+
+        if ($nestedJob instanceof HistoricImportNestedJob && $nestedJob->state !== 'completed') {
+            $nestedJob->forceFill([
+                'state' => 'cancelled',
+                'settled_at' => now(),
+            ])->save();
+        }
+    }
+
+    private function failStandalonePreparation(string $message): void
+    {
+        if (! $this->standalone) {
+            return;
+        }
+
+        $processingLog = $this->processingLog->fresh() ?? $this->processingLog;
+        $this->markHistoricNestedJobFailed(new \RuntimeException($message));
+        $this->markProcessingRunAsFailed(
+            $processingLog,
+            $message,
+            ProcessingStep::PreparingSectionPublicationCandidates->value,
+        );
+    }
+
+    /**
+     * Only a standalone preparation owns the nested row, and only it settles the row. The chain's
+     * step re-marked a finished standalone row running and left it so, and cleanup refused run
+     * 1220 for ever on it (2026-10-12).
+     */
+    private function markHistoricNestedJobRunning(): void
+    {
+        if (! $this->standalone) {
+            return;
+        }
+
+        $nestedJob = $this->historicNestedJob();
+
+        if (! $nestedJob instanceof HistoricImportNestedJob) {
+            return;
+        }
+
+        $nestedJob->forceFill([
+            'state' => 'running',
+            'attempts' => $nestedJob->attempts + 1,
+            'error_fingerprint' => null,
+            'settled_at' => null,
+        ])->save();
+    }
+
+    private function markHistoricNestedJobCompleted(): void
+    {
+        $nestedJob = $this->historicNestedJob();
+
+        if (! $nestedJob instanceof HistoricImportNestedJob) {
+            return;
+        }
+
+        $nestedJob->forceFill([
+            'state' => 'completed',
+            'error_fingerprint' => null,
+            'settled_at' => now(),
+        ])->save();
+    }
+
+    private function markHistoricNestedJobFailed(Throwable $exception): void
+    {
+        $nestedJob = $this->historicNestedJob();
+
+        if (! $nestedJob instanceof HistoricImportNestedJob) {
+            return;
+        }
+
+        $nestedJob->forceFill([
+            'state' => 'failed',
+            'error_fingerprint' => hash('sha256', $exception::class."\0".$exception->getMessage()),
+            'settled_at' => now(),
+        ])->save();
+    }
+
+    private function historicNestedJob(): ?HistoricImportNestedJob
+    {
+        if ($this->processingLog->historic_import_operation_id === null) {
+            return null;
+        }
+
+        return HistoricImportNestedJob::query()
+            ->where('historic_import_operation_id', $this->processingLog->historic_import_operation_id)
+            ->where('media_processing_log_id', $this->processingLog->id)
+            ->where('job_key', self::nestedJobKey($this->processingLog->processing_id))
+            ->where('job_type', self::class)
+            ->first();
     }
 }

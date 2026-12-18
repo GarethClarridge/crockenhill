@@ -97,7 +97,7 @@ class ProcessingRunFailureHandler
         $processingLog->update([
             'status' => ProcessingStatus::Failed,
             'error_message' => "Audio processing failed: {$message}",
-            'dedup_key' => null,
+            'dedup_key' => $processingLog->historicImportJobKey(),
         ]);
     }
 
@@ -106,7 +106,7 @@ class ProcessingRunFailureHandler
         $processingLog->update([
             'status' => ProcessingStatus::Failed,
             'error_message' => "Video processing failed: {$message}",
-            'dedup_key' => null,
+            'dedup_key' => $processingLog->historicImportJobKey(),
         ]);
     }
 
@@ -116,6 +116,10 @@ class ProcessingRunFailureHandler
             $processingLog,
             "Video auto-trim processing failed: {$message}"
         );
+
+        if ($processingLog->historicImportJobKey() !== null) {
+            return;
+        }
 
         $tempFiles = $this->segmentationTempFiles($processingLog);
 
@@ -127,10 +131,25 @@ class ProcessingRunFailureHandler
     private function markLivestreamFailure(MediaProcessingLog $processingLog, \Throwable $exception, string $message): void
     {
         $this->processingRunTransitions->markAsFailed($processingLog, $message);
+
+        if ($processingLog->historicImportJobKey() !== null) {
+            $this->suppressHistoricFailureNotification($processingLog, $exception, $message);
+
+            return;
+        }
+
         $tempFiles = $this->segmentationTempFiles($processingLog);
 
         if ($tempFiles !== []) {
             $this->storageService->cleanupTemporaryFiles($tempFiles);
+        }
+
+        if ($this->suppressHistoricFailureNotification($processingLog, $exception, $message)) {
+            return;
+        }
+
+        if (! config('media-processing.email.send_failure_notifications')) {
+            return;
         }
 
         try {
@@ -143,6 +162,33 @@ class ProcessingRunFailureHandler
                 'email_error' => $mailException->getMessage(),
             ]));
         }
+    }
+
+    private function suppressHistoricFailureNotification(
+        MediaProcessingLog $processingLog,
+        \Throwable $exception,
+        string $message,
+    ): bool {
+        // `message` is the sanitised, public-safe text (safeMessage()) — it
+        // exists to keep internal detail out of *external* notifications. A
+        // HistoricImportAlert is not external: it is a private operator
+        // record in a lane whose external notifications are disabled by
+        // construction, so it also carries the real exception message.
+        // `message`, `exception_class` and `exception_fingerprint` are left
+        // untouched — the fingerprint is used for deduplication and existing
+        // rows must stay comparable.
+        return app(ProcessingNotificationRouter::class)->suppressIfHistoric(
+            $processingLog,
+            'failure',
+            'error',
+            [
+                'stage' => $processingLog->current_step,
+                'message' => $message,
+                'internal_message' => $exception->getMessage(),
+                'exception_class' => $exception::class,
+                'exception_fingerprint' => hash('sha256', $exception->getMessage()),
+            ],
+        );
     }
 
     private function safeMessage(\Throwable $exception, string $profile): string

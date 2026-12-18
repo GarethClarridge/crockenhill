@@ -29,7 +29,7 @@ RUN composer dump-autoload --optimize --no-dev --no-scripts
 # =============================================================================
 # Stage 3: Production Image
 # =============================================================================
-FROM php:8.5-fpm-bookworm
+FROM php:8.5.14-fpm-bookworm
 
 LABEL maintainer="Crockenhill Baptist Church"
 
@@ -53,17 +53,62 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
         bcmath curl exif gd intl mbstring mysqli pcntl \
         pdo_mysql pdo_sqlite soap sockets zip \
     # Build tools required for resemblyzer's native extension (webrtcvad)
-    # Speaker identification runtime dependencies. Install PyTorch from the
-    # CPU-only wheel index first; default Linux wheels include multi-GB CUDA
-    # libraries that are not needed on the production server.
+    # Debian's pip (23.0.1) compares a requested name against the wheel's
+    # metadata Name without PEP 503 normalisation, so it rejects every wheel
+    # published as typing_extensions when asked for typing-extensions, falls
+    # back to the sdist, and then needs a build backend the CPU-only index does
+    # not carry. Current pip normalises and takes the wheel.
+    && pip3 install --no-cache-dir --break-system-packages --upgrade pip \
+    # Speaker identification and audio classification runtime dependencies.
+    # Install PyTorch from the CPU-only wheel index first; default Linux wheels
+    # include multi-GB CUDA libraries that are not needed on the production
+    # server. torchaudio comes from the same index so its build matches torch.
     && pip3 install --no-cache-dir --break-system-packages \
         --index-url https://download.pytorch.org/whl/cpu \
-        torch \
-    && pip3 install --no-cache-dir --break-system-packages resemblyzer \
+        torch==2.15.0 torchaudio==2.11.1 \
+    && pip3 install --no-cache-dir --break-system-packages resemblyzer transformers==5.17.0 demucs==4.0.1 speechbrain==1.1.2 \
     && ! python3 -m pip freeze | grep -E '^nvidia-' \
     && apt-get purge -y --auto-remove $PHPIZE_DEPS build-essential python3-dev \
     # Cleanup
     && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# Speech denoiser: the DeepFilterNet CLI, MIT OR Apache-2.0 (audio-only plan §12.3, B21). Upstream release
+# v0.5.6 publishes no checksums or signatures, so each architecture's artifact is pinned by the sha256 taken
+# when it was fetched from the release (2026-11-19). The aarch64 artifact is byte-identical to the binary
+# heard in listening rounds 1–5. An architecture without a pinned artifact fails the build.
+ARG TARGETARCH
+RUN set -eu; \
+    arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch" in \
+        amd64) asset=x86_64-unknown-linux-musl; sha256=70775e251eee44c0f2451a1e833326cf8bcbbe304d3e7cd12851e6fce72ef7da ;; \
+        arm64) asset=aarch64-unknown-linux-gnu; sha256=14e02a1c0028f3ca0bdf83b62b3336e56ba0556894ef295a95e8573f06557166 ;; \
+        *) echo "No pinned deep-filter artifact for $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /usr/local/bin/deep-filter "https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-$asset"; \
+    echo "$sha256  /usr/local/bin/deep-filter" | sha256sum -c -; \
+    chmod 0755 /usr/local/bin/deep-filter; \
+    /usr/local/bin/deep-filter --version
+
+# Audio classifier weights (scripts/classify_audio.py), baked at the revision
+# the script pins so production never fetches a model at runtime.
+ENV HF_HOME=/opt/huggingface
+RUN python3 -c "from huggingface_hub import snapshot_download; snapshot_download('MIT/ast-finetuned-audioset-10-10-0.4593', revision='f826b80d28226b62986cc218e5cec390b1096902', allow_patterns=['config.json', 'preprocessor_config.json', 'model.safetensors'])" \
+    && chmod -R a+rX /opt/huggingface
+ENV HF_HUB_OFFLINE=1
+
+# Vocal separation weights (scripts/separate_song_end.py, htdemucs), baked so no run fetches them.
+ENV TORCH_HOME=/opt/torch
+RUN python3 -c "from demucs.pretrained import get_model; get_model('htdemucs')" \
+    && chmod -R a+rX /opt/torch
+
+# Speaker embedding weights (scripts/extract_ecapa_embedding.py), at the revision
+# EcapaSpeakerIdentificationService::MODEL_VERSION names. The warm load creates the
+# one link file speechbrain expects, so runs load read-only and offline.
+ENV SPEAKER_ECAPA_MODEL_DIR=/opt/speechbrain/spkrec-ecapa-voxceleb
+RUN HF_HUB_OFFLINE=0 python3 -c "from huggingface_hub import snapshot_download; snapshot_download('speechbrain/spkrec-ecapa-voxceleb', revision='0f99f2d0ebe89ac095bcc5903c4dd8f72b367286', local_dir='$SPEAKER_ECAPA_MODEL_DIR', allow_patterns=['hyperparams.yaml', 'embedding_model.ckpt', 'mean_var_norm_emb.ckpt', 'classifier.ckpt', 'label_encoder.txt'])" \
+    && rm -rf "$SPEAKER_ECAPA_MODEL_DIR/.cache" \
+    && python3 -c "from speechbrain.inference.speaker import EncoderClassifier; d='$SPEAKER_ECAPA_MODEL_DIR'; EncoderClassifier.from_hparams(source=d, savedir=d, overrides={'pretrained_path': d}, run_opts={'device': 'cpu'})" \
+    && chmod -R a+rX /opt/speechbrain
 
 # Application user
 RUN if getent passwd ubuntu; then userdel -r ubuntu; fi \

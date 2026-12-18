@@ -173,10 +173,19 @@ class ProductionStoragePersistenceTest extends TestCase
         $compose = $this->compose();
         $mounts = [];
 
-        /** @var list<string> $volumes */
+        /** @var list<string|array{type: string, source: string, target: string}> $volumes */
         $volumes = (array) ($compose['services']['app']['volumes'] ?? []);
 
         foreach ($volumes as $mount) {
+            if (is_array($mount)) {
+                // The long form; a bind there is no more deploy-durable than a short one.
+                if ($mount['type'] === 'volume') {
+                    $mounts[$mount['target']] = $mount['source'];
+                }
+
+                continue;
+            }
+
             $parts = explode(':', $mount);
 
             if (count($parts) < 2) {

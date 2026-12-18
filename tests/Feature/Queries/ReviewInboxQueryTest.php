@@ -82,7 +82,7 @@ class ReviewInboxQueryTest extends TestCase
 
         $kinds = collect($group['items'])->pluck('kind')->toArray();
         $this->assertContains('email', $kinds);
-        $this->assertContains('section', $kinds);
+        $this->assertContains('section_review', $kinds);
         $this->assertContains('segment', $kinds);
         $this->assertContains('merge', $kinds);
         $this->assertContains('service_flag', $kinds);
@@ -176,11 +176,78 @@ class ReviewInboxQueryTest extends TestCase
         $this->assertCount(ReviewInboxQuery::SOURCE_CAP, $unattributedGroup['items']);
     }
 
+    /**
+     * §9: "Evidence-tier imports (IC1) enter the census, not the weekly attention inbox." The
+     * descending date order alone would not hold once the current-era back-fill (IC4) starts
+     * flagging services inside the recent window, so the boundary is explicit.
+     */
+    #[Test]
+    public function it_excludes_pre_era_historic_services_from_the_weekly_inbox(): void
+    {
+        config(['church.services.public_from' => '2020-01-01']);
+
+        ChurchService::factory()->create([
+            'date' => '2026-06-07',
+            'service' => SermonService::Morning,
+            'needs_review' => true,
+        ]);
+        ChurchService::factory()->create([
+            'date' => '2011-04-17',
+            'service' => SermonService::Morning,
+            'needs_review' => true,
+        ]);
+
+        $result = $this->query->build();
+
+        $this->assertSame(1, $result['counts']['services']);
+        $this->assertNull(collect($result['groups'])->firstWhere('date', '2011-04-17'));
+    }
+
+    /**
+     * A run held for sermon composition, an ensemble disagreement or a content hold has no segment
+     * to choose: its questions are asked on the service page, so a "segment" item would send the
+     * reviewer to a page with no button. Fifty such holds once filled the capped source and hid the
+     * one run with a real choice.
+     */
+    #[Test]
+    public function it_lists_only_held_runs_whose_segment_page_offers_a_choice(): void
+    {
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired('sermon_composition_review')
+            ->count(ReviewInboxQuery::SOURCE_CAP)
+            ->create(['extracted_date' => '2025-01-05', 'extracted_service' => 'morning', 'updated_at' => now()]);
+        MediaProcessingLog::factory()->livestream()->manualReviewRequired('service_structure_ensemble_review')
+            ->create(['extracted_date' => '2025-01-12', 'extracted_service' => 'morning', 'updated_at' => now()]);
+
+        $choice = MediaProcessingLog::factory()->livestream()->manualReviewRequired('multiple_qualifying_speech_blocks')
+            ->create(['extracted_date' => '2024-03-03', 'extracted_service' => 'evening', 'updated_at' => now()->subYear()]);
+
+        $withSegments = MediaProcessingLog::factory()->livestream()->manualReviewRequired('llm_structure_validation_failed')
+            ->create(['extracted_date' => '2024-03-10', 'extracted_service' => 'evening', 'updated_at' => now()->subYear()]);
+        $metadata = $withSegments->processing_metadata->toArray();
+        $metadata['manual_review']['speech_segments'] = [['start' => 0.0, 'end' => 1800.0]];
+        $withSegments->forceFill(['processing_metadata' => $metadata])->save();
+
+        $result = $this->query->build();
+
+        $runIds = collect($result['groups'])
+            ->flatMap(fn (array $group): array => $group['items'])
+            ->where('kind', 'segment')
+            ->map(fn (array $item): int => $item['run']->id)
+            ->sort()
+            ->values()
+            ->all();
+
+        $this->assertSame([$choice->id, $withSegments->id], $runIds);
+        $this->assertSame(2, $result['counts']['segments']);
+    }
+
     #[Test]
     public function it_reports_accurate_summary_counts(): void
     {
         InboundEmail::factory()->create(['status' => InboundEmailStatus::Pending->value]);
-        ChurchService::factory()->create(['needs_review' => true]);
+        // Pinned to the current era: the factory's default date is `faker->date()`, which ranges
+        // back to 1970 and so can land behind the era boundary the inbox is now scoped to.
+        ChurchService::factory()->create(['date' => '2026-06-07', 'needs_review' => true]);
 
         $run = MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create();
 
@@ -197,6 +264,24 @@ class ReviewInboxQueryTest extends TestCase
         $this->assertSame(1, $result['counts']['segments']);
         $this->assertSame(1, $result['counts']['sections']);
         $this->assertSame(4, $result['counts']['all']);
+    }
+
+    #[Test]
+    public function it_labels_publication_only_sections_separately_from_processing_reviews(): void
+    {
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create();
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'church_service_item_id' => null,
+            'confidence' => 0.99,
+            'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+        ]);
+
+        $item = collect($this->query->build()['groups'])
+            ->pluck('items')->flatten(1)->first();
+
+        $this->assertSame('publication_approval', $item['kind']);
     }
 
     #[Test]

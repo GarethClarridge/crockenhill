@@ -4,21 +4,34 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Jobs;
 
+use App\Data\SermonCreationOptions;
+use App\Enums\ProcessingIntent;
+use App\Enums\SermonPublicationState;
+use App\Enums\SermonSourceType;
+use App\Enums\TalkType;
+use App\Jobs\CleanupTemporaryFiles;
+use App\Jobs\PrepareSectionPublicationCandidates;
+use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\StoreSermonVideo;
 use App\Jobs\SubmitToProcessing;
+use App\Models\ChurchService;
+use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Sermon\SermonCreationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
 
 class SubmitToProcessingTest extends TestCase
 {
+    use CreatesHistoricImportOperations;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -84,7 +97,7 @@ class SubmitToProcessingTest extends TestCase
     }
 
     #[Test]
-    public function it_creates_sermon_record_and_dispatches_store_sermon_video(): void
+    public function it_creates_sermon_with_observed_duration_for_a_concat_extraction(): void
     {
         Storage::fake('public');
         Storage::disk('public')->put('sermons/audio/test-audio.mp3', 'fake-audio-content');
@@ -95,6 +108,21 @@ class SubmitToProcessingTest extends TestCase
             'audio_file_path' => 'sermons/audio/test-audio.mp3',
             'original_filename' => '2026-01-15-livestream.mp4',
             'video_file_path' => 'temp/video.mp4',
+            'sermon_start_time' => 120.0,
+            'sermon_end_time' => 2100.0,
+            'processing_metadata' => [
+                'sermon_extraction_plan' => [
+                    'mode' => 'concat_spans',
+                    'segments' => [
+                        ['start_time' => 120.0, 'end_time' => 300.0],
+                        ['start_time' => 900.0, 'end_time' => 2100.0],
+                    ],
+                ],
+                'trim' => [
+                    'final_duration' => 1380.0,
+                    'observed_duration' => 1325.25,
+                ],
+            ],
         ]);
 
         $createdSermon = Sermon::factory()->create();
@@ -102,6 +130,13 @@ class SubmitToProcessingTest extends TestCase
         $mockCreationService = $this->createMock(SermonCreationService::class);
         $mockCreationService->expects($this->once())
             ->method('createSermon')
+            ->with(
+                $this->isInstanceOf(MediaProcessingLog::class),
+                $this->callback(function (SermonCreationOptions $options): bool {
+                    return $options->duration === 1325.25
+                        && $options->resolvedDuration() === 1325.25;
+                }),
+            )
             ->willReturn($createdSermon);
 
         Log::shouldReceive('info')->atLeast()->once();
@@ -117,6 +152,42 @@ class SubmitToProcessingTest extends TestCase
         Queue::assertPushed(StoreSermonVideo::class, function (StoreSermonVideo $job) use ($createdSermon): bool {
             return $job->sermonId === $createdSermon->id;
         });
+    }
+
+    /**
+     * 894 resumed at sermon creation after its cut, and failed on 1126's sermon custody. It
+     * adopts that better recording's sermon instead: no sermon row, no video, nothing written.
+     */
+    #[Test]
+    public function it_adopts_the_sermon_a_better_recording_holds_instead_of_failing_on_its_custody(): void
+    {
+        Bus::fake();
+
+        $service = ChurchService::factory()->create();
+        $capture = MediaProcessingLog::factory()->create([
+            'church_service_id' => $service->id,
+            'processing_metadata' => ['format_details' => ['height' => 1080, 'bit_rate' => 2_663_497]],
+        ]);
+        $held = Sermon::factory()->create(['livestream_processing_id' => $capture->processing_id, 'content_type' => TalkType::Sermon, 'duration' => 2007.8]);
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'church_service_id' => $service->id,
+            'audio_file_path' => 'sermons/audio/test-audio.mp3',
+            'sermon_start_time' => 300.0,
+            'sermon_end_time' => 2037.0,
+            'processing_metadata' => ['format_details' => ['height' => 720, 'bit_rate' => 490_906]],
+        ]);
+
+        $mockCreationService = $this->createMock(SermonCreationService::class);
+        $mockCreationService->expects($this->never())->method('createSermon');
+
+        (new SubmitToProcessing($log))->handle($mockCreationService);
+
+        $log->refresh();
+        $this->assertNull($log->sermon_id);
+        $this->assertFalse($log->isFailed());
+        $this->assertSame($held->id, $log->processing_metadata?->toArray()['sermon_adopted']['sermon_id'] ?? null);
+        Queue::assertNotPushed(StoreSermonVideo::class);
+        Bus::assertChained([PrepareSectionPublicationCandidates::class, PromoteHistoricAssets::class, CleanupTemporaryFiles::class]);
     }
 
     #[Test]
@@ -160,6 +231,98 @@ class SubmitToProcessingTest extends TestCase
         $this->assertSame(1, Sermon::query()->where('livestream_processing_id', $log->processing_id)->count());
 
         Queue::assertPushed(StoreSermonVideo::class);
+    }
+
+    #[Test]
+    public function a_sermon_cut_as_audio_stores_no_video_and_records_its_service_audio_source(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('sermons/audio/service-recut.mp3', 'fake-audio-content');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+
+        $sermon = Sermon::factory()->create(['audio_file_path' => 'sermons/audio/old.mp3', 'livestream_processing_id' => null]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'processing_intent' => ProcessingIntent::WholeService,
+            'sermon_id' => $sermon->id,
+            'audio_file_path' => 'sermons/audio/service-recut.mp3',
+            'video_file_path' => null,
+            'sermon_start_time' => 300.0,
+            'sermon_end_time' => 2100.0,
+        ]);
+
+        $mockCreationService = $this->createMock(SermonCreationService::class);
+        $mockCreationService->expects($this->never())->method('createSermon');
+
+        (new SubmitToProcessing($log))->handle($mockCreationService);
+
+        $sermon->refresh();
+        $this->assertSame('sermons/audio/service-recut.mp3', $sermon->audio_file_path);
+        $this->assertSame(SermonSourceType::AudioService, $sermon->source_type);
+        Queue::assertNotPushed(StoreSermonVideo::class);
+        $this->assertSame(0, HistoricImportNestedJob::query()->count());
+    }
+
+    #[Test]
+    public function it_refreshes_existing_sermon_duration_from_observed_concat_media(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('sermons/audio/refreshed-duration.mp3', 'fake-audio-content');
+
+        config(['media-processing.storage.sermon_disk' => 'public']);
+
+        $sermon = Sermon::factory()->fromLivestream()->create([
+            'audio_file_path' => 'sermons/audio/original-duration.mp3',
+            'duration' => 3600.0,
+            'title' => 'Curated sermon title',
+            'reference' => '2 John 1:10-11',
+            'reference_provenance' => 'curated',
+            'partial_recording' => true,
+            'series' => 'Curated series',
+            'preacher' => 'Curated preacher',
+            'livestream_processing_id' => null,
+        ]);
+
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'sermon_id' => $sermon->id,
+            'audio_file_path' => 'sermons/audio/refreshed-duration.mp3',
+            'original_filename' => '2026-01-15-livestream.mp4',
+            'video_file_path' => 'temp/video.mp4',
+            'sermon_start_time' => 300.0,
+            'sermon_end_time' => 2100.0,
+            'processing_metadata' => [
+                'sermon_extraction_plan' => [
+                    'segments' => [
+                        ['start_time' => 300.0, 'end_time' => 1200.0],
+                        ['start_time' => 1500.0, 'end_time' => 2100.0],
+                    ],
+                ],
+                'trim' => [
+                    'final_duration' => 1500.0,
+                    'observed_duration' => 1425.5,
+                    'audio_duration' => 1401.25,
+                ],
+            ],
+        ]);
+
+        $mockCreationService = $this->createMock(SermonCreationService::class);
+        $mockCreationService->expects($this->never())->method('createSermon');
+
+        Log::shouldReceive('info')->atLeast()->once();
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        $job = new SubmitToProcessing($log);
+        $job->handle($mockCreationService);
+
+        $sermon->refresh();
+
+        $this->assertEquals(1425.5, $sermon->duration);
+        $this->assertEquals(1401.25, $sermon->audio_duration, 'the MP3 keeps its own measured length (review finding 5)');
+        $this->assertSame('Curated sermon title', $sermon->title);
+        $this->assertSame('2 John 1:10-11', $sermon->reference);
+        $this->assertSame('curated', $sermon->reference_provenance?->value);
+        $this->assertTrue($sermon->partial_recording);
+        $this->assertSame('Curated series', $sermon->series);
+        $this->assertSame('Curated preacher', $sermon->preacher);
     }
 
     #[Test]
@@ -260,5 +423,73 @@ class SubmitToProcessingTest extends TestCase
         $this->assertSame(1, Sermon::query()->where('livestream_processing_id', $log->processing_id)->count());
 
         Queue::assertPushed(StoreSermonVideo::class);
+    }
+
+    #[Test]
+    public function it_registers_historic_video_storage_as_operation_owned_nested_work(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('sermons/audio/historic-audio.mp3', 'fake-audio-content');
+
+        config(['media-processing.storage.sermon_disk' => 'public']);
+
+        $operation = $this->createHistoricImportOperation();
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'historic_import_operation_id' => $operation->id,
+            'audio_file_path' => 'sermons/audio/historic-audio.mp3',
+            'video_file_path' => 'temp/historic-video.mp4',
+        ]);
+        $sermon = Sermon::factory()->create();
+
+        $mockCreationService = $this->createMock(SermonCreationService::class);
+        $mockCreationService->expects($this->once())
+            ->method('createSermon')
+            ->willReturn($sermon);
+
+        Log::shouldReceive('info')->atLeast()->once();
+        Log::shouldReceive('warning')->zeroOrMoreTimes();
+
+        (new SubmitToProcessing($log))->handle($mockCreationService);
+
+        $nested = HistoricImportNestedJob::query()->sole();
+        $this->assertSame($operation->id, $nested->historic_import_operation_id);
+        $this->assertSame($log->id, $nested->media_processing_log_id);
+        $this->assertSame(StoreSermonVideo::class, $nested->job_type);
+        $this->assertSame(StoreSermonVideo::nestedJobKey($log->processing_id), $nested->job_key);
+        $this->assertSame('queued', $nested->state);
+        $this->assertSame(0, $nested->attempts);
+        $this->assertNotNull($nested->dispatched_at);
+        Queue::assertPushed(StoreSermonVideo::class);
+    }
+
+    #[Test]
+    public function it_creates_historic_sermons_quarantined_and_bound_to_staging_before_promotion(): void
+    {
+        Storage::fake('historic_staging');
+        Storage::disk('historic_staging')->put('sermons/audio/historic-audio.mp3', 'fake-audio-content');
+
+        config(['media-processing.storage.sermon_disk' => 'historic_staging']);
+
+        $operation = $this->createHistoricImportOperation();
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'historic_import_operation_id' => $operation->id,
+            'audio_file_path' => 'sermons/audio/historic-audio.mp3',
+            'original_filename' => '2099-01-15-morning.mkv',
+            'extracted_date' => '2099-01-15',
+            'extracted_service' => 'morning',
+            'video_file_path' => 'sermons/video/historic-video.mp4',
+            'sermon_start_time' => 120.0,
+            'sermon_end_time' => 1800.0,
+        ]);
+
+        (new SubmitToProcessing($log))->handle(app(SermonCreationService::class));
+
+        $sermon = Sermon::query()
+            ->where('livestream_processing_id', $log->processing_id)
+            ->sole();
+
+        $this->assertSame(SermonPublicationState::Quarantined, $sermon->publication_state);
+        $this->assertSame('historic_staging', $sermon->asset_disk);
+        $this->assertSame($operation->id, $sermon->historic_import_operation_id);
     }
 }

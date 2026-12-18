@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Models\Builders;
 
 use App\Enums\ProcessingStatus;
-use App\Enums\SermonContentType;
+use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\SermonSourceType;
+use App\Enums\TalkType;
 use App\Models\Preacher;
 use App\Models\Sermon;
+use App\Services\Sermon\SermonExposurePolicy;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -24,6 +26,14 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class SermonBuilder extends Builder
 {
+    public function publiclyReleased(): self
+    {
+        return $this->where(
+            $this->qualifyColumn('publication_state'),
+            SermonPublicationState::Published,
+        );
+    }
+
     public function last12Months(): self
     {
         return $this->where('date', '>=', now()->subMonths(12)->startOfDay());
@@ -54,12 +64,7 @@ class SermonBuilder extends Builder
 
     public function whereSermon(): self
     {
-        return $this->where($this->qualifyColumn('content_type'), SermonContentType::Sermon);
-    }
-
-    public function whereChildrensTalk(): self
-    {
-        return $this->where($this->qualifyColumn('content_type'), SermonContentType::ChildrensTalk);
+        return $this->where($this->qualifyColumn('content_type'), TalkType::Sermon);
     }
 
     /**
@@ -69,14 +74,16 @@ class SermonBuilder extends Builder
     {
         // A sermon's canonical URL is keyed on its slug, so a record without one
         // has no public page to point to and must never reach URL generation.
-        $this->whereNotNull($this->qualifyColumn('slug'))
+        $this->publiclyReleased()
+            ->whereNotNull($this->qualifyColumn('slug'))
             ->where($this->qualifyColumn('slug'), '!=', '');
 
-        if ((bool) config('church.sermons.childrens_talks.public', false)) {
-            return $this;
-        }
+        $publicTypes = array_filter(
+            TalkType::cases(),
+            fn (TalkType $type): bool => app(SermonExposurePolicy::class)->isTypePublic($type),
+        );
 
-        return $this->whereSermon();
+        return $this->whereIn($this->qualifyColumn('content_type'), array_map(fn (TalkType $type): string => $type->value, $publicTypes));
     }
 
     /**
@@ -166,7 +173,8 @@ class SermonBuilder extends Builder
      */
     public function forPodcast(): self
     {
-        return $this->whereNotNull('audio_file_path')
+        return $this->publiclyReleased()
+            ->whereNotNull('audio_file_path')
             ->where('audio_file_path', '!=', '')
             ->orderBy('date', 'desc');
     }

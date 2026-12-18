@@ -4,12 +4,19 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Actions\RecordSermonWithoutRecording;
 use App\Data\LivestreamSegment;
+use App\Enums\NoRecordingReason;
 use App\Enums\ProcessingStep;
+use App\Enums\TalkType;
 use App\Models\LivestreamSegment as LivestreamSegmentModel;
 use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
+use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\Media\Video\VideoSegmentationService;
 use App\Services\Processing\MediaProcessingRunTransitionService;
+use App\Services\Processing\ProcessingNotificationRouter;
+use App\Services\Processing\SermonProcessingStepTransitions;
 use App\Traits\ChecksCancellation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -33,17 +40,32 @@ class AnalyzeSegments implements ShouldQueue
 
     public function handle(
         VideoSegmentationService $segmentationService,
-        ?MediaProcessingRunTransitionService $processingRunTransitions = null
+        ?MediaProcessingRunTransitionService $processingRunTransitions = null,
+        ?SermonProcessingStepTransitions $processingStepTransitions = null,
     ): void {
         $processingRunTransitions ??= app(MediaProcessingRunTransitionService::class);
+        $processingStepTransitions ??= app(SermonProcessingStepTransitions::class);
 
         if ($this->abortIfCancelled('AnalyzeSegments')) {
+            if ($this->processingLog->isCancelled()) {
+                $processingStepTransitions->markAsSkipped(
+                    $this->processingLog->processing_id,
+                    ProcessingStep::AnalyzingSegments->value,
+                    'Processing cancelled before segment analysis.',
+                );
+            }
+
             return;
         }
 
         try {
             // Update status to show segmentation is starting
             $processingRunTransitions->markAsProcessing($this->processingLog, ProcessingStep::Segmentation->value);
+            $processingStepTransitions->markAsStarted(
+                $this->processingLog->processing_id,
+                ProcessingStep::AnalyzingSegments->value,
+                'Analyzing RMS segments.',
+            );
 
             Log::info('Starting segment analysis', [
                 'processing_id' => $this->processingLog->processing_id,
@@ -60,6 +82,14 @@ class AnalyzeSegments implements ShouldQueue
             $segments = $analysisResult['segments'];
             /** @var array<string, mixed> $thresholdMetadata */
             $thresholdMetadata = $analysisResult['threshold_metadata'];
+            /** @var array{frame_count: int, rms_log_path: string}|null $silenceEvidence */
+            $silenceEvidence = $analysisResult['silence_evidence'] ?? null;
+
+            if ($silenceEvidence !== null) {
+                $this->excludeForSilentAudio($silenceEvidence, $processingStepTransitions);
+
+                return;
+            }
 
             if (empty($segments)) {
                 throw new \Exception('No segments found in analysis');
@@ -81,8 +111,13 @@ class AnalyzeSegments implements ShouldQueue
             }
 
             $processingRunTransitions->updateRunFields($this->processingLog, $baselineFields);
+            $processingStepTransitions->markAsCompleted(
+                $this->processingLog->processing_id,
+                ProcessingStep::AnalyzingSegments->value,
+                'RMS segments analyzed.',
+            );
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error('Segment analysis failed', [
                 'processing_id' => $this->processingLog->processing_id,
                 'error' => $e->getMessage(),
@@ -90,6 +125,11 @@ class AnalyzeSegments implements ShouldQueue
             ]);
 
             $processingRunTransitions->markAsFailed($this->processingLog, 'Segment analysis failed: '.$e->getMessage());
+            $processingStepTransitions->markAsFailed(
+                $this->processingLog->processing_id,
+                ProcessingStep::AnalyzingSegments->value,
+                'Segment analysis failed: '.$e->getMessage(),
+            );
 
             // Cleanup will be handled by the chain failure handler
 
@@ -123,6 +163,135 @@ class AnalyzeSegments implements ShouldQueue
             'threshold_method' => $thresholdMetadata['method'] ?? 'unknown',
             'threshold_value' => $thresholdMetadata['threshold'] ?? null,
         ]);
+    }
+
+    /**
+     * R2 (audio-only plan §4.8): a silent recording never leaves a confirmed sermon without its
+     * record. A sermon is confirmed by its curated editorial facts or by a sermon already recorded
+     * for the date and service; with neither, a silent capture may be no sermon at all, so nothing
+     * is made. A sermon with playable media elsewhere keeps it.
+     */
+    private function keepConfirmedSermonRecord(): void
+    {
+        $date = $this->processingLog->extracted_date;
+        $service = $this->processingLog->extracted_service;
+
+        if ($date === null || $service === null) {
+            return;
+        }
+
+        $editorial = data_get($this->processingLog->processing_metadata?->toArray(), 'historic_import.editorial_facts');
+        $facts = [];
+
+        foreach (RecordSermonWithoutRecording::FACTS as $field) {
+            $value = is_array($editorial) ? ($editorial[$field] ?? null) : null;
+
+            if (is_string($value) && $value !== '') {
+                $facts[$field] = ['value' => $value, 'source' => 'editorial_facts'];
+            }
+        }
+
+        $confirmed = isset($facts['title']) || isset($facts['speaker']) || Sermon::query()
+            ->whereDate('date', $date->toDateString())
+            ->where('service', $service)
+            ->where('content_type', TalkType::Sermon)
+            ->exists();
+
+        if (! $confirmed) {
+            return;
+        }
+
+        // The run's own sermon, or the survivor its identity binding names; a paired tape's two rows are never guessed between.
+        $bound = data_get($this->processingLog->processing_metadata?->toArray(), 'sermon_binding.main_sermon_id');
+
+        try {
+            $sermon = app(RecordSermonWithoutRecording::class)(
+                $date,
+                $service,
+                NoRecordingReason::ExactSilence,
+                $facts,
+                $this->processingLog->historic_import_operation_id,
+                sermonId: $this->processingLog->sermon_id ?? (is_int($bound) ? $bound : null),
+            );
+        } catch (\RuntimeException $refusal) {
+            Log::warning('A silent recording\'s sermon record was not kept', ['processing_id' => $this->processingLog->processing_id, 'reason' => $refusal->getMessage()]);
+            $this->processingLog->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata,
+                'no_recording_record' => ['skipped' => $refusal->getMessage(), 'at' => now()->toIso8601String()]]);
+
+            return;
+        }
+
+        if ($sermon instanceof Sermon && $this->processingLog->sermon_id === null) {
+            $this->processingLog->forceFill(['sermon_id' => $sermon->id])->save();
+        }
+    }
+
+    /**
+     * The recording has no usable audio at all — every RMS sample is digital
+     * silence. This is a first-class terminal outcome, not a failure: record
+     * the evidence, complete the analyzing_segments step, and send the run
+     * straight to cleanup instead of through TranscribeFullService and
+     * DetectServiceStructure, which would have nothing to read.
+     *
+     * The remaining chain is cleared and CleanupTemporaryFiles is dispatched
+     * directly — mirroring PrepareSectionPublicationCandidates's standalone
+     * completion path — rather than relying on every downstream job (through
+     * ExtractSermon, which requires a resolvable sermon baseline) to notice
+     * and skip itself. Cleanup's own completion logic then marks the run
+     * Completed, matching every other run that legitimately found nothing to
+     * extract.
+     *
+     * @param  array{frame_count: int, rms_log_path: string}  $silenceEvidence
+     */
+    private function excludeForSilentAudio(
+        array $silenceEvidence,
+        SermonProcessingStepTransitions $processingStepTransitions,
+    ): void {
+        $sources = data_get($this->processingLog->processing_metadata?->toArray(), 'historic_import.sources');
+        $firstSource = is_array($sources) ? ($sources[0] ?? null) : null;
+
+        $sourceMap = $this->processingLog->serviceSourceMap();
+        $evidence = $silenceEvidence + [
+            'source_path' => is_array($firstSource) ? ($firstSource['path'] ?? null) : null,
+            'source_sha256' => is_array($firstSource) ? ($firstSource['sha256'] ?? null) : null,
+        ] + ($sourceMap === null ? [] : [
+            // A recording in parts is silent only when every part is: name them all.
+            'source_map_sha256' => $sourceMap->sha256(),
+            'source_parts' => array_map(static fn (array $part): array => [
+                'ordinal' => $part['ordinal'],
+                'source_key' => $part['source_key'],
+                'sha256' => $part['sha256'],
+            ], $sourceMap->parts),
+        ]);
+
+        $this->processingLog->putSilentAudioExclusion($evidence);
+        $this->keepConfirmedSermonRecord();
+
+        app(ProcessingNotificationRouter::class)->suppressIfHistoric(
+            $this->processingLog,
+            'excluded_source_audio_silent',
+            'warning',
+            $evidence,
+        );
+
+        Log::warning('Source audio is digitally silent; excluding run from speech analysis', [
+            'processing_id' => $this->processingLog->processing_id,
+            'evidence' => $evidence,
+        ]);
+
+        $processingStepTransitions->markAsCompleted(
+            $this->processingLog->processing_id,
+            ProcessingStep::AnalyzingSegments->value,
+            'Source audio is digitally silent; run excluded, nothing to extract.',
+        );
+
+        $this->chained = [];
+
+        $cleanup = CleanupTemporaryFiles::dispatch($this->processingLog);
+
+        if ($this->processingLog->historic_import_operation_id !== null) {
+            $cleanup->onQueue(app(HistoricProcessingThroughput::class)->queueForClass(CleanupTemporaryFiles::class));
+        }
     }
 
     /**
@@ -199,6 +368,23 @@ class AnalyzeSegments implements ShouldQueue
             'error' => $exception->getMessage(),
             'attempts' => $this->attempts(),
         ]);
+
+        $processingLog = $this->processingLog->fresh();
+        $processingStepTransitions = app(SermonProcessingStepTransitions::class);
+
+        if ($processingLog instanceof MediaProcessingLog && $processingLog->isCancelled()) {
+            $processingStepTransitions->markAsSkipped(
+                $this->processingLog->processing_id,
+                ProcessingStep::AnalyzingSegments->value,
+                'Processing cancelled before the final segment-analysis attempt.',
+            );
+        } else {
+            $processingStepTransitions->markAsFailed(
+                $this->processingLog->processing_id,
+                ProcessingStep::AnalyzingSegments->value,
+                'Segment analysis failed after '.$this->tries.' attempts: '.$exception->getMessage(),
+            );
+        }
 
         app(MediaProcessingRunTransitionService::class)->markAsFailed(
             $this->processingLog,

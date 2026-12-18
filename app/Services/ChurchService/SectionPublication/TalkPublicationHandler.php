@@ -1,0 +1,318 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\ChurchService\SectionPublication;
+
+use App\Contracts\SectionPublicationHandler;
+use App\Data\SermonCreationOptions;
+use App\Data\ServiceSectionMetadata;
+use App\Enums\AudioProfile;
+use App\Enums\MediaOutputKind;
+use App\Enums\ServiceSectionPublicationStatus;
+use App\Enums\ServiceSectionType;
+use App\Enums\TalkType;
+use App\Models\Sermon;
+use App\Models\ServiceSection;
+use App\Services\ChurchService\ExtractedSectionMediaChecker;
+use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
+use App\Services\ChurchService\TalkReadingPairing;
+use App\Services\Media\RecordedVideoOutput;
+use App\Services\Preacher\TalkSpeakerService;
+use App\Services\Processing\MediaProcessingIdentityResolver;
+use App\Services\Sermon\SermonCreationService;
+use App\Support\PublicationCandidate;
+use App\Support\ServiceSectionConfidence;
+use App\Traits\SanitizesLogData;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+
+/**
+ * Handler for promoting and publishing sermon segments extracted from livestreams.
+ *
+ * This handler manages the "livestream-to-sermon" pipeline, ensuring that extracted
+ * audio and video clips are correctly promoted to public storage, sermon metadata
+ * is resolved from the processing identity, and a canonical Sermon record is
+ * created or enriched via the SermonCreationService.
+ */
+class TalkPublicationHandler implements SectionPublicationHandler
+{
+    use SanitizesLogData;
+
+    /**
+     * @param  TalkSpeakerService  $talkSpeakerService  Service for detecting speakers in short talks
+     * @param  SermonCreationService  $sermonCreationService  Service for richness-aware sermon upserts
+     * @param  MediaProcessingIdentityResolver  $identityResolver  Service for resolving date/service from processing logs
+     * @param  ServiceSectionPublicationTransitionService  $publicationTransitions  Service for managing section state transitions
+     * @param  ExtractedSectionMediaChecker  $mediaChecker  Service for verifying existence of extracted assets
+     * @param  ShortTalkBoundaryEvidenceService  $shortTalkBoundaryEvidence  Service for recording inclusive candidate tail evidence
+     * @param  TalkReadingPairing  $readingPairing  The reading a talk is cut with, whose hold holds the talk
+     */
+    public function __construct(
+        private readonly TalkSpeakerService $talkSpeakerService,
+        private readonly SermonCreationService $sermonCreationService,
+        private readonly MediaProcessingIdentityResolver $identityResolver,
+        private readonly ServiceSectionPublicationTransitionService $publicationTransitions,
+        private readonly ExtractedSectionMediaChecker $mediaChecker,
+        private readonly ShortTalkBoundaryEvidenceService $shortTalkBoundaryEvidence,
+        private readonly TalkReadingPairing $readingPairing,
+    ) {}
+
+    /**
+     * {@inheritDoc}
+     */
+    public function requiresAudioExtraction(): bool
+    {
+        return true;
+    }
+
+    public function audioProfile(): AudioProfile
+    {
+        return AudioProfile::Speech;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function hasReusableExtractedMedia(ServiceSection $section): bool
+    {
+        return $this->mediaChecker->hasExtractedMedia($section, $this->requiresAudioExtraction());
+    }
+
+    /**
+     * Determine if a sermon section is eligible for automated publication.
+     *
+     * Enforces the high-confidence requirement for automated sermon publication
+     * to prevent low-confidence segments from being published without administrative
+     * review.
+     *
+     * @param  ServiceSection  $section  The section to evaluate
+     * @return bool True if the section meets confidence thresholds or if requirements are disabled
+     */
+    public function isEligible(ServiceSection $section): bool
+    {
+        if ($section->isWithheldTalk()) {
+            return false;
+        }
+
+        $requireHighConfidence = (bool) config('media-processing.section_publishing.require_high_confidence', true);
+
+        return ! $requireHighConfidence || ($section->confidence ?? 0.0) >= ServiceSectionConfidence::HIGH_THRESHOLD;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function afterExtraction(ServiceSection $section): void
+    {
+        if ($section->section_type !== ServiceSectionType::ShortTalk) {
+            return;
+        }
+
+        $this->talkSpeakerService->detectAndStore($section);
+
+        $metadata = $section->metadata?->toArray() ?? [];
+        $metadata[ShortTalkBoundaryEvidenceService::METADATA_KEY] = $this->shortTalkBoundaryEvidence->assess($section);
+        $section->metadata = ServiceSectionMetadata::fromArray($metadata);
+    }
+
+    /**
+     * A talk publishes without approval only when nothing needs the operator's judgement (G14):
+     * its type is resolved, it is not a testimony (G10 withholds standalone testimonies by
+     * default), and a named speaker is resolved (P8: an unnamed speaker waits for the operator).
+     */
+    public function requiresApproval(ServiceSection $section): bool
+    {
+        $type = $section->publicationTalkType();
+
+        return $type === null
+            || $type === TalkType::Testimony
+            || ! $section->hasResolvedTalkSpeaker();
+    }
+
+    /**
+     * Publish an approved sermon section to the public sermon repository.
+     *
+     * Promotes extracted audio and video assets to permanent storage, resolves the
+     * sermon's identity (date/service) from the parent processing log, and
+     * initiates a richness-aware upsert of the Sermon record.
+     *
+     * @param  ServiceSection  $section  The approved section to publish
+     *
+     * @throws \RuntimeException If assets are missing, identity cannot be resolved,
+     *                           or state transitions fail.
+     */
+    public function publish(ServiceSection $section): void
+    {
+        $processingLog = $section->processingLog;
+
+        // Asked before any byte moves, as for songs: a refusal after the move strands the
+        // files at the published paths while the row still names the candidates (2026-10-10).
+        if (! $this->publicationTransitions->canTransition($section, ServiceSectionPublicationStatus::Published)) {
+            throw new \RuntimeException(sprintf(
+                'Section %d may not become published from %s',
+                $section->id,
+                $section->publication_status->value,
+            ));
+        }
+
+        if (($reading = $this->readingPairing->heldReading($section)) !== null) {
+            throw new \RuntimeException("The reading cut with this talk (section {$reading->id}) is held for content review");
+        }
+
+        // A talk cut from a service recorded as sound only publishes its MP3 alone.
+        $audioOnly = $section->outputMediaKind() === MediaOutputKind::Audio;
+        $videoPath = $audioOnly ? null : $section->extracted_video_path;
+        $audioPath = $section->extracted_audio_path;
+
+        if (! $audioOnly && (! is_string($videoPath) || $videoPath === '')) {
+            throw new \RuntimeException('Section video path missing for approved publication');
+        }
+        if (! is_string($audioPath) || $audioPath === '') {
+            throw new \RuntimeException('Section audio path missing for approved publication');
+        }
+
+        if ($videoPath !== null && ! Storage::disk($section->extractedAssetDisk())->exists($videoPath)) {
+            throw new \RuntimeException('Section video file is missing for approved publication');
+        }
+        if (! Storage::disk($section->extractedAssetDisk())->exists($audioPath)) {
+            throw new \RuntimeException('Section audio file is missing for approved publication');
+        }
+
+        $identity = $this->identityResolver->resolve($processingLog);
+        if ($identity === null) {
+            throw new \RuntimeException('Unable to resolve processing identity for section publication');
+        }
+
+        $sectionMetadata = $section->metadata?->toArray() ?? [];
+        $publicationMetadata = is_array($sectionMetadata['publication'] ?? null)
+            ? $sectionMetadata['publication']
+            : [];
+        $approvedSignature = $publicationMetadata['approved_signature'] ?? null;
+        if (! is_string($approvedSignature) || $approvedSignature === '') {
+            throw new \RuntimeException('Section approval signature is missing; re-approve before publishing');
+        }
+
+        $currentSignature = $section->classificationSignature();
+        if (! hash_equals($approvedSignature, $currentSignature)) {
+            throw new \RuntimeException('Section classification changed since approval; re-approve before publishing');
+        }
+
+        if (! $section->hasResolvedTalkSpeaker()) {
+            throw new \RuntimeException('Short talk speaker must be reviewed before publication');
+        }
+
+        if (! $section->hasResolvedTalkType()) {
+            throw new \RuntimeException('Short talk type must be reviewed before publication');
+        }
+
+        // The candidate is what publishes (§6.3): one cut under other processing, or before
+        // the recording's own audio settings changed, is not what the reviewer meant to release.
+        $staleReason = PublicationCandidate::staleReason($section, $this->audioProfile());
+        if ($staleReason !== null) {
+            throw new \RuntimeException('Talk candidate '.$staleReason.'; prepare the candidate again before publishing');
+        }
+
+        // Copy both files, then move the rows and the video's record together; the candidate is
+        // deleted only after that commits, so a failure at any step leaves it to publish again.
+        $sourceDisk = $section->extractedAssetDisk();
+        $targetDisk = (string) config('media-processing.storage.sermon_disk', config('filesystems.default', 'local'));
+        // A corpus re-run keeps every earlier cut, so each of its candidates publishes to paths of its own,
+        // and so does every later cut of a talk the round left at paths of its own.
+        $keptTalkId = $section->published_sermon_id ?? ($section->metadata?->raw['superseded']['previous_published_sermon_id'] ?? null);
+        $keptTalk = is_int($keptTalkId) ? Sermon::query()->find($keptTalkId) : null;
+        $ownId = PublicationCandidate::talkPublishesToOwnPaths($section, $keptTalk) ? PublicationCandidate::id($section) : null;
+        $publishedVideoPath = $videoPath === null ? null : 'sermons/sections/'.$section->id
+            .($ownId === null ? '' : '/'.$ownId)
+            .'/video.'.pathinfo($videoPath, PATHINFO_EXTENSION);
+        $publishedAudioPath = 'sermons/audio/'.($ownId === null ? '' : $ownId.'_').basename($audioPath);
+
+        if ($videoPath !== null) {
+            $this->copyAsset($sourceDisk, $videoPath, $targetDisk, (string) $publishedVideoPath);
+        }
+        $this->copyAsset($sourceDisk, $audioPath, $targetDisk, $publishedAudioPath);
+
+        $key = 'section_'.$section->id;
+        $relocation = $videoPath === null || ($sourceDisk === $targetDisk && $videoPath === $publishedVideoPath)
+            ? null
+            : app(RecordedVideoOutput::class)->prepareRelocation(
+                $processingLog,
+                $key,
+                app(RecordedVideoOutput::class)->candidateDiskFor($processingLog, $key, $sourceDisk),
+                $targetDisk,
+                $videoPath,
+                $publishedVideoPath,
+            );
+
+        DB::transaction(function () use ($section, $processingLog, $identity, $publishedVideoPath, $publishedAudioPath, $relocation): void {
+            app(RecordedVideoOutput::class)->commitRelocation($relocation);
+            $section->extracted_video_path = $publishedVideoPath;
+            $section->extracted_audio_path = $publishedAudioPath;
+
+            if (! $this->publicationTransitions->transition($section, ServiceSectionPublicationStatus::Published)) {
+                throw new \RuntimeException('Invalid state transition when publishing approved section');
+            }
+
+            $options = SermonCreationOptions::fromServiceSection(
+                $section,
+                $processingLog,
+                $identity['date'],
+                $identity['service']
+            );
+
+            $sermon = $this->sermonCreationService->createSermon($processingLog, $options);
+
+            $section->published_sermon_id = $sermon->id;
+            $section->published_at = now();
+            $section->unpublished_expires_at = null;
+            $section->save();
+        });
+
+        foreach ([[$videoPath, $publishedVideoPath], [$audioPath, $publishedAudioPath]] as [$from, $to]) {
+            if ($from !== null && ($sourceDisk !== $targetDisk || $from !== $to)) {
+                DB::afterCommit(static fn () => Storage::disk($sourceDisk)->delete($from));
+            }
+        }
+    }
+
+    /**
+     * Handle the removal of a section by logging a warning if it was already published.
+     *
+     * @param  ServiceSection  $section  The removed section
+     */
+    public function onSectionRemoved(ServiceSection $section): void
+    {
+        if ($section->published_sermon_id === null) {
+            return;
+        }
+
+        Log::warning('Published service section removed during sync', $this->sanitizeArrayForLog([
+            'service_section_id' => $section->id,
+            'processing_log_id' => $section->media_processing_log_id,
+            'published_sermon_id' => $section->published_sermon_id,
+        ]));
+    }
+
+    private function copyAsset(string $sourceDisk, string $sourcePath, string $targetDisk, string $targetPath): void
+    {
+        if ($sourceDisk === $targetDisk && $sourcePath === $targetPath) {
+            return;
+        }
+
+        $sourceStream = Storage::disk($sourceDisk)->readStream($sourcePath);
+        if (! is_resource($sourceStream)) {
+            throw new \RuntimeException('Unable to read approved section asset for publication');
+        }
+
+        try {
+            $written = Storage::disk($targetDisk)->put($targetPath, $sourceStream);
+        } finally {
+            fclose($sourceStream);
+        }
+
+        if ($written !== true || ! Storage::disk($targetDisk)->exists($targetPath)) {
+            throw new \RuntimeException('Unable to publish approved section asset to the public sermon disk');
+        }
+    }
+}

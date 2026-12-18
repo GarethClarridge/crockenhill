@@ -33,6 +33,8 @@ class PageControllerTest extends TestCase
             'slug' => 'sermons',
         ]);
 
+        $this->assertSame('/sermons', route('pages.show.area', ['area' => 'sermons'], false));
+
         $response = $this->get('/sermons');
 
         $response->assertStatus(200);
@@ -75,6 +77,11 @@ class PageControllerTest extends TestCase
             'area' => PageArea::Christ,
             'slug' => 'standard-page',
         ]);
+
+        $this->assertSame('/christ/standard-page', route('pages.show.public', [
+            'area' => 'christ',
+            'slug' => 'standard-page',
+        ], false));
 
         $response = $this->get('/christ/standard-page');
 

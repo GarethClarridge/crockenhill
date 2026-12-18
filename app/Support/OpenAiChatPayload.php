@@ -23,7 +23,7 @@ class OpenAiChatPayload
      */
     public static function isReasoningModel(string $model): bool
     {
-        return (bool) preg_match('/^(gpt-5|o[1-9])/i', $model);
+        return (bool) preg_match('/^(gpt-[56]|o[1-9])/i', $model);
     }
 
     /**
@@ -38,6 +38,8 @@ class OpenAiChatPayload
      */
     public static function forModel(array $payload, string $reasoningEffort = 'low'): array
     {
+        self::assertSchemaWithinLimits($payload);
+
         if (empty($payload['service_tier'] ?? null)) {
             unset($payload['service_tier']);
         }
@@ -58,6 +60,46 @@ class OpenAiChatPayload
         );
 
         return $payload;
+    }
+
+    /**
+     * The `reasoning_effort` a request for this model actually carries, or null when the model is
+     * not a reasoning model and the field is never sent at all.
+     *
+     * Exposed because the configured effort and the billed effort are not the same string: a
+     * `minimal` request against GPT-5.4+ is sent as `none`. A cost or evaluation report that quotes
+     * the configured value misdescribes what was bought, and two arms that differ only in effort
+     * are otherwise indistinguishable in the usage log.
+     */
+    public static function effectiveReasoningEffort(string $model, string $reasoningEffort): ?string
+    {
+        if (! self::isReasoningModel($model)) {
+            return null;
+        }
+
+        return self::normaliseReasoningEffort($model, $reasoningEffort);
+    }
+
+    /**
+     * A generated strict schema can outgrow OpenAI's documented limits on a large input while every
+     * test built from a small one still passes. Checking here covers every structured-output call in
+     * the application from one place, and turns a remote 400 into a local failure that names the
+     * schema.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private static function assertSchemaWithinLimits(array $payload): void
+    {
+        $jsonSchema = $payload['response_format']['json_schema'] ?? null;
+
+        if (! is_array($jsonSchema) || ! is_array($jsonSchema['schema'] ?? null)) {
+            return;
+        }
+
+        OpenAiJsonSchemaLimits::assertWithinLimits(
+            $jsonSchema['schema'],
+            is_string($jsonSchema['name'] ?? null) ? $jsonSchema['name'] : 'structured output',
+        );
     }
 
     private static function normaliseReasoningEffort(string $model, string $reasoningEffort): string

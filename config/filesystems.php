@@ -55,6 +55,34 @@ return [
             'visibility' => 'public',
         ],
 
+        'service_artifacts' => [
+            'driver' => 'local',
+            'root' => env('SERVICE_ARTIFACTS_ROOT', storage_path('app/private/service-artifacts')),
+            'visibility' => 'private',
+            'throw' => true,
+        ],
+
+        'historic_temp' => [
+            'driver' => 'local',
+            'root' => env('HISTORIC_TEMP_ROOT', storage_path('app/private/historic-temp')),
+            'visibility' => 'private',
+            'throw' => true,
+        ],
+
+        'historic_staging' => [
+            'driver' => 'local',
+            'root' => env('HISTORIC_STAGING_ROOT', storage_path('app/private/historic-staging')),
+            'visibility' => 'private',
+            'throw' => true,
+        ],
+
+        'historic_quarantine' => [
+            'driver' => 'local',
+            'root' => env('HISTORIC_QUARANTINE_ROOT', storage_path('app/private/historic-quarantine')),
+            'visibility' => 'private',
+            'throw' => true,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_KEY'),

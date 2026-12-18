@@ -13,8 +13,71 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  master-validation:
-    name: Master Validation
+  # D4 of docs/plans/DEPLOYMENT-IMPROVEMENTS-2026-12-15.md: every gate runs
+  # concurrently, and so does the candidate build. Nothing is promoted (the
+  # `latest` tag, production) until every gate and the image smoke have passed.
+
+  static-analysis:
+    name: Guards & PHPStan
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Guard tracked skill symlinks
+        run: ./scripts/check-skill-symlinks.sh
+
+      - name: Guard bootstrap middleware safety
+        run: ./scripts/check-bootstrap-safety.sh
+
+      - name: Guard deploy view cache safety
+        run: ./scripts/check-deploy-view-cache-safety.sh
+
+      - name: Setup Laravel
+        uses: ./.github/actions/setup-laravel
+        with:
+          install-ffmpeg: 'false'
+          frontend: 'false'
+
+      - name: Typing baseline (changed app files)
+        run: ./scripts/check-typing-baseline.sh "${{ github.event.before }}" "${{ github.sha }}"
+
+      - name: PHPStan
+        run: composer phpstan
+
+  pint:
+    name: Formatting (Pint)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Laravel
+        uses: ./.github/actions/setup-laravel
+        with:
+          install-ffmpeg: 'false'
+          frontend: 'false'
+
+      # Pint's cache records each file's hash under the ruleset's signature, so a
+      # restored cache only skips files unchanged since a run with the same Pint
+      # version (composer.lock) and configuration (pint.json).
+      - name: Restore Pint cache
+        uses: actions/cache@v5
+        with:
+          path: .pint-cache
+          key: pint-${{ runner.os }}-${{ hashFiles('composer.lock', 'pint.json') }}-${{ github.sha }}
+          restore-keys: pint-${{ runner.os }}-${{ hashFiles('composer.lock', 'pint.json') }}-
+
+      - name: Pint
+        run: |
+          mkdir -p .pint-cache
+          ./vendor/bin/pint --test --parallel --cache-file=.pint-cache/pint.cache
+
+  phpunit:
+    name: PHPUnit
     runs-on: ubuntu-latest
 
     services:
@@ -31,17 +94,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Guard tracked skill symlinks
-        run: ./scripts/check-skill-symlinks.sh
-
-      - name: Guard bootstrap middleware safety
-        run: ./scripts/check-bootstrap-safety.sh
-
-      - name: Guard deploy view cache safety
-        run: ./scripts/check-deploy-view-cache-safety.sh
 
       - name: Setup Laravel
         uses: ./.github/actions/setup-laravel
@@ -63,15 +115,6 @@ jobs:
       - name: Verify schema dump is current
         run: ./scripts/check-schema-dump-current.sh
 
-      - name: Formatting (Pint)
-        run: ./vendor/bin/pint --test
-
-      - name: Typing baseline (changed app files)
-        run: ./scripts/check-typing-baseline.sh "${{ github.event.before }}" "${{ github.sha }}"
-
-      - name: PHPStan
-        run: composer phpstan
-
       - name: Tests (Core)
         run: php artisan test --parallel --compact --exclude-group=dedicated --exclude-group=performance
 
@@ -85,24 +128,6 @@ jobs:
           name: deploy-validation-laravel-logs
           path: storage/logs
           if-no-files-found: ignore
-
-      - name: Summarise master validation
-        if: always()
-        run: |
-          {
-            echo "### Master Validation"
-            echo ""
-            echo "- Skill-symlink guard"
-            echo "- Bootstrap safety guard"
-            echo "- Deploy view-cache safety guard"
-            echo "- Frontend build"
-            echo "- Schema dump freshness"
-            echo "- Pint"
-            echo "- Typing baseline"
-            echo "- PHPStan"
-            echo "- Core PHPUnit suite"
-            echo "- Dedicated PHPUnit tests"
-          } >> "$GITHUB_STEP_SUMMARY"
 
   dusk:
     name: Browser Tests (Dusk)
@@ -187,8 +212,7 @@ jobs:
           if-no-files-found: ignore
 
   build:
-    name: Build & Push
-    needs: [master-validation, dusk]
+    name: Build & Push candidate
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -197,9 +221,7 @@ jobs:
       id-token: write
     outputs:
       image_digest: ${{ steps.build-image.outputs.digest }}
-      image_ref: ${{ steps.image.outputs.ref }}
       image_repo: ${{ steps.image.outputs.repo }}
-      image_tag: ${{ steps.image.outputs.tag }}
 
     steps:
       - uses: actions/checkout@v7
@@ -214,34 +236,28 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Resolve deterministic image tag
+      - name: Resolve image repository
         id: image
         run: |
           set -euo pipefail
           image_repo="${REGISTRY}/${IMAGE_NAME}"
-          image_repo="${image_repo,,}"
-          echo "repo=${image_repo}" >> "$GITHUB_OUTPUT"
-          echo "tag=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-          echo "ref=${image_repo}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "repo=${image_repo,,}" >> "$GITHUB_OUTPUT"
 
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ steps.image.outputs.repo }}
-          tags: |
-            type=sha,prefix=
-            type=raw,value=latest
 
+      # Tagged with the commit SHA only. `latest` and production follow the
+      # digest below once every gate has passed.
       - name: Build and push
         id: build-image
         uses: docker/build-push-action@v7
         with:
           context: .
           push: true
-          tags: |
-            ${{ steps.meta.outputs.tags }}
-            ${{ steps.image.outputs.ref }}
+          tags: ${{ steps.image.outputs.repo }}:${{ github.sha }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -259,10 +275,10 @@ jobs:
         if: always()
         run: |
           {
-            echo "### Production Image"
+            echo "### Candidate Image"
             echo ""
-            echo "- Image: ${{ steps.image.outputs.ref }}"
-            echo "- Digest: ${{ steps.build-image.outputs.digest }}"
+            echo "- Image: ${{ steps.image.outputs.repo }}@${{ steps.build-image.outputs.digest }}"
+            echo "- Commit: ${{ github.sha }}"
           } >> "$GITHUB_STEP_SUMMARY"
 
   smoke:
@@ -282,7 +298,7 @@ jobs:
 
       - name: Smoke test built image
         env:
-          IMAGE: ${{ needs.build.outputs.image_ref }}
+          IMAGE: ${{ needs.build.outputs.image_repo }}@${{ needs.build.outputs.image_digest }}
         run: |
           set -euo pipefail
 
@@ -308,7 +324,13 @@ jobs:
             "$IMAGE"
 
           for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:18080/up >/dev/null; then
+            if [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:18080/up || true)" = "200" ]; then
+              policy_url="http://127.0.0.1:18080/media/documents/BehaviourPolicy.pdf"
+              if ! curl -fsS -o /tmp/behaviour-policy.pdf "$policy_url" \
+                || [ "$(head -c 5 /tmp/behaviour-policy.pdf)" != '%PDF-' ]; then
+                echo "Positive behaviour policy PDF is missing or invalid."
+                exit 1
+              fi
               echo "Smoke check passed."
               exit 0
             fi
@@ -320,31 +342,81 @@ jobs:
           docker logs crockenhill-smoke
           exit 1
 
-      - name: Summarise image smoke
-        if: always()
-        run: |
-          {
-            echo "### Image Smoke"
-            echo ""
-            echo "- Image: ${{ needs.build.outputs.image_ref }}"
-            echo "- Result: ${{ job.status }}"
-          } >> "$GITHUB_STEP_SUMMARY"
+  promote-latest:
+    name: Tag latest
+    needs: [static-analysis, pint, phpunit, dusk, build, smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Point latest at the tested digest
+        env:
+          REPO: ${{ needs.build.outputs.image_repo }}
+          DIGEST: ${{ needs.build.outputs.image_digest }}
+        run: docker buildx imagetools create --tag "${REPO}:latest" "${REPO}@${DIGEST}"
 
   deploy:
     name: Deploy
-    needs: [build, smoke]
+    needs: [static-analysis, pint, phpunit, dusk, build, smoke]
     runs-on: ubuntu-latest
     environment: production
+    # Shared with rollback.yml: one production change at a time.
     concurrency:
       group: production
       cancel-in-progress: false
     env:
       BACKUP_FILE: backups/db-${{ github.run_id }}-${{ github.run_attempt }}.sql.gz
+      IMAGE_DIGEST: ${{ needs.build.outputs.image_digest }}
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: Prepare remote smoke script directory
+      # D1: inside the production lock and before any remote write. Builds can
+      # finish out of order and an old run can be re-run; only the commit at the
+      # tip of master may reach the host. A deliberate return to an older
+      # release is the Rollback workflow's job.
+      - name: Confirm the candidate is the master tip
+        id: candidate
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ "$GITHUB_REF" != "refs/heads/master" ]; then
+            echo "::error::Deploys run only from master, not ${GITHUB_REF}."
+            exit 1
+          fi
+
+          tip="$(git ls-remote --exit-code origin refs/heads/master | cut -f1)"
+
+          if ! [[ "$tip" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not read the master tip; refusing to deploy."
+            exit 1
+          fi
+
+          if [ "$tip" != "$CANDIDATE_SHA" ]; then
+            echo "::notice::Superseded: master is now ${tip}, so ${CANDIDATE_SHA} is not deployed."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "- Skipped: superseded by ${tip}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "current=true" >> "$GITHUB_OUTPUT"
+          echo "approved_compose=$(cut -d' ' -f1 docker/production/compose.sha256)" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare remote script directory
+        if: steps.candidate.outputs.current == 'true'
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.PROD_HOST }}
@@ -352,133 +424,37 @@ jobs:
           key: ${{ secrets.PROD_SSH_KEY }}
           script: mkdir -p /srv/crockenhill/scripts
 
-      - name: Upload post-deploy smoke script
+      - name: Upload release scripts
+        if: steps.candidate.outputs.current == 'true'
         uses: appleboy/scp-action@v1
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
           key: ${{ secrets.PROD_SSH_KEY }}
-          source: scripts/post-deploy-smoke.sh
+          source: scripts/release.sh,scripts/post-deploy-smoke.sh
           target: /srv/crockenhill/scripts
           strip_components: 1
           overwrite: true
 
-      - name: Deploy to server
+      - name: Release to production
+        if: steps.candidate.outputs.current == 'true'
         uses: appleboy/ssh-action@v1
         env:
+          RELEASE_SHA: ${{ github.sha }}
+          IMAGE_DIGEST: ${{ env.IMAGE_DIGEST }}
           BACKUP_FILE: ${{ env.BACKUP_FILE }}
-          IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
+          APPROVED_COMPOSE_SHA256: ${{ steps.candidate.outputs.approved_compose }}
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
           key: ${{ secrets.PROD_SSH_KEY }}
           command_timeout: 240m
-          envs: IMAGE_TAG,BACKUP_FILE
+          envs: RELEASE_SHA,IMAGE_DIGEST,BACKUP_FILE,APPROVED_COMPOSE_SHA256
           script: |
             set -eu
             cd /srv/crockenhill
-
-            chmod +x ./scripts/post-deploy-smoke.sh
-
-            export IMAGE_TAG
-            echo "Deploying app image tag: ${IMAGE_TAG}"
-
-            # Free disk space before pulling. SHA-tagged app images accumulate
-            # across deploys; keep running images, but remove unused ones.
-            docker system prune -f
-            docker image prune -af
-            docker builder prune -af
-
-            # Pull new image.
-            docker compose -f docker-compose.prod.yml --env-file .env.production pull
-
-            # Start dependencies and wait for health.
-            docker compose -f docker-compose.prod.yml --env-file .env.production up -d mysql redis
-
-            echo "Waiting for MySQL to be healthy..."
-            MAX_RETRIES=30
-            COUNT=0
-            until [ $COUNT -ge $MAX_RETRIES ] || docker compose -f docker-compose.prod.yml --env-file .env.production ps mysql --format "{{.Status}}" | grep -q "(healthy)"; do
-              echo "MySQL is still starting... ($((COUNT+1))/$MAX_RETRIES)"
-              sleep 2
-              COUNT=$((COUNT+1))
-            done
-
-            if ! docker compose -f docker-compose.prod.yml --env-file .env.production ps mysql --format "{{.Status}}" | grep -q "(healthy)"; then
-              echo "MySQL failed to become healthy in time."
-              docker compose -f docker-compose.prod.yml --env-file .env.production logs mysql
-              exit 1
-            fi
-
-            if [ -f .env.production ]; then
-              set -a
-              . ./.env.production
-              set +a
-            fi
-
-            : "${DB_DATABASE:?Missing DB_DATABASE in .env.production}"
-            : "${DB_USERNAME:?Missing DB_USERNAME in .env.production}"
-            : "${DB_PASSWORD:?Missing DB_PASSWORD in .env.production}"
-
-            mkdir -p "$(dirname "$BACKUP_FILE")"
-            docker compose -f docker-compose.prod.yml --env-file .env.production exec -T -e MYSQL_PWD="${DB_PASSWORD}" mysql \
-              mysqldump --no-tablespaces -u"${DB_USERNAME}" "${DB_DATABASE}" \
-              | gzip > "$BACKUP_FILE"
-            ls -t backups/*.sql.gz | tail -n +6 | xargs -r rm
-
-            docker compose -f docker-compose.prod.yml --env-file .env.production run --rm app \
-              php artisan migrate --pretend --force
-
-            docker compose -f docker-compose.prod.yml --env-file .env.production run --rm app \
-              php artisan migrate --force
-
-            # Ask the outgoing release's Horizon to finish in-flight jobs and
-            # stop consuming before the container swap below kills it. The swap
-            # itself picks up the new code (fresh image), so this only narrows
-            # the window where a mid-flight job dies and waits out retry_after.
-            # `|| true`: tolerate an old image that predates Horizon.
-            docker compose -f docker-compose.prod.yml --env-file .env.production exec -T app \
-              php artisan horizon:terminate || true
-
-            docker compose -f docker-compose.prod.yml --env-file .env.production up -d
-
-            # Flush the application data cache so values written by the previous
-            # release cannot be rehydrated by the new code. `optimize` only rebuilds
-            # the config/route/event bootstrap caches, not the data cache, so stale
-            # Cache::rememberForever() blobs (e.g. public_meeting_view_*) otherwise
-            # survive a deploy and 500 once their serialized class shape no longer
-            # matches the allow-list. Runs after `up -d` so the new code repopulates.
-            docker compose -f docker-compose.prod.yml --env-file .env.production exec -T app \
-              php artisan cache:clear
-
-            # Skip views to avoid clearing runtime-generated Blade files while
-            # live PHP-FPM workers are serving traffic.
-            docker compose -f docker-compose.prod.yml --env-file .env.production exec -T app \
-              php artisan optimize --except=views
-
-            # Register the new release's schedule with schedule-monitor so the
-            # /health scheduled-tasks check tracks exactly what is now scheduled
-            # (stale tasks are removed, new ones added). Runs after `up -d` so it
-            # reads the new code's schedule.
-            docker compose -f docker-compose.prod.yml --env-file .env.production exec -T app \
-              php artisan schedule-monitor:sync
-
-            # Pre-build public/sitemap.xml inside the app container before the
-            # canaries run. public/ lives on the container's ephemeral layer (it is
-            # not a persisted volume), so a fresh image has no sitemap file. nginx
-            # serves public/sitemap.xml statically via try_files, so without this the
-            # canary's first /sitemap.xml hit must generate the whole sitemap
-            # synchronously within curl's 20s budget and intermittently times out.
-            docker compose -f docker-compose.prod.yml --env-file .env.production exec -T app \
-              php artisan sitemap:generate
-
-            # Canaries must hit the real public edge (Caddy vhost + TLS), so point
-            # them at APP_URL — the same origin the continuous checker uses. Sourced
-            # from .env.production above. The /up liveness probe stays on localhost.
-            : "${APP_URL:?Missing APP_URL in .env.production}"
-            CANARY_BASE_URL="${APP_URL}" ./scripts/post-deploy-smoke.sh
-
-            docker image prune -af
+            chmod +x ./scripts/release.sh ./scripts/post-deploy-smoke.sh
+            ./scripts/release.sh deploy "$RELEASE_SHA" "$IMAGE_DIGEST" "$BACKUP_FILE"
 
       - name: Summarise deployment
         if: always()
@@ -487,8 +463,8 @@ jobs:
             echo "### Production Deploy"
             echo ""
             echo "- Commit: ${{ github.sha }}"
-            echo "- Image: ${{ needs.build.outputs.image_ref }}"
-            echo "- Digest: ${{ needs.build.outputs.image_digest }}"
+            echo "- Image: ${{ needs.build.outputs.image_repo }}@${{ env.IMAGE_DIGEST }}"
+            echo "- Deployed: ${{ steps.candidate.outputs.current }}"
             echo "- Backup: ${{ env.BACKUP_FILE }}"
             echo "- Result: ${{ job.status }}"
           } >> "$GITHUB_STEP_SUMMARY"

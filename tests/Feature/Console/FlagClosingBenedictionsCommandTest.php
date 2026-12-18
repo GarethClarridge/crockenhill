@@ -34,8 +34,10 @@ class FlagClosingBenedictionsCommandTest extends TestCase
     {
         [$section] = $this->closingReading(recordingDuration: 4569.0, endTime: 4569.0);
 
-        // Before: a low-confidence closing bible_reading is a review candidate.
-        $this->assertTrue($this->query->isReviewCandidate($section));
+        // Before: since 2026-11-27 a reading's low confidence alone is no longer a review
+        // candidate (it makes no clip; a sermon that cuts it asks instead). The command still
+        // records the benediction flag.
+        $this->assertFalse($this->query->isReviewCandidate($section));
 
         $this->artisan('services:flag-closing-benedictions', ['--execute' => true])
             ->assertSuccessful();

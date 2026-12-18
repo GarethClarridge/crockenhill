@@ -4,11 +4,31 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Contracts\HistoricReleaseObjectStore;
+use App\Contracts\HistoricSourceFilesystemInspector;
+use App\Models\ChurchService;
+use App\Models\ChurchServiceItem;
+use App\Models\ChurchServiceMergeProposal;
+use App\Models\ChurchServiceReviewSession;
+use App\Models\ChurchServiceSourceRecord;
+use App\Models\LivestreamSegment;
+use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
+use App\Models\SermonProcessingStep;
+use App\Models\ServiceSection;
+use App\Models\SongVideo;
 use App\Presenters\PageCardPresenter;
 use App\Presenters\PageImagePresenter;
 use App\Presenters\RelatedPagePresenter;
 use App\Seo\SermonArchiveSeoPresenter;
 use App\Seo\SermonItemListPresenter;
+use App\Services\HistoricMedia\HistoricProcessingThroughput;
+use App\Services\HistoricMedia\HistoricStagingContextRegistry;
+use App\Services\HistoricMedia\HistoricStagingQueuePause;
+use App\Services\Import\DarwinHistoricSourceFilesystemInspector;
+use App\Services\Import\FilesystemHistoricReleaseObjectStore;
+use App\Services\Import\HistoricImportMutationFreeze;
+use App\Services\Import\LinuxHistoricSourceFilesystemInspector;
 use App\Services\Media\Audio\SermonTranscriptReader;
 use App\Services\Media\Audio\TranscriptStorageService;
 use App\Services\Public\MeetingListCache;
@@ -22,12 +42,23 @@ use App\Services\Sermon\SermonExposurePolicy;
 use App\Services\Sermon\SermonStorageService;
 use App\Sitemap\SermonSitemapPresenter;
 use App\Support\BibleCanon;
+use App\Support\CodeRevision;
 use App\Support\ParallelTestingProcessLimiter;
+use App\Support\RepositoryCommit;
+use App\Support\WorkerCode;
+use Closure;
 use Faker\Factory as FakerFactory;
 use Faker\Generator as FakerGenerator;
+use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use RuntimeException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -47,6 +78,28 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(BibleCanon::class);
 
         /**
+         * HIR7: every write to a public release destination goes through this
+         * boundary, so a test can substitute a deterministic one and production
+         * cannot accidentally get an implementation that emulates a capability
+         * the real store lacks.
+         */
+        $this->app->bind(HistoricReleaseObjectStore::class, FilesystemHistoricReleaseObjectStore::class);
+
+        /**
+         * HIR-D4 approved Darwin and production Linux and nothing else. An
+         * unknown platform fails closed here rather than reaching a verifier
+         * that would have to guess at mount and protection facts.
+         */
+        $this->app->bind(HistoricSourceFilesystemInspector::class, static fn (): HistoricSourceFilesystemInspector => match (PHP_OS_FAMILY) {
+            'Darwin' => new DarwinHistoricSourceFilesystemInspector,
+            'Linux' => new LinuxHistoricSourceFilesystemInspector,
+            default => throw new RuntimeException(
+                'Historic source acquisition is only supported on Darwin and Linux hosts; '
+                .PHP_OS_FAMILY.' cannot expose the required mount and protection facts.'
+            ),
+        });
+
+        /**
          * Performance Optimization: These collaborators carry request-level memoization,
          * so they should be shared within a single request / job lifecycle without
          * leaking state across long-running workers.
@@ -61,16 +114,29 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(TranscriptStorageService::class);
         $this->app->scoped(SermonItemListPresenter::class);
         $this->app->scoped(SermonSitemapPresenter::class);
+        $this->app->scoped(HistoricStagingContextRegistry::class);
+        $this->app->scoped(HistoricImportMutationFreeze::class);
 
         $this->registerDeterministicFakerForVisualRegression();
+
+        if ($this->app->runningInConsole()) {
+            WorkerCode::recordBoot(RepositoryCommit::current());
+
+            if (WorkerCode::isQueueWorker()) {
+                WorkerCode::recordBootRevision(CodeRevision::compute(base_path()));
+            }
+        }
     }
 
     public function boot(): void
     {
         $this->freezeClockForVisualRegression();
+        $this->registerStaleWorkerExit();
+        $this->registerHistoricStagingQueueContext();
+        $this->registerHistoricImportMutationFreeze();
 
         if (config('thumbnail-generation.enabled') && ! extension_loaded('gd')) {
-            throw new \RuntimeException(
+            throw new RuntimeException(
                 'Thumbnail generation requires the GD PHP extension. '.
                 'Install php-gd or disable thumbnail generation via THUMBNAIL_GENERATION_ENABLED=false.'
             );
@@ -88,6 +154,163 @@ class AppServiceProvider extends ServiceProvider
                 ->symbols()
                 ->uncompromised();
         });
+    }
+
+    private function registerHistoricImportMutationFreeze(): void
+    {
+        $guard = static function (): void {
+            app(HistoricImportMutationFreeze::class)->assertMutationAllowed();
+        };
+
+        foreach ([
+            ChurchService::class,
+            ChurchServiceItem::class,
+            ChurchServiceMergeProposal::class,
+            ChurchServiceReviewSession::class,
+            ChurchServiceSourceRecord::class,
+            LivestreamSegment::class,
+            MediaProcessingLog::class,
+            Sermon::class,
+            SermonProcessingStep::class,
+            ServiceSection::class,
+            SongVideo::class,
+        ] as $model) {
+            $model::saving($guard);
+            $model::deleting($guard);
+        }
+    }
+
+    /**
+     * Stop a worker whose checkout has moved past the commit it booted on, before it takes
+     * another job: it would run the old code under the new commit's name. Every worker
+     * container restarts on exit (`restart: unless-stopped`; Horizon's supervisor in
+     * production), so the replacement boots on current code. A job already running finishes.
+     *
+     * Registered ahead of the staging pause, so a stale worker exits even while paused.
+     */
+    private function registerStaleWorkerExit(): void
+    {
+        Queue::looping(function (Looping $event): ?bool {
+            if (! app(WorkerCode::class)->isStale()) {
+                return null;
+            }
+
+            Log::warning('Queue worker is running code from an older commit; exiting so it restarts on current code', [
+                'boot_commit' => WorkerCode::bootCommit(),
+                'current_commit' => RepositoryCommit::current(),
+                'queue' => $event->queue,
+            ]);
+
+            app('queue.worker')->shouldQuit = true;
+
+            return false;
+        });
+    }
+
+    private function registerHistoricStagingQueueContext(): void
+    {
+        Queue::createPayloadUsing(fn (): array => app(HistoricStagingContextRegistry::class)->queuePayload());
+
+        /**
+         * Hold historic workers still while the staging volume is away.
+         *
+         * `Looping` fires before the worker fetches a job, and returning false
+         * pauses that iteration rather than taking work. This is the only hook
+         * that can stop a job being consumed: by `Queue::before` the job is
+         * already reserved, and the worker fires it regardless of a release.
+         *
+         * Returning null rather than true when the worker may proceed leaves the
+         * decision to any other listener — `until()` stops at the first
+         * non-null response, and this listener has no opinion about workers it
+         * does not serve.
+         */
+        Queue::looping(function (Looping $event): ?bool {
+            try {
+                return app(HistoricStagingQueuePause::class)->shouldPause((string) $event->queue)
+                    ? false
+                    : null;
+            } catch (\Throwable $exception) {
+                return $this->historicQueueGuardFailureDecision((string) $event->queue, $exception);
+            }
+        });
+
+        Queue::before(function (JobProcessing $event): void {
+            try {
+                app(HistoricStagingContextRegistry::class)->activateQueuePayload(
+                    $event->job->payload(),
+                    $event->job->resolveName(),
+                );
+            } catch (\Throwable $exception) {
+                /**
+                 * This listener runs before the job fires, so an exception raised
+                 * here never reaches the job's own `failed()` handler and the run
+                 * it owns is never marked. On 2026-09-03 that stranded five
+                 * historic runs reading `processing` with every queue empty and
+                 * nothing in `failed_jobs` — indistinguishable from healthy
+                 * queuing, and a state no retry path accepts.
+                 *
+                 * Failing the job routes through its `failed()` handler, which
+                 * marks the run. The worker checks `isDeleted()` immediately after
+                 * this event, so the job body never runs against unactivated
+                 * staging configuration.
+                 */
+                Log::error('Historic staging activation failed; failing the job so its run is marked', [
+                    'job' => $event->job->resolveName(),
+                    'connection' => $event->connectionName,
+                    'error' => $exception->getMessage(),
+                ]);
+
+                $event->job->fail($exception);
+            }
+        });
+
+        /**
+         * Both hooks close the same activation; they are told apart so D7's
+         * instrumentation can say whether the job finished or threw when the
+         * depth moved.
+         */
+        $deactivate = static fn (string $source): Closure => static function (JobProcessed|JobExceptionOccurred $event) use ($source): void {
+            app(HistoricStagingContextRegistry::class)->deactivate($source, $event->job->resolveName());
+        };
+
+        Queue::after($deactivate(HistoricStagingContextRegistry::SOURCE_QUEUE_AFTER));
+        Queue::exceptionOccurred($deactivate(HistoricStagingContextRegistry::SOURCE_QUEUE_EXCEPTION));
+    }
+
+    private function historicQueueGuardFailureDecision(string $queue, \Throwable $exception): ?bool
+    {
+        $servedQueues = array_values(array_filter(
+            array_map(trim(...), explode(',', $queue)),
+            static fn (string $name): bool => $name !== '',
+        ));
+
+        try {
+            $historicQueues = array_values(app(HistoricProcessingThroughput::class)->configuredQueues());
+        } catch (\Throwable $configurationException) {
+            Log::error('Historic staging pause check and queue classification failed; holding worker', [
+                'queue' => $queue,
+                'error' => $exception->getMessage(),
+                'classification_error' => $configurationException->getMessage(),
+            ]);
+
+            return false;
+        }
+
+        if (array_intersect($servedQueues, $historicQueues) === []) {
+            Log::warning('Historic staging pause check failed for non-historic worker; allowing it to proceed', [
+                'queue' => $queue,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
+
+        Log::error('Historic staging pause check failed; holding historic worker', [
+            'queue' => $queue,
+            'error' => $exception->getMessage(),
+        ]);
+
+        return false;
     }
 
     /**
