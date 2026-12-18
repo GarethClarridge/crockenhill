@@ -52,7 +52,7 @@ class ResumeAnsweredEnsembleReview
         $context = $run->historicStagingContext();
         $stillNeedsReview = function () use ($run): bool {
             try {
-                $plan = $this->resolver->resolve($run->refresh());
+                $plan = $this->resolver->resolve($run->refresh(), persist: false);
 
                 return $this->gate->requiresReview($run->refresh(), $plan['segments']);
             } catch (Throwable) {

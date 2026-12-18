@@ -7,6 +7,7 @@ namespace Tests\Integration\Actions;
 use App\Actions\ServiceReview\ResumeAnsweredEnsembleReview;
 use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
+use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\User;
@@ -61,11 +62,18 @@ class ResumeAnsweredEnsembleReviewTest extends TestCase
     public function a_question_still_open_keeps_the_run_held(): void
     {
         $this->gate(projectionRefusal: null, requiresReview: true);
-        $this->planResolves();
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $this->run->id,
+            'section_type' => ServiceSectionType::Sermon,
+            'start_time' => 600.0,
+            'end_time' => 2200.0,
+        ]);
+        $before = $this->run->fresh()->getAttributes();
         $this->mock(ProcessingRunOrchestrator::class)->shouldNotReceive('resumeAfterManualReview');
 
         $this->assertFalse(app(ResumeAnsweredEnsembleReview::class)->execute($this->run, User::factory()->create()->id));
         $this->assertTrue($this->run->fresh()->requiresManualSermonReview());
+        $this->assertSame($before, $this->run->fresh()->getAttributes());
     }
 
     #[Test]

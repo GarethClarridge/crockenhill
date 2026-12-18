@@ -953,7 +953,7 @@ class SermonExtractionPlanResolver
 
     public function hasAutoExtractableSermonSection(MediaProcessingLog $processingLog): bool
     {
-        $plan = $this->resolve($processingLog);
+        $plan = $this->resolve($processingLog, persist: false);
 
         return $plan['segments'] !== [] && ($plan['metadata']['requires_review'] ?? true) === false;
     }

@@ -97,16 +97,36 @@ class ReconcileStaleSermonReviewTest extends TestCase
         Storage::disk('local')->put('livestreams/service.mp4', 'fake-video');
 
         $log = $this->logAwaitingReview('livestreams/service.mp4');
-        $this->sermonSection($log);
+        $section = $this->sermonSection($log)->fresh();
+        $before = $log->fresh()->getAttributes();
 
         $outcome = $this->action->execute($log, execute: false);
+
+        $this->assertSame($before, $log->fresh()->getAttributes());
+        $this->assertSame($section->fresh()->getAttributes(), $section->getAttributes());
 
         $this->assertSame('resumed', $outcome);
         $this->assertTrue($log->fresh()->requiresManualSermonReview());
         Queue::assertNothingPushed();
     }
 
-    private function logAwaitingReview(string $sourcePath): MediaProcessingLog
+    #[Test]
+    public function a_clean_section_cannot_override_a_composition_or_validation_hold(): void
+    {
+        Queue::fake();
+
+        foreach (['sermon_composition_review', 'llm_structure_validation_failed'] as $reason) {
+            $log = $this->logAwaitingReview('missing.mp4', $reason);
+            $this->sermonSection($log);
+
+            $this->assertSame('skipped', $this->action->execute($log, execute: true));
+            $this->assertTrue($log->fresh()->requiresManualSermonReview());
+        }
+
+        Queue::assertNothingPushed();
+    }
+
+    private function logAwaitingReview(string $sourcePath, string $reason = 'no_qualifying_speech_block'): MediaProcessingLog
     {
         $log = MediaProcessingLog::factory()->livestream()->pending()->create([
             'source_file_path' => $sourcePath,
@@ -114,7 +134,7 @@ class ReconcileStaleSermonReviewTest extends TestCase
 
         app(MediaProcessingRunTransitionService::class)->markForManualReview(
             $log,
-            reasonCode: 'no_qualifying_speech_block',
+            reasonCode: $reason,
             reasonMessage: 'No speech block met the 20-minute sermon threshold.',
             speechSegments: [],
         );

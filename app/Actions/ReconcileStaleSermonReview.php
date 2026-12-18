@@ -40,6 +40,11 @@ class ReconcileStaleSermonReview
             return 'skipped';
         }
 
+        // A detected section can replace a segment pick, but cannot settle a separate hold.
+        if (! in_array($log->manualReviewMetadata()['reason_code'] ?? null, MediaProcessingLog::SEGMENT_CONFIRMATION_REASONS, true)) {
+            return 'skipped';
+        }
+
         if (! $this->planResolver->hasAutoExtractableSermonSection($log)) {
             // A genuine manual selection is still needed — leave it alone.
             return 'skipped';
