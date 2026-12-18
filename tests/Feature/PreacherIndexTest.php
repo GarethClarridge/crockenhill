@@ -83,4 +83,18 @@ class PreacherIndexTest extends TestCase
             '13',
         ]);
     }
+
+    #[Test]
+    public function preacher_cards_use_root_relative_links_with_livewire_navigation(): void
+    {
+        Preacher::factory()->create(['name' => 'John Owen', 'slug' => 'john-owen', 'is_active' => true]);
+
+        $response = $this->get('/christ/talks/preachers');
+
+        $response->assertOk();
+        $this->assertMatchesRegularExpression(
+            '~<a\s+href="/christ/talks/preachers/john-owen"\s+wire:navigate(?:\s|>)~',
+            (string) $response->getContent(),
+        );
+    }
 }
