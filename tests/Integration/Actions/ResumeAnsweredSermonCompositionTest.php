@@ -6,6 +6,7 @@ namespace Tests\Integration\Actions;
 
 use App\Actions\ServiceReview\ConfirmServiceSection;
 use App\Actions\ServiceReview\ResumeAnsweredSermonComposition;
+use App\Actions\ServiceReview\SaveServiceSection;
 use App\Actions\ServiceReview\SetOutputEdge;
 use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
@@ -21,6 +22,7 @@ use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\SermonAutoExtractionPolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Tests\TestCase;
@@ -54,6 +56,26 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
             'media_processing_log_id' => $this->run->id, 'section_type' => 'sermon', 'needs_manual_review' => true,
             'metadata' => ['confidence_level' => 'high', 'review_flags' => [SermonAutoExtractionPolicy::COMPOSITION_REVIEW_FLAG]],
         ]);
+    }
+
+    #[Test]
+    public function saving_the_last_answer_rechecks_the_cut_only_with_a_retained_source(): void
+    {
+        $disk = Storage::fake(config('media-processing.storage.temp_disk', 'local'));
+        $this->run->refresh()->update(['source_file_path' => 'service.mp3']);
+        $this->composes(requiresReview: false);
+        $this->mock(ProcessingRunOrchestrator::class)->shouldReceive('resumeAfterManualReview')->once();
+        $user = User::factory()->create();
+        $save = fn () => app(SaveServiceSection::class)->execute(
+            $this->sermon->fresh(), [$this->sermon->id => ['title' => 'Sermon']], [], $user->id, SectionReviewQuestion::SermonParts,
+        );
+
+        $save();
+        $this->assertTrue($this->run->fresh()->requiresManualSermonReview());
+        $disk->put('service.mp3', 'audio');
+        $save();
+        $this->assertSame(ProcessingStatus::Pending, $this->run->fresh()->status);
+        $save();
     }
 
     #[Test]

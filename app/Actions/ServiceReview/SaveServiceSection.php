@@ -18,6 +18,7 @@ use App\Services\ChurchService\SectionPublication\AnsweredTalkPublication;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
+use App\Services\Media\Video\VideoStorageService;
 use App\Services\Preacher\TalkSpeakerService;
 use App\Services\Scripture\ScriptureReferenceResolver;
 use App\Services\Sermon\SermonExtractionPlanResolver;
@@ -205,7 +206,8 @@ class SaveServiceSection
         $compositionChanged = $originalSectionType->value !== $validated['section_type']
             || abs((float) $validated['end_time'] - $originalEndTime) > 0.0005;
 
-        if ($section->section_type === ServiceSectionType::Sermon && is_string($validated['sermon_section_ids'] ?? null)) {
+        $reviewingParts = $section->section_type === ServiceSectionType::Sermon && is_string($validated['sermon_section_ids'] ?? null);
+        if ($reviewingParts) {
             try {
                 $this->withSourceContext($section, fn () => app(SermonExtractionPlanResolver::class)->reviewComposition(
                     $section->processingLog,
@@ -278,7 +280,7 @@ class SaveServiceSection
         if ($boundaryChanged) {
             $this->returnForRecut->apply($section);
             $section->save();
-            $this->recomposeIfChanged($section, $compositionChanged);
+            $this->updateSermonPlan($section, $compositionChanged, $reviewingParts || $answering !== null, $userId);
             $section->loadMissing('processingLog');
             PrepareSectionPublicationCandidates::dispatchStandalone($section->processingLog);
 
@@ -314,13 +316,13 @@ class SaveServiceSection
                 PrepareSectionPublicationCandidates::dispatchStandalone($section->processingLog);
             }
 
-            $this->recomposeIfChanged($section, $compositionChanged);
+            $this->updateSermonPlan($section, $compositionChanged, $reviewingParts || $answering !== null, $userId);
 
             return;
         }
 
         $section->save();
-        $this->recomposeIfChanged($section, $compositionChanged);
+        $this->updateSermonPlan($section, $compositionChanged, $reviewingParts || $answering !== null, $userId);
         if (! $section->needs_manual_review) {
             app(AnsweredTalkPublication::class)->afterAnswer($section);
         }
@@ -366,14 +368,23 @@ class SaveServiceSection
         return $metadata;
     }
 
-    private function recomposeIfChanged(ServiceSection $section, bool $changed): void
+    private function updateSermonPlan(ServiceSection $section, bool $changed, bool $answered, int $userId): void
     {
-        if (! $changed || (! isset($section->processingLog->processing_metadata?->raw['sermon_composition'])
-            && ! $section->processingLog->serviceSections()->where('section_type', ServiceSectionType::Sermon)->exists())) {
+        $run = $section->processingLog;
+        if ($changed && (isset($run->processing_metadata?->raw['sermon_composition'])
+            || $run->serviceSections()->where('section_type', ServiceSectionType::Sermon)->exists())) {
+            $this->withSourceContext($section, fn () => app(SermonExtractionPlanResolver::class)->compose($run->refresh()));
+        }
+
+        if ((! $changed && ! $answered) || $run->sermon_id !== null
+            || ($run->manualReviewMetadata()['reason_code'] ?? null) !== ResumeAnsweredSermonComposition::REASON
+            || ! is_string($run->source_file_path) || $run->source_file_path === '') {
             return;
         }
 
-        $this->withSourceContext($section, fn () => app(SermonExtractionPlanResolver::class)->compose($section->processingLog->refresh()));
+        if ($this->withSourceContext($section, fn () => app(VideoStorageService::class)->sourceVideoExistsForPath($run->source_file_path))) {
+            app(ResumeAnsweredSermonComposition::class)->recheck($run, $userId);
+        }
     }
 
     /**
