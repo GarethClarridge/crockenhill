@@ -120,13 +120,21 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
                 ->waitUntil("!{$audio}.paused && {$audio}.currentTime >= 415 && {$audio}.currentTime < 420");
             // Near the preview's end (9:55, five seconds after the section), playback stops on its own.
             $browser->script("{$audio}.currentTime = 592");
-            $browser->waitUntil("{$audio}.paused && {$audio}.currentTime >= 594.5 && {$audio}.currentTime < 596.5", 15)
-                ->press('Replay')
-                ->waitUntil("!{$audio}.paused && {$audio}.currentTime >= 417 && {$audio}.currentTime < 420")
-                ->keys("{$anchor} [aria-label=\"Back 5 seconds\"]", '{enter}')
-                ->waitUntil("{$audio}.currentTime >= 411 && {$audio}.currentTime < 415.5")
-                ->press('Skip for now without saving')
-                ->waitUntil("{$audio}.paused")
+            $browser->waitUntil("{$audio}.paused && {$audio}.currentTime >= 594.5 && {$audio}.currentTime < 596.5", 15);
+
+            // Each question has its own listening controls. Replay must restart this preview at 6:55.
+            $browser->with($anchor, static function (Browser $question): void {
+                $question->press('Replay');
+            });
+            $browser->waitUntil("!{$audio}.paused && !{$audio}.seeking && {$audio}.currentTime >= 415 && {$audio}.currentTime < 420");
+
+            [$beforeStep] = $browser->script("return {$audio}.currentTime");
+            $browser->keys("{$anchor} [aria-label=\"Back 5 seconds\"]", '{enter}')
+                ->waitUntil("!{$audio}.seeking && {$audio}.currentTime >= ({$beforeStep} - 5.5) && {$audio}.currentTime < ({$beforeStep} - 2.5)");
+            $browser->with($anchor, static function (Browser $question): void {
+                $question->press('Skip for now without saving');
+            });
+            $browser->waitUntil("{$audio}.paused")
                 ->waitForText('Skipped for this visit. Nothing was saved, so it stays on your list.')
                 ->assertScript('document.documentElement.scrollWidth <= window.innerWidth');
         });
