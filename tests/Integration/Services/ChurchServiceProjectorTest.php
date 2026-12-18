@@ -97,7 +97,8 @@ class ChurchServiceProjectorTest extends TestCase
             ChurchServiceOccurrenceState::PlannedOnly,
             $items['bibles:john 3:16#1']->occurrence_state,
         );
-        $this->assertSame('Email sermon title', $items['custom:sermon#1']->title);
+        // A part of the service the recording witnessed takes the recording's title (policy 10, decided 2026-12-18).
+        $this->assertSame('Observed sermon title', $items['custom:sermon#1']->title);
         $this->assertSame('mixed', $service->fresh()->source_summary);
         $this->assertSame(
             [ChurchServiceSource::Email->value, ChurchServiceSource::Livestream->value, ChurchServiceSource::OpenLp->value],

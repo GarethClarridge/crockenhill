@@ -10,6 +10,7 @@ use App\Enums\ChurchServiceEvidenceKind;
 use App\Enums\ChurchServiceOccurrenceState;
 use App\Enums\ChurchServiceSource;
 use App\Enums\HistoricVideoCorroborationGrade;
+use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItemAssertion;
 use App\Models\ChurchServiceSourceRecord;
@@ -53,8 +54,14 @@ class ChurchServiceProjector
      * projects once where version 8 projected it beside the slide. A below-threshold email's songs
      * are corroborated claim by claim: a run reaching a stated end ("Final hymn: …") is
      * corroborated without listing every song, and a mismatch names the songs a witness refutes.
+     *
+     * 10 (2026-12-18): an email item that is not a song joins the full recording's section of the
+     * same stored type in its slot, where the type occurs once on each side and the joins keep the
+     * recording's order, so a prayer, sermon or talk projects once rather than twice. Readings are
+     * left to the passage join. A prayer, sermon, talk, welcome or notices item the recording
+     * witnessed takes the recording's title rather than the email's.
      */
-    public const int PROJECTION_POLICY_VERSION = 9;
+    public const int PROJECTION_POLICY_VERSION = 10;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -486,6 +493,7 @@ class ChurchServiceProjector
 
         $workingGroups = $this->joinHeardReadingsToPlannedReadings($workingGroups);
         $workingGroups = $this->joinPlannedSongsToTheirSlots($workingGroups, $records);
+        $workingGroups = $this->joinPlannedItemsToTheirSlots($workingGroups, $records);
 
         /** @var array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}> $groups */
         $groups = [];
@@ -751,6 +759,143 @@ class ChurchServiceProjector
         }
 
         return array_values($workingGroups);
+    }
+
+    /**
+     * Join an email item that is not a song to the livestream section of the same type in its slot.
+     *
+     * The email lists every part of the service ("Prayer", "Sermon", "Children's talk – …") and the
+     * recording names the same parts in its own words ("Opening prayer", the sermon's title), so no
+     * title tier matches them and the projection showed each part twice. A run of such email items
+     * lies between two neighbours that did match; the recording's unclaimed sections between the same
+     * neighbours are their slot. An item joins when its stored section type occurs exactly once in
+     * the run and exactly once in that slot of every full recording, the same section each time. Two
+     * prayers in one slot, an untyped line, a type the slot lacks, or joins that would cross the
+     * recording's order leave the items apart. Readings are left to
+     * {@see self::joinHeardReadingsToPlannedReadings()}: an email reading often carries no reference
+     * or a typo'd one, and joining by type alone would let it rename a reading of another passage.
+     *
+     * @param  list<array{assertions: list<ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}>  $workingGroups
+     * @param  Collection<int, ChurchServiceSourceRecord>  $records
+     * @return list<array{assertions: list<ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}>
+     */
+    private function joinPlannedItemsToTheirSlots(array $workingGroups, Collection $records): array
+    {
+        $witnesses = $records
+            ->filter(fn (ChurchServiceSourceRecord $record): bool => $record->source === ChurchServiceSource::Livestream && $this->sourceProvesDimension($record, 'song_order'))
+            ->values();
+        if ($witnesses->isEmpty()) {
+            return $workingGroups;
+        }
+
+        $groupOf = $this->groupIndexByAssertion($workingGroups);
+        $hasEmail = fn (int $group): bool => collect($workingGroups[$group]['assertions'])
+            ->contains(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source === ChurchServiceSource::Email);
+        $isLooseItem = fn (ChurchServiceItemAssertion $item): bool => count($workingGroups[$groupOf[spl_object_id($item)]]['assertions']) === 1
+            && $this->semanticType($item) !== 'song';
+        $merges = [];
+
+        foreach ($records->filter(fn (ChurchServiceSourceRecord $record): bool => $record->source === ChurchServiceSource::Email) as $email) {
+            $items = $this->orderedAssertions($email)->values()->all();
+            $count = count($items);
+
+            for ($start = 0; $start < $count; $start++) {
+                if (! $isLooseItem($items[$start])) {
+                    continue;
+                }
+                $end = $start;
+                while ($end < $count && $isLooseItem($items[$end])) {
+                    $end++;
+                }
+                $run = array_slice($items, $start, $end - $start);
+                $previous = $start > 0 ? $groupOf[spl_object_id($items[$start - 1])] : null;
+                $next = $end < $count ? $groupOf[spl_object_id($items[$end])] : null;
+                $start = $end;
+
+                if ($previous === null && $next === null) {
+                    continue;
+                }
+
+                $typesInRun = array_count_values(array_filter(array_map(fn (ChurchServiceItemAssertion $item): ?string => $this->plannedSectionType($item), $run)));
+                $runJoins = [];
+                $sequences = [];
+
+                foreach ($run as $item) {
+                    $type = $this->plannedSectionType($item);
+                    if ($type === null || $typesInRun[$type] !== 1) {
+                        continue;
+                    }
+
+                    $slot = null;
+                    foreach ($witnesses as $witness) {
+                        $sequence = $sequences[$witness->id] ??= array_map(fn (ChurchServiceItemAssertion $section): int => $groupOf[spl_object_id($section)], $this->orderedAssertions($witness)->values()->all());
+                        $at = function (?int $group, int $default) use ($sequence): ?int {
+                            if ($group === null) {
+                                return $default;
+                            }
+                            $hits = array_keys($sequence, $group, true);
+
+                            return count($hits) === 1 ? $hits[0] : null;
+                        };
+                        $low = $at($previous, -1);
+                        $high = $at($next, count($sequence));
+                        $candidates = [];
+                        if ($low !== null && $high !== null && $low < $high) {
+                            foreach (array_slice($sequence, $low + 1, $high - $low - 1) as $group) {
+                                $section = $workingGroups[$group]['assertions'][0];
+                                if (! $hasEmail($group) && $this->plannedSectionType($section) === $type) {
+                                    $candidates[$group] = $section;
+                                }
+                            }
+                        }
+                        $candidate = count($candidates) === 1 ? array_key_first($candidates) : null;
+                        if ($candidate === null || ($slot !== null && $slot !== $candidate)) {
+                            $slot = null;
+
+                            break;
+                        }
+                        $slot = $candidate;
+                    }
+
+                    if ($slot !== null && ! isset($merges[$slot])) {
+                        $runJoins[$slot] = $groupOf[spl_object_id($item)];
+                    }
+                }
+
+                // The run's joins must keep the recording's order, or the join itself manufactures an inversion.
+                foreach ($sequences as $sequence) {
+                    $positions = array_map(fn (int $slot): int|false => array_search($slot, $sequence, true), array_keys($runJoins));
+                    $sorted = $positions;
+                    sort($sorted);
+                    if ($positions !== $sorted) {
+                        $runJoins = [];
+                    }
+                }
+                $merges += $runJoins;
+            }
+        }
+
+        foreach ($merges as $slot => $own) {
+            $target = $workingGroups[$slot];
+            $target['assertions'] = [...$target['assertions'], ...$workingGroups[$own]['assertions']];
+            $workingGroups[$slot] = $target;
+            unset($workingGroups[$own]);
+        }
+
+        return array_values($workingGroups);
+    }
+
+    /**
+     * The section type an item states for itself, or null when it states none a slot join can rely on.
+     * Only the stored type counts: inferring one from the title would let the email's untyped line
+     * win the joined row's section type, which the email's authority over that field would allow.
+     * Songs and readings have joins of their own.
+     */
+    private function plannedSectionType(ChurchServiceItemAssertion $item): ?string
+    {
+        $type = $item->section_type;
+
+        return $type === null || in_array($type, [ServiceSectionType::Other, ServiceSectionType::Song, ServiceSectionType::BibleReading], true) ? null : $type->value;
     }
 
     /**
@@ -1378,7 +1523,31 @@ class ChurchServiceProjector
     private function fieldWinner(Collection $assertions, string $field): ?ChurchServiceItemAssertion
     {
         $candidates = $assertions->filter(fn (ChurchServiceItemAssertion $assertion): bool => $this->hasFieldValue($assertion, $field));
+        $winner = $this->rankedFieldWinner($candidates, $field);
 
+        /*
+         * The email names a part of the service before it happens; the recording names what took
+         * place. Decided 2026-12-18 after the corpus showed email lines are mostly labels and
+         * planning notes ("Sermon: details to be confirmed", "Children's talk – LE"): a prayer,
+         * sermon, talk, welcome or notices item the recording witnessed takes the recording's title.
+         * The email line stays on the row as evidence. Songs keep the catalogue's title and readings
+         * the planned passage; OpenLP still loses to the email, so a file name never wins this way.
+         */
+        if ($field === 'title'
+            && $winner?->sourceRecord->source === ChurchServiceSource::Email
+            && ! in_array($this->semanticType($winner), ['song', 'scripture'], true)) {
+            return $this->rankedFieldWinner(
+                $candidates->filter(fn (ChurchServiceItemAssertion $assertion): bool => $assertion->sourceRecord->source === ChurchServiceSource::Livestream),
+                $field,
+            ) ?? $winner;
+        }
+
+        return $winner;
+    }
+
+    /** @param Collection<int, ChurchServiceItemAssertion> $candidates */
+    private function rankedFieldWinner(Collection $candidates, string $field): ?ChurchServiceItemAssertion
+    {
         return $candidates
             ->sort(function (ChurchServiceItemAssertion $left, ChurchServiceItemAssertion $right) use ($field): int {
                 $rankComparison = $this->fieldAuthorityRank($left, $field) <=> $this->fieldAuthorityRank($right, $field);
