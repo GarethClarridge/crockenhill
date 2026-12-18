@@ -18,6 +18,7 @@ use App\Enums\OosEmailPlanHoldReason;
 use App\Enums\SermonService;
 use App\Models\ChurchService;
 use App\Models\InboundEmail;
+use App\Models\ServiceSection;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Services\ChurchService\ChurchServiceIdentityResolver;
 use App\Services\ChurchService\ChurchServiceReviewStateService;
@@ -600,7 +601,7 @@ class InboundEmailImportService
                 'needs_review' => $churchService->exists
                     ? $churchService->needs_review
                     : false,
-                'import_metadata' => array_replace_recursive($existingMetadata, $importMetadata),
+                'import_metadata' => $this->mergePlanMetadata($existingMetadata, $importMetadata),
             ]);
             $churchService->save();
 
@@ -649,7 +650,7 @@ class InboundEmailImportService
             $churchService->fill([
                 'source' => ChurchServiceItemSource::Email->value,
                 'needs_review' => $reviewedByUserId === null ? $plan->needsReview : false,
-                'import_metadata' => array_replace_recursive($existingMetadata, $importMetadata),
+                'import_metadata' => $this->mergePlanMetadata($existingMetadata, $importMetadata),
             ]);
             $churchService->save();
 
@@ -710,6 +711,24 @@ class InboundEmailImportService
     }
 
     /**
+     * The latest validated plan replaces its own lists in full. A recursive
+     * merge would keep the tail of a previous, longer list of hold reasons.
+     *
+     * @param  array<string, mixed>  $existing
+     * @param  array<string, mixed>  $incoming
+     * @return array<string, mixed>
+     */
+    private function mergePlanMetadata(array $existing, array $incoming): array
+    {
+        unset($existing['plan']);
+        foreach (array_keys($incoming['email_evidence']) as $key) {
+            unset($existing['email_evidence'][$key]);
+        }
+
+        return array_replace_recursive($existing, $incoming);
+    }
+
+    /**
      * @param  array<string, mixed>  $importMetadata
      */
     private function mergePlanIntoExistingService(
@@ -723,14 +742,16 @@ class InboundEmailImportService
         $churchService = DB::transaction(function () use ($inboundEmail, $plan, $existingService, $importMetadata, $reviewedByUserId, $sourceInputHash): ChurchService {
             $existingMetadata = $existingService->import_metadata?->toArray() ?? [];
             $mergedMetadata = $this->reviewStateForMerge(
-                array_replace_recursive($existingMetadata, $importMetadata),
+                $this->mergePlanMetadata($existingMetadata, $importMetadata),
                 $existingService,
                 $plan,
                 $reviewedByUserId,
             );
 
             $existingService->fill([
-                'needs_review' => $reviewedByUserId === null ? $plan->needsReview : false,
+                'needs_review' => ($reviewedByUserId === null && $plan->needsReview)
+                    || ServiceSection::query()->forService($existingService)->notSuperseded()->notExcluded()
+                        ->where('needs_manual_review', true)->exists(),
                 'import_metadata' => $mergedMetadata,
                 ...$this->reviewStateService->normalizedReviewColumns($mergedMetadata),
             ]);
@@ -786,7 +807,7 @@ class InboundEmailImportService
         ?int $reviewedByUserId,
         string $reviewMode,
     ): array {
-        $importMetadata = array_replace_recursive($parseResult->importMetadata, [
+        $importMetadata = array_replace($parseResult->importMetadata, [
             'plan' => [
                 'key' => $plan->key(),
                 'service' => $plan->service?->value,

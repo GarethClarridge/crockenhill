@@ -19,7 +19,9 @@ use App\Enums\OosEmailPlanHoldReason;
 use App\Enums\SermonService;
 use App\Models\ChurchService;
 use App\Models\InboundEmail;
+use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\User;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
@@ -29,6 +31,7 @@ use App\Services\Import\HistoricEmailEvidenceReleaseGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class InboundEmailImportServiceTest extends TestCase
@@ -764,6 +767,43 @@ class InboundEmailImportServiceTest extends TestCase
 
         $this->assertSame('held_for_review', $result->plans[0]->outcome->value);
         $this->assertDatabaseCount('church_services', 0);
+    }
+
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function a_validated_correction_replaces_only_its_own_earlier_holds(bool $active): void
+    {
+        $email = InboundEmail::factory()->create();
+        $key = $email->message_id.'|morning:2025-03-09';
+        $hold = ['hold_reasons' => ['low_confidence'], 'finalised' => false];
+        $service = ChurchService::factory()->create([
+            'date' => '2025-03-09', 'service' => 'morning', 'needs_review' => true,
+            'import_metadata' => [
+                'plan' => ['hold_reasons' => ['low_confidence']],
+                'email_evidence' => [$key => $hold, 'another' => $hold],
+            ],
+        ]);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => MediaProcessingLog::factory()->create([
+                'church_service_id' => $service->id,
+                'superseded_at' => $active ? null : now(),
+            ])->id,
+            'needs_manual_review' => true,
+        ]);
+        $parse = new OosEmailParseResult(
+            date: '2025-03-09', service: SermonService::Morning,
+            items: [['position' => 1, 'type' => 'songs', 'title' => 'Amazing Grace', 'source_title' => null, 'openlp_search_title' => null, 'metadata' => null]],
+            confidenceScore: 0.99, needsReview: false, shouldImport: true, importMetadata: [],
+        );
+
+        $this->service->import($email, $parse);
+        $metadata = $service->refresh()->import_metadata->toArray();
+        $this->assertTrue($metadata['email_evidence'][$key]['finalised']);
+        $this->assertSame([], $metadata['email_evidence'][$key]['hold_reasons']);
+        $this->assertSame([], $metadata['plan']['hold_reasons']);
+        $this->assertEquals($hold, $metadata['email_evidence']['another']);
+        $this->assertSame($active, $service->needs_review);
     }
 
     #[Test]
