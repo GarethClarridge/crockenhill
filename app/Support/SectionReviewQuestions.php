@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Actions\FlagSermonTextPredatesEvidence;
 use App\Enums\SectionReviewQuestion;
+use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\Structure\EnsembleQuestionFocus;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 
 /**
@@ -23,6 +26,32 @@ final class SectionReviewQuestions
      */
     public const ENSEMBLE_END_UNCONFIRMED = 'structure_ensemble_end_unconfirmed';
 
+    public const ENSEMBLE_START_UNCONFIRMED = 'structure_ensemble_start_unconfirmed';
+
+    /** @return list<string> Repairs must leave the underlying hold intact. */
+    public static function repairs(ServiceSection $section): array
+    {
+        $repairs = [];
+        if (in_array(FlagSermonTextPredatesEvidence::FLAG, $section->metadata->reviewFlags ?? [], true)) {
+            $repairs[] = 'Rebuild the sermon transcript from the latest recording evidence.';
+        }
+        if ((PublicationCandidate::blockedCut($section)['reason'] ?? null) === 'edge_word_timings_missing') {
+            $repairs[] = 'Regenerate word timings before cutting this clip again.';
+        }
+
+        return $repairs;
+    }
+
+    public static function talkWindow(ServiceSection $section): ?string
+    {
+        if ($section->section_type !== ServiceSectionType::ShortTalk || ! $section->hasResolvedTalkType()) {
+            return null;
+        }
+
+        return implode(':', [ServiceStructureValidator::FLAG_LOW_CONFIDENCE, $section->section_type->value,
+            (float) $section->start_time, (float) $section->end_time]);
+    }
+
     /**
      * @param  list<string>  $reasonKeys  The section's review reasons from the dashboard query
      * @param  bool  $edgeRefused  Whether the section's cut was refused at an unresolved edge
@@ -34,19 +63,33 @@ final class SectionReviewQuestions
         $flags = is_array($metadata['review_flags'] ?? null) ? array_values(array_filter($metadata['review_flags'], 'is_string')) : [];
         $reference = is_string($metadata['sermon_reference'] ?? null) ? $metadata['sermon_reference'] : null;
         $open = [];
+        $window = self::talkWindow($section);
+        $checkingEdges = $window !== null && in_array(ServiceStructureValidator::FLAG_LOW_CONFIDENCE, $flags, true);
 
+        $repairs = self::repairs($section);
         foreach ($flags as $flag) {
+            if ($flag === FlagSermonTextPredatesEvidence::FLAG) {
+                continue;
+            }
             if (! SectionReviewFlagPolicy::requiresManualReview($section->section_type, [$flag], $reference)) {
                 continue;
             }
-            if ($flag === ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES) {
-                // The run's own question already asks exactly what the drafts disagree about.
-                if (self::askedByEnsembleQuestion($section)) {
-                    continue;
+            if ($checkingEdges && $flag === ServiceStructureValidator::FLAG_LOW_CONFIDENCE) {
+                if (($metadata['manual_review']['answers']['start_point']['window'] ?? null) !== $window) {
+                    $open[] = SectionReviewQuestion::StartPoint;
                 }
-                // Nothing records which edge was doubted, so each is asked on its own.
-                $open[] = SectionReviewQuestion::StartPoint;
                 $open[] = SectionReviewQuestion::EndPoint;
+
+                continue;
+            }
+            if (in_array($flag, [ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES, self::ENSEMBLE_END_UNCONFIRMED, self::ENSEMBLE_START_UNCONFIRMED], true)) {
+                $covered = self::ensembleEdges($section);
+                if ($flag !== self::ENSEMBLE_END_UNCONFIRMED && ! in_array('start', $covered, true)) {
+                    $open[] = SectionReviewQuestion::StartPoint;
+                }
+                if ($flag !== self::ENSEMBLE_START_UNCONFIRMED && ! in_array('end', $covered, true)) {
+                    $open[] = SectionReviewQuestion::EndPoint;
+                }
 
                 continue;
             }
@@ -58,7 +101,7 @@ final class SectionReviewQuestions
             || (is_array($metadata['song_publication_review']['reasons'] ?? null) && $metadata['song_publication_review']['reasons'] !== []
                 && $section->section_type === ServiceSectionType::Song);
 
-        if ($has('low_confidence')) {
+        if ($has('low_confidence') && ! $checkingEdges) {
             $open[] = SectionReviewQuestion::ItemType;
         }
         if ($has('inferred_song_label') || $has('unmatched_song')) {
@@ -78,7 +121,7 @@ final class SectionReviewQuestions
                 $open[] = SectionReviewQuestion::Speaker;
             }
         }
-        if ($songChecked) {
+        if ($repairs === [] && $songChecked && $section->publication_status === ServiceSectionPublicationStatus::PendingApproval) {
             $open[] = SectionReviewQuestion::SongCheck;
         }
         // A hold no flag explains asks what its recorded reason names; with no reason, the general
@@ -87,11 +130,11 @@ final class SectionReviewQuestions
         if ($bareHold !== false) {
             if ($bareHold !== null) {
                 $open[] = SectionReviewQuestion::forReason($bareHold);
-            } elseif ($open === [] && ! $songChecked) {
+            } elseif ($open === [] && ! $songChecked && $repairs === []) {
                 $open[] = SectionReviewQuestion::Placement;
             }
         }
-        if ($has('pending_approval')) {
+        if ($repairs === [] && $has('pending_approval')) {
             $open[] = SectionReviewQuestion::Publication;
         }
 
@@ -102,30 +145,39 @@ final class SectionReviewQuestions
         return $open;
     }
 
-    /**
-     * Whether an open question on the run's latest structure ensemble covers this section, so the
-     * run's check asks the start, end or existence the drafts disagree about and the section
-     * check does not ask it again.
-     */
-    public static function askedByEnsembleQuestion(ServiceSection $section): bool
+    /** @return list<string> Edges explicitly disputed for this item, never an adjacent reading. */
+    public static function ensembleEdges(ServiceSection $section): array
     {
         $bank = $section->processingLog?->processing_metadata?->raw['service_structure_ensemble'] ?? null;
         $evidence = is_array($bank) && $bank !== [] ? end($bank) : null;
         $disputes = is_array($evidence) ? ($evidence['composition']['disputes'] ?? null) : null;
 
-        if (! is_array($disputes)) {
-            return false;
-        }
+        $covered = [];
+        foreach (is_array($disputes) ? $disputes : [] as $dispute) {
+            if (! is_array($dispute) || ($dispute['type'] ?? null) !== $section->section_type->value
+                || ! is_numeric($dispute['start_time'] ?? null) || ! is_numeric($dispute['end_time'] ?? null)
+                || ($dispute['absent_slots'] ?? []) !== []) {
+                continue;
+            }
 
-        foreach ($disputes as $dispute) {
-            if (is_array($dispute) && is_numeric($dispute['start_time'] ?? null) && is_numeric($dispute['end_time'] ?? null)
-                && (float) $dispute['start_time'] < (float) $section->end_time
-                && (float) $dispute['end_time'] > (float) $section->start_time) {
-                return true;
+            $versions = array_values(array_filter((array) ($dispute['alternatives'] ?? []),
+                static fn (mixed $item): bool => is_array($item) && is_numeric($item['section']['start_time'] ?? null)
+                    && is_numeric($item['section']['end_time'] ?? null)));
+            $edges = $dispute['edges'] ?? EnsembleQuestionFocus::differences($versions);
+            foreach ([$dispute, ...array_column($versions, 'section')] as $candidate) {
+                if (abs((float) $candidate['start_time'] - $section->start_time) < EnsembleQuestionFocus::EDGE_TOLERANCE
+                    && abs((float) $candidate['end_time'] - $section->end_time) < EnsembleQuestionFocus::EDGE_TOLERANCE) {
+                    foreach (['start', 'end'] as $edge) {
+                        if (is_array($edges) && in_array($edge, $edges, true)) {
+                            $covered[] = $edge;
+                        }
+                    }
+                    break;
+                }
             }
         }
 
-        return false;
+        return $covered;
     }
 
     /**

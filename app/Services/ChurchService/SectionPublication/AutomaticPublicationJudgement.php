@@ -32,6 +32,10 @@ class AutomaticPublicationJudgement
             return 'the owning run has been retired';
         }
 
+        if (($blocker = TalkCompleteness::blocker($section)) !== null) {
+            return $blocker;
+        }
+
         if ($section->needs_manual_review) {
             return 'the section has been held for manual review';
         }

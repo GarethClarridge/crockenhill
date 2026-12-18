@@ -14,6 +14,7 @@ use App\Enums\ServiceSectionType;
 use App\Jobs\PublishApprovedServiceSection;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\SectionPublication\AutomaticPublicationJudgement;
 use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
 use App\Services\ChurchService\TalkReadingPairing;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
@@ -40,6 +41,31 @@ class ApproveSectionForPublicationTest extends TestCase
         config(['media-processing.storage.sermon_disk' => 'public']);
 
         $this->action = app(ApproveSectionForPublication::class);
+    }
+
+    #[Test]
+    public function a_possible_talk_ending_blocks_manual_automatic_and_already_queued_publication(): void
+    {
+        Queue::fake();
+        $talk = $this->readyShortTalk(['reviewed' => ['value' => 'childrens_talk']]);
+        $talk->update(['section_order' => 7, 'needs_manual_review' => false]);
+        $this->assertNull($this->action->execute($talk));
+        foreach ([8 => ServiceSectionType::BibleReading, 9 => ServiceSectionType::Other, 10 => ServiceSectionType::ShortTalk] as $order => $type) {
+            $ending = ServiceSection::factory()->create([
+                'media_processing_log_id' => $talk->media_processing_log_id, 'section_order' => $order,
+                'section_type' => $type, 'start_time' => 100 * $order, 'end_time' => 100 * $order + ($order === 9 ? 5 : 38),
+                'metadata' => ['review_flags' => $order === 10 ? ['structure_talk_fragment'] : []],
+            ]);
+        }
+        $talk->refresh();
+        $this->assertNotNull($this->action->approvalBlocker($talk));
+        app()->call([new PublishApprovedServiceSection($talk->id), 'handle']);
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $talk->refresh()->publication_status);
+        $this->assertNotNull($this->action->execute($talk));
+        $this->assertStringContainsString('whole talk', app(AutomaticPublicationJudgement::class)
+            ->reasonToWithhold($talk, app(TalkPublicationHandler::class)) ?? '');
+        $ending->update(['metadata' => ['review_flags' => []]]);
+        $this->assertNull($this->action->approvalBlocker($talk));
     }
 
     private function makePendingSection(array $attributes = []): ServiceSection

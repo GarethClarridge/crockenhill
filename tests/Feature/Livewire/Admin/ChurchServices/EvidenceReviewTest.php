@@ -63,14 +63,18 @@ class EvidenceReviewTest extends TestCase
             'occurrence_state' => 'planned_and_observed',
         ]);
         $this->createProposal($service, ChurchServiceSource::Email, 'Email item');
-        $this->createProposal($service, ChurchServiceSource::Livestream, 'Observed item');
+        $this->createProposal($service, ChurchServiceSource::Livestream, 'Observed item')
+            ->update(['conflicts' => [['kind' => 'unnormalized_legacy_items', 'reason' => 'Legacy guard']]]);
 
         Livewire::actingAs($this->admin)
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->assertSee('Compare the plans')
             ->assertSee('Email item')
             ->assertSee('Observed item')
-            ->assertSee('Planned And Observed')
+            ->assertSee('In the plan and recording')
+            ->assertSee('Check what would be lost before using this update.')
+            ->assertDontSee('These versions disagree')
+            ->assertDontSee('livestream-artifact-Observed item')
             ->assertSee('Choose an item')
             ->assertSee('Current service content')
             ->assertSee('Proposed service content');
@@ -84,7 +88,7 @@ class EvidenceReviewTest extends TestCase
         $record = $proposal->triggerSourceRecord;
         $proposal->forceFill([
             'field_decisions' => [
-                "{$record->revision_hash}:item-1" => [
+                "email:{$record->source_key}:{$record->revision_hash}:item-1" => [
                     'assertion_key' => 'item-1',
                     'source' => 'email',
                     'source_key' => $record->source_key,

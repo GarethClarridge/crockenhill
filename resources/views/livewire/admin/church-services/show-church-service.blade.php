@@ -20,7 +20,7 @@
 
     @php
         $held = $primaryProcessingRunView?->needsSermonReview ?? false;
-        $complete = $checks === [] && in_array($statusSummary->status, [
+        $complete = $reviewEmailIds === [] && $repairs === [] && $checks === [] && in_array($statusSummary->status, [
             \App\Enums\ChurchServiceRollupStatus::Ready, \App\Enums\ChurchServiceRollupStatus::Published,
         ], true);
     @endphp
@@ -44,9 +44,7 @@
                 @endif
                 @if($held)
                     <p>Processing is paused until the sermon has been checked.</p>
-                    @if(!$checks)
-                        <x-button :link="route('admin.services.held')" variant="outline" inline wire:navigate>Review held sermons</x-button>
-                    @endif
+                    <x-button :link="route('admin.services.held')" variant="outline" inline wire:navigate>Review held sermons</x-button>
                 @elseif($statusSummary->status === \App\Enums\ChurchServiceRollupStatus::ProcessingFailed)
                     <h2 class="font-display text-2xl">Processing failed</h2>
                 @endif
@@ -60,6 +58,13 @@
                 <x-button :link="route('admin.services.index').'#needs-attention-heading'" variant="outline" inline wire:navigate>Choose another service to review</x-button>
             @endif
         </div>
+        @foreach($reviewEmailIds as $emailId)
+            <div class="mt-3">
+                <x-button :link="route('admin.services.index').'#review-email-'.$emailId" variant="outline" inline wire:navigate>
+                    Review the emailed order{{ count($reviewEmailIds) > 1 ? ' '.$loop->iteration : '' }}
+                </x-button>
+            </div>
+        @endforeach
         @if(count($checks) > 1)
             <nav aria-label="Outstanding checks" class="mt-3 flex flex-wrap gap-x-4">
                 @foreach($checks as $key => $check)
@@ -70,6 +75,17 @@
             </nav>
         @endif
     </x-card>
+
+    @if($repairs !== [])
+        <x-card>
+            <h2 class="font-display text-xl">For the operator</h2>
+            <ul class="list-disc space-y-1 pl-5">
+                @foreach($repairs as $repair)
+                    <li>{{ $repair }}</li>
+                @endforeach
+            </ul>
+        </x-card>
+    @endif
 
     @if($warnings !== [])
         <div class="space-y-2" role="alert">

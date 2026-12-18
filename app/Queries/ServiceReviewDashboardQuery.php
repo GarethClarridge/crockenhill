@@ -19,6 +19,7 @@ use App\Services\Processing\MediaProcessingIdentityResolver;
 use App\Support\BirthdaySong;
 use App\Support\ChurchServiceRunMatcher;
 use App\Support\SectionReviewFlagPolicy;
+use App\Support\SectionReviewQuestions;
 use App\Support\ServiceSectionConfidence;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -729,6 +730,11 @@ class ServiceReviewDashboardQuery
     private function hasManualConfirmation(ServiceSection $section): bool
     {
         $metadata = $section->metadata?->toArray() ?? [];
+        $window = SectionReviewQuestions::talkWindow($section);
+        if ($window !== null && ($metadata['manual_review']['answers']['end_point']['window'] ?? null) === $window
+            && ($metadata['manual_review']['answers']['start_point']['window'] ?? null) === $window) {
+            return true;
+        }
 
         // A whole-section confirmation from before 17 December 2026, or an answer that the section is in the right place.
         return filled(data_get($metadata, 'manual_review.confirmed_at')) || filled(data_get($metadata, 'manual_review.answers.placement.at'));

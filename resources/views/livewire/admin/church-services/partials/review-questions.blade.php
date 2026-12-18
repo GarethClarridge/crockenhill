@@ -33,6 +33,20 @@
                     <a href="#service-record" class="inline-flex min-h-11 items-center text-cbc-teal-dark underline">Read the order of service</a>
                     <x-form-button type="button" variant="primary" wire:click="markServiceReviewed({{ $churchService->id }})">The plan is correct</x-form-button>
                 @endif
+            @elseif(isset($check['groupSignature']))
+                <ol class="list-decimal space-y-2 pl-5">
+                    @foreach($check['talks'] as $talk)
+                        <li>
+                            <a class="text-cbc-teal-dark underline" href="#service-section-{{ $talk->id }}">
+                                {{ $talk->title ?: 'Talk' }} · {{ \App\Support\ServiceTimestamp::format($talk->start_time) }}–{{ \App\Support\ServiceTimestamp::format($talk->end_time) }}
+                            </a>
+                        </li>
+                    @endforeach
+                </ol>
+                <p>If a talk continues after a reading or prayer, open its first part above and choose the merge option in the service record.</p>
+                <x-form-button type="button" wire:click="confirmSeparateTalks({{ $check['run'] }}, '{{ $check['groupSignature'] }}')">
+                    Yes, they’re separate talks
+                </x-form-button>
             @elseif($panel)
                 @php $item = collect($recording->serviceFlow)->firstWhere('section_id', $panel['section']->id); @endphp
                 @if(isset($sectionEdits[$panel['section']->id]))

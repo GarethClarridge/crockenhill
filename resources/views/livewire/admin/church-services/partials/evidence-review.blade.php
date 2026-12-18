@@ -49,7 +49,7 @@
                         <article class="space-y-4 py-5 first:pt-4 last:pb-0" wire:key="evidence-proposal-{{ $proposal->id }}">
                             <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                 <div>
-                                    <span class="text-sm font-medium text-gray-900">{{ $record->source_key }}</span>
+                                    <span class="text-sm font-medium text-gray-900">Update {{ $loop->iteration }}</span>
                                     <p class="mt-1 text-sm text-gray-500">
                                         Captured {{ $record->captured_at?->format('j F Y, H:i') ?? 'at an unknown time' }}
 
@@ -77,12 +77,16 @@
 
                             @if(filled($proposal->conflicts))
                                 <div class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alert">
-                                    <strong>These versions disagree. Which one is right?</strong>
+                                    <strong>Check what would be lost before using this update.</strong>
                                     <ul class="mt-2 list-disc space-y-1 pl-5">
                                         @foreach($proposal->conflicts as $conflict)
                                             <li wire:key="conflict-{{ $proposal->id }}-{{ $loop->index }}">
-                                                <span class="font-medium">{{ str($conflict['kind'] ?? 'unknown')->replace('_', ' ')->ucfirst() }}</span>
-                                                — {{ $conflict['reason'] ?? 'No reason recorded.' }}
+                                                @if(($conflict['kind'] ?? '') === 'unnormalized_legacy_items')
+                                                    When this update arrived, some items in the current plan had no matching source. Check that the new plan keeps everything you need.
+                                                @else
+                                                    <span class="font-medium">{{ str($conflict['kind'] ?? 'unknown')->replace('_', ' ')->ucfirst() }}</span>
+                                                    — {{ $conflict['reason'] ?? 'No reason recorded.' }}
+                                                @endif
                                             </li>
                                         @endforeach
                                     </ul>
@@ -102,7 +106,7 @@
                                     <tbody class="divide-y divide-gray-200 bg-white">
                                         @foreach($record->assertions as $assertion)
                                             @php
-                                                $decision = $proposal->field_decisions[$record->revision_hash.':'.$assertion->assertion_key] ?? null;
+                                                $decision = $proposal->field_decisions[$record->source->value.':'.$record->source_key.':'.$record->revision_hash.':'.$assertion->assertion_key] ?? null;
 
                                                 // Without a recorded decision the only honest fallback is an
                                                 // unambiguous one: a single matching item. Two candidates mean
@@ -130,7 +134,13 @@
                                                 </td>
                                                 <td class="px-3 py-3">
                                                     <span class="inline-flex rounded-full px-2 py-1 text-xs font-semibold {{ $badgeClasses }}">
-                                                        {{ str($occurrence)->replace('_', ' ')->headline() }}
+                                                        {{ match ($occurrence) {
+                                                            'planned_and_observed' => 'In the plan and recording',
+                                                            'observed_only' => 'In the recording only',
+                                                            'planned_only' => 'In the plan only',
+                                                            'manually_confirmed' => 'Confirmed by a reviewer',
+                                                            default => 'Needs checking',
+                                                        } }}
                                                     </span>
                                                 </td>
                                                 <td class="px-3 py-3 text-gray-700">{{ $currentItem?->title ?? 'Not currently included' }}</td>
@@ -159,22 +169,33 @@
                             </div>
 
                             <div class="grid gap-4 lg:grid-cols-2">
-                                <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
-                                    <h4 class="font-semibold text-gray-900">Current service content</h4>
-                                    <dl class="mt-3 space-y-3 text-sm">
-                                        <div><dt class="font-medium text-gray-600">Summary</dt><dd class="text-gray-900">{{ $churchService->summary ?: 'None' }}</dd></div>
-                                        <div><dt class="font-medium text-gray-600">Notices</dt><dd class="text-gray-900">{{ json_encode($churchService->notices ?? [], JSON_UNESCAPED_SLASHES) }}</dd></div>
-                                        <div><dt class="font-medium text-gray-600">Chapter markers</dt><dd class="text-gray-900">{{ json_encode($churchService->chapter_markers ?? [], JSON_UNESCAPED_SLASHES) }}</dd></div>
-                                    </dl>
-                                </div>
-                                <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
-                                    <h4 class="font-semibold text-gray-900">Proposed service content</h4>
-                                    <dl class="mt-3 space-y-3 text-sm">
-                                        <div><dt class="font-medium text-gray-600">Summary</dt><dd class="text-gray-900">{{ $record->service_content['summary'] ?? 'No source claim' }}</dd></div>
-                                        <div><dt class="font-medium text-gray-600">Notices</dt><dd class="text-gray-900">{{ json_encode($record->service_content['notices'] ?? [], JSON_UNESCAPED_SLASHES) }}</dd></div>
-                                        <div><dt class="font-medium text-gray-600">Chapter markers</dt><dd class="text-gray-900">{{ json_encode($record->service_content['chapter_markers'] ?? [], JSON_UNESCAPED_SLASHES) }}</dd></div>
-                                    </dl>
-                                </div>
+                                @foreach(['Current service content' => ['summary' => $churchService->summary, 'notices' => $churchService->notices, 'chapter_markers' => $churchService->chapter_markers], 'Proposed service content' => $record->service_content] as $heading => $content)
+                                    <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                                        <h4 class="font-semibold text-gray-900">{{ $heading }}</h4>
+                                        <dl class="mt-3 space-y-3 text-sm">
+                                            <div>
+                                                <dt class="font-medium text-gray-600">Summary</dt>
+                                                <dd>{{ $content['summary'] ?? ($loop->first ? 'None' : 'No source claim') }}</dd>
+                                            </div>
+                                            @foreach(['notices' => 'Notices', 'chapter_markers' => 'Chapter markers'] as $field => $label)
+                                                <div>
+                                                    <dt class="font-medium text-gray-600">{{ $label }}</dt>
+                                                    @forelse($content[$field] ?? [] as $entry)
+                                                        <dd>
+                                                            @if(is_numeric($entry['start_time'] ?? null) && is_numeric($entry['end_time'] ?? null))
+                                                                {{ \App\Support\ServiceTimestamp::format((float) $entry['start_time']) }}–{{ \App\Support\ServiceTimestamp::format((float) $entry['end_time']) }} ·
+                                                            @endif
+                                                            {{ is_string($entry) ? $entry : ($entry['title'] ?? 'Untitled') }}
+                                                            @if(filled($entry['details'] ?? null)) — {{ $entry['details'] }} @endif
+                                                        </dd>
+                                                    @empty
+                                                        <dd>{{ isset($content[$field]) || $heading === 'Current service content' ? 'None' : 'No source claim' }}</dd>
+                                                    @endforelse
+                                                </div>
+                                            @endforeach
+                                        </dl>
+                                    </div>
+                                @endforeach
                             </div>
                         </article>
                     @endforeach

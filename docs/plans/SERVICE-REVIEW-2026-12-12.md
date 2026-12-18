@@ -2,6 +2,20 @@
 
 A volunteer who attended should be able to name the first decision, find the clip, explain what approval does and recognise completion without training. Test this with an unfamiliar volunteer before treating the design as validated.
 
+## Delivery on 18 December 2026
+
+- **A16, V2 and V3.** The comparison uses the projector’s full decision key, describes the legacy guard as a risk of losing items, and shows notices and chapter times in readable form.
+- **A4.** Consecutive interrupted talks such as 2060, 174802 and 174804 now share one question when all are ready for that decision. Confirming separate talks records an answer on each, and a change to the clips invalidates the group.
+- **A18.** Approval, the approved job and automatic judgement check neighbouring talks in the same recording. Readings, prayers and brief “Other” sections of up to ten seconds can separate a talk from its ending. The local check on 1110 blocked 4536 for 4539. The merge test covers the intervening greeting and discards the earlier candidate. No live clip was merged.
+- **A17 and A19.** Only an identified edge on the same item can replace a section question. On 991 and 995 the nearby disputes concern the presence of readings, so the song and sermon retain their checks. Of 29 local low-confidence talks, 25 had a reviewed type and none had a bound start answer. The page asks those talks about their edges, keeping any fragment question.
+- **V12, A21, A22 and A27.** A volunteer can record a preached passage, open corrections from a negative answer and see when a clip is withheld. The operator sees missing sources, word timings and stale sermon text. Empty speech segments cannot be chosen. Song approval waits for a pending clip. Unmatched text guesses that name a Bible book or passage are filtered. Recorded speaker matches are preserved.
+- **A20 and V15.** The flag recalculator checks current item links, preserving an unresolved pair. No recalculation was applied locally. Both services can link to the same inbox email. A held order is labelled as held and resolved single orders no longer offer another edit.
+- **A23–A26, read-only local checks.** All proposed OpenLP song IDs were present in 18 of 24 services. Membership says nothing about repetitions, order or omitted items. The merge dry run held all 25 services, 13 for standing reasons and 12 for visible row changes. Emails 5, 6 and 10 all cite a missing ignored line. Email 6 also uses line 13 more than once. Keep validation in force pending a corrected extraction and operator review. Of 86 pending approvals, 54 needed approval, 21 belonged to retired runs, five had blocked cuts, three had manual holds and one had a possible missing ending. Two, including 1928, passed the judgement with unverified history. The answer recorded on 1928 concerns its talk type alone. No proposal, email or publication was actioned.
+
+**Verification.** The clean Sail parallel run completed 12,974 tests without errors or failures, with one skip and 199 PHPUnit notices. All 75 Dusk tests passed, including the mobile group confirmation and correction controls. PHPStan reported zero errors. Pint ran on the changed PHP files explicitly because Git ownership checks prevented dirty-file discovery inside Sail.
+
+**Still open.** The human checks below and the volunteer walkthrough remain. The interrupted group still needs a person to decide whether the talks are separate. The email parser and the decisions on changed proposal rows require separate follow-up. Do not count these checks as decisions saved.
+
 ## Status on 17 December 2026
 
 Delivery steps 1–4 are implemented. The page groups questions by decision across uploads. Leaving a question for later keeps it open. A held section asks one question at a time, and each answer settles only its own question (431898f8c). The bulk "Confirm these items are correct" button was removed on 17 December (136425c96), because a bulk confirm answers questions the page has not yet asked. A held song asks its doubt as a question whose answers publish or adjust it. Where a cut was refused at an edge, the page asks where the clip starts or ends (7f32b3155).

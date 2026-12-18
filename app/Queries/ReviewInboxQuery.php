@@ -13,6 +13,7 @@ use App\Models\ChurchServiceMergeProposal;
 use App\Models\InboundEmail;
 use App\Models\MediaProcessingLog;
 use App\Services\Processing\MediaProcessingIdentityResolver;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
 /**
@@ -94,14 +95,7 @@ class ReviewInboxQuery
      */
     private function collectEmails(array &$groups): int
     {
-        $emails = InboundEmail::query()
-            ->whereIn('status', [
-                InboundEmailStatus::Pending->value,
-                InboundEmailStatus::Failed->value,
-            ])
-            ->orderByDesc('received_at')
-            ->limit(self::SOURCE_CAP)
-            ->get();
+        $emails = $this->reviewableEmails()->get();
 
         foreach ($emails as $email) {
             $preview = $this->previewFactory->build($email);
@@ -117,6 +111,38 @@ class ReviewInboxQuery
         }
 
         return $emails->count();
+    }
+
+    /** @return Builder<InboundEmail> */
+    private function reviewableEmails(): Builder
+    {
+        return InboundEmail::query()
+            ->whereIn('status', [
+                InboundEmailStatus::Pending->value,
+                InboundEmailStatus::Failed->value,
+            ])
+            ->orderByDesc('received_at')
+            ->orderByDesc('id')
+            ->limit(self::SOURCE_CAP);
+    }
+
+    /** @return list<int> Each order links back to the one inbox entry that owns the email. */
+    public function emailIdsFor(ChurchService $service): array
+    {
+        $ids = [];
+        foreach ($this->reviewableEmails()->get(['id', 'processing_metadata']) as $email) {
+            $parse = $email->processing_metadata['parsing'] ?? [];
+            $plans = (array) ($parse['service_plans'] ?? []);
+            $plans[] = ['date' => $parse['resolved_date'] ?? null, 'service' => $parse['resolved_service'] ?? null];
+            foreach ($plans as $plan) {
+                if (($plan['date'] ?? null) === $service->date->toDateString() && ($plan['service'] ?? null) === $service->service->value) {
+                    $ids[] = $email->id;
+                    break;
+                }
+            }
+        }
+
+        return $ids;
     }
 
     /**

@@ -12,8 +12,8 @@ use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\User;
-use App\Support\SectionReviewQuestions;
 use App\Services\Sermon\SermonExtractionPlanResolver;
+use App\Support\SectionReviewQuestions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\Test;
@@ -178,7 +178,7 @@ class ConfirmServiceSectionTest extends TestCase
     {
         $run = MediaProcessingLog::factory()->livestream()->create([
             'processing_metadata' => ['service_structure_ensemble' => [[
-                'composition' => ['disputes' => [['type' => 'song', 'start_time' => 95.0, 'end_time' => 300.0]]],
+                'composition' => ['disputes' => [['type' => 'song', 'start_time' => 100.0, 'end_time' => 290.0, 'edges' => ['start', 'end']]]],
             ]]],
         ]);
         $section = fn (float $start, float $end): ServiceSection => ServiceSection::factory()->create([
@@ -191,6 +191,21 @@ class ConfirmServiceSectionTest extends TestCase
         ]);
 
         $this->assertSame([], SectionReviewQuestions::open($section(100.0, 290.0), ['needs_manual_review']));
+        $run->update(['processing_metadata' => ['service_structure_ensemble' => [[
+            'composition' => ['disputes' => [
+                ['type' => 'bible_reading', 'start_time' => 219.518, 'end_time' => 253.246],
+                ['type' => 'bible_reading', 'start_time' => 4044.6, 'end_time' => 4062.33],
+                ['type' => 'song', 'start_time' => 5000, 'end_time' => 5100, 'edges' => ['start']],
+            ]],
+        ]]]]);
+        foreach ([$section(253.246, 1144.21), $section(3810, 4044.47), $section(250, 350)] as $neighbour) {
+            $this->assertSame([SectionReviewQuestion::StartPoint, SectionReviewQuestion::EndPoint], SectionReviewQuestions::open($neighbour, []));
+        }
+        $song = $section(5000, 5100);
+        $this->assertSame([SectionReviewQuestion::EndPoint], SectionReviewQuestions::open($song, []));
+        $this->action->execute($song, SectionReviewQuestion::EndPoint, $this->admin->id);
+        $this->assertSame([], SectionReviewQuestions::open($song->refresh(), []));
+        $this->assertTrue($song->needs_manual_review);
         $this->assertSame(
             [SectionReviewQuestion::StartPoint, SectionReviewQuestion::EndPoint],
             SectionReviewQuestions::open($section(400.0, 600.0), ['needs_manual_review']),

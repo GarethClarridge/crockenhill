@@ -1,5 +1,15 @@
-@php($preview = $item['preview'])
-@php($hasMultipleServicePlans = count($preview['service_plans']) > 1)
+@php
+    $preview = $item['preview'];
+    $hasMultipleServicePlans = count($preview['service_plans']) > 1;
+    $singleResolved = ! $hasMultipleServicePlans && ($preview['service_plans'][0]['resolved'] ?? false);
+    $outcomes = collect($item['email']->processing_metadata['plan_outcomes'] ?? [])->pluck('outcome', 'plan_key');
+    $status = static fn (string $key): string => match ($outcomes->get($key)) {
+        'held_for_review' => 'Held for review',
+        'merged' => 'Merged',
+        'skipped_existing' => 'Existing order kept',
+        default => 'Processed',
+    };
+@endphp
 
 <div class="flex flex-wrap items-start justify-between gap-4">
     <div class="min-w-0 space-y-1">
@@ -24,11 +34,13 @@
         @endif
     </div>
     <div class="flex flex-wrap items-center gap-2">
-        @if($preview['can_approve'])
+        @if($singleResolved)
+            <span class="text-sm text-gray-700">{{ $status($preview['service_plans'][0]['plan_key']) }}</span>
+        @elseif($preview['can_approve'])
             <x-form-button size="xs" variant="primary" icon="check" wire:click="approveEmail({{ $item['email']->id }})" loading-label="Approving...">Approve</x-form-button>
             <x-form-button size="xs" variant="outline" icon="archive-box-arrow-down" wire:click="retainEmailEvidence({{ $item['email']->id }})" wire:confirm="Retain these parsed items as supporting evidence without changing the service running order?" loading-label="Retaining...">Retain as evidence</x-form-button>
         @endif
-        @unless($hasMultipleServicePlans)
+        @unless($hasMultipleServicePlans || $singleResolved)
             {{-- The plan-less editor prefills the primary plan only, so it is offered for single-order
                  emails and legacy flattened parses; multi-order emails get a button per plan below. --}}
             <x-form-button size="xs" variant="outline" icon="pencil-square" wire:click="editAndApproveEmail({{ $item['email']->id }})" loading-label="Loading editor...">Edit &amp; approve</x-form-button>
@@ -48,7 +60,7 @@
                 <p class="min-w-0 text-xs text-gray-600">
                     <span class="font-medium text-gray-800">{{ ucfirst($plan['service'] ?? 'Unknown') }}</span>
                     · {{ $plan['date'] ?? 'no date' }} · {{ count($plan['preview_items']) }} {{ \Illuminate\Support\Str::plural('item', count($plan['preview_items'])) }}
-                    @if($plan['resolved']) · <span class="font-medium text-emerald-700">imported</span> @endif
+                    @if($plan['resolved']) · <span class="font-medium text-gray-700">{{ $status($plan['plan_key']) }}</span> @endif
                 </p>
                 @unless($plan['resolved'])
                     {{-- Blade compiles echoes but not directives inside component tag attributes, so the

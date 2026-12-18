@@ -12,6 +12,7 @@ use App\Jobs\PublishApprovedServiceSection;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\ExtractedSectionMediaChecker;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
+use App\Services\ChurchService\SectionPublication\TalkCompleteness;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use App\Services\ChurchService\TalkReadingPairing;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
@@ -114,7 +115,7 @@ class ApproveSectionForPublication
             return "The reading cut with this talk (section {$reading->id}) is held for content review.";
         }
 
-        return null;
+        return TalkCompleteness::blocker($section);
     }
 
     /**

@@ -97,6 +97,7 @@ enum SectionReviewQuestion: string
             ServiceStructureValidator::FLAG_TALK_FRAGMENT,
             ServiceStructureValidator::FLAG_MICRO_SECTION => self::WholeItem,
             ServiceStructureValidator::FLAG_TALK_INTERRUPTED => self::SeparateTalk,
+            SectionReviewQuestions::ENSEMBLE_START_UNCONFIRMED,
             ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES => self::StartPoint,
             SectionReviewQuestions::ENSEMBLE_END_UNCONFIRMED => self::EndPoint,
             ServiceStructureValidator::FLAG_UNTRANSCRIBED_SPEECH_BEFORE_SECTION => self::MissingStart,
@@ -183,7 +184,6 @@ enum SectionReviewQuestion: string
             self::AddedMusic => 'Yes, the music belongs to the song',
             self::Placement => 'Yes, it’s correct',
             self::SongIdentity => 'Yes, that’s the song',
-            self::PreachedPassage => 'Yes, the passage is right',
             self::ContentHold => 'Yes, it’s fixed',
             self::Sound => 'Yes, every word can be heard',
             self::Transcript => 'Yes, the transcript matches',
@@ -195,7 +195,7 @@ enum SectionReviewQuestion: string
     public function answeredBySaving(): bool
     {
         return $this->isStructureDoubt()
-            || in_array($this, [self::Placement, self::SongIdentity, self::SermonParts, self::TalkType, self::Speaker], true);
+            || in_array($this, [self::Placement, self::SongIdentity, self::SermonParts, self::PreachedPassage, self::TalkType, self::Speaker], true);
     }
 
     /** A doubt about what a section is or where it lies: answered Yes, or by correcting its details. */
@@ -215,6 +215,7 @@ enum SectionReviewQuestion: string
             self::Speaker => 'Save the speaker',
             self::SongIdentity => 'Save the song',
             self::SermonParts => 'Save the sermon parts',
+            self::PreachedPassage => 'Save the passage',
             self::TypeUnresolved => 'Save what happened',
             default => 'Save the changes',
         };

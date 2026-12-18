@@ -10,7 +10,7 @@ use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Models\ServiceSection;
-use App\Services\ChurchService\ExtractedSectionMediaChecker;
+use App\Services\ChurchService\SectionPublication\TalkCompleteness;
 use App\Services\ChurchService\ServiceSectionSyncService;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Media\Video\VideoStorageService;
@@ -29,21 +29,10 @@ use Illuminate\Support\Facades\DB;
  */
 class MergeInterruptedTalk
 {
-    /**
-     * What may lie between a talk and its ending, as the validator's flag reads it.
-     *
-     * @var list<ServiceSectionType>
-     */
-    private const INTERRUPTION_TYPES = [
-        ServiceSectionType::BibleReading,
-        ServiceSectionType::Prayer,
-    ];
-
     public function __construct(
         private readonly HoldSectionForContentReview $contentHolds,
         private readonly ServiceSectionSyncService $syncService,
         private readonly VideoStorageService $videoStorageService,
-        private readonly ExtractedSectionMediaChecker $mediaChecker,
     ) {}
 
     /**
@@ -123,7 +112,7 @@ class MergeInterruptedTalk
             )));
             $talk->needs_manual_review = $talk->needs_manual_review || $ending->needs_manual_review;
 
-            if ($this->mediaChecker->hasExtractedMedia($talk)) {
+            if ($talk->extracted_audio_path !== null || $talk->extracted_video_path !== null) {
                 $talk->extracted_video_path = null;
                 $talk->extracted_audio_path = null;
                 $talk->extracted_at = null;
@@ -179,15 +168,21 @@ class MergeInterruptedTalk
         }
 
         $absorbed = [];
+        $includesOther = false;
 
         foreach (array_slice($sections, $index + 1) as $section) {
-            if (in_array($section->section_type, self::INTERRUPTION_TYPES, true)) {
+            if (TalkCompleteness::possibleInterruption($section)) {
+                $includesOther = $includesOther || $section->section_type === ServiceSectionType::Other;
                 $absorbed[] = $section;
 
                 continue;
             }
 
             if ($section->section_type === ServiceSectionType::ShortTalk && $absorbed !== []) {
+                if ($includesOther && ! in_array(ServiceStructureValidator::FLAG_TALK_FRAGMENT, $section->metadata->reviewFlags ?? [], true)) {
+                    return null;
+                }
+
                 return [...$absorbed, $section];
             }
 

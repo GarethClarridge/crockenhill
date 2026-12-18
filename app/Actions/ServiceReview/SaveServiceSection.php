@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\ServiceReview;
 
+use App\Actions\FlagPublishedReferenceContradictsSermon;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\SectionReviewQuestion;
 use App\Enums\ServiceSectionPublicationStatus;
@@ -18,6 +19,7 @@ use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Preacher\TalkSpeakerService;
+use App\Services\Scripture\ScriptureReferenceResolver;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Services\Song\SongVideoService;
 use Closure;
@@ -42,7 +44,7 @@ class SaveServiceSection
      * Throws ValidationException on invalid input; throws \RuntimeException if the section
      * is no longer a review candidate.
      *
-     * @param  array<int, array{section_type:string,title:string,end_time?:string|int|float|null,talk_type?:string|null,talk_series?:string|null,church_service_item_id?:string|null}>  $sectionEdits
+     * @param  array<int, array{section_type:string,title:string,sermon_reference?:string,end_time?:string|int|float|null,talk_type?:string|null,talk_series?:string|null,church_service_item_id?:string|null}>  $sectionEdits
      * @param  array<int, array{preacher_id:string,speaker_name:string}>  $speakerEdits
      * @param  SectionReviewQuestion|null  $answering  The question on screen that this save answers. Only its flags
      *                                                 clear, and a talk's type or speaker is stored only when it is the
@@ -57,6 +59,24 @@ class SaveServiceSection
         int $userId,
         ?SectionReviewQuestion $answering = null,
     ): void {
+        if ($answering === SectionReviewQuestion::PreachedPassage) {
+            $reference = $sectionEdits[$section->id]['sermon_reference'] ?? null;
+            if ($section->section_type !== ServiceSectionType::Sermon || ! is_string($reference)
+                || mb_strlen($reference) > 255 || app(ScriptureReferenceResolver::class)->normalizeAll($reference) === null) {
+                throw ValidationException::withMessages(['sermon_reference' => 'Enter a Bible passage such as Luke 2:8–20.']);
+            }
+
+            $metadata = $section->metadata?->toArray() ?? [];
+            $metadata['sermon_reference'] = trim($reference);
+            $section->metadata = ServiceSectionMetadata::fromArray($metadata);
+            $this->confirmSection->apply($section, $answering, $userId);
+            $section->save();
+            app(FlagPublishedReferenceContradictsSermon::class)($section->processingLog);
+            $section->refresh();
+
+            return;
+        }
+
         $section->loadMissing('churchServiceItem');
 
         $payload = array_merge([

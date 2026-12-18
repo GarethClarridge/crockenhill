@@ -90,6 +90,16 @@ class ShowChurchServiceTest extends TestCase
 
         $component = Livewire::actingAs($this->admin)->test(ShowChurchService::class, ['churchService' => $service]);
         $this->assertArrayNotHasKey($section->id, $component->get('sectionEdits'));
+
+        $section->update([
+            'needs_manual_review' => true,
+            'metadata' => ['talk_type' => ['reviewed' => ['value' => 'none']], 'review_flags' => ['structure_talk_fragment']],
+        ]);
+        Livewire::actingAs($this->admin)->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('This clip is withheld from publication.')
+            ->assertSee('Is this a whole item')
+            ->assertSee('No, change the details or timing')
+            ->assertDontSee('Yes, it’s a whole talk');
     }
 
     #[Test]
@@ -914,7 +924,7 @@ class ShowChurchServiceTest extends TestCase
                     ],
                     'naming' => [
                         'proposals' => [$named->id, $alsoNamed->id],
-                        'unresolved_names' => ['Owen'],
+                        'unresolved_names' => ['Owen', 'Ezekiel', 'John 3:16'],
                     ],
                 ]],
             ],
@@ -927,6 +937,8 @@ class ShowChurchServiceTest extends TestCase
             ->assertSeeHtml("chooseSpeaker({$talk->id}, {$named->id})")
             ->assertDontSeeHtml("chooseSpeaker({$talk->id}, {$weakVoice->id})")
             ->assertSee('The service names “Owen”, who isn’t on the speaker list. Type their full name if you know it.', false)
+            ->assertDontSee('The service names “Ezekiel”', false)
+            ->assertDontSee('The service names “John 3:16”', false)
             ->assertDontSee('Leave it blank if this was not a talk');
 
         $page->call('chooseSpeaker', $talk->id, $named->id)
@@ -1103,6 +1115,75 @@ class ShowChurchServiceTest extends TestCase
     }
 
     #[Test]
+    public function a_fragment_after_a_reading_and_greeting_must_be_checked_before_publication(): void
+    {
+        Queue::fake();
+        [$service, $run] = $this->workbenchServiceWithRun();
+        Storage::disk('public')->put('sermons/audio/first.mp3', 'audio');
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id, 'section_order' => 7, 'section_type' => ServiceSectionType::ShortTalk,
+            'start_time' => 557, 'end_time' => 797, 'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'extracted_audio_path' => 'sermons/audio/first.mp3',
+            'metadata' => [
+                'talk_speaker' => ['reviewed' => ['preacher_name' => 'Visiting Speaker', 'source' => 'manual']],
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
+            ],
+        ]);
+        foreach ([8 => ServiceSectionType::BibleReading, 9 => ServiceSectionType::Other, 10 => ServiceSectionType::ShortTalk] as $order => $type) {
+            ServiceSection::factory()->create([
+                'media_processing_log_id' => $run->id, 'section_order' => $order, 'section_type' => $type,
+                'start_time' => $order * 100, 'end_time' => $order * 100 + ($order === 9 ? 5 : 38),
+                'needs_manual_review' => $order === 10,
+                'metadata' => ['review_flags' => $order === 10 ? ['structure_talk_fragment'] : []],
+            ]);
+        }
+        Livewire::actingAs($this->admin)->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Is this a whole talk')
+            ->assertDontSee('Publish this clip')
+            ->assertSee('Merge the next talk and what separates it into this talk')
+            ->call('initiateInterruptedTalkMerge', $talk->id)
+            ->call('confirmInterruptedTalkMerge');
+        $this->assertSame(1038.0, $talk->refresh()->end_time);
+        $this->assertNull($talk->extracted_audio_path);
+        $this->assertSame(ServiceSectionPublicationStatus::NotApplicable, $talk->publication_status);
+    }
+
+    #[Test]
+    public function an_interrupted_group_gets_one_answer_bound_to_every_talk_in_the_group(): void
+    {
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $talks = [];
+        foreach ([1, 2, 3, 4, 5] as $order) {
+            $talk = $order % 2 === 1;
+            $section = ServiceSection::factory()->create([
+                'media_processing_log_id' => $run->id, 'section_order' => $order,
+                'section_type' => $talk ? ServiceSectionType::ShortTalk : ServiceSectionType::Prayer,
+                'title' => "Part {$order}", 'start_time' => $order * 100, 'end_time' => $order * 100 + 90,
+                'needs_manual_review' => $talk, 'confidence' => 1,
+                'metadata' => ['review_flags' => $talk ? ['structure_talk_interrupted', 'talk_speaker_review'] : []],
+            ]);
+            if ($talk) {
+                $talks[] = $section;
+            }
+        }
+
+        $page = Livewire::actingAs($this->admin)->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Are these three talks separate?')
+            ->assertDontSee('Is this a separate talk from the talk');
+        $group = collect($page->viewData('checks'))->firstWhere('groupSignature', '!=', null);
+        $talks[2]->update(['end_time' => 588, 'duration' => 88]);
+        $page->call('confirmSeparateTalks', $run->id, $group['groupSignature']);
+        $this->assertContains('structure_talk_interrupted', $talks[0]->refresh()->metadata->reviewFlags);
+        $group = collect($page->viewData('checks'))->firstWhere('groupSignature', '!=', null);
+        $page->call('confirmSeparateTalks', $run->id, $group['groupSignature']);
+        foreach ($talks as $talk) {
+            $this->assertSame(['talk_speaker_review'], $talk->refresh()->metadata->reviewFlags);
+            $this->assertSame($this->admin->id, $talk->metadata->raw['manual_review']['answers']['separate_talk']['by_user_id']);
+        }
+    }
+
+    #[Test]
     public function it_merges_a_talk_across_the_reading_that_interrupted_it_in_one_step(): void
     {
         Queue::fake();
@@ -1271,6 +1352,7 @@ class ShowChurchServiceTest extends TestCase
             ->test(ShowChurchService::class, ['churchService' => $service])
             ->assertSeeInOrder(['Play last 20 seconds', 'Is it silent before the singing starts?', 'Yes, it’s silent: publish it', 'No, there’s music: set the start earlier'])
             ->assertSeeInOrder(['Play last 20 seconds', 'Is the clip right?', 'It starts with this song’s introduction, and nothing else.', 'It ends when the song ends.', 'Yes, publish it', 'No, adjust it'])
+            ->assertDontSeeHtml('data-questions-left="'.$quiet->id.'"')
             ->assertSeeHtml('wire:click="approve('.$quiet->id.')"')
             ->assertSeeHtml('wire:click="approve('.$both->id.')"')
             ->assertDontSee('Approve for publication');
@@ -1392,6 +1474,54 @@ class ShowChurchServiceTest extends TestCase
                 'extracted_date' => $service->date->toDateString(),
                 'extracted_service' => $service->service->value,
             ]);
+    }
+
+    #[Test]
+    public function a_missing_preached_passage_needs_a_valid_reference_instead_of_a_blind_yes(): void
+    {
+        [$service, $run] = $this->workbenchServiceWithRun();
+        $sermon = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id, 'section_type' => ServiceSectionType::Sermon,
+            'title' => 'A great joy', 'needs_manual_review' => true, 'confidence' => 1,
+            'metadata' => ['review_flags' => ['structure_missing_preached_reading']],
+        ]);
+        $key = "sectionEdits.{$sermon->id}.sermon_reference";
+        Livewire::actingAs($this->admin)->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Which passage was preached?')
+            ->assertSee('Save the passage')
+            ->assertDontSee('Yes, the passage is right')
+            ->set($key, 'Luke 99:1')->call('saveSection', $sermon->id)->assertHasErrors($key)
+            ->set($key, 'Luke 2:8-20')->call('saveSection', $sermon->id)->assertHasNoErrors();
+        $this->assertSame('Luke 2:8-20', $sermon->refresh()->metadata->raw['sermon_reference']);
+        $this->assertFalse($sermon->needs_manual_review);
+    }
+
+    #[Test]
+    public function a_missing_recording_and_machine_repairs_stay_with_the_operator(): void
+    {
+        $service = ChurchService::factory()->create(['date' => '2026-06-07', 'service' => SermonService::Morning]);
+        $run = $this->pausedRunForService($service);
+        $run->update(['source_file_path' => 'missing.mp4']);
+        LivestreamSegment::factory()->speech()->create(['media_processing_log_id' => $run->id]);
+        $sermon = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id, 'section_type' => ServiceSectionType::Sermon,
+            'needs_manual_review' => true, 'confidence' => 1,
+            'metadata' => ['review_flags' => ['sermon_text_predates_evidence']],
+        ]);
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id, 'section_type' => ServiceSectionType::Song,
+            'metadata' => ['publication_candidate_extraction_blocked' => ['reason' => 'edge_word_timings_missing']],
+        ]);
+        Livewire::actingAs($this->admin)->test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Restore the source recording')
+            ->assertSee('Rebuild the sermon transcript')
+            ->assertSee('Regenerate word timings')
+            ->assertSee('Review held sermons')
+            ->assertDontSee('This is the sermon')
+            ->assertDontSee('Does the transcript match')
+            ->assertDontSee('All checks complete')
+            ->call('confirmSection', $sermon->id);
+        $this->assertContains('sermon_text_predates_evidence', $sermon->refresh()->metadata->reviewFlags);
     }
 
     #[Test]

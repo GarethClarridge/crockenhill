@@ -8,6 +8,7 @@ use App\Actions\InboundEmail\ReparseInboundEmail;
 use App\Enums\InboundEmailStatus;
 use App\Enums\SermonService;
 use App\Livewire\Admin\ChurchServices\ListChurchServices;
+use App\Livewire\Admin\ChurchServices\ShowChurchService;
 use App\Models\ChurchService;
 use App\Models\InboundEmail;
 use App\Models\MediaProcessingLog;
@@ -163,9 +164,38 @@ class ListChurchServicesAttentionTest extends TestCase
 
         $html = html_entity_decode(Livewire::test(ListChurchServices::class)->html(), ENT_QUOTES);
 
+        $this->assertStringContainsString('id="review-email-'.$email->id.'"', $html);
+        foreach ([SermonService::Morning, SermonService::Evening] as $slot) {
+            $service = ChurchService::factory()->create(['date' => '2026-06-07', 'service' => $slot]);
+            Livewire::test(ShowChurchService::class, ['churchService' => $service])
+                ->assertSeeHtml('#review-email-'.$email->id)
+                ->assertDontSee('All checks complete');
+        }
+
         $this->assertStringNotContainsString('@js(', $html, 'Blade directives are not compiled inside component tag attributes.');
         $this->assertStringContainsString("editAndApproveEmail({$email->id}, 'morning:2026-06-07')", $html);
         $this->assertStringContainsString("editAndApproveEmail({$email->id}, 'evening:2026-06-07')", $html);
+    }
+
+    #[Test]
+    public function a_resolved_email_order_held_for_review_is_visible_without_another_editor(): void
+    {
+        $email = InboundEmail::factory()->create([
+            'status' => InboundEmailStatus::Pending->value,
+            'processing_metadata' => [
+                ...$this->multiServiceProcessingMetadata([
+                    ['date' => '2026-06-07', 'service' => 'morning', 'items' => [['title' => 'Welcome', 'type' => 'custom']]],
+                ]),
+                'resolved_plan_keys' => ['morning:2026-06-07'],
+                'plan_outcomes' => [['plan_key' => 'morning:2026-06-07', 'outcome' => 'held_for_review']],
+            ],
+        ]);
+
+        Livewire::test(ListChurchServices::class)
+            ->assertSee('1 email to review')
+            ->assertSee('Held for review')
+            ->assertDontSee("editAndApproveEmail({$email->id})", false)
+            ->assertDontSee("approveEmail({$email->id})", false);
     }
 
     #[Test]

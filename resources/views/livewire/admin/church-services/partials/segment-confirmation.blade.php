@@ -74,7 +74,7 @@
                             @endif
                             @if($isConfirmedSegment)
                                 <span class="text-xs text-cbc-teal-dark font-medium">Selected</span>
-                            @elseif($segment->isSpeech() && $requiresReview)
+                            @elseif($segment->isSpeech() && $requiresReview && $segment->end_time > $segment->start_time && $segment->duration > 0)
                                 <x-form-button
                                     wire:click="{{ $confirmExpression }}"
                                     wire:loading.attr="disabled"

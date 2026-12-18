@@ -73,6 +73,10 @@ class ConfirmLivestreamSermonSegment
                 throw new SafeInvalidArgumentException('Only speech segments may be confirmed as the sermon.');
             }
 
+            if ($segment->end_time <= $segment->start_time || $segment->duration <= 0) {
+                throw new SafeInvalidArgumentException('Choose a speech segment with a positive duration.');
+            }
+
             $this->ensureSourceVideoExists($log);
 
             $this->processingRunTransitions->confirmSermonSegment($log, $segmentId, $user->id);

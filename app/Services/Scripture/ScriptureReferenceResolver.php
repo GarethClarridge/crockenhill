@@ -14,6 +14,20 @@ class ScriptureReferenceResolver
         private readonly BiblePassageParser $parser,
     ) {}
 
+    /** Only filter uncorroborated text guesses. A matching speaker or voice remains evidence. */
+    public function isBookOrReference(string $name): bool
+    {
+        $passage = $this->parse($name)[0] ?? null;
+        if ($passage === null) {
+            return false;
+        }
+
+        $book = $passage->from()->book();
+
+        return in_array(strtolower($name), [strtolower($book->name()), strtolower($book->singularName())], true)
+            || preg_match('/[0-9]/', $name) === 1;
+    }
+
     /**
      * Normalize a raw reference string to a canonical form.
      *

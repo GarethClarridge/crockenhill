@@ -64,6 +64,20 @@ class ConfirmLivestreamSermonSegmentTest extends TestCase
     // -------------------------------------------------------------------------
 
     #[Test]
+    public function an_empty_speech_segment_cannot_be_the_sermon(): void
+    {
+        Queue::fake();
+        Storage::disk('local')->put('livestreams/2026/service.mp4', 'fake-video');
+        $log = $this->makeLivestreamLogAwaitingReview();
+        $segment = LivestreamSegment::factory()->speech()->forProcessingLog($log->id)->create([
+            'start_time' => 20, 'end_time' => 20,
+        ]);
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Choose a speech segment with a positive duration.');
+        $this->action->execute($log->processing_id, $segment->id, $this->admin);
+    }
+
+    #[Test]
     public function it_confirms_a_valid_speech_segment_and_dispatches_resume_chain(): void
     {
         Queue::fake();

@@ -8,6 +8,7 @@ use App\Actions\ConfirmLivestreamSermonSegment;
 use App\Actions\DeleteLivestreamUpload;
 use App\Actions\ServiceReview\AnswerServiceStructureEnsembleQuestion;
 use App\Actions\ServiceReview\ConfirmNoSermon;
+use App\Actions\ServiceReview\MergeInterruptedTalk;
 use App\Actions\ServiceReview\ResumeAnsweredEnsembleReview;
 use App\Actions\ServiceReview\ReviewChurchServiceEvidence;
 use App\Data\ChurchServiceShowReadModel;
@@ -30,18 +31,22 @@ use App\Models\User;
 use App\Presenters\ChurchServiceShowPresenter;
 use App\Presenters\EnsembleAnswerWording;
 use App\Queries\ChurchServiceProcessingRunQuery;
+use App\Queries\ReviewInboxQuery;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\Structure\EnsembleQuestionFocus;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\ChurchService\Structure\InteriorSpeechCoverage;
 use App\Services\ChurchService\Structure\SectionCheckFocus;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleReplay;
+use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\SongCheckQuestion;
 use App\Services\Media\Audio\ServiceArtifactStorage;
+use App\Support\SectionReviewQuestions;
 use App\Support\ServiceTimestamp;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -133,6 +138,19 @@ class ShowChurchService extends Component
         $latestProposalId = (int) ($evidenceProposals->max('id') ?? 0);
         $ensembleReviewPanels = $this->ensembleReviewPanels();
 
+        $repairs = [];
+        foreach ($readModel->processingRunViews as $recording) {
+            $run = $recording->run;
+            if ($recording->offersSegmentConfirmation && ! ($readModel->segmentConfirmations[$run->id]['source_available'] ?? false)) {
+                $repairs[] = "Recording {$run->id} · Restore the source recording before choosing a sermon segment.";
+            }
+            foreach ($run->serviceSections as $section) {
+                foreach (SectionReviewQuestions::repairs($section) as $repair) {
+                    $repairs[] = "Recording {$run->id} · {$section->title} · {$repair}";
+                }
+            }
+        }
+
         $checks = $this->reviewChecks($readModel, $ensembleReviewPanels, $evidenceProposals->isNotEmpty());
         $this->reviewKeys = array_values(array_unique([...$this->reviewKeys, ...array_keys($checks)]));
 
@@ -157,6 +175,8 @@ class ShowChurchService extends Component
             'ensembleReviewPanels' => $ensembleReviewPanels,
             'ensembleQuestionsBySection' => $this->ensembleQuestionsBySection($ensembleReviewPanels),
             'checks' => $checks,
+            'repairs' => $repairs,
+            'reviewEmailIds' => app(ReviewInboxQuery::class)->emailIdsFor($this->churchService),
             'recordingAudio' => $recordingAudio,
             'sectionCheckFocus' => $this->sectionCheckFocus($readModel, $checks, $recordingAudio),
             'ensembleSectionTypes' => array_map(
@@ -172,11 +192,75 @@ class ShowChurchService extends Component
             ]);
     }
 
+    /** @return array<string, list<ServiceSection>> Groups keyed by the exact clips shown. */
+    private function interruptedGroups(MediaProcessingLog $run): array
+    {
+        $ordered = $run->serviceSections->sortBy('section_order')->values();
+        $pairs = MergeInterruptedTalk::candidates($ordered);
+        if ($pairs === []) {
+            return [];
+        }
+
+        $groups = [];
+        $chain = [];
+        foreach ($ordered as $part) {
+            if ($part->section_type !== ServiceSectionType::ShortTalk) {
+                continue;
+            }
+            if ($chain !== [] && ($pairs[$chain[array_key_last($chain)]->id] ?? null) !== $part->id) {
+                $chain = [];
+            }
+            if (! in_array(ServiceStructureValidator::FLAG_TALK_INTERRUPTED, $part->metadata->reviewFlags ?? [], true)
+                || $this->currentQuestionFor($part) !== SectionReviewQuestion::SeparateTalk) {
+                $chain = [];
+
+                continue;
+            }
+            $chain[] = $part;
+            if (count($chain) >= 2) {
+                $groups[$chain[0]->id] = $chain;
+            }
+        }
+
+        $bound = [];
+        foreach ($groups as $talks) {
+            $identity = array_map(static fn (ServiceSection $talk): string => $talk->id.':'.$talk->classificationSignature(), $talks);
+            $bound[hash('sha256', implode('|', $identity))] = $talks;
+        }
+
+        return $bound;
+    }
+
+    public function confirmSeparateTalks(int $runId, string $signature): void
+    {
+        $this->authorizeAdmin();
+        $saved = DB::transaction(function () use ($runId, $signature): bool {
+            $run = MediaProcessingLog::query()->lockForUpdate()->find($runId);
+            if (! $run instanceof MediaProcessingLog || ! $this->processingLogMatchesService($run)) {
+                return false;
+            }
+            $run->setRelation('serviceSections', $run->serviceSections()->lockForUpdate()->get());
+            $talks = $this->interruptedGroups($run)[$signature] ?? [];
+            foreach ($talks as $talk) {
+                $this->confirmSectionAction->execute($talk, SectionReviewQuestion::SeparateTalk, $this->reviewingUserId());
+            }
+
+            return $talks !== [];
+        });
+
+        if (! $saved) {
+            $this->warning('These talks have changed. Check the current clips before answering.');
+
+            return;
+        }
+        $this->success('Separate talks confirmed.');
+    }
+
     /**
      * Count each decision form once, even if several flags describe the same clip.
      *
      * @param  array<int, array<string, mixed>>  $ensembleReviewPanels
-     * @return array<string, array{question: string, run?: int, section?: int, noSermon?: bool, ensemble?: int}>
+     * @return array<string, array{question: string, run?: int, section?: int, noSermon?: bool, ensemble?: int, groupSignature?:string, talks?:list<ServiceSection>}>
      */
     private function reviewChecks(ChurchServiceShowReadModel $readModel, array $ensembleReviewPanels, bool $hasProposals): array
     {
@@ -187,7 +271,7 @@ class ShowChurchService extends Component
         foreach ($readModel->processingRunViews as $recording) {
             $run = $recording->run;
             $noSermon = app(ConfirmNoSermon::class)->offeredFor($run);
-            if ($noSermon || $recording->offersSegmentConfirmation) {
+            if ($noSermon || ($recording->offersSegmentConfirmation && ($readModel->segmentConfirmations[$run->id]['source_available'] ?? false))) {
                 $checks["recording-{$run->id}"] = [
                     'question' => $noSermon ? 'Was there a sermon?' : 'Which part of the recording is the sermon?',
                     'run' => $run->id,
@@ -204,19 +288,41 @@ class ShowChurchService extends Component
                 ];
             }
 
+            $grouped = [];
+            foreach ($this->interruptedGroups($run) as $signature => $talks) {
+                $number = match (count($talks)) {
+                    2 => 'two',
+                    3 => 'three',
+                    default => (string) count($talks),
+                };
+                $checks['talks-'.$talks[0]->id] = [
+                    'question' => "Are these {$number} talks separate?",
+                    'run' => $run->id, 'groupSignature' => $signature, 'talks' => $talks,
+                ];
+                foreach ($talks as $talk) {
+                    $grouped[$talk->id] = true;
+                }
+            }
+            $publications = [];
             foreach ($run->serviceSections as $section) {
                 $panel = $readModel->sectionReviewPanels[$section->id] ?? null;
                 // Nothing left to ask here: the run's own question owns this section's doubt.
-                if ($panel === null || $this->openQuestionsFor($section) === []) {
+                if ($panel === null || isset($grouped[$section->id]) || $this->openQuestionsFor($section) === []) {
                     continue;
                 }
 
-                $checks["section-{$section->id}"] = [
+                $check = [
                     'question' => $this->sectionQuestion($section, array_column($panel['reasons'], 'key')),
                     'run' => $run->id,
                     'section' => $section->id,
                 ];
+                if ($this->currentQuestionFor($section) === SectionReviewQuestion::Publication) {
+                    $publications["section-{$section->id}"] = $check;
+                } else {
+                    $checks["section-{$section->id}"] = $check;
+                }
             }
+            $checks += $publications;
         }
         if ($this->churchService->needs_review || $this->churchService->pending_structure_merge_source !== null) {
             $checks['service'] = ['question' => 'Does the plan reflect what happened?'];
@@ -281,6 +387,10 @@ class ShowChurchService extends Component
     private function sectionQuestion(ServiceSection $section, array $reasons): string
     {
         $question = $this->currentQuestionFor($section);
+
+        if ($question === SectionReviewQuestion::WholeItem && $section->isWithheldTalk()) {
+            return 'Is this a whole item, or part of another clip?';
+        }
 
         if ($question === SectionReviewQuestion::Edge && ($refused = $this->refusedEdgeFor($section)) !== null) {
             return sprintf('Where does this %s %s?', match ($section->section_type) {

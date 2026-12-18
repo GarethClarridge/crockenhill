@@ -39,6 +39,53 @@ class ChurchServiceSectionCheckTest extends DuskTestCase
     }
 
     #[Test]
+    public function confirming_separate_talks_answers_the_group_once_on_mobile(): void
+    {
+        $service = ChurchService::factory()->create();
+        $log = MediaProcessingLog::factory()->livestream()->completed()->create(['church_service_id' => $service->id]);
+        $talks = [];
+        foreach ([1, 2, 3] as $order) {
+            $talk = $order !== 2;
+            $part = ServiceSection::factory()->create([
+                'media_processing_log_id' => $log->id, 'section_order' => $order,
+                'section_type' => $talk ? ServiceSectionType::ShortTalk : ServiceSectionType::Prayer,
+                'start_time' => $order * 100, 'end_time' => $order * 100 + 80,
+                'needs_manual_review' => $talk, 'confidence' => 1,
+                'metadata' => ['review_flags' => $talk ? ['structure_talk_interrupted'] : []],
+            ]);
+            if ($talk) {
+                $talks[] = $part;
+            }
+        }
+        $this->browse(function (Browser $browser) use ($service): void {
+            $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit("/admin/services/{$service->id}")
+                ->waitForText('Are these two talks separate?')
+                ->press('Yes, they’re separate talks')
+                ->waitUntilMissingText('Are these two talks separate?');
+        });
+        foreach ($talks as $talk) {
+            $this->assertNotContains('structure_talk_interrupted', $talk->refresh()->metadata->reviewFlags);
+        }
+    }
+
+    #[Test]
+    public function a_negative_answer_opens_the_details_without_confirming_the_clip(): void
+    {
+        [$service, $section] = $this->talkAwaitingCheck();
+        $section->update(['metadata' => ['review_flags' => ['structure_talk_fragment']]]);
+        $this->browse(function (Browser $browser) use ($service, $section): void {
+            $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit("/admin/services/{$service->id}")
+                ->waitFor("@change-section-{$section->id}")
+                ->click("@change-section-{$section->id}")
+                ->waitFor('details[open] > summary:focus')
+                ->assertSee('What happened?');
+        });
+        $this->assertTrue($section->refresh()->needs_manual_review);
+    }
+
+    #[Test]
     public function a_talk_check_plays_from_twenty_seconds_before_the_talk_and_stops_after_its_opening(): void
     {
         [$service, $section] = $this->talkAwaitingCheck();

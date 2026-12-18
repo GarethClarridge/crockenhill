@@ -20,8 +20,7 @@ use App\Support\SongPublicationReviewHold;
  * Re-derives a section's review state from its own persisted metadata, so
  * services processed before a policy change stop carrying stale review flags.
  *
- * Pure re-derivation — never re-runs the LLM pipeline; it only reads the
- * section's stored review_flags and transcript song-match confidence. Returns
+ * Reads stored review flags, current plan links and song-match confidence. Returns
  * the column changes needed to bring the row in line with current policy, or an
  * empty array when nothing changes (idempotent).
  */
@@ -91,6 +90,15 @@ class SectionReviewFlagRecalculator
         }
 
         $updates = [];
+        if (in_array(ServiceStructureValidator::FLAG_OOS_SHARED_ITEM, $reviewFlags, true)
+            && $this->noLongerSharesItem($section)) {
+            $reviewFlags = array_values(array_diff($reviewFlags, [ServiceStructureValidator::FLAG_OOS_SHARED_ITEM]));
+            $metadata['review_flags'] = $reviewFlags;
+            if (($metadata['review_reason'] ?? null) === ServiceStructureValidator::FLAG_OOS_SHARED_ITEM) {
+                unset($metadata['review_reason']);
+            }
+            $updates['metadata'] = ServiceSectionMetadata::fromArray($metadata);
+        }
         $sources = is_array($metadata['identity_sources'] ?? null) ? $metadata['identity_sources'] : [];
 
         if (in_array(SongCatalogueTitlePolicy::FLAG_IDENTITY_UNVERIFIED_FROM_SUSPECT_TRANSCRIPT, $reviewFlags, true)
@@ -231,5 +239,34 @@ class SectionReviewFlagRecalculator
             'needs_manual_review' => HoldSectionForContentReview::isHeld($metadata['review_flags']),
             'metadata' => ServiceSectionMetadata::fromArray($metadata),
         ];
+    }
+
+    /** A missing link cannot prove that the two claims have separated. */
+    private function noLongerSharesItem(ServiceSection $section): bool
+    {
+        $serviceId = $section->processingLog->church_service_id;
+        if ($serviceId === null || $section->church_service_item_id === null
+            || $section->churchServiceItem?->church_service_id !== $serviceId) {
+            return false;
+        }
+
+        $others = ServiceSection::query()
+            ->where('media_processing_log_id', $section->media_processing_log_id)
+            ->whereKeyNot($section->id)
+            ->with('churchServiceItem')
+            ->get();
+        $distinctLink = false;
+        foreach ($others as $other) {
+            if ($other->church_service_item_id === $section->church_service_item_id) {
+                return false;
+            }
+            if ($other->churchServiceItem?->church_service_id === $serviceId) {
+                $distinctLink = true;
+            } elseif (in_array(ServiceStructureValidator::FLAG_OOS_SHARED_ITEM, $other->metadata->reviewFlags ?? [], true)) {
+                return false;
+            }
+        }
+
+        return $distinctLink;
     }
 }

@@ -7,8 +7,10 @@ namespace Tests\Feature\Console;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
+use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\SectionReviewFlagRecalculator;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Support\SongCatalogueTitlePolicy;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -18,6 +20,33 @@ use Tests\TestCase;
 class RecomputeSectionReviewFlagsCommandTest extends TestCase
 {
     use DatabaseTransactions;
+
+    #[Test]
+    public function distinct_current_links_withdraw_only_the_shared_item_flag(): void
+    {
+        $service = ChurchService::factory()->create();
+        $run = MediaProcessingLog::factory()->livestream()->create(['church_service_id' => $service->id]);
+        $items = ChurchServiceItem::factory()->count(2)->create(['church_service_id' => $service->id]);
+        $shared = ServiceStructureValidator::FLAG_OOS_SHARED_ITEM;
+        $sections = ServiceSection::factory()->count(2)->create([
+            'media_processing_log_id' => $run->id, 'church_service_item_id' => $items[0]->id,
+            'section_type' => ServiceSectionType::ShortTalk, 'needs_manual_review' => true,
+            'metadata' => ['review_flags' => [$shared, 'structure_talk_fragment'], 'review_reason' => $shared],
+        ]);
+        $recalculator = app(SectionReviewFlagRecalculator::class);
+        $this->assertSame([], $recalculator->updatesFor($sections[0]));
+        $sections[1]->update(['church_service_item_id' => null]);
+        $this->assertSame([], $recalculator->updatesFor($sections[0]));
+        $sections[1]->update(['church_service_item_id' => $items[1]->id]);
+        foreach ($sections as $section) {
+            $section->forceFill($recalculator->updatesFor($section))->saveQuietly();
+            $this->assertSame(['structure_talk_fragment'], $section->refresh()->metadata->reviewFlags);
+            $this->assertTrue($section->needs_manual_review);
+            $this->assertSame([], $recalculator->updatesFor($section));
+        }
+        $this->assertNull($service->refresh()->reviewed_canonical_revision);
+        $this->assertSame(0, $service->sourceRecords()->count());
+    }
 
     #[Test]
     public function it_is_a_dry_run_by_default(): void

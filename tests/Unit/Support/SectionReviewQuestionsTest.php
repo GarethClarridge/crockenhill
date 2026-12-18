@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Support;
 
 use App\Actions\HoldSectionForContentReview;
+use App\Actions\ServiceReview\ConfirmServiceSection;
 use App\Enums\SectionReviewQuestion;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
@@ -58,6 +59,9 @@ class SectionReviewQuestionsTest extends TestCase
             'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
             'metadata' => ['song_publication_review' => ['reasons' => [['kind' => 'song_quiet_introduction', 'detail' => 'Quiet.']]]],
         ]);
+        $waiting = clone $checked;
+        $waiting->publication_status = ServiceSectionPublicationStatus::NotApplicable;
+        $this->assertSame([], SectionReviewQuestions::open($waiting, ['song_publication_review']));
         $bare = new ServiceSection(['section_type' => ServiceSectionType::Song, 'needs_manual_review' => true, 'metadata' => []]);
 
         $this->assertSame(
@@ -125,6 +129,26 @@ class SectionReviewQuestionsTest extends TestCase
         $talk = $this->talk([]);
 
         $this->assertSame(SectionReviewQuestion::ItemType, SectionReviewQuestions::open($talk, ['low_confidence'])[0]);
+    }
+
+    #[Test]
+    public function a_confirmed_talk_needs_both_edges_checked_for_the_current_window(): void
+    {
+        $talk = $this->talk(['structure_low_confidence', 'structure_talk_fragment']);
+        $talk->start_time = 30;
+        $talk->end_time = 68;
+        $confirm = new ConfirmServiceSection;
+        $questions = static fn (): array => SectionReviewQuestions::open($talk, ['low_confidence']);
+        $this->assertSame([SectionReviewQuestion::WholeItem, SectionReviewQuestion::StartPoint, SectionReviewQuestion::EndPoint, SectionReviewQuestion::Speaker], $questions());
+        $confirm->apply($talk, SectionReviewQuestion::StartPoint, 1);
+        $this->assertNotContains(SectionReviewQuestion::StartPoint, $questions());
+        $this->assertContains(SectionReviewQuestion::EndPoint, $questions());
+        $talk->end_time = 69;
+        $this->assertContains(SectionReviewQuestion::StartPoint, $questions());
+        $confirm->apply($talk, SectionReviewQuestion::StartPoint, 1);
+        $confirm->apply($talk, SectionReviewQuestion::EndPoint, 1);
+        $this->assertSame(['structure_talk_fragment'], $talk->metadata?->reviewFlags);
+        $this->assertTrue($talk->needs_manual_review);
     }
 
     /** @param list<string> $flags */

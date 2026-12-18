@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\Structure;
 
-use App\Support\SectionReviewQuestions;
 use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceSermonAbsence;
 use App\Data\ServiceStructure;
 use App\Data\ServiceStructureSection;
 use App\Enums\ServiceSectionType;
+use App\Support\SectionReviewQuestions;
 use InvalidArgumentException;
 
 /**
@@ -906,6 +906,7 @@ class ServiceStructureEnsembleRulingApplier
         return [
             ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES,
             ServiceStructureValidator::FLAG_ENSEMBLE_DEGRADED,
+            SectionReviewQuestions::ENSEMBLE_START_UNCONFIRMED,
             SectionReviewQuestions::ENSEMBLE_END_UNCONFIRMED,
         ];
     }

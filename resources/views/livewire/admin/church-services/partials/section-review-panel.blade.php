@@ -17,9 +17,12 @@
     $openQuestions = $this->openQuestionsFor($section);
     $question = $openQuestions[0] ?? null;
     $Q = \App\Enums\SectionReviewQuestion::class;
+    if (in_array($Q::SongCheck, $openQuestions, true)) {
+        $openQuestions = array_values(array_filter($openQuestions, static fn ($open) => $open !== $Q::Publication));
+    }
     $hasManualReviewAction = $this->canAnswerYes($section, $question);
     $awaitingApproval = $sectionPublishingEnabled && $section->publication_status === \App\Enums\ServiceSectionPublicationStatus::PendingApproval;
-    $savesAnswer = in_array($question, [$Q::TalkType, $Q::Speaker, $Q::SermonParts], true)
+    $savesAnswer = in_array($question, [$Q::TalkType, $Q::Speaker, $Q::SermonParts, $Q::PreachedPassage], true)
         || ($question === $Q::SongIdentity && ! $hasManualReviewAction);
     $hasDetailErrors = $errors->has("sectionEdits.{$section->id}.*") || $errors->has("outputEdgeTimes.{$section->id}.*");
     $songQuestion = $awaitingApproval && $section->section_type === \App\Enums\ServiceSectionType::Song
@@ -27,6 +30,7 @@
             $section->metadata?->toArray()['song_publication_review']['reasons'] ?? [], 'kind'), 'is_string')))
         : null;
     $refusedEdge = $this->refusedEdgeFor($section);
+    $talkBlocker = $awaitingApproval && $isTalk ? \App\Services\ChurchService\SectionPublication\TalkCompleteness::blocker($section) : null;
     $canPublish = in_array($question, [$Q::SongCheck, $Q::Publication], true) && $awaitingApproval && ($panel['audio_url'] || $panel['video_url']);
 @endphp
 
@@ -40,6 +44,9 @@
         · {{ \App\Support\ServiceTimestamp::format((float) $section->start_time) }}–{{ \App\Support\ServiceTimestamp::format((float) $section->end_time) }}
         @if(!empty($item['duration_formatted'])) · {{ $item['duration_formatted'] }} long @endif
     </p>
+    @if($section->isWithheldTalk())
+        <p>This clip is withheld from publication.</p>
+    @endif
     @if(count($openQuestions) > 1)
         <p class="text-sm text-gray-600" data-questions-left="{{ $section->id }}">{{ count($openQuestions) - 1 }} more {{ \Illuminate\Support\Str::plural('question', count($openQuestions) - 1) }} about this after this one.</p>
     @endif
@@ -128,6 +135,7 @@
             </div>
         @endif
         @foreach($unmatchedNames as $unmatchedName)
+            @continue(app(\App\Services\Scripture\ScriptureReferenceResolver::class)->isBookOrReference($unmatchedName))
             <p class="text-sm">The service names “{{ $unmatchedName }}”, who isn’t on the speaker list. Type their full name if you know it.</p>
         @endforeach
         <div class="rounded-lg border border-cbc-teal/20 bg-cbc-teal-light/10 p-3">
@@ -200,6 +208,14 @@
             </div>
         </div>
     @endif
+    @if($question === $Q::PreachedPassage)
+        @if($publishedSermon = $section->processingLog->sermon)
+            <p>Published passage · {{ $publishedSermon->reference ?: 'None recorded' }}</p>
+            <x-button :link="route('admin.sermons.edit', $publishedSermon->slug)" variant="outline" inline wire:navigate>Edit the published sermon</x-button>
+        @endif
+        <x-input label="Passage heard in the recording" wire:model="sectionEdits.{{ $section->id }}.sermon_reference"
+            hint="For example, Luke 2:8–20. This saves what you heard and leaves the published sermon unchanged." />
+    @else
     <details x-ref="details" @if(($question === $Q::SongIdentity && $savesAnswer) || $hasDetailErrors) open @endif>
         <summary class="min-h-11 cursor-pointer py-2 font-medium text-cbc-teal-dark">Change details or timing</summary>
         @if($edgePanel !== null && $refusedEdge === null)
@@ -251,6 +267,7 @@
                     hint="Use minutes:seconds from the service recording. Shortening the clip creates a new version for you to check before publication." />
         @endif
     </details>
+    @endif
     <details>
         <summary class="min-h-11 cursor-pointer py-2 text-sm">Why am I being asked?</summary>
         <p>{{ collect($reviewReasons)->pluck('label')->implode(' · ') }}</p>
@@ -270,7 +287,9 @@
             {{ $savesAnswer || $question?->answeredBySaving() ? $question->saveLabel() : 'Save the changes' }}
         </x-form-button>
     </div>
-    @if($awaitingApproval && $question === $Q::Speaker && count($openQuestions) === 2)
+    @if($talkBlocker !== null)
+        <p class="text-sm text-gray-700">{{ $talkBlocker }}</p>
+    @elseif($awaitingApproval && $question === $Q::Speaker && count($openQuestions) === 2)
         <p class="text-sm text-gray-600">Saving the speaker publishes the clip, unless it’s a testimony.</p>
     @elseif($awaitingApproval)
         <p x-cloak x-show="edited" class="text-sm text-gray-600">Saving details won’t publish this clip.</p>
@@ -300,13 +319,19 @@
                         wire:target="confirmSection({{ $section->id }})"
                         loading-label="Confirming..."
                     >
-                        {{ $question->yesLabel($section->section_type) }}
+                        {{ $question->yesLabel($section->isWithheldTalk() ? null : $section->section_type) }}
                     </x-form-button>
+                    @if($question->isStructureDoubt())
+                        <x-form-button type="button" variant="outline" class="min-h-11" dusk="change-section-{{ $section->id }}"
+                            x-on:click="$refs.details.open = true; $nextTick(() => $refs.details.querySelector('summary').focus())">
+                            No, change the details or timing
+                        </x-form-button>
+                    @endif
                 @endif
 
                 @if($sectionPublishingEnabled)
                     @if($awaitingApproval)
-                        @if(! in_array($question, [$Q::SongCheck, $Q::Publication], true))
+                        @if($talkBlocker !== null || ! in_array($question, [$Q::SongCheck, $Q::Publication], true))
                             {{-- Another question comes first; the clip is offered for publishing once it is the question. --}}
                         @elseif(!$panel['audio_url'] && !$panel['video_url'])
                             <p class="text-sm">The clip isn’t ready for publication. Check again when the recording is available.</p>

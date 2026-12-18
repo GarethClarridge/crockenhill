@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\ServiceReview;
 
 use App\Actions\AcceptSermonRecutShortening;
+use App\Actions\FlagSermonTextPredatesEvidence;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\SectionReviewQuestion;
 use App\Enums\ServiceSectionSongMatchType;
@@ -55,12 +56,28 @@ class ConfirmServiceSection
         }
 
         $flags = is_array($metadata['review_flags'] ?? null) ? array_values(array_filter($metadata['review_flags'], 'is_string')) : [];
-        $answered = array_values(array_filter($flags, static fn (string $flag): bool => SectionReviewQuestion::forFlag($flag) === $question));
+        $answered = array_values(array_filter($flags, static fn (string $flag): bool => $flag !== FlagSermonTextPredatesEvidence::FLAG && SectionReviewQuestion::forFlag($flag) === $question));
+        $window = SectionReviewQuestions::talkWindow($section);
+        $checkingEdges = $window !== null && in_array(ServiceStructureValidator::FLAG_LOW_CONFIDENCE, $flags, true);
+        if ($checkingEdges) {
+            $answered = array_values(array_diff($answered, [ServiceStructureValidator::FLAG_LOW_CONFIDENCE]));
+            if ($question === SectionReviewQuestion::EndPoint
+                && ($metadata['manual_review']['answers']['start_point']['window'] ?? null) === $window) {
+                $answered[] = ServiceStructureValidator::FLAG_LOW_CONFIDENCE;
+            }
+        }
+        if ($question === SectionReviewQuestion::EndPoint && in_array(ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES, $flags, true)) {
+            $answered[] = ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES;
+        }
         $remaining = array_values(array_diff($flags, $answered));
-        // The drafts' disagreement asks the start and then the end; answering the start leaves the end.
-        if (in_array(ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES, $answered, true)
-            && ! in_array(SectionReviewQuestions::ENSEMBLE_END_UNCONFIRMED, $remaining, true)) {
-            $remaining[] = SectionReviewQuestions::ENSEMBLE_END_UNCONFIRMED;
+        // When the run owns the start, the section can answer the end first.
+        if (in_array(ServiceStructureValidator::FLAG_ENSEMBLE_DISAGREES, $answered, true)) {
+            $otherEdge = $question === SectionReviewQuestion::StartPoint
+                ? SectionReviewQuestions::ENSEMBLE_END_UNCONFIRMED
+                : SectionReviewQuestions::ENSEMBLE_START_UNCONFIRMED;
+            if (! in_array($otherEdge, $remaining, true)) {
+                $remaining[] = $otherEdge;
+            }
         }
 
         $reason = is_string($metadata['review_reason'] ?? null) ? $metadata['review_reason'] : null;
@@ -88,6 +105,10 @@ class ConfirmServiceSection
             ...(is_array($manualReview['answers'] ?? null) ? $manualReview['answers'] : []),
             $question->value => ['at' => $now, 'by_user_id' => $userId],
         ];
+
+        if ($checkingEdges && in_array($question, [SectionReviewQuestion::StartPoint, SectionReviewQuestion::EndPoint], true)) {
+            $manualReview['answers'][$question->value]['window'] = $window;
+        }
 
         if ($question === SectionReviewQuestion::SongIdentity && $section->section_type === ServiceSectionType::Song) {
             $manualReview['song_match_reviewed_at'] = $now;

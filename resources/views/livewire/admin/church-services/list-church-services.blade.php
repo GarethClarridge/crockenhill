@@ -61,7 +61,7 @@
                             @if($group['emails'] !== [])
                                 <ul class="mt-3 divide-y divide-gray-100 border-t border-gray-200">
                                     @foreach($group['emails'] as $index => $item)
-                                        <li class="py-4" wire:key="attention-email-{{ $item['email']->id }}">
+                                        <li id="review-email-{{ $item['email']->id }}" class="scroll-mt-6 py-4" wire:key="attention-email-{{ $item['email']->id }}">
                                             @include('livewire.admin.church-services.partials.inbound-email-attention-row', ['item' => $item])
                                         </li>
                                     @endforeach

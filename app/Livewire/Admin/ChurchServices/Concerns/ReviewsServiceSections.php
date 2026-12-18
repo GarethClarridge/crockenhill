@@ -56,7 +56,7 @@ trait ReviewsServiceSections
     ];
 
     /**
-     * @var array<int, array{section_type: string, title: string, end_time: string, talk_type?: string, church_service_item_id?: string, sermon_section_ids?: string, sermon_composition_identity?: string}>
+     * @var array<int, array{section_type: string, title: string, end_time: string, talk_type?: string, church_service_item_id?: string, sermon_reference?: string, sermon_section_ids?: string, sermon_composition_identity?: string}>
      */
     public array $sectionEdits = [];
 
@@ -209,6 +209,7 @@ trait ReviewsServiceSections
             return;
         }
 
+        $this->resetValidation(["sectionEdits.{$sectionId}.*", "speakerEdits.{$sectionId}.*"]);
         $edits = $this->sectionEdits;
         $end = $edits[$sectionId]['end_time'] ?? null;
         if (is_string($end) && str_contains($end, ':')) {
@@ -668,7 +669,7 @@ trait ReviewsServiceSections
      * proposal is shown beside it, never preselected: every short talk's first save
      * also sets its speaker, and that save must not confirm the detector's guess.
      *
-     * @return array{section_type: string, title: string, end_time: string, talk_type: string, church_service_item_id: string, sermon_section_ids?: string, sermon_composition_identity?: string}
+     * @return array{section_type: string, title: string, end_time: string, talk_type: string, church_service_item_id: string, sermon_reference?: string, sermon_section_ids?: string, sermon_composition_identity?: string}
      */
     private function sectionEditState(ServiceSection $section): array
     {
@@ -679,6 +680,9 @@ trait ReviewsServiceSections
             'talk_type' => $section->metadata?->talkType?->reviewed['value'] ?? '',
             'church_service_item_id' => (string) ($section->church_service_item_id ?? ''),
         ];
+        if ($section->section_type === ServiceSectionType::Sermon) {
+            $state['sermon_reference'] = (string) ($section->metadata->raw['sermon_reference'] ?? '');
+        }
         if ($section->section_type === ServiceSectionType::Sermon && is_array($section->metadata?->raw['sermon_boundary'] ?? null)) {
             $state['sermon_section_ids'] = implode(', ', $section->metadata->raw['sermon_boundary']['selected_section_ids'] ?? []);
             $state['sermon_composition_identity'] = (string) ($section->metadata->raw['sermon_boundary']['input_identity'] ?? '');
