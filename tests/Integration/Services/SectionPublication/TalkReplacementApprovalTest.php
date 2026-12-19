@@ -10,11 +10,13 @@ use App\Data\ServiceSectionMetadata;
 use App\Data\SourceMediaCapabilities;
 use App\Enums\AudioProfile;
 use App\Enums\MediaOutputKind;
+use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
+use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
@@ -24,6 +26,7 @@ use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
 use App\Services\ChurchService\SectionPublication\TalkReplacementApproval;
 use App\Services\Media\Audio\ServiceTranscriptReader;
 use App\Services\Media\RecordedVideoOutput;
+use App\Services\Media\Video\VideoExtractionService;
 use App\Services\Sermon\SermonCreationService;
 use App\Support\PublicationCandidate;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -48,7 +51,7 @@ final class TalkReplacementApprovalTest extends TestCase
         parent::setUp();
         Storage::fake('public');
         config(['media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class]]);
-        $run = MediaProcessingLog::factory()->livestream()->create(['file_hash' => str_repeat('a', 64)]);
+        $run = MediaProcessingLog::factory()->livestream()->processing()->create(['file_hash' => str_repeat('a', 64)]);
         $metadata = [
             'talk_speaker' => ['reviewed' => ['preacher_name' => 'Speaker', 'source' => 'manual']],
             'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
@@ -138,6 +141,40 @@ final class TalkReplacementApprovalTest extends TestCase
     }
 
     #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function preparation_replaces_only_a_verified_talk_and_records_a_question_for_gained_words(bool $silent): void
+    {
+        $this->prepareReplacement();
+        if (! $silent) {
+            $timings = $this->createStub(OutputEdgeWordTimings::class);
+            $timings->method('bankedWindows')->willReturn([['start' => 29.0, 'end' => 32.0, 'words' => [
+                ['start' => 30.2, 'end' => 30.6, 'word' => 'Amen'],
+            ]]]);
+            $this->instance(OutputEdgeWordTimings::class, $timings);
+        }
+
+        $extractor = $this->createMock(VideoExtractionService::class);
+        $extractor->expects($this->never())->method('extractMedia');
+        $this->app->call([new PrepareSectionPublicationCandidates($this->talk->processingLog), 'handle'], ['videoExtractor' => $extractor]);
+
+        $this->talk->refresh();
+        $this->assertSame(ServiceSectionPublicationStatus::Published, $this->talk->publication_status);
+        $metadata = $this->talk->metadata->raw;
+        if ($silent) {
+            $this->assertSame('sermons/audio/'.$this->id.'_new.mp3', $this->talk->publishedSermon->audio_file_path);
+            $this->assertArrayNotHasKey('talk_replacement_review', $metadata);
+
+            return;
+        }
+
+        $this->assertSame('old.mp3', $this->talk->publishedSermon->audio_file_path);
+        $this->assertSame('speech_changed', $metadata['talk_replacement_review']['reason']);
+        $this->assertSame($this->id, $metadata['talk_replacement_review']['candidate_id']);
+        $this->assertSame(['Amen'], $metadata['publication_candidate_extraction']['talk_speech_change']['changes'][0]['words']);
+    }
+
+    #[Test]
     public function a_verified_replacement_switches_the_same_talk_once_and_retains_the_old_files(): void
     {
         $this->prepareReplacement();
@@ -207,6 +244,15 @@ final class TalkReplacementApprovalTest extends TestCase
         $this->assertSame('new.mp4', app(RecordedVideoOutput::class)->verified($this->talk->processingLog, 'talk_replacement_'.$this->talk->id)['path']);
         $this->assertTrue(PublicationCandidate::bytesMatch($this->talk));
         $this->assertNull($this->replace());
+    }
+
+    #[Test]
+    public function a_cancelled_run_cannot_change_the_release(): void
+    {
+        $this->prepareReplacement();
+        $this->talk->processingLog->update(['status' => ProcessingStatus::Cancelled]);
+        $this->assertSame('run_unavailable', $this->replace());
+        $this->assertSame('old.mp3', $this->talk->publishedSermon->refresh()->audio_file_path);
     }
 
     #[Test]

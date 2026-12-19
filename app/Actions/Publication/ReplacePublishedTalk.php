@@ -45,7 +45,8 @@ final readonly class ReplacePublishedTalk
 
         return DB::transaction(function () use ($runId, $sectionId, $candidateId): ?string {
             $run = MediaProcessingLog::query()->lockForUpdate()->find($runId);
-            if ($run === null || ! $run->isWholeServiceRun() || $run->historic_import_operation_id !== null || $run->isRetired()) {
+            if ($run === null || ! $run->isWholeServiceRun() || $run->historic_import_operation_id !== null || $run->isRetired()
+                || $run->isCancelled() || $run->isExcluded()) {
                 return 'run_unavailable';
             }
 
@@ -56,11 +57,21 @@ final readonly class ReplacePublishedTalk
             }
             $sermon = Sermon::query()->lockForUpdate()->find($talk->published_sermon_id);
             $talk->setRelation('processingLog', $run)->setRelation('publishedSermon', $sermon);
+            $metadata = $talk->metadata?->toArray() ?? [];
             if (($reason = $this->approval->reasonToWithhold($talk, $candidateId)) !== null) {
+                if (in_array($reason, ['approval_unverified', 'classification_changed', 'media_changed', 'speech_changed', 'uncertain_speech', 'invalid_segments', 'unverified_run'], true)) {
+                    $metadata['talk_replacement_review'] = [
+                        'reason' => $reason,
+                        'candidate_id' => $candidateId,
+                        'classification_signature' => $talk->classificationSignature(),
+                    ];
+                    $talk->metadata = ServiceSectionMetadata::fromArray($metadata);
+                    $talk->save();
+                }
+
                 return $reason;
             }
 
-            $metadata = $talk->metadata?->toArray() ?? [];
             $release = $metadata['moved_from'];
             $candidate = $metadata['publication_candidate_extraction'];
             if ($sermon === null || ! $this->ownsRelease($run, $talk, $sermon, $release)) {
@@ -118,7 +129,7 @@ final readonly class ReplacePublishedTalk
             }
 
             $metadata = $talk->metadata?->toArray() ?? [];
-            unset($metadata['moved_from']);
+            unset($metadata['moved_from'], $metadata['talk_replacement_review']);
             $talk->metadata = ServiceSectionMetadata::fromArray($metadata);
             $talk->save();
 

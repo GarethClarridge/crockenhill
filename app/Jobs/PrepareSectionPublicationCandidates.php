@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Actions\HoldSectionForContentReview;
+use App\Actions\Publication\ReplacePublishedTalk;
 use App\Console\Commands\DemoteHeldPublicationsCommand;
 use App\Contracts\SectionPublicationHandler;
 use App\Data\HistoricStagingContext;
@@ -344,6 +345,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             $metadata = $section->metadata?->toArray() ?? [];
             unset($metadata['publication_candidate_extraction_blocked']);
             if ($this->isMovedPublishedTalk($section)) {
+                unset($metadata['talk_replacement_review']);
                 $released = $metadata['moved_from']['extraction'] ?? null;
                 $cut = $metadata['publication_candidate_extraction'];
                 $metadata['publication_candidate_extraction']['talk_speech_change'] = app(TalkSpeechChange::class)->assess(
@@ -385,6 +387,15 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                     $handler->refreshPublished($section);
                 }
                 $this->saveSectionIfDirty($section);
+
+                if ($this->isMovedPublishedTalk($section) && ($candidateId = PublicationCandidate::id($section)) !== null) {
+                    $reason = app(ReplacePublishedTalk::class)->execute($this->processingLog->id, $section->id, $candidateId);
+                    Log::info('Assessed published talk replacement', [
+                        'service_section_id' => $section->id,
+                        'candidate_id' => $candidateId,
+                        'withheld_because' => $reason,
+                    ]);
+                }
 
                 continue;
             }
