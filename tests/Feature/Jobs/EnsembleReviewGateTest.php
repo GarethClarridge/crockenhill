@@ -191,6 +191,10 @@ class EnsembleReviewGateTest extends TestCase
         $gate = app(EnsembleReviewGate::class);
         $this->assertTrue($gate->inputIsCurrent($log, $evidence));
 
+        $snapshot = json_decode($input, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertFalse($gate->snapshotIsCurrent($log, [...$snapshot, 'family_slot_id' => $first->id]));
+        $this->assertTrue($gate->snapshotIsCurrent($log, [...$snapshot, 'family_slot_id' => null]));
+
         $first->update(['position' => 11]);
         $second->update(['position' => 12]);
         $this->assertTrue($gate->inputIsCurrent($log, $evidence));

@@ -6,9 +6,12 @@ namespace App\Services\ChurchService\Structure;
 
 use App\Data\ChurchServiceTranscript;
 use App\Enums\ChurchServiceItemSource;
+use App\Enums\SermonService;
+use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\TalkTypeEvidenceExtractor;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Support\Facades\Storage;
@@ -78,6 +81,7 @@ class ServiceStructureEnsembleInput
                 'transcript' => $transcript->toArray(),
                 'audio_timeline' => $timeline->toArray(),
                 'oos_items' => $this->oosItemPayloads($oosItems),
+                'family_slot_id' => $this->familySlotId($churchService, $oosItems),
                 'validation_context' => ServiceStructureDrawExecutor::contextSnapshot($context),
                 'rms_log' => $rms,
                 'source' => [
@@ -166,6 +170,20 @@ class ServiceStructureEnsembleInput
             ->filter(fn (ChurchServiceItem $item): bool => collect($item->provenanceSources())
                 ->contains(fn (ChurchServiceItemSource $source): bool => ! $source->isDetected()))
             ->all());
+    }
+
+    /** @param  list<ChurchServiceItem>  $items */
+    public function familySlotId(?ChurchService $service, array $items): ?int
+    {
+        if ($service?->service !== SermonService::Morning) {
+            return null;
+        }
+
+        $slots = array_filter($items, static fn (ChurchServiceItem $item): bool => $item->semanticSectionType() === ServiceSectionType::ShortTalk
+            && TalkTypeEvidenceExtractor::isFamilySlotTitle((string) $item->title)
+            && (blank($item->source_title) || TalkTypeEvidenceExtractor::isFamilySlotTitle($item->source_title)));
+
+        return count($slots) === 1 ? reset($slots)->id : null;
     }
 
     /**

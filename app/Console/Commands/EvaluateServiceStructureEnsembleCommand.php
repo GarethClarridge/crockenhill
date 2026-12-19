@@ -245,6 +245,7 @@ class EvaluateServiceStructureEnsembleCommand extends Command
                         ServiceStructure::fromArray($outcome['validated'] ?? null),
                         $outcome['hard_failures'] ?? [],
                         $outcome['unmatched_oos_item_ids'] ?? [],
+                        $run['input']['family_slot_id'] ?? null,
                     );
                 }
             }

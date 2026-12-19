@@ -106,6 +106,7 @@ class ServiceStructureEnsembleRunner
                 ServiceStructure::fromArray($outcome['validated']),
                 $outcome['hard_failures'] ?? [],
                 $outcome['unmatched_oos_item_ids'] ?? [],
+                $input['family_slot_id'] ?? null,
             );
         }
 

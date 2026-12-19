@@ -326,6 +326,8 @@ class OpenAiServiceStructureServiceTest extends TestCase
         $this->assertStringContainsString('ONE short_talk section even when the speaker prays', $prompt['system']);
         $this->assertStringContainsString('Do not use it for an ordinance', $prompt['system']);
         $this->assertStringContainsString('A time of sharing and prayer', $prompt['system']);
+        $this->assertStringContainsString('use short_talk and link the matching family slot', $prompt['system']);
+        $this->assertStringContainsString('A brief song introduction or announcement alone does not establish a talk', $prompt['system']);
         $this->assertStringContainsString('is prayer, not short_talk', $prompt['system']);
         $this->assertStringContainsString('A baptism is never inside a song section', $prompt['system']);
         $this->assertStringContainsString('each baptism is its own other section', $prompt['system']);

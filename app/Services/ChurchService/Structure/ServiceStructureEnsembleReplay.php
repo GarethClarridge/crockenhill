@@ -83,7 +83,8 @@ class ServiceStructureEnsembleReplay
                 }
 
                 $replayed = $this->executor->refineAndValidate($input, ServiceStructure::fromArray($record['raw']));
-                $draws[$number] = $replayed['validation'];
+                $vote = $replayed['validation'];
+                $draws[$number] = new ValidationResult($vote->structure, $vote->hardFailures, $vote->unmatchedOosItemIds, $input['family_slot_id'] ?? null);
                 $outcomes[$number] = [
                     'status_before' => $status,
                     'status_after' => $replayed['validation']->passed() ? 'valid' : 'invalid',

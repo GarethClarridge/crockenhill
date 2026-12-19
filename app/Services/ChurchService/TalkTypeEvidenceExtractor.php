@@ -47,6 +47,11 @@ final class TalkTypeEvidenceExtractor
         .'Ecclesiastes|Song of (?:Songs|Solomon)|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|'
         .'Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi)';
 
+    public static function isFamilySlotTitle(string $title): bool
+    {
+        return preg_match('/^(?:Family|Children[’\x27]s) (?:Talk|Slot)(?:\s*[:–-]\s*[^.!?]+)?$/iu', trim($title)) === 1;
+    }
+
     /** @return Facts */
     public function extract(TalkTypeInput $input): array
     {
@@ -80,8 +85,8 @@ final class TalkTypeEvidenceExtractor
             }
         }
         $slotTitle = self::text($item['title'] ?? null);
-        if ($trustedItem && preg_match('/^(?:Family|Children[’\x27]s) (?:Talk|Slot)(?:\s*[:–-]\s*[^.!?]+)?$/iu', $slotTitle) === 1
-            && ($sourceTitle === '' || preg_match('/^(?:Family|Children[’\x27]s) (?:Talk|Slot)(?:\s*[:–-]\s*[^.!?]+)?$/iu', $sourceTitle) === 1)) {
+        if ($trustedItem && self::isFamilySlotTitle($slotTitle)
+            && ($sourceTitle === '' || self::isFamilySlotTitle($sourceTitle))) {
             $familySlot[] = ['source' => 'item.title', 'quote' => $slotTitle];
         }
         foreach (['title', 'series'] as $field) {

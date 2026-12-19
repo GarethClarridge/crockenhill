@@ -8,10 +8,14 @@ use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceSermonAbsence;
 use App\Data\ServiceStructure;
 use App\Data\ServiceStructureSection;
+use App\Enums\SermonService;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
+use App\Models\ChurchService;
+use App\Models\ChurchServiceItem;
 use App\Services\ChurchService\Structure\OutputEdgeReview;
 use App\Services\ChurchService\Structure\ServiceStructureEnsembleComposer;
+use App\Services\ChurchService\Structure\ServiceStructureEnsembleInput;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\SongSpeechEdges;
 use App\Services\ChurchService\Structure\TalkEdgeChecks;
@@ -1535,6 +1539,43 @@ class ServiceStructureEnsembleComposerTest extends TestCase
         $sections = app(ServiceStructureEnsembleComposer::class)->compose($votes)->structure->sectionsOfType(ServiceSectionType::Sermon);
 
         $this->assertContains($stitch, $sections[0]->reviewFlags);
+    }
+
+    #[Test]
+    public function only_one_unambiguous_morning_family_slot_is_banked(): void
+    {
+        $input = app(ServiceStructureEnsembleInput::class);
+        $service = new ChurchService(['service' => SermonService::Morning]);
+        $item = (new ChurchServiceItem)->forceFill(['id' => 15, 'section_type' => 'short_talk', 'title' => 'Family Talk']);
+        $this->assertSame(15, $input->familySlotId($service, [$item]));
+        $this->assertNull($input->familySlotId($service, [$item, clone $item]));
+        $item->source_title = 'Mission testimony';
+        $this->assertNull($input->familySlotId($service, [$item]));
+        $item->source_title = null;
+        $service->service = SermonService::Evening;
+        $this->assertNull($input->familySlotId($service, [$item]));
+    }
+
+    #[Test]
+    public function a_planned_family_slot_breaks_a_tie_with_an_introduction_but_keeps_the_review(): void
+    {
+        $intro = new ServiceStructureSection(ServiceSectionType::Other, 'Introduction to the theme', 720, 960, 0.7, null, null, null);
+        $talk = new ServiceStructureSection(ServiceSectionType::ShortTalk, 'The journey', 720, 960, 0.9, 15, null, null);
+        $song = $this->section(ServiceSectionType::Song, 960, 1150);
+        $sermon = $this->section(ServiceSectionType::Sermon, 2000, 3900);
+        $votes = fn (?int $id, ServiceStructureSection $other): array => array_map(
+            fn (ServiceStructureSection $section): ValidationResult => new ValidationResult($this->structure($section, $song, $sermon), familySlotId: $id),
+            [$other, $other, $talk, $talk],
+        );
+        $composer = app(ServiceStructureEnsembleComposer::class);
+        $proposal = $composer->compose($votes(15, $intro));
+        $this->assertSame(ServiceSectionType::ShortTalk, $proposal->structure->sections[0]->type);
+        $this->assertSame(15, $proposal->structure->sections[0]->oosItemId);
+        $this->assertTrue($proposal->requiresReview());
+        $this->assertContains('short_talk', array_column($proposal->disputes, 'type'));
+        $this->assertSame(ServiceSectionType::Other, $composer->compose($votes(null, $intro))->structure->sections[0]->type);
+        $this->assertSame(ServiceSectionType::Other, $composer->compose($votes(16, $intro))->structure->sections[0]->type);
+        $this->assertSame(ServiceSectionType::Other, $composer->compose($votes(15, $this->section(ServiceSectionType::Other, 720, 960)))->structure->sections[0]->type);
     }
 
     private function vote(ServiceStructure $structure): ValidationResult

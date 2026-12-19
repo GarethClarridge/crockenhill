@@ -70,6 +70,10 @@ Rules:
   is fine. A partner or mission focus that presents its work is still a short_talk even if it
   leads into prayer: end the talk where the prayer begins and give the prayer its own section,
   rather than folding the presentation into the prayer.
+- A planned family talk can teach the whole congregation. When the speaker develops
+  an illustration, applies it and concludes before a song, with a separate sermon later,
+  use short_talk and link the matching family slot even if the talk introduces the day's
+  theme. A brief song introduction or announcement alone does not establish a talk.
 - talk_type: only for type=short_talk — your proposal of what kind of talk it is; null otherwise.
   Propose childrens_talk ONLY with structural cues that it is aimed at children: the children are
   addressed or called forward, are dismissed to their groups afterwards, or the speaker addresses

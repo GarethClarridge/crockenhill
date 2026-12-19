@@ -284,6 +284,14 @@ class EnsembleReviewGate
             return false;
         }
 
+        if (array_key_exists('family_slot_id', $snapshot)) {
+            $service = $log->churchService()->first();
+            $builder = app(ServiceStructureEnsembleInput::class);
+            if ($snapshot['family_slot_id'] !== $builder->familySlotId($service, $builder->oosItems($service))) {
+                return false;
+            }
+        }
+
         $plan = $this->currentOosItems($log);
         $banked = $snapshot['oos_items'] ?? null;
         if (! $this->oosItemsMatch($banked, $plan)

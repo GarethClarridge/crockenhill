@@ -24,6 +24,7 @@ final readonly class ValidationResult
         public ServiceStructure $structure,
         public array $hardFailures = [],
         public array $unmatchedOosItemIds = [],
+        public ?int $familySlotId = null,
     ) {}
 
     public function passed(): bool

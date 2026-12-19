@@ -259,6 +259,7 @@ class ServiceStructureEnsembleComposer
         // question only ever asked the operator to judge an answer it could not show them.
         $degraded = $validVotes < 4;
 
+        $familyChoice = $this->familySlotTie($groups, $eligible);
         foreach ($groups as $groupIndex => $group) {
             $variants = [];
 
@@ -304,7 +305,7 @@ class ServiceStructureEnsembleComposer
             $disagrees = ! $prayerEquivalent && ! $quietFiller && ($supported !== $validVotes || count($variants) !== 1);
             $decided = $disagrees && max($winningVotes, $absent) >= self::MAJORITY_VOTES;
             $flagged = $disagrees && ! $decided;
-            $written = $forcedGroups[$groupIndex]
+            $written = $forcedGroups[$groupIndex] ?? $familyChoice[$groupIndex]
                 ?? ($winningVotes > $absent || ($winningVotes === $absent && min(array_keys($eligible)) === min(array_column($winner, 'slot'))));
             // P1 (the operator's answers, 2026-10-11): whether a reading only some drafts found is
             // one is settled by its length, not asked. Drafts cutting it at other edges found it:
@@ -937,6 +938,63 @@ class ServiceStructureEnsembleComposer
         }
 
         return $disputes;
+    }
+
+    /**
+     * Prefer the two linked talk proposals over two unbound introductions
+     * covering the same stretch before a song and a separate sermon. The
+     * split still requires an answer and never counts as a third vote.
+     *
+     * @param  array<int, list<array{slot: int, index: int, section: ServiceStructureSection}>>  $groups
+     * @param  array<int, ValidationResult>  $draws
+     * @return array<int, bool>
+     */
+    private function familySlotTie(array $groups, array $draws): array
+    {
+        $id = $draws[array_key_first($draws)]->familySlotId ?? null;
+        if ($id === null || count($draws) !== 4) {
+            return [];
+        }
+
+        $claims = [];
+        foreach ($groups as $group => $votes) {
+            if (count($votes) !== 2) {
+                continue;
+            }
+            foreach ($votes as $vote) {
+                $section = $vote['section'];
+                $talk = $section->type === ServiceSectionType::ShortTalk && $section->oosItemId === $id
+                    && in_array($section->talkType, [null, TalkType::ChildrensTalk], true);
+                $intro = $section->type === ServiceSectionType::Other && $section->oosItemId === null
+                    && preg_match('/^(?:sermon introduction|introduction to the (?:theme|sermon))$/i', (string) $section->title);
+                if (! $talk && ! $intro) {
+                    continue;
+                }
+
+                $draw = $draws[$vote['slot']];
+                $sermons = $draw->structure->sectionsOfType(ServiceSectionType::Sermon);
+                if ($draw->familySlotId !== $id || count($sermons) !== 1 || $sermons[0]->startTime <= $section->endTime
+                    || ($draw->structure->sections[$vote['index'] + 1]->type ?? null) !== ServiceSectionType::Song
+                    || $section->duration() <= self::SONG_INTRODUCTION_SECONDS) {
+                    return [];
+                }
+                $claims[] = ['slot' => $vote['slot'], 'group' => $group, 'talk' => $talk, 'start' => $section->startTime, 'end' => $section->endTime];
+            }
+        }
+
+        $choice = array_column($claims, 'talk', 'group');
+        if (count($claims) !== 4 || count(array_unique(array_column($claims, 'slot'))) !== 4
+            || count($choice) !== 2 || count(array_filter($choice)) !== 1) {
+            return [];
+        }
+        foreach (['start', 'end'] as $edge) {
+            $times = array_column($claims, $edge);
+            if (max($times) - min($times) > 2 * self::EDGE_OVERLAP_SECONDS) {
+                return [];
+            }
+        }
+
+        return $choice;
     }
 
     private function overlapShare(ServiceStructureSection $a, ServiceStructureSection $b): float
