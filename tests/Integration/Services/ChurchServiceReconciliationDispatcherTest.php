@@ -139,6 +139,51 @@ class ChurchServiceReconciliationDispatcherTest extends TestCase
     }
 
     #[Test]
+    public function only_a_graded_sermon_clip_can_ignore_new_speech_before_its_opening_song_anchor(): void
+    {
+        config(['media-processing.storage.service_artifact_disk' => 'local']);
+        Storage::fake('local');
+        $service = ChurchService::factory()->create();
+        $talk = ChurchServiceItem::factory()->for($service)->create(['position' => 1, 'section_type' => 'short_talk', 'title' => 'Family Talk']);
+        $song = ChurchServiceItem::factory()->for($service)->song()->create(['position' => 2, 'song_id' => Song::factory(), 'title' => 'Grace']);
+        $sermon = ChurchServiceItem::factory()->for($service)->create(['position' => 3, 'section_type' => 'sermon', 'title' => 'Peace']);
+        $path = 'service-transcripts/clip.json';
+        Storage::disk('local')->put($path, 'clip');
+        $input = json_encode([
+            'source' => ['church_service_id' => $service->id, 'transcript_path' => $path, 'transcript_hash' => hash('sha256', 'clip')],
+            'validation_context' => ['recording_omits_songs' => false],
+            'oos_items' => [
+                ['id' => $song->id, 'position' => 1, 'type' => 'song', 'title' => 'Grace', 'song_id' => $song->song_id],
+                ['id' => $sermon->id, 'position' => 2, 'type' => 'sermon', 'title' => 'Peace', 'song_id' => null],
+            ],
+        ], JSON_THROW_ON_ERROR);
+        Storage::disk('local')->put('ensemble.json', $input);
+        $evidence = [
+            'attempt_id' => 'first', 'artifact_disk' => 'local', 'input_path' => 'ensemble.json', 'input_hash' => hash('sha256', $input),
+            'composition' => ['validation_passed' => true, 'degraded' => false, 'disputes' => [], 'structure' => ['sections' => [
+                ['type' => 'sermon', 'oos_item_id' => $sermon->id, 'start_time' => 0, 'end_time' => 1800],
+            ]]],
+        ];
+        $gate = app(EnsembleReviewGate::class);
+        $metadata = ['service_transcript_path' => $path, 'service_structure_ensemble' => [$evidence]];
+        $metadata['service_structure_projection'] = $gate->projectionProvenance($metadata);
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create(['church_service_id' => $service->id]);
+        $section = ServiceSection::factory()->create(['media_processing_log_id' => $run->id, 'section_type' => 'sermon', 'title' => 'Peace',
+            'church_service_item_id' => $sermon->id, 'start_time' => 0, 'end_time' => 1800, 'needs_manual_review' => false]);
+        foreach ([null, 'full', 'unknown', 'fragmented', 'short_partial'] as $grade) {
+            $run->processing_metadata = [...$metadata, 'historic_import' => ['corroboration_grade' => $grade]];
+            $this->assertSame($grade === 'short_partial', $gate->emailNeedsNoNewDetection($run, $evidence));
+            $this->assertFalse($gate->inputIsCurrent($run, $evidence));
+        }
+
+        $talk->update(['position' => 4]);
+        $this->assertFalse($gate->emailNeedsNoNewDetection($run, $evidence));
+        $talk->update(['position' => 1]);
+        $section->update(['needs_manual_review' => true]);
+        $this->assertFalse($gate->emailNeedsNoNewDetection($run, $evidence));
+    }
+
+    #[Test]
     public function it_appends_reconciliation_trigger_history_without_clobbering_existing_entries(): void
     {
         Bus::fake();

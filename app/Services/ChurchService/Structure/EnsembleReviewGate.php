@@ -7,6 +7,7 @@ namespace App\Services\ChurchService\Structure;
 use App\Data\ServiceStructure;
 use App\Enums\ChurchServiceItemSource;
 use App\Enums\ChurchServiceSource;
+use App\Enums\HistoricVideoCorroborationGrade;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchServiceItem;
 use App\Models\ChurchServiceItemAssertion;
@@ -360,6 +361,10 @@ class EnsembleReviewGate
 
         $songs = $sections->where('section_type', ServiceSectionType::Song)->pluck('church_service_item_id')->all();
         $plannedSongs = collect($current)->where('type', ServiceSectionType::Song->value)->pluck('id')->all();
+        if ($songs === [] && $sections->count() === 1
+            && ($log->processing_metadata?->raw['historic_import']['corroboration_grade'] ?? null) === HistoricVideoCorroborationGrade::ShortPartial->value) {
+            return $this->onlySpeechBeforeClip($sections->firstOrFail(), $composition['structure']['sections'] ?? [], $prior, $current);
+        }
         if ($songs === [] || $songs !== $plannedSongs) {
             return false;
         }
@@ -402,6 +407,50 @@ class EnsembleReviewGate
         }
 
         return true;
+    }
+
+    /**
+     * A graded sermon-only capture cannot settle speech planned before the
+     * preceding song. Keep that speech planned and unverified. Never waive
+     * an edit to the existing plan, the sermon itself or the adjacent slot.
+     *
+     * @param  list<array<string, mixed>>  $composition
+     * @param  array<int, array<string, mixed>>  $prior
+     * @param  list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool}>  $current
+     */
+    private function onlySpeechBeforeClip(ServiceSection $section, array $composition, array $prior, array $current): bool
+    {
+        $sermon = $section->church_service_item_id;
+        if ($section->section_type !== ServiceSectionType::Sermon || $sermon === null
+            || ($prior[$sermon]['type'] ?? null) !== 'sermon' || count($composition) !== 1
+            || ($composition[0]['type'] ?? null) !== 'sermon' || ($composition[0]['oos_item_id'] ?? null) !== $sermon
+            || $section->start_time > 1 || $section->end_time <= $section->start_time
+            || abs($section->start_time - $composition[0]['start_time']) > 0.01
+            || abs($section->end_time - $composition[0]['end_time']) > 0.01) {
+            return false;
+        }
+
+        $retained = [];
+        $lastAddition = -1;
+        $anchor = -1;
+        foreach ($current as $index => $item) {
+            if (isset($prior[$item['id']])) {
+                $retained[] = $item['id'];
+                if ($item['type'] !== $prior[$item['id']]['type']) {
+                    return false;
+                }
+                if ($item['id'] === $sermon && ($current[$index - 1]['type'] ?? null) === 'song') {
+                    $anchor = $index - 1;
+                }
+            } else {
+                if (! in_array($item['type'], ['short_talk', 'bible_reading'], true) || $item['song_id'] !== null || $item['projected_by_run']) {
+                    return false;
+                }
+                $lastAddition = $index;
+            }
+        }
+
+        return $retained === array_keys($prior) && $lastAddition >= 0 && $lastAddition < $anchor;
     }
 
     /**
