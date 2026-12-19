@@ -400,6 +400,9 @@ class ChurchServiceProjectorTest extends TestCase
             array_column($service->mergeProposals()->latest('id')->firstOrFail()->conflicts, 'kind'),
         );
 
+        $conflicts = $service->mergeProposals()->latest('id')->firstOrFail()->conflicts;
+        $this->assertStringContainsString('No OpenLP plan or recording', collect($conflicts)->firstWhere('kind', 'uncorroborated_content_dimension')['reason']);
+
         $this->ingestItems($service, ChurchServiceSource::Livestream, $items);
 
         $service->refresh();
@@ -472,6 +475,7 @@ class ChurchServiceProjectorTest extends TestCase
         $kinds = array_unique(array_column($conflicts, 'kind'));
 
         $this->assertNotSame(ChurchServiceCanonicalFinalization::Automatic, $service->canonical_finalization);
+        $this->assertStringContainsString('transcript gap', collect($conflicts)->firstWhere('kind', 'uncorroborated_content_dimension')['reason']);
         $this->assertContains('uncorroborated_content_dimension', $kinds);
         $this->assertNotContains('corroboration_mismatch', $kinds);
     }
@@ -518,6 +522,7 @@ class ChurchServiceProjectorTest extends TestCase
         $kinds = array_unique(array_column($conflicts, 'kind'));
 
         $this->assertNotSame(ChurchServiceCanonicalFinalization::Automatic, $service->canonical_finalization);
+        $this->assertStringContainsString('recording coverage', collect($conflicts)->firstWhere('kind', 'uncorroborated_content_dimension')['reason']);
         $this->assertContains('uncorroborated_content_dimension', $kinds);
         $this->assertNotContains(
             'corroboration_mismatch',

@@ -149,6 +149,46 @@ class IngestChurchServiceSongClaimsTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('uncertainClaims')]
+    public function an_unconfirmed_plan_explains_the_outstanding_question_without_refuting_a_song(
+        string $line, ?string $song, string $expected,
+    ): void {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+        $this->email($service, [[$line, $song]]);
+
+        $mismatch = collect($this->pendingProposal($service)->conflicts)->firstWhere('kind', 'corroboration_mismatch');
+        $this->assertSame([], $mismatch['refuted_claims']);
+        $this->assertStringContainsString($expected, $mismatch['reason']);
+        $this->assertStringNotContainsString('song_membership', $mismatch['reason']);
+    }
+
+    /** @return array<string, array{string, ?string, string}> */
+    public static function uncertainClaims(): array
+    {
+        return [
+            'extra slide' => ['Opening', 'Opening', 'OpenLP also lists ‘Grace Hymn’'],
+            'unidentified' => ['Final hymn: Something else', null, 'Could not identify ‘Final hymn: Something else’'],
+            'conditional' => ['Final hymn: Grace or Bread', 'Grace', 'The email leaves ‘Final hymn: Grace or Bread’ conditional'],
+            'other service' => ['Final hymn for evening service: Grace', 'Grace', 'names another service'],
+            'position' => ['Hymn to follow sermon: Grace', 'Grace', 'cannot confirm the position'],
+        ];
+    }
+
+    #[Test]
+    public function only_the_source_with_an_extra_song_is_named_when_the_other_agrees(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+        $this->livestream($service, ['Opening', 'Middle', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['Grace', 'Grace']]);
+
+        $mismatch = collect($this->pendingProposal($service)->conflicts)->firstWhere('kind', 'corroboration_mismatch');
+        $this->assertSame([], $mismatch['refuted_claims']);
+        $this->assertSame('The livestream also includes ‘Middle Hymn’. Check whether the email plan is complete.', $mismatch['reason']);
+    }
+
+    #[Test]
     public function a_refuted_claim_is_named_in_the_review_question(): void
     {
         $service = ChurchService::factory()->create(['service' => 'morning']);

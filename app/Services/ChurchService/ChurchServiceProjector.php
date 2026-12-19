@@ -2108,7 +2108,7 @@ class ChurchServiceProjector
                     ->values();
 
                 if ($candidates->isEmpty()) {
-                    $conflicts[] = $this->unfinalisedDimension($email, $dimension);
+                    $conflicts[] = $this->unfinalisedDimension($email, $dimension, $records);
 
                     continue;
                 }
@@ -2140,7 +2140,10 @@ class ChurchServiceProjector
                             ->values()
                             ->all(),
                         'refuted_claims' => $refuted,
-                        'reason' => $this->refutedClaimsReason($refuted, $dimension),
+                        'reason' => $refuted !== []
+                            ? $this->refutedClaimsReason($refuted)
+                            : $mismatches->flatMap(fn (ChurchServiceSourceRecord $record): array => $claimsBy[$record->id]['questions'])
+                                ->unique()->implode(' '),
                     ];
                 }
             }
@@ -2161,12 +2164,13 @@ class ChurchServiceProjector
      *
      * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>}>  $groups
      * @param  array<int, string>  $groupOf
-     * @return array{corroborates: bool, refuted: list<array{claim: string, verdict: string, witness: string}>}
+     * @return array{corroborates: bool, questions: list<string>, refuted: list<array{claim: string, verdict: string, witness: string}>}
      */
     private function songClaims(ChurchServiceSourceRecord $email, ChurchServiceSourceRecord $witness, array $groups, array $groupOf): array
     {
         $claims = $this->songAssertions($email);
-        $sequence = array_map(fn (ChurchServiceItemAssertion $item): ?string => $groupOf[spl_object_id($item)] ?? null, $this->songAssertions($witness));
+        $songs = $this->songAssertions($witness);
+        $sequence = array_map(fn (ChurchServiceItemAssertion $item): ?string => $groupOf[spl_object_id($item)] ?? null, $songs);
         $count = count($sequence);
         $positions = array_map(fn (ChurchServiceItemAssertion $claim): string => $this->songClaimPosition($claim, $email), $claims);
         $verdicts = [];
@@ -2229,7 +2233,39 @@ class ChurchServiceProjector
         );
         $anchorable = ! in_array('unverifiable', $positions, true) || ($unbroken && count($slots) === $count);
 
-        return ['corroborates' => $reachesEnd && $anchorable, 'refuted' => $refuted];
+        $corroborates = $reachesEnd && $anchorable;
+        $questions = [];
+        if (! $corroborates && $refuted === []) {
+            $source = $witness->source === ChurchServiceSource::OpenLp ? 'OpenLP' : 'The livestream';
+            foreach ($claims as $index => $claim) {
+                $line = $claim->source_title ?? $claim->title;
+                $question = match ($verdicts[$index]) {
+                    'conditional' => "The email leaves ‘{$line}’ conditional.",
+                    'other_service' => "The email line ‘{$line}’ names another service.",
+                    'unidentified' => "Could not identify ‘{$line}’ in the email plan.",
+                    'repeated' => "{$source} includes ‘{$line}’ more than once.",
+                    default => $positions[$index] === 'unverifiable'
+                        ? "{$source} cannot confirm the position of ‘{$line}’."
+                        : null,
+                };
+                if ($question !== null) {
+                    $questions[] = $question;
+                }
+            }
+
+            // Only describe extras once every email line is accounted for. An unnamed
+            // song could itself be the apparently extra song in the recording.
+            if ($questions === []) {
+                $extras = array_map(
+                    fn (ChurchServiceItemAssertion $song): string => '‘'.$song->title.'’',
+                    array_diff_key($songs, array_flip($slots)),
+                );
+                $prefix = $witness->source === ChurchServiceSource::OpenLp ? 'OpenLP also lists ' : 'The livestream also includes ';
+                $questions[] = $prefix.implode(', ', $extras).'. Check whether the email plan is complete.';
+            }
+        }
+
+        return ['corroborates' => $corroborates, 'refuted' => $refuted, 'questions' => $questions];
     }
 
     /**
@@ -2264,12 +2300,8 @@ class ChurchServiceProjector
      *
      * @param  list<array{claim: string, verdict: string, witness: string}>  $refuted
      */
-    private function refutedClaimsReason(array $refuted, string $dimension): string
+    private function refutedClaimsReason(array $refuted): string
     {
-        if ($refuted === []) {
-            return "An independent source disagrees with the Email plan about {$dimension}.";
-        }
-
         $parts = array_map(function (array $claim): string {
             $witness = $claim['witness'] === ChurchServiceSource::OpenLp->value ? 'OpenLP' : 'the livestream';
             $why = match ($claim['verdict']) {
@@ -2382,14 +2414,45 @@ class ChurchServiceProjector
         };
     }
 
-    /** @return array<string, mixed> */
-    private function unfinalisedDimension(ChurchServiceSourceRecord $email, string $dimension): array
+    /**
+     * @param  Collection<int, ChurchServiceSourceRecord>  $records
+     * @return array<string, mixed>
+     */
+    private function unfinalisedDimension(ChurchServiceSourceRecord $email, string $dimension, Collection $records): array
     {
+        $subject = match ($dimension) {
+            'song_membership' => 'which songs were planned',
+            'song_count' => 'the number of songs',
+            'song_order' => 'the song order',
+            default => throw new RuntimeException("Unknown corroboration dimension {$dimension}."),
+        };
+        $limitations = [];
+        foreach ($records as $record) {
+            if ($record->source !== ChurchServiceSource::Livestream) {
+                continue;
+            }
+
+            $fingerprint = $record->processing_fingerprint;
+            if (($fingerprint['transcript_unobservable_windows'] ?? []) !== []) {
+                $limitations[] = 'a transcript gap';
+            }
+            $grade = $fingerprint['corroboration_grade'] ?? null;
+            if ($grade !== HistoricVideoCorroborationGrade::Full->value) {
+                $limitations[] = match ($grade) {
+                    HistoricVideoCorroborationGrade::ShortPartial->value => 'partial recording coverage',
+                    HistoricVideoCorroborationGrade::Fragmented->value => 'fragmented recording coverage',
+                    default => 'unknown recording coverage',
+                };
+            }
+        }
+
         return [
             'kind' => 'uncorroborated_content_dimension',
             'dimension' => $dimension,
             'email_source_key' => $email->source_key,
-            'reason' => "No independent source is available to corroborate the Email plan's {$dimension}.",
+            'reason' => $limitations === []
+                ? "No OpenLP plan or recording is available to check {$subject}."
+                : "Cannot verify {$subject} because of ".implode(' and ', array_unique($limitations)).'.',
         ];
     }
 
