@@ -218,6 +218,74 @@ class IngestChurchServiceSongClaimsTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('endTitles')]
+    public function an_unlabelled_end_requires_a_close_title_and_the_rest_of_the_song_list(
+        string $line, string $title, bool $first, bool $joins,
+    ): void {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $song = Song::factory()->create(['title' => $title, 'alternate_title' => null, 'praise_number' => null]);
+        $plan = ['Opening', 'Middle', $song];
+        $claims = [['Opening', 'Opening'], ['Middle', 'Middle'], [$line, null]];
+        $this->plan($service, ChurchServiceSource::OpenLp, $first ? array_reverse($plan) : $plan);
+        $this->email($service, $first ? array_reverse($claims) : $claims, positionOffset: 2);
+
+        if (! $joins) {
+            $this->assertNotNull($this->pendingProposal($service));
+
+            return;
+        }
+
+        $titles = ['Opening Hymn', 'Middle Hymn', $title];
+        $this->assertApplied($service, $first ? array_reverse($titles) : $titles);
+    }
+
+    /** @return array<string, array{string, string, bool, bool}> */
+    public static function endTitles(): array
+    {
+        return [
+            'spelling' => ["Song NIP 'May the grace of Christ, our Savior'", 'May the grace of Christ, our Saviour', false, true],
+            'typo' => ["NIP 'Come O found of every blessing'", 'Come O Fount Of Every Blessing (plus extra verse)', true, true],
+            'placeholder' => ['Hymn (Peter)', 'O I Have Heard The Gospel Told', false, false],
+            'shared opening' => ['NIP Jesus is Lord', 'Jesus Is Lord the cry that echoes through creation', true, false],
+            'different ending' => ['Guide me O thou great Jehovah', 'Guide Me O My Great Redeemer', false, false],
+            'different number' => ['May the grace of Christ our Savior #501', 'May the grace of Christ our Saviour #502', true, false],
+            'conditional' => ['Maybe May the grace of Christ our Savior', 'May the grace of Christ our Saviour', false, false],
+        ];
+    }
+
+    #[Test]
+    public function a_mistyped_number_does_not_split_two_assertions_with_the_same_catalogue_identity(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->songs['Grace']->update(['title' => 'Grace Hymn #1160']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Grace']);
+        $this->email($service, [['Grace Hymn #1190', 'Grace']]);
+
+        $this->assertApplied($service, ['Grace Hymn #1160']);
+    }
+
+    #[Test]
+    public function equal_positions_cannot_override_conflicting_hymn_numbers(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $song = Song::factory()->create(['title' => 'May the grace of Christ our Saviour #502', 'praise_number' => '502']);
+        $this->plan($service, ChurchServiceSource::OpenLp, [$song]);
+        $this->email($service, [['May the grace of Christ our Savior #501', null]]);
+
+        $this->assertCount(2, $this->pendingProposal($service)->proposed_items);
+    }
+
+    #[Test]
+    public function a_similar_end_title_cannot_fill_a_shorter_plan(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $song = Song::factory()->create(['title' => 'May the grace of Christ our Saviour']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle', 'Grace', $song]);
+        $this->email($service, [['Middle', 'Middle'], ['Grace', 'Grace'], ['May the grace of Christ our Savior', null]]);
+        $this->assertNotNull($this->pendingProposal($service));
+    }
+
+    #[Test]
     public function a_placeholder_takes_the_slide_in_its_slot(): void
     {
         $service = ChurchService::factory()->create(['service' => 'morning']);
@@ -321,12 +389,12 @@ class IngestChurchServiceSongClaimsTest extends TestCase
     }
 
     /** @param list<array{0: string, 1: ?string}> $claims  The email line, and the song it resolved to. */
-    private function email(ChurchService $service, array $claims): void
+    private function email(ChurchService $service, array $claims, int $positionOffset = 0): void
     {
         $items = [];
         foreach ($claims as $index => [$line, $song]) {
             $items[] = [
-                'position' => $index + 1,
+                'position' => $index + 1 + $positionOffset,
                 'type' => 'song',
                 'section_type' => 'song',
                 'title' => $line,

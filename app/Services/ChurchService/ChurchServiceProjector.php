@@ -69,8 +69,11 @@ class ChurchServiceProjector
      *
      * 13 (2026-12-19): a passage written only in a labelled email reading can identify
      * a unique recorded reading. Preserve reader notes in the source title.
+     *
+     * 14 (2026-12-19): a spelling variant at an unlabelled end can join when the rest
+     * of the list agrees. Contradictory explicit hymn numbers prevent a title or slot join.
      */
-    public const int PROJECTION_POLICY_VERSION = 13;
+    public const int PROJECTION_POLICY_VERSION = 14;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -606,6 +609,10 @@ class ChurchServiceProjector
         }
 
         if ($this->semanticType($left) === 'song') {
+            if ($this->differentHymnNumbers($left, $right)) {
+                return null;
+            }
+
             [$recording, $slide] = $left->sourceRecord->source === ChurchServiceSource::Livestream
                 ? [$left, $right] : [$right, $left];
 
@@ -794,6 +801,7 @@ class ChurchServiceProjector
         foreach ($records->filter(fn (ChurchServiceSourceRecord $record): bool => $record->source === ChurchServiceSource::Email) as $email) {
             $songs = $this->songAssertions($email);
 
+            $plan = array_map(fn (ChurchServiceItemAssertion $item): int => $groupOf[spl_object_id($item)], $songs);
             foreach ($songs as $index => $song) {
                 $own = $groupOf[spl_object_id($song)] ?? null;
                 if ($own === null || $this->strongIdentity($song) !== null || count($workingGroups[$own]['assertions']) !== 1) {
@@ -803,7 +811,8 @@ class ChurchServiceProjector
                 $position = $this->songClaimPosition($song, $email);
                 $slot = null;
                 foreach ($witnesses as $witness) {
-                    $sequence = array_map(fn (ChurchServiceItemAssertion $item): ?int => $groupOf[spl_object_id($item)] ?? null, $this->songAssertions($witness));
+                    $heard = $this->songAssertions($witness);
+                    $sequence = array_map(fn (ChurchServiceItemAssertion $item): int => $groupOf[spl_object_id($item)], $heard);
                     $candidate = $this->slotBetween(
                         $sequence,
                         isset($songs[$index - 1]) ? ($groupOf[spl_object_id($songs[$index - 1])] ?? null) : null,
@@ -812,6 +821,13 @@ class ChurchServiceProjector
                         $index === count($songs) - 1,
                         $position,
                     );
+                    if ($candidate === null && $position === 'none'
+                        && ($index === 0 || $index === count($songs) - 1)
+                        && count($songs) >= 3 && count($songs) === count($heard)
+                        && array_keys(array_diff_assoc($plan, $sequence)) === [$index]
+                        && $this->sameEndTitle($song, $heard[$index])) {
+                        $candidate = $sequence[$index];
+                    }
                     if ($candidate === null || ($slot !== null && $slot !== $candidate)) {
                         $slot = null;
 
@@ -1012,6 +1028,48 @@ class ChurchServiceProjector
         return $sequence[$low + 1] ?? null;
     }
 
+    private function differentHymnNumbers(ChurchServiceItemAssertion $left, ChurchServiceItemAssertion $right): bool
+    {
+        $a = Song::praiseNumberFromTitle($left->source_title) ?? Song::praiseNumberFromTitle($left->title);
+        $b = Song::praiseNumberFromTitle($right->source_title) ?? Song::praiseNumberFromTitle($right->title);
+
+        return $a !== null && $b !== null && Song::normalisePraiseNumber($a) !== Song::normalisePraiseNumber($b);
+    }
+
+    /**
+     * With no outside anchor, require the whole title in order. Allow a single letter
+     * in one long word ("Savior"/"Saviour", "found"/"fount"), never a number or a short word.
+     */
+    private function sameEndTitle(ChurchServiceItemAssertion $plan, ChurchServiceItemAssertion $witness): bool
+    {
+        if ($this->strongIdentity($witness) === null) {
+            return false;
+        }
+
+        $words = static function (string $title): array {
+            $title = preg_replace('/\s+(?:\([^()]*\)|\[[^\]]+\]\(https?:\/\/\S*)$/u', '', $title) ?? $title;
+            $key = preg_replace('/^(?:song |hymn )?(?:nip )?/', '', Song::matchKey($title)) ?? '';
+
+            return explode(' ', $key);
+        };
+        $left = $words($plan->source_title ?? $plan->title);
+        $right = $words($witness->title);
+        if (count($left) < 4 || count($left) !== count($right)) {
+            return false;
+        }
+
+        $differences = array_diff_assoc($left, $right);
+        if ($differences === []) {
+            return true;
+        }
+        $index = array_key_first($differences);
+
+        return count($differences) === 1
+            && preg_match('/^[a-z]{5,}$/', $left[$index]) === 1
+            && preg_match('/^[a-z]{5,}$/', $right[$index]) === 1
+            && levenshtein($left[$index], $right[$index]) === 1;
+    }
+
     /**
      * Whether a planned song line fits the witnessed song: it names no song (a placeholder), its
      * hymn number is that song's, or its words share at least two significant words with the song's
@@ -1021,6 +1079,10 @@ class ChurchServiceProjector
      */
     private function plannedSongFitsSlot(ChurchServiceItemAssertion $planned, array|Collection $witnessed): bool
     {
+        if (collect($witnessed)->contains(fn (ChurchServiceItemAssertion $item): bool => $this->differentHymnNumbers($planned, $item))) {
+            return false;
+        }
+
         $witnessed = collect($witnessed)->filter(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source !== ChurchServiceSource::Email
             && $this->strongIdentity($item) !== null
             && str_starts_with((string) $this->strongIdentity($item), 'song:'));
