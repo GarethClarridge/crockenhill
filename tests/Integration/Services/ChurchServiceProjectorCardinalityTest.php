@@ -209,6 +209,30 @@ class ChurchServiceProjectorCardinalityTest extends TestCase
     }
 
     #[Test]
+    public function competing_recordings_show_both_titles_and_name_the_content_to_review(): void
+    {
+        $service = ChurchService::factory()->create();
+        foreach (['Grace', 'Amazing Grace'] as $index => $title) {
+            $items = [$this->item(1, 'songs', $title, 'grace')];
+            app(IngestChurchServiceSourceRevision::class)->execute($service, new ChurchServiceSourceRevision(
+                source: ChurchServiceSource::Livestream,
+                sourceKey: "recording-{$index}",
+                inputHash: CanonicalJson::hash($items),
+                assertions: app(ChurchServiceAssertionNormalizer::class)->normalize($items, ChurchServiceEvidenceKind::Observed),
+                processingFingerprint: ['format' => 'test', 'version' => 1],
+                serviceContent: ['summary' => "Private summary {$index}", 'notices' => [], 'chapter_markers' => [['title' => $title]]],
+            ));
+        }
+
+        $projection = app(ChurchServiceProjector::class)->project($service->sourceRecords()->with('assertions.sourceRecord')->get());
+        $reasons = array_column($projection->conflicts, 'reason', 'field');
+        $this->assertSame('Which title should this item use, ‘Grace’ or ‘Amazing Grace’?', $reasons['title']);
+        $this->assertSame('The livestream sources give different summaries. Check which recording to use.', $reasons['service_content.summary']);
+        $this->assertSame('The livestream sources give different chapter markers. Check which recording to use.', $reasons['service_content.chapter_markers']);
+        $this->assertArrayNotHasKey('service_content.notices', $reasons);
+    }
+
+    #[Test]
     public function every_assertion_receives_a_recorded_field_decision(): void
     {
         $service = ChurchService::factory()->create();

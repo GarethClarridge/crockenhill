@@ -2327,13 +2327,23 @@ class ChurchServiceProjector
                     continue;
                 }
 
+                $fieldName = match ($field) {
+                    'section_type' => 'section type',
+                    'song_canonical_key' => 'song identity',
+                    'scripture_reference' => 'Bible reference',
+                    default => $field,
+                };
+                $choices = collect(array_keys($valuesByRank[$rank]))
+                    ->map(fn (string|int $value): string => "‘{$value}’")
+                    ->join(', ', ' or ');
+
                 $conflicts[] = [
                     'kind' => 'field_conflict',
                     'canonical_identity' => $identity,
                     'field' => $field,
                     'authority_rank' => $rank,
                     'values' => array_values($valuesByRank[$rank]),
-                    'reason' => "Equal-authority source assertions disagree about {$field}.",
+                    'reason' => "Which {$fieldName} should this item use, {$choices}?",
                 ];
             }
         }
@@ -2856,10 +2866,15 @@ class ChurchServiceProjector
                 continue;
             }
 
+            $label = match ($field) {
+                'summary' => 'summaries',
+                'chapter_markers' => 'chapter markers',
+                'notices' => 'notices',
+            };
             $conflicts[] = [
                 'kind' => 'field_conflict',
                 'field' => "service_content.{$field}",
-                'reason' => "Equal-authority Livestream assertions disagree about {$field}.",
+                'reason' => "The livestream sources give different {$label}. Check which recording to use.",
             ];
         }
 
