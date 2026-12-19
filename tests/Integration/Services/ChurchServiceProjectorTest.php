@@ -149,6 +149,45 @@ class ChurchServiceProjectorTest extends TestCase
         $this->assertContains('order_inversion', array_column($projection->conflicts, 'kind'));
         $conflict = collect($projection->conflicts)->firstWhere('kind', 'order_inversion');
         $this->assertStringContainsString('The email places ‘Genesis 8:13-22, 9:1-17’ before ‘Harvest’.', $conflict['reason']);
+        $this->assertStringContainsString('The recording follows the email for this pair.', $conflict['reason']);
+    }
+
+    #[Test]
+    #[DataProvider('recordedOrders')]
+    public function a_recording_can_explain_but_never_clear_a_plan_inversion(string $grade, bool $missing, bool $contradictoryTimes, bool $supports): void
+    {
+        $service = ChurchService::factory()->create();
+        $first = $this->item(1, 'songs', 'Grace', 'grace');
+        $second = $this->item(2, 'songs', 'Glory', 'glory');
+        $this->ingestItems($service, ChurchServiceSource::Email, [$first, $second]);
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, [[...$second, 'position' => 1], [...$first, 'position' => 2]]);
+        $heard = [[...$second, 'position' => 1, 'start_seconds' => 30.0]];
+        if (! $missing) {
+            $heard[] = [...$first, 'position' => 2, 'start_seconds' => $contradictoryTimes ? 10.0 : 60.0];
+        }
+        $this->ingestItems($service, ChurchServiceSource::Livestream, $heard, ChurchServiceEvidenceKind::Observed, [
+            'historic_import' => true, 'corroboration_grade' => $grade,
+        ]);
+
+        $projection = app(ChurchServiceProjector::class)->project($this->loadedRecords($service));
+        $conflict = collect($projection->conflicts)->firstWhere('kind', 'order_inversion');
+        $this->assertNotNull($conflict);
+        if ($supports) {
+            $this->assertStringContainsString('The recording follows OpenLP for this pair.', $conflict['reason']);
+        } else {
+            $this->assertStringNotContainsString('The recording', $conflict['reason']);
+        }
+    }
+
+    /** @return array<string, array{string, bool, bool, bool}> */
+    public static function recordedOrders(): array
+    {
+        return [
+            'complete' => ['full', false, false, true],
+            'short recording' => ['short_partial', false, false, false],
+            'missing one song' => ['full', true, false, false],
+            'timing contradicts section order' => ['full', false, true, false],
+        ];
     }
 
     #[Test]

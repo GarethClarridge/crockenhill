@@ -2199,19 +2199,56 @@ class ChurchServiceProjector
                     $from = 'The first plan';
                     $other = 'The second plan';
                 }
+                $reason = "{$from} places ‘{$titles[$first]}’ before ‘{$titles[$second]}’. {$other} lists them in the opposite order.";
+                $order = $this->recordedPairOrder($groups[$first]['assertions'], $groups[$second]['assertions']);
+                if ($order !== null) {
+                    $supported = $order < 0 ? $from : $other;
+                    $reason .= ' The recording follows '.str_replace('The ', 'the ', $supported).' for this pair.';
+                }
                 $conflicts[] = [
                     'kind' => 'order_inversion',
                     'sources' => [
                         str_replace("\0", ':', (string) $keys[$left]),
                         str_replace("\0", ':', (string) $keys[$right]),
                     ],
-                    'reason' => "{$from} places ‘{$titles[$first]}’ before ‘{$titles[$second]}’. {$other} lists them in the opposite order.",
+                    'reason' => $reason,
                     'canonical_identities' => $inversion,
                 ];
             }
         }
 
         return $conflicts;
+    }
+
+    /**
+     * Report relative order only when one qualifying recording contains both
+     * sections and any timestamps agree with the recorded section positions.
+     *
+     * @param  Collection<int, ChurchServiceItemAssertion>  $first
+     * @param  Collection<int, ChurchServiceItemAssertion>  $second
+     */
+    private function recordedPairOrder(Collection $first, Collection $second): ?int
+    {
+        $observed = fn (ChurchServiceItemAssertion $item): bool => $item->evidence_kind === ChurchServiceEvidenceKind::Observed
+            && $item->sourceRecord->source === ChurchServiceSource::Livestream
+            && $this->livestreamProvesSongDimensions($item->sourceRecord);
+        $left = $first->filter($observed);
+        $right = $second->filter($observed);
+        if ($left->count() !== 1 || $right->count() !== 1) {
+            return null;
+        }
+
+        $a = $left->sole();
+        $b = $right->sole();
+        $order = $a->source_position <=> $b->source_position;
+        if ($order === 0 || $this->sourceRecordKey($a->sourceRecord) !== $this->sourceRecordKey($b->sourceRecord)) {
+            return null;
+        }
+        if ($a->start_seconds !== null && $b->start_seconds !== null && ($a->start_seconds <=> $b->start_seconds) !== $order) {
+            return null;
+        }
+
+        return $order;
     }
 
     /**
