@@ -128,6 +128,58 @@ class ChurchServiceProjectorTest extends TestCase
         );
     }
 
+    #[Test]
+    public function email_lines_stay_between_their_own_shared_songs_even_when_slides_omit_them(): void
+    {
+        $service = ChurchService::factory()->create();
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, [
+            $this->item(1, 'songs', 'First', 'first'),
+            $this->item(2, 'songs', 'Last', 'last'),
+        ]);
+        $this->ingestItems($service, ChurchServiceSource::Email, [
+            $this->item(1, 'custom', 'Welcome', 'welcome'),
+            $this->item(2, 'songs', 'First', 'first'),
+            $this->item(3, 'custom', 'Prayer', 'prayer'),
+            $this->item(4, 'custom', 'Talk', 'talk'),
+            $this->item(5, 'songs', 'Last', 'last'),
+            $this->item(6, 'custom', 'Blessing', 'blessing'),
+        ]);
+
+        $projector = app(ChurchServiceProjector::class);
+        $this->assertSame(
+            ['Welcome', 'First', 'Prayer', 'Talk', 'Last', 'Blessing'],
+            array_column($projector->project($this->loadedRecords($service))->items, 'title'),
+        );
+
+        $this->ingestItems($service, ChurchServiceSource::Livestream, [
+            $this->item(1, 'songs', 'First', 'first'),
+            $this->item(2, 'songs', 'Last', 'last'),
+            $this->item(3, 'songs', 'Encore', 'encore'),
+        ], ChurchServiceEvidenceKind::Observed);
+        $this->assertSame(
+            ['Welcome', 'First', 'Prayer', 'Talk', 'Last', 'Blessing', 'Encore'],
+            array_column($projector->project($this->loadedRecords($service))->items, 'title'),
+        );
+    }
+
+    #[Test]
+    public function crossed_email_anchors_leave_the_slide_order_and_existing_gap_alone(): void
+    {
+        $service = ChurchService::factory()->create();
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, [
+            $this->item(1, 'songs', 'First', 'first'),
+            $this->item(2, 'songs', 'Last', 'last'),
+        ]);
+        $this->ingestItems($service, ChurchServiceSource::Email, [
+            $this->item(1, 'songs', 'Last', 'last'),
+            $this->item(2, 'custom', 'Prayer', 'prayer'),
+            $this->item(3, 'songs', 'First', 'first'),
+        ]);
+
+        $items = app(ChurchServiceProjector::class)->project($this->loadedRecords($service))->items;
+        $this->assertSame(['First', 'Last', 'Prayer'], array_column($items, 'title'));
+    }
+
     /**
      * Service 529 (2026-12-10 rehearsal): the run's sections carry positions but no timings. Items
      * the plan did not have must keep their place in the recording, not fall to the end.

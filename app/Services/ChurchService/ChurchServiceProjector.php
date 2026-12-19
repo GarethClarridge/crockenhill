@@ -63,8 +63,11 @@ class ChurchServiceProjector
      *
      * 11 (2026-12-18): an identified recording supplies the song title ahead of email notes
      * when there is no slide. A recorded "Hymn 900" can join a slide ending in "#900".
+     *
+     * 12 (2026-12-19): keep email-only lines between the items their own plan shares with
+     * the slides or recording, without changing the relative order of either source.
      */
-    public const int PROJECTION_POLICY_VERSION = 11;
+    public const int PROJECTION_POLICY_VERSION = 12;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -1264,6 +1267,68 @@ class ChurchServiceProjector
      * @return list<string>
      */
     private function orderedGroupIdentities(array $groups): array
+    {
+        $order = $this->recordingAndPlanOrder($groups);
+        $fixed = [];
+        $anchors = [];
+        $lines = [];
+
+        foreach ($order as $identity) {
+            $items = $groups[$identity]['assertions'];
+            $emails = $items->filter(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source === ChurchServiceSource::Email);
+            if ($emails->count() === $items->count()) {
+                $lines[$identity] = [count($fixed), $emails];
+
+                continue;
+            }
+
+            foreach ($emails as $email) {
+                $anchors[$this->sourceRecordKey($email->sourceRecord)][] = [$email->source_position, count($fixed)];
+            }
+            $fixed[] = $identity;
+        }
+
+        if ($lines === [] || $anchors === []) {
+            return $order;
+        }
+
+        /*
+         * OpenLP positions take precedence, so a welcome with no slide can land after every
+         * song (1280). Bound its gap using all shared items in the same email. Keep the old
+         * gap when the anchors disagree or the line is already within bounds.
+         */
+        $gaps = array_fill(0, count($fixed) + 1, []);
+        foreach ($lines as $identity => [$gap, $emails]) {
+            $first = 0;
+            $last = count($fixed);
+            foreach ($emails as $email) {
+                foreach ($anchors[$this->sourceRecordKey($email->sourceRecord)] ?? [] as [$position, $index]) {
+                    if ($position < $email->source_position) {
+                        $first = max($first, $index + 1);
+                    } elseif ($position > $email->source_position) {
+                        $last = min($last, $index);
+                    }
+                }
+            }
+            if ($first <= $last) {
+                $gap = max($first, min($gap, $last));
+            }
+            $gaps[$gap][] = $identity;
+        }
+
+        $ordered = [];
+        foreach ($fixed as $index => $identity) {
+            $ordered = [...$ordered, ...$gaps[$index], $identity];
+        }
+
+        return [...$ordered, ...$gaps[count($fixed)]];
+    }
+
+    /**
+     * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}>  $groups
+     * @return list<string>
+     */
+    private function recordingAndPlanOrder(array $groups): array
     {
         $observed = array_keys(array_filter(
             $groups,
