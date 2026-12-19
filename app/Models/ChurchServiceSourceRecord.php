@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Actions\TransferChurchServiceSource;
 use App\Actions\WithdrawRetiredRunEvidence;
 use App\Enums\ChurchServiceSource;
 use App\Services\ChurchService\SourceAdapters\LivestreamSourceAdapter;
@@ -33,6 +34,9 @@ class ChurchServiceSourceRecord extends Model
 {
     /** @use HasFactory<ChurchServiceSourceRecordFactory> */
     use HasFactory;
+
+    /** The format of a withdrawal written for any source ({@see self::isWithdrawal()}). */
+    public const string WITHDRAWAL_FORMAT = 'source-withdrawal';
 
     protected $attributes = [
         'payload_complete' => true,
@@ -104,13 +108,18 @@ class ChurchServiceSourceRecord extends Model
     }
 
     /**
-     * A revision recording that a retired run's livestream evidence is withdrawn
-     * ({@see WithdrawRetiredRunEvidence}). It carries no assertions and no
-     * service content, so it is no evidence: lineage prunes the run's earlier revision.
+     * A revision recording that a source's evidence is withdrawn: a retired run's livestream
+     * ({@see WithdrawRetiredRunEvidence}), or any source moved to another service or set aside
+     * ({@see TransferChurchServiceSource}). It carries no assertions and no service content, so it
+     * is no evidence: lineage prunes the earlier revision.
      */
     public function isWithdrawal(): bool
     {
-        return ($this->processing_fingerprint['format'] ?? null) === LivestreamSourceAdapter::WITHDRAWAL_FORMAT;
+        return in_array(
+            $this->processing_fingerprint['format'] ?? null,
+            [LivestreamSourceAdapter::WITHDRAWAL_FORMAT, self::WITHDRAWAL_FORMAT],
+            true,
+        );
     }
 
     /** @return HasMany<ChurchServiceMergeProposal, $this> */

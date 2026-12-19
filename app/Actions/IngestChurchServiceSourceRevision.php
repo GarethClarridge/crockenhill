@@ -63,11 +63,15 @@ class IngestChurchServiceSourceRevision
                     ->lockForUpdate()
                     ->firstOrFail();
 
+                // A key belongs to one service at a time. A lineage withdrawn from another
+                // service ({@see TransferChurchServiceSource}) no longer claims it.
                 $claimedElsewhere = ChurchServiceSourceRecord::query()
                     ->where('source', $revision->source->value)
                     ->where('source_key_hash', ChurchServiceSourceKey::identity($revision->sourceKey))
                     ->where('church_service_id', '!=', $lockedService->getKey())
-                    ->exists();
+                    ->get()
+                    ->groupBy('church_service_id')
+                    ->contains(fn (Collection $lineage): bool => $this->lineageInspector->activeLeaf($lineage, $lineage)?->isWithdrawal() !== true);
 
                 if ($claimedElsewhere) {
                     throw new RuntimeException('A source revision key is already attached to a different church service.');
