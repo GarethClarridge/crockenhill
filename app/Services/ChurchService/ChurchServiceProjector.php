@@ -95,8 +95,11 @@ class ChurchServiceProjector
      * 21 (2026-12-19): an email song resolved by a bare name that is also the
      * witnessed song's title or first line joins it beside an agreed
      * neighbour; an uncatalogued birthday song is not in the song list.
+     *
+     * 22 (2026-12-19): two plans ordering items differently ask nothing when
+     * one qualifying recording places both items of every disputed pair.
      */
-    public const int PROJECTION_POLICY_VERSION = 21;
+    public const int PROJECTION_POLICY_VERSION = 22;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -2312,6 +2315,9 @@ class ChurchServiceProjector
                 }
 
                 [$first, $second] = $inversion;
+                if ($this->recordingOrdersEveryInversion($sequences[$keys[$left]], $sequences[$keys[$right]], $groups)) {
+                    continue;
+                }
                 $from = $labels[$keys[$left]];
                 $other = $labels[$keys[$right]];
                 if ($from === $other) {
@@ -2368,6 +2374,30 @@ class ChurchServiceProjector
         }
 
         return $order;
+    }
+
+    /**
+     * Whether one qualifying recording places both items of every pair the two plans order
+     * differently. The projection already lists recorded items in the recording's order, so the
+     * plans' disagreement is settled by what happened and asks the reviewer nothing.
+     *
+     * @param  array<string, int>  $left
+     * @param  array<string, int>  $right
+     * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>}>  $groups
+     */
+    private function recordingOrdersEveryInversion(array $left, array $right, array $groups): bool
+    {
+        $shared = array_keys(array_intersect_key($left, $right));
+        foreach ($shared as $index => $one) {
+            foreach (array_slice($shared, $index + 1) as $two) {
+                if (($left[$one] <=> $left[$two]) !== ($right[$one] <=> $right[$two])
+                    && $this->recordedPairOrder($groups[$one]['assertions'], $groups[$two]['assertions']) === null) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /**

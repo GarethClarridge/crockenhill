@@ -129,7 +129,7 @@ class ChurchServiceProjectorTest extends TestCase
     }
 
     #[Test]
-    public function joining_a_reading_keeps_the_review_flag_for_conflicting_plan_order(): void
+    public function joining_a_reading_lets_the_recording_settle_conflicting_plan_order(): void
     {
         $service = ChurchService::factory()->create();
         $reference = 'Genesis 8:13-22, 9:1-17';
@@ -146,15 +146,17 @@ class ChurchServiceProjectorTest extends TestCase
 
         $projection = app(ChurchServiceProjector::class)->project($this->loadedRecords($service));
         $this->assertCount(2, $projection->items);
-        $this->assertContains('order_inversion', array_column($projection->conflicts, 'kind'));
-        $conflict = collect($projection->conflicts)->firstWhere('kind', 'order_inversion');
-        $this->assertStringContainsString('The email places ‘Genesis 8:13-22, 9:1-17’ before ‘Harvest’.', $conflict['reason']);
-        $this->assertStringContainsString('The recording follows the email for this pair.', $conflict['reason']);
+        $this->assertNotContains('order_inversion', array_column($projection->conflicts, 'kind'));
+        $this->assertSame([$reference, 'Harvest'], array_column($projection->items, 'title'));
     }
 
+    /**
+     * Two plans disagreeing about order is settled by the recording when it places both items: the
+     * projection already shows the recorded order, so the question asked for nothing it would use.
+     */
     #[Test]
     #[DataProvider('recordedOrders')]
-    public function a_recording_can_explain_but_never_clear_a_plan_inversion(string $grade, bool $missing, bool $contradictoryTimes, bool $supports): void
+    public function a_recording_that_places_both_items_settles_a_plan_inversion(string $grade, bool $missing, bool $contradictoryTimes, bool $settles): void
     {
         $service = ChurchService::factory()->create();
         $first = $this->item(1, 'songs', 'Grace', 'grace');
@@ -171,10 +173,10 @@ class ChurchServiceProjectorTest extends TestCase
 
         $projection = app(ChurchServiceProjector::class)->project($this->loadedRecords($service));
         $conflict = collect($projection->conflicts)->firstWhere('kind', 'order_inversion');
-        $this->assertNotNull($conflict);
-        if ($supports) {
-            $this->assertStringContainsString('The recording follows OpenLP for this pair.', $conflict['reason']);
+        if ($settles) {
+            $this->assertNull($conflict);
         } else {
+            $this->assertNotNull($conflict);
             $this->assertStringNotContainsString('The recording', $conflict['reason']);
         }
     }
@@ -188,6 +190,28 @@ class ChurchServiceProjectorTest extends TestCase
             'missing one song' => ['full', true, false, false],
             'timing contradicts section order' => ['full', false, true, false],
         ];
+    }
+
+    #[Test]
+    public function an_inversion_the_recording_does_not_place_keeps_the_question(): void
+    {
+        $service = ChurchService::factory()->create();
+        $grace = $this->item(1, 'songs', 'Grace', 'grace');
+        $glory = $this->item(2, 'songs', 'Glory', 'glory');
+        $bread = $this->item(3, 'songs', 'Bread', 'bread');
+        $wine = $this->item(4, 'songs', 'Wine', 'wine');
+        $this->ingestItems($service, ChurchServiceSource::Email, [$grace, $glory, $bread, $wine]);
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, [
+            [...$glory, 'position' => 1], [...$grace, 'position' => 2], [...$wine, 'position' => 3], [...$bread, 'position' => 4],
+        ]);
+        $this->ingestItems($service, ChurchServiceSource::Livestream, [
+            [...$glory, 'position' => 1], [...$grace, 'position' => 2], [...$bread, 'position' => 3],
+        ], ChurchServiceEvidenceKind::Observed);
+
+        $projection = app(ChurchServiceProjector::class)->project($this->loadedRecords($service));
+        $conflict = collect($projection->conflicts)->firstWhere('kind', 'order_inversion');
+        $this->assertNotNull($conflict);
+        $this->assertStringContainsString('The recording follows OpenLP for this pair.', $conflict['reason']);
     }
 
     #[Test]
