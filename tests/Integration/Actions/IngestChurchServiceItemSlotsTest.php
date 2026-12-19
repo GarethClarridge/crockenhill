@@ -40,6 +40,31 @@ class IngestChurchServiceItemSlotsTest extends TestCase
     }
 
     #[Test]
+    public function a_matched_talk_distinguishes_the_prayers_on_either_side(): void
+    {
+        $service = $this->service();
+
+        $this->openLp($service, ['First', 'Second']);
+        $this->livestream($service, ['First', ['prayer', 'Prayer of confession'], ['short_talk', 'The sea'], ['prayer', 'Prayer of thanksgiving'], 'Second']);
+        $this->email($service, ['First', ['prayer', 'Prayer one'], ['short_talk', 'Children’s focus'], ['prayer', 'Prayer two'], 'Second']);
+
+        $this->assertApplied($service, ['First Song', 'Prayer of confession', 'The sea', 'Prayer of thanksgiving', 'Second Song']);
+    }
+
+    #[Test]
+    public function a_matched_talk_does_not_resolve_two_prayers_on_the_same_side(): void
+    {
+        $service = $this->service();
+
+        $this->openLp($service, ['First', 'Second']);
+        $this->livestream($service, ['First', ['prayer', 'Confession'], ['prayer', 'Thanksgiving'], ['short_talk', 'The sea'], 'Second']);
+        $this->email($service, ['First', ['prayer', 'Prayer one'], ['short_talk', 'Children’s focus'], ['prayer', 'Prayer two'], 'Second']);
+
+        $this->assertContains('Prayer one', $this->projectedTitles($service));
+        $this->assertContains('Prayer two', $this->projectedTitles($service));
+    }
+
+    #[Test]
     public function bare_email_labels_join_the_recorded_sections_and_take_their_titles(): void
     {
         $service = $this->service();

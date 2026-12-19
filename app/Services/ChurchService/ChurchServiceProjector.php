@@ -72,8 +72,11 @@ class ChurchServiceProjector
      *
      * 14 (2026-12-19): a spelling variant at an unlabelled end can join when the rest
      * of the list agrees. Contradictory explicit hymn numbers prevent a title or slot join.
+     *
+     * 15 (2026-12-19): use newly matched sections as boundaries when checking
+     * remaining planned items against a full recording.
      */
-    public const int PROJECTION_POLICY_VERSION = 14;
+    public const int PROJECTION_POLICY_VERSION = 15;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -505,7 +508,12 @@ class ChurchServiceProjector
 
         $workingGroups = $this->joinHeardReadingsToPlannedReadings($workingGroups);
         $workingGroups = $this->joinPlannedSongsToTheirSlots($workingGroups, $records);
-        $workingGroups = $this->joinPlannedItemsToTheirSlots($workingGroups, $records);
+        // A matched talk can separate two otherwise ambiguous prayers. Each
+        // successful pass removes at least one group and creates no new ones.
+        do {
+            $previousCount = count($workingGroups);
+            $workingGroups = $this->joinPlannedItemsToTheirSlots($workingGroups, $records);
+        } while (count($workingGroups) < $previousCount);
 
         /** @var array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}> $groups */
         $groups = [];
