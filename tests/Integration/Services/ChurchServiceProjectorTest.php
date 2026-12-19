@@ -129,6 +129,57 @@ class ChurchServiceProjectorTest extends TestCase
     }
 
     #[Test]
+    public function a_labelled_email_reading_joins_the_recorded_passage_without_displaying_reader_notes(): void
+    {
+        $service = ChurchService::factory()->create();
+        $line = 'Bible Reading: Luke 24:1-12 (Joanne to read at church)';
+        $this->ingestItems($service, ChurchServiceSource::Email, [
+            [...$this->item(1, 'bibles', $line, $line), 'section_type' => 'bible_reading'],
+        ]);
+        $this->ingestItems($service, ChurchServiceSource::Livestream, [
+            [...$this->item(1, 'bibles', 'Bible reading', 'luke 24'), 'section_type' => 'bible_reading', 'scripture_reference' => 'Luke 24:1-12'],
+        ], ChurchServiceEvidenceKind::Observed);
+
+        $items = app(ChurchServiceProjector::class)->project($this->loadedRecords($service))->items;
+        $this->assertSame(['Luke 24:1-12'], array_column($items, 'title'));
+        $this->assertSame($line, $items[0]['source_title']);
+        $this->assertSame(ChurchServiceOccurrenceState::PlannedAndObserved->value, $items[0]['occurrence_state']);
+    }
+
+    #[Test]
+    #[DataProvider('readingLabels')]
+    public function reading_labels_require_one_unambiguous_passage(string $label, bool $repeat, bool $joins): void
+    {
+        $service = ChurchService::factory()->create();
+        $this->ingestItems($service, ChurchServiceSource::Email, [
+            [...$this->item(1, 'bibles', $label, $label), 'section_type' => 'bible_reading'],
+        ]);
+        $reading = [...$this->item(1, 'bibles', 'Old Testament', 'genesis 48'), 'section_type' => 'bible_reading', 'scripture_reference' => 'Genesis 48'];
+        $heard = [$reading];
+        if ($repeat) {
+            $heard[] = [...$reading, 'position' => 2, 'title' => 'Second reading', 'canonical_identity' => 'repeat'];
+        }
+        $this->ingestItems($service, ChurchServiceSource::Livestream, $heard, ChurchServiceEvidenceKind::Observed);
+
+        $items = app(ChurchServiceProjector::class)->project($this->loadedRecords($service))->items;
+        $this->assertCount(count($heard) + ($joins ? 0 : 1), $items);
+        $this->assertContains($joins ? 'Genesis 48:1-22' : $label, array_column($items, 'title'));
+    }
+
+    /** @return array<string, array{string, bool, bool}> */
+    public static function readingLabels(): array
+    {
+        return [
+            'chapter around the planned passage' => ['Bible reading: Genesis 48:1-22 (reader tbc)', false, true],
+            'repeated chapter' => ['Reading: Genesis 48:1-22', true, false],
+            'different chapter' => ['Reading: Genesis 49:1-22', false, false],
+            'generic label' => ['Bible reading', false, false],
+            'second reference' => ['Bible reading: Genesis 48 (or 49)', false, false],
+            'uncertain' => ['Bible reading: Genesis 48 ??', false, false],
+        ];
+    }
+
+    #[Test]
     public function email_lines_stay_between_their_own_shared_songs_even_when_slides_omit_them(): void
     {
         $service = ChurchService::factory()->create();

@@ -66,8 +66,11 @@ class ChurchServiceProjector
      *
      * 12 (2026-12-19): keep email-only lines between the items their own plan shares with
      * the slides or recording, without changing the relative order of either source.
+     *
+     * 13 (2026-12-19): a passage written only in a labelled email reading can identify
+     * a unique recorded reading. Preserve reader notes in the source title.
      */
-    public const int PROJECTION_POLICY_VERSION = 12;
+    public const int PROJECTION_POLICY_VERSION = 13;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -702,7 +705,63 @@ class ChurchServiceProjector
             }
         }
 
+        // Structured references have first claim. A label alone cannot disambiguate
+        // repeated readings or competing plans for the same recorded passage.
+        $labels = [];
+        $recordings = [];
+        foreach ($workingGroups as $index => $group) {
+            $items = $group['assertions'];
+            if (count($items) === 1 && ($label = $this->emailReadingPassage($items[0])) !== null) {
+                $labels[$index] = $label;
+            }
+            $reference = $readingOf($group, ChurchServiceEvidenceKind::Observed);
+            if ($reference !== null) {
+                $recordings[$index] = $reference;
+            }
+        }
+
+        $candidates = [];
+        foreach ($labels as $index => $label) {
+            foreach ($recordings as $recorded => $passage) {
+                if ($this->scriptureResolver->referencesAgree($label, $passage)) {
+                    $candidates[$index][] = $recorded;
+                }
+            }
+        }
+        $counts = array_count_values(array_merge(...array_values($candidates)));
+        foreach ($candidates as $index => $matches) {
+            if (count($matches) !== 1 || $counts[$matches[0]] !== 1) {
+                continue;
+            }
+            $target = $matches[0];
+            $recording = $workingGroups[$target];
+            $workingGroups[$target] = [
+                'assertions' => [...$recording['assertions'], $workingGroups[$index]['assertions'][0]],
+                'base_identity' => $recording['base_identity'],
+                'created_index' => $recording['created_index'],
+                'match_method' => 'email_reading_passage',
+                'match_tier' => 2,
+            ];
+            unset($workingGroups[$index]);
+        }
+
         return array_values($workingGroups);
+    }
+
+    private function emailReadingPassage(ChurchServiceItemAssertion $item): ?string
+    {
+        if ($item->sourceRecord->source !== ChurchServiceSource::Email
+            || $item->section_type !== ServiceSectionType::BibleReading
+            || $this->strongIdentity($item) !== null) {
+            return null;
+        }
+
+        $pattern = '/^(?:main )?(?:bible )?(?:reading|verses from)\s*:?\s+((?:[123] )?[a-z]+ \d+(?::\d+)?(?:[-–](?:\d+:)?\d+)?)(?:\s+\([^()\d]*\))?$/iu';
+        if (! preg_match($pattern, Str::squish($item->title), $matches)) {
+            return null;
+        }
+
+        return $this->scriptureResolver->normalizeAll($matches[1]) !== null ? $matches[1] : null;
     }
 
     /**
@@ -1562,7 +1621,9 @@ class ChurchServiceProjector
             'type' => $type,
             'section_type' => $sectionType,
             'source' => $selected->sourceRecord->source->value,
-            'title' => $this->projectedTitle($selected, $assertions),
+            'title' => $group['match_method'] === 'email_reading_passage'
+                ? ($this->emailReadingPassage($selected) ?? $selected->title)
+                : $this->projectedTitle($selected, $assertions),
             'source_title' => $sourceTitle,
             'openlp_search_title' => $this->openLpSearchTitle($assertions),
             'song_id' => $this->authoritativeSongId($assertions),
@@ -1811,6 +1872,7 @@ class ChurchServiceProjector
         $sentence = match ($method) {
             'sole_source' => "Only {$source} asserted this item; no other active source corroborates it.",
             'song_identity' => "Matched across {$others} other source assertion(s) by song identity.",
+            'email_reading_passage' => 'The email reading names a unique recorded passage.',
             'scripture_reference' => "Matched across {$others} other source assertion(s) by normalised scripture reference.",
             'anchored_title' => "Matched across {$others} other source assertion(s) by a compatible title inside the same plan anchor.",
             'anchored_position' => "Matched across {$others} other source assertion(s) by compatible position inside the same anchor window.",
