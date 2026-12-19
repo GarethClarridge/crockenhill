@@ -638,6 +638,8 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                         'candidate_id' => $candidateId,
                         ...($corpusGeneration === null ? [] : ['corpus_generation' => $corpusGeneration]),
                         'processing_id' => $this->processingLog->processing_id,
+                        ...($section->section_type === ServiceSectionType::ShortTalk
+                            ? ['source_file_hash' => $this->processingLog->stagedSourceFileHash()] : []),
                         'media_signature' => $section->mediaSignature(),
                         'media_processing' => MediaProcessingVersion::signature(),
                         'audio_treatment' => $media->audio,

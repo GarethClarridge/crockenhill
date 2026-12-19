@@ -1002,7 +1002,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
             'media-processing.speaker_identification.enabled' => false,
         ]);
-        $run = MediaProcessingLog::factory()->livestream()->processing()->create(['source_file_path' => 'source.mp4']);
+        $run = MediaProcessingLog::factory()->livestream()->processing()->create(['source_file_path' => 'source.mp4', 'file_hash' => hash('sha256', 'source')]);
         $sermon = Sermon::factory()->create(['video_file_path' => 'sermons/old.mp4', 'audio_file_path' => 'sermons/old.mp3']);
         Storage::disk('public')->put('sermons/old.mp4', 'released video');
         Storage::disk('public')->put('sermons/old.mp3', 'released audio');
@@ -1061,6 +1061,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $cut = $talk->metadata->raw['publication_candidate_extraction'];
         $this->assertStringContainsString('/'.$cut['candidate_id'].'/', $talk->extracted_video_path);
         $this->assertStringContainsString('/'.$cut['candidate_id'].'/', $talk->extracted_audio_path);
+        $this->assertSame(hash('sha256', 'source'), $cut['source_file_hash']);
         $this->assertSame('uncertain_speech', $cut['talk_speech_change']['reason']);
         $this->assertSame('lost', $cut['talk_speech_change']['changes'][0]['direction']);
         $this->assertEquals(425, $cut['talk_speech_change']['changes'][0]['end']);
