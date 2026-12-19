@@ -24,12 +24,14 @@ use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\ChurchService\SectionPublication\SongPublicationHandler;
+use App\Services\ChurchService\SectionPublication\TalkSpeechChange;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\TalkReadingPairing;
 use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Media\Audio\AudioTreatmentSettings;
+use App\Services\Media\Audio\ServiceTranscriptReader;
 use App\Services\Media\RecordedVideoOutput;
 use App\Services\Media\Video\VideoExtractionService;
 use App\Services\Processing\ProcessingRunFailureHandler;
@@ -302,7 +304,15 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             // This must happen before status checks because afterExtraction may
             // enrich the section with data needed for approval review.
             try {
-                $this->extractCandidateMediaIfNeeded($section, $handler, $videoExtractor, $storageHelper);
+                if (! $this->extractCandidateMediaIfNeeded($section, $handler, $videoExtractor, $storageHelper)) {
+                    $section->metadata = ServiceSectionMetadata::fromArray([
+                        ...($section->metadata?->toArray() ?? []),
+                        'publication_candidate_extraction_blocked' => ['reason' => 'source_missing'],
+                    ]);
+                    $this->saveSectionIfDirty($section);
+
+                    continue;
+                }
             } catch (OutputEdgeTimingsMissing $exception) {
                 $section->metadata = ServiceSectionMetadata::fromArray([
                     ...($section->metadata?->toArray() ?? []),
@@ -333,6 +343,16 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             }
             $metadata = $section->metadata?->toArray() ?? [];
             unset($metadata['publication_candidate_extraction_blocked']);
+            if ($this->isMovedPublishedTalk($section)) {
+                $released = $metadata['moved_from']['extraction'] ?? null;
+                $cut = $metadata['publication_candidate_extraction'];
+                $metadata['publication_candidate_extraction']['talk_speech_change'] = app(TalkSpeechChange::class)->assess(
+                    $this->processingLog,
+                    is_array($released) ? $released : [],
+                    $cut,
+                    app(ServiceTranscriptReader::class)->tryRead($this->processingLog),
+                );
+            }
             $section->metadata = ServiceSectionMetadata::fromArray($metadata);
             $handler->afterExtraction($section);
 
@@ -461,19 +481,28 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         }
     }
 
+    private function isMovedPublishedTalk(ServiceSection $section): bool
+    {
+        return $section->section_type === ServiceSectionType::ShortTalk
+            && $section->publication_status === ServiceSectionPublicationStatus::Published
+            && $section->published_sermon_id !== null
+            && is_array($section->metadata?->raw['moved_from'] ?? null);
+    }
+
+    /** Returns false when the source for a replacement is missing. */
     private function extractCandidateMediaIfNeeded(
         ServiceSection $section,
         SectionPublicationHandler $handler,
         VideoExtractionService $videoExtractor,
         StorageAdapterHelper $storageHelper
-    ): void {
+    ): bool {
         $cutPlans = app(CueSafeExtractionPlan::class);
         if ($this->shouldReuseExtractedMedia($section, $handler)) {
             // Provenance written before cuts were recorded has no segments to judge.
             $candidate = $section->metadata?->raw['publication_candidate_extraction'] ?? [];
             $recorded = $candidate['segments'] ?? null;
             if (! is_array($recorded)) {
-                return;
+                return true;
             }
             $recorded = PublicationCandidate::canonicalSegments($recorded);
             // The bounds and media version match, but the cut also follows the transcript,
@@ -482,12 +511,17 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             if (PublicationCandidate::sameMediaPlan($candidate, $planned)) {
                 $this->refuseInvalidCut($section, $recorded, $planned['cue_edge_widening']);
 
-                return;
+                return true;
             }
         }
 
+        $replacement = $this->isMovedPublishedTalk($section);
         $sourceFilePath = $this->processingLog->source_file_path;
         if (! is_string($sourceFilePath) || $sourceFilePath === '') {
+            if ($replacement) {
+                return false;
+            }
+
             throw new \RuntimeException('Cannot prepare section candidates: missing source video path');
         }
 
@@ -496,6 +530,10 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
         if ($isS3TempDisk) {
             if (! Storage::disk($tempDisk)->exists($sourceFilePath)) {
+                if ($replacement) {
+                    return false;
+                }
+
                 throw new \RuntimeException('Cannot prepare section candidates: source video not found on temp disk');
             }
 
@@ -508,6 +546,10 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
         } else {
             $localSourcePath = Storage::disk($tempDisk)->path($sourceFilePath);
             if (! file_exists($localSourcePath)) {
+                if ($replacement) {
+                    return false;
+                }
+
                 throw new \RuntimeException('Cannot prepare section candidates: source video file not found');
             }
         }
@@ -545,7 +587,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             $candidateId = (string) Str::uuid();
             $directory = $this->candidateAudioDirectory($section);
             $corpusGeneration = $this->processingLog->corpusRerunOutputGeneration();
-            if ($corpusGeneration !== null) {
+            if ($corpusGeneration !== null || $replacement) {
                 $directory .= '/'.$candidateId;
             }
 
@@ -559,7 +601,8 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
 
                 Storage::disk($this->candidateDisk())->put($videoStoragePath, $videoReadStream);
                 fclose($videoReadStream);
-                $outputs->record($this->processingLog, 'section_'.$section->id, $this->candidateDisk(), $videoStoragePath, $provenance);
+                $key = ($replacement ? 'talk_replacement_' : 'section_').$section->id;
+                $outputs->record($this->processingLog, $key, $this->candidateDisk(), $videoStoragePath, $provenance);
             }
 
             $section->extracted_video_path = $withVideo ? $videoStoragePath : null;
@@ -617,6 +660,8 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                 $storageHelper->cleanupTempFile($instrumentsPath);
             }
         }
+
+        return true;
     }
 
     /**

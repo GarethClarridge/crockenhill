@@ -27,6 +27,7 @@ use App\Models\ChurchServiceItem;
 use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
+use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\SongVideo;
@@ -984,6 +985,85 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         );
 
         $this->assertSame('completed', HistoricImportNestedJob::query()->sole()->state);
+    }
+
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function a_moved_talk_stages_its_assessment_without_replacing_the_release(bool $hasSource): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+        Bus::fake([AutoPublishServiceSection::class]);
+        config([
+            'media-processing.storage.temp_disk' => 'local',
+            'media-processing.storage.sermon_disk' => 'public',
+            'media-processing.section_publishing.enabled' => true,
+            'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
+            'media-processing.speaker_identification.enabled' => false,
+        ]);
+        $run = MediaProcessingLog::factory()->livestream()->processing()->create(['source_file_path' => 'source.mp4']);
+        $sermon = Sermon::factory()->create(['video_file_path' => 'sermons/old.mp4', 'audio_file_path' => 'sermons/old.mp3']);
+        Storage::disk('public')->put('sermons/old.mp4', 'released video');
+        Storage::disk('public')->put('sermons/old.mp3', 'released audio');
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'status' => ServiceSectionStatus::Identified,
+            'confidence' => 0.99,
+            'needs_manual_review' => false,
+            'publication_status' => ServiceSectionPublicationStatus::Published,
+            'published_sermon_id' => $sermon->id,
+            'extracted_video_path' => 'sermons/old.mp4',
+            'extracted_audio_path' => 'sermons/old.mp3',
+            'start_time' => 120.0,
+            'end_time' => 420.0,
+            'metadata' => ['moved_from' => [
+                'published_sermon_id' => $sermon->id,
+                'extraction' => ['processing_id' => $run->processing_id, 'segments' => [['start_time' => 120, 'end_time' => 425]]],
+            ]],
+        ]);
+        $key = 'section_'.$talk->id;
+        $run->writeProcessingMetadata(static fn (array $data): array => [...$data, 'media_outputs' => [$key => ['path' => 'sermons/old.mp4']]]);
+        $extractor = $this->createMock(VideoExtractionService::class);
+        if ($hasSource) {
+            Storage::disk('local')->put('source.mp4', 'source');
+            Storage::disk('local')->put('temp/video.mp4', 'candidate');
+            $extractor->expects($this->once())->method('extractMedia')->willReturn(new ExtractedMedia('temp/video.mp4', 'temp/audio.mp3'));
+            $extractor->expects($this->once())->method('storePublicAudio')->willReturnCallback(
+                static function (string $source, string $name, string $disk, string $directory): array {
+                    Storage::disk($disk)->put($directory.'/'.$name, 'candidate audio');
+
+                    return ['audio_path' => $directory.'/'.$name];
+                }
+            );
+        } else {
+            $extractor->expects($this->never())->method('extractMedia');
+        }
+
+        $this->prepare($run, $extractor);
+
+        $talk->refresh();
+        $this->assertSame($sermon->id, $talk->published_sermon_id);
+        $this->assertSame(ServiceSectionPublicationStatus::Published, $talk->publication_status);
+        $this->assertSame('released video', Storage::disk('public')->get($sermon->refresh()->video_file_path));
+        $this->assertSame('released audio', Storage::disk('public')->get($sermon->audio_file_path));
+        $this->assertSame('sermons/old.mp4', $run->refresh()->processing_metadata->toArray()['media_outputs'][$key]['path']);
+        Bus::assertNotDispatched(AutoPublishServiceSection::class);
+        if (! $hasSource) {
+            $this->assertSame('source_missing', $talk->metadata->raw['publication_candidate_extraction_blocked']['reason']);
+            $this->assertSame('sermons/old.mp4', $talk->extracted_video_path);
+
+            return;
+        }
+
+        $this->assertSame($talk->extracted_video_path, $run->processing_metadata->toArray()['media_outputs']['talk_replacement_'.$talk->id]['path']);
+        $cut = $talk->metadata->raw['publication_candidate_extraction'];
+        $this->assertStringContainsString('/'.$cut['candidate_id'].'/', $talk->extracted_video_path);
+        $this->assertStringContainsString('/'.$cut['candidate_id'].'/', $talk->extracted_audio_path);
+        $this->assertSame('uncertain_speech', $cut['talk_speech_change']['reason']);
+        $this->assertSame('lost', $cut['talk_speech_change']['changes'][0]['direction']);
+        $this->assertEquals(425, $cut['talk_speech_change']['changes'][0]['end']);
     }
 
     #[Test]
