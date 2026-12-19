@@ -20,6 +20,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\ChurchServiceReconciliationDispatcher;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
+use App\Services\ChurchService\Structure\SilenceSnapService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
@@ -90,6 +91,51 @@ class ChurchServiceReconciliationDispatcherTest extends TestCase
         $this->assertSame(0, $dispatch());
         Storage::disk('local')->put($path, 'changed');
         $this->assertSame(1, $dispatch());
+    }
+
+    #[Test]
+    public function only_the_exact_reading_settled_inside_the_following_sermon_can_skip_detection(): void
+    {
+        config(['media-processing.storage.service_artifact_disk' => 'local']);
+        Storage::fake('local');
+        $service = ChurchService::factory()->create();
+        $song = ChurchServiceItem::factory()->for($service)->song()->create(['position' => 1, 'song_id' => Song::factory(), 'title' => 'Grace']);
+        $reading = ChurchServiceItem::factory()->for($service)->bible()->create(['position' => 2, 'title' => 'Philippians 4:4-9']);
+        $sermon = ChurchServiceItem::factory()->for($service)->create(['position' => 3, 'section_type' => 'sermon', 'title' => 'Peace']);
+        $path = 'service-transcripts/service.json';
+        Storage::disk('local')->put($path, 'original');
+        $input = json_encode([
+            'source' => ['church_service_id' => $service->id, 'transcript_path' => $path, 'transcript_hash' => hash('sha256', 'original')],
+            'validation_context' => ['recording_omits_songs' => false],
+            'oos_items' => [['id' => $song->id, 'position' => 1, 'type' => 'song', 'title' => 'Grace', 'song_id' => $song->song_id]],
+        ], JSON_THROW_ON_ERROR);
+        Storage::disk('local')->put('ensemble.json', $input);
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create(['church_service_id' => $service->id]);
+        $common = ['media_processing_log_id' => $run->id, 'needs_manual_review' => false];
+        ServiceSection::factory()->create([...$common, 'section_order' => 1, 'section_type' => 'song', 'church_service_item_id' => $song->id]);
+        ServiceSection::factory()->create([...$common, 'section_order' => 2, 'section_type' => 'sermon', 'title' => $sermon->title, 'start_time' => 100, 'end_time' => 1800]);
+        $gate = app(EnsembleReviewGate::class);
+        $merged = SilenceSnapService::interruptionNote('bible_reading', 215, 280);
+        $settled = SilenceSnapService::settledByEvidenceNote('bible_reading', 215, 280, 'Philippians 4:4-9 lies within the preached passage, Philippians 4:4-9');
+        $check = function (array $notes) use ($gate, $run, $path, $input): bool {
+            $evidence = [
+                'attempt_id' => 'first', 'artifact_disk' => 'local', 'input_path' => 'ensemble.json', 'input_hash' => hash('sha256', $input),
+                'composition' => ['validation_passed' => true, 'degraded' => false, 'disputes' => [], 'structure' => ['sections' => [
+                    ['type' => 'sermon', 'start_time' => 100, 'end_time' => 1800, 'sermon_reference' => 'Philippians 4:4-9', 'notes' => $notes],
+                ]]],
+            ];
+            $metadata = ['service_transcript_path' => $path, 'service_structure_ensemble' => [$evidence]];
+            $metadata['service_structure_projection'] = $gate->projectionProvenance($metadata);
+            $run->processing_metadata = $metadata;
+            $this->assertFalse($gate->inputIsCurrent($run, $evidence));
+
+            return $gate->emailNeedsNoNewDetection($run, $evidence);
+        };
+
+        $this->assertFalse($check([$merged]));
+        $this->assertTrue($check([$merged, $settled]));
+        $reading->update(['title' => 'Philippians 4:4-8']);
+        $this->assertFalse($check([$merged, $settled]));
     }
 
     #[Test]

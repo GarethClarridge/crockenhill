@@ -12,6 +12,8 @@ use App\Models\ChurchServiceItem;
 use App\Models\ChurchServiceItemAssertion;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
+use App\Models\ServiceSection;
+use App\Services\Scripture\ScriptureReferenceResolver;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
@@ -355,7 +357,7 @@ class EnsembleReviewGate
         }
 
         $last = -1;
-        foreach ($current as $item) {
+        foreach ($current as $index => $item) {
             $old = $prior[$item['id']] ?? null;
             if ($old !== null && $old['type'] !== $item['type']) {
                 return false;
@@ -376,6 +378,14 @@ class EnsembleReviewGate
                 $matches = $sections->where('section_type', ServiceSectionType::from($item['type']))->whereStrict('title', $item['title']);
             }
 
+            if ($old === null && $item['type'] === ServiceSectionType::BibleReading->value
+                && ($current[$index + 1]['type'] ?? null) === ServiceSectionType::Sermon->value
+                && count(array_keys(array_column($current, 'type'), ServiceSectionType::BibleReading->value, true)) === 1
+                && ! $sections->contains('section_type', ServiceSectionType::BibleReading)
+                && $this->settledInsideSermon($item['title'], $composition['structure']['sections'] ?? [], $sections->where('section_type', ServiceSectionType::Sermon)->all())) {
+                continue;
+            }
+
             $match = $matches->first();
             if ($match === null || $matches->count() !== 1 || $match->section_order <= $last) {
                 return false;
@@ -384,6 +394,40 @@ class EnsembleReviewGate
         }
 
         return true;
+    }
+
+    /**
+     * A verse mentioned in preaching does not establish a reading. Require
+     * the exact settlement that SilenceSnapService wrote for this interval.
+     *
+     * @param  array<int, array<string, mixed>>  $composition
+     * @param  array<int, ServiceSection>  $sermons
+     */
+    private function settledInsideSermon(string $reading, array $composition, array $sermons): bool
+    {
+        $banked = array_filter($composition, static fn (array $section): bool => ($section['type'] ?? null) === 'sermon');
+        if (count($sermons) !== 1 || count($banked) !== 1) {
+            return false;
+        }
+
+        $section = reset($sermons);
+        $sermon = reset($banked);
+        $notes = $sermon['notes'] ?? [];
+        $reference = $sermon['sermon_reference'] ?? null;
+        if (! is_string($reference) || ! app(ScriptureReferenceResolver::class)->referenceContains($reference, $reading)
+            || abs($section->start_time - $sermon['start_time']) > 0.01 || abs($section->end_time - $sermon['end_time']) > 0.01) {
+            return false;
+        }
+
+        $interruptions = SilenceSnapService::mergedInterruptions($notes);
+        if (count($interruptions) !== 1) {
+            return false;
+        }
+
+        [$type, $start, $end] = $interruptions[0];
+
+        return $type === 'bible_reading' && $section->start_time < $start && $start < $end && $end < $section->end_time
+            && in_array(SilenceSnapService::settledByEvidenceNote($type, $start, $end, "{$reading} lies within the preached passage, {$reference}"), $notes, true);
     }
 
     /**
