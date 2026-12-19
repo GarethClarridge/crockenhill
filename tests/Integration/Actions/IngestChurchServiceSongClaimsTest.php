@@ -13,6 +13,7 @@ use App\Models\ChurchService;
 use App\Models\ChurchServiceMergeProposal;
 use App\Models\Song;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
+use App\Services\ChurchService\ChurchServiceProjector;
 use App\Support\CanonicalJson;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -313,6 +314,66 @@ class IngestChurchServiceSongClaimsTest extends TestCase
         $mismatch = collect($this->pendingProposal($service)->conflicts)->firstWhere('kind', 'corroboration_mismatch');
         $this->assertStringContainsString('Middle', $mismatch['reason']);
         $this->assertStringNotContainsString('as song', $mismatch['reason']);
+    }
+
+    #[Test]
+    public function a_refrain_cannot_override_a_numbered_song_or_another_catalogue_title(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $phrase = 'What a faithful God have I';
+        $this->songs['Middle']->update(['lyrics_plain' => "{$phrase}\n{$phrase}", 'praise_number' => '150']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ["NIP '{$phrase}'", null], ['Grace', 'Grace']]);
+
+        $projector = app(ChurchServiceProjector::class);
+        $records = $service->sourceRecords()->with('assertions.sourceRecord')->get();
+        $this->assertCount(4, $projector->project($records)->items);
+
+        $this->songs['Middle']->update(['praise_number' => null]);
+        $this->songs['Bread']->update(['alternate_title' => $phrase]);
+        $this->assertCount(4, $projector->project($records)->items);
+    }
+
+    #[Test]
+    #[DataProvider('refrainEvidence')]
+    public function a_quoted_refrain_can_identify_only_the_unique_song_between_matching_neighbours(
+        string $line, string $lyrics, ?string $otherLyrics, bool $matches,
+    ): void {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->songs['Middle']->update(['lyrics_plain' => $lyrics]);
+        if ($otherLyrics !== null) {
+            $this->songs['Bread']->update(['lyrics_plain' => $otherLyrics]);
+        }
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], [$line, null], ['Grace', 'Grace']]);
+
+        if ($matches) {
+            $this->assertApplied($service, ['Opening Hymn', 'Middle Hymn', 'Grace Hymn']);
+            $projection = app(ChurchServiceProjector::class)->project($service->sourceRecords()->with('assertions.sourceRecord')->get());
+            $this->assertContains('quoted_refrain', array_column($projection->fieldDecisions, 'match_method'));
+        } else {
+            $this->assertCount(4, $this->pendingProposal($service)->proposed_items);
+        }
+    }
+
+    /** @return array<string, array{string, string, ?string, bool}> */
+    public static function refrainEvidence(): array
+    {
+        $phrase = 'What a faithful God have I';
+        $line = "NIP '{$phrase}'";
+        $lyrics = "Verse one\n{$phrase}!\nVerse two\n{$phrase}";
+
+        return [
+            'unique repeated line' => [$line, $lyrics, null, true],
+            'curly quotes' => ["NIP ‘{$phrase}’", $lyrics, null, true],
+            'line sung once' => [$line, $phrase, null, false],
+            'other song shares the line' => [$line, $lyrics, $phrase, false],
+            'only part of a line' => [$line, "{$phrase} today\n{$phrase} today", null, false],
+            'short phrase' => ["NIP 'Jesus is Lord'", "Jesus is Lord\nJesus is Lord", null, false],
+            'alternative' => ["{$line} or another song", $lyrics, null, false],
+            'numbered instruction' => ["#123 '{$phrase}'", $lyrics, null, false],
+        ];
     }
 
     #[Test]

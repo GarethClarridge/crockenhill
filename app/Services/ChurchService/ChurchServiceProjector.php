@@ -84,8 +84,11 @@ class ChurchServiceProjector
      *
      * 18 (2026-12-19): a name credit on an identified song does not by
      * itself make the email selection conditional.
+     *
+     * 19 (2026-12-19): a quoted refrain can identify the unique unnumbered
+     * song between two matched neighbours when the catalogue confirms it.
      */
-    public const int PROJECTION_POLICY_VERSION = 18;
+    public const int PROJECTION_POLICY_VERSION = 19;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -881,9 +884,20 @@ class ChurchServiceProjector
 
                 if ($slot === null
                     || isset($merges[$slot])
-                    || collect($workingGroups[$slot]['assertions'])->contains(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source === ChurchServiceSource::Email)
-                    || ! $this->plannedSongFitsSlot($song, $workingGroups[$slot]['assertions'])) {
+                    || collect($workingGroups[$slot]['assertions'])->contains(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source === ChurchServiceSource::Email)) {
                     continue;
+                }
+
+                if (! $this->plannedSongFitsSlot($song, $workingGroups[$slot]['assertions'])) {
+                    if ($index === 0 || $index === count($songs) - 1 || $position !== 'none'
+                        || ! $this->quotesUniqueRefrain($song, $workingGroups[$slot]['assertions'])) {
+                        continue;
+                    }
+                    $workingGroups[$slot] = [
+                        ...$workingGroups[$slot],
+                        'match_method' => 'quoted_refrain',
+                        'match_tier' => 3,
+                    ];
                 }
 
                 $merges[$slot] = $own;
@@ -1167,6 +1181,52 @@ class ChurchServiceProjector
         }
 
         return false;
+    }
+
+    /**
+     * A plan may quote the refrain instead of the first line. Only consult the rest
+     * of the catalogue after the witnessed song repeats that complete line.
+     *
+     * @param  list<ChurchServiceItemAssertion>  $witnesses
+     */
+    private function quotesUniqueRefrain(ChurchServiceItemAssertion $plan, array $witnesses): bool
+    {
+        $line = trim($plan->source_title ?? $plan->title);
+        if (! preg_match('/^NIP\s+[‘\x27"]([\pL ,.!?–-]+)[’\x27"]$/iu', $line, $match)) {
+            return false;
+        }
+
+        $phrase = Song::matchKey($match[1]);
+        $id = $witnesses[0]->song_id;
+        if (count(explode(' ', $phrase)) < 6 || $id === null
+            || ! array_all($witnesses, fn (ChurchServiceItemAssertion $item): bool => $item->song_id === $id
+                && Song::praiseNumberFromTitle($item->title) === null && Song::praiseNumberFromTitle($item->source_title) === null)) {
+            return false;
+        }
+
+        $song = Song::query()->whereNull('praise_number')->find($id, ['id', 'lyrics_plain']);
+        if ($song === null) {
+            return false;
+        }
+
+        $occurrences = static function (?string $lyrics) use ($phrase): int {
+            $lines = preg_split('/\R/u', (string) $lyrics) ?: [];
+
+            return count(array_keys(array_map(Song::matchKey(...), $lines), $phrase, true));
+        };
+        if ($occurrences($song->lyrics_plain) < 2) {
+            return false;
+        }
+
+        foreach (Song::query()->whereKeyNot($song->id)->select(['title', 'alternate_title', 'lyrics_plain'])->cursor() as $other) {
+            if ($occurrences($other->lyrics_plain) > 0
+                || Song::matchKey($other->title) === $phrase
+                || Song::matchKey((string) $other->alternate_title) === $phrase) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -2010,6 +2070,7 @@ class ChurchServiceProjector
         $others = $assertions->count() - 1;
         $sentence = match ($method) {
             'sole_source' => "Only {$source} asserted this item; no other active source corroborates it.",
+            'quoted_refrain' => 'The email quotes a repeated lyric line unique to the song between the same two neighbours.',
             'song_identity' => "Matched across {$others} other source assertion(s) by song identity.",
             'email_reading_passage' => 'The email reading names a unique recorded passage.',
             'scripture_reference' => "Matched across {$others} other source assertion(s) by normalised scripture reference.",
@@ -2229,7 +2290,7 @@ class ChurchServiceProjector
      * witness refutes, so the reviewer is asked about those songs rather than about a list.
      *
      * @param  Collection<int, ChurchServiceSourceRecord>  $records
-     * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>}>  $groups
+     * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>, match_method: string}>  $groups
      * @return list<array<string, mixed>>
      */
     private function contentCorroborationConflicts(Collection $records, array $groups): array
@@ -2305,7 +2366,7 @@ class ChurchServiceProjector
      * the witness. A position the witness cannot show ("hymn to follow sermon") still confirms the
      * song but cannot anchor a partial list.
      *
-     * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>}>  $groups
+     * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>, match_method: string}>  $groups
      * @param  array<int, string>  $groupOf
      * @return array{corroborates: bool, questions: list<string>, refuted: list<array{claim: string, verdict: string, witness: string}>}
      */
@@ -2323,6 +2384,7 @@ class ChurchServiceProjector
             $group = $groupOf[spl_object_id($claim)] ?? null;
             $position = $positions[$index];
             $identified = $this->strongIdentity($claim) !== null
+                || ($group !== null && $groups[$group]['match_method'] === 'quoted_refrain')
                 || ($group !== null && $this->plannedSongFitsSlot($claim, $groups[$group]['assertions']));
             $hits = $group === null ? [] : array_keys($sequence, $group, true);
 
