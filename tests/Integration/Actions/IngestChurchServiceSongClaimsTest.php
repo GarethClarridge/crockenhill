@@ -206,6 +206,35 @@ class IngestChurchServiceSongClaimsTest extends TestCase
     }
 
     #[Test]
+    public function a_single_unidentified_song_shows_the_comparison_without_merging_or_refuting_it(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle', 'Grace']);
+        $this->livestream($service, ['Opening', 'Middle', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['A different carol', null], ['Grace', 'Grace']]);
+
+        $proposal = $this->pendingProposal($service);
+        $mismatch = collect($proposal->conflicts)->firstWhere('kind', 'corroboration_mismatch');
+        $this->assertSame([], $mismatch['refuted_claims']);
+        $this->assertStringContainsString('Could not identify ‘A different carol’', $mismatch['reason']);
+        $this->assertStringContainsString('OpenLP lists ‘Middle Hymn’ as song 2.', $mismatch['reason']);
+        $this->assertStringContainsString('The livestream lists ‘Middle Hymn’ as song 2.', $mismatch['reason']);
+        $this->assertCount(4, $proposal->proposed_items);
+    }
+
+    #[Test]
+    public function multiple_unidentified_songs_do_not_suggest_a_positional_match(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle', 'Grace']);
+        $this->email($service, [['A different carol', null], ['Another carol', null], ['Grace', 'Grace']]);
+
+        $mismatch = collect($this->pendingProposal($service)->conflicts)->firstWhere('kind', 'corroboration_mismatch');
+        $this->assertStringContainsString('Could not identify', $mismatch['reason']);
+        $this->assertStringNotContainsString('as song', $mismatch['reason']);
+    }
+
+    #[Test]
     public function a_refuted_claim_is_named_in_the_review_question(): void
     {
         $service = ChurchService::factory()->create(['service' => 'morning']);

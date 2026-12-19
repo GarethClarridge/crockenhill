@@ -2390,6 +2390,14 @@ class ChurchServiceProjector
                 if ($question !== null) {
                     $questions[] = $question;
                 }
+
+                // Show what occupied the one disputed position without treating position
+                // alone as evidence that these songs are the same.
+                if ($verdicts[$index] === 'unidentified' && $count > 1 && $count === count($claims)
+                    && count($found) === $count - 1 && array_keys($found) === $slots) {
+                    $number = $index + 1;
+                    $questions[] = "{$source} lists ‘{$songs[$index]->title}’ as song {$number}.";
+                }
             }
 
             // Only describe extras once every email line is accounted for. An unnamed
