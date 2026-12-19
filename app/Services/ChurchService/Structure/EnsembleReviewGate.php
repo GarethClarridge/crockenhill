@@ -14,6 +14,7 @@ use App\Models\ChurchServiceItemAssertion;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\ChurchServiceItemEvidence;
 use App\Services\Scripture\ScriptureReferenceResolver;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Support\Arr;
@@ -296,7 +297,8 @@ class EnsembleReviewGate
         $plan = $this->currentOosItems($log);
         $banked = $snapshot['oos_items'] ?? null;
         if (! $this->oosItemsMatch($banked, $plan)
-            && ($emailEvidence === null || ! $this->onlyRecordedAdditions($log, $emailEvidence, $banked, $plan))) {
+            && ($emailEvidence === null || (! $this->onlyRecordedAdditions($log, $emailEvidence, $banked, $plan)
+                && ! $this->onlyJoinedToRecording($log, $banked, $plan)))) {
             return false;
         }
 
@@ -404,6 +406,106 @@ class EnsembleReviewGate
                 return false;
             }
             $last = $match->section_order;
+        }
+
+        return true;
+    }
+
+    /**
+     * Projection policy 10 joins a planned email item to the part of the service this run
+     * recorded and gives it the recording's title. The joined item then holds only the plan
+     * evidence the bundle already read and this run's own detection, so a draw would read
+     * nothing new. A retained item may differ only in the letter case of its title. Every
+     * replaced item must be soft-deleted and land on exactly one joined item of the same type,
+     * and each joined item must be this run's projection, restate one of its assertions
+     * exactly, and carry no other evidence. The 19 December email replay changed 25 of 30
+     * paused plans of unchanged length in this way alone.
+     *
+     * @param  list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool}>  $current
+     */
+    private function onlyJoinedToRecording(MediaProcessingLog $log, mixed $banked, array $current): bool
+    {
+        if (! is_array($banked) || ! array_is_list($banked) || $log->church_service_id === null
+            || collect($banked)->contains(static fn (mixed $item): bool => ! is_array($item) || ! is_int($item['id'] ?? null))) {
+            return false;
+        }
+
+        $prior = array_column($banked, null, 'id');
+        $currentById = array_column($current, null, 'id');
+        $retained = array_values(array_map(static function (array $item) use ($prior): array {
+            $before = $prior[$item['id']]['title'] ?? null;
+
+            return is_string($item['title']) && is_string($before) && mb_strtolower($item['title']) === mb_strtolower($before)
+                ? [...$item, 'title' => $before]
+                : $item;
+        }, array_intersect_key($currentById, $prior)));
+        if (! $this->oosItemsMatch(array_values(array_intersect_key($prior, $currentById)), $retained)) {
+            return false;
+        }
+
+        $removed = array_diff_key($prior, $currentById);
+        $added = array_diff_key($currentById, $prior);
+        if ($removed === [] && $added === []) {
+            return true;
+        }
+
+        $items = ChurchServiceItem::withTrashed()
+            ->where('church_service_id', $log->church_service_id)
+            ->whereKey(array_keys($removed + $added))
+            ->get()
+            ->keyBy('id');
+        $records = ChurchServiceItemEvidence::recordsFor($log->church_service_id);
+        $ownRecording = fn (ChurchServiceSourceRecord $record): bool => $record->source === ChurchServiceSource::Livestream
+            && str_starts_with($record->source_key, $log->processing_id.'|');
+
+        $hosted = [];
+        foreach ($removed as $id => $item) {
+            $old = $items->get($id);
+            $evidence = $old instanceof ChurchServiceItem && $old->trashed() ? ChurchServiceItemEvidence::of($old, $records) : null;
+            if ($evidence === null || collect($evidence)->contains(static fn (array $one): bool => $one['record']->source === ChurchServiceSource::Livestream)) {
+                return false;
+            }
+
+            $labels = array_column($evidence, 'label');
+            $hosts = array_keys(array_filter($added, function (array $candidate) use ($items, $records, $labels): bool {
+                $new = $items->get($candidate['id']);
+                $theirs = $new instanceof ChurchServiceItem && ! $new->trashed() ? ChurchServiceItemEvidence::labels($new, $records) : null;
+
+                return $theirs !== null && array_diff($labels, $theirs) === [];
+            }));
+            if (count($hosts) !== 1 || $added[$hosts[0]]['type'] !== $item['type']) {
+                return false;
+            }
+
+            $hosted[$hosts[0]] = [...$hosted[$hosts[0]] ?? [], ...$labels];
+        }
+
+        foreach ($added as $id => $item) {
+            $new = $items->get($id);
+            if (! isset($hosted[$id]) || ! $new instanceof ChurchServiceItem || $new->livestream_processing_id !== $log->processing_id
+                || ! is_array($new->metadata['livestream_projection'] ?? null)) {
+                return false;
+            }
+
+            $restated = false;
+            foreach (ChurchServiceItemEvidence::of($new, $records) ?? [] as $one) {
+                if (in_array($one['label'], $hosted[$id], true)) {
+                    continue;
+                }
+                if (! $ownRecording($one['record'])) {
+                    return false;
+                }
+
+                $assertion = $one['record']->assertions->firstWhere('assertion_key', $one['key']);
+                $restated = $restated || ($assertion instanceof ChurchServiceItemAssertion
+                    && $assertion->section_type === $new->section_type
+                    && $assertion->title === $new->title
+                    && ($assertion->song_id === null ? null : (int) $assertion->song_id) === $new->song_id);
+            }
+
+            if (! $restated) {
+                return false;
+            }
         }
 
         return true;

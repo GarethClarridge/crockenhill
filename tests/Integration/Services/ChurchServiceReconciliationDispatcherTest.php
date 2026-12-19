@@ -184,6 +184,85 @@ class ChurchServiceReconciliationDispatcherTest extends TestCase
     }
 
     #[Test]
+    public function an_email_item_joined_to_the_runs_own_recorded_part_brings_no_new_evidence(): void
+    {
+        config(['media-processing.storage.service_artifact_disk' => 'local']);
+        Storage::fake('local');
+        $service = ChurchService::factory()->create();
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create(['church_service_id' => $service->id]);
+        $record = fn (ChurchServiceSource $source, string $key, string $revision): ChurchServiceSourceRecord => ChurchServiceSourceRecord::factory()
+            ->for($service)->create(['source' => $source, 'source_key' => $key, 'revision_hash' => $revision]);
+        $before = $record(ChurchServiceSource::Email, '<plan>|morning', 'email-1');
+        $after = $record(ChurchServiceSource::Email, '<plan>|morning', 'email-2');
+        $recording = $record(ChurchServiceSource::Livestream, $run->processing_id.'|v1', 'recording-1');
+        foreach ([$before, $after] as $email) {
+            $email->assertions()->create(['assertion_key' => 'sermon-line', 'source_position' => 2, 'evidence_kind' => 'planned', 'type' => 'custom', 'section_type' => 'sermon', 'title' => 'Sermon']);
+        }
+        $recorded = $recording->assertions()->create(['assertion_key' => '3002', 'source_position' => 2, 'evidence_kind' => 'observed', 'type' => 'custom', 'section_type' => 'sermon', 'title' => 'Freedom from sin']);
+
+        $evidenceOf = fn (array $hashes, array $sources): array => ['source_assertion_hashes' => $hashes, 'source_assertion_sources' => $sources];
+        $prayer = ChurchServiceItem::factory()->for($service)->create(['position' => 1, 'section_type' => 'prayer', 'title' => 'Opening Prayer',
+            'metadata' => $evidenceOf(['email-2:prayer-line'], ['email'])]);
+        $song = ChurchServiceItem::factory()->for($service)->song()->create(['position' => 2, 'song_id' => Song::factory(), 'title' => 'Grace',
+            'metadata' => $evidenceOf(['email-2:song-line'], ['email'])]);
+        $planned = ChurchServiceItem::factory()->for($service)->create(['position' => 3, 'section_type' => 'sermon', 'title' => 'Sermon',
+            'metadata' => $evidenceOf(['email-1:sermon-line'], ['email'])]);
+        $joined = ChurchServiceItem::factory()->for($service)->create(['position' => 3, 'section_type' => 'sermon', 'title' => 'Freedom from sin',
+            'livestream_processing_id' => $run->processing_id,
+            'metadata' => [...$evidenceOf(['email-2:sermon-line', 'recording-1:3002'], ['email', 'livestream']), 'livestream_projection' => ['needs_manual_review' => false]]]);
+
+        $path = 'service-transcripts/service.json';
+        Storage::disk('local')->put($path, 'original');
+        $input = json_encode([
+            'source' => ['church_service_id' => $service->id, 'transcript_path' => $path, 'transcript_hash' => hash('sha256', 'original')],
+            'validation_context' => ['recording_omits_songs' => false],
+            'oos_items' => [
+                ['id' => $prayer->id, 'position' => 1, 'type' => 'prayer', 'title' => 'Opening prayer', 'song_id' => null],
+                ['id' => $song->id, 'position' => 2, 'type' => 'song', 'title' => 'Grace', 'song_id' => $song->song_id],
+                ['id' => $planned->id, 'position' => 3, 'type' => 'sermon', 'title' => 'Sermon', 'song_id' => null],
+            ],
+        ], JSON_THROW_ON_ERROR);
+        Storage::disk('local')->put('ensemble.json', $input);
+        $evidence = ['attempt_id' => 'first', 'artifact_disk' => 'local', 'input_path' => 'ensemble.json', 'input_hash' => hash('sha256', $input),
+            'composition' => ['validation_passed' => true, 'degraded' => false, 'disputes' => [], 'structure' => ['sections' => []]]];
+        $run->processing_metadata = ['service_transcript_path' => $path, 'service_structure_ensemble' => [$evidence]];
+        $gate = app(EnsembleReviewGate::class);
+        $check = function () use ($gate, $run, $evidence): bool {
+            $this->assertFalse($gate->inputIsCurrent($run, $evidence));
+
+            return $gate->emailNeedsNoNewDetection($run, $evidence);
+        };
+
+        $this->assertFalse($check(), 'The planned sermon still stands beside the recorded one.');
+        $planned->delete();
+        $this->assertTrue($check());
+
+        $prayer->update(['title' => 'Prayer of confession']);
+        $this->assertFalse($check(), 'A retained item may change only in letter case.');
+        $prayer->update(['title' => 'Opening Prayer']);
+
+        $recorded->update(['title' => 'Freedom from the power of sin']);
+        $this->assertFalse($check(), "The joined title must be this run's own.");
+        $recorded->update(['title' => 'Freedom from sin']);
+
+        $joined->update(['metadata' => [...$joined->metadata, 'source_assertion_hashes' => ['email-2:sermon-line', 'email-2:new-line', 'recording-1:3002']]]);
+        $this->assertFalse($check(), 'Evidence the bundle never read is new.');
+        $joined->update(['metadata' => [...$joined->metadata, 'source_assertion_hashes' => ['email-2:sermon-line', 'recording-1:3002']]]);
+
+        $joined->update(['livestream_processing_id' => fake()->uuid()]);
+        $this->assertFalse($check(), "Another run's recorded part is new evidence.");
+        $joined->update(['livestream_processing_id' => $run->processing_id]);
+
+        $joined->update(['section_type' => 'short_talk']);
+        $this->assertFalse($check(), 'A join may not change the planned type.');
+        $joined->update(['section_type' => 'sermon']);
+        $this->assertTrue($check());
+
+        Storage::disk('local')->put($path, 'changed');
+        $this->assertFalse($check());
+    }
+
+    #[Test]
     public function it_appends_reconciliation_trigger_history_without_clobbering_existing_entries(): void
     {
         Bus::fake();
