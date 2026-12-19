@@ -21,6 +21,7 @@ class ChurchServiceProjectionPersister
     public function __construct(
         private readonly ChurchServiceCanonicalStateService $canonicalStateService,
         private readonly ServiceReviewRecheck $reviewRecheck,
+        private readonly ReplacedItemSectionLinks $sectionLinks,
     ) {}
 
     /**
@@ -129,6 +130,7 @@ class ChurchServiceProjectionPersister
             $lockedService->items()
                 ->whereNotIn('id', $retainedIds)
                 ->delete();
+            $this->sectionLinks->move($lockedService->id);
 
             foreach ($projection->items as $item) {
                 $lockedService->items()
