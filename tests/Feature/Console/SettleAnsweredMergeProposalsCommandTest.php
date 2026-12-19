@@ -15,7 +15,10 @@ use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\ChurchServiceMergeProposal;
 use App\Models\Song;
+use App\Models\User;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
+use App\Services\ChurchService\ChurchServiceProposalCensus;
+use App\Services\ChurchService\ChurchServiceProposalRuleService;
 use App\Support\CanonicalJson;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
@@ -213,8 +216,86 @@ class SettleAnsweredMergeProposalsCommandTest extends TestCase
         return $service;
     }
 
+    /**
+     * 2026-12-19: an unchanged archive re-import reopened 47 reviewed email-only services. Their
+     * proposals repeat evidence the person already ruled on, so they settle without anyone, and the
+     * reviewed rows stay exactly as the person left them.
+     */
+    #[Test]
+    public function a_reviewed_service_reopened_by_an_unchanged_replay_is_settled_without_touching_its_rows(): void
+    {
+        [$service, $proposal, $rows] = $this->reviewedThenReplayed($this->plan());
+
+        $this->artisan('service:settle-answered-merge-proposals', ['--apply' => true, '--report' => self::REPORT])->assertSuccessful();
+
+        $result = $this->report()['services'][0];
+        $this->assertSame('settled', $result['outcome']);
+        $this->assertSame(ChurchServiceProposalStatus::Stale, $proposal->fresh()?->status);
+        $this->assertFalse($service->fresh()?->needs_review);
+        $this->assertSame($rows, $service->items()->orderBy('position')->get(['id', 'title'])->toArray());
+    }
+
+    #[Test]
+    public function a_reviewed_service_reopened_by_a_changed_plan_is_held(): void
+    {
+        $changed = $this->plan();
+        $changed[1]['title'] = 'Psalm 24';
+        $changed[1]['scripture_reference'] = 'Psalm 24:1-10';
+        [$service, $proposal] = $this->reviewedThenReplayed($changed);
+
+        $this->artisan('service:settle-answered-merge-proposals', ['--apply' => true, '--report' => self::REPORT])->assertSuccessful();
+
+        $this->assertSame('held', $this->report()['services'][0]['outcome']);
+        $this->assertSame(ChurchServiceProposalStatus::Pending, $proposal->fresh()?->status);
+        $this->assertTrue($service->fresh()?->needs_review);
+    }
+
+    /**
+     * A reviewed email-only plan, then a replay staged as the old repeat check staged it.
+     *
+     * @param  list<array<string, mixed>>  $replay
+     * @return array{ChurchService, ChurchServiceMergeProposal, array<int, array<string, mixed>>}
+     */
+    private function reviewedThenReplayed(array $replay): array
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->ingest($service, ChurchServiceSource::Email, $this->plan());
+        $staged = $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->sole();
+        app(ChurchServiceProposalRuleService::class)->apply(
+            app(ChurchServiceProposalCensus::class)->classKey($staged),
+            [$staged->id],
+            'accepted',
+            'The plan is what happened.',
+            User::factory()->admin()->create()->id,
+        );
+        $this->assertNotNull($service->fresh()?->reviewed_canonical_revision);
+        $rows = $service->items()->orderBy('position')->get(['id', 'title'])->toArray();
+
+        $this->ingest($service, ChurchServiceSource::Email, $replay, project: false, batchHash: 'a-later-archive-batch');
+        $proposal = ChurchServiceMergeProposal::factory()->create([
+            'church_service_id' => $service->id,
+            'trigger_source_record_id' => $service->sourceRecords()->where('source', ChurchServiceSource::Email->value)->max('id'),
+            'conflicts' => [['kind' => 'reviewed_service']],
+        ]);
+        $service->forceFill(['needs_review' => true, 'review_reason' => 'projection_requires_review'])->saveQuietly();
+
+        return [$service, $proposal, $rows];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function plan(): array
+    {
+        $hymn = Song::query()->firstWhere('title', 'Be Thou My Vision') ?? Song::factory()->create(['title' => 'Be Thou My Vision']);
+
+        return [
+            ['position' => 1, 'type' => 'songs', 'title' => 'Be Thou My Vision', 'song_id' => $hymn->id],
+            ['position' => 2, 'type' => 'bibles', 'title' => 'Psalm 23', 'scripture_reference' => 'Psalm 23:1-6'],
+            ['position' => 3, 'type' => 'custom', 'title' => 'Prayer'],
+        ];
+    }
+
     /** @param list<array<string, mixed>> $items */
-    private function ingest(ChurchService $service, ChurchServiceSource $source, array $items, bool $project = true): void
+    private function ingest(ChurchService $service, ChurchServiceSource $source, array $items, bool $project = true, ?string $batchHash = null): void
     {
         app(IngestChurchServiceSourceRevision::class)->execute(
             $service,
@@ -224,6 +305,7 @@ class SettleAnsweredMergeProposalsCommandTest extends TestCase
                 inputHash: CanonicalJson::hash($items),
                 assertions: app(ChurchServiceAssertionNormalizer::class)->normalize($items, ChurchServiceEvidenceKind::Planned),
                 processingFingerprint: ['format' => $source === ChurchServiceSource::Email ? 'email-plan' : 'test', 'version' => 1],
+                batchHash: $batchHash,
             ),
             project: $project,
         );

@@ -94,6 +94,12 @@ class IngestChurchServiceSourceRevision
                     return new ChurchServiceSourceIngestionResult($superseded, false);
                 }
 
+                // A key whose leaf a manifest correction has replaced under another key is retired:
+                // replaying the archive must not revive it beside its successor.
+                if ($superseded !== null && $serviceRevisions->contains('supersedes_id', $superseded->id)) {
+                    return new ChurchServiceSourceIngestionResult($superseded, false);
+                }
+
                 $this->assertPayloadIsNotSuperseded($revisions, $revisionHash);
 
                 $manifestPredecessor = $this->resolveManifestPredecessor(
@@ -238,11 +244,19 @@ class IngestChurchServiceSourceRevision
         }
 
         $predecessor = $predecessors->firstOrFail();
-        $alreadySuperseded = $serviceRevisions->contains(
+        $successor = $serviceRevisions->first(
             fn (ChurchServiceSourceRecord $record): bool => $record->supersedes_id === $predecessor->id,
         );
 
-        if ($alreadySuperseded) {
+        // The archive declares the replaced plan on every import. Once this key has replaced it, a
+        // replay continues the key's own lineage instead.
+        if ($successor instanceof ChurchServiceSourceRecord
+            && $successor->source === $revision->source
+            && $successor->source_key === $revision->sourceKey) {
+            return null;
+        }
+
+        if ($successor instanceof ChurchServiceSourceRecord) {
             throw new RuntimeException('The declared Email predecessor has already been superseded incompatibly.');
         }
 
@@ -548,6 +562,33 @@ class IngestChurchServiceSourceRevision
     }
 
     /**
+     * Whether a pending proposal on a reviewed service only repeats evidence the person already
+     * ruled on, so settling it needs no one ({@see repeatsWhatWasReviewed()}). Its trigger must be
+     * the newest machine evidence: a proposal staged before later evidence arrived answers nothing.
+     *
+     * @param  Collection<int, ChurchServiceSourceRecord>  $records  every revision of the service
+     */
+    public function proposalRepeatsWhatWasReviewed(ChurchServiceMergeProposal $proposal, Collection $records): bool
+    {
+        $machineRecords = $records
+            ->reject(fn (ChurchServiceSourceRecord $record): bool => $record->source === ChurchServiceSource::Manual)
+            ->values();
+        $trigger = $machineRecords->firstWhere('id', $proposal->trigger_source_record_id);
+
+        if (! $trigger instanceof ChurchServiceSourceRecord
+            || $machineRecords->contains(fn (ChurchServiceSourceRecord $record): bool => $record->id > $trigger->id)) {
+            return false;
+        }
+
+        return $this->repeatsWhatWasReviewed(
+            [['kind' => 'reviewed_service']],
+            $trigger,
+            $machineRecords,
+            $this->projector->project($machineRecords),
+        );
+    }
+
+    /**
      * Whether a revision on a reviewed service only repeats what its machine evidence already said.
      *
      * A person's review is a manual record, and the projection then follows that record alone, so
@@ -555,8 +596,12 @@ class IngestChurchServiceSourceRevision
      * disagreement, and an OpenLP file that agreed with the reviewed email reopened the review
      * (service review backlog plan, journey 2, 2026-12-10). The person ruled on the machine evidence
      * as it stood, so the question is whether this revision changes what that evidence says. Only
-     * the reviewed-service reason may be waived this way; a conflict, rows no evidence explains or
-     * an incomplete audit still stage.
+     * the reviewed-service reason may be waived this way; rows no evidence explains or an incomplete
+     * audit still stage, and so does any conflict the earlier evidence did not already carry.
+     *
+     * A conflict the earlier evidence carried is one the person ruled on. An email plan nothing else
+     * can check always says so, and requiring conflict-free evidence reopened 47 reviewed services
+     * when an unchanged archive was imported again (2026-12-19).
      *
      * @param  list<array<string, mixed>>  $stagingReasons
      * @param  Collection<int, ChurchServiceSourceRecord>  $machineRecords
@@ -581,8 +626,10 @@ class IngestChurchServiceSourceRevision
 
         $earlier = $this->projector->project($earlierRecords);
 
-        return $earlier->conflicts === []
-            && $this->visibleContent($earlier) === $this->visibleContent($projection);
+        $ruledOn = array_map(CanonicalJson::hash(...), $earlier->conflicts);
+
+        return $this->visibleContent($earlier) === $this->visibleContent($projection)
+            && array_diff(array_map(CanonicalJson::hash(...), $projection->conflicts), $ruledOn) === [];
     }
 
     /**

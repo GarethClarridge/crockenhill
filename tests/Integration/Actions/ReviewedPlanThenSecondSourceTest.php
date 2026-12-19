@@ -17,6 +17,8 @@ use App\Models\ChurchServiceItem;
 use App\Models\Song;
 use App\Models\User;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
+use App\Services\ChurchService\ChurchServiceProposalCensus;
+use App\Services\ChurchService\ChurchServiceProposalRuleService;
 use App\Support\CanonicalJson;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
@@ -102,6 +104,63 @@ class ReviewedPlanThenSecondSourceTest extends TestCase
         $this->assertSame($before, $this->rows($service));
     }
 
+    /**
+     * 2026-12-19: a full archive re-import gave every email plan a new revision under a new batch.
+     * Nothing in the plan changed, but an email-only service always carries "no slides or recording
+     * to check this" conflicts, and the repeat check waived only conflict-free evidence, so 47
+     * reviewed services were asked again what the person had already ruled on.
+     */
+    #[Test]
+    public function an_unchanged_email_replayed_after_a_review_asks_nothing_again(): void
+    {
+        $service = $this->reviewedEmailPlan();
+        $before = $this->rows($service);
+
+        $this->ingest($service, ChurchServiceSource::Email, $this->plan(), batchHash: 'a-later-archive-batch', format: 'email-plan');
+
+        $service->refresh();
+        $this->assertSame(2, $service->sourceRecords()->where('source', ChurchServiceSource::Email->value)->count(), 'the replay is recorded as a new revision');
+        $this->assertSame([], $this->pendingProposalConflictKinds($service));
+        $this->assertFalse($service->needs_review);
+        $this->assertSame($before, $this->rows($service));
+    }
+
+    #[Test]
+    public function a_changed_email_after_a_review_still_asks(): void
+    {
+        $service = $this->reviewedEmailPlan();
+        $plan = $this->plan();
+        $plan[1]['scripture_reference'] = 'Psalm 24:1-10';
+
+        $this->ingest($service, ChurchServiceSource::Email, $plan, batchHash: 'a-later-archive-batch', format: 'email-plan');
+
+        $service->refresh();
+        $this->assertTrue($service->needs_review);
+        $this->assertNotSame([], $this->pendingProposalConflictKinds($service));
+    }
+
+    /** An email plan nothing else can check, so it carries "uncorroborated" conflicts, then a person's review. */
+    private function reviewedEmailPlan(): ChurchService
+    {
+        $service = ChurchService::factory()->create(['date' => self::DATE, 'service' => SermonService::Morning, 'needs_review' => false]);
+        $this->ingest($service, ChurchServiceSource::Email, $this->plan(), format: 'email-plan');
+        $this->assertContains('uncorroborated_content_dimension', $this->pendingProposalConflictKinds($service->refresh()));
+
+        $proposal = $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->sole();
+        app(ChurchServiceProposalRuleService::class)->apply(
+            app(ChurchServiceProposalCensus::class)->classKey($proposal),
+            [$proposal->id],
+            'accepted',
+            'The plan is what happened.',
+            User::factory()->admin()->create()->id,
+        );
+        $service->refresh();
+        $this->assertNotNull($service->reviewed_canonical_revision);
+        $this->assertSame([], $this->pendingProposalConflictKinds($service));
+
+        return $service;
+    }
+
     /** The email plan, then a person's save that keeps every row and, unless told otherwise, renames the prayer. */
     private function reviewedBySave(bool $renamePrayer = true): ChurchService
     {
@@ -160,7 +219,7 @@ class ReviewedPlanThenSecondSourceTest extends TestCase
     }
 
     /** @param list<array<string, mixed>> $items */
-    private function ingest(ChurchService $service, ChurchServiceSource $source, array $items): void
+    private function ingest(ChurchService $service, ChurchServiceSource $source, array $items, ?string $batchHash = null, string $format = 'test'): void
     {
         app(IngestChurchServiceSourceRevision::class)->execute(
             $service,
@@ -169,7 +228,8 @@ class ReviewedPlanThenSecondSourceTest extends TestCase
                 sourceKey: "{$source->value}-{$service->getKey()}",
                 inputHash: CanonicalJson::hash($items),
                 assertions: app(ChurchServiceAssertionNormalizer::class)->normalize($items, ChurchServiceEvidenceKind::Planned),
-                processingFingerprint: ['format' => 'test', 'version' => 1],
+                processingFingerprint: ['format' => $format, 'version' => 1],
+                batchHash: $batchHash,
             ),
         );
     }

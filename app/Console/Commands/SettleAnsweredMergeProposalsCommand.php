@@ -11,6 +11,7 @@ use App\Models\ChurchServiceMergeProposal;
 use App\Services\ChurchService\ChurchServiceProjectionPersister;
 use App\Services\ChurchService\ChurchServiceProjector;
 use App\Services\ChurchService\ProjectionRowChanges;
+use App\Services\ChurchService\ServiceReviewRecheck;
 use App\Support\CanonicalJson;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,10 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * Settles merge proposals whose reason no longer stands.
+ *
+ * On a reviewed service, a proposal that only repeats evidence the person ruled on is staled and
+ * the reviewed rows are left alone ({@see IngestChurchServiceSourceRevision::proposalRepeatsWhatWasReviewed()});
+ * an unchanged archive re-import reopened 47 such services on 2026-12-19.
  *
  * A proposal is staged once, under the rules of that moment, and nothing asks again: when the
  * guard later learnt that a planned row the projection merges into the heard row is explained,
@@ -137,6 +142,23 @@ class SettleAnsweredMergeProposalsCommand extends Command
             static fn (array $reason): string => (string) ($reason['kind'] ?? 'unknown'),
             $ingest->standingReasons($service, $records, $projection),
         )));
+
+        if ($standing === ['reviewed_service']
+            && $pending->clone()->get()->every(fn (ChurchServiceMergeProposal $proposal): bool => $ingest->proposalRepeatsWhatWasReviewed($proposal, $records))) {
+            $result = [
+                ...$result,
+                'standing_reasons' => $standing,
+                'outcome' => $apply ? 'settled' : 'settleable',
+                'reason' => 'The proposal repeats evidence the person already reviewed; their rows stand.',
+            ];
+
+            if ($apply) {
+                $pending->update(['status' => ChurchServiceProposalStatus::Stale->value]);
+                $result['still_flagged'] = app(ServiceReviewRecheck::class)->afterProposalsSettled($service);
+            }
+
+            return $result;
+        }
 
         if ($standing !== []) {
             return [...$result, 'standing_reasons' => $standing, 'reason' => 'A staging reason still stands.'];
