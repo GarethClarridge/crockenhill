@@ -173,6 +173,10 @@ class ChurchServiceProjectorCardinalityTest extends TestCase
             'ambiguous_repeat_match',
             $projection->conflicts[0]['kind'],
         );
+        $this->assertSame(
+            'The email lists ‘Prayer’ twice. OpenLP lists it once. Check the pairings in source order.',
+            $projection->conflicts[0]['reason'],
+        );
     }
 
     #[Test]

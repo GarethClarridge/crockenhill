@@ -2086,6 +2086,16 @@ class ChurchServiceProjector
         return "{$sentence} {$source} supplied ".implode(', ', $fields).'.';
     }
 
+    private function sourceLabel(ChurchServiceSource $source): string
+    {
+        return match ($source) {
+            ChurchServiceSource::Email => 'The email',
+            ChurchServiceSource::OpenLp => 'OpenLP',
+            ChurchServiceSource::Livestream => 'The livestream',
+            ChurchServiceSource::Manual => 'The manual plan',
+        };
+    }
+
     /**
      * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>, base_identity: string}>  $groups
      * @return list<array<string, mixed>>
@@ -2093,6 +2103,8 @@ class ChurchServiceProjector
     private function repeatConflicts(array $groups): array
     {
         $counts = [];
+        $titles = [];
+        $labels = [];
 
         foreach ($groups as $group) {
             $stronglyIdentified = $group['assertions']->contains(
@@ -2105,6 +2117,8 @@ class ChurchServiceProjector
 
             foreach ($group['assertions'] as $assertion) {
                 $sourceKey = $this->sourceRecordKey($assertion->sourceRecord);
+                $titles[$group['base_identity']][$sourceKey] ??= Str::squish($assertion->title);
+                $labels[$sourceKey] = $this->sourceLabel($assertion->sourceRecord->source);
                 $counts[$group['base_identity']][$sourceKey] = ($counts[$group['base_identity']][$sourceKey] ?? 0) + 1;
             }
         }
@@ -2116,10 +2130,25 @@ class ChurchServiceProjector
                 continue;
             }
 
+            ksort($bySource, SORT_STRING);
+            $sentences = [];
+            $previous = null;
+            foreach ($bySource as $key => $count) {
+                $title = $titles[$base][$key];
+                $item = $previous === $title ? 'it' : "‘{$title}’";
+                $frequency = match ($count) {
+                    1 => 'once',
+                    2 => 'twice',
+                    default => "{$count} times",
+                };
+                $sentences[] = "{$labels[$key]} lists {$item} {$frequency}.";
+                $previous = $title;
+            }
+
             $conflicts[] = [
                 'kind' => 'ambiguous_repeat_match',
                 'canonical_identity' => $base,
-                'reason' => 'Sources disagree about how many times this item occurred and it carries no song or scripture identity, so occurrences were paired in order.',
+                'reason' => implode(' ', $sentences).' Check the pairings in source order.',
                 'occurrences_by_source' => $this->readableCounts($bySource),
             ];
         }
@@ -2162,12 +2191,7 @@ class ChurchServiceProjector
 
                 $record = $assertion->sourceRecord;
                 $key = $this->sourceRecordKey($record);
-                $labels[$key] = match ($record->source) {
-                    ChurchServiceSource::Email => 'The email',
-                    ChurchServiceSource::OpenLp => 'OpenLP',
-                    ChurchServiceSource::Livestream => 'The livestream',
-                    ChurchServiceSource::Manual => 'The manual plan',
-                };
+                $labels[$key] = $this->sourceLabel($record->source);
                 $sequences[$key][] = [
                     'order' => $this->assertionOrder($assertion),
                     'identity' => $identity,
