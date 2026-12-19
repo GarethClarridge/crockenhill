@@ -42,6 +42,18 @@ class IngestChurchServiceSongClaimsTest extends TestCase
     }
 
     #[Test]
+    public function crediting_a_named_person_for_a_selected_hymn_does_not_leave_the_selection_open(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+        $this->email($service, [
+            ["Final hymn: Grace Hymn (David's choice)", 'Grace'],
+        ]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Grace Hymn']);
+    }
+
+    #[Test]
     public function an_explicit_final_hymn_at_the_end_of_the_slides_applies_directly(): void
     {
         $service = ChurchService::factory()->create(['service' => 'morning']);
@@ -125,6 +137,10 @@ class IngestChurchServiceSongClaimsTest extends TestCase
         yield 'unidentified final hymn' => [['Opening', 'Grace'], [['Final hymn: Something else', null]], 'morning'];
         yield 'position the slides cannot show' => [['Opening', 'Grace'], [['Hymn to follow sermon: Grace', 'Grace']], 'morning'];
         yield 'unlabelled subset' => [['Opening', 'Grace'], [['Opening', 'Opening']], 'morning'];
+        yield 'choice still open' => [['Opening', 'Grace'], [["Final hymn: Grace (David's choice or Bread)", 'Grace']], 'morning'];
+        yield 'attribution after alternatives' => [['Opening', 'Grace'], [['Final hymn: Grace or Bread (Naomi’s choice)', 'Grace']], 'morning'];
+        yield 'attributed but unknown' => [['Opening', 'Grace'], [['Final hymn (Naomi’s choice)', null]], 'morning'];
+        yield 'choice in the wrong position' => [['Grace', 'Opening'], [['Final hymn: Grace (Naomi’s choice)', 'Grace']], 'morning'];
         yield 'conditional choice' => [['Opening', 'Grace'], [['Final hymn: Grace or Bread', 'Grace']], 'morning'];
         yield 'final hymn repeated in the slides' => [['Grace', 'Opening', 'Grace'], [['Final hymn: Grace', 'Grace']], 'morning'];
         yield 'a song missing inside the run' => [['Opening', 'Middle', 'Grace'], [['Opening', 'Opening'], ['Final hymn: Grace', 'Grace']], 'morning'];
@@ -168,6 +184,7 @@ class IngestChurchServiceSongClaimsTest extends TestCase
     {
         return [
             'extra slide' => ['Opening', 'Opening', 'OpenLP also lists ‘Grace Hymn’'],
+            'credited song in an incomplete plan' => ['Opening (Ollie’s choice)', 'Opening', 'OpenLP also lists ‘Grace Hymn’'],
             'unidentified' => ['Final hymn: Something else', null, 'Could not identify ‘Final hymn: Something else’'],
             'conditional' => ['Final hymn: Grace or Bread', 'Grace', 'The email leaves ‘Final hymn: Grace or Bread’ conditional'],
             'other service' => ['Final hymn for evening service: Grace', 'Grace', 'names another service'],

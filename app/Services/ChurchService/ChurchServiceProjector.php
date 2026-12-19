@@ -81,8 +81,11 @@ class ChurchServiceProjector
      *
      * 17 (2026-12-19): display a slide's Praise! number as a suffix when its
      * own saved song key agrees with the words and any explicit number.
+     *
+     * 18 (2026-12-19): a name credit on an identified song does not by
+     * itself make the email selection conditional.
      */
-    public const int PROJECTION_POLICY_VERSION = 17;
+    public const int PROJECTION_POLICY_VERSION = 18;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -2411,7 +2414,13 @@ class ChurchServiceProjector
      */
     private function songClaimPosition(ChurchServiceItemAssertion $claim, ChurchServiceSourceRecord $email): string
     {
-        $line = mb_strtolower((string) ($claim->source_title ?? $claim->title));
+        $line = $claim->source_title ?? $claim->title;
+        // A credit on an identified song records who chose it. Keep checking
+        // the rest of the line for alternatives and positional instructions.
+        if ($this->strongIdentity($claim) !== null) {
+            $line = preg_replace('/\s+\(\p{Lu}\p{Ll}+[’\x27]s choice\)\s*$/u', '', $line) ?? $line;
+        }
+        $line = mb_strtolower($line);
 
         if (preg_match('/\b(?:or|either|choose|choice|depending|maybe|possibly)\b|\bif you\b/u', $line) === 1) {
             return 'conditional';
