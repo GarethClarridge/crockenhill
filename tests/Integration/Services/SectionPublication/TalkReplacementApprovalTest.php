@@ -4,24 +4,34 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services\SectionPublication;
 
+use App\Actions\Publication\ReplacePublishedTalk;
 use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceSectionMetadata;
+use App\Data\SourceMediaCapabilities;
 use App\Enums\AudioProfile;
+use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
+use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
+use App\Enums\TalkType;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
 use App\Services\ChurchService\SectionPublication\TalkReplacementApproval;
 use App\Services\Media\Audio\ServiceTranscriptReader;
+use App\Services\Media\RecordedVideoOutput;
+use App\Services\Sermon\SermonCreationService;
 use App\Support\PublicationCandidate;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
 use Tests\Support\PublicationCandidateFixture;
 use Tests\TestCase;
 
@@ -79,6 +89,134 @@ final class TalkReplacementApprovalTest extends TestCase
         $reader = $this->createStub(ServiceTranscriptReader::class);
         $reader->method('tryRead')->willReturn(new ChurchServiceTranscript([['start' => 10.0, 'end' => 29.0, 'text' => 'Talk']], 60.0, 'sidecar'));
         $this->instance(ServiceTranscriptReader::class, $reader);
+    }
+
+    private function prepareReplacement(float $plannedEnd = 31.0, bool $audioOnly = false): void
+    {
+        config(['media-processing.storage.sermon_disk' => 'public', 'media-processing.section_publishing.enabled' => true]);
+        $run = $this->talk->processingLog;
+        $run->update(['extracted_date' => '2026-01-11', 'extracted_service' => SermonService::Morning]);
+        if ($audioOnly) {
+            $run->putSourceCapabilities(new SourceMediaCapabilities(true, 0, 'mp3', 48000, 2, SourceMediaCapabilities::PICTURE_ABSENT, null, null, 60.0));
+            $this->talk->update(['output_media_kind' => MediaOutputKind::Audio, 'extracted_video_path' => null]);
+            $this->talk = PublicationCandidateFixture::recordDigests($this->talk);
+        }
+        $this->talk->publishedSermon->update([
+            'date' => '2026-01-11', 'service' => SermonService::Morning,
+            'livestream_processing_id' => $run->processing_id, 'content_type' => TalkType::ChildrensTalk,
+            'audio_file_path' => 'old.mp3', 'video_file_path' => $audioOnly ? null : 'old.mp4',
+        ]);
+        Storage::disk('public')->put('old.mp3', 'old audio');
+        Storage::disk('public')->put('old.mp4', 'old video');
+        $old = clone $this->talk;
+        $old->extracted_audio_path = 'old.mp3';
+        $old->extracted_video_path = $audioOnly ? null : 'old.mp4';
+        $metadata = $this->talk->metadata->toArray();
+        $metadata['moved_from']['audio_path'] = 'old.mp3';
+        $metadata['moved_from']['video_path'] = $old->extracted_video_path;
+        $metadata['moved_from']['extraction'][PublicationCandidate::DIGESTS_KEY] = PublicationCandidate::digests($old, 'public');
+        $this->talk->update(['metadata' => $metadata]);
+        if (! $audioOnly) {
+            $outputs = app(RecordedVideoOutput::class);
+            $outputs->record($run, 'section_'.$this->talk->id, 'public', 'old.mp4', $outputs->provenance($run));
+            $outputs->record($run, 'talk_replacement_'.$this->talk->id, 'public', 'new.mp4', $outputs->provenance($run));
+        }
+        $timings = $this->createStub(OutputEdgeWordTimings::class);
+        $timings->method('bankedWindows')->willReturn([['start' => 29.0, 'end' => 32.0, 'words' => []]]);
+        $this->instance(OutputEdgeWordTimings::class, $timings);
+        $plans = $this->createStub(CueSafeExtractionPlan::class);
+        $plans->method('forSection')->willReturn([
+            'segments' => [['start_time' => 10.0, 'end_time' => $plannedEnd]],
+            'cue_edge_widening' => [], 'audio_fade_out' => null,
+        ]);
+        $this->instance(CueSafeExtractionPlan::class, $plans);
+    }
+
+    private function replace(): ?string
+    {
+        return app(ReplacePublishedTalk::class)->execute($this->talk->media_processing_log_id, $this->talk->id, $this->id);
+    }
+
+    #[Test]
+    public function a_verified_replacement_switches_the_same_talk_once_and_retains_the_old_files(): void
+    {
+        $this->prepareReplacement();
+        $sermonId = $this->talk->published_sermon_id;
+        $signature = $this->talk->metadata->publication->approvedSignature;
+        $this->assertNull($this->replace());
+        $this->talk->refresh();
+        $this->assertSame($sermonId, $this->talk->published_sermon_id);
+        $this->assertSame($this->talk->classificationSignature(), $this->talk->metadata->publication->approvedSignature);
+        $this->assertSame($signature, $this->talk->metadata->raw['publication']['carried_forward']['previous_signature']);
+        $this->assertArrayNotHasKey('moved_from', $this->talk->metadata->raw);
+        $this->assertSame('sermons/audio/'.$this->id.'_new.mp3', $this->talk->publishedSermon->audio_file_path);
+        $path = 'sermons/sections/'.$this->talk->id.'/'.$this->id.'/video.mp4';
+        $this->assertSame($path, $this->talk->publishedSermon->video_file_path);
+        $this->assertSame($path, app(RecordedVideoOutput::class)->verified($this->talk->processingLog, 'section_'.$this->talk->id)['path']);
+        $this->assertSame('old audio', Storage::disk('public')->get('old.mp3'));
+        $this->assertSame('old video', Storage::disk('public')->get('old.mp4'));
+        $this->assertSame('release_unverified', $this->replace());
+    }
+
+    #[Test]
+    public function a_sound_only_replacement_gets_its_own_audio_path_and_no_video(): void
+    {
+        $this->prepareReplacement(audioOnly: true);
+        $this->assertNull($this->replace());
+        $sermon = $this->talk->refresh()->publishedSermon;
+        $this->assertSame('sermons/audio/'.$this->id.'_new.mp3', $sermon->audio_file_path);
+        $this->assertNull($sermon->video_file_path);
+        $this->assertSame('old audio', Storage::disk('public')->get('old.mp3'));
+    }
+
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function failure_during_the_second_copy_or_sermon_write_keeps_the_release_and_candidate_retryable(bool $copy): void
+    {
+        $this->prepareReplacement();
+        $disk = Storage::disk('public');
+        $signature = $this->talk->metadata->publication->approvedSignature;
+        if ($copy) {
+            $failing = Mockery::mock($disk);
+            $failing->shouldReceive('put')->with('sermons/sections/'.$this->talk->id.'/'.$this->id.'/video.mp4', Mockery::any())
+                ->once()->andReturnUsing(static fn (string $path, mixed $stream): bool => $disk->put($path, $stream));
+            $failing->shouldReceive('put')->with('sermons/audio/'.$this->id.'_new.mp3', Mockery::any())->once()->andReturnFalse();
+            Storage::set('public', $failing);
+        } else {
+            $service = $this->createMock(SermonCreationService::class);
+            $service->expects($this->once())->method('createSermon')->willThrowException(new RuntimeException('write failed'));
+            $this->instance(SermonCreationService::class, $service);
+        }
+
+        try {
+            $this->replace();
+            $this->fail('Replacement should have failed.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame($copy ? 'Unable to publish approved section asset to the public sermon disk' : 'write failed', $exception->getMessage());
+        } finally {
+            Storage::set('public', $disk);
+            $this->app->forgetInstance(SermonCreationService::class);
+        }
+
+        $this->talk->refresh();
+        $this->assertSame('old.mp3', $this->talk->publishedSermon->audio_file_path);
+        $this->assertSame('old.mp4', $this->talk->publishedSermon->video_file_path);
+        $this->assertSame($signature, $this->talk->metadata->publication->approvedSignature);
+        $this->assertSame('old.mp4', app(RecordedVideoOutput::class)->verified($this->talk->processingLog, 'section_'.$this->talk->id)['path']);
+        $this->assertSame('new.mp4', app(RecordedVideoOutput::class)->verified($this->talk->processingLog, 'talk_replacement_'.$this->talk->id)['path']);
+        $this->assertTrue(PublicationCandidate::bytesMatch($this->talk));
+        $this->assertNull($this->replace());
+    }
+
+    #[Test]
+    public function even_a_small_new_plan_change_or_altered_release_withholds_the_candidate(): void
+    {
+        $this->prepareReplacement(31.001);
+        $this->assertSame('plan_changed', $this->replace());
+        Storage::disk('public')->put('old.mp3', 'other');
+        $this->assertSame('release_changed', $this->replace());
+        $this->assertSame('old.mp3', $this->talk->publishedSermon->refresh()->audio_file_path);
     }
 
     #[Test]

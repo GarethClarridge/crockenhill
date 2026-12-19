@@ -1,0 +1,155 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions\Publication;
+
+use App\Data\ServiceSectionMetadata;
+use App\Enums\MediaOutputKind;
+use App\Enums\SermonPublicationState;
+use App\Exceptions\OutputEdgeTimingsMissing;
+use App\Exceptions\RecordedVideoOutputMismatch;
+use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
+use App\Models\ServiceSection;
+use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\PublicationPlanValidator;
+use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
+use App\Services\ChurchService\SectionPublication\TalkReplacementApproval;
+use App\Services\ChurchService\TalkReadingPairing;
+use App\Services\Media\RecordedVideoOutput;
+use App\Services\Processing\RequiredMediaOutputs;
+use App\Support\MediaAssetPath;
+use App\Support\PublicationCandidate;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use RuntimeException;
+
+final readonly class ReplacePublishedTalk
+{
+    public function __construct(
+        private TalkReplacementApproval $approval,
+        private CueSafeExtractionPlan $plans,
+        private PublicationPlanValidator $validator,
+        private TalkReadingPairing $readings,
+        private RecordedVideoOutput $outputs,
+        private TalkPublicationHandler $publisher,
+    ) {}
+
+    /** Return a reason for withholding, or null once the exact candidate has replaced its own release. */
+    public function execute(int $runId, int $sectionId, string $candidateId): ?string
+    {
+        if (! config('media-processing.section_publishing.enabled', true) || MediaAssetPath::holdingDisk() !== null) {
+            return 'publication_unavailable';
+        }
+
+        return DB::transaction(function () use ($runId, $sectionId, $candidateId): ?string {
+            $run = MediaProcessingLog::query()->lockForUpdate()->find($runId);
+            if ($run === null || ! $run->isWholeServiceRun() || $run->historic_import_operation_id !== null || $run->isRetired()) {
+                return 'run_unavailable';
+            }
+
+            // A paired reading or a neighbouring hold can change the final plan.
+            $talk = $run->serviceSections()->lockForUpdate()->get()->firstWhere('id', $sectionId);
+            if (! $talk instanceof ServiceSection || $talk->published_sermon_id === null) {
+                return 'release_unverified';
+            }
+            $sermon = Sermon::query()->lockForUpdate()->find($talk->published_sermon_id);
+            $talk->setRelation('processingLog', $run)->setRelation('publishedSermon', $sermon);
+            if (($reason = $this->approval->reasonToWithhold($talk, $candidateId)) !== null) {
+                return $reason;
+            }
+
+            $metadata = $talk->metadata?->toArray() ?? [];
+            $release = $metadata['moved_from'];
+            $candidate = $metadata['publication_candidate_extraction'];
+            if ($sermon === null || ! $this->ownsRelease($run, $talk, $sermon, $release)) {
+                return 'release_changed';
+            }
+
+            try {
+                $plan = $this->plans->forSection($talk);
+                if (! PublicationCandidate::sameMediaPlan($candidate, $plan)
+                    || PublicationCandidate::canonicalSegments($candidate['segments']) !== PublicationCandidate::canonicalSegments($plan['segments'])
+                    || $this->validator->validate($run, $this->readings->sectionsCut($talk), $plan['segments'], $plan['cue_edge_widening']) !== []) {
+                    return 'plan_changed';
+                }
+            } catch (OutputEdgeTimingsMissing|InvalidArgumentException) {
+                return 'plan_unverified';
+            }
+
+            if ($talk->outputMediaKind() === MediaOutputKind::Video) {
+                $key = 'talk_replacement_'.$talk->id;
+                try {
+                    $record = $this->outputs->verified($run, $key);
+                } catch (RecordedVideoOutputMismatch) {
+                    return 'video_changed';
+                }
+                if ($record['path'] !== $talk->extracted_video_path || $record['disk'] !== $talk->extractedAssetDisk()) {
+                    return 'video_changed';
+                }
+                // Publication relocates the section record. Rollback restores both original keys.
+                $run->writeProcessingMetadata(static function (array $data) use ($key, $talk, $record): array {
+                    $data['media_outputs']['section_'.$talk->id] = $record;
+                    unset($data['media_outputs'][$key]);
+
+                    return $data;
+                });
+            }
+
+            $metadata['publication']['carried_forward'] = [
+                'at' => now()->toIso8601String(),
+                'reason' => 'unchanged_speech',
+                'previous_signature' => $release['publication']['approved_signature'],
+                'previous_candidate_id' => $release['extraction']['candidate_id'],
+                'candidate_id' => $candidateId,
+                'audio_path' => $sermon->audio_file_path,
+                'video_path' => $sermon->video_file_path,
+            ];
+            $metadata['publication']['approved_signature'] = $talk->classificationSignature();
+            $talk->metadata = ServiceSectionMetadata::fromArray($metadata);
+            $this->publisher->publish($talk);
+
+            $sermon->refresh();
+            if ($talk->published_sermon_id !== $sermon->id || $sermon->publication_state !== SermonPublicationState::Published
+                || $sermon->audio_file_path !== $talk->extracted_audio_path || $sermon->video_file_path !== $talk->extracted_video_path
+                || ! PublicationCandidate::bytesMatch($talk)) {
+                throw new RuntimeException('Replacement did not publish the verified cut to the original talk.');
+            }
+
+            $metadata = $talk->metadata?->toArray() ?? [];
+            unset($metadata['moved_from']);
+            $talk->metadata = ServiceSectionMetadata::fromArray($metadata);
+            $talk->save();
+
+            return null;
+        });
+    }
+
+    /** @param array<string, mixed> $release */
+    private function ownsRelease(MediaProcessingLog $run, ServiceSection $talk, Sermon $sermon, array $release): bool
+    {
+        if ($sermon->livestream_processing_id !== $run->processing_id || $sermon->id === $run->sermon_id
+            || $sermon->content_type !== $talk->publicationTalkType()
+            || $sermon->date->toDateString() !== $run->extracted_date?->toDateString() || $sermon->service !== $run->extracted_service
+            || $sermon->assetDisk() !== MediaAssetPath::disk() || $talk->extractedAssetDisk() !== MediaAssetPath::disk()
+            || ($release['audio_path'] ?? null) !== $sermon->audio_file_path || ($release['video_path'] ?? null) !== $sermon->video_file_path
+            || $talk->outputMediaKind() !== app(RequiredMediaOutputs::class)->mainOutputKind($run)
+            || $sermon->audio_file_path === $talk->extracted_audio_path
+            || ($sermon->video_file_path !== null && $sermon->video_file_path === $talk->extracted_video_path)
+            || ($sermon->video_file_path !== null) !== ($talk->outputMediaKind() === MediaOutputKind::Video)
+            || ServiceSection::query()->where('published_sermon_id', $sermon->id)->whereKeyNot($talk->id)->exists()) {
+            return false;
+        }
+
+        $original = clone $talk;
+        $original->extracted_audio_path = $sermon->audio_file_path;
+        $original->extracted_video_path = $sermon->video_file_path;
+        $original->metadata = ServiceSectionMetadata::fromArray(['publication_candidate_extraction' => $release['extraction']]);
+        $digests = $release['extraction'][PublicationCandidate::DIGESTS_KEY] ?? [];
+
+        return isset($digests['extracted_audio_path'])
+            && ($sermon->video_file_path === null || isset($digests['extracted_video_path']))
+            && PublicationCandidate::bytesMatch($original);
+    }
+}

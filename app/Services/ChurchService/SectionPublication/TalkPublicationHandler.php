@@ -27,6 +27,7 @@ use App\Traits\SanitizesLogData;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * Handler for promoting and publishing sermon segments extracted from livestreams.
@@ -223,10 +224,22 @@ class TalkPublicationHandler implements SectionPublicationHandler
         $keptTalkId = $section->published_sermon_id ?? ($section->metadata?->raw['superseded']['previous_published_sermon_id'] ?? null);
         $keptTalk = is_int($keptTalkId) ? Sermon::query()->find($keptTalkId) : null;
         $ownId = PublicationCandidate::talkPublishesToOwnPaths($section, $keptTalk) ? PublicationCandidate::id($section) : null;
+        $replacement = $section->published_sermon_id !== null && isset($sectionMetadata['moved_from']);
+        if ($replacement) {
+            $ownId = PublicationCandidate::id($section);
+            if (! $keptTalk instanceof Sermon || $ownId === null || ! Str::isUuid($ownId)) {
+                throw new \RuntimeException('A replacement needs its original talk and its own candidate paths.');
+            }
+        }
         $publishedVideoPath = $videoPath === null ? null : 'sermons/sections/'.$section->id
             .($ownId === null ? '' : '/'.$ownId)
             .'/video.'.pathinfo($videoPath, PATHINFO_EXTENSION);
         $publishedAudioPath = 'sermons/audio/'.($ownId === null ? '' : $ownId.'_').basename($audioPath);
+
+        if ($replacement && ($publishedAudioPath === $keptTalk->audio_file_path
+            || ($publishedVideoPath !== null && $publishedVideoPath === $keptTalk->video_file_path))) {
+            throw new \RuntimeException('The replacement would overwrite a released file.');
+        }
 
         if ($videoPath !== null) {
             $this->copyAsset($sourceDisk, $videoPath, $targetDisk, (string) $publishedVideoPath);
