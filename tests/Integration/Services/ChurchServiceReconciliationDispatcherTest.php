@@ -16,10 +16,13 @@ use App\Models\ChurchServiceItem;
 use App\Models\ChurchServiceMergeProposal;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
+use App\Models\ServiceSection;
+use App\Models\Song;
 use App\Services\ChurchService\ChurchServiceReconciliationDispatcher;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -27,6 +30,67 @@ use Tests\TestCase;
 class ChurchServiceReconciliationDispatcherTest extends TestCase
 {
     use RefreshDatabase;
+
+    #[Test]
+    public function an_email_that_only_adds_what_the_recording_already_shows_needs_no_new_draws(): void
+    {
+        Bus::fake([ReconcileServiceSections::class]);
+        config(['media-processing.storage.service_artifact_disk' => 'local']);
+        Storage::fake('local');
+        $service = ChurchService::factory()->create();
+        $song = ChurchServiceItem::factory()->for($service)->song()->create(['song_id' => Song::factory(), 'title' => 'Grace']);
+        $reading = ChurchServiceItem::factory()->for($service)->bible()->create(['title' => 'Luke 19:1-10']);
+        $path = 'service-transcripts/service.json';
+        Storage::disk('local')->put($path, 'original');
+        $input = json_encode([
+            'source' => ['church_service_id' => $service->id, 'transcript_path' => $path, 'transcript_hash' => hash('sha256', 'original')],
+            'validation_context' => ['recording_omits_songs' => false],
+            'oos_items' => [['id' => $song->id, 'position' => 1, 'type' => 'song', 'title' => 'Grace', 'song_id' => $song->song_id]],
+        ], JSON_THROW_ON_ERROR);
+        Storage::disk('local')->put('ensemble.json', $input);
+        $evidence = [
+            'attempt_id' => 'first', 'artifact_disk' => 'local', 'input_path' => 'ensemble.json', 'input_hash' => hash('sha256', $input),
+            'composition' => ['validation_passed' => true, 'degraded' => false, 'disputes' => [], 'structure' => ['sections' => []]],
+        ];
+        $metadata = ['service_transcript_path' => $path, 'service_structure_ensemble' => [$evidence]];
+        $gate = app(EnsembleReviewGate::class);
+        $metadata['service_structure_projection'] = $gate->projectionProvenance($metadata);
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create([
+            'church_service_id' => $service->id, 'extracted_date' => $service->date, 'extracted_service' => $service->service,
+            'processing_metadata' => $metadata,
+        ]);
+        $common = ['media_processing_log_id' => $run->id, 'needs_manual_review' => false];
+        ServiceSection::factory()->create([...$common, 'section_order' => 1, 'section_type' => 'song', 'title' => 'Grace', 'church_service_item_id' => $song->id]);
+        $section = ServiceSection::factory()->create([...$common, 'section_order' => 2, 'section_type' => 'bible_reading', 'title' => $reading->title, 'church_service_item_id' => $reading->id]);
+
+        $dispatch = fn (string $source = 'email'): int => app(ChurchServiceReconciliationDispatcher::class)
+            ->dispatchForChurchService($service, ['event' => 'church_service_canonical_list_changed', 'source' => $source]);
+        $this->assertSame(0, $dispatch());
+        Bus::assertNotDispatched(ReconcileServiceSections::class);
+        $this->assertFalse($gate->inputIsCurrent($run, $evidence));
+        $this->assertSame(1, $dispatch('manual'));
+
+        $reading->update(['title' => 'Luke 19:11-20']);
+        $this->assertSame(1, $dispatch());
+        $reading->update(['title' => 'Luke 19:1-10', 'position' => 3]);
+        $song->update(['position' => 4]);
+        $this->assertSame(1, $dispatch());
+        $song->update(['position' => 1]);
+        $section->update(['needs_manual_review' => true]);
+        $this->assertSame(1, $dispatch());
+        $section->update(['needs_manual_review' => false]);
+        $this->assertSame(0, $dispatch());
+        $duplicate = ServiceSection::factory()->create([...$common, 'section_order' => 3, 'section_type' => 'bible_reading', 'title' => $reading->title]);
+        $this->assertSame(1, $dispatch());
+        $duplicate->delete();
+        $originalSong = $song->song_id;
+        $song->update(['song_id' => Song::factory()->create()->id]);
+        $this->assertSame(1, $dispatch());
+        $song->update(['song_id' => $originalSong]);
+        $this->assertSame(0, $dispatch());
+        Storage::disk('local')->put($path, 'changed');
+        $this->assertSame(1, $dispatch());
+    }
 
     #[Test]
     public function it_appends_reconciliation_trigger_history_without_clobbering_existing_entries(): void

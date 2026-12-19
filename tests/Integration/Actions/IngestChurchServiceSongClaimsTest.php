@@ -43,6 +43,37 @@ class IngestChurchServiceSongClaimsTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{string, list<string>|null, bool}> */
+    public static function delegatedSelections(): iterable
+    {
+        yield 'closing hymn' => ['Closing hymn – Alex to choose', ['Opening', 'Grace'], true];
+        yield 'initials after an agreed hymn' => ['Song: AB to choose', ['Opening', 'Grace'], true];
+        yield 'slides alone' => ['Closing hymn – Alex to choose', null, false];
+        yield 'recording differs' => ['Song: AB to choose', ['Opening', 'Bread'], false];
+        yield 'two remaining songs' => ['Song: AB to choose', ['Opening', 'Middle', 'Grace'], false];
+        yield 'named alternative' => ['Song: AB to choose or Bread', ['Opening', 'Grace'], false];
+        yield 'another service' => ['Hymn for evening service: AB to choose', ['Opening', 'Grace'], false];
+    }
+
+    /** @param list<string>|null $recording */
+    #[Test]
+    #[DataProvider('delegatedSelections')]
+    public function a_delegated_hymn_needs_one_agreed_recorded_song(string $line, ?array $recording, bool $applies): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+        if ($recording !== null) {
+            $this->livestream($service, $recording);
+        }
+        $this->email($service, [['Opening', 'Opening'], [$line, null]]);
+
+        if ($applies) {
+            $this->assertApplied($service, ['Opening Hymn', 'Grace Hymn']);
+        } else {
+            $this->assertContains('corroboration_mismatch', array_column($this->pendingProposal($service)->conflicts, 'kind'));
+        }
+    }
+
     #[Test]
     public function crediting_a_named_person_for_a_selected_hymn_does_not_leave_the_selection_open(): void
     {

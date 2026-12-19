@@ -215,6 +215,69 @@ class ChurchServiceProjectorTest extends TestCase
     }
 
     #[Test]
+    public function a_chapter_label_joins_the_split_reading_but_preserves_the_order_dispute(): void
+    {
+        $service = ChurchService::factory()->create();
+        $reference = 'Joshua 4:1-24, 5:1';
+        $song = $this->item(1, 'songs', 'Harvest', 'harvest');
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, [
+            $song,
+            [...$this->item(2, 'bibles', $reference, $reference), 'section_type' => 'bible_reading', 'scripture_reference' => $reference],
+        ]);
+        $this->ingestItems($service, ChurchServiceSource::Email, [
+            [...$this->item(1, 'bibles', 'Bible Reading: Joshua Ch.4:1-5:1', 'reading'), 'section_type' => 'bible_reading'],
+            [...$song, 'position' => 2],
+        ]);
+
+        $projection = app(ChurchServiceProjector::class)->project($this->loadedRecords($service));
+        $this->assertCount(2, $projection->items);
+        $this->assertContains($reference, array_column($projection->items, 'title'));
+        $this->assertContains('order_inversion', array_column($projection->conflicts, 'kind'));
+    }
+
+    #[Test]
+    #[DataProvider('plannedReadings')]
+    public function only_unique_equivalent_plan_readings_join(string $email, string $slides, bool $repeat, bool $joins): void
+    {
+        $service = ChurchService::factory()->create();
+        $reading = [...$this->item(1, 'bibles', $slides, $slides), 'section_type' => 'bible_reading', 'scripture_reference' => $slides];
+        $plan = [$reading];
+        if ($repeat) {
+            $plan[] = [...$reading, 'position' => 2, 'canonical_identity' => 'repeat'];
+        }
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, $plan);
+        $this->ingestItems($service, ChurchServiceSource::Email, [
+            [...$this->item(1, 'bibles', $email, $email), 'section_type' => 'bible_reading', 'scripture_reference' => $email],
+        ]);
+
+        $items = app(ChurchServiceProjector::class)->project($this->loadedRecords($service))->items;
+        $this->assertCount(count($plan) + ($joins ? 0 : 1), $items);
+        if ($joins) {
+            $this->assertSame($slides, $items[0]['title']);
+            $this->assertEqualsCanonicalizing(['openlp', 'email'], $items[0]['metadata']['source_assertion_sources']);
+
+            $this->ingestItems($service, ChurchServiceSource::Livestream, [$reading], ChurchServiceEvidenceKind::Observed);
+            $recorded = app(ChurchServiceProjector::class)->project($this->loadedRecords($service))->items;
+            $this->assertCount(1, $recorded);
+            $this->assertSame(ChurchServiceOccurrenceState::PlannedAndObserved->value, $recorded[0]['occurrence_state']);
+            $this->assertCount(3, $recorded[0]['metadata']['source_assertion_sources']);
+        }
+    }
+
+    /** @return array<string, array{string, string, bool, bool}> */
+    public static function plannedReadings(): array
+    {
+        return [
+            'whole psalm' => ['Psalm 18', 'Psalms 18:1-50', false, true],
+            'split on slides' => ['Colossians 2:20-3:17', 'Colossians 2:20-23, 3:1-17', false, true],
+            'split in email' => ['Joshua 4:1-24, 5:1', 'Joshua 4:1-5:1', false, true],
+            'subset' => ['Psalm 18', 'Psalms 18:1-49', false, false],
+            'gap' => ['Joshua 4:1-23, 5:1', 'Joshua 4:1-5:1', false, false],
+            'repeated' => ['Psalm 18', 'Psalms 18:1-50', true, false],
+        ];
+    }
+
+    #[Test]
     #[DataProvider('slideReadings')]
     public function an_email_label_must_cover_the_exact_reading_already_on_slides_and_recording(string $label, string $reference, bool $joins): void
     {

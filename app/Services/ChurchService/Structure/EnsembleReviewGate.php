@@ -214,6 +214,23 @@ class EnsembleReviewGate
     /** @param  array<string, mixed>  $evidence */
     public function inputIsCurrent(MediaProcessingLog $log, array $evidence): bool
     {
+        return $this->matchesInput($log, $evidence, false);
+    }
+
+    /**
+     * Dispatch only. An email can add what the recording already says without
+     * making the old plan current for answers, re-composition or extraction.
+     *
+     * @param  array<string, mixed>  $evidence
+     */
+    public function emailNeedsNoNewDetection(MediaProcessingLog $log, array $evidence): bool
+    {
+        return $this->matchesInput($log, $evidence, true);
+    }
+
+    /** @param  array<string, mixed>  $evidence */
+    private function matchesInput(MediaProcessingLog $log, array $evidence, bool $allowRecordedAdditions): bool
+    {
         try {
             $diskName = $evidence['artifact_disk'] ?? null;
             $path = $evidence['input_path'] ?? null;
@@ -226,8 +243,13 @@ class EnsembleReviewGate
 
             $input = Storage::disk($diskName)->get($path);
 
-            return is_string($input) && hash('sha256', $input) === $hash
-                && $this->snapshotIsCurrent($log, json_decode($input, true));
+            if (! is_string($input) || hash('sha256', $input) !== $hash) {
+                return false;
+            }
+
+            $snapshot = json_decode($input, true);
+
+            return $this->matchesSnapshot($log, $snapshot, $allowRecordedAdditions ? $evidence : null);
         } catch (Throwable) {
             return false;
         }
@@ -235,6 +257,12 @@ class EnsembleReviewGate
 
     /** The same input identity check at dispatch, structure write and extraction. */
     public function snapshotIsCurrent(MediaProcessingLog $log, mixed $snapshot): bool
+    {
+        return $this->matchesSnapshot($log, $snapshot, null);
+    }
+
+    /** @param  array<string, mixed>|null  $emailEvidence */
+    private function matchesSnapshot(MediaProcessingLog $log, mixed $snapshot, ?array $emailEvidence): bool
     {
         if (! is_array($snapshot) || ! is_array($snapshot['source'] ?? null)) {
             return false;
@@ -250,8 +278,14 @@ class EnsembleReviewGate
         }
 
         if (($snapshot['validation_context']['recording_omits_songs'] ?? null)
-            !== ValidationContext::recordingOmitsSongs($log->processing_metadata)
-            || ! $this->oosItemsMatch($snapshot['oos_items'] ?? null, $this->currentOosItems($log))) {
+            !== ValidationContext::recordingOmitsSongs($log->processing_metadata)) {
+            return false;
+        }
+
+        $plan = $this->currentOosItems($log);
+        $banked = $snapshot['oos_items'] ?? null;
+        if (! $this->oosItemsMatch($banked, $plan)
+            && ($emailEvidence === null || ! $this->onlyRecordedAdditions($log, $emailEvidence, $banked, $plan))) {
             return false;
         }
 
@@ -275,6 +309,78 @@ class EnsembleReviewGate
             if (! is_string($current) || hash('sha256', $current) !== $source[$hashKey]) {
                 return false;
             }
+        }
+
+        return true;
+    }
+
+    /**
+     * Keep every old item, including its identity. The existing song links
+     * anchor the additions in recording order. Unchanged slide attachments
+     * need no recorded counterpart. Ambiguous or missing matches need a draw.
+     *
+     * @param  array<string, mixed>  $evidence
+     * @param  list<array{id: int, position: int, type: string, title: ?string, song_id: ?int, projected_by_run: bool}>  $current
+     */
+    private function onlyRecordedAdditions(MediaProcessingLog $log, array $evidence, mixed $banked, array $current): bool
+    {
+        $composition = $evidence['composition'] ?? [];
+        if (! is_array($banked) || count($current) <= count($banked)
+            || $log->serviceTranscriptPath() === null
+            || ValidationContext::recordingOmitsSongs($log->processing_metadata)
+            || ($composition['validation_passed'] ?? null) !== true
+            || ($composition['degraded'] ?? null) !== false
+            || ($composition['disputes'] ?? null) !== []
+            || ($composition['stale_rulings'] ?? []) !== []
+            || ($composition['conflicting_rulings'] ?? []) !== []
+            || $this->projectionRefusal($log) !== null) {
+            return false;
+        }
+
+        $prior = array_column($banked, null, 'id');
+        $retained = array_values(array_filter($current, fn (array $item): bool => isset($prior[$item['id']])));
+        if (! $this->oosItemsMatch($banked, $retained)) {
+            return false;
+        }
+
+        $sections = $log->serviceSections()->orderBy('section_order')->get();
+        if ($sections->contains('needs_manual_review', true)) {
+            return false;
+        }
+
+        $songs = $sections->where('section_type', ServiceSectionType::Song)->pluck('church_service_item_id')->all();
+        $plannedSongs = collect($current)->where('type', ServiceSectionType::Song->value)->pluck('id')->all();
+        if ($songs === [] || $songs !== $plannedSongs) {
+            return false;
+        }
+
+        $last = -1;
+        foreach ($current as $item) {
+            $old = $prior[$item['id']] ?? null;
+            if ($old !== null && $old['type'] !== $item['type']) {
+                return false;
+            }
+            if ($old !== null && $item['type'] === ServiceSectionType::Other->value) {
+                continue;
+            }
+
+            if ($item['type'] === ServiceSectionType::Song->value) {
+                if ($old === null || $item['song_id'] === null) {
+                    return false;
+                }
+                $matches = $sections->where('section_type', ServiceSectionType::Song)->where('church_service_item_id', $item['id']);
+            } else {
+                if (blank($item['title']) || $item['song_id'] !== null) {
+                    return false;
+                }
+                $matches = $sections->where('section_type', ServiceSectionType::from($item['type']))->whereStrict('title', $item['title']);
+            }
+
+            $match = $matches->first();
+            if ($match === null || $matches->count() !== 1 || $match->section_order <= $last) {
+                return false;
+            }
+            $last = $match->section_order;
         }
 
         return true;

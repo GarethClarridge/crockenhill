@@ -103,8 +103,14 @@ class ChurchServiceProjector
      * labelled for communion that names a song is that song. The slides'
      * trailing songs are neutral when a qualifying recording agrees with the
      * email and lacks them; they were sung after the stream ended.
+     *
+     * 24 (2026-12-19): a hymn left for someone to choose can join the
+     * single recorded song in its slot when the other witnesses agree.
+     *
+     * 25 (2026-12-19): unique email and slide readings covering exactly the
+     * same continuous passage identify one planned occurrence.
      */
-    public const int PROJECTION_POLICY_VERSION = 23;
+    public const int PROJECTION_POLICY_VERSION = 25;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -541,6 +547,7 @@ class ChurchServiceProjector
         }
 
         $workingGroups = $this->joinHeardReadingsToPlannedReadings($workingGroups);
+        $workingGroups = $this->joinEquivalentPlanReadings($workingGroups);
         $workingGroups = $this->joinPlannedSongsToTheirSlots($workingGroups, $records);
         // A matched talk can separate two otherwise ambiguous prayers. Each
         // successful pass removes at least one group and creates no new ones.
@@ -685,6 +692,73 @@ class ChurchServiceProjector
     }
 
     /**
+     * Count even already matched readings when checking uniqueness. An exact
+     * match elsewhere must not make a repeated passage look unambiguous.
+     *
+     * @param  list<array{assertions: list<ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}>  $workingGroups
+     * @return list<array{assertions: list<ChurchServiceItemAssertion>, base_identity: string, match_tier: int, match_method: string, created_index: int}>
+     */
+    private function joinEquivalentPlanReadings(array $workingGroups): array
+    {
+        $emails = [];
+        $slides = [];
+        foreach ($workingGroups as $index => $group) {
+            foreach ($group['assertions'] as $item) {
+                if ($item->evidence_kind !== ChurchServiceEvidenceKind::Planned || $item->section_type !== ServiceSectionType::BibleReading) {
+                    continue;
+                }
+
+                $reference = $item->scripture_reference ?? $this->emailReadingPassage($item, allowChapterPrefix: true);
+                if ($reference === null) {
+                    continue;
+                }
+
+                if ($item->sourceRecord->source === ChurchServiceSource::Email) {
+                    $emails[$index] = $reference;
+                } elseif ($item->sourceRecord->source === ChurchServiceSource::OpenLp) {
+                    $slides[$index] = $reference;
+                }
+            }
+        }
+
+        $candidates = [];
+        foreach ($emails as $email => $reference) {
+            foreach ($slides as $slide => $passage) {
+                if ($this->scriptureResolver->sameContinuousReading($reference, $passage)
+                    || $this->scriptureResolver->sameContinuousReading($passage, $reference)) {
+                    $candidates[$email][] = $slide;
+                }
+            }
+        }
+
+        $counts = array_count_values(array_merge(...array_values($candidates)));
+        foreach ($candidates as $email => $matches) {
+            $slide = $matches[0];
+            if (count($matches) !== 1 || $counts[$slide] !== 1 || isset($slides[$email]) || isset($emails[$slide])) {
+                continue;
+            }
+
+            // Never collapse two recorded occurrences or absorb a third plan.
+            $items = [...$workingGroups[$slide]['assertions'], ...$workingGroups[$email]['assertions']];
+            if (count($items) > 3 || count(array_filter($items, static fn (ChurchServiceItemAssertion $item): bool => $item->evidence_kind === ChurchServiceEvidenceKind::Planned)) !== 2) {
+                continue;
+            }
+
+            $target = $workingGroups[$slide];
+            $workingGroups[$slide] = [
+                'assertions' => $items,
+                'base_identity' => $target['base_identity'],
+                'created_index' => $target['created_index'],
+                'match_tier' => 1,
+                'match_method' => 'equivalent_plan_reading',
+            ];
+            unset($workingGroups[$email]);
+        }
+
+        return array_values($workingGroups);
+    }
+
+    /**
      * Join a heard reading to the planned reading it is a different extent of.
      *
      * A detector names the passage it heard, which is often a part of the planned passage ("Job
@@ -812,7 +886,7 @@ class ChurchServiceProjector
         return array_values($workingGroups);
     }
 
-    private function emailReadingPassage(ChurchServiceItemAssertion $item, bool $allowReader = false): ?string
+    private function emailReadingPassage(ChurchServiceItemAssertion $item, bool $allowReader = false, bool $allowChapterPrefix = false): ?string
     {
         if ($item->sourceRecord->source !== ChurchServiceSource::Email
             || $item->section_type !== ServiceSectionType::BibleReading
@@ -822,6 +896,9 @@ class ChurchServiceProjector
 
         $pattern = '/^(?:main )?(?:bible )?(?:reading|verses from)\s*:?\s+((?:[123] )?[a-z]+ \d+(?::\d+)?(?:[-–](?:\d+:)?\d+)?)(?:\s+\([^()\d]*\))?$/iu';
         $title = Str::squish($item->title);
+        if ($allowChapterPrefix) {
+            $title = preg_replace('/ Ch\.\s*(?=\d)/i', ' ', $title) ?? $title;
+        }
         if ($allowReader && ! preg_match($pattern, $title)) {
             // Do not treat an instruction or alternative as a reader's name.
             if (preg_match('/\b(?:not|no|or|maybe|possibly|optional|omit|cancelled|instead|unless|alternative)\b/i', $title) === 1) {
@@ -883,6 +960,11 @@ class ChurchServiceProjector
                 }
 
                 $position = $this->songClaimPosition($song, $email);
+                // A trailing placeholder needs a matched predecessor and exactly
+                // one song left in every qualifying list.
+                if (! $named && $index > 0 && $index === count($songs) - 1 && $this->delegatedSongChoice($song)) {
+                    $position = 'last';
+                }
                 $slot = null;
                 foreach ($witnesses as $witness) {
                     $heard = $this->songAssertions($witness);
@@ -1204,6 +1286,11 @@ class ChurchServiceProjector
             return true;
         }
 
+        if ($this->delegatedSongChoice($planned)) {
+            return $witnessed->contains(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source === ChurchServiceSource::Livestream
+                && $this->livestreamProvesSongDimensions($item->sourceRecord));
+        }
+
         $songs = Song::query()->whereKey($witnessed->pluck('song_id')->filter()->unique()->all())->get(['id', 'title', 'alternate_title', 'praise_number']);
         $titles = [...$witnessed->pluck('title')->all(), ...$songs->pluck('title')->all(), ...$songs->pluck('alternate_title')->filter()->all()];
 
@@ -1233,6 +1320,11 @@ class ChurchServiceProjector
         }
 
         return false;
+    }
+
+    private function delegatedSongChoice(ChurchServiceItemAssertion $song): bool
+    {
+        return preg_match('/^\s*(?:(?:closing|final|last)\s+)?(?:hymn|song)\s*[:–—-]?\s*\p{L}+\s+to choose\s*$/iu', $song->source_title ?? $song->title) === 1;
     }
 
     /**
@@ -1965,7 +2057,7 @@ class ChurchServiceProjector
             'type' => $type,
             'section_type' => $sectionType,
             'source' => $selected->sourceRecord->source->value,
-            'title' => $group['match_method'] === 'email_reading_passage'
+            'title' => in_array($group['match_method'], ['email_reading_passage', 'equivalent_plan_reading'], true)
                 ? ($assertions->first(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source === ChurchServiceSource::OpenLp)->scripture_reference
                     ?? $this->emailReadingPassage($selected, allowReader: true) ?? $selected->title)
                 : $this->projectedTitle($selected, $assertions),
@@ -2251,6 +2343,7 @@ class ChurchServiceProjector
             'sole_source' => "Only {$source} asserted this item; no other active source corroborates it.",
             'quoted_refrain' => 'The email quotes a repeated lyric line unique to the song between the same two neighbours.',
             'song_identity' => "Matched across {$others} other source assertion(s) by song identity.",
+            'equivalent_plan_reading' => 'The email and slides name the same continuous passage exactly once.',
             'email_reading_passage' => 'The email reading names a unique recorded passage.',
             'scripture_reference' => "Matched across {$others} other source assertion(s) by normalised scripture reference.",
             'anchored_title' => "Matched across {$others} other source assertion(s) by a compatible title inside the same plan anchor.",
@@ -2902,6 +2995,10 @@ class ChurchServiceProjector
     private function songClaimPosition(ChurchServiceItemAssertion $claim, ChurchServiceSourceRecord $email): string
     {
         $line = $claim->source_title ?? $claim->title;
+        if ($this->strongIdentity($claim) === null && $this->delegatedSongChoice($claim)) {
+            return preg_match('/^\s*(?:closing|final|last)\b/iu', $line) === 1 ? 'last' : 'none';
+        }
+
         // A credit on an identified song records who chose it. Keep checking
         // the rest of the line for alternatives and positional instructions.
         if ($this->strongIdentity($claim) !== null) {

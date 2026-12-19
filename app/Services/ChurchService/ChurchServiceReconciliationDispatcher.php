@@ -39,8 +39,10 @@ class ChurchServiceReconciliationDispatcher
             ->get();
 
         $listed = $churchService->items()->orderBy('position')->pluck('canonical_identity')->values()->all();
+        $email = ($triggerContext['event'] ?? null) === 'church_service_canonical_list_changed'
+            && ($triggerContext['source'] ?? null) === ChurchServiceSource::Email->value;
         $matchingRuns = $matchingRuns->reject(fn (MediaProcessingLog $run): bool => $this->listIsRunsOwnProjection($churchService, $run, $listed)
-            || $this->bankedInputIsCurrent($run));
+            || $this->needsNoNewDetection($run, $email && $run->church_service_id === $churchService->id));
 
         foreach ($matchingRuns as $processingLog) {
             $this->recordTriggerContext($processingLog, $triggerContext);
@@ -80,13 +82,17 @@ class ChurchServiceReconciliationDispatcher
      * the planned items, the transcript, the timeline and the RMS log. Re-detecting it would pay to
      * repeat its own draws. The OpenLP evidence apply (2026-12-10) parked 214 such re-detections,
      * 152 of them on runs whose clips were already cut. A run that banked no input still reconciles.
+     * An email may also add items that are already present in the recording in order.
+     * This exception only affects scheduling and never certifies the old input for a cut.
      */
-    private function bankedInputIsCurrent(MediaProcessingLog $run): bool
+    private function needsNoNewDetection(MediaProcessingLog $run, bool $email): bool
     {
         $bank = $run->processing_metadata?->raw['service_structure_ensemble'] ?? null;
         $latest = is_array($bank) && $bank !== [] ? end($bank) : null;
 
-        return is_array($latest) && $this->ensembleGate->inputIsCurrent($run, $latest);
+        return is_array($latest) && ($email
+            ? $this->ensembleGate->emailNeedsNoNewDetection($run, $latest)
+            : $this->ensembleGate->inputIsCurrent($run, $latest));
     }
 
     /**
