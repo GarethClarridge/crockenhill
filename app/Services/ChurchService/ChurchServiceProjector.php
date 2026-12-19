@@ -78,8 +78,11 @@ class ChurchServiceProjector
      *
      * 16 (2026-12-19): exact verse coverage can join a labelled email reading
      * to an existing slide and recording pair, even across a chapter boundary.
+     *
+     * 17 (2026-12-19): display a slide's Praise! number as a suffix when its
+     * own saved song key agrees with the words and any explicit number.
      */
-    public const int PROJECTION_POLICY_VERSION = 16;
+    public const int PROJECTION_POLICY_VERSION = 17;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -1750,6 +1753,10 @@ class ChurchServiceProjector
     private function projectedTitle(ChurchServiceItemAssertion $selected, Collection $assertions): string
     {
         $title = Str::squish($selected->title);
+        if ($selected->sourceRecord->source === ChurchServiceSource::OpenLp && $this->semanticType($selected) === 'song') {
+            return $this->numberedSlideTitle($title, (string) $selected->song_canonical_key);
+        }
+
         if ($selected->sourceRecord->source !== ChurchServiceSource::Livestream
             || $this->semanticType($selected) !== 'song'
             || ! $assertions->contains(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source === ChurchServiceSource::Email)) {
@@ -1767,6 +1774,35 @@ class ChurchServiceProjector
         return $number !== null && Song::matchKey($base) === Song::matchKey($title)
             ? $title.' #'.strtoupper($number)
             : $title;
+    }
+
+    /** Use the portable key captured with this slide, never another source's number. */
+    private function numberedSlideTitle(string $title, string $key): string
+    {
+        $words = $title;
+        $explicit = null;
+        if (preg_match('/^#(\d{1,4}[a-z]?) (.+)$/i', $title, $parts)) {
+            $explicit = Song::normalisePraiseNumber($parts[1]);
+            $words = $parts[2];
+        }
+        if (str_contains($words, '#') || preg_match('/^(?:psalm|psalms)$/i', $words)) {
+            return $title;
+        }
+
+        if ($explicit !== null && preg_match('/^#?(\d{1,4}[a-z]?) (.+)$/i', $key, $parts)) {
+            $number = Song::normalisePraiseNumber($parts[1]);
+            $base = $parts[2];
+        } else {
+            [$base, $number] = Song::splitPraiseNumber($key);
+        }
+
+        if ($number === null || ! preg_match('/^[1-9]\d{0,3}[a-z]?$/i', $number)
+            || ($explicit !== null && $explicit !== $number)
+            || Song::matchKey($base) !== Song::matchKey($words)) {
+            return $title;
+        }
+
+        return $words.' #'.strtoupper($number);
     }
 
     /** @param Collection<int, ChurchServiceItemAssertion> $assertions */

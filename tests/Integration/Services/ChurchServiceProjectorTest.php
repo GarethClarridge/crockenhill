@@ -922,6 +922,37 @@ class ChurchServiceProjectorTest extends TestCase
     }
 
     #[Test]
+    #[DataProvider('numberedSlideTitles')]
+    public function an_openlp_song_displays_the_number_from_its_own_matching_key(string $title, string $key, string $expected): void
+    {
+        $service = ChurchService::factory()->create();
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, [
+            [...$this->item(1, 'songs', $title, $key), 'source_title' => $title],
+        ]);
+
+        $items = app(ChurchServiceProjector::class)->project($this->loadedRecords($service))->items;
+        $this->assertSame([$expected], array_column($items, 'title'));
+        $this->assertSame($title, $items[0]['source_title']);
+    }
+
+    /** @return array<string, array{string, string, string}> */
+    public static function numberedSlideTitles(): array
+    {
+        return [
+            'number first' => ['#843 Jesus I My Cross Have Taken', '843 jesus i my cross have taken', 'Jesus I My Cross Have Taken #843'],
+            'number last in key' => ['#103b Praise My Soul', 'praise my soul 103b', 'Praise My Soul #103B'],
+            'absent from title' => ['This Is The Day', 'this is the day 234', 'This Is The Day #234'],
+            'conflicting number' => ['#449 What Kind Of Love', 'what kind of love 499', '#449 What Kind Of Love'],
+            'different words' => ['#123 God Is Good', '123 god is great', '#123 God Is Good'],
+            'already numbered' => ['What Kind Of Love #449', 'what kind of love 499', 'What Kind Of Love #449'],
+            'number in title' => ['Psalm 23', 'psalm 23', 'Psalm 23'],
+            'psalm reference' => ['Psalm', 'psalm 23', 'Psalm'],
+            'count before title' => ['Reasons', '1000 reasons', 'Reasons'],
+            'multiple numbers' => ['#123 Amazing Grace #456', '123 amazing grace 456', '#123 Amazing Grace #456'],
+        ];
+    }
+
+    #[Test]
     public function recorded_song_retains_the_number_in_its_catalogue_key_when_replacing_email_notes(): void
     {
         $service = ChurchService::factory()->create();
