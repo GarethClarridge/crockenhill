@@ -2379,6 +2379,11 @@ class ChurchServiceProjector
         $corroborates = $reachesEnd && $anchorable;
         $questions = [];
         $source = $witness->source === ChurchServiceSource::OpenLp ? 'OpenLP' : 'The livestream';
+        foreach ($verdicts as $index => $verdict) {
+            if ($verdict === 'absent' && ($note = $this->numberedClaimNote($claims[$index])) !== null) {
+                $questions[] = $note;
+            }
+        }
         if (! $corroborates && $refuted === []) {
             foreach ($claims as $index => $claim) {
                 $line = $claim->source_title ?? $claim->title;
@@ -2414,11 +2419,37 @@ class ChurchServiceProjector
             $index = array_key_first(array_diff_key($claims, $found));
             if ($index !== null && in_array($verdicts[$index], ['unidentified', 'absent'], true)) {
                 $number = $index + 1;
-                $questions[] = "{$source} lists ‘{$songs[$index]->title}’ as song {$number}.";
+                $song = $songs[$index];
+                $title = $this->numberedSlideTitle($song->title, (string) $song->song_canonical_key);
+                $questions[] = "{$source} lists ‘{$title}’ as song {$number}.";
             }
         }
 
         return ['corroborates' => $corroborates, 'refuted' => $refuted, 'questions' => $questions];
+    }
+
+    /** Show what an email number identified when the supplied words name something else. */
+    private function numberedClaimNote(ChurchServiceItemAssertion $claim): ?string
+    {
+        $line = $claim->source_title ?? $claim->title;
+        if (! preg_match('/^\s*(?:(?:communion\s+)?(?:hymn|song)\s*[:–-]?\s*)?#?(\d{1,4}[a-z]?)\s+(.+)$/iu', $line, $parts)) {
+            return null;
+        }
+
+        [$base, $number] = Song::splitPraiseNumber((string) $claim->song_canonical_key);
+        if ($number !== Song::normalisePraiseNumber($parts[1])) {
+            return null;
+        }
+
+        $words = Song::matchKey(preg_replace('/\([^()]*\)/u', '', $parts[2]) ?? $parts[2]);
+        $title = Song::matchKey($base);
+        if ($words === '' || $title === ''
+            || str_contains(" {$title} ", " {$words} ") || str_contains(" {$words} ", " {$title} ")
+            || count(array_intersect($this->significantWords($words), $this->significantWords($title))) >= 2) {
+            return null;
+        }
+
+        return 'The plan links #'.strtoupper($number)." to ‘{$base}’.";
     }
 
     /**

@@ -235,6 +235,45 @@ class IngestChurchServiceSongClaimsTest extends TestCase
     }
 
     #[Test]
+    public function a_refuted_numbered_selection_shows_which_song_the_email_number_resolved_to(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->songs['Middle']->update(['canonical_key' => 'middle hymn 427', 'praise_number' => '427']);
+        $this->songs['Grace']->update(['canonical_key' => 'grace hymn 479', 'praise_number' => '479']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ["427 'Grace Hymn'", 'Middle']]);
+
+        $mismatch = collect($this->pendingProposal($service)->conflicts)->firstWhere('kind', 'corroboration_mismatch');
+        $this->assertStringContainsString('The plan links #427 to ‘middle hymn’.', $mismatch['reason']);
+        $this->assertStringContainsString('OpenLP lists ‘Grace Hymn #479’ as song 2.', $mismatch['reason']);
+        $this->assertSame('absent', $mismatch['refuted_claims'][0]['verdict']);
+    }
+
+    #[Test]
+    public function a_shortened_title_with_a_tune_request_needs_no_number_explanation(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->songs['Middle']->update(['canonical_key' => 'all for jesus all for jesus 836']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ["836 'All for Jesus' (well-known tune please)", 'Middle']]);
+
+        $mismatch = collect($this->pendingProposal($service)->conflicts)->firstWhere('kind', 'corroboration_mismatch');
+        $this->assertStringNotContainsString('The plan links', $mismatch['reason']);
+    }
+
+    #[Test]
+    public function the_note_does_not_treat_a_verse_number_as_a_song_number(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->songs['Middle']->update(['canonical_key' => 'middle hymn 3']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['Different title (verse 3)', 'Middle']]);
+
+        $mismatch = collect($this->pendingProposal($service)->conflicts)->firstWhere('kind', 'corroboration_mismatch');
+        $this->assertStringNotContainsString('The plan links', $mismatch['reason']);
+    }
+
+    #[Test]
     public function a_refuted_claim_is_named_in_the_review_question(): void
     {
         $service = ChurchService::factory()->create(['service' => 'morning']);
