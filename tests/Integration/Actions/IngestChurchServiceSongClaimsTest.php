@@ -222,6 +222,94 @@ class IngestChurchServiceSongClaimsTest extends TestCase
     }
 
     #[Test]
+    public function a_birthday_song_in_the_recording_is_not_part_of_the_planned_song_list(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle', 'Grace']);
+        $this->ingest($service, ChurchServiceSource::Livestream, [
+            ['position' => 1, 'type' => 'song', 'section_type' => 'song', 'title' => 'Happy Birthday', 'livestream_processing_id' => 'run-'.$service->id],
+            ...array_map(fn (int $index, string $name): array => [
+                'position' => $index + 2, 'type' => 'song', 'section_type' => 'song',
+                'title' => $this->songs[$name]->title, 'song_id' => $this->songs[$name]->id,
+                'livestream_processing_id' => 'run-'.$service->id,
+            ], [0, 1, 2], ['Opening', 'Middle', 'Grace']),
+        ], ChurchServiceEvidenceKind::Observed, ['format' => 'livestream-projection', 'version' => 1]);
+        $this->email($service, [['Opening', 'Opening'], ['Middle', 'Middle'], ['Grace', 'Grace']]);
+
+        $this->assertSame(0, $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->count());
+    }
+
+    #[Test]
+    public function an_unidentified_recorded_song_that_is_not_a_birthday_song_still_counts(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle', 'Grace']);
+        $this->ingest($service, ChurchServiceSource::Livestream, [
+            ['position' => 1, 'type' => 'song', 'section_type' => 'song', 'title' => 'Unidentified singing', 'livestream_processing_id' => 'run-'.$service->id],
+            ...array_map(fn (int $index, string $name): array => [
+                'position' => $index + 2, 'type' => 'song', 'section_type' => 'song',
+                'title' => $this->songs[$name]->title, 'song_id' => $this->songs[$name]->id,
+                'livestream_processing_id' => 'run-'.$service->id,
+            ], [0, 1, 2], ['Opening', 'Middle', 'Grace']),
+        ], ChurchServiceEvidenceKind::Observed, ['format' => 'livestream-projection', 'version' => 1]);
+        $this->email($service, [['Opening', 'Opening'], ['Middle', 'Middle'], ['Grace', 'Grace']]);
+
+        $this->assertSame(1, $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->count());
+    }
+
+    /**
+     * “Bless the Lord O my soul” is the exact title of one catalogue song and the first line of
+     * another. The email resolver picks the exact title; the slides and recording show which was sung.
+     *
+     * @return array<string, array{list<string>, bool}>
+     */
+    public static function ambiguousNames(): array
+    {
+        return [
+            'first song, beside one agreed neighbour' => [['Reasons', 'Opening', 'Grace'], true],
+            'after a spontaneous song' => [['Opening', 'Reasons', 'Grace'], true],
+            'the plan changed to another song' => [['Middle', 'Opening', 'Grace'], false],
+        ];
+    }
+
+    /** @param list<string> $witnessed */
+    #[Test]
+    #[DataProvider('ambiguousNames')]
+    public function a_bare_name_shared_by_two_catalogue_songs_takes_the_witnessed_one_in_its_slot(array $witnessed, bool $joins): void
+    {
+        $this->songs['Traditional'] = Song::factory()->create(['title' => 'Bless the Lord, O My Soul', 'alternate_title' => null, 'praise_number' => null]);
+        $this->songs['Reasons'] = Song::factory()->create(['title' => 'Bless the Lord, O my soul (10000 reasons)', 'alternate_title' => 'Ten Thousand Reasons', 'praise_number' => null]);
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $plan = $witnessed === ['Opening', 'Reasons', 'Grace'] ? [['Opening', 'Opening'], ["NIP 'Bless the Lord O my soul'", 'Traditional'], ['Grace', 'Grace']] : [["NIP 'Bless the Lord O my soul'", 'Traditional'], ['Opening', 'Opening'], ['Grace', 'Grace']];
+
+        $this->plan($service, ChurchServiceSource::OpenLp, $witnessed);
+        $this->livestream($service, $witnessed);
+        $this->email($service, $plan);
+
+        $pending = $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->count();
+        $this->assertSame($joins ? 0 : 1, $pending);
+        if ($joins) {
+            $this->assertNotContains("NIP 'Bless the Lord O my soul'", $service->fresh()->items()->pluck('title')->all());
+        }
+    }
+
+    #[Test]
+    public function a_numbered_selection_is_not_reread_as_another_song(): void
+    {
+        $this->songs['Traditional'] = Song::factory()->create(['title' => 'Bless the Lord, O My Soul', 'alternate_title' => null, 'praise_number' => null]);
+        $this->songs['Reasons'] = Song::factory()->create(['title' => 'Bless the Lord, O my soul (10000 reasons)', 'alternate_title' => null, 'praise_number' => null]);
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Reasons', 'Opening', 'Grace']);
+        $this->livestream($service, ['Reasons', 'Opening', 'Grace']);
+        $this->email($service, [["123 'Bless the Lord O my soul'", 'Traditional'], ['Opening', 'Opening'], ['Grace', 'Grace']]);
+
+        $this->assertSame(1, $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->count());
+    }
+
+    #[Test]
     public function a_livestream_that_did_not_end_with_the_final_hymn_asks_about_that_claim(): void
     {
         $service = ChurchService::factory()->create(['service' => 'morning']);

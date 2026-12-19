@@ -91,8 +91,12 @@ class ChurchServiceProjector
      * 20 (2026-12-19): a communion or before-service song on the slides is
      * neutral when the livestream lacks it; the stream was off for it. A
      * recording that shows a hedged selection once, in order, confirms it.
+     *
+     * 21 (2026-12-19): an email song resolved by a bare name that is also the
+     * witnessed song's title or first line joins it beside an agreed
+     * neighbour; an uncatalogued birthday song is not in the song list.
      */
-    public const int PROJECTION_POLICY_VERSION = 20;
+    public const int PROJECTION_POLICY_VERSION = 21;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -854,7 +858,12 @@ class ChurchServiceProjector
             $plan = array_map(fn (ChurchServiceItemAssertion $item): int => $groupOf[spl_object_id($item)], $songs);
             foreach ($songs as $index => $song) {
                 $own = $groupOf[spl_object_id($song)] ?? null;
-                if ($own === null || $this->strongIdentity($song) !== null || count($workingGroups[$own]['assertions']) !== 1) {
+                if ($own === null || count($workingGroups[$own]['assertions']) !== 1) {
+                    continue;
+                }
+                // A bare name the catalogue resolved can still be ambiguous; a number cannot.
+                $named = $this->strongIdentity($song) !== null;
+                if ($named && preg_match('/\d/u', (string) ($song->source_title ?? $song->title)) === 1) {
                     continue;
                 }
 
@@ -871,6 +880,13 @@ class ChurchServiceProjector
                         $index === count($songs) - 1,
                         $position,
                     );
+                    if ($candidate === null && $named) {
+                        $candidate = $this->adjacentSlot(
+                            $sequence,
+                            isset($songs[$index - 1]) ? ($groupOf[spl_object_id($songs[$index - 1])] ?? null) : null,
+                            isset($songs[$index + 1]) ? ($groupOf[spl_object_id($songs[$index + 1])] ?? null) : null,
+                        );
+                    }
                     if ($candidate === null && $position === 'none'
                         && ($index === 0 || $index === count($songs) - 1)
                         && count($songs) >= 3 && count($songs) === count($heard)
@@ -892,7 +908,11 @@ class ChurchServiceProjector
                     continue;
                 }
 
-                if (! $this->plannedSongFitsSlot($song, $workingGroups[$slot]['assertions'])) {
+                if ($named) {
+                    if (! $this->namesWitnessedSongToo($song, $workingGroups[$slot]['assertions'])) {
+                        continue;
+                    }
+                } elseif (! $this->plannedSongFitsSlot($song, $workingGroups[$slot]['assertions'])) {
                     if ($index === 0 || $index === count($songs) - 1 || $position !== 'none'
                         || ! $this->quotesUniqueRefrain($song, $workingGroups[$slot]['assertions'])) {
                         continue;
@@ -1188,6 +1208,67 @@ class ChurchServiceProjector
     }
 
     /**
+     * The witnessed song beside one matched neighbour: just after the email's previous song, or just
+     * before its next one. Used only for a song the email named, where the name is the evidence.
+     *
+     * @param  list<?int>  $sequence
+     */
+    private function adjacentSlot(array $sequence, ?int $previous, ?int $next): ?int
+    {
+        $at = function (?int $group) use ($sequence): ?int {
+            $hits = array_keys($sequence, $group, true);
+
+            return $group !== null && count($hits) === 1 ? $hits[0] : null;
+        };
+        $after = ($found = $at($previous)) === null ? null : ($sequence[$found + 1] ?? null);
+        $before = ($found = $at($next)) === null || $found === 0 ? null : $sequence[$found - 1];
+        if ($after !== null && $before !== null && $after !== $before) {
+            return null;
+        }
+
+        return $after ?? $before;
+    }
+
+    /**
+     * Whether an email line the catalogue resolved by a bare name also names the song witnessed in
+     * its slot. “Bless the Lord O my soul” is one song's exact title and another's first line; the
+     * resolver takes the exact title, the slides and recording show which one was sung. The line's
+     * words (without labels, “NIP” or notes) must be the witnessed song's title, alternate title or
+     * first line, or begin it, and run to at least three words.
+     *
+     * @param  list<ChurchServiceItemAssertion>|Collection<int, ChurchServiceItemAssertion>  $witnessed
+     */
+    private function namesWitnessedSongToo(ChurchServiceItemAssertion $planned, array|Collection $witnessed): bool
+    {
+        $line = (string) ($planned->source_title ?? $planned->title);
+        $line = preg_replace('/\([^()]*\)/u', ' ', $line) ?? $line;
+        $line = preg_replace('/^\s*(?:(?:song|hymn)\s*:\s*)?(?:NIP\s+)?/iu', '', $line) ?? $line;
+        $words = Song::matchKey($line);
+        if (count(explode(' ', $words)) < 3) {
+            return false;
+        }
+
+        $ids = collect($witnessed)
+            ->filter(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source !== ChurchServiceSource::Email && $item->song_id !== null)
+            ->pluck('song_id')
+            ->unique()
+            ->values();
+        if ($ids->count() !== 1 || $ids->first() === $planned->song_id) {
+            return false;
+        }
+
+        $song = Song::query()->whereKey($ids->first())->first(['id', 'title', 'alternate_title', 'first_line_key']);
+        foreach ([$song?->title, $song?->alternate_title, $song?->first_line_key] as $name) {
+            $key = Song::matchKey((string) $name);
+            if ($key !== '' && ($key === $words || str_starts_with($key, $words.' '))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * A plan may quote the refrain instead of the first line. Only consult the rest
      * of the catalogue after the witnessed song repeats that complete line.
      *
@@ -1274,11 +1355,21 @@ class ChurchServiceProjector
         return $index;
     }
 
+    /**
+     * A song in the service's song list. “Happy Birthday” is sung for whoever has a birthday, never
+     * planned, and carries no catalogue identity; counting it made an agreeing plan look incomplete.
+     */
+    private function isServiceSong(ChurchServiceItemAssertion $assertion): bool
+    {
+        return $this->semanticType($assertion) === 'song'
+            && ! ($assertion->song_id === null && preg_match('/\bbirthday\b/iu', (string) ($assertion->source_title ?? $assertion->title)) === 1);
+    }
+
     /** @return list<ChurchServiceItemAssertion> */
     private function songAssertions(ChurchServiceSourceRecord $record): array
     {
         return array_values($this->orderedAssertions($record)
-            ->filter(fn (ChurchServiceItemAssertion $assertion): bool => $this->semanticType($assertion) === 'song')
+            ->filter(fn (ChurchServiceItemAssertion $assertion): bool => $this->isServiceSong($assertion))
             ->all());
     }
 
@@ -2777,7 +2868,7 @@ class ChurchServiceProjector
     private function songDimensionValue(ChurchServiceSourceRecord $record, string $dimension): array|int
     {
         $songs = $record->assertions
-            ->filter(fn (ChurchServiceItemAssertion $assertion): bool => $this->semanticType($assertion) === 'song')
+            ->filter(fn (ChurchServiceItemAssertion $assertion): bool => $this->isServiceSong($assertion))
             ->sortBy(fn (ChurchServiceItemAssertion $assertion): int => $assertion->source_position)
             ->map(fn (ChurchServiceItemAssertion $assertion): string => $assertion->song_canonical_key ?? $assertion->normalized_title)
             ->values()
