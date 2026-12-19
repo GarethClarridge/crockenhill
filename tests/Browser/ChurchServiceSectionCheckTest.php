@@ -9,10 +9,14 @@ use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\User;
+use App\Services\ChurchService\SectionPublication\TalkReplacementApproval;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Laravel\Dusk\Browser;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\DuskTestCase;
@@ -36,6 +40,70 @@ class ChurchServiceSectionCheckTest extends DuskTestCase
         Storage::disk('local')->delete($this->localFiles);
         Storage::disk('public')->delete($this->publicFiles);
         parent::tearDown();
+    }
+
+    #[Test]
+    public function an_admin_can_compare_recordings_and_only_decide_the_current_cut(): void
+    {
+        $service = ChurchService::factory()->create();
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create(['church_service_id' => $service->id]);
+        // Dusk's child process inherits local encoder overrides absent from the browser server.
+        config(['media-processing.video_extraction.encoder' => 'libx264', 'media-processing.video_extraction.reencode_preset' => 'faster']);
+        $old = "sermons/audio/dusk-{$run->id}-".Str::uuid().'.wav';
+        $new = "sermons/sections/dusk-{$run->id}-".Str::uuid().'.wav';
+        foreach ([$old, $new] as $path) {
+            $bytes = 8000 * 10;
+            Storage::disk('public')->put($path, 'RIFF'.pack('V', $bytes + 36).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 8000, 8000, 1, 8)
+                .'data'.pack('V', $bytes).str_repeat(chr(128), $bytes));
+            $this->publicFiles[] = $path;
+        }
+        $video = 'sermons/video/dusk-'.Str::uuid().'.webm';
+        $this->publicFiles[] = $video;
+        Storage::disk('public')->makeDirectory('sermons/video');
+        Process::run(['ffmpeg', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=5:duration=10',
+            '-c:v', 'libvpx', Storage::disk('public')->path($video)])->throw();
+        $release = Sermon::factory()->create(['asset_disk' => 'public', 'audio_file_path' => $old, 'video_file_path' => $video]);
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id, 'section_type' => ServiceSectionType::ShortTalk,
+            'publication_status' => ServiceSectionPublicationStatus::Published, 'published_sermon_id' => $release->id,
+            'asset_disk' => 'public', 'extracted_audio_path' => $new, 'extracted_video_path' => $video,
+            'needs_manual_review' => false, 'confidence' => 1, 'metadata' => [
+                'talk_speaker' => ['reviewed' => ['preacher_name' => 'Speaker', 'source' => 'manual']],
+                'talk_type' => ['reviewed' => ['value' => 'childrens_talk']],
+            ],
+        ])->refresh();
+        $metadata = $talk->metadata->toArray();
+        $metadata['moved_from'] = ['published_sermon_id' => $release->id, 'extraction' => ['candidate_id' => $previous = (string) Str::uuid()]];
+        $metadata['publication_candidate_extraction'] = ['candidate_id' => $candidate = (string) Str::uuid()];
+        $metadata['talk_replacement_review'] = [
+            'id' => (string) Str::uuid(), 'reason' => 'uncertain_speech', 'candidate_id' => $candidate,
+            'published_sermon_id' => $release->id, 'previous_candidate_id' => $previous,
+            'classification_signature' => $talk->classificationSignature(), 'media_signature' => $talk->mediaSignature(),
+        ];
+        $talk->update(['metadata' => $metadata]);
+        $this->assertNotNull(TalkReplacementApproval::pendingReview($talk->refresh()));
+
+        $this->browse(function (Browser $browser) use ($service, $talk, $metadata): void {
+            $browser->resize(390, 844)->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit("/admin/services/{$service->id}")->waitForText('Keep published recording')
+                ->assertScript('document.documentElement.scrollWidth <= window.innerWidth')
+                ->click('h3');
+            foreach (['Published', 'Proposed'] as $label) {
+                foreach (['audio', 'video'] as $kind) {
+                    $player = "document.querySelector('{$kind}[aria-label=\"{$label} recording {$kind}\"]')";
+                    $browser->script("{$player}.play()");
+                    $browser->waitUntil("{$player}.currentTime > 0")->script("{$player}.currentTime = 5");
+                    $browser->waitUntil("{$player}.currentTime >= 5 && !{$player}.seeking")->script("{$player}.pause()");
+                }
+            }
+            $metadata['talk_replacement_review']['id'] = (string) Str::uuid();
+            $talk->update(['metadata' => $metadata]);
+            $browser->press('Replace published recording')->waitForText('This question has changed')
+                ->resize(1440, 900)->assertSee('Keep published recording')
+                ->press('Keep published recording')->waitUntilMissingText('Keep published recording');
+        });
+        $this->assertSame($candidate, $talk->refresh()->metadata->raw['kept_talk_release']['candidate_id']);
+        $this->assertSame($old, $release->refresh()->audio_file_path);
     }
 
     #[Test]

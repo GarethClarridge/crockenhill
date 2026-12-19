@@ -30,7 +30,7 @@ class ChurchServiceProcessingRunQuery
             ->with([
                 'serviceSections' => fn ($query) => $query
                     ->with([
-                        'publishedSermon:id,title,slug,content_type',
+                        'publishedSermon:id,title,slug,content_type,publication_state,asset_disk,audio_file_path,video_file_path,updated_at',
                         'churchServiceItem' => fn ($query) => $query->withTrashed()->with('song:id,title'),
                     ])
                     ->orderBy('section_order')

@@ -14,6 +14,7 @@ use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\SpeakerProfile;
+use App\Services\ChurchService\SectionPublication\TalkReplacementApproval;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\Processing\MediaProcessingIdentityResolver;
 use App\Support\BirthdaySong;
@@ -364,6 +365,14 @@ class ServiceReviewDashboardQuery
     {
         $reasons = [];
 
+        if (TalkReplacementApproval::pendingReview($section) !== null) {
+            $reasons[] = [
+                'key' => 'talk_replacement',
+                'label' => 'Compare talk recordings',
+                'classes' => 'bg-cbc-teal-light/15 text-cbc-teal-dark',
+            ];
+        }
+
         if ($section->needs_manual_review) {
             $reasons[] = [
                 'key' => 'needs_manual_review',
@@ -628,14 +637,24 @@ class ServiceReviewDashboardQuery
      */
     public function reviewCandidateSectionsBaseQuery(bool $includePublicationApprovals = true): Builder
     {
+        // Signatures depend on the live reading and edge answers. Validate the small
+        // set of outstanding reviews before counting, paginating or grouping them.
+        $replacementIds = ServiceSection::query()->notSuperseded()->notExcluded()
+            ->where('publication_status', ServiceSectionPublicationStatus::Published)
+            ->where('section_type', ServiceSectionType::ShortTalk)
+            ->whereNotNull('metadata->talk_replacement_review->id')
+            ->get()->filter(static fn (ServiceSection $talk): bool => TalkReplacementApproval::pendingReview($talk) !== null)
+            ->modelKeys();
+
         return ServiceSection::query()
             // Sections belonging to a superseded run (a duplicate/earlier
             // processing of the same service) are kept for audit but never
             // reviewed — the winning run owns the service's structure.
             ->notSuperseded()
             ->notExcluded()
-            ->where(function (Builder $query) use ($includePublicationApprovals): void {
+            ->where(function (Builder $query) use ($includePublicationApprovals, $replacementIds): void {
                 $query->where('needs_manual_review', true)
+                    ->orWhereIn('id', $replacementIds)
                     ->when(
                         $includePublicationApprovals,
                         fn (Builder $query): Builder => $query->orWhere('publication_status', ServiceSectionPublicationStatus::PendingApproval->value),

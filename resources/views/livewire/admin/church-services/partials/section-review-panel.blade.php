@@ -44,6 +44,9 @@
         · {{ \App\Support\ServiceTimestamp::format((float) $section->start_time) }}–{{ \App\Support\ServiceTimestamp::format((float) $section->end_time) }}
         @if(!empty($item['duration_formatted'])) · {{ $item['duration_formatted'] }} long @endif
     </p>
+    @if($question === $Q::Replacement)
+        @include('livewire.admin.church-services.partials.talk-replacement')
+    @else
     @if($section->isWithheldTalk())
         <p>This clip is withheld from publication.</p>
     @endif
@@ -388,5 +391,5 @@
             </div>
         </div>
     @endif
-
+    @endif
 </div>

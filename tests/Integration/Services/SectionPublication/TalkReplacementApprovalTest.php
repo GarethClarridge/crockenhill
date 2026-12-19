@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services\SectionPublication;
 
+use App\Actions\HoldSectionForContentReview;
 use App\Actions\Publication\ReplacePublishedTalk;
 use App\Data\ChurchServiceTranscript;
 use App\Data\ServiceSectionMetadata;
@@ -17,10 +18,14 @@ use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
 use App\Jobs\PrepareSectionPublicationCandidates;
+use App\Livewire\Admin\ChurchServices\ShowChurchService;
+use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\User;
+use App\Queries\ReviewInboxQuery;
+use App\Queries\ServiceReviewDashboardQuery;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
@@ -34,6 +39,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
 use Mockery;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -186,6 +192,95 @@ final class TalkReplacementApprovalTest extends TestCase
         $this->assertSame('uncertain_speech', $this->replace());
 
         return $this->talk->refresh()->metadata->raw['talk_replacement_review']['id'];
+    }
+
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function review_page_decides_only_the_current_replacement(bool $replace): void
+    {
+        $service = ChurchService::factory()->create(['date' => '2026-01-11', 'service' => SermonService::Morning]);
+        $this->talk->processingLog->update(['church_service_id' => $service->id]);
+        $dashboard = app(ServiceReviewDashboardQuery::class);
+        $before = $dashboard->reviewCandidateSectionCount();
+        $inbox = app(ReviewInboxQuery::class);
+        $count = $inbox->build()['counts']['sections'];
+        $review = $this->askForDecision();
+        $this->assertSame($count + 1, $inbox->build()['counts']['sections']);
+        $this->assertSame($before + 1, $dashboard->reviewCandidateSectionCount());
+        $this->assertNotNull($dashboard->batchApprovalSkipReason($this->talk));
+        $this->assertFalse($dashboard->pendingPublicationApprovalsQuery()->whereKey($this->talk)->exists());
+        $url = route('admin.services.section-publications.preview-audio', ['serviceSection' => $this->talk, 'candidate' => $this->id]);
+        $this->actingAs(User::factory()->create())->get($url)->assertForbidden();
+        $this->actingAs(User::factory()->admin()->create());
+        $oldUrl = $url.'&release='.$this->talk->published_sermon_id;
+        $this->get($oldUrl)->assertRedirect(Storage::disk('public')->url('old.mp3'));
+        $this->get($oldUrl.'0')->assertNotFound();
+        $this->get($url)->assertRedirect(Storage::disk('public')->url('new.mp3'));
+        $this->get(str_replace($this->id, $review, $url))->assertNotFound();
+        $args = [$this->talk->media_processing_log_id, $this->talk->id, $this->id];
+        $page = Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Should the new recording replace the published talk?')
+            ->assertSee('Speech comparison unavailable')
+            ->assertSee($oldUrl)->assertSee($url)
+            ->assertDontSee('Publish this clip')
+            ->call('decideTalkReplacement', ...[...$args, $this->id, $replace])
+            ->assertSee('Keep published recording');
+        $page->call('decideTalkReplacement', ...[...$args, $review, $replace])
+            ->assertDontSee('Keep published recording');
+        $this->get($url)->assertNotFound();
+        $this->get($oldUrl)->assertNotFound();
+        $this->assertSame($before, $dashboard->reviewCandidateSectionCount());
+        $this->assertSame($replace ? 'sermons/audio/'.$this->id.'_new.mp3' : 'old.mp3', $this->talk->refresh()->publishedSermon->audio_file_path);
+    }
+
+    #[Test]
+    public function comparison_shows_changed_words_and_a_speaker_hold_takes_precedence(): void
+    {
+        $service = ChurchService::factory()->create(['date' => '2026-01-11', 'service' => SermonService::Morning]);
+        $this->talk->processingLog->update(['church_service_id' => $service->id]);
+        $review = $this->askForDecision();
+        $this->actingAs(User::factory()->admin()->create());
+        $metadata = $this->talk->metadata->toArray();
+        $metadata['publication_candidate_extraction']['talk_speech_change'] = ['reason' => 'speech_changed', 'changes' => [
+            ['direction' => 'lost', 'start' => 10.25, 'end' => 11, 'words' => ['Good', 'morning'], 'uncertain' => false],
+            ['direction' => 'gained', 'start' => 30, 'end' => 31, 'words' => ['Amen'], 'uncertain' => true],
+        ]];
+        $this->talk->update(['metadata' => $metadata]);
+        $page = Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSeeInOrder(['Lost', '10.25', 'Good morning', 'Gained', '30.00', 'Amen', 'Speech uncertain']);
+        $metadata['review_flags'] = ['talk_speaker_review'];
+        $this->talk->update(['metadata' => $metadata, 'needs_manual_review' => true]);
+        $page->call('decideTalkReplacement', $this->talk->media_processing_log_id, $this->talk->id, $this->id, $review, false)
+            ->assertSee('Who gave this talk?')->assertDontSee('Keep published recording');
+        $this->assertNotNull(TalkReplacementApproval::pendingReview($this->talk->refresh()));
+    }
+
+    #[Test]
+    public function a_held_reading_blocks_replacement_even_after_the_page_opens(): void
+    {
+        $service = ChurchService::factory()->create(['date' => '2026-01-11', 'service' => SermonService::Morning]);
+        $this->talk->processingLog->update(['church_service_id' => $service->id]);
+        $reading = ServiceSection::factory()->create([
+            'media_processing_log_id' => $this->talk->media_processing_log_id,
+            'section_type' => ServiceSectionType::BibleReading,
+            'start_time' => 0, 'end_time' => 10, 'needs_manual_review' => false,
+        ]);
+        $metadata = $this->talk->metadata->toArray();
+        $metadata['reading_pairing'] = ['include' => true, 'reading_section_id' => $reading->id];
+        $this->talk->metadata = ServiceSectionMetadata::fromArray($metadata);
+        $metadata['publication_candidate_extraction']['media_signature'] = $this->talk->mediaSignature();
+        $this->talk->update(['metadata' => $metadata]);
+        $this->prepareReplacement();
+        $this->assertNotNull($this->replace());
+        $review = TalkReplacementApproval::pendingReview($this->talk->refresh());
+        $this->assertNotNull($review);
+        $this->actingAs(User::factory()->admin()->create());
+        $page = Livewire::test(ShowChurchService::class, ['churchService' => $service])->assertSee('Keep published recording');
+        $reading->update(['needs_manual_review' => true, 'metadata' => ['review_flags' => [HoldSectionForContentReview::FLAG]]]);
+        $page->call('decideTalkReplacement', $this->talk->media_processing_log_id, $this->talk->id, $this->id, $review['id'], true);
+        $this->assertSame('old.mp3', $this->talk->refresh()->publishedSermon->audio_file_path);
+        $this->assertNotNull(TalkReplacementApproval::pendingReview($this->talk));
     }
 
     private function decide(string $reviewId, bool $replace = true): ?string

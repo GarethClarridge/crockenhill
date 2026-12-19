@@ -6,6 +6,7 @@ namespace App\Livewire\Admin\ChurchServices\Concerns;
 
 use App\Actions\Publication\ApproveSectionForPublication;
 use App\Actions\Publication\RejectSectionPublication;
+use App\Actions\Publication\ReplacePublishedTalk;
 use App\Actions\Publication\RequeueSectionPublication;
 use App\Enums\SectionReviewQuestion;
 use App\Livewire\Traits\WithAdminAuthorization;
@@ -14,6 +15,31 @@ use App\Models\ServiceSection;
 trait ManagesSectionPublication
 {
     use WithAdminAuthorization;
+
+    public function decideTalkReplacement(int $runId, int $sectionId, string $candidateId, string $reviewId, bool $replace): void
+    {
+        $this->authorizeAdmin();
+
+        $section = ServiceSection::query()->notSuperseded()->notExcluded()->with('processingLog')
+            ->where('media_processing_log_id', $runId)->find($sectionId);
+        if (! $section?->processingLog || ! $this->processingLogMatchesService($section->processingLog)
+            || $this->currentQuestionFor($section) !== SectionReviewQuestion::Replacement) {
+            $this->error('This question has changed. Check the current review before deciding.');
+
+            return;
+        }
+
+        $error = app(ReplacePublishedTalk::class)->decide($runId, $sectionId, $candidateId, $reviewId, $replace);
+        if ($error !== null) {
+            $this->error($error === 'review_changed'
+                ? 'This question has changed. Check the current review before deciding.'
+                : 'Could not save the decision. '.ucfirst(str_replace('_', ' ', $error)).'.');
+
+            return;
+        }
+
+        $this->success($replace ? 'Published recording replaced.' : 'Kept the published recording.');
+    }
 
     public function approve(int $sectionId): void
     {

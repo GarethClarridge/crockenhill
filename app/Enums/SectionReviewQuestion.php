@@ -58,6 +58,7 @@ enum SectionReviewQuestion: string
     case TalkType = 'talk_type';
     case Speaker = 'speaker';
     case SongCheck = 'song_check';
+    case Replacement = 'talk_replacement';
     case Publication = 'publication';
 
     public static function forFlag(string $flag): self
@@ -157,6 +158,7 @@ enum SectionReviewQuestion: string
             self::TalkType => 'What kind of talk was this?',
             self::Speaker => 'Who gave this talk?',
             self::SongCheck => 'Is this song ready to publish?',
+            self::Replacement => 'Should the new recording replace the published talk?',
             self::Publication => 'Should we publish this clip?',
         };
     }

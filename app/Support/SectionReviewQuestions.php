@@ -134,6 +134,9 @@ final class SectionReviewQuestions
                 $open[] = SectionReviewQuestion::Placement;
             }
         }
+        if ($has('talk_replacement')) {
+            $open[] = SectionReviewQuestion::Replacement;
+        }
         if ($repairs === [] && $has('pending_approval')) {
             $open[] = SectionReviewQuestion::Publication;
         }

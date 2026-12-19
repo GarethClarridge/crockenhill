@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\SermonPublicationState;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Http\Controllers\Controller;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\SectionPublication\TalkReplacementApproval;
 use App\Services\HistoricMedia\HistoricStagingUrlGuard;
 use App\Support\Path;
 use Illuminate\Http\RedirectResponse;
@@ -17,12 +19,12 @@ class ServiceSectionCandidateMediaController extends Controller
 {
     public function serveAudio(ServiceSection $serviceSection): RedirectResponse|BinaryFileResponse
     {
-        return $this->serveAsset($serviceSection, $serviceSection->extracted_audio_path);
+        return $this->serveAsset($serviceSection, false);
     }
 
     public function serveVideo(ServiceSection $serviceSection): RedirectResponse|BinaryFileResponse
     {
-        return $this->serveAsset($serviceSection, $serviceSection->extracted_video_path);
+        return $this->serveAsset($serviceSection, true);
     }
 
     /**
@@ -35,20 +37,29 @@ class ServiceSectionCandidateMediaController extends Controller
      * and the keys carry a component that cannot be derived from the section id
      * so they cannot be walked (see PrepareSectionPublicationCandidates).
      */
-    private function serveAsset(ServiceSection $serviceSection, ?string $path): RedirectResponse|BinaryFileResponse
+    private function serveAsset(ServiceSection $serviceSection, bool $video): RedirectResponse|BinaryFileResponse
     {
-        abort_if(
-            $serviceSection->publication_status === ServiceSectionPublicationStatus::Published
-                || $serviceSection->published_sermon_id !== null,
-            404,
-            'Candidate media is no longer available.',
-        );
+        if ($serviceSection->publication_status === ServiceSectionPublicationStatus::Published
+            || $serviceSection->published_sermon_id !== null || request()->hasAny(['candidate', 'release'])) {
+            $review = TalkReplacementApproval::pendingReview($serviceSection);
+            abort_unless($review !== null && request()->query('candidate') === $review['candidate_id']
+                && ServiceSection::query()->notSuperseded()->notExcluded()->whereKey($serviceSection)->exists(), 404);
+        }
+
+        $path = $video ? $serviceSection->extracted_video_path : $serviceSection->extracted_audio_path;
+        $disk = $serviceSection->extractedAssetDisk();
+        if (request()->has('release')) {
+            $release = $serviceSection->publishedSermon;
+            abort_unless($release?->publication_state === SermonPublicationState::Published
+                && request()->query('release') === (string) $release->id
+                && $release->assetDisk() === 'public' && config('filesystems.disks.public.driver') === 'local', 404);
+            $path = $video ? $release->video_file_path : $release->audio_file_path;
+            $disk = 'public';
+        }
 
         if (! is_string($path) || $path === '' || Path::isUnsafe($path)) {
             abort(404, 'Candidate media not found.');
         }
-
-        $disk = $serviceSection->extractedAssetDisk();
 
         /**
          * While a historic batch has the media disks pointed at private
