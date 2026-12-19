@@ -115,6 +115,112 @@ class IngestChurchServiceSongClaimsTest extends TestCase
         $this->assertApplied($service, ['Opening Hymn', 'Grace Hymn']);
     }
 
+    /**
+     * The stream is paused for communion and starts with the service, so a communion song or a song
+     * sung before the service is expected to be missing from the recording. The slides still show
+     * it was planned and identified.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function songsSungOffStream(): array
+    {
+        return [
+            'communion song' => ['Communion song: NIP Bread'],
+            'communion hymn with a number' => ['Communion hymn. 427'],
+            'song before the service' => ['Song before service – Could we have a go at Bread?'],
+            'before-service note' => ['NIP Bread (Are we ready to have a go at this before the service?)'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('songsSungOffStream')]
+    public function a_song_sung_off_stream_on_the_slides_does_not_refute_the_recording(string $line): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Bread', 'Middle', 'Grace']);
+        $this->livestream($service, ['Opening', 'Middle', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], [$line, 'Bread'], ['Middle', 'Middle'], ['Grace', 'Grace']]);
+
+        $service->refresh();
+        $this->assertSame(0, $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->count());
+        $this->assertContains('Bread Hymn', $service->items()->pluck('title')->all());
+    }
+
+    #[Test]
+    public function a_communion_song_neither_recorded_nor_on_the_slides_is_still_refuted(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->livestream($service, ['Opening', 'Middle', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['Communion song: Bread', 'Bread'], ['Middle', 'Middle'], ['Grace', 'Grace']]);
+
+        $this->assertContains(['claim' => 'Communion song: Bread', 'verdict' => 'absent', 'witness' => 'livestream'], $this->refutedClaims($service));
+    }
+
+    #[Test]
+    public function an_unlabelled_song_on_the_slides_but_not_recorded_is_still_refuted(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Bread', 'Middle', 'Grace']);
+        $this->livestream($service, ['Opening', 'Middle', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['Bread', 'Bread'], ['Middle', 'Middle'], ['Grace', 'Grace']]);
+
+        $this->assertContains(['claim' => 'Bread', 'verdict' => 'absent', 'witness' => 'livestream'], $this->refutedClaims($service));
+    }
+
+    #[Test]
+    public function a_communion_song_the_recording_did_capture_must_still_be_in_order(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Bread', 'Middle', 'Grace']);
+        $this->livestream($service, ['Opening', 'Middle', 'Grace', 'Bread']);
+        $this->email($service, [['Opening', 'Opening'], ['Communion song: Bread', 'Bread'], ['Middle', 'Middle'], ['Grace', 'Grace']]);
+
+        $this->assertSame(1, $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->count());
+    }
+
+    /** @return array<string, array{string}> */
+    public static function hedgedSelections(): array
+    {
+        return [
+            'alternatives' => ['Final hymn: Grace or Bread'],
+            'or inside the title' => ['436 Grace of gold or silver (well-known tune to finish)'],
+            'tune choice' => ['433 (i or ii) Grace'],
+            'maybe about a person' => ['NIP Grace (maybe Naomi could talk us through singing this one?)'],
+            'to be confirmed' => ['Grace (tbc, health depending)'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('hedgedSelections')]
+    public function the_recording_settles_a_hedged_selection_it_shows_in_place(string $line): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Bread', 'Grace']);
+        $this->livestream($service, ['Opening', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['Communion song: Bread', 'Bread'], [$line, 'Grace']]);
+
+        $this->assertSame(0, $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->count());
+    }
+
+    #[Test]
+    public function a_hedged_selection_the_recording_lacks_stays_open_without_being_refuted(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle', 'Grace']);
+        $this->livestream($service, ['Opening', 'Bread']);
+        $this->email($service, [['Opening', 'Opening'], ['Communion song: Middle', 'Middle'], ['Final hymn: Grace or Bread', 'Grace']]);
+
+        $this->assertSame([], $this->refutedClaims($service));
+        $mismatch = collect($this->pendingProposal($service)->conflicts)->firstWhere('kind', 'corroboration_mismatch');
+        $this->assertStringContainsString('conditional', $mismatch['reason']);
+    }
+
     #[Test]
     public function a_livestream_that_did_not_end_with_the_final_hymn_asks_about_that_claim(): void
     {

@@ -87,8 +87,12 @@ class ChurchServiceProjector
      *
      * 19 (2026-12-19): a quoted refrain can identify the unique unnumbered
      * song between two matched neighbours when the catalogue confirms it.
+     *
+     * 20 (2026-12-19): a communion or before-service song on the slides is
+     * neutral when the livestream lacks it; the stream was off for it. A
+     * recording that shows a hedged selection once, in order, confirms it.
      */
-    public const int PROJECTION_POLICY_VERSION = 19;
+    public const int PROJECTION_POLICY_VERSION = 20;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -2450,8 +2454,10 @@ class ChurchServiceProjector
      * matched to ({@see self::plannedSongFitsSlot()}). It is refuted when the witness lacks it, has
      * it out of order, or has it away from the end its wording names; it is undetermined when it is
      * unidentified, conditional ("Grace or Bread"), labelled for the other service, or repeated in
-     * the witness. A position the witness cannot show ("hymn to follow sermon") still confirms the
-     * song but cannot anchor a partial list.
+     * the witness. A recording that shows a conditional song once confirms it, because the recording
+     * shows the choice that was made. A position the witness cannot show ("hymn to follow sermon")
+     * still confirms the song but cannot anchor a partial list. A communion or before-service song
+     * the recording lacks is neutral when the slides carry it ({@see self::sungOffStream()}).
      *
      * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>, match_method: string}>  $groups
      * @param  array<int, string>  $groupOf
@@ -2475,9 +2481,18 @@ class ChurchServiceProjector
                 || ($group !== null && $this->plannedSongFitsSlot($claim, $groups[$group]['assertions']));
             $hits = $group === null ? [] : array_keys($sequence, $group, true);
 
+            // What was sung settles a hedged plan: a recording showing the named song once,
+            // in order, confirms it. Slides are only another plan and cannot.
+            $settledByRecording = $position === 'conditional'
+                && $witness->source === ChurchServiceSource::Livestream
+                && $identified
+                && count($hits) === 1;
+
             $verdicts[$index] = match (true) {
-                in_array($position, ['conditional', 'other_service'], true) => $position,
+                $position === 'other_service' => $position,
+                $position === 'conditional' && ! $settledByRecording => $position,
                 ! $identified => 'unidentified',
+                $hits === [] && $this->sungOffStream($position, $witness, $group, $groups) => 'off_stream',
                 $hits === [] => 'absent',
                 count($hits) > 1 => 'repeated',
                 default => 'confirmed',
@@ -2516,12 +2531,15 @@ class ChurchServiceProjector
         }
 
         $slots = array_values($found);
-        $unbroken = $slots !== [] && count($slots) === count($claims) && $slots === range($slots[0], $slots[0] + count($slots) - 1);
-        $lastClaim = count($positions) - 1;
+        // Claims sung while the recording was paused say nothing about the recorded list.
+        $considered = array_keys(array_filter($verdicts, fn (string $verdict): bool => $verdict !== 'off_stream'));
+        $unbroken = $slots !== [] && count($slots) === count($considered) && $slots === range($slots[0], $slots[0] + count($slots) - 1);
+        $lastClaim = $considered === [] ? -1 : end($considered);
+        $beforeLast = $considered[count($considered) - 2] ?? null;
         $reachesEnd = $unbroken && $lastClaim >= 0 && (
             ($slots[0] === 0 && count($slots) === $count)
-            || (end($slots) === $count - 1 && ($positions[$lastClaim] === 'last' || ($positions[$lastClaim] === 'communion' && ($positions[$lastClaim - 1] ?? null) === 'last')))
-            || ($slots[0] === 0 && $positions[0] === 'first')
+            || (end($slots) === $count - 1 && ($positions[$lastClaim] === 'last' || ($positions[$lastClaim] === 'communion' && $beforeLast !== null && $positions[$beforeLast] === 'last')))
+            || ($slots[0] === 0 && $positions[$considered[0]] === 'first')
         );
         $anchorable = ! in_array('unverifiable', $positions, true) || ($unbroken && count($slots) === $count);
 
@@ -2564,7 +2582,7 @@ class ChurchServiceProjector
 
         // Show what occupied the one disputed position without treating position
         // alone as evidence that these songs are the same.
-        if ($count > 1 && $count === count($claims) && count($found) === $count - 1 && array_keys($found) === $slots) {
+        if ($count > 1 && $count === count($claims) && count($considered) === count($claims) && count($found) === $count - 1 && array_keys($found) === $slots) {
             $index = array_key_first(array_diff_key($claims, $found));
             if ($index !== null && in_array($verdicts[$index], ['unidentified', 'absent'], true)) {
                 $number = $index + 1;
@@ -2575,6 +2593,26 @@ class ChurchServiceProjector
         }
 
         return ['corroborates' => $corroborates, 'refuted' => $refuted, 'questions' => $questions];
+    }
+
+    /**
+     * Whether a planned song the recording lacks was sung while the stream was off.
+     *
+     * The livestream is paused for communion and starts with the service, so a song the email
+     * labels for communion or for before the service is expected to be missing from it. The
+     * absence is neutral only when the slides carry the same song: a plan the slides do not
+     * confirm still has to be checked.
+     *
+     * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>, match_method: string}>  $groups
+     */
+    private function sungOffStream(string $position, ChurchServiceSourceRecord $witness, ?string $group, array $groups): bool
+    {
+        return in_array($position, ['communion', 'before_service'], true)
+            && $witness->source === ChurchServiceSource::Livestream
+            && $group !== null
+            && $groups[$group]['assertions']->contains(
+                fn (ChurchServiceItemAssertion $assertion): bool => $assertion->sourceRecord->source === ChurchServiceSource::OpenLp,
+            );
     }
 
     /** Show what an email number identified when the supplied words name something else. */
@@ -2604,7 +2642,7 @@ class ChurchServiceProjector
     /**
      * What position, if any, a planned song's own words give it.
      *
-     * @return 'first'|'last'|'communion'|'unverifiable'|'conditional'|'other_service'|'none'
+     * @return 'first'|'last'|'communion'|'before_service'|'unverifiable'|'conditional'|'other_service'|'none'
      */
     private function songClaimPosition(ChurchServiceItemAssertion $claim, ChurchServiceSourceRecord $email): string
     {
@@ -2629,6 +2667,7 @@ class ChurchServiceProjector
             preg_match('/^\s*(?:>\s*)?(?:the\s+)?(?:final|closing|last|concluding)\s+(?:hymn|song)\b|\bfor\s+the\s+(?:last|final)\s+(?:hymn|song)\b/u', $line) === 1 => 'last',
             preg_match('/^\s*(?:>\s*)?(?:the\s+)?(?:opening|first)\s+(?:hymn|song)\b/u', $line) === 1 => 'first',
             preg_match('/^\s*(?:>\s*)?communion\s+(?:hymn|song)\b/u', $line) === 1 => 'communion',
+            preg_match('/\bbefore\s+(?:the\s+)?service\b/u', $line) === 1 => 'before_service',
             preg_match('/\b(?:after|before|following|to follow|follows?)\s+(?:the\s+)?(?:sermon|talk|reading|prayer|message|communion|notices)\b|\bresponse\b/u', $line) === 1 => 'unverifiable',
             default => 'none',
         };
