@@ -2269,6 +2269,13 @@ class ChurchServiceProjector
                         ->flatMap(fn (ChurchServiceSourceRecord $witness): array => $claimsBy[$witness->id]['refuted'])
                         ->all());
 
+                    $questions = $mismatches
+                        ->flatMap(fn (ChurchServiceSourceRecord $record): array => $claimsBy[$record->id]['questions'])
+                        ->unique();
+                    if ($refuted !== []) {
+                        $questions->prepend($this->refutedClaimsReason($refuted));
+                    }
+
                     $conflicts[] = [
                         'kind' => 'corroboration_mismatch',
                         'dimension' => $dimension,
@@ -2279,10 +2286,7 @@ class ChurchServiceProjector
                             ->values()
                             ->all(),
                         'refuted_claims' => $refuted,
-                        'reason' => $refuted !== []
-                            ? $this->refutedClaimsReason($refuted)
-                            : $mismatches->flatMap(fn (ChurchServiceSourceRecord $record): array => $claimsBy[$record->id]['questions'])
-                                ->unique()->implode(' '),
+                        'reason' => $questions->implode(' '),
                     ];
                 }
             }
@@ -2374,8 +2378,8 @@ class ChurchServiceProjector
 
         $corroborates = $reachesEnd && $anchorable;
         $questions = [];
+        $source = $witness->source === ChurchServiceSource::OpenLp ? 'OpenLP' : 'The livestream';
         if (! $corroborates && $refuted === []) {
-            $source = $witness->source === ChurchServiceSource::OpenLp ? 'OpenLP' : 'The livestream';
             foreach ($claims as $index => $claim) {
                 $line = $claim->source_title ?? $claim->title;
                 $question = match ($verdicts[$index]) {
@@ -2390,14 +2394,6 @@ class ChurchServiceProjector
                 if ($question !== null) {
                     $questions[] = $question;
                 }
-
-                // Show what occupied the one disputed position without treating position
-                // alone as evidence that these songs are the same.
-                if ($verdicts[$index] === 'unidentified' && $count > 1 && $count === count($claims)
-                    && count($found) === $count - 1 && array_keys($found) === $slots) {
-                    $number = $index + 1;
-                    $questions[] = "{$source} lists ‘{$songs[$index]->title}’ as song {$number}.";
-                }
             }
 
             // Only describe extras once every email line is accounted for. An unnamed
@@ -2409,6 +2405,16 @@ class ChurchServiceProjector
                 );
                 $prefix = $witness->source === ChurchServiceSource::OpenLp ? 'OpenLP also lists ' : 'The livestream also includes ';
                 $questions[] = $prefix.implode(', ', $extras).'. Check whether the email plan is complete.';
+            }
+        }
+
+        // Show what occupied the one disputed position without treating position
+        // alone as evidence that these songs are the same.
+        if ($count > 1 && $count === count($claims) && count($found) === $count - 1 && array_keys($found) === $slots) {
+            $index = array_key_first(array_diff_key($claims, $found));
+            if ($index !== null && in_array($verdicts[$index], ['unidentified', 'absent'], true)) {
+                $number = $index + 1;
+                $questions[] = "{$source} lists ‘{$songs[$index]->title}’ as song {$number}.";
             }
         }
 

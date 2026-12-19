@@ -247,7 +247,33 @@ class IngestChurchServiceSongClaimsTest extends TestCase
 
         $this->assertSame([['claim' => 'Grace', 'verdict' => 'absent', 'witness' => 'openlp']], $mismatch['refuted_claims']);
         $this->assertStringContainsString('Grace', $mismatch['reason']);
-        $this->assertStringContainsString('OpenLP', $mismatch['reason']);
+        $this->assertStringContainsString('OpenLP lists ‘Middle Hymn’ as song 2.', $mismatch['reason']);
+    }
+
+    #[Test]
+    public function one_source_refuting_a_song_does_not_hide_another_sources_extra_song(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Middle']);
+        $this->livestream($service, ['Opening', 'Grace', 'Bread']);
+        $this->email($service, [['Opening', 'Opening'], ['Grace', 'Grace']]);
+
+        $mismatch = collect($this->pendingProposal($service)->conflicts)->firstWhere('dimension', 'song_membership');
+        $this->assertStringContainsString('OpenLP lists ‘Middle Hymn’ as song 2.', $mismatch['reason']);
+        $this->assertStringContainsString('The livestream also includes ‘Bread Hymn’.', $mismatch['reason']);
+        $this->assertSame(['openlp'], array_column($mismatch['refuted_claims'], 'witness'));
+    }
+
+    #[Test]
+    public function a_missing_song_in_a_shorter_witness_has_no_positional_comparison(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['Middle', 'Middle'], ['Grace', 'Grace']]);
+
+        $mismatch = collect($this->pendingProposal($service)->conflicts)->firstWhere('kind', 'corroboration_mismatch');
+        $this->assertStringContainsString('Middle', $mismatch['reason']);
+        $this->assertStringNotContainsString('as song', $mismatch['reason']);
     }
 
     #[Test]
