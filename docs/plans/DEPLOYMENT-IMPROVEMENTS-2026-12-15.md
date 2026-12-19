@@ -3,7 +3,8 @@
 **2026-12-17 · D1–D6 live.** The host was staged ([item 11](PROD-ACTIONS-PENDING.md)), and the first release
 [run 50092066248](https://github.com/GarethClarridge/crockenhill/actions/runs/50092066248) went live. Timings: the
 slowest gate (PHPUnit) took 11m09s, the build ran beside it at 2m28s, the release took 1m11s, and the total was
-about 12m30s against the baseline's ~20m. That is one run, not the five-run comparison. Each slice's rehearsals are still owed. D7–D8
+about 12m30s against the baseline's ~20m. [D4](#d4--shorten-the-critical-path) now records the
+five-before/five-after comparison. Each slice's rehearsals are still owed. D7–D8
 not started. The release procedure is `scripts/release.sh`, covered by `ReleaseScriptTest`,
 `PostDeploySmokeScriptTest` and `ProductionReleaseWorkflowTest` with a fake Docker.
 
@@ -103,16 +104,51 @@ each fail the script, and each test fails against the previous script.
 concurrent jobs. The build pushes only the SHA tag. `promote-latest` and `deploy` need every
 gate plus the image smoke. Pint benchmark, Sail container with 10 cores: cold serial 348 s,
 cold `--parallel` 51 s, warm cache 3–4 s either way, so CI uses `--parallel` with an
-`actions/cache` keyed by `composer.lock` and `pint.json`. The five-run comparison, the forced
-failure and slow-test profiling are owed.
+`actions/cache` keyed by `composer.lock` and `pint.json`.
+
+**Measured 2026-12-19 ([#1374](https://github.com/GarethClarridge/crockenhill/issues/1374)).**
+Median time from validation start to deploy completion fell from **16m 25s to 11m 24s**,
+a saving of **5m 01s (31%)**. Total runner time across five releases was **98m 04s before**
+and **98m 41s after**, an increase of 37 seconds.
+
+| Cohort | Deploy run | Elapsed (mm:ss) | Runner time (mm:ss) | Slowest gate (mm:ss) |
+| --- | --- | ---: | ---: | --- |
+| Before | [#1528](https://github.com/GarethClarridge/crockenhill/actions/runs/49546090851) | 16:25 | 19:09 | Master Validation (11:41) |
+| Before | [#1529](https://github.com/GarethClarridge/crockenhill/actions/runs/49550290496) | 16:23 | 19:19 | Master Validation (10:23) |
+| Before | [#1530](https://github.com/GarethClarridge/crockenhill/actions/runs/49922124870) | 14:35 | 17:50 | Master Validation (9:30) |
+| Before | [#1531](https://github.com/GarethClarridge/crockenhill/actions/runs/50048705267) | 18:19 | 21:18 | Master Validation (10:42) |
+| Before | [#1532](https://github.com/GarethClarridge/crockenhill/actions/runs/50067114674) | 17:18 | 20:28 | Master Validation (11:57) |
+| After | [#1533](https://github.com/GarethClarridge/crockenhill/actions/runs/50092066248) | 12:21 | 21:25 | PHPUnit (11:09) |
+| After | [#1534](https://github.com/GarethClarridge/crockenhill/actions/runs/50109672162) | 11:51 | 24:03 | PHPUnit (8:18) |
+| After | [#1535](https://github.com/GarethClarridge/crockenhill/actions/runs/50132089149) | 11:24 | 19:48 | PHPUnit (10:10) |
+| After | [#1538](https://github.com/GarethClarridge/crockenhill/actions/runs/50360663365) | 10:06 | 16:22 | PHPUnit (8:52) |
+| After | [#1542](https://github.com/GarethClarridge/crockenhill/actions/runs/50362718713) | 9:15 | 17:03 | PHPUnit (7:48) |
+
+The sample uses the last five successful releases before the change and the first five
+successful releases after it. Elapsed time runs from the earliest validation runner log
+to the final Deploy runner log; runner time sums displayed job durations, counting
+parallel jobs separately. Neither measures visitor downtime or billed minutes.
+
+Excluded the [Dusk failure](https://github.com/GarethClarridge/crockenhill/actions/runs/50338457940)
+that skipped deployment and four green runs that skipped deployment because master had moved on.
+Composer usually reused its cache; Pint missed on the first run and restored on subsequent runs.
+Build time varied, with the PHP base-image change taking the longest. Full attempt counts were
+not independently verified. Replacing the fastest post-change run with the
+[next successful release](https://github.com/GarethClarridge/crockenhill/actions/runs/50368830280)
+gives an 11m 51s median and 103m 51s total runner time. This is a small observational sample.
+
+PHPUnit was the slowest gate on all five post-change releases. Leave CI unchanged for now;
+if further savings matter, profile PHPUnit before adding runner capacity. The controlled
+failed-release and rollback rehearsal remains separate
+([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372)).
 
 - [ ] Run Pint, PHPStan and PHPUnit concurrently alongside Dusk. Benchmark parallel Pint
   with a cache keyed by tooling and configuration. Preserve schema, typing, safety and
   dedicated checks. Start a candidate build concurrently, withholding latest and production
   promotion until every gate including image smoke passes.
-- [ ] Force a failed check and confirm nothing is promoted. Compare five comparable runs
-  before and after using median elapsed time and total runner minutes. Treat 12–14 minutes
-  as an estimate from one run. Profile slow tests before paying for more runners.
+- [x] Compare five comparable runs before and after using median elapsed time and total
+  runner minutes. Results and limitations are recorded above.
+- [ ] Force a failed check in a controlled rehearsal and confirm nothing is promoted.
 
 ### D5 · Keep the tested image recoverable
 
