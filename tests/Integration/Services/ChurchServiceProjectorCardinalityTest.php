@@ -200,6 +200,8 @@ class ChurchServiceProjectorCardinalityTest extends TestCase
             'order_inversion',
             array_column($projection->conflicts, 'kind'),
         );
+        $conflict = collect($projection->conflicts)->firstWhere('kind', 'order_inversion');
+        $this->assertSame('The email places ‘Amazing Grace’ before ‘How Great Thou Art’. OpenLP lists them in the opposite order.', $conflict['reason']);
     }
 
     #[Test]

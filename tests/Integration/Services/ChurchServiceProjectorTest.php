@@ -147,6 +147,8 @@ class ChurchServiceProjectorTest extends TestCase
         $projection = app(ChurchServiceProjector::class)->project($this->loadedRecords($service));
         $this->assertCount(2, $projection->items);
         $this->assertContains('order_inversion', array_column($projection->conflicts, 'kind'));
+        $conflict = collect($projection->conflicts)->firstWhere('kind', 'order_inversion');
+        $this->assertStringContainsString('The email places ‘Genesis 8:13-22, 9:1-17’ before ‘Harvest’.', $conflict['reason']);
     }
 
     #[Test]

@@ -217,7 +217,7 @@ class ChurchServiceProjector
 
         $conflicts = [
             ...$this->repeatConflicts($groups),
-            ...$this->orderConflicts($groups),
+            ...$this->orderConflicts($groups, array_column($items, 'title', 'canonical_identity')),
             ...$matching['conflicts'],
             ...$this->fieldConflicts($groups),
             ...$this->contentCorroborationConflicts($projectionRecords, $groups),
@@ -2146,11 +2146,13 @@ class ChurchServiceProjector
 
     /**
      * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>}>  $groups
+     * @param  array<string, string>  $titles
      * @return list<array<string, mixed>>
      */
-    private function orderConflicts(array $groups): array
+    private function orderConflicts(array $groups, array $titles): array
     {
         $sequences = [];
+        $labels = [];
 
         foreach ($groups as $identity => $group) {
             foreach ($group['assertions'] as $assertion) {
@@ -2159,7 +2161,14 @@ class ChurchServiceProjector
                 }
 
                 $record = $assertion->sourceRecord;
-                $sequences[$this->sourceRecordKey($record)][] = [
+                $key = $this->sourceRecordKey($record);
+                $labels[$key] = match ($record->source) {
+                    ChurchServiceSource::Email => 'The email',
+                    ChurchServiceSource::OpenLp => 'OpenLP',
+                    ChurchServiceSource::Livestream => 'The livestream',
+                    ChurchServiceSource::Manual => 'The manual plan',
+                };
+                $sequences[$key][] = [
                     'order' => $this->assertionOrder($assertion),
                     'identity' => $identity,
                 ];
@@ -2183,13 +2192,20 @@ class ChurchServiceProjector
                     continue;
                 }
 
+                [$first, $second] = $inversion;
+                $from = $labels[$keys[$left]];
+                $other = $labels[$keys[$right]];
+                if ($from === $other) {
+                    $from = 'The first plan';
+                    $other = 'The second plan';
+                }
                 $conflicts[] = [
                     'kind' => 'order_inversion',
                     'sources' => [
                         str_replace("\0", ':', (string) $keys[$left]),
                         str_replace("\0", ':', (string) $keys[$right]),
                     ],
-                    'reason' => 'These plan sources place the same two items in opposite orders, so the planned order cannot be derived.',
+                    'reason' => "{$from} places ‘{$titles[$first]}’ before ‘{$titles[$second]}’. {$other} lists them in the opposite order.",
                     'canonical_identities' => $inversion,
                 ];
             }
@@ -2201,7 +2217,7 @@ class ChurchServiceProjector
     /**
      * @param  array<string, int>  $left
      * @param  array<string, int>  $right
-     * @return list<string>|null
+     * @return array{string, string}|null
      */
     private function firstInversion(array $left, array $right): ?array
     {
