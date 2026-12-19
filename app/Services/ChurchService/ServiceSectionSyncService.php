@@ -158,8 +158,19 @@ class ServiceSectionSyncService
             );
             $this->keepUnplacedHoldHistory($processingLog, $heldContent, $classifiedSections);
 
-            $movedSongs = [];
-            $pairs = $this->pairWithExisting($existingByOrder->values()->all(), $classifiedSections, $movedSongs);
+            $movedSections = [];
+            $pairs = $this->pairWithExisting($existingByOrder->values()->all(), $classifiedSections, $movedSections);
+            // The released classification can include a reading that parking or rewriting rows would change.
+            $releases = [];
+            foreach ($movedSections as $index => $_) {
+                $row = $pairs[$index];
+                if ($row->section_type !== ServiceSectionType::Song
+                    && $row->publication_status === ServiceSectionPublicationStatus::Published
+                    && $row->published_sermon_id !== null) {
+                    $releases[$index] = $this->releasedSection($row);
+                }
+            }
+
             $claimedIds = array_map(static fn (ServiceSection $section): int => $section->id, $pairs);
             $this->parkMovingRows($existingByOrder->all(), $pairs, $classifiedSections);
 
@@ -194,8 +205,11 @@ class ServiceSectionSyncService
                 if ($existing instanceof ServiceSection) {
                     $signatureChanged = $this->hasMaterialSignatureChange($existing, $payload);
 
-                    if ($signatureChanged && isset($movedSongs[$index])) {
+                    if ($signatureChanged && isset($movedSections[$index]) && $existing->section_type === ServiceSectionType::Song) {
                         $payload = array_merge($payload, $this->movedSongPayload($existing, $payload));
+                    } elseif ($signatureChanged && isset($releases[$index])) {
+                        $payload['metadata'] = $this->mergeExistingMetadata($existing, $payload['metadata']);
+                        $payload['metadata']['moved_from'] = $releases[$index];
                     } elseif ($signatureChanged) {
                         $this->cleanupExtractedAssets($existing);
                         $this->notifyHandlerOfRemoval($existing);
@@ -265,14 +279,14 @@ class ServiceSectionSyncService
      * section. Pairing by position alone compared every section after an inserted or removed
      * one with its neighbour's row and deleted that row's extracted media.
      *
-     * Between the two, a song that moved keeps its row (D25 A0): see {@see self::pairMovedSongs()}.
+     * Between the two, a song, talk or sermon that moved keeps its row (D25 A0): see {@see self::pairMovedSections()}.
      *
      * @param  array<int, ServiceSection>  $existing
      * @param  array<int, ClassifiedSection>  $classifiedSections
-     * @param  array<int, true>  $movedSongs  Filled with the incoming indexes paired as moved songs.
+     * @param  array<int, true>  $movedSections  Filled with the incoming indexes paired by overlap.
      * @return array<int, ServiceSection>
      */
-    private function pairWithExisting(array $existing, array $classifiedSections, array &$movedSongs = []): array
+    private function pairWithExisting(array $existing, array $classifiedSections, array &$movedSections = []): array
     {
         $pairs = [];
         $claimed = [];
@@ -291,8 +305,8 @@ class ServiceSectionSyncService
             }
         }
 
-        foreach ($this->pairMovedSongs($existing, $classifiedSections, $pairs, $claimed) as $index) {
-            $movedSongs[$index] = true;
+        foreach ($this->pairMovedSections($existing, $classifiedSections, $pairs, $claimed) as $index) {
+            $movedSections[$index] = true;
         }
 
         foreach ($classifiedSections as $index => $sectionData) {
@@ -314,9 +328,9 @@ class ServiceSectionSyncService
     }
 
     /**
-     * Pairs a song whose bounds moved with the row that holds its published clip (D25 A0).
+     * Pairs moved talks and sermons by type and overlap. Songs also require a bound clip (D25 A0).
      *
-     * Identity is the order-of-service item (or, where the draw cited none, the song's own title)
+     * For songs, identity is the order-of-service item (or, where the draw cited none, the song's own title)
      * plus overlapping spans, and only where the pairing is
      * unique both ways: one incoming song overlaps exactly one unclaimed stored song of the same
      * item, and that stored song overlaps no other unpaired incoming song of the item. Anything
@@ -330,15 +344,17 @@ class ServiceSectionSyncService
      * @param  array<int, true>  $claimed
      * @return list<int> incoming indexes paired here
      */
-    private function pairMovedSongs(array $existing, array $classifiedSections, array &$pairs, array &$claimed): array
+    private function pairMovedSections(array $existing, array $classifiedSections, array &$pairs, array &$claimed): array
     {
-        $songRows = array_values(array_filter($existing, static fn (ServiceSection $row): bool => ! isset($claimed[$row->id])
-            && $row->section_type === ServiceSectionType::Song
-            && $row->church_service_item_id !== null
-            && $row->songVideos->isNotEmpty()));
-        $incomingSongs = array_filter($classifiedSections, static fn (array $data, int $index): bool => ! isset($pairs[$index])
-            && $data['section_type'] === ServiceSectionType::Song->value
-            && ($data['church_service_item_id'] !== null || self::titleKey($data['title'] ?? null) !== ''), ARRAY_FILTER_USE_BOTH);
+        $spoken = [ServiceSectionType::ShortTalk->value, ServiceSectionType::Sermon->value];
+        $rows = array_filter($existing, static fn (ServiceSection $row): bool => ! isset($claimed[$row->id])
+            && (in_array($row->section_type->value, $spoken, true)
+                || ($row->section_type === ServiceSectionType::Song
+                    && $row->church_service_item_id !== null && $row->songVideos->isNotEmpty())));
+        $incoming = array_filter($classifiedSections, static fn (array $data, int $index): bool => ! isset($pairs[$index])
+            && (in_array($data['section_type'], $spoken, true)
+                || ($data['section_type'] === ServiceSectionType::Song->value
+                    && ($data['church_service_item_id'] !== null || self::titleKey($data['title'] ?? null) !== ''))), ARRAY_FILTER_USE_BOTH);
 
         // A draw that cited no item (projection binds it only after sync) is the same song as a stored row
         // only where it names that row's own title; a different or missing title is a substitution.
@@ -346,21 +362,22 @@ class ServiceSectionSyncService
             ? $row->church_service_item_id === $data['church_service_item_id']
             : self::titleKey($row->title) !== '' && self::titleKey($row->title) === self::titleKey($data['title'] ?? null);
 
-        $overlaps = static fn (ServiceSection $row, array $data): bool => $sameSong($row, $data)
+        $overlaps = static fn (ServiceSection $row, array $data): bool => $row->section_type->value === $data['section_type']
+            && ($row->section_type !== ServiceSectionType::Song || $sameSong($row, $data))
             && (float) $row->start_time < $data['end_time']
             && $data['start_time'] < (float) $row->end_time;
 
         $paired = [];
 
-        foreach ($incomingSongs as $index => $data) {
-            $candidates = array_values(array_filter($songRows, static fn (ServiceSection $row): bool => $overlaps($row, $data)));
+        foreach ($incoming as $index => $data) {
+            $candidates = array_values(array_filter($rows, static fn (ServiceSection $row): bool => $overlaps($row, $data)));
 
             if (count($candidates) !== 1) {
                 continue;
             }
 
             $row = $candidates[0];
-            $rivals = array_filter($incomingSongs, static fn (array $other): bool => $overlaps($row, $other));
+            $rivals = array_filter($incoming, static fn (array $other): bool => $overlaps($row, $other));
 
             if (count($rivals) !== 1) {
                 continue;
@@ -378,6 +395,31 @@ class ServiceSectionSyncService
     private static function titleKey(?string $title): string
     {
         return preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower((string) $title)) ?? '';
+    }
+
+    /**
+     * Keep the release as the baseline even if another draw arrives before the replacement publishes.
+     *
+     * @return array<string, mixed>
+     */
+    private function releasedSection(ServiceSection $section): array
+    {
+        $old = $section->metadata?->toArray() ?? [];
+        if (is_array($old['moved_from'] ?? null)) {
+            return $old['moved_from'];
+        }
+
+        return [
+            'at' => CarbonImmutable::now()->toIso8601String(),
+            'start_time' => (float) $section->start_time,
+            'end_time' => (float) $section->end_time,
+            'published_sermon_id' => $section->published_sermon_id,
+            'classification' => $section->classificationSignaturePayload(),
+            'publication' => $old['publication'] ?? null,
+            'extraction' => $old['publication_candidate_extraction'] ?? null,
+            'audio_path' => $section->extracted_audio_path,
+            'video_path' => $section->extracted_video_path,
+        ];
     }
 
     /**

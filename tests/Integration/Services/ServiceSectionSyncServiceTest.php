@@ -404,7 +404,81 @@ class ServiceSectionSyncServiceTest extends TestCase
     }
 
     #[Test]
-    public function it_supersedes_published_link_keeping_its_media_and_resets_publishable_rows_when_signature_changes(): void
+    public function a_moved_published_talk_keeps_its_row_and_release_when_a_reading_takes_its_position(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create();
+        $sermon = Sermon::factory()->create();
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'section_order' => 1,
+            'title' => 'Talk',
+            'start_time' => 685.715,
+            'end_time' => 1220.59,
+            'publication_status' => ServiceSectionPublicationStatus::Published,
+            'published_sermon_id' => $sermon->id,
+            'published_at' => now(),
+            'extracted_audio_path' => 'sermons/audio/old.mp3',
+            'metadata' => ['publication_candidate_extraction' => ['media_signature' => 'old']],
+        ]);
+        $before = $talk->classificationSignaturePayload();
+
+        foreach ([933.12, 934.0] as $end) {
+            $this->service->sync($log, [
+                $this->sectionData(null, 1, ServiceSectionType::BibleReading->value, 'Reading', 600.0, 685.715, 85.715),
+                $this->sectionData(null, 2, ServiceSectionType::ShortTalk->value, 'New title', 685.715, $end, $end - 685.715),
+            ]);
+
+            $current = $this->sectionAt($log, 2);
+            $this->assertSame($talk->id, $current->id);
+            $this->assertSame($sermon->id, $current->published_sermon_id);
+            $this->assertSame(ServiceSectionPublicationStatus::Published, $current->publication_status);
+            $this->assertSame('sermons/audio/old.mp3', $current->extracted_audio_path);
+            $this->assertNotSame($talk->mediaSignature(), $current->mediaSignature());
+            $this->assertEquals($before, $current->metadata->raw['moved_from']['classification']);
+            $this->assertSame('old', $current->metadata->raw['moved_from']['extraction']['media_signature']);
+            $this->assertNull($this->sectionAt($log, 1)->published_sermon_id);
+        }
+    }
+
+    #[Test]
+    #[DataProvider('ambiguousTalks')]
+    public function a_split_or_merge_cannot_inherit_a_publication(bool $split): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create();
+        $whole = [[100, 300]];
+        $parts = [[100, 200], [200, 300]];
+        foreach (($split ? $whole : $parts) as $index => [$start, $end]) {
+            ServiceSection::factory()->create([
+                'media_processing_log_id' => $log->id,
+                'section_type' => ServiceSectionType::ShortTalk,
+                'section_order' => $index + 1,
+                'start_time' => $start,
+                'end_time' => $end,
+                'publication_status' => ServiceSectionPublicationStatus::Published,
+                'published_sermon_id' => Sermon::factory(),
+            ]);
+        }
+
+        $draw = [];
+        foreach (($split ? $parts : $whole) as $index => [$start, $end]) {
+            $draw[] = $this->sectionData(null, $index + 1, ServiceSectionType::ShortTalk->value, 'Talk', $start, $end, $end - $start);
+        }
+        $this->service->sync($log, $draw);
+
+        foreach (array_keys($draw) as $index) {
+            $this->assertNull($this->sectionAt($log, $index + 1)->published_sermon_id);
+        }
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function ambiguousTalks(): array
+    {
+        return ['split' => [true], 'merge' => [false]];
+    }
+
+    #[Test]
+    public function a_non_overlapping_talk_supersedes_the_published_link_but_keeps_its_media(): void
     {
         Storage::fake('public');
         Storage::fake('local');
@@ -443,8 +517,8 @@ class ServiceSectionSyncServiceTest extends TestCase
                 sectionOrder: 1,
                 sectionType: ServiceSectionType::ShortTalk->value,
                 title: 'Children Talk Updated',
-                startTime: 130.0,
-                endTime: 390.0,
+                startTime: 360.0,
+                endTime: 620.0,
                 duration: 260.0
             ),
         ]);
@@ -1449,6 +1523,7 @@ class ServiceSectionSyncServiceTest extends TestCase
     {
         $processingLog = MediaProcessingLog::factory()->livestream()->create();
         $this->sectionWithOutputEdge($processingLog, sectionOrder: 2, startTime: 600.0, endTime: 1800.0, end: 1795.4);
+        $oldId = $this->sectionAt($processingLog, 2)->id;
 
         $this->service->sync($processingLog, [
             $this->sectionData(null, 1, ServiceSectionType::Welcome->value, startTime: 0.0, endTime: 50.0, duration: 50.0),
@@ -1456,6 +1531,7 @@ class ServiceSectionSyncServiceTest extends TestCase
             $this->sectionData(null, 3, ServiceSectionType::Sermon->value, startTime: 610.0, endTime: 1790.0, duration: 1180.0),
         ]);
 
+        $this->assertSame($oldId, $this->sectionAt($processingLog, 3)->id);
         $this->assertSame(1795.4, OutputEdgeAnswers::recordsOf($this->sectionAt($processingLog, 3))['end']['time']);
         $this->assertSame([], OutputEdgeAnswers::recordsOf($this->sectionAt($processingLog, 2)));
     }
