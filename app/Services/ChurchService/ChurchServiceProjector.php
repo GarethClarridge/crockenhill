@@ -60,8 +60,11 @@ class ChurchServiceProjector
      * recording's order, so a prayer, sermon or talk projects once rather than twice. Readings are
      * left to the passage join. A prayer, sermon, talk, welcome or notices item the recording
      * witnessed takes the recording's title rather than the email's.
+     *
+     * 11 (2026-12-18): an identified recording supplies the song title ahead of email notes
+     * when there is no slide. A recorded "Hymn 900" can join a slide ending in "#900".
      */
-    public const int PROJECTION_POLICY_VERSION = 10;
+    public const int PROJECTION_POLICY_VERSION = 11;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -594,6 +597,21 @@ class ChurchServiceProjector
             }
 
             return null;
+        }
+
+        if ($this->semanticType($left) === 'song') {
+            [$recording, $slide] = $left->sourceRecord->source === ChurchServiceSource::Livestream
+                ? [$left, $right] : [$right, $left];
+
+            if ($recording->sourceRecord->source === ChurchServiceSource::Livestream
+                && $slide->sourceRecord->source === ChurchServiceSource::OpenLp
+                && $this->strongIdentity($recording) === null
+                && $recording->song_id === null
+                && $slide->song_id !== null
+                && preg_match('/^Hymn\s+([1-9]\d*)$/i', trim($recording->title), $number)
+                && str_ends_with(trim($slide->title), ' #'.$number[1])) {
+                return ['tier' => 2, 'method' => 'hymn_number'];
+            }
         }
 
         if ($this->sameNormalizedTitle($left, $right)) {
@@ -1231,6 +1249,7 @@ class ChurchServiceProjector
             'song_identity' => 1,
             'scripture_reference' => 1,
             'scripture_within' => 1,
+            'hymn_number' => 2,
             'normalized_title' => 2,
             'anchored_title' => 3,
             'anchored_position' => 4,
@@ -1478,7 +1497,7 @@ class ChurchServiceProjector
             'type' => $type,
             'section_type' => $sectionType,
             'source' => $selected->sourceRecord->source->value,
-            'title' => Str::squish($selected->title),
+            'title' => $this->projectedTitle($selected, $assertions),
             'source_title' => $sourceTitle,
             'openlp_search_title' => $this->openLpSearchTitle($assertions),
             'song_id' => $this->authoritativeSongId($assertions),
@@ -1494,6 +1513,34 @@ class ChurchServiceProjector
             'metadata' => $metadata,
             '_order' => $group['created_index'],
         ];
+    }
+
+    /**
+     * A recording often omits the Praise! suffix. When replacing email instructions, keep
+     * the number only if the winning stored song key is the same title plus that number.
+     *
+     * @param  Collection<int, ChurchServiceItemAssertion>  $assertions
+     */
+    private function projectedTitle(ChurchServiceItemAssertion $selected, Collection $assertions): string
+    {
+        $title = Str::squish($selected->title);
+        if ($selected->sourceRecord->source !== ChurchServiceSource::Livestream
+            || $this->semanticType($selected) !== 'song'
+            || ! $assertions->contains(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source === ChurchServiceSource::Email)) {
+            return $title;
+        }
+
+        $key = $this->fieldWinner($assertions, 'song_canonical_key')?->song_canonical_key;
+        if (preg_match('/^#?(\d{1,4}[a-z]?)\s+(.+)$/i', (string) $key, $parts)
+            && Song::matchKey($parts[2]) === Song::matchKey($title)) {
+            return $title.' #'.strtoupper($parts[1]);
+        }
+
+        [$base, $number] = Song::splitPraiseNumber((string) $key);
+
+        return $number !== null && Song::matchKey($base) === Song::matchKey($title)
+            ? $title.' #'.strtoupper($number)
+            : $title;
     }
 
     /** @param Collection<int, ChurchServiceItemAssertion> $assertions */
@@ -1593,7 +1640,7 @@ class ChurchServiceProjector
             return match ($assertion->sourceRecord->source) {
                 ChurchServiceSource::OpenLp => 10,
                 ChurchServiceSource::Email => 20,
-                ChurchServiceSource::Livestream => 30,
+                ChurchServiceSource::Livestream => $this->strongIdentity($assertion) !== null ? 15 : 30,
             };
         }
 

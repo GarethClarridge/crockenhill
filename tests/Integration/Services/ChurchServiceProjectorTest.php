@@ -17,6 +17,7 @@ use App\Models\ChurchServiceSourceRecord;
 use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Models\Song;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Services\ChurchService\ChurchServiceProjector;
 use App\Services\ChurchService\ChurchServiceSourceRevisionLineageInspector;
@@ -734,6 +735,60 @@ class ChurchServiceProjectorTest extends TestCase
             $projector->project($records)->items[0]['metadata']['livestream_projection']['source_segment_ids'],
             'Persisted items keep their local segment ids; only the hash reads them as keys.',
         );
+    }
+
+    #[Test]
+    public function recorded_song_title_replaces_email_instructions_but_keeps_the_email_line(): void
+    {
+        $service = ChurchService::factory()->create();
+        $line = 'NIP Your Word (well-known tune please)';
+        $this->ingestItems($service, ChurchServiceSource::Email, [
+            [...$this->item(1, 'songs', $line, 'your word'), 'source_title' => $line],
+        ]);
+        $this->ingestItems($service, ChurchServiceSource::Livestream, [
+            $this->item(1, 'songs', 'Your Word', 'your word'),
+        ], ChurchServiceEvidenceKind::Observed);
+
+        $items = app(ChurchServiceProjector::class)->project($this->loadedRecords($service))->items;
+        $this->assertSame(['Your Word'], array_column($items, 'title'));
+        $this->assertSame($line, $items[0]['source_title']);
+    }
+
+    #[Test]
+    public function recorded_song_retains_the_number_in_its_catalogue_key_when_replacing_email_notes(): void
+    {
+        $service = ChurchService::factory()->create();
+        $this->ingestItems($service, ChurchServiceSource::Email, [
+            $this->item(1, 'songs', '586 Let Love Be Found Among Us (well-known tune please)', 'let love be found among us 586'),
+            $this->item(2, 'songs', '843 Jesus I My Cross Have Taken', '843 jesus i my cross have taken'),
+            $this->item(3, 'songs', 'Praise My Soul', 'praise my soul 103b'),
+        ]);
+        $this->ingestItems($service, ChurchServiceSource::Livestream, [
+            $this->item(1, 'songs', 'Let Love Be Found Among Us', 'let love be found among us 586'),
+            $this->item(2, 'songs', 'Jesus I My Cross Have Taken', '843 jesus i my cross have taken'),
+            $this->item(3, 'songs', 'Praise My Soul', 'praise my soul 103b'),
+        ], ChurchServiceEvidenceKind::Observed);
+
+        $items = app(ChurchServiceProjector::class)->project($this->loadedRecords($service))->items;
+        $this->assertSame(['Let Love Be Found Among Us #586', 'Jesus I My Cross Have Taken #843', 'Praise My Soul #103B'], array_column($items, 'title'));
+    }
+
+    #[Test]
+    public function recorded_hymn_number_joins_only_the_matching_numbered_slide(): void
+    {
+        $service = ChurchService::factory()->create();
+        $song = Song::factory()->create();
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, [
+            [...$this->item(1, 'songs', 'Now To Him #900', 'now to him 900'), 'song_id' => $song->id],
+        ]);
+        $this->ingestItems($service, ChurchServiceSource::Livestream, [
+            ['position' => 1, 'type' => 'songs', 'title' => 'Hymn 901'],
+            ['position' => 2, 'type' => 'songs', 'title' => 'Hymn 900'],
+        ], ChurchServiceEvidenceKind::Observed);
+
+        $items = app(ChurchServiceProjector::class)->project($this->loadedRecords($service))->items;
+        $this->assertEqualsCanonicalizing(['Hymn 901', 'Now To Him #900'], array_column($items, 'title'));
+        $this->assertSame($song->id, collect($items)->firstWhere('title', 'Now To Him #900')['song_id']);
     }
 
     /** @return Collection<int, ChurchServiceSourceRecord> */
