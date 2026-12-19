@@ -129,6 +129,65 @@ class ChurchServiceProjectorTest extends TestCase
     }
 
     #[Test]
+    public function joining_a_reading_keeps_the_review_flag_for_conflicting_plan_order(): void
+    {
+        $service = ChurchService::factory()->create();
+        $reference = 'Genesis 8:13-22, 9:1-17';
+        $reading = [...$this->item(2, 'bibles', $reference, $reference), 'section_type' => 'bible_reading', 'scripture_reference' => $reference];
+        $song = $this->item(1, 'songs', 'Harvest', 'harvest');
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, [$song, $reading]);
+        $this->ingestItems($service, ChurchServiceSource::Livestream, [
+            [...$reading, 'position' => 1], [...$song, 'position' => 2],
+        ], ChurchServiceEvidenceKind::Observed);
+        $this->ingestItems($service, ChurchServiceSource::Email, [
+            [...$this->item(1, 'bibles', 'Bible Reading Phil Genesis 8:13 - 9:17', 'reading'), 'section_type' => 'bible_reading'],
+            [...$song, 'position' => 2],
+        ]);
+
+        $projection = app(ChurchServiceProjector::class)->project($this->loadedRecords($service));
+        $this->assertCount(2, $projection->items);
+        $this->assertContains('order_inversion', array_column($projection->conflicts, 'kind'));
+    }
+
+    #[Test]
+    #[DataProvider('slideReadings')]
+    public function an_email_label_must_cover_the_exact_reading_already_on_slides_and_recording(string $label, string $reference, bool $joins): void
+    {
+        $service = ChurchService::factory()->create();
+        $reading = [...$this->item(1, 'bibles', $reference, $reference), 'section_type' => 'bible_reading', 'scripture_reference' => $reference];
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, [$reading]);
+        $this->ingestItems($service, ChurchServiceSource::Livestream, [$reading], ChurchServiceEvidenceKind::Observed);
+        $this->ingestItems($service, ChurchServiceSource::Email, [
+            [...$this->item(1, 'bibles', $label, $label), 'section_type' => 'bible_reading'],
+        ]);
+
+        $items = app(ChurchServiceProjector::class)->project($this->loadedRecords($service))->items;
+        $this->assertCount($joins ? 1 : 2, $items);
+        if ($joins) {
+            $this->assertSame($reference, $items[0]['title']);
+            $this->assertSame(ChurchServiceOccurrenceState::PlannedAndObserved->value, $items[0]['occurrence_state']);
+            $this->assertCount(3, $items[0]['metadata']['source_assertion_sources']);
+        }
+    }
+
+    /** @return array<string, array{string, string, bool}> */
+    public static function slideReadings(): array
+    {
+        $label = 'Bible Reading Phil Genesis 8:13 - 9:17';
+
+        return [
+            'chapter boundary' => [$label, 'Genesis 8:13-22, 9:1-17', true],
+            'repeated verse' => [$label, 'Genesis 8:13-22, 8:22-9:17', false],
+            'instruction before passage' => ['Bible Reading Not Genesis 8:13-22', 'Genesis 8:13-22', false],
+            'instruction after passage' => ['Reading: Genesis 8:13-22 – Cancelled', 'Genesis 8:13-22', false],
+            'missing verse' => [$label, 'Genesis 8:13-21, 9:1-17', false],
+            'short reading' => ['Reading: Genesis 8:13-17', 'Genesis 8:13-22', false],
+            'reader after passage' => ['Reading: Luke 1:26-38 – Jack W', 'Luke 1:26-38', true],
+            'uncertain' => ['Reading: Luke 1:26-38 ??', 'Luke 1:26-38', false],
+        ];
+    }
+
+    #[Test]
     public function a_labelled_email_reading_joins_the_recorded_passage_without_displaying_reader_notes(): void
     {
         $service = ChurchService::factory()->create();

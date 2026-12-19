@@ -75,8 +75,11 @@ class ChurchServiceProjector
      *
      * 15 (2026-12-19): use newly matched sections as boundaries when checking
      * remaining planned items against a full recording.
+     *
+     * 16 (2026-12-19): exact verse coverage can join a labelled email reading
+     * to an existing slide and recording pair, even across a chapter boundary.
      */
-    public const int PROJECTION_POLICY_VERSION = 15;
+    public const int PROJECTION_POLICY_VERSION = 16;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -723,22 +726,37 @@ class ChurchServiceProjector
         // Structured references have first claim. A label alone cannot disambiguate
         // repeated readings or competing plans for the same recorded passage.
         $labels = [];
+        $exactOnly = [];
+        $slideReadings = [];
         $recordings = [];
         foreach ($workingGroups as $index => $group) {
             $items = $group['assertions'];
-            if (count($items) === 1 && ($label = $this->emailReadingPassage($items[0])) !== null) {
+            if (count($items) === 1 && ($label = $this->emailReadingPassage($items[0], allowReader: true)) !== null) {
                 $labels[$index] = $label;
+                $exactOnly[$index] = $this->emailReadingPassage($items[0]) === null;
             }
             $reference = $readingOf($group, ChurchServiceEvidenceKind::Observed);
             if ($reference !== null) {
                 $recordings[$index] = $reference;
+            } elseif (count($items) === 2 && $group['match_method'] === 'scripture_reference') {
+                $bySource = collect($items)->keyBy(fn (ChurchServiceItemAssertion $item): string => $item->sourceRecord->source->value);
+                $slide = $bySource->get(ChurchServiceSource::OpenLp->value);
+                $heard = $bySource->get(ChurchServiceSource::Livestream->value);
+                if ($slide !== null && $heard?->evidence_kind === ChurchServiceEvidenceKind::Observed
+                    && $slide->scripture_reference !== null && $slide->scripture_reference === $heard->scripture_reference) {
+                    $recordings[$index] = $slide->scripture_reference;
+                    $slideReadings[$index] = true;
+                }
             }
         }
 
         $candidates = [];
         foreach ($labels as $index => $label) {
             foreach ($recordings as $recorded => $passage) {
-                if ($this->scriptureResolver->referencesAgree($label, $passage)) {
+                $matches = $exactOnly[$index] || isset($slideReadings[$recorded])
+                    ? $this->scriptureResolver->sameContinuousReading($label, $passage)
+                    : $this->scriptureResolver->referencesAgree($label, $passage);
+                if ($matches) {
                     $candidates[$index][] = $recorded;
                 }
             }
@@ -763,7 +781,7 @@ class ChurchServiceProjector
         return array_values($workingGroups);
     }
 
-    private function emailReadingPassage(ChurchServiceItemAssertion $item): ?string
+    private function emailReadingPassage(ChurchServiceItemAssertion $item, bool $allowReader = false): ?string
     {
         if ($item->sourceRecord->source !== ChurchServiceSource::Email
             || $item->section_type !== ServiceSectionType::BibleReading
@@ -772,7 +790,18 @@ class ChurchServiceProjector
         }
 
         $pattern = '/^(?:main )?(?:bible )?(?:reading|verses from)\s*:?\s+((?:[123] )?[a-z]+ \d+(?::\d+)?(?:[-–](?:\d+:)?\d+)?)(?:\s+\([^()\d]*\))?$/iu';
-        if (! preg_match($pattern, Str::squish($item->title), $matches)) {
+        $title = Str::squish($item->title);
+        if ($allowReader && ! preg_match($pattern, $title)) {
+            // Do not treat an instruction or alternative as a reader's name.
+            if (preg_match('/\b(?:not|no|or|maybe|possibly|optional|omit|cancelled|instead|unless|alternative)\b/i', $title) === 1) {
+                return null;
+            }
+
+            $title = preg_replace('/ +[-–] [A-Z][a-z]+(?: [A-Z][a-z]*)?$/u', '', $title) ?? $title;
+            $title = preg_replace('/^((?i:bible reading)) [A-Z][a-z]+ (?=[A-Z][a-z]+ \d)/u', '$1 ', $title) ?? $title;
+            $title = preg_replace('/(?<=\d) *[-–] *(?=\d)/u', '-', $title) ?? $title;
+        }
+        if (! preg_match($pattern, $title, $matches)) {
             return null;
         }
 
@@ -1692,7 +1721,8 @@ class ChurchServiceProjector
             'section_type' => $sectionType,
             'source' => $selected->sourceRecord->source->value,
             'title' => $group['match_method'] === 'email_reading_passage'
-                ? ($this->emailReadingPassage($selected) ?? $selected->title)
+                ? ($assertions->first(fn (ChurchServiceItemAssertion $item): bool => $item->sourceRecord->source === ChurchServiceSource::OpenLp)->scripture_reference
+                    ?? $this->emailReadingPassage($selected, allowReader: true) ?? $selected->title)
                 : $this->projectedTitle($selected, $assertions),
             'source_title' => $sourceTitle,
             'openlp_search_title' => $this->openLpSearchTitle($assertions),

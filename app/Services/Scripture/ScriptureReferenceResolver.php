@@ -336,6 +336,25 @@ class ScriptureReferenceResolver
         });
     }
 
+    /** Adjacent ranges can split a reading at a chapter boundary. Gaps and repeats matter. */
+    public function sameContinuousReading(string $single, string $split): bool
+    {
+        $expected = $this->verseOrdinals($single);
+        if (count($expected) !== 1) {
+            return false;
+        }
+
+        [$next, $last] = $expected[0];
+        foreach ($this->verseOrdinals($split) as [$start, $end]) {
+            if ($start !== $next || $end < $start) {
+                return false;
+            }
+            $next = $end + 1;
+        }
+
+        return $next === $last + 1;
+    }
+
     /**
      * Each passage as an inclusive span of verses counted through its book, so the last verse of
      * one chapter and the first of the next are consecutive.
