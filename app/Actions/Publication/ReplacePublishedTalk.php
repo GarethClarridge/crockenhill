@@ -21,7 +21,9 @@ use App\Services\Media\RecordedVideoOutput;
 use App\Services\Processing\RequiredMediaOutputs;
 use App\Support\MediaAssetPath;
 use App\Support\PublicationCandidate;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -39,11 +41,26 @@ final readonly class ReplacePublishedTalk
     /** Return a reason for withholding, or null once the exact candidate has replaced its own release. */
     public function execute(int $runId, int $sectionId, string $candidateId): ?string
     {
+        return $this->attempt($runId, $sectionId, $candidateId);
+    }
+
+    public function decide(int $runId, int $sectionId, string $candidateId, string $reviewId, bool $replace): ?string
+    {
+        $user = auth()->user();
+        if ($user?->canAccessAdmin() !== true) {
+            throw new AuthorizationException;
+        }
+
+        return $this->attempt($runId, $sectionId, $candidateId, $user->id, $reviewId, $replace);
+    }
+
+    private function attempt(int $runId, int $sectionId, string $candidateId, ?int $reviewer = null, ?string $reviewId = null, bool $replace = true): ?string
+    {
         if (! config('media-processing.section_publishing.enabled', true) || MediaAssetPath::holdingDisk() !== null) {
             return 'publication_unavailable';
         }
 
-        return DB::transaction(function () use ($runId, $sectionId, $candidateId): ?string {
+        return DB::transaction(function () use ($runId, $sectionId, $candidateId, $reviewer, $reviewId, $replace): ?string {
             $run = MediaProcessingLog::query()->lockForUpdate()->find($runId);
             if ($run === null || ! $run->isWholeServiceRun() || $run->historic_import_operation_id !== null || $run->isRetired()
                 || $run->isCancelled() || $run->isExcluded()) {
@@ -58,83 +75,125 @@ final readonly class ReplacePublishedTalk
             $sermon = Sermon::query()->lockForUpdate()->find($talk->published_sermon_id);
             $talk->setRelation('processingLog', $run)->setRelation('publishedSermon', $sermon);
             $metadata = $talk->metadata?->toArray() ?? [];
-            if (($reason = $this->approval->reasonToWithhold($talk, $candidateId)) !== null) {
-                if (in_array($reason, ['approval_unverified', 'classification_changed', 'media_changed', 'speech_changed', 'uncertain_speech', 'invalid_segments', 'unverified_run'], true)) {
-                    $metadata['talk_replacement_review'] = [
-                        'reason' => $reason,
-                        'candidate_id' => $candidateId,
-                        'classification_signature' => $talk->classificationSignature(),
-                    ];
+            $review = TalkReplacementApproval::pendingReview($talk);
+            $sameReview = $review !== null && $review['candidate_id'] === $candidateId;
+            if ($reviewer !== null) {
+                if (! $sameReview || $review['id'] !== $reviewId) {
+                    return 'review_changed';
+                }
+                if (! $replace) {
+                    $metadata['kept_talk_release'] = [...$review, 'reviewed_by' => $reviewer, 'at' => now()->toIso8601String()];
+                    unset($metadata['talk_replacement_review']);
                     $talk->metadata = ServiceSectionMetadata::fromArray($metadata);
                     $talk->save();
+
+                    return null;
                 }
-
-                return $reason;
-            }
-
-            $release = $metadata['moved_from'];
-            $candidate = $metadata['publication_candidate_extraction'];
-            if ($sermon === null || ! $this->ownsRelease($run, $talk, $sermon, $release)) {
-                return 'release_changed';
-            }
-
-            try {
-                $plan = $this->plans->forSection($talk);
-                if (! PublicationCandidate::sameMediaPlan($candidate, $plan)
-                    || PublicationCandidate::canonicalSegments($candidate['segments']) !== PublicationCandidate::canonicalSegments($plan['segments'])
-                    || $this->validator->validate($run, $this->readings->sectionsCut($talk), $plan['segments'], $plan['cue_edge_widening']) !== []) {
-                    return 'plan_changed';
+                if (($blocker = $this->approval->candidateBlocker($talk, $candidateId)) !== null) {
+                    return $blocker;
                 }
-            } catch (OutputEdgeTimingsMissing|InvalidArgumentException) {
-                return 'plan_unverified';
-            }
-
-            if ($talk->outputMediaKind() === MediaOutputKind::Video) {
-                $key = 'talk_replacement_'.$talk->id;
-                try {
-                    $record = $this->outputs->verified($run, $key);
-                } catch (RecordedVideoOutputMismatch) {
-                    return 'video_changed';
+            } else {
+                if (($metadata['kept_talk_release']['candidate_id'] ?? null) === $candidateId) {
+                    return 'release_kept';
                 }
-                if ($record['path'] !== $talk->extracted_video_path || $record['disk'] !== $talk->extractedAssetDisk()) {
-                    return 'video_changed';
+                if ($sameReview) {
+                    return 'awaiting_decision';
                 }
-                // Publication relocates the section record. Rollback restores both original keys.
-                $run->writeProcessingMetadata(static function (array $data) use ($key, $talk, $record): array {
-                    $data['media_outputs']['section_'.$talk->id] = $record;
-                    unset($data['media_outputs'][$key]);
+                if (($reason = $this->approval->reasonToWithhold($talk, $candidateId)) !== null) {
+                    if (in_array($reason, ['approval_unverified', 'classification_changed', 'media_changed', 'speech_changed', 'uncertain_speech', 'invalid_segments', 'unverified_run'], true)) {
+                        $metadata['talk_replacement_review'] = [
+                            'id' => (string) Str::uuid(),
+                            'reason' => $reason,
+                            'published_sermon_id' => $talk->published_sermon_id,
+                            'previous_candidate_id' => $metadata['moved_from']['extraction']['candidate_id'],
+                            'candidate_id' => $candidateId,
+                            'classification_signature' => $talk->classificationSignature(),
+                            'media_signature' => $talk->mediaSignature(),
+                        ];
+                        $talk->metadata = ServiceSectionMetadata::fromArray($metadata);
+                        $talk->save();
+                    }
 
-                    return $data;
-                });
+                    return $reason;
+                }
             }
 
-            $metadata['publication']['carried_forward'] = [
-                'at' => now()->toIso8601String(),
-                'reason' => 'unchanged_speech',
-                'previous_signature' => $release['publication']['approved_signature'],
-                'previous_candidate_id' => $release['extraction']['candidate_id'],
-                'candidate_id' => $candidateId,
-                'audio_path' => $sermon->audio_file_path,
-                'video_path' => $sermon->video_file_path,
-            ];
-            $metadata['publication']['approved_signature'] = $talk->classificationSignature();
-            $talk->metadata = ServiceSectionMetadata::fromArray($metadata);
-            $this->publisher->publish($talk);
-
-            $sermon->refresh();
-            if ($talk->published_sermon_id !== $sermon->id || $sermon->publication_state !== SermonPublicationState::Published
-                || $sermon->audio_file_path !== $talk->extracted_audio_path || $sermon->video_file_path !== $talk->extracted_video_path
-                || ! PublicationCandidate::bytesMatch($talk)) {
-                throw new RuntimeException('Replacement did not publish the verified cut to the original talk.');
-            }
-
-            $metadata = $talk->metadata?->toArray() ?? [];
-            unset($metadata['moved_from'], $metadata['talk_replacement_review']);
-            $talk->metadata = ServiceSectionMetadata::fromArray($metadata);
-            $talk->save();
-
-            return null;
+            return $this->publish($run, $talk, $sermon, $candidateId, $reviewer, $reviewId);
         });
+    }
+
+    private function publish(MediaProcessingLog $run, ServiceSection $talk, ?Sermon $sermon, string $candidateId, ?int $reviewer, ?string $reviewId): ?string
+    {
+        $metadata = $talk->metadata?->toArray() ?? [];
+        $release = $metadata['moved_from'];
+        $candidate = $metadata['publication_candidate_extraction'];
+        if ($sermon === null || ! $this->ownsRelease($run, $talk, $sermon, $release)) {
+            return 'release_changed';
+        }
+
+        try {
+            $plan = $this->plans->forSection($talk);
+            if (! PublicationCandidate::sameMediaPlan($candidate, $plan)
+                || PublicationCandidate::canonicalSegments($candidate['segments']) !== PublicationCandidate::canonicalSegments($plan['segments'])
+                || $this->validator->validate($run, $this->readings->sectionsCut($talk), $plan['segments'], $plan['cue_edge_widening']) !== []) {
+                return 'plan_changed';
+            }
+        } catch (OutputEdgeTimingsMissing|InvalidArgumentException) {
+            return 'plan_unverified';
+        }
+
+        if ($talk->outputMediaKind() === MediaOutputKind::Video) {
+            $key = 'talk_replacement_'.$talk->id;
+            try {
+                $record = $this->outputs->verified($run, $key);
+            } catch (RecordedVideoOutputMismatch) {
+                return 'video_changed';
+            }
+            if ($record['path'] !== $talk->extracted_video_path || $record['disk'] !== $talk->extractedAssetDisk()) {
+                return 'video_changed';
+            }
+            // Publication relocates the section record. Rollback restores both original keys.
+            $run->writeProcessingMetadata(static function (array $data) use ($key, $talk, $record): array {
+                $data['media_outputs']['section_'.$talk->id] = $record;
+                unset($data['media_outputs'][$key]);
+
+                return $data;
+            });
+        }
+
+        $now = now()->toIso8601String();
+        if ($reviewer !== null) {
+            $metadata['publication']['approved_at'] = $now;
+            unset($metadata['publication']['carried_forward']);
+        }
+        $metadata['publication'][$reviewer === null ? 'carried_forward' : 'replacement_approval'] = [
+            'at' => $now,
+            'reason' => $reviewer === null ? 'unchanged_speech' : $metadata['talk_replacement_review']['reason'],
+            'reviewed_by' => $reviewer,
+            'review_id' => $reviewId,
+            'previous_signature' => $release['publication']['approved_signature'] ?? null,
+            'previous_candidate_id' => $release['extraction']['candidate_id'],
+            'candidate_id' => $candidateId,
+            'audio_path' => $sermon->audio_file_path,
+            'video_path' => $sermon->video_file_path,
+        ];
+        $metadata['publication']['approved_signature'] = $talk->classificationSignature();
+        $talk->metadata = ServiceSectionMetadata::fromArray($metadata);
+        $this->publisher->publish($talk);
+
+        $sermon->refresh();
+        if ($talk->published_sermon_id !== $sermon->id || $sermon->publication_state !== SermonPublicationState::Published
+            || $sermon->audio_file_path !== $talk->extracted_audio_path || $sermon->video_file_path !== $talk->extracted_video_path
+            || ! PublicationCandidate::bytesMatch($talk)) {
+            throw new RuntimeException('Replacement did not publish the verified cut to the original talk.');
+        }
+
+        $metadata = $talk->metadata?->toArray() ?? [];
+        unset($metadata['moved_from'], $metadata['talk_replacement_review']);
+        $talk->metadata = ServiceSectionMetadata::fromArray($metadata);
+        $talk->save();
+
+        return null;
     }
 
     /** @param array<string, mixed> $release */

@@ -20,6 +20,7 @@ use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
+use App\Models\User;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
@@ -29,8 +30,10 @@ use App\Services\Media\RecordedVideoOutput;
 use App\Services\Media\Video\VideoExtractionService;
 use App\Services\Sermon\SermonCreationService;
 use App\Support\PublicationCandidate;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Mockery;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -174,6 +177,91 @@ final class TalkReplacementApprovalTest extends TestCase
         $this->assertSame(['Amen'], $metadata['publication_candidate_extraction']['talk_speech_change']['changes'][0]['words']);
     }
 
+    private function askForDecision(): string
+    {
+        $this->prepareReplacement();
+        $words = $this->createStub(OutputEdgeWordTimings::class);
+        $words->method('bankedWindows')->willReturn([]);
+        $this->instance(OutputEdgeWordTimings::class, $words);
+        $this->assertSame('uncertain_speech', $this->replace());
+
+        return $this->talk->refresh()->metadata->raw['talk_replacement_review']['id'];
+    }
+
+    private function decide(string $reviewId, bool $replace = true): ?string
+    {
+        return app(ReplacePublishedTalk::class)->decide($this->talk->media_processing_log_id, $this->talk->id, $this->id, $reviewId, $replace);
+    }
+
+    #[Test]
+    public function only_the_specific_pending_cut_can_be_approved_once(): void
+    {
+        $reviewId = $this->askForDecision();
+        $this->actingAs($admin = User::factory()->admin()->create());
+        $this->assertSame('awaiting_decision', $this->replace());
+        $this->assertSame('review_changed', $this->decide($this->id));
+        $this->assertNull($this->decide($reviewId));
+        $this->assertSame('review_changed', $this->decide($reviewId));
+        $this->talk->refresh();
+        $record = $this->talk->metadata->raw['publication']['replacement_approval'];
+        $this->assertSame($admin->id, $record['reviewed_by']);
+        $this->assertSame($this->id, $record['candidate_id']);
+        $this->assertSame('uncertain_speech', $record['reason']);
+        $this->assertSame('sermons/audio/'.$this->id.'_new.mp3', $this->talk->publishedSermon->audio_file_path);
+    }
+
+    #[Test]
+    public function keeping_the_old_release_ends_the_question_and_blocks_repeat_preparation_of_that_cut(): void
+    {
+        $reviewId = $this->askForDecision();
+        $this->actingAs(User::factory()->admin()->create());
+        $this->assertNull($this->decide($reviewId, false));
+        $this->assertSame('release_kept', $this->replace());
+        $this->assertSame('review_changed', $this->decide($reviewId));
+        $this->assertSame('old.mp3', $this->talk->refresh()->publishedSermon->audio_file_path);
+        $this->assertArrayNotHasKey('talk_replacement_review', $this->talk->metadata->raw);
+    }
+
+    #[Test]
+    public function an_operator_cannot_override_a_hold_changed_bytes_or_a_changed_title(): void
+    {
+        $reviewId = $this->askForDecision();
+        $this->actingAs(User::factory()->admin()->create());
+        $this->talk->update(['needs_manual_review' => true]);
+        $this->assertSame('the section has been held for manual review', $this->decide($reviewId));
+        $this->talk->update(['needs_manual_review' => false]);
+        Storage::disk('public')->put('new.mp3', 'changed');
+        $this->assertSame('candidate_bytes_unverified', $this->decide($reviewId));
+        $this->talk->update(['title' => 'Changed again']);
+        $this->assertSame('review_changed', $this->decide($reviewId));
+        $this->assertSame('old.mp3', $this->talk->refresh()->publishedSermon->audio_file_path);
+    }
+
+    #[Test]
+    public function a_new_cut_invalidates_the_old_question_even_when_the_classification_is_unchanged(): void
+    {
+        $reviewId = $this->askForDecision();
+        $this->actingAs(User::factory()->admin()->create());
+        $this->assertSame($reviewId, TalkReplacementApproval::pendingReview($this->talk)['id']);
+        $metadata = $this->talk->metadata->toArray();
+        $metadata['publication_candidate_extraction']['candidate_id'] = (string) Str::uuid();
+        $this->talk->update(['metadata' => $metadata]);
+
+        $this->assertNull(TalkReplacementApproval::pendingReview($this->talk));
+        $this->assertSame('review_changed', $this->decide($reviewId));
+        $this->assertSame('review_changed', $this->decide($reviewId, false));
+        $this->assertSame('old.mp3', $this->talk->refresh()->publishedSermon->audio_file_path);
+    }
+
+    #[Test]
+    public function a_member_cannot_approve_a_replacement(): void
+    {
+        $reviewId = $this->askForDecision();
+        $this->actingAs(User::factory()->create());
+        $this->expectException(AuthorizationException::class);
+        $this->decide($reviewId);
+    }
+
     #[Test]
     public function a_verified_replacement_switches_the_same_talk_once_and_retains_the_old_files(): void
     {
@@ -290,7 +378,7 @@ final class TalkReplacementApprovalTest extends TestCase
     #[TestWith(['publication.approved_signature', null, 'approval_unverified'])]
     #[TestWith(['moved_from.extraction.source_file_hash', null, 'media_changed'])]
     #[TestWith(['moved_from.extraction.audio_treatment.settings', [], 'media_changed'])]
-    #[TestWith(['publication_candidate_extraction.media_signature', 'stale', 'media_changed'])]
+    #[TestWith(['publication_candidate_extraction.media_signature', 'stale', 'candidate_stale'])]
     #[TestWith(['moved_from.published_sermon_id', null, 'release_unverified'])]
     public function changed_facts_block_carry_forward(string $path, mixed $value, string $reason): void
     {

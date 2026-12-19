@@ -345,7 +345,6 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
             $metadata = $section->metadata?->toArray() ?? [];
             unset($metadata['publication_candidate_extraction_blocked']);
             if ($this->isMovedPublishedTalk($section)) {
-                unset($metadata['talk_replacement_review']);
                 $released = $metadata['moved_from']['extraction'] ?? null;
                 $cut = $metadata['publication_candidate_extraction'];
                 $metadata['publication_candidate_extraction']['talk_speech_change'] = app(TalkSpeechChange::class)->assess(
