@@ -14,6 +14,7 @@ use App\Models\ChurchServiceMergeProposal;
 use App\Models\Song;
 use App\Services\ChurchService\ChurchServiceAssertionNormalizer;
 use App\Services\ChurchService\ChurchServiceProjector;
+use App\Services\ChurchService\SourceAdapters\LivestreamSourceAdapter;
 use App\Support\CanonicalJson;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -116,6 +117,29 @@ class IngestChurchServiceSongClaimsTest extends TestCase
     }
 
     /**
+     * A retired run's withdrawal holds no songs. It must not stand as a recording in which every
+     * planned song is missing: the service projects as if that run had never reported.
+     */
+    #[Test]
+    public function a_withdrawn_recording_is_not_a_witness_that_lacks_every_song(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->livestream($service, ['Opening', 'Grace']);
+        $this->livestream($service, ['Middle'], 'retired-run');
+        app(IngestChurchServiceSourceRevision::class)->execute($service, new ChurchServiceSourceRevision(
+            source: ChurchServiceSource::Livestream,
+            sourceKey: 'retired-run',
+            inputHash: CanonicalJson::hash(['withdrawn' => 'retired-run']),
+            assertions: [],
+            processingFingerprint: ['format' => LivestreamSourceAdapter::WITHDRAWAL_FORMAT, 'version' => 1, 'processing_id' => 'retired-run', 'reason' => 'retired'],
+        ));
+        $this->email($service, [['Opening', 'Opening'], ['Final hymn: Grace', 'Grace']]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Grace Hymn']);
+    }
+
+    /**
      * The stream is paused for communion and starts with the service, so a communion song or a song
      * sung before the service is expected to be missing from the recording. The slides still show
      * it was planned and identified.
@@ -145,6 +169,178 @@ class IngestChurchServiceSongClaimsTest extends TestCase
         $service->refresh();
         $this->assertSame(0, $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->count());
         $this->assertContains('Bread Hymn', $service->items()->pluck('title')->all());
+    }
+
+    /**
+     * Plans often give the communion song as a bare label, “Communion – NIP …” or “Communion: 1118
+     * …”, which the email extraction keeps as a custom item rather than a song. It still names the
+     * song the slides carry.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function labelledCommunionLines(): array
+    {
+        return [
+            'dash and NIP' => ['Communion – NIP ‘Bread Hymn’'],
+            'colon and number' => ['Communion:1118 ‘Bread Hymn’'],
+            'bare number' => ['Communion 426 ‘Bread Hymn’'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('labelledCommunionLines')]
+    public function a_communion_label_naming_a_song_joins_the_communion_song_on_the_slides(string $line): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace', 'Bread']);
+        $this->livestream($service, ['Opening', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['Final hymn: Grace', 'Grace'], [$line, null, 'custom']]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Grace Hymn', 'Bread Hymn']);
+    }
+
+    #[Test]
+    public function a_communion_label_without_a_song_is_not_a_song(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace']);
+        $this->livestream($service, ['Opening', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['Final hymn: Grace', 'Grace'], ['Communion – led by David', null, 'custom']]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Grace Hymn', 'Communion – led by David']);
+    }
+
+    /**
+     * Communion follows the service, after the stream has ended, so its song is the slides' last.
+     * When a qualifying recording agrees with the email and lacks the slides' trailing songs, those
+     * songs were sung off stream and say nothing about whether the email is complete.
+     */
+    #[Test]
+    public function trailing_slides_the_agreeing_recording_lacks_were_sung_after_it_ended(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace', 'Bread']);
+        $this->livestream($service, ['Opening', 'Grace']);
+        $this->email($service, [['Opening', 'Opening'], ['Grace', 'Grace']]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Grace Hymn', 'Bread Hymn']);
+    }
+
+    /**
+     * The slides' last song was sung after the stream ended, so it follows everything recorded. A
+     * recorded item only the email lists (the welcome) has no slide position to compare with it.
+     */
+    #[Test]
+    public function the_slides_last_unrecorded_song_stays_at_the_end(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace', 'Bread']);
+        $welcome = ['position' => 1, 'type' => 'custom', 'section_type' => 'welcome', 'title' => 'Welcome'];
+        $this->ingest($service, ChurchServiceSource::Livestream, [
+            [...$welcome, 'livestream_processing_id' => 'run'],
+            ['position' => 2, 'type' => 'song', 'section_type' => 'song', 'title' => 'Opening Hymn', 'song_id' => $this->songs['Opening']->id, 'livestream_processing_id' => 'run'],
+            ['position' => 3, 'type' => 'song', 'section_type' => 'song', 'title' => 'Grace Hymn', 'song_id' => $this->songs['Grace']->id, 'livestream_processing_id' => 'run'],
+        ], ChurchServiceEvidenceKind::Observed, ['format' => 'livestream-projection', 'version' => 1]);
+        $this->ingest($service, ChurchServiceSource::Email, [
+            $welcome,
+            ['position' => 2, 'type' => 'song', 'section_type' => 'song', 'title' => 'Opening', 'source_title' => 'Opening', 'song_id' => $this->songs['Opening']->id],
+            ['position' => 3, 'type' => 'song', 'section_type' => 'song', 'title' => 'Final hymn: Grace', 'source_title' => 'Final hymn: Grace', 'song_id' => $this->songs['Grace']->id],
+            ['position' => 4, 'type' => 'custom', 'section_type' => 'other', 'title' => 'Communion – NIP ‘Bread Hymn’', 'source_title' => 'Communion – NIP ‘Bread Hymn’'],
+        ], ChurchServiceEvidenceKind::Planned, ['format' => 'email-plan', 'version' => 2, 'unattended_content_finalization' => false]);
+
+        $this->assertApplied($service, ['Welcome', 'Opening Hymn', 'Grace Hymn', 'Bread Hymn']);
+    }
+
+    /** The communion song bounds nothing the recording shows, so the closing prayer still joins it. */
+    #[Test]
+    public function the_closing_prayer_before_the_communion_song_joins_the_recorded_prayer(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, ['Opening', 'Grace', 'Bread']);
+        $this->ingest($service, ChurchServiceSource::Livestream, [
+            $this->recordedSong(1, 'Opening'),
+            $this->recordedSong(2, 'Grace'),
+            ['position' => 3, 'type' => 'custom', 'section_type' => 'prayer', 'title' => 'Benediction', 'livestream_processing_id' => 'run'],
+        ], ChurchServiceEvidenceKind::Observed, ['format' => 'livestream-projection', 'version' => 1]);
+        $this->email($service, [
+            ['Opening', 'Opening'],
+            ['Final hymn: Grace', 'Grace'],
+            ['Closing prayer', null, 'prayer'],
+            ['Communion – NIP ‘Bread Hymn’', null, 'custom'],
+        ]);
+
+        $this->assertApplied($service, ['Opening Hymn', 'Grace Hymn', 'Benediction', 'Bread Hymn']);
+    }
+
+    /**
+     * Slides list the readings after every song. The communion song's place is given by its label,
+     * so it does not dispute its order with the reading.
+     */
+    #[Test]
+    public function the_communion_song_does_not_dispute_its_order_with_a_reading_listed_after_it(): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+        $reading = ['type' => 'bible', 'section_type' => 'bible_reading', 'title' => 'John 3:16-21'];
+
+        $this->ingest($service, ChurchServiceSource::OpenLp, [
+            ...collect(['Opening', 'Grace', 'Bread'])->map(fn (string $song, int $index): array => ['position' => $index + 1, 'type' => 'song', 'title' => $this->songs[$song]->title, 'song_id' => $this->songs[$song]->id])->all(),
+            ['position' => 4, ...$reading],
+        ], ChurchServiceEvidenceKind::Planned, ['format' => 'test', 'version' => 1]);
+        $this->ingest($service, ChurchServiceSource::Livestream, [
+            $this->recordedSong(1, 'Opening'),
+            ['position' => 2, ...$reading, 'livestream_processing_id' => 'run'],
+            $this->recordedSong(3, 'Grace'),
+        ], ChurchServiceEvidenceKind::Observed, ['format' => 'livestream-projection', 'version' => 1]);
+        $this->ingest($service, ChurchServiceSource::Email, [
+            ['position' => 1, 'type' => 'song', 'section_type' => 'song', 'title' => 'Opening', 'source_title' => 'Opening', 'song_id' => $this->songs['Opening']->id],
+            ['position' => 2, ...$reading],
+            ['position' => 3, 'type' => 'song', 'section_type' => 'song', 'title' => 'Final hymn: Grace', 'source_title' => 'Final hymn: Grace', 'song_id' => $this->songs['Grace']->id],
+            ['position' => 4, 'type' => 'custom', 'section_type' => 'other', 'title' => 'Communion – NIP ‘Bread Hymn’', 'source_title' => 'Communion – NIP ‘Bread Hymn’'],
+        ], ChurchServiceEvidenceKind::Planned, ['format' => 'email-plan', 'version' => 2, 'unattended_content_finalization' => false]);
+
+        $service->refresh();
+        $this->assertSame([], $service->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->pluck('conflicts')->all());
+    }
+
+    /** @return array<string, mixed> */
+    private function recordedSong(int $position, string $song): array
+    {
+        return ['position' => $position, 'type' => 'song', 'section_type' => 'song', 'title' => $this->songs[$song]->title, 'song_id' => $this->songs[$song]->id, 'livestream_processing_id' => 'run'];
+    }
+
+    /** @return array<string, array{list<string>, ?list<string>}> */
+    public static function slidesStillAsked(): array
+    {
+        return [
+            'no recording' => [['Opening', 'Grace', 'Bread'], null],
+            'extra song mid-list' => [['Opening', 'Bread', 'Grace'], ['Opening', 'Grace']],
+            'recording has the extra song' => [['Opening', 'Grace', 'Bread'], ['Opening', 'Grace', 'Bread']],
+            'recording disagrees with the email' => [['Opening', 'Grace', 'Bread'], ['Opening', 'Middle']],
+        ];
+    }
+
+    /**
+     * @param  list<string>  $slides
+     * @param  ?list<string>  $recording
+     */
+    #[Test]
+    #[DataProvider('slidesStillAsked')]
+    public function trailing_slides_are_still_asked_about_without_an_agreeing_recording_that_lacks_them(array $slides, ?array $recording): void
+    {
+        $service = ChurchService::factory()->create(['service' => 'morning']);
+
+        $this->plan($service, ChurchServiceSource::OpenLp, $slides);
+        if ($recording !== null) {
+            $this->livestream($service, $recording);
+        }
+        $this->email($service, [['Opening', 'Opening'], ['Grace', 'Grace']]);
+
+        $this->assertContains('corroboration_mismatch', array_column($this->pendingProposal($service)->conflicts, 'kind'));
     }
 
     #[Test]
@@ -737,7 +933,7 @@ class IngestChurchServiceSongClaimsTest extends TestCase
     }
 
     /** @param list<string> $songs */
-    private function livestream(ChurchService $service, array $songs): void
+    private function livestream(ChurchService $service, array $songs, ?string $sourceKey = null): void
     {
         $items = [];
         foreach ($songs as $index => $name) {
@@ -751,18 +947,24 @@ class IngestChurchServiceSongClaimsTest extends TestCase
             ];
         }
 
-        $this->ingest($service, ChurchServiceSource::Livestream, $items, ChurchServiceEvidenceKind::Observed, ['format' => 'livestream-projection', 'version' => 1]);
+        $this->ingest($service, ChurchServiceSource::Livestream, $items, ChurchServiceEvidenceKind::Observed, ['format' => 'livestream-projection', 'version' => 1], $sourceKey);
     }
 
-    /** @param list<array{0: string, 1: ?string}> $claims  The email line, and the song it resolved to. */
+    /** @param list<array{0: string, 1: ?string, 2?: string}> $claims  The email line, the song it resolved to, and its type if not a song. */
     private function email(ChurchService $service, array $claims, int $positionOffset = 0): void
     {
         $items = [];
-        foreach ($claims as $index => [$line, $song]) {
+        foreach ($claims as $index => $claim) {
+            [$line, $song] = $claim;
+            $type = $claim[2] ?? 'song';
             $items[] = [
                 'position' => $index + 1 + $positionOffset,
-                'type' => 'song',
-                'section_type' => 'song',
+                'type' => $type,
+                'section_type' => match ($type) {
+                    'song' => 'song',
+                    'prayer' => 'prayer',
+                    default => 'other',
+                },
                 'title' => $line,
                 'source_title' => $line,
                 'song_id' => $song === null ? null : $this->songs[$song]->id,
@@ -780,13 +982,13 @@ class IngestChurchServiceSongClaimsTest extends TestCase
      * @param  list<array<string, mixed>>  $items
      * @param  array<string, mixed>  $fingerprint
      */
-    private function ingest(ChurchService $service, ChurchServiceSource $source, array $items, ChurchServiceEvidenceKind $kind, array $fingerprint): void
+    private function ingest(ChurchService $service, ChurchServiceSource $source, array $items, ChurchServiceEvidenceKind $kind, array $fingerprint, ?string $sourceKey = null): void
     {
         app(IngestChurchServiceSourceRevision::class)->execute(
             $service,
             new ChurchServiceSourceRevision(
                 source: $source,
-                sourceKey: "{$source->value}-{$service->getKey()}",
+                sourceKey: $sourceKey ?? "{$source->value}-{$service->getKey()}",
                 inputHash: CanonicalJson::hash($items),
                 assertions: app(ChurchServiceAssertionNormalizer::class)->normalize($items, $kind),
                 processingFingerprint: $fingerprint,
