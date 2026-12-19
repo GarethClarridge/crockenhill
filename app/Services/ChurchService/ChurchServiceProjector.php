@@ -109,8 +109,11 @@ class ChurchServiceProjector
      *
      * 25 (2026-12-19): unique email and slide readings covering exactly the
      * same continuous passage identify one planned occurrence.
+     *
+     * 26 (2026-12-19): a lone OpenLP reading heading can label the following
+     * passage when the email independently confirms the one reading.
      */
-    public const int PROJECTION_POLICY_VERSION = 25;
+    public const int PROJECTION_POLICY_VERSION = 26;
 
     public const string PROJECTION_POLICY_FORMAT = 'church-service-projection';
 
@@ -230,11 +233,27 @@ class ChurchServiceProjector
         $projectionRecords = $this->projectionRecords($activeRecords, $manualRecord);
         $matching = $this->matchedAssertionGroups($projectionRecords);
         $groups = $matching['groups'];
+        $decisions = $this->fieldDecisions($groups);
+        $heading = $this->readingHeading($groups);
+        if ($heading !== null) {
+            [$label, $passage] = $heading;
+            $key = $this->fieldDecisionKey($label);
+            unset($groups[$decisions[$key]['canonical_identity']]);
+            $decisions[$key]['canonical_identity'] = $passage;
+            $decisions[$key]['selected_fields'] = [];
+            $decisions[$key]['match_method'] = 'reading_heading';
+            $decisions[$key]['match_tier'] = 2;
+            $decisions[$key]['explanation'] = 'The OpenLP heading introduces the following reading confirmed by email.';
+        }
         $serviceContent = $this->projectServiceContent($activeRecords, $manualRecord);
         $items = [];
 
         foreach ($this->orderedGroupIdentities($groups) as $index => $identity) {
             $item = $this->projectItem($groups[$identity], $identity);
+            if ($heading !== null && $identity === $passage) {
+                $item['metadata']['source_assertion_hashes'][] = $label->sourceRecord->revision_hash.':'.$label->assertion_key;
+                sort($item['metadata']['source_assertion_hashes'], SORT_STRING);
+            }
             $item['position'] = $index + 1;
             unset($item['_order']);
             $items[] = $item;
@@ -261,7 +280,7 @@ class ChurchServiceProjector
             serviceContent: $serviceContent,
             sourceSummary: $sourceSummary,
             hash: $hash,
-            fieldDecisions: $this->fieldDecisions($groups),
+            fieldDecisions: $decisions,
             conflicts: $conflicts,
             policyFingerprint: $this->policyFingerprint(),
         );
@@ -689,6 +708,55 @@ class ChurchServiceProjector
         }
 
         return null;
+    }
+
+    /**
+     * Keep the heading as evidence only. It cannot win a field or change the
+     * passage's order. A recording or plan claiming the heading vetoes the join.
+     *
+     * @param  array<string, array{assertions: Collection<int, ChurchServiceItemAssertion>}>  $groups
+     * @return array{ChurchServiceItemAssertion, string}|null
+     */
+    private function readingHeading(array $groups): ?array
+    {
+        $slides = [];
+        $emails = [];
+        foreach ($groups as $identity => $group) {
+            foreach ($group['assertions'] as $item) {
+                if ($item->section_type !== ServiceSectionType::BibleReading || $item->evidence_kind !== ChurchServiceEvidenceKind::Planned) {
+                    continue;
+                }
+                if ($item->sourceRecord->source === ChurchServiceSource::OpenLp) {
+                    $slides[] = [$identity, $item];
+                } elseif ($item->sourceRecord->source === ChurchServiceSource::Email) {
+                    $emails[] = [$identity, $item];
+                }
+            }
+        }
+
+        if (count($slides) !== 2 || count($emails) !== 1) {
+            return null;
+        }
+
+        usort($slides, static fn (array $a, array $b): int => $a[1]->source_position <=> $b[1]->source_position);
+        [[$label, $heading], [$passage, $reading]] = $slides;
+        [[$confirmed, $email]] = $emails;
+        if ($groups[$label]['assertions']->count() !== 1 || $confirmed !== $passage
+            || ! $reading->sourceRecord->is($heading->sourceRecord)
+            || $reading->source_position !== $heading->source_position + 1
+            || $heading->scripture_reference !== null
+            || ! in_array(Str::lower(Str::squish($heading->title)), ['reading', 'bible reading'], true)) {
+            return null;
+        }
+
+        $reference = $email->scripture_reference ?? $this->emailReadingPassage($email, allowChapterPrefix: true);
+        $slide = $reading->scripture_reference;
+        if ($reference === null || $slide === null || (! $this->scriptureResolver->sameContinuousReading($reference, $slide)
+            && ! $this->scriptureResolver->sameContinuousReading($slide, $reference))) {
+            return null;
+        }
+
+        return [$heading, $passage];
     }
 
     /**

@@ -215,6 +215,31 @@ class ChurchServiceProjectorTest extends TestCase
     }
 
     #[Test]
+    public function only_an_unclaimed_slide_heading_immediately_before_a_confirmed_passage_is_a_label(): void
+    {
+        $service = ChurchService::factory()->create();
+        $heading = [...$this->item(1, 'bibles', 'Bible Reading', 'heading'), 'section_type' => 'bible_reading'];
+        $reading = [...$this->item(2, 'bibles', 'Joshua 3:1-17', 'joshua'), 'section_type' => 'bible_reading', 'scripture_reference' => 'Joshua 3:1-17'];
+        $this->ingestItems($service, ChurchServiceSource::OpenLp, [$heading, $reading]);
+        $project = fn () => app(ChurchServiceProjector::class)->project($this->loadedRecords($service));
+        $this->assertCount(2, $project()->items);
+
+        $this->ingestItems($service, ChurchServiceSource::Email, [$reading]);
+        $projection = $project();
+        $this->assertSame(['Joshua 3:1-17'], array_column($projection->items, 'title'));
+        $this->assertSame('joshua', $projection->items[0]['openlp_search_title']);
+        $this->assertTrue(app(ChurchServiceProjector::class)->hasCompleteAudit($this->loadedRecords($service), $projection));
+        $this->assertCount(3, $projection->items[0]['metadata']['source_assertion_hashes']);
+        $this->assertCount(3, $projection->fieldDecisions);
+        $this->assertSame([], $projection->conflicts);
+
+        $other = ChurchService::factory()->create();
+        $this->ingestItems($other, ChurchServiceSource::OpenLp, [$heading, $this->item(2, 'songs', 'Grace', 'grace'), [...$reading, 'position' => 3]]);
+        $this->ingestItems($other, ChurchServiceSource::Email, [$reading]);
+        $this->assertCount(3, app(ChurchServiceProjector::class)->project($this->loadedRecords($other))->items);
+    }
+
+    #[Test]
     public function a_chapter_label_joins_the_split_reading_but_preserves_the_order_dispute(): void
     {
         $service = ChurchService::factory()->create();
