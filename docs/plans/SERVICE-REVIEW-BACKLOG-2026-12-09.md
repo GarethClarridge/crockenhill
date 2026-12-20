@@ -82,7 +82,7 @@ Of 94 songs with a human decision, 64 await approval. The following are sole rec
 
 Start with the **22** lyric, moved-introduction and quiet-introduction cases. Check whether the existing lyric extension ran, refused or left the problem unresolved. Two matching word pairs in a neighbouring prayer or welcome can trigger a warning. Compare the separated voice and accompaniment with the timed words on both sides of the cut. Test spoken quotations, quiet instrumental openings, actual omitted singing and adjacent different hymns. Missing evidence leaves the check open.
 
-Follow the [song-ending work](#december-10-delivery-sequence). Replay against heard examples, inspect changed edges and verify the delivered clips before crediting any closure. Keep genuine speech and cut-short endings held. Account separately for the remaining 20 approvals and the 30 songs with human checks outside the approval queue.
+Follow the [song-ending work](#december-10-delivery-sequence) and the [20 December replay](#20-december-2026-song-ending-replay). Replay against heard examples, inspect changed edges and verify the delivered clips before crediting any closure. Keep genuine speech and cut-short endings held. Account separately for the remaining 20 approvals and the 30 songs with human checks outside the approval queue.
 
 - **Stems study, 16 December (`storage/scratch/song-openings-20261216/`, read-only).** Demucs voice and instrument levels were measured over each concern's stretch for all 22 sections.
   - *Moved introduction (7).* **Rule rejected.** "Every voiced second accompanied at the song's level" was checked against the 13 moves heard on 24 October (`listening-intro-rule-20261024`, script `heard-moves.php`). It cleared 3 the operator ruled wrong: 1232 ("takes in something else"), 1272 ("no introduction") and 1271 ("neither"). Their extra stretch is purely instrumental, and the stems cannot tell this song's introduction from other music.
@@ -361,6 +361,36 @@ vendor/bin/sail artisan historic-import:review-inventory --output="storage/scrat
 - Start with the 146 trailing-content flags in the inventory. The weekly chain already matches songs, merges continuations and extends songs over their own lyrics. Add a targeted repair at candidate preparation for endings that still fail. Use available lyrics, edge words and audio to identify where the singing ends and the following speech begins.
 - Render a candidate and check both sides of the decision: the final sung words survive and the next spoken introduction is absent. Reassess the existing publication policy on that candidate. If evidence is inconclusive, present the short ending for listening. A retry with unchanged evidence should return the previous outcome.
 - **Acceptance:** compare heard examples covering clipped endings, clean musical tails and speech over music. Include the three known cut-short endings that an earlier permissive rule would have released. Record verified repairs, wrong releases and remaining questions. A wrong release sends that rule back for correction before broader use. [Song publication policy](../../app/Services/ChurchService/SectionPublication/SongPublicationHandler.php) · [Prior listening evidence](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md)
+
+#### 20 December 2026 song-ending replay
+
+**Local outcome.** Listened to 19 pending endings. Of the 17 outside the baptism service, 7 proposed candidates passed the existing policy and 10 still need review. Of the two baptism clips, one passed and one retained two concerns. Published section 3475 was a separate comparison. These are in-memory assessments of proposed cuts. **No queue closures claimed.** No recordings were replaced, approvals changed or paid calls made. The local runs gained timing, classification and separation evidence. Production impact is unmeasured.
+
+**What future services get automatically**
+
+- In `f78d3bf3d`, a cut before a spoken line can also remove earlier speech over the instrumental ending. Require a voice return after a pause, corroborating non-lyric words and protection for the last sung phrase. Of 11 matching cuts, only 3265 (*All Hail King Jesus*) and published 3475 (*Our God Is a Great Big God*) changed. Both kept their length and passed in preview.
+- [CueSafeExtractionPlan](../../app/Services/ChurchService/CueSafeExtractionPlan.php) and [SongEndOutro](../../app/Services/ChurchService/SongEndOutro.php) now check for directions that start before the fade. A service cue and separately timed words must support the instruction to remain standing or the invitation to pray. The separated voice places the onset. Preserve earlier voice removal where needed, otherwise fade over the instruments so the last consonant survives. The first previews ended too abruptly on “rejoice”.
+- A long gap in timed words before the next speaker can hide a short interjection. Require at least four seconds of gap, quiet voice on both sides of a sustained return and falling accompaniment. Check for continued singing and timed lyrics before fading ahead of the return. In 4877, fading through the separated instruments still let “please” through. The earlier fade removed it. No rule uses section IDs, song titles or baptism-specific handling.
+
+**Historic evidence recovery.** Local Whisper supplied 13 missing windows across 147, 366, 384, 416, 3116 and 246166. Two initial gaps were at song starts. Rebuilt 3116's missing audio from its source after the RMS duration check. Restored the classification and stems for 416. The Bible instruction's cue began over piano, so the cue time alone would have cut the music. The proposed end moved from 2648.63s to 2639.60s. The weekly pipeline already prepares this evidence.
+
+For the other five, preparing the missing voice and instrument tracks cleared four ending flags. Only three cleared every check. In 3116 the new preview audibly starts the Bible reading. Its hold is correct.
+
+| Sections | Result on the proposed candidate |
+|---|---|
+| 366 Creator God, 384 Speak O Lord, 246166 Rejoice The Lord Is King | Passed after separation. Checked the source beyond 384 and 246166 for lost music. |
+| 416 Speak O Lord, 3234 and 3415 Come People of the Risen King, 3265 All Hail King Jesus | Passed after the repairs above. |
+| 147 Great Is The Lord | Ending cleared. Resolve the multiple-song concern. |
+| 1858, 4722 | The voice-track safeguard still holds both. The revised 4722 removes the prayer invitation, but the stored-boundary check still reports trailing content. |
+| 883, 909, 3075, 336317 | Room movement or a musical ending can trigger a voice warning. Check by ear. Also check lyrics outside 3075 and the missing catalogue closing on 336317. |
+| 3116, 2162, 336052 | Respectively, audible speech, applause with a partial-recording concern, and possible continued singing for 3.7s beyond the cut. |
+| 3956 and 4877, I Will Sing Of The Lamb | Separate verses between baptisms. Both revised endings remove instructions. 4877 passed. 3956 remains short with a weak song match. Review manually. |
+
+**Stopping point.** Leave publication safeguards in place. Requiring corroborating words for every voice warning would miss the audible “remain standing” in control 2500. The voice-track safeguard also protects against the previously heard failure in 94692. Missing timings prevented a fresh replay of 94692, 3628 and 939. Revisit only with recurring evidence and replay the known failures before relaxing any hold. The rare baptism sequence does not justify a special rule. Before counting closures, prepare real candidates, verify the delivered media and rerun the inventory.
+
+**Verification.** Screened 1,185 recorded song sections. The wider comparison covered 198 candidates, of which 22 lacked a usable plan. Rechecked 23 selected cases against the final rules, including the two previous repairs. In all six new renders the audio matched the planned duration within 1 ms and video within one frame. [Focused tests](../../tests/Unit/Services/ChurchService/SongEndFadeSpeechTest.php) passed 42 tests and 125 assertions. Full suite on the working tree passed with 13,231 tests, 199 PHPUnit notices and one skip. PHPStan and Pint passed.
+
+**Local evidence** lives in gitignored `storage/scratch/service-review-dec19b/`. See `song-endings.csv` for the original listening notes, `ending-comparisons.zip` and `evidence-endings.zip` for before/after audio, `final.log` and `final-policy.log` for the selected replay and six rendered candidates. Read `reassess.log` with `bankmissing.log` superseding the five rows that lacked stems. The original listening pack, `song-endings.zip`, includes both earlier repairs and overlaps the later packs.
 
 ### 5. Finish talk assessment and settle publication explicitly
 

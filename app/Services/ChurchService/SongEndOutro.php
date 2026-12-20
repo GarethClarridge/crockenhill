@@ -123,6 +123,10 @@ class SongEndOutro
     /** Enough fade to avoid a click at a silence. */
     private const CLICK = 0.1;
 
+    private const DIRECTION_FADE = 0.8;
+
+    public const WORDLESS_PAUSE = 4.0;
+
     /** The recording is muted, not quiet, at or below this (a stream cut to digital silence). */
     private const DIGITAL_SILENCE_DB = -75.0;
 
@@ -290,12 +294,53 @@ class SongEndOutro
      * non-lyric word heard by independent decodes. Keep the last sung sound, then end before
      * that return, fading only after the last sung sound. Without that evidence the existing cut stands.
      *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db?: list<float>, instruments?: array{disk: string, path: string}}  $stems
+     * @param  array<string, mixed>  $decision
+     * @param  list<array{start: float, end: float, words: list<array{start: float, end: float, word: string}>}>  $decodes
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @return array<string, mixed>|null
+     */
+    public function beforeFadeSpeech(array $stems, array $decision, array $decodes, ?string $lyrics, array $cues = []): ?array
+    {
+        $fade = ! isset($decision['voice_removal']) && ($decision['fade_out'] ?? 0.0) > self::CLICK + 1e-6
+            ? $this->speechInFade($stems, $decision, $decodes, $lyrics) : null;
+        $direction = $this->spokenDirection($stems, $fade['time'] ?? $decision['time'], $decodes, $lyrics, $cues);
+        $gap = $direction === null && $fade === null && trim($lyrics ?? '') !== ''
+            ? $this->isolatedReturn($stems, $decision) : null;
+        $direction ??= $gap;
+        $margin = $gap === null ? self::CLICK : self::DIRECTION_FADE;
+        if ($direction === null || $direction - SongEndSpeechOnset::LEAD - $margin <= ($decision['last_lyric']['end'] ?? 0.0)) {
+            return $fade;
+        }
+
+        $time = round($direction - SongEndSpeechOnset::LEAD, 3);
+        $prior = array_diff_key($decision, array_flip(['song_end_outro', 'speech', 'last_sung', 'outro_end', 'noise']));
+        if (($prior['voice_removal']['from'] ?? INF) >= $time) {
+            unset($prior['voice_removal']);
+        }
+
+        if ($gap !== null) {
+            return [...$prior, 'time' => $time, 'fade_out' => self::DIRECTION_FADE,
+                'fade_speech' => ['time' => $decision['time'], 'talking' => $gap, 'basis' => 'isolated_return']];
+        }
+
+        $until = $time;
+        if (! isset($prior['voice_removal']) && isset($stems['instruments'])) {
+            $until = min($decision['time'], round($time + self::DIRECTION_FADE, 3));
+            $prior['voice_removal'] = ['from' => $time, 'instruments_start' => $stems['start'], 'instruments' => $stems['instruments']];
+        }
+
+        return [...$prior, 'time' => $until, 'fade_out' => max(self::CLICK, round($until - $time, 3)),
+            'fade_speech' => ['time' => $decision['time'], 'talking' => $direction, 'basis' => 'spoken_direction']];
+    }
+
+    /**
      * @param  array{start: float, frame_seconds: float, voice_db: list<float>}  $stems
      * @param  array<string, mixed>  $decision
      * @param  list<array{start: float, end: float, words: list<array{start: float, end: float, word: string}>}>  $decodes
      * @return array<string, mixed>|null
      */
-    public function beforeFadeSpeech(array $stems, array $decision, array $decodes, ?string $lyrics): ?array
+    private function speechInFade(array $stems, array $decision, array $decodes, ?string $lyrics): ?array
     {
         $talking = $this->talkingAfter($stems, $decision['time'] - $decision['fade_out']);
         if ($talking === null || $talking >= $decision['time'] - self::CLICK
@@ -310,6 +355,130 @@ class SongEndOutro
         return [...$decision, 'time' => $time,
             'fade_out' => round(max(self::CLICK, min(1.5, $time - ($decision['last_sound'] ?? $time))), 3),
             'fade_speech' => ['time' => $decision['time'], 'talking' => $talking]];
+    }
+
+    /**
+     * A short interjection can go untranscribed in the long pause before the next speaker.
+     * Require quiet voice on both sides and the backing to fall away during the return.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db?: list<float>, instruments?: array{disk: string, path: string}}  $stems
+     * @param  array<string, mixed>  $decision
+     */
+    private function isolatedReturn(array $stems, array $decision): ?float
+    {
+        $pause = $decision['chosen_pause'] ?? null;
+        $cut = $decision['time'];
+        $step = $stems['frame_seconds'];
+        if (($decision['reason'] ?? null) !== CueSafeExtractionPlan::SONG_END_FADE || $step <= 0.0
+            || ! isset($pause['start'], $pause['end'], $decision['speech_cue']['start'], $stems['instruments_db'], $stems['instruments'])
+            || isset($decision['voice_removal']) || $decision['speech_cue']['start'] < $cut
+            || $cut - $pause['start'] < self::WORDLESS_PAUSE || $pause['end'] < $cut) {
+            return null;
+        }
+
+        $rise = $this->voiceReturnNear($stems, $pause['start'], $cut);
+        if ($rise === null || abs($rise - $pause['start']) > 0.5) {
+            return null;
+        }
+        $first = (int) round(($rise - $stems['start']) / $step);
+        $second = max(1, (int) round(1.0 / $step));
+        $voice = $stems['voice_db'];
+        $music = $stems['instruments_db'];
+        if ($first < 2 * $second || $first + 3 * $second > min(count($voice), count($music))) {
+            return null;
+        }
+        $before = array_slice($voice, $first - 2 * $second, 2 * $second);
+        $during = array_slice($voice, $first, $second);
+        $after = array_slice($voice, $first + 2 * $second, $second);
+        $backing = array_slice($music, $first - $second, $second);
+        $decay = array_slice($music, $first + $second, $second);
+        if ($before === [] || $during === [] || $after === [] || $backing === [] || $decay === []
+            || max($before) >= self::VOICE_QUIET_DB || min($during) < self::VOICE_HEARD_DB
+            || max($after) >= self::VOICE_QUIET_DB || max($decay) > max($backing) - 6.0) {
+            return null;
+        }
+
+        return $rise;
+    }
+
+    /** @param  list<array{start: float, end: float, text: string}>  $cues */
+    public function hasDirection(array $cues, float $cut): bool
+    {
+        return array_any($cues, static fn (array $cue): bool => $cue['start'] < $cut && $cue['start'] >= $cut - 12.0
+            && preg_match('/\b(?:remain|stay) standing\b|^heavenly father\b/i', trim($cue['text'])) === 1);
+    }
+
+    /**
+     * Directions can precede the fade by a whole sentence. Require the service cue and a
+     * separately decoded phrase, then place the cut from the voice track, not the cue clock.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>}  $stems
+     * @param  list<array{start: float, end: float, words: list<array{start: float, end: float, word: string}>}>  $decodes
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     */
+    private function spokenDirection(array $stems, float $cut, array $decodes, ?string $lyrics, array $cues): ?float
+    {
+        if (trim($lyrics ?? '') === '' || $stems['frame_seconds'] <= 0.0) {
+            return null;
+        }
+        foreach ($cues as $cue) {
+            if ($cue['start'] >= $cut || $cue['start'] < $cut - 12.0) {
+                continue;
+            }
+            if (preg_match('/\b(remain|stay) standing\b/i', $cue['text'], $match)) {
+                $phrase = strtolower($match[0]);
+            } elseif (preg_match('/^heavenly father\b/i', trim($cue['text']))) {
+                $phrase = "let's pray";
+            } else {
+                continue;
+            }
+            if (str_contains((string) preg_replace("/[^a-z']+/", ' ', strtolower((string) $lyrics)), $phrase)) {
+                continue;
+            }
+            foreach ($decodes as $decode) {
+                $previous = null;
+                foreach ($decode['words'] as $word) {
+                    if ($previous !== null && $previous['end'] > $previous['start'] && $previous['end'] - $previous['start'] <= 1.0
+                        && $previous['start'] > $decode['start'] && $word['end'] < $decode['end']
+                        && $previous['start'] >= max($cut - 9.0, $cue['start'] - 0.5)
+                        && $previous['start'] < $cut && $word['start'] > $previous['start'] && $word['start'] - $previous['start'] <= 1.0
+                        && $word['end'] > $word['start'] && $word['end'] - $word['start'] <= 1.0
+                        && strtolower(trim($previous['word']).' '.rtrim(trim($word['word']), '.,!?')) === $phrase) {
+                        $return = $this->voiceReturnNear($stems, $previous['start'], $cut);
+                        if ($return !== null) {
+                            return $return;
+                        }
+                    }
+                    $previous = $word;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /** @param  array{start: float, frame_seconds: float, voice_db: list<float>}  $stems */
+    private function voiceReturnNear(array $stems, float $word, float $cut): ?float
+    {
+        $step = $stems['frame_seconds'];
+        $voice = $stems['voice_db'];
+        $pause = (int) ceil(self::PAUSE_SECONDS / $step);
+        $held = (int) ceil(self::TALKING_HELD / $step);
+        $first = max($pause, (int) floor(($word - 1.5 - $stems['start']) / $step));
+        for ($i = $first; $i + $held <= count($voice); $i++) {
+            $time = $stems['start'] + $i * $step;
+            if ($time >= min($cut - self::CLICK, $word + 1.5)) {
+                break;
+            }
+            $before = array_slice($voice, $i - $pause, $pause);
+            $rise = array_slice($voice, $i, $held);
+            if ($before !== [] && $rise !== [] && max($before) < -46.0
+                && min($rise) >= -56.0 && max($rise) >= -50.0 && max($rise) - max($before) >= 6.0) {
+                return round($time, 3);
+            }
+        }
+
+        return null;
     }
 
     /**

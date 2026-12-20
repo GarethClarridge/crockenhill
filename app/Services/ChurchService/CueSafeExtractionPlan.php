@@ -3673,14 +3673,32 @@ class CueSafeExtractionPlan
         $stems = null;
         $decision = $this->songEndBeforeFadeSpeech($log, $cues, $window, $end, $levels, $timeline, $requireSustainedReturn, $start, $lyrics, $stems);
         $decision = $this->withVoiceLeftAtEnd($log, $end, $start, $lyrics, $timeline, $decision, $stems);
-        if ($decision === null || $stems === null || ($decision['fade_out'] ?? 0.0) <= 0.1 + 1e-6 || isset($decision['voice_removal'])
+        $outro = app(SongEndOutro::class);
+        $direction = $decision !== null && $lyrics !== null && $outro->hasDirection($cues, $decision['time']);
+        $longPause = ($decision['reason'] ?? null) === self::SONG_END_FADE && isset($decision['chosen_pause']['start'])
+            && $decision['time'] - $decision['chosen_pause']['start'] >= SongEndOutro::WORDLESS_PAUSE;
+        if (($direction || $longPause) && $stems === null && in_array($decision['reason'], [self::SONG_END_FADE, 'song_end_speech'], true)) {
+            $stems = app(SongEndStems::class)->read($log, $decision['time']);
+        }
+        if ($decision === null || $stems === null || (! $direction && (($decision['fade_out'] ?? 0.0) <= 0.1 + 1e-6 || isset($decision['voice_removal'])))
             || ! in_array($decision['reason'], [self::SONG_END_FADE, 'song_end_speech', self::SONG_END_SPEECH_OVER_MUSIC,
                 SongEndSpeechOnset::REASON, self::SONG_END_VOICE_TRACK_TALKING, SongTailSpeechOnset::REASON], true)) {
             return $decision === null ? null : $this->afterTheSoundDiesAway($log, $end, $decision);
         }
 
-        return $this->afterTheSoundDiesAway($log, $end, app(SongEndOutro::class)->beforeFadeSpeech($stems, $decision,
-            app(OutputEdgeWordTimings::class)->bankedWindows($log, includeWide: true), $lyrics) ?? $decision);
+        $earlier = $outro->beforeFadeSpeech($stems, $decision,
+            app(OutputEdgeWordTimings::class)->bankedWindows($log, includeWide: true), $lyrics, $cues);
+        if (isset($earlier['fade_speech']['basis'])) {
+            // A removal already in the plan can precede the new fade by several seconds.
+            $from = $earlier['time'] - $earlier['fade_out'];
+            if ($from <= $start || $outro->singingPastTheCut($stems, $earlier['time']) >= SongEndOutro::SINGING_PAST_THE_CUT
+                || ($earlier['fade_speech']['basis'] === 'isolated_return'
+                    && app(SongTailLastLyric::class)->singsBetween($log, $end, $from, $decision['time'], $lyrics))) {
+                $earlier = null;
+            }
+        }
+
+        return $this->afterTheSoundDiesAway($log, $end, $earlier ?? $decision);
     }
 
     /**

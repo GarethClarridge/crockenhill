@@ -174,6 +174,90 @@ class SongEndFadeSpeechTest extends TestCase
     }
 
     #[Test]
+    #[TestWith(['standing'])]
+    #[TestWith(['lyric'])]
+    #[TestWith(['no_pause'])]
+    #[TestWith(['no_cue'])]
+    #[TestWith(['different_words'])]
+    #[TestWith(['late_removal'])]
+    public function spoken_directions_before_the_fade_need_a_cue_words_and_voice_return(string $case): void
+    {
+        $stems = ['start' => 98.0, 'frame_seconds' => 0.1,
+            'voice_db' => [...array_fill(0, 20, $case === 'no_pause' ? -30.0 : -80.0), ...array_fill(0, 50, -40.0)]];
+        $words = [['start' => 100.2, 'end' => 100.4, 'word' => $case === 'different_words' ? 'still' : 'remain'],
+            ['start' => 100.5, 'end' => 100.8, 'word' => 'standing.']];
+        $decodes = [['start' => 95.0, 'end' => 106.0, 'words' => $words]];
+        $cues = $case === 'no_cue' ? [] : [['start' => 99.8, 'end' => 104.0, 'text' => "Let's remain standing as we sing."]];
+        $decision = ['time' => 104.0, 'fade_out' => 1.5, 'last_sound' => 104.0];
+        if ($case === 'late_removal') {
+            $decision['voice_removal'] = ['from' => 101.0];
+        }
+        $lyrics = $case === 'lyric' ? 'We remain standing together' : 'One heart, one voice';
+        $ending = (new SongEndOutro)->beforeFadeSpeech($stems, $decision, $decodes, $lyrics, $cues);
+        if (! in_array($case, ['standing', 'late_removal'], true)) {
+            $this->assertNull($ending);
+
+            return;
+        }
+        $this->assertNotNull($ending);
+        $this->assertSame(99.7, $ending['time']);
+        $this->assertArrayNotHasKey('voice_removal', $ending);
+        $this->assertSame(104.0, CueSafeExtractionPlan::cutBeforeTheMove($ending)['time']);
+    }
+
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function a_prayer_invitation_keeps_existing_separation_or_fades_the_instruments(bool $alreadySeparated): void
+    {
+        $stems = ['start' => 98.0, 'frame_seconds' => 0.1,
+            'voice_db' => [...array_fill(0, 20, -80.0), ...array_fill(0, 50, -40.0)],
+            'instruments' => ['disk' => 'local', 'path' => 'tail.flac']];
+        $words = [['start' => 99.2, 'end' => 99.4, 'word' => "Let's"],
+            ['start' => 99.5, 'end' => 99.8, 'word' => 'pray.']];
+        $decodes = [['start' => 95.0, 'end' => 106.0, 'words' => $words]];
+        $cues = [['start' => 96.0, 'end' => 106.0, 'text' => 'Heavenly Father, thank you.']];
+        $decision = ['time' => 102.0, 'fade_out' => 0.1];
+        if ($alreadySeparated) {
+            $decision['voice_removal'] = ['from' => 98.5, 'instruments' => $stems['instruments'], 'instruments_start' => 98.0];
+        }
+        $ending = (new SongEndOutro)->beforeFadeSpeech($stems, $decision, $decodes, 'Lord of all', $cues);
+        $this->assertNotNull($ending);
+        $this->assertSame($alreadySeparated ? 98.5 : 99.7, $ending['voice_removal']['from']);
+        $this->assertSame($alreadySeparated ? 99.7 : 100.5, $ending['time']);
+        $this->assertSame($alreadySeparated ? 0.1 : 0.8, $ending['fade_out']);
+    }
+
+    #[Test]
+    #[TestWith(['return'])]
+    #[TestWith(['continuous_voice'])]
+    #[TestWith(['music_returns'])]
+    #[TestWith(['short_gap'])]
+    #[TestWith(['no_speech'])]
+    public function a_long_word_pause_can_hide_an_isolated_voice_over_dying_music(string $case): void
+    {
+        $stems = ['start' => 98.0, 'frame_seconds' => 0.1,
+            'voice_db' => [...array_fill(0, 20, $case === 'continuous_voice' ? -30.0 : -80.0),
+                ...array_fill(0, 12, -44.0), ...array_fill(0, 48, -80.0)],
+            'instruments_db' => [...array_fill(0, 20, -35.0), ...array_fill(0, 60, $case === 'music_returns' ? -20.0 : -46.0)],
+            'instruments' => ['disk' => 'local', 'path' => 'tail.flac']];
+        $decision = ['reason' => 'song_end_fade', 'time' => 105.0, 'fade_out' => 4.0,
+            'chosen_pause' => ['start' => $case === 'short_gap' ? 104.0 : 100.0, 'end' => 105.1],
+            'speech_cue' => $case === 'no_speech' ? null : ['start' => 106.0, 'end' => 109.0, 'text' => 'Before we go any further']];
+        $ending = (new SongEndOutro)->beforeFadeSpeech($stems, $decision, [], 'Hallelujah');
+        if ($case !== 'return') {
+            $this->assertNull($ending);
+
+            return;
+        }
+        $this->assertNotNull($ending);
+        $this->assertSame(99.7, $ending['time']);
+        $this->assertSame(0.8, $ending['fade_out']);
+        $this->assertArrayNotHasKey('voice_removal', $ending);
+        $this->assertSame(105.0, CueSafeExtractionPlan::cutBeforeTheMove($ending)['time']);
+    }
+
+    #[Test]
     public function the_cut_cannot_precede_the_last_sung_sound(): void
     {
         $stems = ['start' => 90.0, 'frame_seconds' => 0.1,
