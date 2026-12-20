@@ -202,6 +202,14 @@ What remains (128 sections):
 
 **Recut pilot, 20 December.** `sections:recut --dry-run` accepted all 34 runs. It checks refusals only, not what would be cut. The pilot on run 1360 (no published sections) finished in about 26 s and cut nothing. Talk 500972 and song 500973 were blocked with `edge_word_timings_missing`, because the reconciliation pass moved their edges after the 1 December edge pass. Only block markers and timestamps changed (`run-1360-{before,after}.json`). So a recut first needs `historic-import:prepare-output-edges <run>` on each run. That step decodes edges with local Whisper, separates song ends and may re-ask the paid K16 sermon-ending question. On 1 December the same 34 runs took 18,741 s (5.2 h) of edge preparation in total from scratch, with a maximum of 1,015 s and 346 s for 1360. Banked decodes are reused, so a re-run should take only part of that.
 
+**Pilot completed on 1360.** Edge preparation took 130 s (346 s on 1 December) and made no paid calls: the K16 question was already answered and the sentence check asked nothing. It decoded 10 + 8 windows and separated 3 song ends. The recut then took 197 s.
+
+- Song 500973 (*I Will Glory In My Redeemer*) passed the timing check and published automatically into the historic run's private quarantine.
+- Talk 500972 was cut, and the candidate was quarantined as held. It is still held by `structure_talk_audio_dropout`, which the inventory routes to the automatic stage RA5 ("measure the dropout against source audio"). It is not a human question.
+- The other two songs are ineligible as played recordings (S18) and were left alone.
+
+Across the 34 runs: 93 songs are published, 20 eligible songs are not yet prepared, 4 await approval, and 22 are played recordings. The 20 unprepared songs are extra yield from a full pass. **Measured cost per run: about 5.5 minutes** (2.2 for edges, 3.3 for the recut, with two clips cut).
+
 Two follow-ups are open:
 
 - Should the two commands hand off to candidate preparation, as an operator answer does? Weekly services get preparation from the pipeline, so this gap affects only standalone repairs.
