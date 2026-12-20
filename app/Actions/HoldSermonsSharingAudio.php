@@ -10,8 +10,6 @@ use App\Models\SermonAudioFingerprint;
 use App\Services\Media\Audio\LoudnessEnvelope;
 use App\Services\Media\Audio\SharedAudioMatcher;
 use App\Services\Sermon\SuspectRecordingHold;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 /**
  * Hold two sermons that hold the same audio (video plan W19, check 1).
@@ -95,7 +93,7 @@ class HoldSermonsSharingAudio
             return $existing;
         }
 
-        $envelope = $this->measure($located);
+        $envelope = $this->loudness->fromStorage($located);
 
         if ($envelope === null) {
             return null;
@@ -105,34 +103,6 @@ class HoldSermonsSharingAudio
             ['sermon_id' => $sermon->id],
             ['version' => LoudnessEnvelope::VERSION, 'audio_sha256' => $hash, 'seconds' => intdiv(strlen($envelope), 10), 'envelope' => $envelope],
         );
-    }
-
-    /**
-     * @param  array{disk: string, path: string}  $located
-     */
-    private function measure(array $located): ?string
-    {
-        if (config("filesystems.disks.{$located['disk']}.driver") === 'local') {
-            return $this->loudness->fromFile(Storage::disk($located['disk'])->path($located['path']));
-        }
-
-        $copy = 'temp/loudness-fingerprint/'.Str::uuid().'.src';
-        $local = Storage::disk('local');
-        $stream = Storage::disk($located['disk'])->readStream($located['path']);
-
-        if (! is_resource($stream)) {
-            return null;
-        }
-
-        try {
-            $local->makeDirectory(dirname($copy));
-            $local->writeStream($copy, $stream);
-
-            return $this->loudness->fromFile($local->path($copy));
-        } finally {
-            fclose($stream);
-            $local->delete($copy);
-        }
     }
 
     /**

@@ -43,6 +43,48 @@ class SharedAudioMatcher
     private const int SEARCH_RADIUS = 50;
 
     /**
+     * Rebinding needs the whole talk. A shared excerpt could equally be the
+     * beginning of a much longer recording. Allow five seconds at either
+     * edge and require at least two minutes of overlap, with each 30-second
+     * window agreeing at one fixed offset (ten envelope samples a second).
+     */
+    public function sameTalk(string $candidate, string $previous): bool
+    {
+        $minimum = 1200;
+        $window = 300;
+        $margin = 50;
+        if (min(strlen($candidate), strlen($previous)) < $minimum
+            || abs(strlen($candidate) - strlen($previous)) > 2 * $margin) {
+            return false;
+        }
+
+        $a = array_values(unpack('C*', $candidate) ?: []);
+        $b = array_values(unpack('C*', $previous) ?: []);
+        [, $position] = EnvelopeCorrelation::best(array_slice($a, $margin, $window), $b, 0, 2 * $margin);
+        $offset = $position - $margin;
+        if (abs(count($b) - count($a) - $offset) > $margin) {
+            return false;
+        }
+
+        $end = min(count($a), count($b) - $offset);
+        $first = max(0, -$offset);
+        if ($end - $first < $minimum) {
+            return false;
+        }
+
+        for ($start = $first; $start < $end; $start += $window) {
+            $from = min($start, $end - $window);
+            $at = $from + $offset;
+            [$score] = EnvelopeCorrelation::best(array_slice($a, $from, $window), $b, $at, $at);
+            if ($score < 0.98) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * @param  string  $first  one byte per 100 ms
      * @param  string  $second  one byte per 100 ms
      * @return array{probes: list<array{r: float, offset_seconds: float}>}|null null when they do not share audio;

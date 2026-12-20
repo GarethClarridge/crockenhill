@@ -25,6 +25,7 @@ use App\Services\ChurchService\SectionPublication\SongPublicationHandler;
 use App\Services\ChurchService\SectionPublication\TalkPublicationHandler;
 use App\Services\HistoricMedia\HistoricAssetPromotion;
 use App\Services\HistoricMedia\HistoricRerunWatch;
+use App\Services\Media\Audio\LoudnessEnvelope;
 use App\Services\Media\RecordedVideoOutput;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -36,6 +37,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\Support\PublicationCandidateFixture;
+use Tests\Support\SyntheticLoudness;
 use Tests\TestCase;
 
 /**
@@ -130,6 +132,39 @@ class PublishedCandidateCustodyTest extends TestCase
     }
 
     #[Test]
+    #[TestWith(['original', true])]
+    #[TestWith(['unrelated', false])]
+    #[TestWith(['original', false, true])]
+    public function a_weekly_recut_protects_the_detached_talk(string $audio, bool $matches, bool $otherRun = false): void
+    {
+        Storage::fake('public');
+        config()->set('media-processing.storage.sermon_disk', 'public');
+        [$run, $old] = $this->talk('first video', 'original');
+        $run->update(['historic_import_operation_id' => null]);
+        app(TalkPublicationHandler::class)->publish($old->fresh());
+        $talk = Sermon::findOrFail($old->fresh()->published_sermon_id);
+        if ($otherRun) {
+            $talk->update(['livestream_processing_id' => MediaProcessingLog::factory()->livestream()->create()->processing_id]);
+        }
+        $old->delete();
+        $next = $old->replicate();
+        $next->published_sermon_id = null;
+        $next->publication_status = ServiceSectionPublicationStatus::Approved;
+        $next->save();
+        $next = $this->recut($run, $next, 'new video', $audio, null);
+        app()->call([new PublishApprovedServiceSection($next->id), 'handle']);
+
+        $this->assertSame($matches ? $talk->id : null, $next->fresh()->published_sermon_id);
+        $this->assertSame(! $matches, $next->fresh()->needs_manual_review);
+        $this->assertSame('original', Storage::disk('public')->get($talk->audio_file_path));
+        $this->assertSame('first video', Storage::disk('public')->get($talk->video_file_path));
+        $this->assertSame($matches, $talk->fresh()->video_file_path !== $talk->video_file_path);
+    }
+
+    #[Test]
+    #[TestWith([true, 'shifted', true])]
+    #[TestWith([true, 'shortened', false])]
+    #[TestWith([true, 'different ending', false])]
     #[TestWith([true, 'original', true])]
     #[TestWith([false, 'original', true])]
     #[TestWith([false, 'modified', false])]
@@ -174,6 +209,17 @@ class PublishedCandidateCustodyTest extends TestCase
             $first->update(['historic_import_operation_id' => $this->createHistoricImportOperation()->id]);
         } elseif ($scenario === 'other_run') {
             $first->update(['livestream_processing_id' => MediaProcessingLog::factory()->livestream()->create()->processing_id]);
+        }
+
+        if (in_array($audio, ['shifted', 'shortened', 'different ending'], true)) {
+            $signal = SyntheticLoudness::recording(13, 320);
+            $candidate = match ($audio) {
+                'shifted' => 'xx'.$signal,
+                'shortened' => substr($signal, 0, 1700),
+                default => substr($signal, 0, -300).str_repeat('X', 300),
+            };
+            $this->mock(LoudnessEnvelope::class)
+                ->shouldReceive('fromStorage')->andReturn($candidate, $signal);
         }
 
         app()->call([new PublishApprovedServiceSection($next->id), 'handle']);

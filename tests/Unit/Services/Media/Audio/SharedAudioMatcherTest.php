@@ -12,6 +12,22 @@ use Tests\Support\SyntheticLoudness;
 class SharedAudioMatcherTest extends TestCase
 {
     #[Test]
+    public function a_talk_needs_the_same_audio_throughout_with_only_small_edge_changes(): void
+    {
+        $matcher = new SharedAudioMatcher;
+        $talk = SyntheticLoudness::recording(35, 245);
+        $shifted = SyntheticLoudness::startingLater(SyntheticLoudness::reencoded($talk, 20), 5, 31);
+
+        $this->assertTrue($matcher->sameTalk($talk, $shifted));
+        $this->assertTrue($matcher->sameTalk($shifted, $talk));
+        $this->assertFalse($matcher->sameTalk($talk, 'x'.$shifted));
+        $this->assertFalse($matcher->sameTalk($talk, substr($talk, 0, -51)));
+        $this->assertFalse($matcher->sameTalk($talk, substr_replace($talk, SyntheticLoudness::recording(8, 20), 900, 200)));
+        $this->assertFalse($matcher->sameTalk(substr($talk, 0, 1199), substr($talk, 0, 1199)));
+        $this->assertFalse($matcher->sameTalk(str_repeat('x', 2400), str_repeat('y', 2400)));
+    }
+
+    #[Test]
     public function it_finds_the_same_recording_at_another_offset(): void
     {
         $original = SyntheticLoudness::recording(1, 1800);

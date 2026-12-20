@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Media\Audio;
 
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * A recording's loudness as one byte per 100 ms (video plan W19, check 1): the RMS level of each
@@ -18,6 +20,36 @@ class LoudnessEnvelope
     public const int FLOOR_DB = -90;
 
     private const float SCALE = 2.8;
+
+    /**
+     * @param  array{disk: string, path: string}  $located
+     */
+    public function fromStorage(array $located): ?string
+    {
+        if (config("filesystems.disks.{$located['disk']}.driver") === 'local') {
+            return $this->fromFile(Storage::disk($located['disk'])->path($located['path']));
+        }
+
+        $copy = 'temp/loudness-fingerprint/'.Str::uuid().'.src';
+        $local = Storage::disk('local');
+        $stream = Storage::disk($located['disk'])->readStream($located['path']);
+
+        if (! is_resource($stream)) {
+            return null;
+        }
+
+        try {
+            $local->makeDirectory(dirname($copy));
+            if (! $local->writeStream($copy, $stream)) {
+                return null;
+            }
+
+            return $this->fromFile($local->path($copy));
+        } finally {
+            fclose($stream);
+            $local->delete($copy);
+        }
+    }
 
     /**
      * @return string|null one byte per 100 ms, or null when ffmpeg could not read the file

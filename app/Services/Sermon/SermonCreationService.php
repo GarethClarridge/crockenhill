@@ -133,10 +133,11 @@ class SermonCreationService
             $this->recordIncumbent($existing, $processingLog);
         }
 
-        // The occasion alone never authorises replacing an unlinked historic talk, even
+        // The occasion alone never authorises replacing a recording owned by a run, even
         // when its files are still on the same staging disk as the new candidate.
         if ($matchedByOccasion && $options->publishingSection?->section_type === ServiceSectionType::ShortTalk
-            && $existing->asset_disk !== null && $existing->asset_disk === config('media-processing.storage.historic_staging_disk')) {
+            && ($existing->livestream_processing_id !== null
+                || ($existing->asset_disk !== null && $existing->asset_disk === config('media-processing.storage.historic_staging_disk')))) {
             throw new MediaCustodyMismatch("Sermon {$existing->id} has no verified link to this talk; refusing media replacement.");
         }
 

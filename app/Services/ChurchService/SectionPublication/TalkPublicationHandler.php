@@ -307,13 +307,15 @@ class TalkPublicationHandler implements SectionPublicationHandler
     private function recoverDetachedTalk(ServiceSection $section, string $date, SermonService $service): ?Sermon
     {
         $run = $section->processingLog;
-        if ($section->section_type !== ServiceSectionType::ShortTalk || $run->historic_import_operation_id === null
-            || config('media-processing.storage.sermon_disk') !== config('media-processing.storage.historic_staging_disk')) {
+        if ($section->section_type !== ServiceSectionType::ShortTalk) {
             return null;
         }
 
         $run = MediaProcessingLog::query()->lockForUpdate()->findOrFail($run->id);
-        if ($run->historic_import_operation_id === null || isset($run->processing_metadata?->raw['sermon_binding'])) {
+        $historic = $run->historic_import_operation_id !== null;
+        $disk = config('media-processing.storage.sermon_disk');
+        $staging = config('media-processing.storage.historic_staging_disk');
+        if (($historic && $disk !== $staging) || isset($run->processing_metadata?->raw['sermon_binding'])) {
             return null;
         }
 
@@ -323,8 +325,6 @@ class TalkPublicationHandler implements SectionPublicationHandler
             ->where('date', $date)
             ->where('service', $service)
             ->where('content_type', $section->publicationTalkType())
-            ->where('publication_state', SermonPublicationState::Quarantined)
-            ->whereIn('asset_disk', [config('media-processing.storage.historic_staging_disk'), config('media-processing.storage.historic_quarantine_disk')])
             ->whereDoesntHave('publishedServiceSection')
             ->lockForUpdate()
             ->limit(2)
@@ -340,8 +340,12 @@ class TalkPublicationHandler implements SectionPublicationHandler
             ->where('section_type', ServiceSectionType::ShortTalk)
             ->where('metadata->superseded->previous_published_sermon_id', $talk->id)
             ->exists();
-        if ($claimed || $matches->count() !== 1 || ! PublicationCandidate::matchesTalkAudio($section, $talk)) {
-            throw new MediaCustodyMismatch("Section {$section->id} has no unique matching historic talk recording.");
+        $allowedDisks = $historic ? [$staging, config('media-processing.storage.historic_quarantine_disk')] : [$disk];
+        if ($claimed || $matches->count() !== 1
+            || $talk->publication_state !== ($historic ? SermonPublicationState::Quarantined : SermonPublicationState::Published)
+            || ! in_array($historic ? $talk->asset_disk : $talk->assetDisk(), $allowedDisks, true)
+            || ! PublicationCandidate::matchesTalkAudio($section, $talk)) {
+            throw new MediaCustodyMismatch("Section {$section->id} has no unique matching talk recording.");
         }
 
         return $talk;

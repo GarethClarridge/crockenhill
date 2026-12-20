@@ -13,6 +13,8 @@ use App\Models\ServiceSection;
 use App\Models\SongVideo;
 use App\Services\ChurchService\DeadFeedExcision;
 use App\Services\Media\Audio\AudioTreatmentSettings;
+use App\Services\Media\Audio\LoudnessEnvelope;
+use App\Services\Media\Audio\SharedAudioMatcher;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -97,14 +99,25 @@ final class PublicationCandidate
 
     public static function matchesTalkAudio(ServiceSection $section, Sermon $talk): bool
     {
-        if (! $section->extracted_audio_path || ! $talk->asset_disk || ! $talk->audio_file_path) {
+        if (! $section->extracted_audio_path || ! $talk->audio_file_path) {
             return false;
         }
 
         $audio = self::digestOf($section->extractedAssetDisk(), $section->extracted_audio_path);
 
-        return $audio !== null && $audio['size'] > 0
-            && $audio === self::digestOf($talk->asset_disk, $talk->audio_file_path);
+        $previous = self::digestOf($talk->assetDisk(), $talk->audio_file_path);
+        if (! $audio || ! $previous || $audio['size'] === 0 || $previous['size'] === 0) {
+            return false;
+        }
+        if ($audio === $previous) {
+            return true;
+        }
+
+        $reader = app(LoudnessEnvelope::class);
+        $candidate = $reader->fromStorage(['disk' => $section->extractedAssetDisk(), 'path' => $section->extracted_audio_path]);
+        $original = $reader->fromStorage(['disk' => $talk->assetDisk(), 'path' => $talk->audio_file_path]);
+
+        return $candidate !== null && $original !== null && app(SharedAudioMatcher::class)->sameTalk($candidate, $original);
     }
 
     /** @return array{size: int, sha256: string}|null */
@@ -303,6 +316,12 @@ final class PublicationCandidate
         }
 
         $video = $keptTalk?->video_file_path;
+        if ($keptTalk !== null && $section->published_sermon_id === $keptTalk->id
+            && $keptTalk->livestream_processing_id === $section->processingLog->processing_id
+            && is_string($video) && preg_match('#^sermons/sections/(\d+)/video\.#', $video, $old)
+            && (int) $old[1] !== $section->id) {
+            return true;
+        }
 
         if (! is_string($video) || ! preg_match('#^sermons/sections/(\d+)/([0-9a-f-]{36})/#', $video, $match)) {
             return false;
