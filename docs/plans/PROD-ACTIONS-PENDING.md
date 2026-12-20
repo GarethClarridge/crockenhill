@@ -7,6 +7,15 @@ they touch `.env.production` or production data rather than the repository.
 it begins with the speaker-identification items and should be added to as further
 deploy-time actions arise. Tick items off here when they are done, with the date.
 
+**2026-12-20 read-only refresh** on `dc8791bdb`. Horizon and scheduler running, ingress
+open, ten queues empty, all migrations applied. Items 1, 2 and 9 remain open before weekly
+processing. Speaker identification was enabled in enforce mode, 21 of 25 active profiles had
+zero centroids and no embeddings were enrolled. Sermon 764 remains the only default Visiting
+Speaker. Only sermons were public by configuration. The asset audit still found 35 missing
+transcripts, 804 present references and zero check errors. One CPU, 1,968 MiB RAM, 702 MiB
+available, 1,139 MiB swap used and 25 GiB disk free. No load test or production changes.
+See [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16).
+
 **2026-11-17 W10 reconciliation** against deployed image `589d2d5a6`. The visit was read-only.
 The dated dispositions below supersede the earlier counts and statuses where they differ.
 

@@ -81,8 +81,35 @@ release receipt was verified. Reuse prior evidence where inputs and outputs stil
 2003–13 audio archive leaves the definition of done (G21). Review answers may follow the
 quarantined apply. Each step now states when it is done.
 
-**First session back.** Steps 1–2 only: the production baseline and the catalogue differences.
-Start with reads. No blanket reprocessing or queue restart.
+**20 December follow-up.** Step 1 complete. Continue step 2 on isolated copies. Keep weekly
+processing paused. No blanket reprocessing, production apply or release.
+
+Private evidence beside W10 in `storage/scratch/deploy-readiness-20261116-wp58/refresh-20261220/`.
+Verify `evidence.sha256`. Use `fresh/` for the current replay. The earlier 553-entry runs were
+interrupted and superseded. The 19 December Email manifest adjusts five spring 2022 assignments
+and excludes the duplicate filed under 10 April. The current export has **552** entries.
+
+- Production `dc8791bdb` had all migrations applied. The census found 5,538 rows. All 704
+  sermons and their asset records were unchanged. Preserve the 381 sermons from 2014–19
+  without local date, slot and type matches. See `sermon-inventory.tsv`, `census-delta.json`
+  and [pending actions](PROD-ACTIONS-PENDING.md). The four live audits are in
+  `production-readonly-audits.txt`. The fifth, against W10’s October bundle on the untouched
+  restore, failed as expected because the service was absent. It gives no post-apply assurance.
+- Match against the 1,672 active production songs. All 1,621 quarantined clip references
+  (369 distinct songs) resolve by key, including local 1162–1169. Local 587 maps to 1207
+  with the alias already present. Avoid the October transfer, which removes that alias.
+- Both copies received Email then the same 614 OpenLP archives. All were already present on
+  the source. The restore imported 614 with zero failures and recovered both sources for
+  each of the three incumbent services without changing their IDs. Live IC4 coverage remains zero.
+- Of the 41 original cases, 37 match, 10 April is excluded as above, 3 and 17 April differ by
+  service slot, and 26 June projects differently from matching evidence (all 2022 mornings).
+  See `fresh/original-41.json`. Across the full comparison, hold 25 video and 22 other
+  identities for the operator (`fresh/holds.json`). These overlap the original cases.
+- The 450 video identities now split into 433 with local plans and 17 recording-only.
+  Two further missing destination rows, 20 and 27 March 2022 morning, have local plans.
+  Keep them out of recording-only creation. Combined projection conflicts fell from 215 to
+  142. This count is separate from evidence differences. None of the 47 completed local
+  review sessions intersected the video set.
 
 #### Completed and reusable
 
@@ -102,7 +129,7 @@ Start with reads. No blanket reprocessing or queue restart.
 
 #### Remaining work in dependency order
 
-1. [ ] **Refresh production facts.** Compare the live revision, migrations, effective configuration,
+1. [x] **Refresh production facts.** Compare the live revision, migrations, effective configuration,
    workers and queues with [pending production actions](PROD-ACTIONS-PENDING.md). The 17 December
    deployment supersedes the W10 image. Refresh the read-only `historic-import:production-census`,
    song catalogue and isolated restore. Run `audit:sermon-assets`, `audit:section-assets`,

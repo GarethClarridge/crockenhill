@@ -5,6 +5,10 @@
 Only named repairs remain in scope. Earlier pre-freeze instructions are historical.
 Weekly processing remains paused. No release is authorised.
 
+**20 December replay.** Programme §0.4 supersedes W10’s counts. The matched catalogue
+rehearsal found 433 planned and 17 recording-only video services, 142 combined projection
+conflicts and 25 video evidence holds. The manual replay remains open.
+
 **Weekly runs on production with the OpenAI Whisper API (operator 11-16, R13)**, so the checklist
 now also proves the rules on that backend (rows 9–15). Since 11-20 (R21) the production
 backend's measurement runs after the round, on whisper-1's replacement, before the weekly take-over.
