@@ -210,6 +210,16 @@ What remains (128 sections):
 
 Across the 34 runs: 97 songs are published (7 of them now ineligible as played recordings or with no plan song), 20 eligible songs are not yet prepared, 4 await approval, and 20 unpublished songs are played recordings or unmatched. The 20 unprepared songs are extra yield from a full pass. **Measured cost per run: about 5.5 minutes** (2.2 for edges, 3.3 for the recut, with two clips cut).
 
+**Full pass stopped, 20 December 11:5x UTC.** `pass.sh` prepared edges on 24 of the 33 runs (average 92 s, no failures) and dispatched 23 recuts. The script was then stopped and `historic-ffmpeg` paused, with **14 recut jobs held** (`queue:continue redis:historic-ffmpeg` resumes them; `pass.log` lists the dispatched runs). Snapshot: `runs-before-pass.json`.
+
+- **Fault.** On runs 1317, 1351 and 1367, talks that had just been named (501410, 501061, 4576) were judged eligible and approved, and `PublishApprovedServiceSection` ran. Each talk already has a talk sermon from the final round (1357, 1423, 1424) owned by `historic_quarantine`. Publication refused with "refusing media replacement from historic_staging", and **the run was marked `failed`**.
+- Songs on the same runs went the right way: they were "promoted to private quarantine".
+- Runs 982, 1007, 1318, 1321 and 1334 also hold a quarantined talk sermon but completed normally. A failure therefore also needs the re-cut talk to be approved. How many of the 14 held runs (plus the 9 not yet dispatched: 1059 has edges, 1270–1129 have none) would fail is not measured.
+- **Needed before resuming:**
+  1. A reproducing test, then a fix, so a re-cut talk whose sermon is in historic quarantine is promoted into quarantine (as songs are) or held for review, not refused.
+  2. A refused section publish should not fail the whole run.
+  3. Return the three runs to `completed` through the pipeline after the fix.
+
 Two follow-ups are open:
 
 - Should the two commands hand off to candidate preparation, as an operator answer does? Weekly services get preparation from the pipeline, so this gap affects only standalone repairs.
