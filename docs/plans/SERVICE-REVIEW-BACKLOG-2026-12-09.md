@@ -1,6 +1,6 @@
 # Reduce the service review backlog
 
-**Status, 20 December 2026.** Start with the [December 16 delivery sequence](#december-16-delivery-sequence) and its [20 December recount](#recount-20-december). The local inventory lists **128 sections with a human decision**, 29 above the target. The exact number of independent answers remains open. The [December 10 sequence](#december-10-delivery-sequence) records the work so far. Production and future weekly volumes are unmeasured. The operator still decides ambiguous content, testimony publication and any proposed change to publication policy. [Historic post-round decisions, §4.8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#48-post-round-review-through-the-routine-review-pages-decided-2026-12-09)
+**Status, 20 December 2026.** Start with the [December 16 delivery sequence](#december-16-delivery-sequence) and its [20 December recount](#recount-20-december). The local inventory lists **130 sections with a human decision**, 31 above the target. The exact number of independent answers remains open. The [December 10 sequence](#december-10-delivery-sequence) records the work so far. Production and future weekly volumes are unmeasured. The operator still decides ambiguous content, testimony publication and any proposed change to publication policy. [Historic post-round decisions, §4.8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#48-post-round-review-through-the-routine-review-pages-decided-2026-12-09)
 
 ## What success looks like
 
@@ -196,7 +196,14 @@ What remains (128 sections):
 | Short talk | Approval | 10 |
 | Sermon | Manual review | 9 |
 
-**The confirmed talks still need speakers, and that may reopen some closures.** 47 of the 48 have no speaker. A dry run of `services:redetect-talk-speakers` on the 48 (`speaker-dryrun.txt`, no rows written) would name **37** by voice under the existing P9–P12 rules. It would raise speaker questions on 5 and leave 1 ambiguous as it was. Not executed. Executing is free (local ECAPA). It moves the 37 towards publication, where the existing handoff then applies, and adds up to 5 speaker questions. Recount afterwards. The approval count will then show how many named talks still need an independent approval.
+**The confirmed talks still need speakers, and that may reopen some closures.** 47 of the 48 have no speaker. A dry run of `services:redetect-talk-speakers` on the 48 (`speaker-dryrun.txt`, no rows written) would name **37** by voice under the existing P9–P12 rules. It would raise speaker questions on 5 and leave 1 ambiguous as it was. **Executed 20 December** (undo snapshot `undo-before-speakers.json`, log `speaker-execute.txt`). Of the 48 talks, 38 now have a speaker: 37 named by voice and 1 already named. The command reconciled 38 services. Capture `service-review-cohort-20261220T094636Z/`: **human-decision sections 128 → 130**. None closed. Speaker questions arrived on 2183 and 501078. The other raised flags fell on sections already counted. Speaker questions rose from 34 to 37 and talk manual review from 25 to 30.
+
+**Publication has not moved.** All 48 remain `not_applicable`, and approvals stayed at 56. Neither `service:propose-talk-types` nor `services:redetect-talk-speakers` starts candidate preparation. Only an operator answer (`SaveServiceSection`, `SetOutputEdge` and similar) or a pipeline run calls `PrepareSectionPublicationCandidates`. The named talks (`named-ids.txt`) sit on **34 runs that hold 98 published sections and 141 songs**. `sections:recut <processing_ids>` would dispatch standalone preparation for those runs. That re-cuts any clip whose media signature changed and refreshes published songs in place. It is the operator's decision before any credit is claimed.
+
+Two follow-ups are open:
+
+- Should the two commands hand off to candidate preparation, as an operator answer does? Weekly services get preparation from the pipeline, so this gap affects only standalone repairs.
+- 4053, 4304, 498430 and 501067 are among the named talks, but their types still need the operator.
 
 Still waiting on the operator, as of 17 December: the 6 closing hymns shifted by the sermon-end fix (1216, 1254, 1301, 1307, 18422, 18427; recommended to leave them as they are), 1305's possible dropped closing prayer (K16), and the volunteer walkthrough. Six local commits (431898f8c to f692562ee) are not pushed, so production cannot apply T14 or prompt v7 yet.
 
