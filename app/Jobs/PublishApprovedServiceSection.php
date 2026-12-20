@@ -6,6 +6,7 @@ namespace App\Jobs;
 
 use App\Actions\Publication\ApproveSectionForPublication;
 use App\Enums\ServiceSectionPublicationStatus;
+use App\Exceptions\MediaCustodyMismatch;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
@@ -105,7 +106,19 @@ class PublishApprovedServiceSection implements ShouldQueue
                 return;
             }
 
-            $handler->publish($section);
+            try {
+                $handler->publish($section);
+            } catch (MediaCustodyMismatch $refusal) {
+                // The talk transaction rolled back, but its in-memory paths and status changed.
+                $section->refresh();
+                app(ServiceSectionPublicationTransitionService::class)->revokeApproval($section);
+                $section->needs_manual_review = true;
+                $section->save();
+                Log::warning('Held section for media custody review', [
+                    'service_section_id' => $section->id,
+                    'reason' => $refusal->getMessage(),
+                ]);
+            }
         });
     }
 

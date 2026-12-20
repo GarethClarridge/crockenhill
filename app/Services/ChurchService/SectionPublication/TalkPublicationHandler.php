@@ -241,25 +241,7 @@ class TalkPublicationHandler implements SectionPublicationHandler
             throw new \RuntimeException('The replacement would overwrite a released file.');
         }
 
-        if ($videoPath !== null) {
-            $this->copyAsset($sourceDisk, $videoPath, $targetDisk, (string) $publishedVideoPath);
-        }
-        $this->copyAsset($sourceDisk, $audioPath, $targetDisk, $publishedAudioPath);
-
-        $key = 'section_'.$section->id;
-        $relocation = $videoPath === null || ($sourceDisk === $targetDisk && $videoPath === $publishedVideoPath)
-            ? null
-            : app(RecordedVideoOutput::class)->prepareRelocation(
-                $processingLog,
-                $key,
-                app(RecordedVideoOutput::class)->candidateDiskFor($processingLog, $key, $sourceDisk),
-                $targetDisk,
-                $videoPath,
-                $publishedVideoPath,
-            );
-
-        DB::transaction(function () use ($section, $processingLog, $identity, $publishedVideoPath, $publishedAudioPath, $relocation): void {
-            app(RecordedVideoOutput::class)->commitRelocation($relocation);
+        DB::transaction(function () use ($section, $processingLog, $identity, $publishedVideoPath, $publishedAudioPath, $sourceDisk, $targetDisk, $videoPath, $audioPath): void {
             $section->extracted_video_path = $publishedVideoPath;
             $section->extracted_audio_path = $publishedAudioPath;
 
@@ -275,6 +257,25 @@ class TalkPublicationHandler implements SectionPublicationHandler
             );
 
             $sermon = $this->sermonCreationService->createSermon($processingLog, $options);
+
+            // Resolve custody before writing either destination, even when the section lost its link.
+            if ($videoPath !== null) {
+                $this->copyAsset($sourceDisk, $videoPath, $targetDisk, (string) $publishedVideoPath);
+            }
+            $this->copyAsset($sourceDisk, $audioPath, $targetDisk, $publishedAudioPath);
+
+            $key = 'section_'.$section->id;
+            $relocation = $videoPath === null || ($sourceDisk === $targetDisk && $videoPath === $publishedVideoPath)
+                ? null
+                : app(RecordedVideoOutput::class)->prepareRelocation(
+                    $processingLog,
+                    $key,
+                    app(RecordedVideoOutput::class)->candidateDiskFor($processingLog, $key, $sourceDisk),
+                    $targetDisk,
+                    $videoPath,
+                    $publishedVideoPath,
+                );
+            app(RecordedVideoOutput::class)->commitRelocation($relocation);
 
             $section->published_sermon_id = $sermon->id;
             $section->published_at = now();

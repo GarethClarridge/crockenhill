@@ -13,6 +13,7 @@ use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionSongMatchType;
 use App\Enums\ServiceSectionType;
 use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\PublishApprovedServiceSection;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
@@ -126,6 +127,32 @@ class PublishedCandidateCustodyTest extends TestCase
         $this->assertSame('first audio', Storage::disk('historic_quarantine')->get($firstAudio));
         $this->assertSame('historic_quarantine', $second->asset_disk);
         $this->assertWatcherFindsEveryFile($log);
+    }
+
+    #[Test]
+    public function an_unlinked_quarantined_talk_holds_the_recut_for_review_without_failing_promotion(): void
+    {
+        [$log, $section] = $this->talk('round video', 'round audio', (string) Str::uuid());
+        app(TalkPublicationHandler::class)->publish($section);
+        $round = Sermon::findOrFail($section->fresh()->published_sermon_id);
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+
+        $log->fresh()->markAsReExtraction();
+        $section = $this->recut($log, $section->fresh(), 'recut video', 'recut audio', null);
+        $section->update(['published_sermon_id' => null, 'published_at' => null, 'publication_status' => ServiceSectionPublicationStatus::Approved]);
+
+        app()->call([new PublishApprovedServiceSection($section->id), 'handle']);
+
+        $section->refresh();
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->publication_status);
+        $this->assertTrue($section->needs_manual_review);
+        $this->assertNull($section->published_sermon_id);
+        Storage::disk('historic_staging')->assertMissing('sermons/sections/'.$section->id.'/video.mp4');
+        Storage::disk('historic_staging')->assertMissing('sermons/audio/'.basename((string) $section->extracted_audio_path));
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+        $this->assertSame($round->video_file_path, $round->fresh()->video_file_path);
+        $this->assertSame('round video', Storage::disk('historic_quarantine')->get($round->video_file_path));
+        $this->assertSame('recut video', Storage::disk('historic_quarantine')->get($section->fresh()->extracted_video_path));
     }
 
     /** Outside a corpus re-run the paths are not the cut's own, so a quarantined talk is not replaced. */

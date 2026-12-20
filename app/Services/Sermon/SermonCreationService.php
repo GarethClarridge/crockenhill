@@ -18,6 +18,7 @@ use App\Enums\SermonUpsertAction;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
 use App\Enums\TitleGenerationStrategy;
+use App\Exceptions\MediaCustodyMismatch;
 use App\Exceptions\SeedResidueException;
 use App\Exceptions\SermonRichnessDowngradeException;
 use App\Models\MediaProcessingLog;
@@ -311,7 +312,7 @@ class SermonCreationService
 
         if ($sermon->asset_disk !== null && $sermon->asset_disk !== $outputDisk
             && ! $this->isCorpusRecutOfOwnQuarantinedTalk($sermon, $processingLog, $options, $outputDisk)) {
-            throw new RuntimeException(
+            throw new MediaCustodyMismatch(
                 "Sermon {$sermon->id} is owned by disk {$sermon->asset_disk}; refusing media replacement from {$outputDisk}."
             );
         }
