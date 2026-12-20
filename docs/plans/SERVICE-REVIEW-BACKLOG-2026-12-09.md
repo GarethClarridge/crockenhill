@@ -208,7 +208,7 @@ What remains (128 sections):
 - Talk 500972 was cut, and the candidate was quarantined as held. It is still held by `structure_talk_audio_dropout`, which the inventory routes to the automatic stage RA5 ("measure the dropout against source audio"). It is not a human question.
 - The other two songs are ineligible as played recordings (S18) and were left alone.
 
-Across the 34 runs: 93 songs are published, 20 eligible songs are not yet prepared, 4 await approval, and 22 are played recordings. The 20 unprepared songs are extra yield from a full pass. **Measured cost per run: about 5.5 minutes** (2.2 for edges, 3.3 for the recut, with two clips cut).
+Across the 34 runs: 97 songs are published (7 of them now ineligible as played recordings or with no plan song), 20 eligible songs are not yet prepared, 4 await approval, and 20 unpublished songs are played recordings or unmatched. The 20 unprepared songs are extra yield from a full pass. **Measured cost per run: about 5.5 minutes** (2.2 for edges, 3.3 for the recut, with two clips cut).
 
 Two follow-ups are open:
 
