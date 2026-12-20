@@ -14,6 +14,7 @@ use App\Enums\ServiceSectionType;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Models\Song;
 use App\Services\ChurchService\ContentHoldRechecker;
 use App\Services\ChurchService\SectionPublication\UnrecordedSongReview;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
@@ -311,12 +312,43 @@ class MatchSongsFromTranscript extends ProcessingJob implements ShouldQueue
 
         $result = $lyricsMatchingService->matchTitleHint($hint);
         if ($result['song_id'] !== null) {
+            if ($result['match_source'] === 'title_hint_canonical' && $result['matched_title'] !== null) {
+                $edition = $this->linkedPraiseEdition($section, $hint, $result['matched_title']);
+                if ($edition !== null) {
+                    $result['song_id'] = $edition->id;
+                    $result['matched_title'] = $edition->title;
+                    $result['match_source'] = 'title_hint_catalogue_title';
+                }
+            }
+
             $this->applyMatch($section, $result['song_id'], (string) $result['matched_title'], $result['confidence'], (string) $result['match_source']);
 
             return ! $this->needsSongMatching($section);
         }
 
         return false;
+    }
+
+    /** A bare title cannot distinguish editions. Preserve a number witnessed by both the source and the linked song. */
+    private function linkedPraiseEdition(ServiceSection $section, string $hint, string $title): ?Song
+    {
+        $key = Song::canonicalizeKey($hint);
+        if ($section->church_service_item_id === null || $key !== Song::canonicalizeKey($title) || Song::splitPraiseNumber($key)[1] !== null) {
+            return null;
+        }
+
+        $item = $section->churchServiceItem;
+        if ($item === null || $item->church_service_id !== $this->processingLog->church_service_id
+            || preg_match('/^\s*#?(\d{1,4}[a-z]?)\s+/i', (string) $item->source_title, $matches) !== 1) {
+            return null;
+        }
+
+        $song = $item->song;
+        if ($song === null || $song->praise_number === null || Song::normalisePraiseNumber($matches[1]) !== Song::normalisePraiseNumber($song->praise_number)) {
+            return null;
+        }
+
+        return Song::sameHymnIgnoringPraiseNumber($key, $song->canonical_key) ? $song : null;
     }
 
     /**

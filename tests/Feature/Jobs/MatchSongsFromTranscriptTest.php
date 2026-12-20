@@ -154,6 +154,29 @@ class MatchSongsFromTranscriptTest extends TestCase
     // ---- Title-hint matching via canonical key ----
 
     #[Test]
+    public function a_bare_title_preserves_the_linked_numbered_edition_only_when_the_plan_agrees(): void
+    {
+        $bare = Song::factory()->create(['title' => 'Here Is Love', 'canonical_key' => 'here is love', 'praise_number' => null]);
+        $numbered = Song::factory()->create(['title' => 'Here Is Love #424', 'canonical_key' => 'here is love 424', 'praise_number' => '424']);
+
+        foreach ([424 => $numbered, 425 => $bare] as $number => $expected) {
+            $log = MediaProcessingLog::factory()->livestream()->pending()->create(['church_service_id' => ChurchService::factory()]);
+            $item = ChurchServiceItem::factory()->create([
+                'church_service_id' => $log->church_service_id,
+                'source' => ChurchServiceItemSource::Livestream,
+                'source_title' => "$number 'Here is Love, vast as the Ocean'",
+                'song_id' => $numbered->id,
+            ]);
+            $section = $this->hintedSongSection($log, 'Here Is Love');
+            $section->update(['church_service_item_id' => $item->id]);
+
+            $this->runSongMatching($log);
+
+            $this->assertSame($expected->id, $section->refresh()->metadata['transcript_song_match']['song_id']);
+        }
+    }
+
+    #[Test]
     public function it_matches_an_unmatched_song_section_via_title_hint_canonical_key(): void
     {
         $song = Song::factory()->create([
