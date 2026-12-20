@@ -1,6 +1,6 @@
 # Reduce the service review backlog
 
-**Status, 16 December 2026.** Start with the [December 16 delivery sequence](#december-16-delivery-sequence). The local inventory still lists 238 sections with a human decision (251 before steps 1 and 2). The exact number of independent answers remains open. The [December 10 sequence](#december-10-delivery-sequence) records the work so far. Production and future weekly volumes are unmeasured. The operator still decides ambiguous content, testimony publication and any proposed change to publication policy. [Historic post-round decisions, §4.8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#48-post-round-review-through-the-routine-review-pages-decided-2026-12-09)
+**Status, 20 December 2026.** Start with the [December 16 delivery sequence](#december-16-delivery-sequence) and its [20 December recount](#recount-20-december). The local inventory lists **128 sections with a human decision**, 29 above the target. The exact number of independent answers remains open. The [December 10 sequence](#december-10-delivery-sequence) records the work so far. Production and future weekly volumes are unmeasured. The operator still decides ambiguous content, testimony publication and any proposed change to publication policy. [Historic post-round decisions, §4.8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#48-post-round-review-through-the-routine-review-pages-decided-2026-12-09)
 
 ## What success looks like
 
@@ -14,15 +14,17 @@ Prioritise removing unnecessary questions before further work on the [volunteer 
 
 ### Local progress
 
-| Uncapped queue | 10 Dec | 16 Dec | 17 Dec | Reduction |
-|---|---:|---:|---:|---:|
-| Pending emails | 3 | 3 | 3 | 0% |
-| Held recordings | 82 | 55 | 55 | 33% |
-| Flagged sections | 707 | 583 | 518 | 27% |
-| Publication approvals | 245 | 110 | 64 | 74% |
-| Pending merges | 455 | 25 | 25 | 95% |
-| Services needing review | 456 | 258 | 258 | 43% |
-| **Overlapping entries** | **1,948** | **1,034** | **923** | **53%** |
+| Uncapped queue | 10 Dec | 16 Dec | 17 Dec | 20 Dec | Change since 10 Dec |
+|---|---:|---:|---:|---:|---:|
+| Pending emails | 3 | 3 | 3 | 25 | +733% |
+| Held recordings | 82 | 55 | 55 | 3 | −96% |
+| Flagged sections | 707 | 583 | 518 | 456 | −36% |
+| Publication approvals | 245 | 110 | 64 | 56 | −77% |
+| Pending merges | 455 | 25 | 25 | 278 | −39% |
+| Services needing review | 456 | 258 | 258 | 620 | +36% |
+| **Overlapping entries** | **1,948** | **1,034** | **923** | **1,438** | **−26%** |
+
+The 20 December rises in emails, merges and services appeared after the 19 December email replay and reconciliation pass. All 22 newly pending emails were last updated on 19 December. The merge and service rises have not been traced. They are service-level work and are not counted in the section decisions below. See the [20 December recount](#recount-20-december).
 
 Count distinct `section_id` values with any `human_decision` record in `inventory.jsonl`, including approval. This fell from **387 on 10 December to 342 on 15 December at 13:51 UTC and 251 on 16 December at 18:54 UTC** (down 27% since the afternoon of the 15th). The 251 comprise 147 short talks, 94 songs and 10 sermons. On **17 December at 12:58 UTC it was 166** (79 songs, 77 short talks, 10 sermons; [recount](#recount-17-december)). Reductions are measured from 10 December; the 17 December column comes from `service-review-cohort-20261217T125810Z/`. A section can still ask several questions.
 
@@ -168,6 +170,33 @@ The rest are single cases: loudness missed or sound untreated (923, 3939, 166750
   - 923 was left untreated because it is too quiet, and its run 962 is `failed`.
 
 The 99-section target needs 62 more closures. The voice groups are the cheapest lever: five hand answers settle 27 speaker questions. The rest is listening, which the redesigned service page now previews at the doubted edge.
+
+#### Recount, 20 December
+
+Capture `service-review-cohort-20261220T092615Z/`, compared with `…20261217T1945/`, made no replay and only reads data. **Human-decision sections went from 159 to 167.** 34 closed and 42 arrived. 37 of the arrivals were talk-type questions. Most belong to sections that the reconciliation pass rebuilt (ids 497834–502547) or re-detected under a reused id (for example 694, 3699 and 4072).
+
+- **The voice groups are already settled.** Of the 27 talks in the five 16 December groups, only 1519 is still open. Rerunning the grouping on the 34 open speaker questions finds no group at the 0.80 bar, and only 1519, 3725 and 191132 at 0.70. That lever is used up (`storage/scratch/talk-voice-groups-20261220/`).
+- **48 of the 51 type questions had never been proposed against their current input.** A preview of `service:propose-talk-types --unassessed` selected 45 new and 3 changed inputs.
+- **Applied 20 December** with `--apply` (48 paid model calls, no media changed). Undo snapshot: `storage/scratch/talk-types-unassessed-20261220/undo-before.json`. Log: `apply.log`. The existing rules confirmed **39** automatically: 27 children's talks, 7 partner updates, 2 not a talk, 1 church update, 1 testimony and 1 partner update reviewed as not a talk. Nine still ask:
+  - Partner update proposed with testimony risk: 1032 (the known main-address counterexample) and 1726.
+  - Children's talk proposed below the confirmation bar: 4053, 4304, 498430 and 501067.
+  - Church update proposed with testimony risk: 336018.
+  - Uncertain or insufficient evidence: 3446 and 4776.
+- Capture `service-review-cohort-20261220T093755Z/`: **human-decision sections 167 → 128**. 39 closed and none arrived. Flagged sections fell from 488 to 456. Approvals stayed at 56, because none of the confirmed talks has a speaker yet.
+
+What remains (128 sections):
+
+| Section | Question | Sections |
+|---|---|---:|
+| Song | Approval only | 44 |
+| Song | Manual review (content holds) | 28 |
+| Short talk | Speaker | 34 |
+| Short talk | Manual review | 25 |
+| Short talk | Type | 12 (the nine above plus 4438, 4611, 128071) |
+| Short talk | Approval | 10 |
+| Sermon | Manual review | 9 |
+
+**The confirmed talks still need speakers, and that may reopen some closures.** 47 of the 48 have no speaker. A dry run of `services:redetect-talk-speakers` on the 48 (`speaker-dryrun.txt`, no rows written) would name **37** by voice under the existing P9–P12 rules. It would raise speaker questions on 5 and leave 1 ambiguous as it was. Not executed. Executing is free (local ECAPA). It moves the 37 towards publication, where the existing handoff then applies, and adds up to 5 speaker questions. Recount afterwards. The approval count will then show how many named talks still need an independent approval.
 
 Still waiting on the operator, as of 17 December: the 6 closing hymns shifted by the sermon-end fix (1216, 1254, 1301, 1307, 18422, 18427; recommended to leave them as they are), 1305's possible dropped closing prayer (K16), and the volunteer walkthrough. Six local commits (431898f8c to f692562ee) are not pushed, so production cannot apply T14 or prompt v7 yet.
 
