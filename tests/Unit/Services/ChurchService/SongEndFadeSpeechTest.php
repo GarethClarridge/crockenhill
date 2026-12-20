@@ -7,9 +7,12 @@ namespace Tests\Unit\Services\ChurchService;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SongEndOutro;
 use App\Services\ChurchService\SongEndSpokenWords;
 use App\Services\ChurchService\SongEndStems;
+use App\Services\ChurchService\SongTailLastLyric;
+use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\Media\Audio\AudioTimeline;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -24,6 +27,52 @@ use Tests\TestCase;
 /** Saved C1 inputs heard on 14 November: real planner path, without database or media access. */
 class SongEndFadeSpeechTest extends TestCase
 {
+    /** Section 3265: the speaker starts before the timed line the cut already avoids. */
+    #[Test]
+    #[TestWith(['speech'])]
+    #[TestWith(['quiet_speech'])]
+    #[TestWith(['earlier_singing'])]
+    #[TestWith(['one_window'])]
+    #[TestWith(['sung'])]
+    #[TestWith(['no_lyrics'])]
+    #[TestWith(['no_pause'])]
+    #[TestWith(['missing_stems'])]
+    public function a_tail_cut_keeps_its_music_but_removes_corroborated_earlier_speech(string $case): void
+    {
+        $log = new MediaProcessingLog;
+        $stems = [
+            'start' => 410.0, 'frame_seconds' => 0.1,
+            'voice_db' => [...array_fill(0, 110, -25.0), ...array_fill(0, 12, $case === 'no_pause' ? -33.0 : -80.0), ...array_fill(0, 80, -41.0)],
+            'instruments_db' => [...array_fill(0, 110, -25.0), ...array_fill(0, 92, -48.0)],
+            'instruments' => ['disk' => 'local', 'path' => 'tail.flac'],
+        ];
+        $words = [['start' => 422.4, 'end' => 422.6, 'word' => 'please']];
+        $windows = [['start' => 415.0, 'end' => 430.0, 'words' => $words]];
+        if ($case !== 'one_window') {
+            $windows[] = ['start' => 416.0, 'end' => 431.0, 'words' => $words];
+        }
+        $this->mock(OutputEdgeWordTimings::class)->shouldReceive('bankedWindows')->andReturn($windows);
+        $lyrics = $this->mock(SongTailLastLyric::class);
+        $lyrics->shouldReceive('singsBetween')->andReturn($case === 'sung');
+        $lyrics->shouldReceive('protect')->andReturnNull();
+        $decision = ['time' => 424.0, 'reason' => SongTailSpeechOnset::REASON, 'fade_out' => 1.5,
+            'split_line' => ['time' => 424.0], 'replaced' => ['time' => 424.71]];
+        if ($case === 'quiet_speech' || $case === 'earlier_singing') {
+            $decision['speech_onset'] = $case === 'quiet_speech' ? 421.2 : 420.0;
+        }
+        $result = (new ReflectionMethod(CueSafeExtractionPlan::class, 'withVoiceLeftAtEnd'))->invoke(
+            app(CueSafeExtractionPlan::class), $log, 426.3, 339.64, $case === 'no_lyrics' ? null : 'Throughout eternity', null, $decision, $case === 'missing_stems' ? null : $stems,
+        );
+
+        if (! in_array($case, ['speech', 'quiet_speech'], true)) {
+            $this->assertSame($decision, $result);
+
+            return;
+        }
+        $this->assertSame($case === 'quiet_speech' ? 421.2 : 421.9, $result['voice_removal']['from'] ?? null);
+        $this->assertSame($decision, array_diff_key($result, ['voice_removal' => true]));
+    }
+
     #[Test]
     #[TestWith(['1064/1674'])]
     #[TestWith(['1146/2187'])]

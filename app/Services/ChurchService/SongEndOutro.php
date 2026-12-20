@@ -351,6 +351,46 @@ class SongEndOutro
     }
 
     /**
+     * A cut before the next line may still keep the speaker's preceding words (3265).
+     * Require the same voice return after a pause and against the quieter accompaniment.
+     *
+     * @param  list<array{start: float, end: float, words: list<array{start: float, end: float, word: string}>}>  $decodes
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}}  $stems
+     * @return array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null
+     */
+    public function voiceBeforeSpokenLine(array $stems, float $cut, ?float $onset, array $decodes, string $lyrics): ?array
+    {
+        $removal = $this->voiceLeftBeforeTheCut($stems, $cut);
+        $talking = $this->talkingInTheClip($stems, $cut, null);
+        if ($removal === null || $talking === null
+            || abs($talking - $removal['from'] - self::PAUSE_SECONDS) > 1e-6
+            || $this->singingPastTheCut($stems, $cut) >= self::SINGING_PAST_THE_CUT) {
+            return null;
+        }
+
+        if (! app(SongEndSpokenWords::class)->nearTalking($decodes, $talking, $lyrics)) {
+            return null;
+        }
+
+        // A soft opening can precede the rise (3475). Only reach back through quiet voice frames.
+        if ($onset !== null && $onset < $removal['from']) {
+            $first = (int) floor(($onset - $stems['start']) / $stems['frame_seconds'] + 1e-6);
+            $until = (int) round(($removal['from'] - $stems['start']) / $stems['frame_seconds']);
+            if ($first < 0 || $talking - $onset > self::TALKING_WINDOW) {
+                return null;
+            }
+            for ($index = $first; $index < $until; $index++) {
+                if ($stems['voice_db'][$index] >= self::VOICE_HEARD_DB) {
+                    return null;
+                }
+            }
+            $removal['from'] = $onset;
+        }
+
+        return $removal;
+    }
+
+    /**
      * Where a song's sound has died away before its cut (journey 4): the end comes {@see self::SOUND_GONE_MARGIN} s
      * after the voice it keeps and the instruments last held at {@see self::SOUND_GONE_DB} dB, and fades from where
      * they last held at {@see self::AUDIBLE_DB} dB, so the fade follows the sound's own decay. Voice the plan takes

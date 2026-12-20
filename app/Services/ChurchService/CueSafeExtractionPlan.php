@@ -3672,8 +3672,7 @@ class CueSafeExtractionPlan
     {
         $stems = null;
         $decision = $this->songEndBeforeFadeSpeech($log, $cues, $window, $end, $levels, $timeline, $requireSustainedReturn, $start, $lyrics, $stems);
-        // Whichever rule placed a silence end, the voice left before it is taken out (3430's stands before agreed speech).
-        $decision = $this->withVoiceLeftAtSilence($log, $end, $start, $lyrics, $timeline, $decision);
+        $decision = $this->withVoiceLeftAtEnd($log, $end, $start, $lyrics, $timeline, $decision, $stems);
         if ($decision === null || $stems === null || ($decision['fade_out'] ?? 0.0) <= 0.1 + 1e-6 || isset($decision['voice_removal'])
             || ! in_array($decision['reason'], [self::SONG_END_FADE, 'song_end_speech', self::SONG_END_SPEECH_OVER_MUSIC,
                 SongEndSpeechOnset::REASON, self::SONG_END_VOICE_TRACK_TALKING, SongTailSpeechOnset::REASON], true)) {
@@ -3805,17 +3804,37 @@ class CueSafeExtractionPlan
      * cut with the tail's window ({@see PrepareOutputEdgeEvidence}), so a later tail reading of the same end
      * reads the same separation. A last sung word its lyrics place is never taken out (E28).
      *
+     * For cuts placed before a spoken line, use the separation already read for the tail.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}}|null  $tailStems
      * @param  array<string, mixed>|null  $decision
      * @return array<string, mixed>|null
      */
-    private function withVoiceLeftAtSilence(MediaProcessingLog $log, float $end, float $start, ?string $lyrics, ?AudioTimeline $timeline, ?array $decision): ?array
+    private function withVoiceLeftAtEnd(MediaProcessingLog $log, float $end, float $start, ?string $lyrics, ?AudioTimeline $timeline, ?array $decision, ?array $tailStems): ?array
     {
-        if (($decision['reason'] ?? null) !== 'song_end_silence' || isset($decision['voice_removal']) || isset($decision['split_line'])) {
+        $reason = $decision['reason'] ?? null;
+        $splitTail = $reason === SongTailSpeechOnset::REASON && isset($decision['split_line']);
+        $silence = $reason === 'song_end_silence' && ! isset($decision['split_line']);
+        if (! isset($decision['time']) || (! $silence && ! $splitTail) || isset($decision['voice_removal'])) {
             return $decision;
         }
+
         $cut = (float) $decision['time'];
-        $stems = app(SongEndStems::class)->read($log, $cut, $end);
-        $removal = $stems === null ? null : app(SongEndOutro::class)->voiceLeftBeforeTheCut($stems, $cut);
+        $stems = $splitTail ? $tailStems : app(SongEndStems::class)->read($log, $cut, $end);
+        if ($stems === null) {
+            return $decision;
+        }
+
+        $outro = app(SongEndOutro::class);
+        if ($splitTail) {
+            if ($lyrics === null || trim($lyrics) === '') {
+                return $decision;
+            }
+            $removal = $outro->voiceBeforeSpokenLine($stems, $cut, $decision['speech_onset'] ?? null,
+                app(OutputEdgeWordTimings::class)->bankedWindows($log, includeWide: true), $lyrics);
+        } else {
+            $removal = $outro->voiceLeftBeforeTheCut($stems, $cut);
+        }
         if ($removal === null || app(SongTailLastLyric::class)->singsBetween($log, $end, $removal['from'], $cut, $lyrics)) {
             return $decision;
         }
