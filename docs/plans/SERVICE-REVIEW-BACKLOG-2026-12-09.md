@@ -1,6 +1,46 @@
 # Reduce the service review backlog
 
-**Status, 20 December 2026.** Start with the [December 16 delivery sequence](#december-16-delivery-sequence) and its [20 December recount](#recount-20-december). The local inventory lists **130 sections with a human decision**, 31 above the target. The exact number of independent answers remains open. The [December 10 sequence](#december-10-delivery-sequence) records the work so far. Production and future weekly volumes are unmeasured. The operator still decides ambiguous content, testimony publication and any proposed change to publication policy. [Historic post-round decisions, §4.8](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#48-post-round-review-through-the-routine-review-pages-decided-2026-12-09)
+**20 December, after recuts.** [Current inventory](#after-the-34-recuts) supersedes
+the morning counts. Use [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16) for production sequencing.
+
+### After the 34 recuts
+
+All 34 run IDs in `storage/scratch/talk-types-unassessed-20261220/runs.txt` now report
+completed. The paused-pass recovery instructions below are historical. Do not run them again.
+The 18-case reconciliation restored six original sermon links and verified one new song cut.
+The remaining 11 retain their original files in quarantine. See `reconciled-results.csv` and
+`boundary-review.csv` in the same directory. Recommendations were never applied.
+
+**Read-only snapshot at 20:23 UTC.** `storage/scratch/service-review-cohort-20261220-after-recuts/`
+compared with `service-review-cohort-20261220T094636Z/`, without replay. Count distinct
+`section_id` values with any `human_decision` in `inventory.jsonl`, including approvals.
+
+| Section type | 09:46 UTC | 20:23 UTC |
+|---|---:|---:|
+| Song | 71 | 74 |
+| Short talk | 51 | 56 |
+| Sermon | 8 | 8 |
+| Total | 130 | 138 |
+
+Of 478 sections, 468 have processing flags. Five can clear on current evidence, 386 have
+machine routes only for processing and 77 involve a person for processing. A further 61
+have a human obligation only for approval, sometimes alongside machine work. No repair
+yield is assumed. Neither 138 sections nor the difference from 99 measures independent answers.
+
+The six dashboard counts are 25 pending emails, 3 awaiting-segment runs, 468 flagged sections,
+68 pending approvals, 278 pending merges and 620 services needing review. All 278 merge service
+IDs occur in the 620. Reconcile by ID and reason before adding any to the human workload.
+
+1. Start with [stopped runs, §4.0](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md) and check current
+   service membership. Use the routine admin workbench. Preserve prior answers and exclusions.
+2. Check the five approval holds on talks 3380, 498582, 499194, 500246 and 501410 against
+   original identity and complete speech. Song sections 1680, 2709, 3459, 4057, 4428 and
+   175786 are routed to automatic repair, outside the 138. Verify actual delivered endings
+   and openings or retain a reasoned hold. Do not relax matching or trimming rules for these.
+3. Reconcile the remaining approvals, speakers, types, content questions, service-only flags,
+   merges and email evidence with the source comparison. Record the actual decision or held
+   disposition for each. Recount against this capture after each group. No volunteer
+   walkthrough or speculative automation is required to begin this work.
 
 ## What success looks like
 
@@ -210,13 +250,13 @@ What remains (128 sections):
 
 Across the 34 runs: 97 songs are published (7 of them now ineligible as played recordings or with no plan song), 20 eligible songs are not yet prepared, 4 await approval, and 20 unpublished songs are played recordings or unmatched. The 20 unprepared songs are extra yield from a full pass. **Measured cost per run: about 5.5 minutes** (2.2 for edges, 3.3 for the recut, with two clips cut).
 
-**Full pass paused, 20 December.** The pilot (1360) is separate. Of the other 33 runs, 24 finished edge preparation (average 92 s, no failures). The dispatch log, Redis payloads and nested job records account for all 23 dispatches. Seven completed successfully, three failed and **13 remain held on `historic-ffmpeg`**. Ten runs still need dispatch. Run 1059 already has edges and the other nine need preparation. This corrects the initial estimate of 14 held. Do not rerun `pass.sh` from the beginning.
+**Earlier pause, since resolved, 20 December.** The pilot (1360) is separate. Of the other 33 runs, 24 finished edge preparation (average 92 s, no failures). The dispatch log, Redis payloads and nested job records account for all 23 dispatches. Seven completed successfully, three failed and **13 remain held on `historic-ffmpeg`**. Ten runs still need dispatch. Run 1059 already has edges and the other nine need preparation. This corrects the initial estimate of 14 held. Do not rerun `pass.sh` from the beginning.
 
 **Cause and fix.** Classification refreshes on 18 December detached three published talks. Automatic approval then found the previous sermon by date, service and type. The custody check refused to replace quarantined media from staging, which failed the entire chain. Commit `30a82d17d` moved the check ahead of file copies and returns custody refusals to pending approval with manual review, allowing promotion and cleanup to continue. Verify song promotion during recovery too. Song video 1838 on run 1367 was still on staging at the snapshot.
 
 The follow-up preserves a previous talk link across uniquely overlapping reclassifications. A reused position, split or merge cannot transfer that link. For detached historic talks, automatic recovery requires one unclaimed quarantined sermon of the same run, import operation, date, service and talk type, matching non-empty audio by size and SHA-256, and distinct candidate paths. This applies to files on staging as well as quarantine. A date/service/type match alone no longer authorises replacement on staging. The existing recordings stay in place.
 
-**Read-only findings and expected retry outcomes.** All three runs remain failed. No links or statuses have been repaired by hand. Recheck the candidate at publication because a retry can produce different bytes.
+**Read-only findings and expected retry outcomes.** At the pause all three runs were failed. No links or statuses have been repaired by hand. Recheck the candidate at publication because a retry can produce different bytes.
 
 | Run | Section → sermon | Evidence and expected result |
 |---|---|---|
@@ -226,7 +266,7 @@ The follow-up preserves a previous talk link across uniquely overlapping reclass
 
 Eight more talks could require review if approved. Five are queued (1348, 1339, 964, 1049, 1242) and three await dispatch (1270, 1028, 1167). Five additional unlinked matches have files on staging (1229, 964, two on 1243 and one on 1064). These are exposures, not confirmed review counts.
 
-**Recovery remains pending.** Local files in `storage/scratch/talk-types-unassessed-20261220/` include `runs-before-pass.json`, `pass.log`, `talk-audit.csv`, `check.json` and `recover.py`. Running the script without arguments only reports state. When processing is requested, use one `--execute` phase at a time and inspect the result before proceeding.
+**Earlier recovery procedure, now complete.** Local files in `storage/scratch/talk-types-unassessed-20261220/` include `runs-before-pass.json`, `pass.log`, `talk-audit.csv`, `check.json` and `recover.py`. Running the script without arguments only reports state. When processing is requested, use one `--execute` phase at a time and inspect the result before proceeding.
 
 1. `pilot` retries 1317 on a separate queue while the 13 jobs stay paused. Verify completion, the held candidate, original files and songs.
 2. `recover` retries 1351 and 1367 in isolation. Verify both original sermon IDs, new quarantined paths and retained originals.

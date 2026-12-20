@@ -20,11 +20,15 @@ touched `.env` or production data. It is a running list, not a complete audit.
 
 ## How to use this index
 
+**Historic import, 20 December.** Start with the [readiness audit and completion checklist](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16).
+The last video round is closed. Check production and catalogue differences first.
+The December review recount supersedes earlier backlog figures. No further whole-video pass.
+
 **Post-round service review (2026-12-09).** The [service review backlog plan](SERVICE-REVIEW-BACKLOG-2026-12-09.md) owns the weekly pipeline and workbench changes to bring the local backlog of 1,948 attention entries below 100 outstanding human decisions. Its follow-on, [remove the old item sync](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md), routes livestream runs and admin saves through the evidence projector so that no new item is written without evidence.
 
 **Historic work (reconciled 2026-11-06):** start with the
-[video worklist](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md) for the next local
-round, or the [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16)
+[video worklist](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md) for post-round
+acceptance, or the [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16)
 for production convergence. The six documents have distinct responsibilities:
 
 | Document | Owns |

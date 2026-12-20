@@ -1,12 +1,10 @@
 # Historic Video Defect Discovery and Acceptance Plan
 
-**Current worklist — reconciled from recorded evidence 2026-11-06.** The 11-02/03 round and
-its subsequent repair sessions are closed. Later fixes still need pipeline application and
-current-output acceptance. Historic outputs remain quarantined; no release batch is authorised.
-Weekly processing stays paused until historic completion (G5/R8, reaffirmed 11-06).
+**20 December 2026.** The last video round closed on 9 December. Start at
+[programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16) and §4.0 below.
+Only named repairs remain in scope. Earlier pre-freeze instructions are historical.
+Weekly processing remains paused. No release is authorised.
 
-**The next round is meant to be the last corpus-wide one (operator 11-10, G13).** §4.1f is the
-checklist that makes that possible; nothing freezes until each of its rows is done or disposed of.
 **Weekly runs on production with the OpenAI Whisper API (operator 11-16, R13)**, so the checklist
 now also proves the rules on that backend (rows 9–15). Since 11-20 (R21) the production
 backend's measurement runs after the round, on whisper-1's replacement, before the weekly take-over.
@@ -153,10 +151,34 @@ records the full-decode and complementary-media checks, their limits and what mu
 
 ### 4.0 Round status
 
-No round is active or newly authorised by this plan. Finish and measure the chosen repairs,
-close §4.1f's last-round checklist, then follow the round runbook for freeze, preflight, staged
-start and closure. Do not reuse old
-423-run/15-import routing lists without reconciliation.
+**Post-round audit, 20 December.** §5 records the final dispatch. The following local
+counts cover all operations, including earlier attempts. They cannot be compared directly
+with that dispatch or used as export membership.
+
+| Historic operation | Completed logs | Failed logs |
+|---|---:|---:|
+| 2 | 5 | 4 |
+| 3 | 24 | 6 |
+| 4 | 378 | 53 |
+| 5 | 1 | 0 |
+| Total | 408 | 63 |
+
+**Current membership check.** Applying the inventory's `notSuperseded()` scope gives
+399 completed and 57 failed historic logs. The 117 stopped logs in the inventory comprise
+these 57 plus 60 outside historic operations. Do not add the two lists together.
+
+- [x] Exclude superseded failures 931, 934, 935, 937, 959 and 1374 from the worklist.
+  This removes both projection failures and the RMS failure. Do not retry them.
+- [x] Of the 57, 56 are manual reviews. Keep 1145 (no qualifying speech) excluded, along
+  with 882 and 904 outside the historic operations.
+- [ ] Check the remaining **55 review stops** against prior decisions and current membership
+  via §4.8. There are 32 sermon composition, 17 ensemble, 3 section content holds,
+  2 structure validation and 1 multiple-block case. These overlap section questions.
+- [x] 1332 remains recorded as an extraction failure. The §4.8 source ruling stands.
+  Keep the earlier cut and do not retry.
+- [ ] Work through current in-scope holds via §4.8, then W15 and §§4.3–4.6 for acceptance.
+  Recheck the [service inventory](SERVICE-REVIEW-BACKLOG-2026-12-09.md) after each group.
+  Do not repeat W14. Confirm the separate audio operation under G17.
 
 ### 4.1 Current processing work
 
@@ -3097,7 +3119,7 @@ production hardware/backends or direct-upload modes. The old mode-by-mode invent
 in the [record](../archived-plans/HISTORIC-VIDEO-EXECUTION-RECORD-THROUGH-2026-10-29.md#42-regular-uploads-are-the-lasting-outcome), not current runtime proof.
 
 - [ ] **Where weekly runs is ruled (11-16, register R13): production, transcribing with the OpenAI
-  Whisper API.** The backend comparison and the trial on fresh services moved before the freeze
+  Whisper API.** Follow R21 for the post-round comparison and R16 for the fresh trial
   (§4.1f rows 9 and 10). Still owed here, on the server at take-over: the actual classifier
   capacity, models, encoder, worker settings and speaker-off state.
 - [ ] Make consequential review journeys usable in admin: edge questions, content-hold release,
@@ -3351,9 +3373,9 @@ of; 1332 (retry or accept the short source) and 1305 (single-run re-extract) are
 
 | Decision | Recorded status / next evidence |
 |---|---|
-| Last-round readiness | **11-29: no freeze yet.** Version 17 bumped; W8 closed; order W18 re-run → edge pass (450) → replay/inventory → W13 → freeze; both runs prepared, blocked on the Staging drive. **11-17:** Work packages W1–W13 in §4.1f stand between here and the freeze; the row table there gives each row's state. HEAD is red in CI (W1); production aligned timing (W3), the whisper-1 measurement (W4), and the pre-freeze acceptance and fresh trial (W9) have not started. The W10 server visit captured the census and dump, with acceptance held at the seed gate. Earlier record: §4.1f, added 11-10: eight rows open. Reconciled against the code 11-11/12: rows 7 and 8 have their decisions (T8, T9, C7); row 5 is ruled (A5, P6) with two small builds owed; row 3's answer preservation and operator-end guard are built and committed (`a6abce118`, `8f523439f`). **The operator authorised the edge evidence pass on 11-12 if it takes under eight hours.** Most of the rest of row 3 waits on it. No freeze until each is done or disposed of. **11-16:** rows 4, 5 and 8 are done apart from named runs (944's replacement, 954, 1019, 1380, 945's review); row 1's replay passed on `9ec03a526` and is owed again on the candidate; row 2 has not started; row 3 still owes RA3's hold check and a disposition for RA4 and RA5; row 6 waits on the push and the server visit. Rows 9–15 were added 11-16 (weekly backend under R13, fresh-services trial under R14, CI-validated revision, twice-derived windows, missing songs, round measurements, pending production actions). |
+| Last-round readiness | Superseded by the 9 December closure. Use §4.0 for remaining work. |
 | Processing | **12-09: the last round is finished and closed (166 completed, 48 held, 1332 failed); no further corpus-wide dispatch. Held runs are answered through the routine review pages (§4.8); repairs on named runs only (§4.6).** Earlier: November round and named repairs closed. K19 reach-back built and ruled 11-06, not yet applied; it and the other later built fixes need the measured routes and output checks above. No new dispatch authority. |
-| Content acceptance | Incomplete. Ten stale main generations require verified recovery; other coverage, content and editorial obligations are in the audit ledger. The old 21-container-path incident is resolved, not an outstanding loss. |
+| Content acceptance | Incomplete. Recheck the earlier ten stale main generations against current hashes; other coverage, content and editorial obligations are in the audit ledger. The old 21-container-path incident is resolved, not an outstanding loss. |
 | Production convergence and delivery | Fresh programme census, rehearsal and destination verification still required. |
 | Public release | No batch authorised; programme §8 owns the separate act. |
 | Weekly processing | Paused until historic completion, explicitly reaffirmed 11-06. |

@@ -1,13 +1,10 @@
 # Historic Import: Incremental Convergence Plan
 
-> **Programme handoff — reconciled 2026-11-06:** the November video round and named repair
-> sessions are closed. Later fixes and the pending start trial remain in video §§4.1a–c;
-> current-output acceptance remains with the audit §7. Detailed execution history is archived.
-> Nothing historic has been publicly released. G10–G11/§8.4 decide the audience/content policy;
-> production enforcement and each exact release batch still require verification.
-> Weekly stays paused until historic completion (G5/R8, reaffirmed 11-06). Minimise manual
-> review under G7/Q15; reuse evidence and bound repeated work under G8.
->
+> **20 December 2026.** Start at [§0.4](#04-getting-production-complete-the-map-2026-10-16).
+> The final video round closed on 9 December. Production readiness remains unproved.
+> This audit covered local state and saved production evidence. No live production check,
+> import, release or weekly restart took place. Earlier status notes are dated evidence.
+
 > **Status (2026-08-14): plan of record for the whole historic-import programme.** This plan
 > supersedes the executable content of the three prior authorities, now archived:
 > [final import readiness](../archived-plans/HISTORIC-ARCHIVE-FINAL-IMPORT-READINESS-2026-08-07.md)
@@ -49,7 +46,7 @@
 | 1 | Email/OpenLP settlement | Completed 08-24 in rehearsal: 553 approved Email sources / 539 identities / 20 approved holds; 614 OpenLP includes. Both lanes reconciled with zero unexplained/unstaged membership. Residual cross-source proposals are not parser corpus defects. |
 | 2 | Round authority and corroboration provenance | Completed 08-25/26: exact manifest/plan/operation bindings, resume and notification containment; historic video grade carried end to end. Retain tests; no rebuild owed. |
 | 3 | Video calibration and source freeze | Completed; accepted model decisions and manifest revisions are preserved in the [evidence snapshot](../archived-plans/HISTORIC-PROGRAMME-EXECUTION-RECORD-THROUGH-2026-10-29.md). Do not restart six-service calibration from its old instructions. |
-| 4 | Video processing and acceptance | [Video worklist](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md) owns the next round and acceptance status; closed November processing does not certify later changed outputs. |
+| 4 | Video processing and acceptance | [Video worklist](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md) owns post-round acceptance; closed November processing does not certify later changed outputs. |
 | 5 | Production census and current-era sources | §0.4 owns identity comparison; IC4 owns evidence back-fill on a fresh production count. |
 | 6 | Convergence and hymn lane | Re-census after accepted full-grade video, resolve proposal classes and catalogue dependencies, regenerate IC6's exact apply artifact. |
 | 7 | Apply, release and closeout | §§7–8 govern each production round and separately signed era release; IC8 follows closure and the repair-route decision. |
@@ -74,56 +71,99 @@ round evidence pack may be a reviewed collection of existing JSON reports with t
 
 ### 0.4 Getting production complete: the map (2026-10-16)
 
-**No lane has reached production yet.** Email and OpenLP were settled in a rehearsal database
-(row 1), video is still being repaired locally, and rows 6–8 have not started. This machine's
-database was built here, not restored from production (operator, 2026-09-08). Production holds
-content the local graph has never seen: some 2014–2019 sermons exist only there (operator,
-2026-10-16), and so do whatever weekly services were processed there.
+**Readiness audit, 20 December 2026. Hold production apply, release and weekly restart.**
+This checklist supersedes earlier sequencing and counts. The heading date preserves existing links.
+The local tree at `4a09b8a2a` includes uncommitted publication and audio changes. Its results
+cannot be attributed to the commit alone. No current production manifest, full rehearsal or
+release receipt was verified. Reuse prior evidence where inputs and outputs still match.
 
-**What "done" means.** Production holds every lane's converged state, the eras are released by
-signed batches or explicitly held, and weekly processing has taken over. The operator ruled on
-2026-10-16 that weekly takes over "whenever historic import is done".
-**Reaffirmed 2026-11-06:** the operator rejected early weekly resumption. Weekly stays paused;
-the outcome review does not decouple it from historic completion.
+**First session back.** Establish the production baseline and catalogue differences (1–2)
+before finalising more service reviews. In parallel with that investigation, inventory the
+audio archive evidence (3). Start with reads. No blanket reprocessing or queue restart.
 
-**Working definition of the historic import being done** (still to verify at closeout):
-- the last historic production round is applied;
-- every era is released or explicitly held;
-- the weekly-resumption canary has passed on production (video plan §4.2).
+#### Completed and reusable
 
-| Step | Lane | Production today | Next step | Where |
-|---|---|---|---|---|
-| 0 | **Production census** | **Measured 2026-10-17** (checksummed export held locally: 704 sermons, 381 of them 2014–2019, 3 services, 41 items; four of the five audits ran). Compared locally 11-14 (`storage/scratch/row6-compare-20261114-wp24/`, unverified by the operator): 347 members create, 76 match a production sermon, none leaves the round; dispositions wait on eight operator questions; the importer cannot yet bind a run to a production sermon. Still owed: a refresh for changes since 10-17, audio hashes, the current song catalogue and a database dump for the rehearsal. Earlier text: never measured against the local graph | Read-only, on the server. The GitHub production-audit channel has never worked: its environment has no secrets. See below. | This section |
-| 1 | Deploy and pending actions | Last reconciled 2026-10-16; current production revision and action statuses require a fresh check | Compare the deployed revision and production settings with `PROD-ACTIONS-PENDING.md`; apply each still-relevant action in its order. Speaker identification stays off for historic processing. | [PROD-ACTIONS-PENDING](PROD-ACTIONS-PENDING.md) |
-| 2 | Email and OpenLP | Settled in rehearsal on 08-24; 223 services uncorroborated and 135 disagreeing | Re-run membership and the proposal census after the video re-census, settle the two classes, rehearse on a production copy, apply (RG-B) | Rows 1, 8; §7 |
-| 3 | Video, 2020-03-22 to 2026-08-23 | Nothing historic there | Accepted runs exported as bundles by era and applied quarantined, then released by signed era batches | Video plan §4.5; §7–§8 |
-| 4 | Hymn workbook | Apply artifact stale | Regenerate against the converged corpus and apply once | Row 7 |
-| 5 | Current-era evidence back-fill | Based on a production count from 08-09 | `audit:service-evidence-coverage` on production, recover real sources | Row 6 |
-| 6 | Legacy sermon transcripts, 2003–2019 | 1 of 808 local legacy sermons has a transcript; the 2014–2019 sermons on production are uncounted | **Decided 2026-10-17**, production-only sermons included; planned, run after the historic import. Membership comes from step 0's export. | Video plan §4.7 |
-| 7 | Weekly takes over | Paused since 2026-09-14; never ran consistently on production | Weekly-resumption canary, then the services from 2026-08-30 onward, oldest first | Video plan §4.2 |
-| 8 | IC8 retirement | — | Only after the long-term repair route for historic media is decided | Video plan §4.6; IC8 |
+- The source selection and August Email/OpenLP settlement stand (§0.1). W10 on 2–3 December
+  refreshed the production census, restored a dump and inventoried 704 sermons. The export
+  included 804 hashed assets and 35 missing transcript paths. See
+  `storage/scratch/deploy-readiness-20261116-wp58/w10-20261202/report.md`.
+- The isolated copies took 553 approved Email entries and 614 OpenLP archives. Both sampled
+  services passed quarantined apply, exact audit and replay under projection policy 7.
+  December 3 evening created 49 quarantine assets and October 29 morning created 43 after
+  an alias correction. Both samples used automatic finalisation. The contested manual path
+  still needs proof. See [video §4.1f, W10](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md).
+- The final video dispatch is closed. All 34 subsequent recut runs completed locally.
+  Across all non-null historic operation IDs, local publication state was quarantined for
+  all 652 Sermon rows (including talks) and 1,621 SongVideo rows. These are database counts,
+  not distinct accepted outputs or a file integrity check.
 
-**Step 0, the production census.** Run on the server, read-only:
-1. Run `audit:sermon-assets`, `audit:section-assets`, `audit:service-evidence-coverage`,
-   `service-tracking:audit-convergence` and `service-tracking:audit-source-revision-lineages`.
-2. Export production's identities (sermons by date, service and source; services and their items;
-   song videos; speaker profiles). This needs a small read-only export command.
-3. Compare them with the local graph.
+#### Remaining work in dependency order
 
-The census decides, for every production row, whether a round will create it, enrich it or leave it
-alone. It names the production-only content (the 2014–2019 sermons, weekly services processed
-there) that no historic round may overwrite or duplicate.
+1. [ ] **Refresh production facts.** Compare the live revision, migrations, effective configuration,
+   workers and queues with [pending production actions](PROD-ACTIONS-PENDING.md). The 17 December
+   deployment supersedes the W10 image. Refresh the read-only `historic-import:production-census`,
+   song catalogue and isolated restore. Run `audit:sermon-assets`, `audit:section-assets`,
+   `audit:service-evidence-coverage`, `service-tracking:audit-convergence` and
+   `service-tracking:audit-source-revision-lineages`. Compare with W10. Account for
+   production-only sermons, especially 2014–19, and weekly services. Recheck IC4 coverage and
+   obtain missing authoritative sources. Preserve richer incumbent metadata and media.
+2. [ ] **Make the source evidence agree on copies.** W10 found 41 of 450 differing evidence sets,
+   each with a catalogue difference. Check canonical keys, the song 587 alias “What a Faithful God
+   Have I”, local additions 1162–1169 and subsequent changes. All eight rows exist locally.
+   Rehearse Email then OpenLP with identical approved inputs and catalogue on both sides.
+   Compare active revision hashes by identity before recording decisions. Explain or hold every
+   remaining difference. Recount the earlier 434 planned and 16 recording-only services and
+   215 pre-alias conflicts. Create only genuinely missing recording-only rows via bound Bundle A.
+   Prove a conflicting review survives export, apply, exact audit and unchanged replay.
+3. [ ] **Account for the separate 2003–13 audio operation.** G17 requires its own membership,
+   revision, measurements and rollback. The [audio plan](AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md) and local
+   `audio-only-20261118/stage-d/` show a 40-service held-out selection. No Stage D completion
+   receipt was located there. Locate the isolated run ledger and check coverage against the
+   video freeze before deciding what remains. Obtain an explicit disposition for missing work
+   or revision differences. Do not infer completion from the video close or dispatch again
+   from this checklist. Apply G20 to incumbent replacements.
+4. [ ] **Settle membership and quality.** Use the [review recount](SERVICE-REVIEW-BACKLOG-2026-12-09.md)
+   and video §§4.3–4.8. Reconcile stopped runs, exclusions, superseded attempts, service merges
+   and approval holds against exact membership. Use existing workbench decisions and named
+   repairs only. Verify R15, current output generations with hashes, custody, thumbnails,
+   speaker and editorial checks, song acceptance and the [audit §7 ledger](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md).
+   Record accepted and held outputs with reasons by era. The review target alone cannot admit
+   a batch. Validate and commit the intended code separately before relying on its revision.
+5. [ ] **Rehearse the exact destination changes.** Rebuild create/enrich/leave/hold bindings.
+   W10 listed 365 creates, 82 enrich candidates, correction 703, 63 unchanged and holds
+   718/720/726/764 in the video era. Recheck disputed voices and aliases before binding.
+   Archive production originals before replacing public cuts (production action 8).
+   Exercise backup recovery, quarantine apply, exact audit and no-op replay on the restored
+   copy with the final manifests. Regenerate the hymn reconciliation on that converged copy.
+6. [ ] **Apply under §7, then decide release under §8.** With approved manifests, RG-B checks
+   and a fresh backup per round, apply Email/OpenLP first, media by accepted era, then the hymn
+   lane once IC6 is satisfied. Audit each round before proceeding. Verify audience controls,
+   sign each exact release batch separately, observe destination playback and access, and
+   explicitly hold every unreleased remainder. Record evidence and outstanding exceptions.
+7. [ ] **Prove weekly take-over.** Preserve originals from 30 August 2026 onward. Resolve
+   production actions 1–4, 9 and 10 in their stated order, including wrong recordings before
+   voice enrolment and shadow validation before enforcement. Verify actual provider, model
+   migration and worker capacity (video §4.2, R21). After historic disposition, run the W17
+   production canary through ordinary upload, check completeness, errors, cost and review
+   effort, then resume weekly and process the backlog oldest first. Complete IC8 only after
+   confirming the retained single-run repair and recovery routes.
 
-**The census and one small era rehearsal come before the last video round's freeze (11-10,
-video plan §4.1f row 6).** Production's own content can change the round's membership, and the
-media export and quarantined apply have never been rehearsed end to end. Also compare the song
-catalogues: clips bind local song IDs and an OpenLP merge re-binds nothing. Neither step publishes
-or mutates production; the rehearsal runs on a production copy.
+#### Decisions, software and deferrals
 
-Prepare the read-only census early. Agents compare identities and prepare create/enrich/leave-alone
-exceptions; verify cross-date/title duplicates, richer incumbent metadata and service/media links.
-Rehearse against a production copy before apply. The [audit §0](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md#0-wider-release-confidence-and-who-does-the-checks-2026-10-29)
-owns quality/delivery checks and agent-first escalation; this programme owns production authority.
+- **Operator decisions** cover contested identities, unavailable evidence, consequential content
+  and publication questions, exceptions to the frozen audio operation and exact release batches.
+  Existing audience rulings stand. A held item needs an explicit disposition and owner.
+- **Known implementation gap** remains IC6/F60. The importer consumes the date-only XLSX.
+  Verify or build and test a bound route for known-service JSON rows before hymn apply.
+  Catalogue parity and manual replay are outstanding proofs. Diagnose a reproducible failure
+  before commissioning further pipeline changes.
+- **Defer** general song-edge tuning, wider detached-talk matching and optional workflow
+  improvements. Legacy transcript enrichment follows take-over (§6). The 2003–13 audio
+  operation above is separate. Keep the deferred second master copy and cleanup restrictions
+  visible under video §4.6.
+
+**Done** means the last production round is audited, every era released or explicitly held
+and the production weekly canary passed. A clean local queue is insufficient.
 
 ## 1. Goal and value
 
