@@ -217,7 +217,7 @@ class ServiceSectionSyncService
 
                         $payload = array_merge(
                             $payload,
-                            $this->supersededReplacementPayload($existing, $payload)
+                            $this->supersededReplacementPayload($existing, $payload, isset($movedSections[$index]))
                         );
                     } else {
                         $payload['metadata'] = $this->mergeExistingMetadata($existing, $payload['metadata']);
@@ -534,16 +534,23 @@ class ServiceSectionSyncService
      * }  $incomingPayload
      * @return array<string, mixed>
      */
-    private function supersededReplacementPayload(ServiceSection $existing, array $incomingPayload): array
+    private function supersededReplacementPayload(ServiceSection $existing, array $incomingPayload, bool $pairedByOverlap): array
     {
         $now = CarbonImmutable::now();
         $previousSignature = $this->buildSignatureFromExisting($existing);
         $nextSignature = $this->buildSignatureFromPayload($incomingPayload);
+        // Only the unique overlap pairing follows a talk. Position alone can pair it with
+        // a different talk, a reading, or one side of a split.
+        $previousTalk = $pairedByOverlap && $existing->section_type === ServiceSectionType::ShortTalk
+            ? ($existing->published_sermon_id ?? $existing->metadata?->raw['superseded']['previous_published_sermon_id'] ?? null)
+            : null;
         $supersedeMetadata = [
             'at' => $now->toIso8601String(),
             'previous_signature' => $previousSignature,
             'next_signature' => $nextSignature,
-            'previous_published_sermon_id' => $existing->published_sermon_id,
+            'previous_published_sermon_id' => $existing->section_type === ServiceSectionType::ShortTalk
+                ? $previousTalk
+                : $existing->published_sermon_id,
         ];
 
         $isPublishableType = $this->isPublishableType($incomingPayload['section_type']);

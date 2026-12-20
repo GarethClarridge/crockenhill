@@ -130,6 +130,78 @@ class PublishedCandidateCustodyTest extends TestCase
     }
 
     #[Test]
+    #[TestWith([true, 'original', true])]
+    #[TestWith([false, 'original', true])]
+    #[TestWith([false, 'modified', false])]
+    #[TestWith([false, 'modified', false, 'same_section'])]
+    #[TestWith([true, 'original', true, 'same_section'])]
+    #[TestWith([false, 'original', false, 'other_operation'])]
+    #[TestWith([true, 'original', false, 'ambiguous'])]
+    #[TestWith([true, 'original', false, 'claimed'])]
+    #[TestWith([false, 'original', false, 'other_run'])]
+    public function a_detached_historic_talk_needs_unique_matching_audio_before_rebinding(
+        bool $promoted, string $audio, bool $recover, string $scenario = 'ordinary'
+    ): void {
+        [$log, $old] = $this->talk('first video', 'original', (string) Str::uuid());
+        app(TalkPublicationHandler::class)->publish($old);
+        $first = Sermon::findOrFail($old->fresh()->published_sermon_id);
+        if ($promoted) {
+            app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+        }
+        $first->refresh();
+        $next = $old->fresh();
+        if ($scenario !== 'same_section') {
+            $old->delete();
+            $next = $old->replicate();
+        }
+        $next->published_sermon_id = null;
+        $next->published_at = null;
+        $next->publication_status = ServiceSectionPublicationStatus::Approved;
+        $next->save();
+        $next = $this->recut($log, $next, 'new video', $audio, null);
+        if ($scenario === 'ambiguous') {
+            $duplicate = $first->replicate();
+            $duplicate->slug = 'another-talk';
+            $duplicate->save();
+        } elseif ($scenario === 'claimed') {
+            ServiceSection::factory()->create([
+                'media_processing_log_id' => $log->id,
+                'section_order' => $next->section_order + 1,
+                'section_type' => ServiceSectionType::ShortTalk,
+                'metadata' => ['superseded' => ['previous_published_sermon_id' => $first->id]],
+            ]);
+        } elseif ($scenario === 'other_operation') {
+            $first->update(['historic_import_operation_id' => $this->createHistoricImportOperation()->id]);
+        } elseif ($scenario === 'other_run') {
+            $first->update(['livestream_processing_id' => MediaProcessingLog::factory()->livestream()->create()->processing_id]);
+        }
+
+        app()->call([new PublishApprovedServiceSection($next->id), 'handle']);
+
+        $next->refresh();
+        $this->assertSame($recover ? $first->id : null, $next->published_sermon_id);
+        $this->assertSame(! $recover, $next->needs_manual_review);
+        $this->assertSame('first video', Storage::disk($first->asset_disk)->get($first->video_file_path));
+        $this->assertSame('original', Storage::disk($first->asset_disk)->get($first->audio_file_path));
+        if (! $recover) {
+            $this->assertSame($first->video_file_path, $first->fresh()->video_file_path);
+            $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $next->publication_status);
+            if ($scenario === 'same_section' || $scenario === 'ordinary') {
+                app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+                $this->assertSame('first video', Storage::disk('historic_quarantine')->get($first->video_file_path));
+                $this->assertSame('new video', Storage::disk('historic_quarantine')->get($next->fresh()->extracted_video_path));
+            }
+
+            return;
+        }
+
+        $this->assertStringContainsString('/'.$next->id.'/'.$next->metadata->raw['publication_candidate_extraction']['candidate_id'].'/', $next->extracted_video_path);
+        app(HistoricAssetPromotion::class)->promoteRun($log->fresh());
+        $this->assertSame('new video', Storage::disk('historic_quarantine')->get($first->fresh()->video_file_path));
+        $this->assertSame(1, Sermon::query()->count());
+    }
+
+    #[Test]
     public function an_unlinked_quarantined_talk_holds_the_recut_for_review_without_failing_promotion(): void
     {
         [$log, $section] = $this->talk('round video', 'round audio', (string) Str::uuid());

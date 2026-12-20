@@ -110,8 +110,10 @@ class SermonCreationService
         $service = $options->service ?? $this->extractServiceType($processingLog, $options->originalFilename);
 
         $existing = $this->findSectionTalk($options)
-            ?? $this->findBoundSermon($processingLog, $options, $sermonDate, $service)
-            ?? $this->findByDateServiceAndType($sermonDate, $service, $options);
+            ?? $this->findBoundSermon($processingLog, $options, $sermonDate, $service);
+
+        $matchedByOccasion = $existing === null;
+        $existing ??= $this->findByDateServiceAndType($sermonDate, $service, $options);
 
         if (blank($existing)) {
             $sermon = $this->createFresh($processingLog, $options, $sermonDate, $service);
@@ -129,6 +131,13 @@ class SermonCreationService
         if ($recordOwnership) {
             $existing = Sermon::query()->lockForUpdate()->findOrFail($existing->id);
             $this->recordIncumbent($existing, $processingLog);
+        }
+
+        // The occasion alone never authorises replacing an unlinked historic talk, even
+        // when its files are still on the same staging disk as the new candidate.
+        if ($matchedByOccasion && $options->publishingSection?->section_type === ServiceSectionType::ShortTalk
+            && $existing->asset_disk !== null && $existing->asset_disk === config('media-processing.storage.historic_staging_disk')) {
+            throw new MediaCustodyMismatch("Sermon {$existing->id} has no verified link to this talk; refusing media replacement.");
         }
 
         $this->assertNotSeeded($existing);

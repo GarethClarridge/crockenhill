@@ -95,6 +95,18 @@ final class PublicationCandidate
         return is_array($digest) && ($digest['size'] ?? null) === $bytes['size'] && ($digest['sha256'] ?? null) === $bytes['sha256'];
     }
 
+    public static function matchesTalkAudio(ServiceSection $section, Sermon $talk): bool
+    {
+        if (! $section->extracted_audio_path || ! $talk->asset_disk || ! $talk->audio_file_path) {
+            return false;
+        }
+
+        $audio = self::digestOf($section->extractedAssetDisk(), $section->extracted_audio_path);
+
+        return $audio !== null && $audio['size'] > 0
+            && $audio === self::digestOf($talk->asset_disk, $talk->audio_file_path);
+    }
+
     /** @return array{size: int, sha256: string}|null */
     private static function digestOf(string $disk, string $path): ?array
     {
@@ -292,8 +304,15 @@ final class PublicationCandidate
 
         $video = $keptTalk?->video_file_path;
 
-        return is_string($video)
-            && preg_match('#^sermons/sections/'.$section->id.'/[0-9a-f-]{36}/#', $video) === 1;
+        if (! is_string($video) || ! preg_match('#^sermons/sections/(\d+)/([0-9a-f-]{36})/#', $video, $match)) {
+            return false;
+        }
+
+        // A verified reattachment can move the talk to a newly allocated section.
+        return (int) $match[1] === $section->id
+            || ($section->published_sermon_id === $keptTalk->id
+                && $keptTalk->livestream_processing_id === $section->processingLog->processing_id
+                && Str::isUuid($match[2]));
     }
 
     public static function id(ServiceSection $section): ?string

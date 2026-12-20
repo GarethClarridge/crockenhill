@@ -210,15 +210,30 @@ What remains (128 sections):
 
 Across the 34 runs: 97 songs are published (7 of them now ineligible as played recordings or with no plan song), 20 eligible songs are not yet prepared, 4 await approval, and 20 unpublished songs are played recordings or unmatched. The 20 unprepared songs are extra yield from a full pass. **Measured cost per run: about 5.5 minutes** (2.2 for edges, 3.3 for the recut, with two clips cut).
 
-**Full pass stopped, 20 December 11:5x UTC.** `pass.sh` prepared edges on 24 of the 33 runs (average 92 s, no failures) and dispatched 23 recuts. The script was then stopped and `historic-ffmpeg` paused, with **14 recut jobs held** (`queue:continue redis:historic-ffmpeg` resumes them; `pass.log` lists the dispatched runs). Snapshot: `runs-before-pass.json`.
+**Full pass paused, 20 December.** The pilot (1360) is separate. Of the other 33 runs, 24 finished edge preparation (average 92 s, no failures). The dispatch log, Redis payloads and nested job records account for all 23 dispatches. Seven completed successfully, three failed and **13 remain held on `historic-ffmpeg`**. Ten runs still need dispatch. Run 1059 already has edges and the other nine need preparation. This corrects the initial estimate of 14 held. Do not rerun `pass.sh` from the beginning.
 
-- **Fault.** On runs 1317, 1351 and 1367, talks that had just been named (501410, 501061, 4576) were judged eligible and approved, and `PublishApprovedServiceSection` ran. Each talk already has a talk sermon from the final round (1357, 1423, 1424) owned by `historic_quarantine`. Publication refused with "refusing media replacement from historic_staging", and **the run was marked `failed`**.
-- Songs on the same runs went the right way: they were "promoted to private quarantine".
-- Runs 982, 1007, 1318, 1321 and 1334 also hold a quarantined talk sermon but completed normally. A failure therefore also needs the re-cut talk to be approved. How many of the 14 held runs (plus the 9 not yet dispatched: 1059 has edges, 1270–1129 have none) would fail is not measured.
-- **Needed before resuming:**
-  1. A reproducing test, then a fix, so a re-cut talk whose sermon is in historic quarantine is promoted into quarantine (as songs are) or held for review, not refused.
-  2. A refused section publish should not fail the whole run.
-  3. Return the three runs to `completed` through the pipeline after the fix.
+**Cause and fix.** Classification refreshes on 18 December detached three published talks. Automatic approval then found the previous sermon by date, service and type. The custody check refused to replace quarantined media from staging, which failed the entire chain. Commit `30a82d17d` moved the check ahead of file copies and returns custody refusals to pending approval with manual review, allowing promotion and cleanup to continue. Verify song promotion during recovery too. Song video 1838 on run 1367 was still on staging at the snapshot.
+
+The follow-up preserves a previous talk link across uniquely overlapping reclassifications. A reused position, split or merge cannot transfer that link. For detached historic talks, automatic recovery requires one unclaimed quarantined sermon of the same run, import operation, date, service and talk type, matching non-empty audio by size and SHA-256, and distinct candidate paths. This applies to files on staging as well as quarantine. A date/service/type match alone no longer authorises replacement on staging. The existing recordings stay in place.
+
+**Read-only findings and expected retry outcomes.** All three runs remain failed. No links or statuses have been repaired by hand. Recheck the candidate at publication because a retry can produce different bytes.
+
+| Run | Section → sermon | Evidence and expected result |
+|---|---|---|
+| 1317 | 501410 → 1357 | Former section 4028 now holds a reading. The new Lord Shaftesbury cut ends at 933.120 s instead of 1220.590 s. Audio differs. Hold for review and preserve the original. |
+| 1351 | 501061 → 1423 | Former section 4430 was removed. Remembering has identical audio. Expect reattachment and promotion to quarantine. |
+| 1367 | 4576 → 1424 | A later refresh lost the prior ID on the same section. Persecuted servants of God has identical audio. Expect reattachment and promotion to quarantine. |
+
+Eight more talks could require review if approved. Five are queued (1348, 1339, 964, 1049, 1242) and three await dispatch (1270, 1028, 1167). Five additional unlinked matches have files on staging (1229, 964, two on 1243 and one on 1064). These are exposures, not confirmed review counts.
+
+**Recovery remains pending.** Local files in `storage/scratch/talk-types-unassessed-20261220/` include `runs-before-pass.json`, `pass.log`, `talk-audit.csv`, `check.json` and `recover.py`. Running the script without arguments only reports state. When processing is requested, use one `--execute` phase at a time and inspect the result before proceeding.
+
+1. `pilot` retries 1317 on a separate queue while the 13 jobs stay paused. Verify completion, the held candidate, original files and songs.
+2. `recover` retries 1351 and 1367 in isolation. Verify both original sermon IDs, new quarantined paths and retained originals.
+3. `held` releases the 13 existing jobs under monitoring and pauses the queue again afterwards.
+4. `remaining` processes the ten undispatched runs, reusing 1059's edges. The script checks prior dispatches, failures and an 8 GiB host reserve.
+
+**Verification before processing.** 302 focused tests passed (1,299 assertions), PHPStan reported no errors, and Pint passed. Ten recovery simulations passed. The full suite was deferred to protect the Redis pause. End-to-end recovery on the local recordings is still unverified.
 
 Two follow-ups are open:
 

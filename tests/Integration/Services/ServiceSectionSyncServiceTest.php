@@ -404,6 +404,29 @@ class ServiceSectionSyncServiceTest extends TestCase
     }
 
     #[Test]
+    public function a_prior_talk_link_follows_unique_overlap_but_never_a_reused_position(): void
+    {
+        $log = MediaProcessingLog::factory()->livestream()->create();
+        $sermon = Sermon::factory()->create();
+        $talk = ServiceSection::factory()->create([
+            'media_processing_log_id' => $log->id,
+            'section_type' => ServiceSectionType::ShortTalk,
+            'section_order' => 1,
+            'start_time' => 60.0,
+            'end_time' => 180.0,
+            'metadata' => ['superseded' => ['previous_published_sermon_id' => $sermon->id]],
+        ]);
+
+        foreach ([185.0, 190.0] as $end) {
+            $this->service->sync($log, [$this->sectionData(null, 1, 'short_talk', 'Talk', 60.0, $end, $end - 60.0)]);
+            $this->assertSame($sermon->id, $talk->refresh()->metadata->raw['superseded']['previous_published_sermon_id']);
+        }
+
+        $this->service->sync($log, [$this->sectionData(null, 1, 'short_talk', 'Other', 220.0, 340.0, 120.0)]);
+        $this->assertNull($talk->refresh()->metadata->raw['superseded']['previous_published_sermon_id']);
+    }
+
+    #[Test]
     public function a_moved_published_talk_keeps_its_row_and_release_when_a_reading_takes_its_position(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->create();
@@ -533,6 +556,7 @@ class ServiceSectionSyncServiceTest extends TestCase
         $this->assertNull($section->extracted_audio_path);
         $this->assertNull($section->unpublished_expires_at);
         $this->assertArrayHasKey('superseded', $metadata);
+        $this->assertNull($metadata['superseded']['previous_published_sermon_id']);
         $this->assertTrue((bool) ($metadata['publishable_type_after_supersede'] ?? false));
         // The sermon outlives the link and plays from these files, so they stay.
         $this->assertDatabaseHas('sermons', ['id' => $publishedSermon->id]);

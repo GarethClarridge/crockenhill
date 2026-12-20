@@ -9,9 +9,13 @@ use App\Data\SermonCreationOptions;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\AudioProfile;
 use App\Enums\MediaOutputKind;
+use App\Enums\SermonPublicationState;
+use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
+use App\Exceptions\MediaCustodyMismatch;
+use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\ExtractedSectionMediaChecker;
@@ -215,33 +219,42 @@ class TalkPublicationHandler implements SectionPublicationHandler
             throw new \RuntimeException('Talk candidate '.$staleReason.'; prepare the candidate again before publishing');
         }
 
-        // Copy both files, then move the rows and the video's record together; the candidate is
-        // deleted only after that commits, so a failure at any step leaves it to publish again.
+        // Keep the candidate until the new files, their ownership and the output record commit.
         $sourceDisk = $section->extractedAssetDisk();
         $targetDisk = (string) config('media-processing.storage.sermon_disk', config('filesystems.default', 'local'));
-        // A corpus re-run keeps every earlier cut, so each of its candidates publishes to paths of its own,
-        // and so does every later cut of a talk the round left at paths of its own.
-        $keptTalkId = $section->published_sermon_id ?? ($section->metadata?->raw['superseded']['previous_published_sermon_id'] ?? null);
-        $keptTalk = is_int($keptTalkId) ? Sermon::query()->find($keptTalkId) : null;
-        $ownId = PublicationCandidate::talkPublishesToOwnPaths($section, $keptTalk) ? PublicationCandidate::id($section) : null;
-        $replacement = $section->published_sermon_id !== null && isset($sectionMetadata['moved_from']);
-        if ($replacement) {
-            $ownId = PublicationCandidate::id($section);
-            if (! $keptTalk instanceof Sermon || $ownId === null || ! Str::isUuid($ownId)) {
-                throw new \RuntimeException('A replacement needs its original talk and its own candidate paths.');
+        DB::transaction(function () use ($section, $processingLog, $identity, $sourceDisk, $targetDisk, $videoPath, $audioPath, $sectionMetadata): void {
+            // A corpus re-run keeps every earlier cut, so each of its candidates publishes to paths of its own,
+            // and so does every later cut of a talk the round left at paths of its own.
+            $keptTalkId = $section->published_sermon_id ?? ($section->metadata?->raw['superseded']['previous_published_sermon_id'] ?? null);
+            $keptTalk = is_int($keptTalkId) ? Sermon::query()->find($keptTalkId) : null;
+            $recovered = $keptTalkId === null ? $this->recoverDetachedTalk($section, $identity['date'], $identity['service']) : null;
+            if ($recovered !== null) {
+                $keptTalk = $recovered;
+                $section->published_sermon_id = $recovered->id;
             }
-        }
-        $publishedVideoPath = $videoPath === null ? null : 'sermons/sections/'.$section->id
-            .($ownId === null ? '' : '/'.$ownId)
-            .'/video.'.pathinfo($videoPath, PATHINFO_EXTENSION);
-        $publishedAudioPath = 'sermons/audio/'.($ownId === null ? '' : $ownId.'_').basename($audioPath);
+            $ownId = PublicationCandidate::talkPublishesToOwnPaths($section, $keptTalk) ? PublicationCandidate::id($section) : null;
+            $replacement = $recovered === null && $section->published_sermon_id !== null && isset($sectionMetadata['moved_from']);
+            if ($replacement) {
+                $ownId = PublicationCandidate::id($section);
+                if (! $keptTalk instanceof Sermon || $ownId === null || ! Str::isUuid($ownId)) {
+                    throw new \RuntimeException('A replacement needs its original talk and its own candidate paths.');
+                }
+            }
+            $publishedVideoPath = $videoPath === null ? null : 'sermons/sections/'.$section->id
+                .($ownId === null ? '' : '/'.$ownId)
+                .'/video.'.pathinfo($videoPath, PATHINFO_EXTENSION);
+            $publishedAudioPath = 'sermons/audio/'.($ownId === null ? '' : $ownId.'_').basename($audioPath);
 
-        if ($replacement && ($publishedAudioPath === $keptTalk->audio_file_path
-            || ($publishedVideoPath !== null && $publishedVideoPath === $keptTalk->video_file_path))) {
-            throw new \RuntimeException('The replacement would overwrite a released file.');
-        }
+            if ($recovered !== null && ($ownId === null || $publishedAudioPath === $recovered->audio_file_path
+                || ($publishedVideoPath !== null && $publishedVideoPath === $recovered->video_file_path))) {
+                throw new MediaCustodyMismatch('A recovered talk must keep its previous files.');
+            }
 
-        DB::transaction(function () use ($section, $processingLog, $identity, $publishedVideoPath, $publishedAudioPath, $sourceDisk, $targetDisk, $videoPath, $audioPath): void {
+            if ($replacement && ($publishedAudioPath === $keptTalk->audio_file_path
+                || ($publishedVideoPath !== null && $publishedVideoPath === $keptTalk->video_file_path))) {
+                throw new \RuntimeException('The replacement would overwrite a released file.');
+            }
+
             $section->extracted_video_path = $publishedVideoPath;
             $section->extracted_audio_path = $publishedAudioPath;
 
@@ -281,13 +294,57 @@ class TalkPublicationHandler implements SectionPublicationHandler
             $section->published_at = now();
             $section->unpublished_expires_at = null;
             $section->save();
-        });
 
-        foreach ([[$videoPath, $publishedVideoPath], [$audioPath, $publishedAudioPath]] as [$from, $to]) {
-            if ($from !== null && ($sourceDisk !== $targetDisk || $from !== $to)) {
-                DB::afterCommit(static fn () => Storage::disk($sourceDisk)->delete($from));
+            foreach ([[$videoPath, $publishedVideoPath], [$audioPath, $publishedAudioPath]] as [$from, $to]) {
+                if ($from !== null && ($sourceDisk !== $targetDisk || $from !== $to)) {
+                    DB::afterCommit(static fn () => Storage::disk($sourceDisk)->delete($from));
+                }
             }
+        });
+    }
+
+    /** Reclassification may have deleted the old section. Never infer identity from title or position. */
+    private function recoverDetachedTalk(ServiceSection $section, string $date, SermonService $service): ?Sermon
+    {
+        $run = $section->processingLog;
+        if ($section->section_type !== ServiceSectionType::ShortTalk || $run->historic_import_operation_id === null
+            || config('media-processing.storage.sermon_disk') !== config('media-processing.storage.historic_staging_disk')) {
+            return null;
         }
+
+        $run = MediaProcessingLog::query()->lockForUpdate()->findOrFail($run->id);
+        if ($run->historic_import_operation_id === null || isset($run->processing_metadata?->raw['sermon_binding'])) {
+            return null;
+        }
+
+        $matches = Sermon::query()
+            ->where('livestream_processing_id', $run->processing_id)
+            ->where('historic_import_operation_id', $run->historic_import_operation_id)
+            ->where('date', $date)
+            ->where('service', $service)
+            ->where('content_type', $section->publicationTalkType())
+            ->where('publication_state', SermonPublicationState::Quarantined)
+            ->whereIn('asset_disk', [config('media-processing.storage.historic_staging_disk'), config('media-processing.storage.historic_quarantine_disk')])
+            ->whereDoesntHave('publishedServiceSection')
+            ->lockForUpdate()
+            ->limit(2)
+            ->get();
+
+        if ($matches->isEmpty()) {
+            return null;
+        }
+
+        $talk = $matches->firstOrFail();
+        $claimed = $run->serviceSections()
+            ->whereKeyNot($section->id)
+            ->where('section_type', ServiceSectionType::ShortTalk)
+            ->where('metadata->superseded->previous_published_sermon_id', $talk->id)
+            ->exists();
+        if ($claimed || $matches->count() !== 1 || ! PublicationCandidate::matchesTalkAudio($section, $talk)) {
+            throw new MediaCustodyMismatch("Section {$section->id} has no unique matching historic talk recording.");
+        }
+
+        return $talk;
     }
 
     /**
