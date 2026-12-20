@@ -21,6 +21,36 @@ use Symfony\Component\Process\Process;
 class SectionAudioTreatment
 {
     /**
+     * AAC can overshoot on a transient. Only retry a single treated song whose
+     * integrated level can afford the attenuation plus 0.2 dB of headroom.
+     * The retry encodes from source and the normal meter judges it again.
+     *
+     * @param  array<string, mixed>  $report
+     */
+    public static function musicPeakRetryGain(array $report): ?float
+    {
+        if (isset($report['video_encoding']['peak_retry_gain_db'])
+            || ($report['settings']['profile'] ?? null) !== AudioProfile::Music->value
+            || ! is_numeric($report['settings']['true_peak'] ?? null) || ! is_numeric($report['settings']['target_lufs'] ?? null)
+            || ! is_array($report['parts'] ?? null) || count($report['parts']) !== 1
+            || ! is_array($report['loudness_misses'] ?? null) || count($report['loudness_misses']) !== 1) {
+            return null;
+        }
+        $measured = $report['parts'][0]['video'] ?? null;
+        $peak = $measured['true_peak'] ?? null;
+        $level = $measured['integrated'] ?? null;
+        $limit = (float) $report['settings']['true_peak'] + (float) config('media-processing.audio_treatment.true_peak_tolerance_db', 1.0);
+        $tolerance = (float) config('media-processing.audio_treatment.loudness_tolerance_lu', 1.0);
+        if (! is_numeric($peak) || ! is_numeric($level) || $peak <= $limit) {
+            return null;
+        }
+
+        $gain = round($limit - $peak - 0.2, 1);
+
+        return $level + $gain >= (float) $report['settings']['target_lufs'] - $tolerance ? $gain : null;
+    }
+
+    /**
      * The filters a part's sound passes through before the join: its trim, the
      * treatment, normalisation, and a common 48 kHz stereo format.
      */

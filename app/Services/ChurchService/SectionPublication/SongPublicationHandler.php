@@ -17,6 +17,7 @@ use App\Models\SongVideo;
 use App\Services\ChurchService\ExtractedSectionMediaChecker;
 use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use App\Services\HistoricMedia\HistoricAssetPromotion;
+use App\Services\Media\Audio\SectionAudioTreatment;
 use App\Services\Media\ExtractedMediaDurationProbe;
 use App\Services\Media\RecordedVideoOutput;
 use App\Services\Processing\StorageAdapterHelper;
@@ -77,6 +78,11 @@ class SongPublicationHandler implements SectionPublicationHandler
      */
     public function hasReusableExtractedMedia(ServiceSection $section): bool
     {
+        $report = $section->metadata?->raw['publication_candidate_extraction']['audio_treatment'] ?? null;
+        if (is_array($report) && SectionAudioTreatment::musicPeakRetryGain($report) !== null) {
+            return false;
+        }
+
         return app(ExtractedSectionMediaChecker::class)->hasExtractedMedia($section, $this->requiresAudioExtraction())
             && ! $this->refusedAtTheBarePath($section);
     }
@@ -512,7 +518,9 @@ class SongPublicationHandler implements SectionPublicationHandler
         $barePath = 'sermons/songs/'.$item->song_id.'/'.$section->id.$extension;
         $published = SongVideo::query()->where('service_section_id', $section->id)->value('video_file_path');
         $ownPath = is_string($candidateId) && Str::isUuid($candidateId)
-            && (isset($candidate['corpus_generation']) || (is_string($published) && $published !== $barePath)
+            && (isset($candidate['corpus_generation'])
+                || ($published !== null && isset($candidate['audio_treatment']['video_encoding']['peak_retry_gain_db']))
+                || (is_string($published) && $published !== $barePath)
                 || $this->keepsCutsBesideTheBarePath($section, $barePath) || $this->barePathKeepsAnotherCut($section, $barePath));
         $targetPath = $ownPath ? 'sermons/songs/'.$item->song_id.'/'.$section->id.'-'.$candidateId.$extension : $barePath;
 

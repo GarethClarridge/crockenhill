@@ -306,24 +306,37 @@ class VideoExtractionService
             : '[joined];[joined]asplit=2[a][public]'.($settings?->isMono() ? ';[public]pan=mono|c0=c0[mp3]' : ';[public]anull[mp3]'));
 
         try {
-            $output = $this->runFfmpeg([
-                ...$inputs,
-                ...$instrumentInputs,
-                '-filter_complex', implode(';', $filters),
-                '-map', '[v]', '-map', '[a]',
-                ...$this->videoEncoderArguments(),
-                '-pix_fmt', 'yuv420p', '-fps_mode', 'vfr',
-                '-c:a', 'aac', '-aac_pns', '0', '-ar', '48000', '-b:a', '128k',
-                '-movflags', '+faststart', '-y', $outputPath,
-                ...($audioRelativePath !== null ? $this->publicAudioArguments($disk->path($audioRelativePath), $settings) : []),
-            ], 'paired section encode');
+            $gain = null;
+            do {
+                $adjustment = $gain === null ? '' : sprintf(';[a]volume=%.1fdB[adjusted]', $gain);
+                $output = $this->runFfmpeg([
+                    ...$inputs,
+                    ...$instrumentInputs,
+                    '-filter_complex', implode(';', $filters).$adjustment,
+                    '-map', '[v]', '-map', $gain === null ? '[a]' : '[adjusted]',
+                    ...$this->videoEncoderArguments(),
+                    '-pix_fmt', 'yuv420p', '-fps_mode', 'vfr',
+                    '-c:a', 'aac', '-aac_pns', '0', '-ar', '48000', '-b:a', '128k',
+                    '-movflags', '+faststart', '-y', $outputPath,
+                    ...($audioRelativePath !== null ? $this->publicAudioArguments($disk->path($audioRelativePath), $settings) : []),
+                ], 'paired section encode');
+                $audio = $settings === null ? null : $this->audioReport($settings, $parts, $output, $outputPath,
+                    $audioRelativePath !== null ? $disk->path($audioRelativePath) : null, $partSettings, $choices);
+                if ($gain !== null && $audio !== null) {
+                    $audio['video_encoding']['peak_retry_gain_db'] = $gain;
+                    break;
+                }
+                $gain = $audioRelativePath === null && $settings?->profile === AudioProfile::Music && $audio !== null
+                    ? SectionAudioTreatment::musicPeakRetryGain($audio) : null;
+            } while ($gain !== null);
+
             $report = $checker->check($inputPath, $outputPath, $segments);
             Log::info('Section media passed source-aware timing checks', ['output_path' => $outputPath, 'timing_check' => $report]);
 
             return new ExtractedMedia(
                 $videoRelativePath,
                 $audioRelativePath,
-                $settings !== null ? $this->audioReport($settings, $parts, $output, $outputPath, $audioRelativePath !== null ? $disk->path($audioRelativePath) : null, $partSettings, $choices) : null,
+                $audio,
             );
         } catch (\Throwable $exception) {
             $disk->delete(array_filter([$relativePath, $audioRelativePath]));

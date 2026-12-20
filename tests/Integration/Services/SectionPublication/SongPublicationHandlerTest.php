@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Services\SectionPublication;
 
 use App\Actions\MarkPlayedRecordingSongs;
+use App\Data\ServiceSectionMetadata;
 use App\Enums\AudioProfile;
 use App\Enums\MediaOutputKind;
 use App\Enums\SermonPublicationState;
@@ -275,6 +276,30 @@ class SongPublicationHandlerTest extends TestCase
         ]);
 
         $this->assertFalse($this->handler->hasReusableExtractedMedia($section));
+    }
+
+    #[Test]
+    public function only_a_correctable_peak_miss_without_a_previous_retry_needs_a_new_cut(): void
+    {
+        $path = 'section-publications/song/video.mp4';
+        Storage::disk('public')->put($path, 'video');
+        $section = ServiceSection::factory()->create(['extracted_video_path' => $path, 'extracted_audio_path' => null]);
+        $report = [
+            'settings' => ['profile' => 'music', 'true_peak' => -1.5, 'target_lufs' => -16.0],
+            'parts' => [['video' => ['true_peak' => 0.1, 'integrated' => -16.0]]],
+            'loudness_misses' => ['part 1 video true peak 0.1 dBTP, limit -0.5'],
+        ];
+        $section->metadata = ServiceSectionMetadata::fromArray(['publication_candidate_extraction' => ['audio_treatment' => $report]]);
+        $this->assertFalse($this->handler->hasReusableExtractedMedia($section));
+
+        $report['video_encoding']['peak_retry_gain_db'] = -0.8;
+        $section->metadata = ServiceSectionMetadata::fromArray(['publication_candidate_extraction' => ['audio_treatment' => $report]]);
+        $this->assertTrue($this->handler->hasReusableExtractedMedia($section));
+
+        unset($report['video_encoding']);
+        $report['parts'][0]['video']['integrated'] = -16.9;
+        $section->metadata = ServiceSectionMetadata::fromArray(['publication_candidate_extraction' => ['audio_treatment' => $report]]);
+        $this->assertTrue($this->handler->hasReusableExtractedMedia($section));
     }
 
     #[Test]

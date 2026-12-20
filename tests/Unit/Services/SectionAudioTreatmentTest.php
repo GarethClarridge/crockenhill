@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
@@ -162,6 +163,23 @@ class SectionAudioTreatmentTest extends TestCase
 
         $this->assertSame(PartLoudness::TooQuiet, $media->audio['parts'][0]['untreated_reason']);
         $this->assertNull($media->audio['parts'][1]['untreated_reason']);
+    }
+
+    #[Test]
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function music_peak_overshoot_is_re_encoded_once_and_judged_on_the_new_file(bool $passes): void
+    {
+        $meter = $this->getMockBuilder(SectionAudioTreatment::class)->onlyMethods(['verify'])->getMock();
+        $miss = [['integrated' => -16.0, 'true_peak' => 0.1, 'misses' => ['true peak 0.1 dBTP, limit -0.5']]];
+        $ok = [['integrated' => -16.8, 'true_peak' => -0.7, 'misses' => []]];
+        $meter->expects($this->exactly(2))->method('verify')->willReturn($miss, $passes ? $ok : $miss);
+        $this->app->instance(SectionAudioTreatment::class, $meter);
+        $media = app(VideoExtractionService::class)->extractMedia($this->recording(), [self::SERMON], AudioProfile::Music);
+
+        $this->assertSame(-0.8, $media->audio['video_encoding']['peak_retry_gain_db']);
+        $this->assertSame($passes, $media->loudnessMisses() === []);
+        $this->assertEqualsWithDelta(-16.8, $this->integrated(Storage::disk('local')->path($media->videoPath), 0.0, 23.0), 0.4);
     }
 
     #[Test]
