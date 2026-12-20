@@ -39,7 +39,7 @@ for production convergence. The six documents have distinct responsibilities:
 | [Round runbook](HISTORIC-ROUND-RUNBOOK.md) | Local round execution, isolation, watching and recovery |
 | [Rulings register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md) | Binding operator rulings and supersession |
 | [Output audit](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md) | Quality checks, samples, agent-first review and acceptance ledger |
-| [Audio-only services](AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md) | The 2003–2013 sound-only services: build, both implementation reviews (§13, §15), the stage C canary (§14, checklist §15.5) and the gates before the 773-recording dispatch (§15.3) |
+| [Audio-only services](AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md) | The 2003–2013 sound-only services: build, both implementation reviews (§13, §15), the stage C canary (§14, checklist §15.5) and the gates before the 773-recording dispatch (§15.3). **Deferred 12-20 (G21)**: not part of the historic import |
 
 The specialist [song measurement protocol](HISTORIC-SONG-ACCEPTANCE-MEASUREMENT-2026-10-11.md)
 continues to own its units and sampling contract. Complete pre-consolidation snapshots are in
@@ -170,7 +170,7 @@ changed hashes invalidate dependent checks.
 
 | Order | Plan | Verified status | Next independently useful slice |
 |---|---|---|---|
-| H0 | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Programme authority; media worklists reconciled 11-06, last-round work packages written 11-17. November round closed; **12-04: candidate `529f768f4` replayed clean and a draft freeze record built (W13)**; weekly remains paused. | Local preflight (runbook §6; video plan "State 12-04"), then the last round (W14) on the operator's dispatch authority: video first, then audio stage D; then production convergence. |
+| H0 | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Programme authority. Final video round closed 12-09; recuts complete 12-20. **12-20: pipeline frozen (G22); 2003–13 audio archive deferred (G21).** No production apply or release yet; weekly remains paused. | §0.4 steps 1–2: refresh production facts, then settle the 41 catalogue differences. |
 | M0 | [Architectural maintainability delivery](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | Not started; immediate safety lane and post-G9 permanent-core lane are explicitly separated. **AM15 (cut planner) planned 2026-11-11** from a code review of how services are split into talks and songs; nothing built | Record D1-D6; AM2 timing and AM3 log-rotation tests can start independently; AM15.0's plan snapshot (tests only) can land before the last-round freeze |
 | H1 | [Sentry error tracking](SENTRY-ERROR-TRACKING.md) | Optional; not installed; dependency approval required | If approved, install/configure errors-only capture; sequence caught terminal processing reporting after architecture AM8 |
 | M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2.1/WP6.1 done; other items open; level 8 | WP2's small fail-closed/config/signature fixes plus the computed-call structural guard |

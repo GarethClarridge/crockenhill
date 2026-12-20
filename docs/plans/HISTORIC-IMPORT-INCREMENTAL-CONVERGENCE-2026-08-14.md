@@ -73,13 +73,16 @@ round evidence pack may be a reviewed collection of existing JSON reports with t
 
 **Readiness audit, 20 December 2026. Hold production apply, release and weekly restart.**
 This checklist supersedes earlier sequencing and counts. The heading date preserves existing links.
-The local tree at `4a09b8a2a` includes uncommitted publication and audio changes. Its results
-cannot be attributed to the commit alone. No current production manifest, full rehearsal or
+The uncommitted publication and audio changes the audit found are committed as `88d71f591` and
+`4dd98cf18` (full suite green, 13,252 tests). No current production manifest, full rehearsal or
 release receipt was verified. Reuse prior evidence where inputs and outputs still match.
 
-**First session back.** Establish the production baseline and catalogue differences (1–2)
-before finalising more service reviews. In parallel with that investigation, inventory the
-audio archive evidence (3). Start with reads. No blanket reprocessing or queue restart.
+**Reviewed and amended 20 December (operator).** Pipeline development stops here (G22). The
+2003–13 audio archive leaves the definition of done (G21). Review answers may follow the
+quarantined apply. Each step now states when it is done.
+
+**First session back.** Steps 1–2 only: the production baseline and the catalogue differences.
+Start with reads. No blanket reprocessing or queue restart.
 
 #### Completed and reusable
 
@@ -107,6 +110,8 @@ audio archive evidence (3). Start with reads. No blanket reprocessing or queue r
    `service-tracking:audit-source-revision-lineages`. Compare with W10. Account for
    production-only sermons, especially 2014–19, and weekly services. Recheck IC4 coverage and
    obtain missing authoritative sources. Preserve richer incumbent metadata and media.
+   *Done when* a dated census and the five audit outputs sit beside W10's, with every
+   difference from W10 listed.
 2. [ ] **Make the source evidence agree on copies.** W10 found 41 of 450 differing evidence sets,
    each with a catalogue difference. Check canonical keys, the song 587 alias “What a Faithful God
    Have I”, local additions 1162–1169 and subsequent changes. All eight rows exist locally.
@@ -115,55 +120,76 @@ audio archive evidence (3). Start with reads. No blanket reprocessing or queue r
    remaining difference. Recount the earlier 434 planned and 16 recording-only services and
    215 pre-alias conflicts. Create only genuinely missing recording-only rows via bound Bundle A.
    Prove a conflicting review survives export, apply, exact audit and unchanged replay.
-3. [ ] **Account for the separate 2003–13 audio operation.** G17 requires its own membership,
-   revision, measurements and rollback. The [audio plan](AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md) and local
-   `audio-only-20261118/stage-d/` show a 40-service held-out selection. No Stage D completion
-   receipt was located there. Locate the isolated run ledger and check coverage against the
-   video freeze before deciding what remains. Obtain an explicit disposition for missing work
-   or revision differences. Do not infer completion from the video close or dispatch again
-   from this checklist. Apply G20 to incumbent replacements.
+   This is on the critical path: clips bind local song IDs and an OpenLP merge re-binds nothing.
+   *Done when* each of the 41 is fixed, explained or held, and a rehearsal on matching
+   catalogues shows no unexplained difference.
+3. [x] **Deferred: the 2003–13 audio archive is not part of this import (G21).** It was never
+   dispatched on the main checkout: the database has five historic operations, all video, and
+   `storage/scratch/audio-only-20261118/stage-d/` holds only the 40-service held-out selection
+   (`held-out.json`, `select.py`, `select.out`). Stage C ran in the canary clone only. The shared
+   code it changed is committed and tested, so weekly processing has it either way. When the
+   archive runs, it is its own operation on the then-current revision, held-out set first,
+   under the [audio plan](AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md) §15.3 and G20.
 4. [ ] **Settle membership and quality.** Use the [review recount](SERVICE-REVIEW-BACKLOG-2026-12-09.md)
    and video §§4.3–4.8. Reconcile stopped runs, exclusions, superseded attempts, service merges
    and approval holds against exact membership. Use existing workbench decisions and named
    repairs only. Verify R15, current output generations with hashes, custody, thumbnails,
    speaker and editorial checks, song acceptance and the [audit §7 ledger](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md).
    Record accepted and held outputs with reasons by era. The review target alone cannot admit
-   a batch. Validate and commit the intended code separately before relying on its revision.
+   a batch. **Answering may finish after the quarantined apply (step 6)**: quarantine keeps apply
+   and release separate, so only release waits on it. Keep this order by default, but do not let
+   unanswered sections hold up steps 5–6. **Time the answering sessions** (questions, minutes per
+   service): it is the best available measure of weekly review effort.
+   *Done when* every member run and section is accepted or held with a reason, by era.
 5. [ ] **Rehearse the exact destination changes.** Rebuild create/enrich/leave/hold bindings.
    W10 listed 365 creates, 82 enrich candidates, correction 703, 63 unchanged and holds
    718/720/726/764 in the video era. Recheck disputed voices and aliases before binding.
    Archive production originals before replacing public cuts (production action 8).
    Exercise backup recovery, quarantine apply, exact audit and no-op replay on the restored
    copy with the final manifests. Regenerate the hymn reconciliation on that converged copy.
+   *Done when* apply, exact audit and no-op replay pass on the restored copy with the final
+   manifests.
 6. [ ] **Apply under §7, then decide release under §8.** With approved manifests, RG-B checks
-   and a fresh backup per round, apply Email/OpenLP first, media by accepted era, then the hymn
-   lane once IC6 is satisfied. Audit each round before proceeding. Verify audience controls,
-   sign each exact release batch separately, observe destination playback and access, and
-   explicitly hold every unreleased remainder. Record evidence and outstanding exceptions.
+   and a fresh backup per round, apply Email/OpenLP first, then media quarantined by era, then
+   the hymn lane once IC6 is satisfied. Audit each round before proceeding. Release only accepted
+   outputs: verify audience controls, sign each exact release batch separately, observe destination
+   playback and access, and explicitly hold every unreleased remainder, including outputs whose
+   review is still open. Record evidence and outstanding exceptions.
+   *Done when* every round is applied and audited and every era is released or held.
 7. [ ] **Prove weekly take-over.** Preserve originals from 30 August 2026 onward. Resolve
    production actions 1–4, 9 and 10 in their stated order, including wrong recordings before
    voice enrolment and shadow validation before enforcement. Verify actual provider, model
-   migration and worker capacity (video §4.2, R21). After historic disposition, run the W17
+   migration and worker capacity (video §4.2, R21). **Check memory on the production server:**
+   the denoiser peaked at 1,016 MiB RSS (container 1,234 MiB) on a 2,580 s part in the audio
+   canary (audio plan §15.5, part 2b), and the server has 1,968 MiB and one CPU; PHP's
+   `memory_limit` does not cover it. After historic disposition, run the W17
    production canary through ordinary upload, check completeness, errors, cost and review
    effort, then resume weekly and process the backlog oldest first. Complete IC8 only after
    confirming the retained single-run repair and recovery routes.
+   *Done when* the canary passes and the weekly backlog is processed.
 
 #### Decisions, software and deferrals
 
+- **Pipeline freeze (G22).** Change the shared pipeline only for a crash, data loss, or a review
+  class that recurs in weekly-shaped services and costs more operator time to answer than to
+  build. Answer or hold everything else without further investigation. Every pipeline change
+  gives `CodeRevision` a new value and voids evidence bound to the old one, so a fix now also
+  costs its re-proof.
 - **Operator decisions** cover contested identities, unavailable evidence, consequential content
-  and publication questions, exceptions to the frozen audio operation and exact release batches.
-  Existing audience rulings stand. A held item needs an explicit disposition and owner.
+  and publication questions and exact release batches. Existing audience rulings stand. A held
+  item needs an explicit disposition and owner.
 - **Known implementation gap** remains IC6/F60. The importer consumes the date-only XLSX.
   Verify or build and test a bound route for known-service JSON rows before hymn apply.
   Catalogue parity and manual replay are outstanding proofs. Diagnose a reproducible failure
   before commissioning further pipeline changes.
-- **Defer** general song-edge tuning, wider detached-talk matching and optional workflow
-  improvements. Legacy transcript enrichment follows take-over (§6). The 2003–13 audio
-  operation above is separate. Keep the deferred second master copy and cleanup restrictions
+- **Defer** general song-edge tuning, further detached-talk matching and optional workflow
+  improvements. Legacy transcript enrichment follows take-over (§6). The 2003–13 audio archive
+  is deferred (step 3, G21). Keep the deferred second master copy and cleanup restrictions
   visible under video §4.6.
 
 **Done** means the last production round is audited, every era released or explicitly held
-and the production weekly canary passed. A clean local queue is insufficient.
+and the production weekly canary passed. The 2003–13 audio archive is not part of it. A clean
+local queue is insufficient.
 
 ## 1. Goal and value
 

@@ -1,6 +1,9 @@
 # Audio-Only Service Runs for the 2003–2013 Recordings
 
 **Date:** 2026-11-17 · **Revised:** 2026-11-19, after the implementation review (§13).
+**Status (12-20): deferred (register G21).** Stage D was never dispatched; only the held-out selection exists
+(`stage-d/`). The archive is not part of the historic import. When it runs, it is its own operation on the then-current
+revision, held-out set first, under §15.3. Earlier status lines are dated evidence.
 **Status (11-23):** the second implementation review (§15) found three blockers and recommends holding the 773-recording dispatch. B01–B22, including B18b, implemented through `8ef9901fb` (§11.5–§11.6). The first review recommended
 holding the archive canary and weekly rollout pending the fixes and acceptance checks in §13.
 Q1–Q4, Q6, Q7 settled; Q5 replaced by an automatic per-part choice, settled 11-19 (§12.3). Nothing

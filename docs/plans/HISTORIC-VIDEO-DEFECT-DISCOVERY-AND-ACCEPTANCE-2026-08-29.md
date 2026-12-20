@@ -178,7 +178,8 @@ these 57 plus 60 outside historic operations. Do not add the two lists together.
   Keep the earlier cut and do not retry.
 - [ ] Work through current in-scope holds via §4.8, then W15 and §§4.3–4.6 for acceptance.
   Recheck the [service inventory](SERVICE-REVIEW-BACKLOG-2026-12-09.md) after each group.
-  Do not repeat W14. Confirm the separate audio operation under G17.
+  Do not repeat W14. The separate audio archive is deferred (register G21); no pipeline
+  changes except under G22.
 
 ### 4.1 Current processing work
 
