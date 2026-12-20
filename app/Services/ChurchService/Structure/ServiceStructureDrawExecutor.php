@@ -109,6 +109,7 @@ class ServiceStructureDrawExecutor
 
         $refined = app(TranscriptCueBoundaries::class)->finish($refined, $transcript)['structure'];
         $refined = app(SplitSermonParts::class)->join($refined);
+        $refined = app(ServicePlanClaims::class)->resolve($refined, $context, $input['oos_items'] ?? []);
 
         return [
             'refined' => $refined,

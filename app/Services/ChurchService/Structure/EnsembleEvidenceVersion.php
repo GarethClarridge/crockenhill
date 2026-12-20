@@ -35,6 +35,7 @@ class EnsembleEvidenceVersion
         foreach ([
             OpenAiServiceStructureService::class,
             ServiceStructureDrawExecutor::class,
+            ServicePlanClaims::class,
             ServiceStructureValidator::class,
             SilenceSnapService::class,
             TranscriptCueBoundaries::class,
