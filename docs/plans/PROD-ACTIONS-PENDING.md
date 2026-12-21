@@ -9,7 +9,7 @@ deploy-time actions arise. Tick items off here when they are done, with the date
 
 **2026-12-21 incumbent recovery rehearsed.** Temporary downtime is acceptable.
 Sermon 689 recovered on an isolated copy through signed video round closeout and
-separate signed release. Prepare the exact historic_video manifest binding up front
+separate signed release; corrected 703 (morning to evening, X10) passed the same route. Prepare the exact historic_video manifest binding up front
 alongside both bundles. Check sitemap writability before release. If publication
 commits before a sitemap failure, inspect the journal before retrying the same
 authorisation. Verify public routes and CDN audio afterwards. The 82 candidates

@@ -263,6 +263,37 @@ used the existing §7.3 video round route. No direct state or fingerprint edits.
    This proves one uncorrected replacement on local storage. Live CDN delivery,
    corrected 703 and multi-service batches remain unproved.
 
+**Corrected incumbent 703 passed the same signed round (21 December, after `e659dc8a1`).**
+See `round703/evidence.list` (58 hashes) beside `round689/`. Run 1179, service 1039,
+bound to 703 under [X10](HISTORIC-IMPORT-DECISIONS-2026-09-03.md) with
+`corrections: {"service":"evening"}`. Operation `historic-4fd0adfb1b63376d02798517c82a916c`.
+
+1. Review on `fresh_source`, rolled back after export. Confirming section 2365's only
+   flag (`structure_low_confidence`) left the active livestream revision and its single
+   assertion unchanged. `ReviewChurchServiceEvidence` with no proposal ids (the five on
+   1039 are all stale) and that assertion as one included observed item produced one
+   final item and cleared the service flag. B maps the decision to that assertion and
+   carries the rehearsal reviewer hash. The operator's "one sermon with the reading
+   included" answer covers this rehearsal only.
+2. All 40 bound assets staged with matching hashes. Scripture preflight: one passage,
+   already present. The destination was restored from `round689/backup.sql.gz` (704
+   incumbents matched baseline, no 3 March evening service) and re-dumped as this round's
+   backup receipt.
+3. Apply created 43 assets; exact audit passed; replay created zero with matching table
+   and file hashes. Release refused Planned. A corrupted cover was refused; the signed
+   cover completed closeout and an unchanged repeat was accepted. Release with a writable
+   sitemap path succeeded in one attempt.
+4. 703 kept title, slug, preacher, reference and date; service became evening, with the
+   morning row and original MP3 hash in `media_replacement_history`. 702 and the other 703
+   incumbents matched baseline. Old slug 301 to `/christ/talks/2024/03/persistant-prayer`,
+   dated page and API 200, audio 302; served MP3 matched quarantine; one sitemap entry.
+   703 moved to the evening feed and listing; 702 stays in morning.
+5. Remaining: 703's four routes return 404 between apply and release (accepted downtime).
+   Empty summary and points were filled from the local run; the local title was not
+   applied. The converged service reads `review_state=not_reviewed` with Manual
+   finalisation, as Palm's 591 did. Production still needs real review, live CDN
+   delivery and exact batch approval; multi-service batches remain unproved.
+
 #### Completed and reusable
 
 - The source selection and August Email/OpenLP settlement stand (§0.1). W10 on 2–3 December
