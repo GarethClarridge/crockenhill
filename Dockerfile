@@ -146,7 +146,8 @@ RUN mkdir -p /run/php /var/log/supervisor \
     # derived asset.
     && mkdir -p storage/app/livewire-tmp storage/app/temp storage/app/public storage/app/livestream \
     && chown -R www:www storage bootstrap/cache \
-    && chmod -R 775 storage bootstrap/cache
+    && chmod -R 775 storage bootstrap/cache \
+    && install -d -m 700 -o www -g www storage/app/private/historic-quarantine
 
 # Clear bootstrap cache (may contain development-only references)
 RUN rm -f bootstrap/cache/*.php

@@ -47,8 +47,22 @@ class ProductionStoragePersistenceTest extends TestCase
         'storage/app/temp',
         'storage/app/livewire-tmp',
         'storage/app/livestream',
+        'storage/app/private/historic-quarantine',
         'storage/logs',
     ];
+
+    #[Test]
+    public function historic_quarantine_has_a_dedicated_private_volume(): void
+    {
+        $mounts = $this->appServiceMounts();
+        $root = '/var/www/html/storage/app/private/historic-quarantine';
+        $this->assertArrayHasKey($root, $mounts);
+        $this->assertSame(1, array_count_values($mounts)[$mounts[$root]]);
+
+        $entrypoint = $this->readProjectFile('docker/production/entrypoint.sh');
+        $this->assertStringContainsString("chown www:www {$root}", $entrypoint);
+        $this->assertStringContainsString("chmod 700 {$root}", $entrypoint);
+    }
 
     #[Test]
     public function every_persisted_storage_path_is_mounted_as_a_named_volume(): void
@@ -124,6 +138,10 @@ class ProductionStoragePersistenceTest extends TestCase
 
         foreach (self::PERSISTED_STORAGE_PATHS as $path) {
             $absolute = '/var/www/html/'.$path;
+            if ($path === 'storage/app/private/historic-quarantine') {
+                // The dedicated test checks owner-only permissions outside the recursive blocks.
+                continue;
+            }
 
             $this->assertStringContainsString(
                 $absolute,

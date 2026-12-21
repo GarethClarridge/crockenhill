@@ -60,6 +60,7 @@ services:
       # is destroyed on deploy, killing in-flight processing runs and any chance
       # of re-deriving a lost derived asset.
       - app-livestream:/var/www/html/storage/app/livestream
+      - app-historic-quarantine:/var/www/html/storage/app/private/historic-quarantine
       # Persist logs for debugging (also captured by Docker logging below)
       - app-logs:/var/www/html/storage/logs
     logging:
@@ -129,6 +130,7 @@ volumes:
   app-temp:        # Temp storage for large file uploads and processing
   app-livewire-tmp: # Livewire temporary file uploads
   app-livestream:  # Original uploaded recordings (permanent — not moving to Spaces)
+  app-historic-quarantine:  # Private media retained across releases until publication
   app-logs:        # Laravel logs (persisted across container restarts)
   mysql-data:      # Database persistence
   redis-data:      # Queue/cache persistence
