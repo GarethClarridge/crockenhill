@@ -455,8 +455,9 @@ pipeline change (G22). Start each item with a failing test.
 
 **C. Before replacing any pipeline-made row (IR1, IR2).** IR1 is data loss, so G22 allows the fix.
 
-- [ ] Settle the X16 amendment in §10 and record it in the [register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md).
-- [ ] Fix `HistoricMediaGraphPersister::boundReplacementAttributes`, starting from the two
+- [x] Settle the X16 amendment. Agreed 21 December as X18 in the
+  [register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md).
+- [ ] Build X18 in `HistoricMediaGraphPersister::boundReplacementAttributes`, starting from the two
   reproduced cases as failing tests. Make the exact audit refuse a filled field that becomes blank.
   Mark a title changed in the admin form as curated, as X14 does for references.
 - [ ] List production, local and resulting values for all 36 rows. Flag possible hand edits:
@@ -469,8 +470,8 @@ pipeline change (G22). Start each item with a failing test.
 
 **D. Before the bulk rounds.**
 
-- [ ] Choose where quarantine and staging live (§10), then measure the first batch's real size and
-  size each round from it (IR3).
+- [ ] Measure the first batch's real size, settle where quarantine and staging live (§10), and size
+  each round from that measurement (IR3).
 - [ ] Hand-check a random sample of automatically settled services under the
   [audit §7](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md) population row (IR10).
 - [ ] Finish what steps 5 and 6 already own: production originals archived (action 8), the hymn
@@ -1232,8 +1233,7 @@ be unsafe. REV-D4 independently permits the named next source to stage while thi
 | Missing current-era sources | IC4: agent identifies exact gaps; operator supplies unavailable evidence. |
 | Duplicate catalogue songs and alternative titles | [Song curation](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) owns changes; verify its current status before IC5 re-census/IC6 and reproject on changed policy. Old 19-group/138-title counts are not current tasks. |
 | Hymn artifact and era denominator reconciliation | IC3/IC6; bind exact converged membership and account for every row before apply. |
-| **X16 amendment (IR1)** | Operator. Recommended: a blank local value never replaces a filled production one, and production's preacher stays when it was set by hand. Everything else in X16 stands. Blocks pipeline-made replacements only. |
-| **Storage for the bulk rounds (IR3)** | Operator. Recommended: attach a block volume of about 400 GiB for quarantine and staging, and remove it at IC8. It needs a mount change but no new code. The alternatives are a private Spaces bucket, which needs new code, or small rounds that delete each quarantine copy after its release is observed, which C2 allows but which needs a guarded clean-up command. Blocks bulk rounds only. |
+| **Storage for the bulk rounds (IR3)** | Operator, who leaned towards a volume on 21 December and asked for the price. Recommended: attach a 100 GiB block volume for quarantine and staging, grow it only as rounds need, and delete it at IC8. [DigitalOcean charges](https://docs.digitalocean.com/products/volumes/details/pricing/) $0.10 per GiB a month (checked 21 December, before any VAT): $10 a month at 100 GiB and $40 at the estimated full 400 GiB. Volumes [can grow but not shrink](https://docs.digitalocean.com/products/volumes/how-to/increase-size/), and billing stops only when the volume is deleted. It needs a mount change but no new code. A private Spaces bucket would cost up to $8 a month for 400 GiB at [$0.02 per GiB](https://docs.digitalocean.com/products/spaces/details/pricing/), but needs new code. Either way, published copies stay in Spaces: up to about $6 a month for 290 GiB. Blocks bulk rounds only. |
 | Production enforcement and exact release signatures | §8; policy is decided, verification and batch authority remain. |
 | Repair route, source custody and weekly take-over | Video §§4.2/4.6 before IC8; legacy transcript work follows take-over. |
 | Historic VAD proposal and unobservable-song yield | **Revalidation needed, not an approved rule.** The 08-28 proposed inference “no VAD speech means no singing” was never acceptance proof. Check current recovery/corroboration behaviour and actual content before considering a truth-rule change; do not revive it as an automatic implementation task. Measure present neutral evidence, not the six-case calibration's 2/6 extrapolation. |
