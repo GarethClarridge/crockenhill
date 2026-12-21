@@ -857,7 +857,9 @@ class ThumbnailGenerationService
     {
         $thumbnailFilename = $prefix.'_'.Str::uuid().'.webp';
         $tempThumbnailPath = $this->tempPath.'/'.$thumbnailFilename;
-        $fullTempThumbnailPath = Storage::disk($this->tempDisk)->path($tempThumbnailPath);
+        $disk = Storage::disk($this->tempDisk);
+        $disk->makeDirectory($this->tempPath);
+        $fullTempThumbnailPath = $disk->path($tempThumbnailPath);
 
         $image->encode(new WebpEncoder(quality: self::WEB_QUALITY))->save($fullTempThumbnailPath);
 
