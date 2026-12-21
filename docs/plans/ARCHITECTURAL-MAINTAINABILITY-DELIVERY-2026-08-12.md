@@ -19,9 +19,12 @@
 > ([video plan §4.1](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#41-current-processing-work)).
 > It needs AM-D5 and AM-D6 from the maintainer.
 >
-> **AM3 update, 21 December 2026.** Production log routing shipped in `86aaca642`
-> before the first six-service apply. Scheduled command output and retention across
-> container replacement remain open under [AM3](#am3--bounded-production-logs).
+> **AM3 Delivery 1 landed on 2026-12-21 (`86aaca642`), before the first six-service apply, but logs
+> still do not outlast a release and scheduled command output is not captured.**
+> Historic FR-D7 accepted rotating logs as the operation record in place of Sentry, so the rounds
+> need logs that last through a round and its review. The first round saves them by hand
+> ([action 12](PROD-ACTIONS-PENDING.md#12-prepare-the-container-for-the-first-historic-batch)).
+> [Delivery 1b](#delivery-1b--keep-logs-through-a-release) must land before the next round.
 >
 > **Human authority required:** the maintainer must decide original-recording retention (AM-D1), normal
 > rollback policy (AM-D2), the supported runtime matrix (AM-D3), and whether live Shadow mode remains useful
@@ -137,7 +140,7 @@ a soak, observation window or waiting period that silently blocks everything dow
 | AM0 | Baseline, decisions and invariant test homes | S | — |
 | AM1 | Original recordings have archive/restore or finite-retention proof | L | AM-D1 |
 | AM2 | Queue/subprocess/overlap timing contradictions are impossible | M | — |
-| AM3 | Every production log stream has proved bounded rotation | M | Routing deployed. FR-D7 retention and scheduled command evidence incomplete. |
+| AM3 | Every production log stream has proved bounded rotation and outlasts a release | M | Delivery 1 landed 2026-12-21. **Delivery 1b (retention, scheduled command output) blocks the second historic round (FR-D7)** |
 | AM4a | New migrations cannot couple to app code or silently mix DDL/DML | S | — |
 | AM4b | Normal rollback is schema-compatible by construction | L | AM-D2 |
 | AM5 | One SSR/reactive document-head contract | M | Before Site Search Delivery 1 |
@@ -409,7 +412,33 @@ there is evidence for each producer and the full review period.
 6. Keep the `app-logs` mount for this first release so old evidence is not made inaccessible during
    the transport change.
 
+**Landed 2026-12-21 (`86aaca642`)** for steps 1–4 and 6. Laravel, PHP, Nginx, the scheduler and Horizon
+write to Docker's log, which rotates at 3 × 50 MB. Web and Horizon messages were confirmed to arrive
+in a test container. Step 5 is open.
+
+### Delivery 1b — keep logs through a release
+
+**Added 2026-12-21** (import review IR7). Docker deletes a container's log with the container, so every
+release, and every rollback after a failed one, discards the record. Two streams never reach
+Docker at all:
+
+- Log lines from scheduled commands. Laravel's scheduler sends each command's output to
+  `/dev/null`, and `errorlog` writes to that same output (reproduced). The media clean-up jobs are
+  among them.
+- Anything run through `docker compose exec`, including every import command.
+
+1. Start with a failing test that a scheduled command's log line and an `exec` command's log line both
+   reach a file under `storage/logs`.
+2. In production, log to both `errorlog` and rotating daily files on the existing `app-logs` volume,
+   with a set retention (30 days suggested). Docker keeps the live view and the files keep the record.
+3. Write PHP, Nginx and supervisor output from the outgoing container to the host in
+   `scripts/release.sh` before the swap, and keep a bounded number of those files.
+4. *Done when* a log line from each producer can still be read after a release and after a rollback.
+
 ### Delivery 2 — verify rotation and contract the old mount
+
+**On hold since 2026-12-21.** Steps 2 and 3 assume nothing needs `storage/logs`. Delivery 1b keeps it in
+use, so rework this delivery to prove rotation of the daily files instead of removing the mount.
 
 1. Operator: generate identifiable application, PHP, Scheduler and Horizon test lines; prove each is
    present through `docker logs` and rotates under the configured limit.

@@ -493,7 +493,8 @@ candidates in the video set, plus 703 screened against run 1179 under X10.
   changes the code revision, so the signed rehearsals above had to be rerun before production
   (done 21 December at `56d100df0`; see "All three signed rounds rerun under X16").
 - **Outcome.** 27 clear for batch (604, 605, 670, 671, 672, 674, 676, 679, 687, 689, 691, 695,
-  702, 703, 707, 709, 713, 714, 730, 733, 735, 737, 741, 743, 744, 747, 750). Ten need a fresh
+  702, 703, 707, 709, 713, 714, 730, 733, 735, 737, 741, 743, 744, 747, 750). The pipeline-made
+  rows among them wait for IR1 and IR2 in the import review below. Ten need a fresh
   review by the 1011 route first (677, 688, 693, 694, 698, 699, 700, 710, 752, 755). Seven are
   held on failed runs (696, 697, 705, 727, 751, 758, 762). 38 are refused by the export guards in
   `HistoricProcessingResultInventory`: 22 unresolved preacher identity, 14 unclassified `path`
@@ -502,6 +503,87 @@ candidates in the video set, plus 703 screened against run 1179 under X10.
   partial, and 680 stays morning (the evening was a carol service; only the file name is wrong).
   727's entry corrects the title and reference back to the website's, which X16 would
   otherwise replace. The four ruled entries are in `screen82/ruled-entries.json`.
+
+#### 21 December import review: findings and plan
+
+Claude's critical review of `48a815c06..86aaca642`, everything since Codex's
+[23 November review](AUDIO-ONLY-SERVICE-RUNS-2026-11-17.md#15-second-implementation-review-2026-11-23),
+with a closer second pass over `dc8791bdb..86aaca642`. Probes ran in a disposable container.
+Production, its `.env`, the media and `storage/scratch` were not seen, so statements about them
+come from these documents or the operator.
+
+**Verdict.** The first batch (six 2024 evening services: 689 replaced, five created) needs no code
+change. It can go ahead once [production action 12](PROD-ACTIONS-PENDING.md#12-prepare-the-container-for-the-first-historic-batch)
+is done. Batches that replace a pipeline-made row, and the bulk rounds, are not ready.
+
+**What held up.** All three 23 November blockers are fixed and tested. Approvals are bound to the
+operation, target, release, corpus, plan and expiry, and the plan is rechecked under lock.
+Visitors get a 404 for quarantined media. The previous release has the same quarantine mount and
+no migration lies between them.
+
+| ID | Finding | Basis | Holds up | Work |
+|---|---|---|---|---|
+| IR1 | **X16 can lose good text.** A title, preacher and series corrected in the admin form were overwritten: the form marks only a changed reference as curated, and X16 ignores `preacher_source = manual`. An empty local reference, series, summary, description or points also blanks a filled production value. The old values stay in the replacement history, but the exact audit passes. | Reproduced | Any pipeline-made row: 36 candidates, including at least nine of the 27 clear for batch (730, 733, 735, 737, 741, 743, 744, 747, 750) | C |
+| IR2 | **X16 has not been rehearsed on a row it changes.** The three signed rounds replaced only hand-entered rows, so `replaced_from_local` was empty. | Records above | As IR1 | C |
+| IR3 | **Production has no room for the bulk rounds.** Quarantine was measured at about 0.70 GiB a service on 4 September, so about 290 GiB for 414 services. Production had 25 GiB free on 20 December, and uploads are refused below 20 GiB by default. Release keeps the quarantine copy. Neither apply nor release checks free space. | Records and code | Bulk rounds. After about seven services it could also block weekly uploads | D |
+| IR4 | **Import folders are neither persistent nor writable by `www`.** Only `historic-quarantine` is mounted. The default staging folder, the convergence ledger and the closeout evidence sit in the container layer, which the next release deletes. `storage/app/private` belongs to root. As `www`, even the dry run fails to create the ledger. As root, the site cannot read the quarantined media, so admin previews return 404. | Reproduced | Every round | A, B |
+| IR5 | **The approval path is ignored when configuration is cached**, and every release caches it. `HISTORIC_IMPORT_PRODUCTION_APPROVAL` passed to `exec` reads back as null. When it does work, it freezes only that process, not the website or Horizon, and any command it does not authorise, such as the release, cannot save sermons. | Null value reproduced, rest from code | Every round | A |
+| IR6 | **A release between preparing an operation and publishing it strands the batch.** Publication requires the exact release, migrations and `CHURCH_SERVICES_PUBLIC_FROM` the operation was prepared with. Every push to `master` deploys, documentation included. A quarantined incumbent such as 689 would stay offline. | Code | Every round | A, B |
+| IR7 | **Production logs do not outlast a release.** Since `86aaca642` they go to Docker, and each release replaces the container. Log lines from scheduled commands go nowhere. `exec` output is not captured. | Scheduled loss reproduced | §7.1's log precondition | A, B |
+| IR8 | **Two gates accept weak evidence.** `backup_receipt` passes any non-blank text. Runtime evidence checks the sermon disk but not the quarantine mount. It also never checks `service_structure.transcription_service`, the provider for weekly full-service transcription, which defaults to `mock`. | Code | Every round. The provider matters only to step 7 | A, B |
+| IR9 | **A sitemap failure reports a failed release after the sermons are public.** | Rehearsed above (689) | Nothing: the same signed release can be retried | A, B |
+| IR10 | **Automatic rules were judged on the services that prompted them.** The projection policy went from 10 to 26 on 18–19 December against the same 891 services. T13's word limit was set after seeing its cases, and T14 rests on ten answers. | Records | Bulk rounds | D |
+| IR11 | **The six-hourly clean-up may delete quarantined clips.** `media:cleanup-unpublished-section-assets` removes media of rejected sections extracted over 48 hours ago, and an imported section keeps its original extraction time. The audit would then find files missing. Blocking ingress stops it. | Read, not run | Rounds with rejected sections that carry media | A, B |
+| IR12 | **Some communion lines read as unidentified songs**, such as "Communion – 1 Corinthians 11:23-26" and "Communion 10.30" entered as custom items. They raise a false question and fail safe. | Reproduced | Nothing | None under G22, unless it recurs weekly |
+
+**A. Before the first batch (operator, no deploy).**
+
+- [ ] Work through production action 12, which covers IR4–IR9 and IR11 by hand.
+  *Done when* the six are published, 689's old link, page, API and audio respond, and the ledger
+  and closeout evidence are stored outside the container.
+
+**B. One release after the first batch is published.** Land it with C's code, so that evidence
+bound to `CodeRevision` is proved again only once. This is import tooling and operations, not a
+pipeline change (G22). Start each item with a failing test.
+
+- [ ] Mount one private volume at `storage/app/private`, owned by `www`, and keep quarantine's own
+  volume inside it (IR4). *Done when* `ProductionStoragePersistenceTest` covers it, and files
+  written there by `www` survive a container replacement.
+- [ ] Keep production logs through releases: [AM3](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am3--bounded-production-logs) (IR7).
+- [ ] Add a release hold: [deployment plan D1](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md#d1--prevent-stale-releases) (IR6).
+- [ ] Refuse an apply when the batch would leave less than the upload floor free (IR3). Check that
+  the sitemap can be written before publishing (IR9). Make the clean-up skip the quarantine disk (IR11).
+- [ ] Require `backup_receipt` to name the dump, its SHA-256 and the date of its test restore. Have
+  runtime evidence write to and read from the quarantine mount as `www`, and check
+  `service_structure.transcription_service` (IR8).
+
+**C. Before replacing any pipeline-made row (IR1, IR2).** IR1 is data loss, so G22 allows the fix.
+
+- [x] Settle the X16 amendment. Agreed 21 December as X18 in the
+  [register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md).
+- [ ] Build X18 in `HistoricMediaGraphPersister::boundReplacementAttributes`, starting from the two
+  reproduced cases as failing tests. Make the exact audit refuse a filled field that becomes blank.
+  Mark a title changed in the admin form as curated, as X14 does for references.
+- [ ] List production, local and resulting values for all 36 rows. Flag possible hand edits:
+  `preacher_source = manual`, which the admin form sets on save, or a "Sermon updated by admin" line
+  in the old `storage/logs/laravel.log` (only logged since April 2026). The operator marks what to
+  keep, and those values enter the binding as corrections, as 727's did.
+- [ ] Rehearse a signed round with at least one pipeline-made row and one such correction.
+  *Done when* apply, audit, replay and release pass on the release revision, and the row's
+  text matches the agreed list.
+
+**D. Before the bulk rounds.**
+
+- [ ] Measure the first batch's real size, settle where quarantine and staging live (§10), and size
+  each round from that measurement (IR3).
+- [ ] Hand-check a random sample of automatically settled services under the
+  [audit §7](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md) population row (IR10).
+- [ ] Finish what steps 5 and 6 already own: production originals archived (action 8), the hymn
+  route (IC6), and the 38 candidates that the export guards refuse.
+
+**Not findings.** Quarantine has one copy by ruling (C2). The operator accepted 689's downtime on
+21 December. `converge-historic-service` reports success with services held by design (IC2), so
+read its "applied" and "held" lines.
 
 #### Completed and reusable
 
@@ -568,7 +650,9 @@ candidates in the video set, plus 703 screened against run 1179 under X10.
    copy with the final manifests. Regenerate the hymn reconciliation on that converged copy.
    *Done when* apply, exact audit and no-op replay pass on the restored copy with the final
    manifests.
-6. [ ] **Apply under §7, then decide release under §8.** With approved manifests, RG-B checks
+6. [ ] **Apply under §7, then decide release under §8.** The import review above sets what each
+   kind of batch waits for: first batch A, pipeline-made rows C, bulk rounds D.
+   With approved manifests, RG-B checks
    and a fresh backup per round, apply Email/OpenLP first, then media quarantined by era, then
    the hymn lane once IC6 is satisfied. Audit each round before proceeding. Release only accepted
    outputs: verify audience controls, sign each exact release batch separately, observe destination
@@ -1131,16 +1215,26 @@ supersession banner; do not execute it).
   explicit round dump; verification = a test restore of the dump, not a size check).
 - The FR-D7 log-only operation record exists (architecture plan AM3 Delivery 1 — rotating logs
   retained long enough to cover a round and its review). FR-D7 accepted logs *instead of* Sentry;
-  what it accepted must actually be running before the first round.
+  what it accepted must actually be running before the first round. **21 December:** logs rotate but
+  do not survive a release (IR7). Until AM3 closes that, save each command's output and the
+  container log outside the container.
+- The container is prepared as in [production action 12](PROD-ACTIONS-PENDING.md#12-prepare-the-container-for-the-first-historic-batch):
+  import folders owned by `www`, commands run as `www`, and enough free space for the round's staging and
+  quarantine (IR3–IR5). Keep 8 GB free for a deploy, or 20 GB while uploads are open.
+- Releases are held from preparing the operation until its last batch is published: no deploy,
+  rollback, migration or change to `CHURCH_SERVICES_PUBLIC_FROM` (IR6).
 - `HistoricImportProductionGuard` presented with the named round approval.
-- Optional: brief `import:ingress block` if the round runs at a time weekly work could interleave
-  (Sundays); otherwise unnecessary — there is no freeze requirement.
+- Recommended: `import:ingress block` from the apply until the audit and replay pass. No freeze is
+  required (REV-D3), but the approval freezes only the command that carries it, and the block also
+  stops the six-hourly media clean-up (IR5, IR11). Release it before an exact closeout, which refuses
+  while ingress is blocked.
 
 ### 7.2 Apply
 
 Run the lane's apply command with the round's operation id. Per-service transaction, lock and
 classification as landed. First hard error stops the round (residue is fine; errors are not);
-fix forward and re-run — re-runs classify completed services `already_present`.
+fix forward and re-run — re-runs classify completed services `already_present`. The command also
+succeeds when services are held, so check that "Services applied" matches the round.
 
 ### 7.3 Round evidence pack (replaces exact closeout)
 
@@ -1243,6 +1337,7 @@ be unsafe. REV-D4 independently permits the named next source to stage while thi
 | Missing current-era sources | IC4: agent identifies exact gaps; operator supplies unavailable evidence. |
 | Duplicate catalogue songs and alternative titles | [Song curation](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) owns changes; verify its current status before IC5 re-census/IC6 and reproject on changed policy. Old 19-group/138-title counts are not current tasks. |
 | Hymn artifact and era denominator reconciliation | IC3/IC6; bind exact converged membership and account for every row before apply. |
+| **Storage for the bulk rounds (IR3)** | Operator, who leaned towards a volume on 21 December and asked for the price. Recommended: attach a 100 GiB block volume for quarantine and staging, grow it only as rounds need, and delete it at IC8. [DigitalOcean charges](https://docs.digitalocean.com/products/volumes/details/pricing/) $0.10 per GiB a month (checked 21 December, before any VAT): $10 a month at 100 GiB and $40 at the estimated full 400 GiB. Volumes [can grow but not shrink](https://docs.digitalocean.com/products/volumes/how-to/increase-size/), and billing stops only when the volume is deleted. It needs a mount change but no new code. A private Spaces bucket would cost up to $8 a month for 400 GiB at [$0.02 per GiB](https://docs.digitalocean.com/products/spaces/details/pricing/), but needs new code. Either way, published copies stay in Spaces: up to about $6 a month for 290 GiB. Blocks bulk rounds only. |
 | Production enforcement and exact release signatures | §8; policy is decided, verification and batch authority remain. |
 | Repair route, source custody and weekly take-over | Video §§4.2/4.6 before IC8; legacy transcript work follows take-over. |
 | Historic VAD proposal and unobservable-song yield | **Revalidation needed, not an approved rule.** The 08-28 proposed inference “no VAD speech means no singing” was never acceptance proof. Check current recovery/corroboration behaviour and actual content before considering a truth-rule change; do not revive it as an automatic implementation task. Measure present neutral evidence, not the six-case calibration's 2/6 extrapolation. |
