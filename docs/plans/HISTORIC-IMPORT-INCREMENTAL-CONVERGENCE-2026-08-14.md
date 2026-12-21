@@ -142,12 +142,11 @@ starting copies. No production apply, release or weekly restart was performed.
   See `recording-results.json`, `final-state.tsv` and `followup.sha256`.
   **Hold production enrichment.** The dated page and API for sermon 689 returned 200 on
   the baseline and 404 after quarantine. The old slug changed from 301 to 404
-  (`visibility.jsonl`). The incumbent MP3 still matched the census. Keep published
-  incumbents out of quarantined enrichment until the recovery rehearsal below passes without fixture state.
+  (`visibility.jsonl`). The incumbent MP3 still matched the census. See the later signed recovery proof below.
 - **Continuity scope (21 December).** See `continuity/` beside `followup/` for the
   census join, lineage register, reproduction script and checksums. The 450 video slots
   overlap 87 published sermons by date and service. W10 marked 81 for possible enrichment
-  and 703 for enrichment with correction. Hold all 82 from in-place replacement.
+  and 703 for enrichment with correction. Screen all 82 individually before replacement.
   Retain the four existing holds and leave 719 alone. The other W10 enrichment candidate,
   692, falls outside the video set (run 1189 superseded). These are screening counts.
   Only 689 has a measured public outage on the copy. The bound replacement branch in
@@ -205,7 +204,7 @@ The test reviewer, cached Scripture passages and rehearsal bundles are copy fixt
 - All 704 incumbent rows matched baseline after that replay. With `CACHE_DRIVER=array`,
   689 returned 301/200/200 on both copies. Earlier probes returned 500 because the
   isolated rate limiter tried Redis. Explicit creation alongside 689 was refused by
-  the census binding check. Exclude affected runs pending real closeout and recovery. The eight transfer and ten lineage holds still stand.
+  the census binding check. The signed round below supersedes the initial recovery hold. The eight transfer and ten lineage holds still stand.
 - Rechecked all eleven recording-only holds. Only 1179 passed readiness and it still
   needs review. Check preacher identity on 983, 1280, 1316 and 1363, section decisions
   on 1166, 1316, 1363 and 1144 (also missing its main sermon), failed runs 1114 and
@@ -216,7 +215,8 @@ The test reviewer, cached Scripture passages and rehearsal bundles are copy fixt
 
 **Operator decision.** Temporary downtime during quarantine is acceptable if access
 returns. Keep the existing in-place binding. No parallel public copy is needed.
-Keep the 82 candidates held until the operation can actually reach signed release.
+The single-service proof below clears the shared recovery concern. It does not approve
+any of the 82 candidates for production or resolve their individual holds.
 
 - Run 1191, sermon 689. See `recovery/` beside `followup/`. The signed dry run on a
   clone of the audited apply refused release. The operation was still `planned` with
@@ -233,12 +233,35 @@ Keep the 82 candidates held until the operation can actually reach signed releas
   redirected (302) to the replacement. The local MP3 matched quarantine exactly
   and decoded fully (1080.696 seconds). The old MP3 retained its census hash.
   No live CDN request was made.
-- **Next copy proof.** Reconcile the incremental operation with the Complete gate
-  before applying incumbents. §0.4's audit alone leaves them offline. Trace the
-  retained requirements against the lapsed one-shot controls in §2, then rehearse
-  genuine closeout, signed release and recovery from a failed release without
-  editing operation state. Verify the original URLs, sitemap and served audio.
-  Keep production release separately authorised.
+
+**Signed round passed without fixture state (21 December, commit `a1d97749a`).**
+See `round689/evidence.list` beside `recovery/`. The isolated database was restored
+from a hashed dump of observed_copy. Operation `historic-e71ea18174fb4667be92ec88ab7e0b8f`
+used the existing §7.3 video round route. No direct state or fingerprint edits.
+
+1. Prepare a fresh operation with the SHA-256 of the exact round manifest under
+   `historic_video` alongside `video_services` (bound A) and `convergence` (B).
+   The earlier two-binding operation cannot be retrofitted. Retain the applied plan
+   separately from the preparation hash. Verify the target and release identifier.
+2. For 1191 the apply created 89 assets. All 86 bundle digests were present.
+   Exact audit passed and replay created zero assets with matching table and file
+   hashes. Release dry-run correctly refused Planned. Build the seven reports from
+   the actual round, check membership against both bundles and destination rows,
+   and retain the backup receipt. The verifier trusts the signed reports for
+   membership. Review them before signing. The scratch scripts are copy-specific.
+3. `historic-import:complete-video-round-closeout` rejected a corrupted signature,
+   accepted the signed cover and accepted an unchanged repeat. The journal recorded
+   one completion. The same signed release dry-run now passed. This uses the round
+   gate, separate from the one-shot checkpoint route. Use real operator review,
+   backup evidence and separately authorised exact release membership in production.
+4. A deliberate read-only sitemap failure occurred after publication. Check journal
+   and public state first. With a writable sitemap directory the identical signed
+   `historic-import:release-batch` retry completed. Two attempts, one sermon release,
+   one sitemap entry. All four routes changed from 404 to 301/200/200/302 (old slug,
+   dated page, API, audio). The locally HTTP-served MP3 matched quarantine and decoded
+   fully. Original bytes and all 703 other incumbent rows matched baseline.
+   This proves one uncorrected replacement on local storage. Live CDN delivery,
+   corrected 703 and multi-service batches remain unproved.
 
 #### Completed and reusable
 

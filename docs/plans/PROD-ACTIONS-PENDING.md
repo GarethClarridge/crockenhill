@@ -7,12 +7,13 @@ they touch `.env.production` or production data rather than the repository.
 it begins with the speaker-identification items and should be added to as further
 deploy-time actions arise. Tick items off here when they are done, with the date.
 
-**2026-12-21 hold on incumbent enrichment.** The isolated apply quarantined existing
-sermon 689. Its dated page and API changed from 200 to 404, despite an intact incumbent
-MP3. The census guard also refused a duplicate create. Exclude the 82 candidate replacements
-until genuine closeout and recovery are proved. Temporary downtime is acceptable.
-A fixture release restored 689, but the audited operation remained planned with zero
-checkpoints and could not release. Never set Complete manually. The separate Palm Sunday replay left all 704 existing rows
+**2026-12-21 incumbent recovery rehearsed.** Temporary downtime is acceptable.
+Sermon 689 recovered on an isolated copy through signed video round closeout and
+separate signed release. Prepare the exact historic_video manifest binding up front
+alongside both bundles. Check sitemap writability before release. If publication
+commits before a sitemap failure, inspect the journal before retrying the same
+authorisation. Verify public routes and CDN audio afterwards. The 82 candidates
+still require individual screening and exact batch approval. The separate Palm Sunday replay left all 704 existing rows
 unchanged. For manual reviews, including a plan-only item confirms it in the final order.
 Preserve unverified plans separately. Run the Scripture passage preflight
 on every exact media bundle before the window. See [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16).
