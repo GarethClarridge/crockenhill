@@ -86,6 +86,36 @@ class CaptureHistoricRuntimeEvidenceCommandTest extends TestCase
     }
 
     #[Test]
+    public function production_uses_the_deployed_commit_and_openai_transcription_provider(): void
+    {
+        $this->app->detectEnvironment(fn (): string => 'production');
+        Config::set('app.release_identifier', str_repeat('a', 40));
+        Config::set('media-processing.storage.sermon_disk', 'do_spaces');
+        Config::set('filesystems.disks.do_spaces.endpoint', 'https://secure.example.com');
+        Config::set('openai.api_key', 'test-key');
+        Config::set('media-processing.analysis.service', 'openai');
+        Config::set('media-processing.service_structure.detector', 'openai');
+        Config::set('media-processing.transcription.service', 'openai');
+        Config::set('media-processing.service_structure.transcription_model', 'whisper-1');
+        Http::fake(['*/models' => Http::response([], 200, ['Date' => gmdate(DATE_RFC7231)])]);
+
+        $evidence = app(HistoricImportRuntimeEvidenceCollector::class)->collect($this->attested());
+
+        $this->assertSame(str_repeat('a', 40), $evidence['commit']);
+        $this->assertSame('whisper-1', $evidence['providers']['service_transcription']['model']);
+        Http::assertSentCount(1);
+    }
+
+    #[Test]
+    public function production_refuses_an_invalid_release_even_with_a_checkout(): void
+    {
+        $this->app->detectEnvironment(fn (): string => 'production');
+        Config::set('app.release_identifier', 'development');
+        $this->expectExceptionMessage('exact repository commit');
+        app(HistoricImportRuntimeEvidenceCollector::class)->collect($this->attested());
+    }
+
+    #[Test]
     public function it_refuses_a_local_sermon_disk_because_encryption_at_rest_cannot_be_observed(): void
     {
         Config::set('media-processing.storage.sermon_disk', 'historic_staging');

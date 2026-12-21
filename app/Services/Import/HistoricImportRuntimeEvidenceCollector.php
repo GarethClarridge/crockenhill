@@ -64,7 +64,10 @@ class HistoricImportRuntimeEvidenceCollector
 
     private function commit(): string
     {
-        $commit = RepositoryCommit::current();
+        // Production Compose pins this SHA alongside the tested image digest. Images omit .git.
+        $commit = app()->environment('production')
+            ? config('app.release_identifier')
+            : RepositoryCommit::current();
 
         if (! is_string($commit) || preg_match('/\A[0-9a-f]{40}\z/', $commit) !== 1) {
             throw new RuntimeException('Runtime evidence needs an exact repository commit; this tree does not report one.');
@@ -248,6 +251,10 @@ class HistoricImportRuntimeEvidenceCollector
 
         if (in_array(strtolower($service), ['', 'mock', 'fake'], true)) {
             throw new RuntimeException("Runtime evidence refuses a '{$service}' transcription provider.");
+        }
+
+        if ($service === 'openai') {
+            return $this->openAiProvider($service, (string) config('media-processing.service_structure.transcription_model'));
         }
 
         $model = (string) config('media-processing.transcription.local_whisper_model');

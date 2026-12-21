@@ -36,6 +36,7 @@ services:
       - .env.production
     environment:
       APP_RELEASE_IDENTIFIER: ${RELEASE_SHA:?RELEASE_SHA must be the release's git SHA}
+      LOG_CHANNEL: errorlog
     depends_on:
       mysql:
         condition: service_healthy
@@ -61,7 +62,7 @@ services:
       # of re-deriving a lost derived asset.
       - app-livestream:/var/www/html/storage/app/livestream
       - app-historic-quarantine:/var/www/html/storage/app/private/historic-quarantine
-      # Persist logs for debugging (also captured by Docker logging below)
+      # Retain earlier file logs while new process output rotates through Docker.
       - app-logs:/var/www/html/storage/logs
     logging:
       driver: "json-file"

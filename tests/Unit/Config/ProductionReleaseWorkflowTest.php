@@ -17,6 +17,27 @@ class ProductionReleaseWorkflowTest extends TestCase
 {
     private const array GATES = ['static-analysis', 'pint', 'phpunit', 'dusk', 'build', 'smoke'];
 
+    #[Test]
+    public function production_processes_send_logs_to_bounded_docker_streams(): void
+    {
+        $app = $this->compose()['services']['app'];
+        $this->assertSame('errorlog', $app['environment']['LOG_CHANNEL'] ?? null);
+        $this->assertSame('json-file', $app['logging']['driver']);
+        $this->assertSame(['max-size' => '50m', 'max-file' => '3'], $app['logging']['options']);
+        $this->assertContains('app-logs:/var/www/html/storage/logs', $app['volumes']);
+        $this->assertStringContainsString('error_log = /proc/self/fd/2', (string) file_get_contents($this->path('docker/production/php.ini')));
+        $nginx = (string) file_get_contents($this->path('docker/production/nginx.conf'));
+        $this->assertStringContainsString('error_log /dev/stderr', $nginx);
+        $this->assertStringContainsString('access_log /dev/stdout', $nginx);
+        $supervisor = (string) file_get_contents($this->path('docker/production/supervisord.conf'));
+        foreach (['nginx', 'php-fpm', 'scheduler', 'horizon'] as $program) {
+            $block = explode('[program:', explode("[program:{$program}]", $supervisor)[1])[0];
+            $this->assertStringContainsString("stdout_logfile=/dev/stdout\nstdout_logfile_maxbytes=0", $block);
+            $this->assertTrue(str_contains($block, 'redirect_stderr=true')
+                || str_contains($block, "stderr_logfile=/dev/stderr\nstderr_logfile_maxbytes=0"));
+        }
+    }
+
     /**
      * D2: the host's compose file must match this checksum, and a release stops
      * on anything else. Changing docker-compose.prod.yml therefore means
