@@ -181,12 +181,12 @@
                                     </svg>
 
                                     @if($mediaFile)
-                                        <p class="text-sm text-gray-600 mb-2">File selected: <strong>{{ $mediaFile->getClientOriginalName() }}</strong></p>
-                                        <p class="text-sm text-gray-500">Ready to upload</p>
+                                        <p id="media-file-selected" class="text-sm text-gray-600 mb-2">File selected: <strong>{{ $mediaFile->getClientOriginalName() }}</strong></p>
+                                        <p id="media-file-ready" class="text-sm text-gray-500">Ready to upload</p>
                                     @else
                                         <p class="text-lg text-gray-600 mb-2">Drop your file here or click to browse</p>
-                                        <p class="text-sm text-gray-500">Maximum file size: {{ $maxFileSize ?? 'N/A' }}</p>
-                                        <p class="text-sm text-gray-500">Accepted formats: {{ $allowedExtensions ?? 'N/A' }}</p>
+                                        <p id="media-file-size" class="text-sm text-gray-500">Maximum file size: {{ $maxFileSize ?? 'N/A' }}</p>
+                                        <p id="media-file-formats" class="text-sm text-gray-500">Accepted formats: {{ $allowedExtensions ?? 'N/A' }}</p>
                                     @endif
                                 </div>
 
@@ -206,6 +206,8 @@
                                     id="media-file"
                                     class="sr-only"
                                     accept="{{ $acceptAttribute }}"
+                                    aria-describedby="{{ $mediaFile ? 'media-file-selected media-file-ready' : 'media-file-size media-file-formats' }}{{ $errors->has('mediaFile') ? ' media-file-error' : '' }}"
+                                    @error('mediaFile') aria-invalid="true" @enderror
                                     x-on:change="handleFileInputChange($event)"
                                 />
                                 <input type="hidden" x-model="fileModifiedDate" />
@@ -217,7 +219,7 @@
                             </div>
 
                             @error('mediaFile')
-                                <p class="mt-1 text-sm text-red-600" role="alert">{{ $message }}</p>
+                                <p id="media-file-error" class="mt-1 text-sm text-red-600" role="alert">{{ $message }}</p>
                             @enderror
                         </div>
 

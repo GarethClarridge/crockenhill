@@ -145,6 +145,30 @@ class MediaUploadTest extends TestCase
     }
 
     #[Test]
+    public function it_renders_correct_accessibility_attributes_on_file_upload_input(): void
+    {
+        $this->actingAs($this->admin);
+
+        $invalidFile = UploadedFile::fake()->create('test.txt', 100);
+
+        Livewire::test(MediaUpload::class)
+            ->set('mediaType', 'audio')
+            ->assertSeeHtml('id="media-file-size"')
+            ->assertSeeHtml('id="media-file-formats"')
+            ->assertSeeHtml('aria-describedby="media-file-size media-file-formats"')
+            ->assertDontSeeHtml('aria-invalid="true"')
+            ->set('mediaFile', $invalidFile)
+            ->assertSeeHtml('id="media-file-selected"')
+            ->assertSeeHtml('id="media-file-ready"')
+            ->assertSeeHtml('aria-describedby="media-file-selected media-file-ready"')
+            ->call('uploadComplete')
+            ->assertHasErrors(['mediaFile'])
+            ->assertSeeHtml('id="media-file-error"')
+            ->assertSeeHtml('aria-describedby="media-file-size media-file-formats media-file-error"')
+            ->assertSeeHtml('aria-invalid="true"');
+    }
+
+    #[Test]
     public function it_starts_processing_after_successful_upload()
     {
         $this->actingAs($this->admin);

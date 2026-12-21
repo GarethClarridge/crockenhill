@@ -10,14 +10,12 @@ description: >-
 
 This skill is project-specific and overrides generic frontend-design advice. Follow it exactly.
 
-> **⚠️ Staleness note (2026-07-20):** the approved
-> `docs/plans/DESIGN-SYSTEM-REFRESH-2026-07-20.md` will change some of what this skill and
-> `docs/design-style-guide.md` say (gray/slate token aliasing with a "write `gray-*`"
-> convention, button-variant consolidation removing `featureOutline`, font-face repairs, and a
-> full style-guide rewrite in its PR 5 — which also refreshes this skill). Until that plan's
-> PRs land, verify token and component-variant claims against the live code
-> (`resources/css/app.css` `@theme` block, `resources/views/components/button.blade.php`)
-> when they matter, and delete this note as part of PR 5.
+> **Migration status (18 December 2026).** No visual steps have shipped. For ordinary work,
+> use existing components and check their supported variants and tokens in the Blade files and
+> `resources/css/app.css`. The legacy examples below describe pre-migration styling only.
+> Do not recreate those effects in new markup. For migration work follow
+> `docs/design-style-guide.md` B11 and update this skill with each step. The target uses
+> Montserrat everywhere. Hero and card titles may overlay photos under A6.
 
 ## Before writing any UI code
 
@@ -32,7 +30,7 @@ Warm, welcoming, content-led. The church serves an older demographic; clarity an
 
 - **Typography**: Major headings use `font-display` (Oswald). Body and metadata use `font-sans` (Lato).
 - **Color**: The teal palette (`cbc-teal.*`) is primary. `cbc-crimson` and `cbc-emerald` are accent-only. Never introduce arbitrary colors.
-- **CTAs**: Use the teal gradient or `bg-cbc-pattern` for primary public calls to action — not generic green or blue.
+- **CTAs**: Reuse the shared public CTA or button. Avoid adding bespoke gradients or patterns.
 - **Content rails**: Wrap prose in `<x-content-wrapper>` (defaults to `max-w-2xl xl:max-w-3xl`). Card grids expand to `lg:max-w-5xl xl:max-w-7xl`.
 - **Links**: Use `wire:navigate` on all internal links. Standard `<a>` only for external links.
 
@@ -57,31 +55,12 @@ Neutral, functional, fast-scanning. No brand flourish. Dense but readable.
 | Section heading | `<x-h2>` | Custom gradient text markup |
 | Page title | `<x-h1>` | Ad-hoc `<h1>` styling |
 
-## Button variants
+## Current buttons and public calls to action
 
-- `default` — pattern background (public brand actions)
-- `primary` — green (admin save/create)
-- `feature` — solid teal (public feature links)
-- `featureOutline` — light bg, teal text (public CTA inside gradient border)
-- `outline` — bordered white (secondary admin actions)
-- `danger` — red (destructive)
-- `ghost` — hover-only (icon actions)
-
-Sizes: `xs sm md lg xl`
-
-## CTA patterns
-
-### Public primary CTA (teal gradient border)
-
-```blade
-<div class="mx-auto w-full max-w-[34rem] px-6 text-center">
-  <div class="w-full rounded-xl bg-[linear-gradient(120deg,theme(colors.cbc-teal.light)_0%,theme(colors.cbc-teal.DEFAULT)_55%,theme(colors.cbc-teal.dark)_100%)] p-[1.5px]">
-    <x-button link="/target" variant="featureOutline" size="lg" class="w-full rounded-[11px]">
-      Call to action
-    </x-button>
-  </div>
-</div>
-```
+Check `resources/views/components/button.blade.php` and `form-button.blade.php` separately.
+Both default to `primary`. For a public CTA, reuse `<x-public-cta link="/community/sunday-mornings"
+label="Plan your visit" />`. Its current `featureOutline` variant is scheduled for replacement
+alongside its callers in B11 step 2.
 
 ### Standard admin page shell
 
