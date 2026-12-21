@@ -111,6 +111,48 @@ and excludes the duplicate filed under 10 April. The current export has **552** 
   142. This count is separate from evidence differences. None of the 47 completed local
   review sessions intersected the video set.
 
+#### 21 December copy rehearsal
+
+Use `followup/` under the refresh directory above. The 20 December counts describe the
+starting copies. No production apply, release or weekly restart was performed.
+
+- Applied the [19 December building-work ruling](SERVICE-REVIEW-BACKLOG-2026-12-09.md)
+  using `TransferChurchServiceSource` on a separate restored copy. All eight PM archives
+  now belong to morning. Created 20 and 27 March morning only for those transfers.
+  The manifest stays unchanged. The eight transferred revision hashes still differ.
+  The transfer fingerprint includes the previous service’s database ID. Recomputing in
+  memory with only that ID substituted reproduced every original hash (`transfer-proof.jsonl`).
+  Keep the eight on hold. Do not rewrite stored hashes or substitute IDs in an import.
+- The source and restored copy each failed the lineage audit on ten Email links before
+  transfer. The count was unchanged afterwards. See `lineage.tsv` and `*-lineages.txt`.
+  These findings concern imported evidence. The untouched production baseline passed.
+- The 17 recording-only identities had ten readiness failures and one additional review hold
+  (1179). Keep 983, 1114, 1144, 1166, 1171, 1179, 1184, 1196, 1280, 1316 and 1363 with the
+  operator. See `readiness.jsonl` for the reasons. Do not create their rows speculatively.
+- Before the real window, check each exact Bundle A with
+  `historic-import:enrich-scripture-passages`. The first copy apply correctly refused a
+  missing passage. The isolated fixture used four cached passage rows from the source
+  and passed all six read-only preflights. Live enrichment remains outstanding.
+
+- Six automatic cases passed on the copy (1191, 1175, 1173, 1157, 1152, 1134).
+  After scoped reprojection, the exporter verified 420 transfer objects. The bound identity
+  command created six service rows. The applies created five sermon rows and enriched 689.
+  All six sermons were quarantined. Exact audit passed for each. Replay created zero extra
+  assets and preserved database and file hashes after the initial 438 asset writes.
+  See `recording-results.json`, `final-state.tsv` and `followup.sha256`.
+  **Hold production enrichment.** The dated page and API for sermon 689 returned 200 on
+  the baseline and 404 after quarantine. The old slug changed from 301 to 404
+  (`visibility.jsonl`). The incumbent MP3 still matched the census. Keep published
+  incumbents out of quarantined enrichment until a rehearsed route preserves public access.
+- **Step 2 remains open.** The manual candidate is 18 August 2024 morning (service 588,
+  run 1142, proposal 10705). Email puts the earlier Bible Reading before Tell Out My Soul
+  (628), OpenLP after it. Both put the main Luke reading after the hymn. The recording
+  omits the hymn. Obtain the operator’s order before recording a decision and proving
+  export, apply, exact audit and unchanged replay. See `question.json` and `order.tsv`.
+- After the drive reconnected, macOS could read HistoricWork while the main Sail container
+  could not see its staging directory. The rehearsal used verified copies of the selected
+  files at the expected paths. Verify live worker mount visibility before any data pass.
+
 #### Completed and reusable
 
 - The source selection and August Email/OpenLP settlement stand (§0.1). W10 on 2–3 December

@@ -7,7 +7,10 @@ Weekly processing remains paused. No release is authorised.
 
 **20 December replay.** Programme §0.4 supersedes W10’s counts. The matched catalogue
 rehearsal found 433 planned and 17 recording-only video services, 142 combined projection
-conflicts and 25 video evidence holds. The manual replay remains open.
+conflicts and 25 video evidence holds. On 21 December six recording-only services passed automatic
+apply, exact audit and unchanged replay on the copy. Eleven remain held. The manual replay
+for service 588 awaits the operator’s order. See programme §0.4 for the transfer hash and
+incumbent publication findings.
 
 **Weekly runs on production with the OpenAI Whisper API (operator 11-16, R13)**, so the checklist
 now also proves the rules on that backend (rows 9–15). Since 11-20 (R21) the production
