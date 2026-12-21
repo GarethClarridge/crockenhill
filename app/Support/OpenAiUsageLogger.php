@@ -7,6 +7,7 @@ namespace App\Support;
 use Illuminate\Support\Facades\Log;
 use OpenAI\Responses\Chat\CreateResponse;
 use OpenAI\Responses\Responses\CreateResponse as StructuredResponse;
+use OpenAI\Responses\Responses\CreateResponseUsage as StructuredResponseUsage;
 
 class OpenAiUsageLogger
 {
@@ -85,30 +86,31 @@ class OpenAiUsageLogger
      */
     public static function extractUsage(CreateResponse|StructuredResponse $response): ?array
     {
-        if ($response->usage === null) {
+        $usage = $response->usage;
+        if ($usage === null) {
             return null;
         }
 
-        if ($response instanceof StructuredResponse) {
+        if ($usage instanceof StructuredResponseUsage) {
             return [
-                'input_tokens' => $response->usage->inputTokens,
-                'cached_input_tokens' => $response->usage->inputTokensDetails->cachedTokens,
-                'output_tokens' => $response->usage->outputTokens,
-                'reasoning_tokens' => $response->usage->outputTokensDetails->reasoningTokens,
-                'total_tokens' => $response->usage->totalTokens,
+                'input_tokens' => $usage->inputTokens,
+                'cached_input_tokens' => $usage->inputTokensDetails->cachedTokens,
+                'output_tokens' => $usage->outputTokens,
+                'reasoning_tokens' => $usage->outputTokensDetails->reasoningTokens,
+                'total_tokens' => $usage->totalTokens,
             ];
         }
 
         return [
-            'input_tokens' => $response->usage->promptTokens,
-            'cached_input_tokens' => $response->usage->promptTokensDetails === null
+            'input_tokens' => $usage->promptTokens,
+            'cached_input_tokens' => $usage->promptTokensDetails === null
                 ? 0
-                : $response->usage->promptTokensDetails->cachedTokens,
-            'output_tokens' => $response->usage->completionTokens ?? 0,
-            'reasoning_tokens' => $response->usage->completionTokensDetails === null
+                : $usage->promptTokensDetails->cachedTokens,
+            'output_tokens' => $usage->completionTokens ?? 0,
+            'reasoning_tokens' => $usage->completionTokensDetails === null
                 ? 0
-                : ($response->usage->completionTokensDetails->reasoningTokens ?? 0),
-            'total_tokens' => $response->usage->totalTokens,
+                : ($usage->completionTokensDetails->reasoningTokens ?? 0),
+            'total_tokens' => $usage->totalTokens,
         ];
     }
 }
