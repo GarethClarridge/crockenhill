@@ -308,6 +308,85 @@ backup, a failed post-swap canary and a confirmed rollback against the migrated 
 
 ---
 
+## 12. Prepare the container for the first historic batch
+
+**Status:** open 2026-12-21 · **Urgency:** before the six-service apply · **No deploy needed**
+
+Reasons and evidence: findings IR3–IR9 and IR11 in the
+[import review](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan).
+These steps have not been run on production. Later rounds use the same steps until part B of that
+plan ships.
+
+```bash
+cd /srv/crockenhill
+set -o pipefail
+dc() { docker compose -f docker-compose.prod.yml --env-file .env.production --env-file releases/running.env "$@"; }
+private=/var/www/html/storage/app/private
+```
+
+1. **Hold releases.** In GitHub Actions, check that no Deploy run is in progress, then disable the
+   Deploy workflow. Do not run Rollback, migrate or change `CHURCH_SERVICES_PUBLIC_FROM`. If the
+   operation was prepared under an earlier release, prepare it again.
+2. **Find where the transfer is landing.** If `df` shows `overlay`, the files are in the container
+   layer and vanish when the container is replaced, so keep the local copies. Check the file
+   hashes, and that staging plus quarantine will leave at least 8 GB free for the next deploy.
+
+   ```bash
+   dc exec -T app php artisan config:show filesystems.disks.historic_staging.root
+   dc exec -T app df -h <that folder> "$private/historic-quarantine"
+   ```
+
+3. **Create the ledger and evidence folders for `www`.** Then check that `www` can read every
+   staged file and write the sitemap. The `find` should print nothing.
+
+   ```bash
+   dc exec -T -u root app install -d -m 700 -o www -g www "$private/historic-convergence" "$private/historic-import"
+   dc exec -T -u www app find <staging folder> ! -readable
+   dc exec -T -u www app test -w public && echo "sitemap writable"
+   ```
+
+4. **Take the round dump and test-restore it.** The approval accepts any text as the backup receipt,
+   so record the dump's name, SHA-256 and restore result in it. Archive 689's production original
+   (the part of item 8 this batch needs).
+5. **Block ingress:** `import:ingress block --operation=<id> --reason=<why> --by=<you>`. Avoid admin
+   edits until step 7 is done.
+6. **Run every import command as `www` and keep its output.** Start with the dry run. Creating the
+   service rows and converging them each need their own signed approval, passed as below. The plan
+   expires an hour after the dry run unless you set `--expires-at`.
+   **Leave both `-e` options out of every other command.** Where the approval is set but not used, it
+   freezes sermon writes, so publishing would refuse.
+
+   ```bash
+   dc exec -T -u www -e APP_CONFIG_CACHE=/tmp/none.php \
+     -e HISTORIC_IMPORT_PRODUCTION_APPROVAL=<approval path inside the container> \
+     app php artisan <command> 2>&1 | tee -a <log on the host>
+   ```
+
+7. **After the apply**, expect "Services applied: 6" and no "held" lines. Run the exact audit and the
+   replay. Then run `media:cleanup-unpublished-section-assets --dry-run`, which should list nothing from this
+   batch (IR11). Release ingress (`import:ingress release --operation=<id>`), then run the closeout: exact
+   closeout refuses while ingress is blocked.
+8. **Copy the ledger and evidence off the container** after the apply, after closeout and after
+   publication. Without the ledger, `--resume` cannot tell which services are done.
+
+   ```bash
+   dc cp "app:$private/historic-convergence" <host folder>/
+   dc cp "app:$private/historic-import" <host folder>/
+   dc logs --no-color app > <host folder>/app.log
+   ```
+
+9. **Publish with the separately signed release.** Check 689's old link, page, API and audio. If only the
+   sitemap step failed, inspect the journal, then retry the same authorisation.
+10. **Lift the hold.** Copy anything still needed out of the container, then enable the Deploy workflow
+    and run it on `master`. Delete the staging copy before uploads resume, since they need 20 GB free.
+
+**Before weekly processing restarts**, also check two settings with `config:show`.
+`media-processing.service_structure.transcription_service` must name the real provider, not `mock`.
+`media-processing.storage.service_artifact_disk` should be empty. If it is `service_artifacts`, its
+default folder has the same ownership and persistence faults (IR4).
+
+---
+
 ## Not on this list
 
 The old Resemblyzer profiles are not re-enrolled: the ECAPA library (item 9) replaced them.
