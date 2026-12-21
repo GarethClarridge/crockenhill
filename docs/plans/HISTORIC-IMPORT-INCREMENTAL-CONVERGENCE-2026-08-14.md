@@ -328,6 +328,30 @@ combined export. Combining a plan-bearing review with others remains unproved.
    convergence transfer, so it was not used. Live CDN delivery and exact production batch approval
    remain open.
 
+**All three signed rounds rerun under X16 (21 December, commit `56d100df0`).** See
+`roundmultix16/`, `round703x16/` and `round689x16/` (`evidence.list` in each, 64, 59 and 60
+hashes). Each used a fresh operation, a new signing key and the same restore point
+(`round689/backup.sql.gz`), and followed its original route.
+
+1. **Seven services** (`historic-810a8244…`). The first attempt filled the internal disk during
+   release and killed the isolated MySQL; that copy was discarded (`broken-diskfull-20261221/`)
+   and the round rerun from the restore. Apply output was identical to `roundmulti`, the audit
+   passed 7 of 7, and the replay created no assets. The deliberate sitemap failure again
+   left all seven published before the signed retry completed. Served MP3s and feeds were identical
+   to `roundmulti`. The post-release check differed only in the new `replaced_from_local: []` in
+   689's and 703's replacement history. Both are hand-entered rows, so X16 replaced nothing.
+2. **Corrected 703** (`historic-069e2f41…`). The bundles differ from `round703` only in the
+   review's timestamp and id. It created 43 assets, passed the audit, created none on replay,
+   released in one attempt, and served the same MP3 bytes. The feeds were identical.
+3. **689** (`historic-6c16c44d…`). Bundle A and the bound bundle are byte-identical to the
+   originals, and B has identical content. It created 89 assets, passed the audit and created
+   none on replay. The interrupted release and the identical signed retry gave the same
+   seven-event journal as before, with one sermon release. The served MP3 and binding hash
+   matched the original, and the other 703 incumbents matched the baseline.
+
+Media for all three is on `/Volumes/Staging/HistoricWork/*x16-offload-20261221`, hash-checked
+(502, 46 and 92 files). Live CDN delivery and exact production batch approval remain open.
+
 #### 21 December screening of the 82 enrichment candidates
 
 Read-only, on the main local database and the 20 December census. See `screen82/` beside
@@ -362,7 +386,8 @@ candidates in the video set, plus 703 screened against run 1179 under X10.
   earlier pipeline. **Decided (X16):** a bound replacement of a pipeline-made row takes the local
   title, reference, series, summary, meta description, points and (unless a placeholder)
   preacher; hand-entered rows keep P7. Built and tested in `HistoricMediaGraphPersister`, which
-  changes the code revision, so the signed rehearsals above must be rerun before production.
+  changes the code revision, so the signed rehearsals above had to be rerun before production
+  (done 21 December at `56d100df0`; see "All three signed rounds rerun under X16").
 - **Outcome.** 27 clear for batch (604, 605, 670, 671, 672, 674, 676, 679, 687, 689, 691, 695,
   702, 703, 707, 709, 713, 714, 730, 733, 735, 737, 741, 743, 744, 747, 750). Ten need a fresh
   review by the 1011 route first (677, 688, 693, 694, 698, 699, 700, 710, 752, 755). Seven are
