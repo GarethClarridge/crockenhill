@@ -73,15 +73,13 @@ round evidence pack may be a reviewed collection of existing JSON reports with t
 
 #### 21 December 2026 — first production video apply
 
-**Next: review and close out this operation. Do not apply it again.** Keep the deployed
-release, schema, storage settings and `CHURCH_SERVICES_PUBLIC_FROM` unchanged through
-publication and verification. Hold pushes and merges to master (including docs and Dependabot),
-deployments, rollbacks and container recreation. A local docs commit does not change production.
-`HistoricSermonReleaseAuthorisation` checks the live target and release again. A different
-release or migration can strand the batch even if closeout succeeds. This hold is specific
-to the open operation. No other batch, weekly restart or publication is authorised.
+**Closed out and published. Do not reapply or repeat the release.** Keep the deployed
+release, schema, storage settings and `CHURCH_SERVICES_PUBLIC_FROM` unchanged until the
+observation checks below pass. Hold pushes and merges to master (including docs and
+Dependabot), deployments, rollbacks and further container recreation during that window.
+No other batch or weekly restart is authorised.
 
-| 2024 evening service | Production sermon | Result |
+| 2024 evening service | Production sermon | Result at apply |
 |---|---:|---|
 | 7 January | 689 | Replaced in place. Existing site routes temporarily unavailable |
 | 24 March | 769 | Created in quarantine |
@@ -113,14 +111,14 @@ candidates below did not approve the other 81 for this round.
   convergence dry run failed because the private parent was root-owned. Creating
   `historic-convergence` as `www:www` mode 0700 resolved it. Commands ran as `www`.
   All six applied with no holds. Output matched the rehearsal. No live replay was performed.
-- **Audit.** 6/6 passed, 438 files for 438 references, none missing. Zero song videos,
+- **Pre-publication audit.** 6/6 passed, 438 files for 438 references, none missing. Zero song videos,
   outstanding jobs or external notifications. All 24 guest requests (slug, dated page,
   audio and API for each sermon) returned 404. This verifies those routes only. Check
   member-visible service details, including readings and songs, separately because the
   live cutoff is 1980-01-01. Existing CDN objects may still be reachable.
 
-**Private evidence.** Operation `historic-a43359aa47de5f5f217fb891ebe3acce` remains
-`planned` with external notifications disabled. The live pack is
+**Private evidence.** Operation `historic-a43359aa47de5f5f217fb891ebe3acce` reached
+`complete` at closeout. External notifications were disabled during apply. The live pack is
 `storage/scratch/production-six-1ce67bd87/live/` (parent directory named for the earlier
 storage deployment). Verify `evidence.sha256` there, including the restored dump one level up.
 See `manifest.json`, `operation.txt`, `plan.txt`, both signed approvals, `applied.txt`,
@@ -129,23 +127,51 @@ rehearsal is in `storage/scratch/deploy-readiness-20261116-wp58/refresh-20261220
 The manifest SHA-256 is `c0ff029cba21280c48bba698e06c08c4c2131d9825ae80a74f26b137d85d5f27`.
 Keep the preparation hash distinct from the applied plan hash in `plan.txt`.
 
-**Outstanding for these six, in order**
+**21 December follow-up.** Formal closeout verified. Private receipts are in
+`storage/scratch/production-six-1ce67bd87/closeout-verified/`. The original archive passed
+read-back verification including 689. The operator approved these six as cut and confirmed
+rights for all six MP3s and the MP4s for 689, 765 and 766. Keep all six transcripts and
+the other three videos private. See `readiness/` beside the receipts for the delivery manifest.
+**Published and verified 21 December.** The first attempt stopped on the cached import freeze.
+All 18 destination hashes matched and guests were denied at both endpoints. The operator
+accepted the nine retained private copies under §3.1. After journalled reconciliation the
+same signed attempt completed with the approval variable cleared for that process alone.
+See `release/receipt.json` beside the closeout evidence. No objects were deleted or replaced.
+All six are live. 689's old URL resolves, the evening feed and sitemap contain all six,
+and the nine approved files passed origin/CDN hashes, ranges and CDN seek/decode samples.
+Both endpoints denied all six transcripts and three withheld videos. Guest service links
+require login. Live Chrome check with the operator’s signed-in account passed.
+Login returned to 7 January evening and its sermon linked back to the service. Filtering by
+2024 and Evening returned exactly the six services. Each linked to the expected sermon and
+showed audio, with video listed only for January, July and September. The account had edit
+access, so this check did not isolate the ordinary member role. The stale approval setting was
+removed after publication on 21 December. Only the app container was recreated on the same
+image. The editing guard allowed mutations, 430 preserved files matched after restoration,
+the journal and target fingerprint verified and all 34 guest checks passed. A device-only
+follow-up is scheduled for 22 December at 22:38 UTC after the observation window closes.
 
-1. Preserve the live logs and check the private reports against the manifest, backup receipt
-   and operation. The ledger was copied to the host and locally. Before closeout, check
-   `storage/app/private/historic-import` and create it if missing as `www:www` mode 0700.
-   Verify sitemap writability as `www`. Keep admin changes clear of the round. No ingress
-   block was recorded for apply. §7.1 allows a short pause if concurrent work could interfere.
-2. Review and sign the §7.3 cover, run formal video closeout and verify the journal.
-   Copy both `historic-import` and `historic-convergence` off the container after closeout.
-   The quarantine mount does not persist those siblings. Keep command output separately
-   because Docker logs omit exec output. See [production actions](PROD-ACTIONS-PENDING.md)
-   for custody and logging gaps. Do not assume the rehearsal replay was a production replay.
-3. Complete action 8 and the §8 access and editorial checks, then obtain the separate
-   release decision for exactly these IDs. Recheck the live fingerprint before signing.
-   After authorised publication verify 689's old link, dated page, audio bytes, feeds,
-   sitemap and CDN delivery. Inspect the journal before retrying any sitemap failure.
-   Lift the deployment hold only after verification.
+**Remaining work after the pilot** (separate tasks)
+
+1. **Investigate opening cuts locally.** Select a representative sample of
+   recordings with automatic opening trims, including apparently clean ones. Compare source
+   and output at normal speed, record how often speech is lost and whether review caught it.
+   Use 765 (run 1134, quiet opening) and 767 (run 1157, clipped first mention of Chronicles)
+   as examples. Neither triggered boundary review. The operator heard no material problem in
+   765 and accepted the repeated reference in 767. Keep both cuts unchanged. Do not infer a
+   corpus defect rate from these six or start a bulk re-cut.
+2. **Review sermon 703 (3 March 2024).** Check run 1179 and service 1039 against the source
+   recording and the proposed morning-to-evening correction under X10. Record the actual
+   review decision. The simulated review in the seven-service rehearsal cannot clear 703.
+3. **Propose the next production batch.** Refresh the remaining candidates against the
+   post-pilot production census. List exact IDs, exclusions and unresolved holds. Apply
+   lessons from the opening checks, private media staging and cached approval freeze.
+   Require a separate rehearsal and approval for the proposed membership before applying.
+4. **Close observation and lift the deployment hold if healthy.** The window ends on
+   22 December 2026 at 22:37:10 UTC. Review the scheduled check of 689’s old link, all six
+   pages and audio routes, feeds, sitemap, guest access, origin and CDN delivery and privacy,
+   release journal, editing guard and production errors. Record the outcome before lifting
+   the hold. If checks fail or evidence is missing, keep the hold and investigate. This
+   decision is independent of the local review and next-batch work.
 
 #### Earlier readiness findings
 
