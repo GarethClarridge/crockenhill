@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Integration\Services\HistoricMedia;
 
 use App\Enums\SermonPublicationState;
+use App\Enums\SermonReferenceProvenance;
+use App\Enums\SermonTitleProvenance;
 use App\Exceptions\SeedResidueException;
 use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
@@ -623,6 +625,41 @@ class ProductionSermonBindingTest extends TestCase
         $this->assertSame('Hand title', $target->title);
         $this->assertSame('Approved local summary', $target->summary);
         $this->assertSame('Approved local title', $target->getAttribute('media_replacement_history')[0]['unapplied_local_values']['title']);
+    }
+
+    /** X10 on a pipeline-made row (727): the binding's corrections restore the website's title and reference. */
+    #[Test]
+    public function corrections_on_a_pipeline_made_row_restore_the_production_text_and_are_not_recorded_as_replaced(): void
+    {
+        $local = ScripturePassage::factory()->create(['normalized_reference' => '2 Chronicles 1:1-13']);
+        $website = ScripturePassage::factory()->create(['normalized_reference' => 'Colossians 2:2-3']);
+        [$target, $bundle] = $this->fixture(null, [
+            'source_type' => 'video_upload', 'title_provenance' => null,
+            'title' => 'Discovering Hidden Treasures of Wisdom in Christ', 'reference' => 'Colossians 2:2-3',
+            'scripture_passage_id' => $website->id, 'summary' => 'Old pipeline summary',
+        ], localOverrides: ['reference' => '2 Chronicles 1:1-13', 'scripture_passage_id' => $local->id]);
+        $bound = $this->bind($bundle, $target->id, [
+            'title' => 'Discovering Hidden Treasures of Wisdom in Christ', 'reference' => 'Colossians 2:2-3',
+        ]);
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+        $target->refresh();
+
+        $this->assertSame('Discovering Hidden Treasures of Wisdom in Christ', $target->title);
+        $this->assertSame(SermonTitleProvenance::Curated, $target->title_provenance);
+        $this->assertSame('Colossians 2:2-3', $target->reference);
+        $this->assertSame(SermonReferenceProvenance::Curated, $target->reference_provenance);
+        $this->assertSame($website->id, $target->scripture_passage_id);
+        $this->assertSame('Approved local summary', $target->summary);
+        $this->assertSame([['Colossians', 2]], $target->scriptureFilters()->get()
+            ->map(fn ($filter): array => [$filter->bible_book, $filter->bible_chapter])->all());
+
+        $entry = $target->getAttribute('media_replacement_history')[0];
+        $this->assertSame([], array_intersect_key($entry['replaced_from_local'], array_flip(['title', 'reference', 'scripture_passage_id'])));
+        $this->assertSame('Old pipeline summary', $entry['replaced_from_local']['summary']);
+        $this->assertSame('Approved local title', $entry['corrections_applied']['title']['local']);
+        $this->assertSame('2 Chronicles 1:1-13', $entry['corrections_applied']['reference']['local']);
+        $this->assertSame('already_present', $importer->prepareService($bound)->classification);
     }
 
     #[Test]

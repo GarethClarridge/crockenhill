@@ -369,8 +369,10 @@ candidates in the video set, plus 703 screened against run 1179 under X10.
   held on failed runs (696, 697, 705, 727, 751, 758, 762). 38 are refused by the export guards in
   `HistoricProcessingResultInventory`: 22 unresolved preacher identity, 14 unclassified `path`
   field, two section outside the run, and six of them also an unsettled section decision. These
-  are mechanism refusals, not per-sermon rulings. Open operator questions: 745 (the
-  replacement has a dead feed inside and would mark the public sermon partial) and 680.
+  are mechanism refusals, not per-sermon rulings. **Ruled (X17):** 745 is published as
+  partial, and 680 stays morning (the evening was a carol service; only the file name is wrong).
+  727's entry corrects the title and reference back to the website's, which X16 would
+  otherwise replace. The four ruled entries are in `screen82/ruled-entries.json`.
 
 #### Completed and reusable
 

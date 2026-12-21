@@ -432,7 +432,8 @@ class HistoricMediaGraphPersister
      * A pipeline-made row's text came from an earlier pipeline, not a person, so the local
      * value replaces it ({@see ProductionSermonBinding::PIPELINE_REPLACED_FIELDS}); its
      * preacher too, unless the local preacher is the placeholder default. The replaced
-     * production values are returned for the replacement history.
+     * production values are returned for the replacement history. A correction overrides both
+     * and is not recorded as replaced; a corrected title or reference becomes `curated`.
      *
      * @param  array<string, mixed>  $attributes
      * @param  array<string, string>  $corrections
@@ -516,10 +517,14 @@ class HistoricMediaGraphPersister
                 'applied' => $value,
             ];
             $attributes[$field] = $value;
-            unset($unapplied[$field]);
+            unset($unapplied[$field], $replaced[$field]);
         }
 
+        if (isset($corrections['title'])) {
+            $attributes['title_provenance'] = SermonTitleProvenance::Curated;
+        }
         if (isset($corrections['reference'])) {
+            unset($replaced['scripture_passage_id']);
             $attributes['reference_provenance'] = SermonReferenceProvenance::Curated;
             $attributes['scripture_passage_id'] = app(SermonIdentitySyncService::class)
                 ->findExistingScripturePassage($corrections['reference'])?->id;
