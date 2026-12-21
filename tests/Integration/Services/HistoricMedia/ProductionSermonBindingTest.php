@@ -513,6 +513,7 @@ class ProductionSermonBindingTest extends TestCase
     {
         $preacher = Preacher::factory()->create(['name' => 'Production Preacher']);
         [$target, $bundle] = $this->fixture(null, [
+            'source_type' => 'manual',
             'title' => 'Production title', 'preacher' => 'Production Preacher', 'preacher_id' => $preacher->id,
             'reference' => 'Colossians 1:15-20', 'series' => 'Production series',
             'summary' => 'Production summary', 'points' => ['Production point'], 'show_summary' => true,
@@ -545,6 +546,83 @@ class ProductionSermonBindingTest extends TestCase
 
         $again = $importer->prepareService($bound);
         $this->assertSame('already_present', $again->classification, $again->reason);
+    }
+
+    #[Test]
+    public function a_pipeline_made_row_takes_the_local_text_and_keeps_its_address(): void
+    {
+        $production = Preacher::factory()->create(['name' => 'Production Preacher']);
+        $local = Preacher::factory()->create(['name' => 'Local Preacher']);
+        $passage = ScripturePassage::factory()->create(['normalized_reference' => 'Romans 5:1-11']);
+        [$target, $bundle] = $this->fixture(null, [
+            'source_type' => 'livestream', 'title_provenance' => null,
+            'title' => 'Old pipeline title', 'preacher' => 'Production Preacher', 'preacher_id' => $production->id,
+            'reference' => 'Romans 5:1', 'series' => 'Old series',
+            'summary' => 'Old pipeline summary', 'points' => ['Old point'], 'meta_description' => 'Old description',
+        ], localOverrides: [
+            'reference' => 'Romans 5:1-11', 'scripture_passage_id' => $passage->id, 'series' => 'Romans', 'points' => ['Local point'],
+            'meta_description' => 'Local description', 'preacher' => 'Local Preacher', 'preacher_id' => $local->id,
+            'preacher_source' => 'speaker_model',
+        ]);
+        $bound = $this->bind($bundle, $target->id);
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+        $target->refresh();
+
+        $this->assertSame('Approved local title', $target->title);
+        $this->assertSame('Romans 5:1-11', $target->reference);
+        $this->assertSame($passage->id, $target->scripture_passage_id);
+        $this->assertSame('Romans', $target->series);
+        $this->assertSame('Approved local summary', $target->summary);
+        $this->assertSame('Local description', $target->meta_description);
+        $this->assertSame(['Local point'], $target->points);
+        $this->assertSame('Local Preacher', $target->preacher);
+        $this->assertSame($local->id, $target->preacher_id);
+        $this->assertSame('production-public-address', $target->slug);
+        $this->assertSame([['Romans', 5]], $target->scriptureFilters()->get()
+            ->map(fn ($filter): array => [$filter->bible_book, $filter->bible_chapter])->all());
+
+        $entry = $target->getAttribute('media_replacement_history')[0];
+        $this->assertSame('Old pipeline title', $entry['replaced_from_local']['title']);
+        $this->assertSame('Romans 5:1', $entry['replaced_from_local']['reference']);
+        $this->assertSame('Production Preacher', $entry['replaced_from_local']['preacher']);
+        $this->assertSame([], array_intersect_key($entry['unapplied_local_values'], array_flip(['title', 'reference', 'summary', 'points', 'preacher'])));
+        $this->assertSame('already_present', $importer->prepareService($bound)->classification);
+    }
+
+    #[Test]
+    public function a_pipeline_made_row_keeps_its_preacher_when_the_local_one_is_the_placeholder(): void
+    {
+        $production = Preacher::factory()->create(['name' => 'Production Preacher']);
+        [$target, $bundle] = $this->fixture(null, [
+            'source_type' => 'video_upload', 'title_provenance' => null,
+            'preacher' => 'Production Preacher', 'preacher_id' => $production->id,
+        ], localOverrides: ['preacher' => 'Visiting Speaker', 'preacher_source' => 'default']);
+        $bound = $this->bind($bundle, $target->id);
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+        $target->refresh();
+
+        $this->assertSame('Production Preacher', $target->preacher);
+        $this->assertSame($production->id, $target->preacher_id);
+        $this->assertSame('Approved local title', $target->title);
+        $entry = $target->getAttribute('media_replacement_history')[0];
+        $this->assertArrayNotHasKey('preacher', $entry['replaced_from_local']);
+        $this->assertSame('Visiting Speaker', $entry['unapplied_local_values']['preacher']);
+    }
+
+    #[Test]
+    public function a_curated_title_on_a_pipeline_made_row_is_kept(): void
+    {
+        [$target, $bundle] = $this->fixture(null, ['source_type' => 'livestream', 'title' => 'Hand title']);
+        $bound = $this->bind($bundle, $target->id);
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+        $target->refresh();
+
+        $this->assertSame('Hand title', $target->title);
+        $this->assertSame('Approved local summary', $target->summary);
+        $this->assertSame('Approved local title', $target->getAttribute('media_replacement_history')[0]['unapplied_local_values']['title']);
     }
 
     #[Test]
@@ -1038,7 +1116,7 @@ class ProductionSermonBindingTest extends TestCase
      * @param  array<string, mixed>  $runMetadata
      * @return array{Sermon, array<string, mixed>}
      */
-    private function fixture(?int $targetId = null, array $targetOverrides = [], array $occupants = [], array $runMetadata = []): array
+    private function fixture(?int $targetId = null, array $targetOverrides = [], array $occupants = [], array $runMetadata = [], array $localOverrides = []): array
     {
         $source = Sermon::factory()->create([
             'title' => 'Approved local title', 'summary' => 'Approved local summary',
@@ -1046,6 +1124,7 @@ class ProductionSermonBindingTest extends TestCase
             'reference' => null, 'preacher' => 'Unknown', 'preacher_id' => null,
             'audio_file_path' => 'approved.mp3', 'video_file_path' => null,
             'transcript_file_path' => null, 'thumbnail_file_path' => null,
+            ...$localOverrides,
         ]);
         $run = MediaProcessingLog::factory()->livestream()->completed()->create([
             'processing_id' => 'approved-run', 'sermon_id' => $source->id,

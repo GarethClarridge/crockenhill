@@ -328,6 +328,50 @@ combined export. Combining a plan-bearing review with others remains unproved.
    convergence transfer, so it was not used. Live CDN delivery and exact production batch approval
    remain open.
 
+#### 21 December screening of the 82 enrichment candidates
+
+Read-only, on the main local database and the 20 December census. See `screen82/` beside
+`continuity/` (`outcome.tsv`, `screen.jsonl`, `screen.sha256`). Candidates: the 81 W10 enrich
+candidates in the video set, plus 703 screened against run 1179 under X10.
+
+- **Service and date.** Each local main sermon sits in the production row's slot with the same
+  content type. The binding keeps production's title, reference, series and preacher, but that
+  says nothing about which value is right; it depends on how the production row was made. The
+  46 rows from 2022–24 were typed in at the time (`source_type manual`, created within days of
+  the service). The five preacher differences there are local "Visiting Speaker" placeholders,
+  and the ten reference differences are verse ranges either way. The 36 rows from 2025–26 came
+  from the earlier pipeline (livestream or video upload, all created before speaker profiles
+  existed on 18 February 2026). Their title, summary and points all differ, and 14 references
+  differ, several of them old-extractor shapes (Romans 5:1, 2 Peter 1:2, Genesis 42:38, Luke
+  1:1-80). Keeping production there would pair new media with older-pipeline text; X16 now
+  takes the local text for these rows. 727 is a judgement: the reading was 2 Chronicles 1 and
+  the sermon expounds Colossians 2:2-3; X10 keeps the website's, by correction. 748 names
+  different preachers; attribution is left to the speaker-ID plan. No production row fits the other service that day
+  better, apart from the known 703 correction. 680's production MP3 is named `-pm` in the morning
+  slot; its title and reference match the local morning recording, which has no evening run.
+- **Asset hashes.** Every production file present on the census is hashed: 82 audio, 35 video,
+  33 thumbnails, 5 transcripts (31 transcripts are the known missing ones). No two candidates
+  share a production or local audio hash, and no local cut equals its production MP3. All 82
+  local cuts exist on `historic_quarantine` (read from the host because the main container
+  does not mount the drive).
+- **Review base.** All 82 are `not_reviewed` with no review session. Source and destination
+  revisions and evidence hashes match for all 82. 22 are among the 142 combined conflicts and
+  25 have one pending merge proposal, so neither can carry a decision by base.
+- **Fields filled.** Under P7 as screened: 45 gain summary and points, one gains summary. The
+  other 36 are the pipeline-made rows from 2025–26, whose summary, points and media came from the
+  earlier pipeline. **Decided (X16):** a bound replacement of a pipeline-made row takes the local
+  title, reference, series, summary, meta description, points and (unless a placeholder)
+  preacher; hand-entered rows keep P7. Built and tested in `HistoricMediaGraphPersister`, which
+  changes the code revision, so the signed rehearsals above must be rerun before production.
+- **Outcome.** 27 clear for batch (604, 605, 670, 671, 672, 674, 676, 679, 687, 689, 691, 695,
+  702, 703, 707, 709, 713, 714, 730, 733, 735, 737, 741, 743, 744, 747, 750). Ten need a fresh
+  review by the 1011 route first (677, 688, 693, 694, 698, 699, 700, 710, 752, 755). Seven are
+  held on failed runs (696, 697, 705, 727, 751, 758, 762). 38 are refused by the export guards in
+  `HistoricProcessingResultInventory`: 22 unresolved preacher identity, 14 unclassified `path`
+  field, two section outside the run, and six of them also an unsettled section decision. These
+  are mechanism refusals, not per-sermon rulings. Open operator questions: 745 (the
+  replacement has a dead feed inside and would mark the public sermon partial) and 680.
+
 #### Completed and reusable
 
 - The source selection and August Email/OpenLP settlement stand (§0.1). W10 on 2–3 December

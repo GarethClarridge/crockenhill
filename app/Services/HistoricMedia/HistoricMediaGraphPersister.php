@@ -7,8 +7,10 @@ namespace App\Services\HistoricMedia;
 use App\Data\HistoricProcessingResultImportPlan;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\MediaOutputKind;
+use App\Enums\PreacherSource;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonReferenceProvenance;
+use App\Enums\SermonTitleProvenance;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
@@ -320,12 +322,20 @@ class HistoricMediaGraphPersister
                     // A section's talk retyped in staging keeps the retype: it is the section's talk now.
                     $corrections['content_type'] = $publication['content_type'];
                 }
-                $replacement = $this->boundReplacementAttributes($target, $attributes, $corrections);
+                $replacement = $this->boundReplacementAttributes(
+                    $target,
+                    $attributes,
+                    $corrections,
+                    ProductionSermonBinding::isPipelineMade($entry['previous_row'] ?? null),
+                    ($publication['preacher_source'] ?? null) === PreacherSource::Default->value,
+                );
+                $referenceReplaced = array_key_exists('reference', $replacement['replaced']);
                 $history[array_key_last($history)] += [
                     'unapplied_local_values' => $replacement['unapplied'],
                     'filled_from_local' => $replacement['filled'],
+                    'replaced_from_local' => $replacement['replaced'],
                     'corrections_applied' => $replacement['corrections'],
-                    'local_scripture_filters_unapplied' => $publication['scripture_filters'] ?? [],
+                    'local_scripture_filters_unapplied' => $referenceReplaced ? [] : $publication['scripture_filters'] ?? [],
                 ];
                 $target->forceFill([
                     ...$replacement['attributes'],
@@ -339,7 +349,7 @@ class HistoricMediaGraphPersister
                     'thumbnail_file_path' => null,
                     'media_replacement_history' => $history,
                 ])->save();
-                if (isset($entry['corrections']['reference'])) {
+                if (isset($entry['corrections']['reference']) || $referenceReplaced) {
                     app(SermonScriptureFilterIndexService::class)->syncForSermon($target);
                 }
                 $sermon = $target;
@@ -419,15 +429,46 @@ class HistoricMediaGraphPersister
      * local value, explicit corrections replace the production value, and everything else
      * (media, timings, grading) is taken from the local run.
      *
+     * A pipeline-made row's text came from an earlier pipeline, not a person, so the local
+     * value replaces it ({@see ProductionSermonBinding::PIPELINE_REPLACED_FIELDS}); its
+     * preacher too, unless the local preacher is the placeholder default. The replaced
+     * production values are returned for the replacement history.
+     *
      * @param  array<string, mixed>  $attributes
      * @param  array<string, string>  $corrections
-     * @return array{attributes: array<string, mixed>, unapplied: array<string, mixed>, filled: array<string, mixed>, corrections: array<string, array<string, mixed>>}
+     * @return array{attributes: array<string, mixed>, unapplied: array<string, mixed>, filled: array<string, mixed>, replaced: array<string, mixed>, corrections: array<string, array<string, mixed>>}
      */
-    private function boundReplacementAttributes(Sermon $target, array $attributes, array $corrections): array
-    {
+    private function boundReplacementAttributes(
+        Sermon $target,
+        array $attributes,
+        array $corrections,
+        bool $pipelineMade,
+        bool $localPreacherIsPlaceholder,
+    ): array {
         $unapplied = [];
         $filled = [];
+        $replaced = [];
         $applied = [];
+        $fromLocal = [];
+        if ($pipelineMade) {
+            $fromLocal = ProductionSermonBinding::PIPELINE_REPLACED_FIELDS;
+            if ($target->title_provenance === SermonTitleProvenance::Curated) {
+                $fromLocal = array_diff($fromLocal, ['title']);
+            }
+            if ($target->reference_provenance === SermonReferenceProvenance::Curated) {
+                $fromLocal = array_diff($fromLocal, ['reference', 'scripture_passage_id']);
+            }
+            if (! $localPreacherIsPlaceholder && ! blank($attributes['preacher'] ?? null)) {
+                $fromLocal = [...$fromLocal, ...ProductionSermonBinding::PIPELINE_PREACHER_FIELDS];
+            }
+        }
+        foreach ($fromLocal as $field) {
+            if (array_key_exists($field, $attributes)
+                && $this->comparable($target->getAttribute($field)) !== $this->comparable($attributes[$field])) {
+                $production = $target->getAttribute($field);
+                $replaced[$field] = $production instanceof \BackedEnum ? $production->value : $production;
+            }
+        }
         $bound = ProductionSermonBinding::boundRecording(
             (bool) $target->partial_recording,
             $target->recording_metadata,
@@ -438,7 +479,7 @@ class HistoricMediaGraphPersister
         $attributes['recording_metadata'] = $bound['recording_metadata'];
 
         foreach (ProductionSermonBinding::KEPT_FIELDS as $field) {
-            if (! array_key_exists($field, $attributes)) {
+            if (! array_key_exists($field, $attributes) || in_array($field, $fromLocal, true)) {
                 continue;
             }
             $production = $target->getAttribute($field);
@@ -449,7 +490,7 @@ class HistoricMediaGraphPersister
         }
 
         foreach (ProductionSermonBinding::FILL_IF_EMPTY_FIELDS as $field) {
-            if (! array_key_exists($field, $attributes)) {
+            if (! array_key_exists($field, $attributes) || in_array($field, $fromLocal, true)) {
                 continue;
             }
             $production = $target->getAttribute($field);
@@ -484,7 +525,7 @@ class HistoricMediaGraphPersister
                 ->findExistingScripturePassage($corrections['reference'])?->id;
         }
 
-        return ['attributes' => $attributes, 'unapplied' => $unapplied, 'filled' => $filled, 'corrections' => $applied];
+        return ['attributes' => $attributes, 'unapplied' => $unapplied, 'filled' => $filled, 'replaced' => $replaced, 'corrections' => $applied];
     }
 
     private function comparable(mixed $value): string

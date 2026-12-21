@@ -6,6 +6,7 @@ namespace App\Services\HistoricMedia;
 
 use App\Actions\SaveSermonDetails;
 use App\Enums\SermonService;
+use App\Enums\SermonSourceType;
 use App\Enums\TalkType;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -24,9 +25,10 @@ class ProductionSermonBinding
     public const HELD_IDS = [718, 720, 726];
 
     /**
-     * Editorial fields a person enters on the admin sermon form. A bound replacement
-     * never overwrites them: the production value stays, and a differing local value is
-     * recorded in the replacement history instead. Scripture filter rows stay with them.
+     * Editorial fields a person enters on the admin sermon form. A bound replacement of a
+     * hand-entered row never overwrites them: the production value stays, and a differing
+     * local value is recorded in the replacement history instead. Scripture filter rows stay
+     * with them. A pipeline-made row gives up the {@see PIPELINE_REPLACED_FIELDS} instead.
      */
     public const KEPT_FIELDS = [
         'title', 'date', 'service', 'content_type', 'slug', 'reference', 'scripture_passage_id', 'series',
@@ -36,6 +38,16 @@ class ProductionSermonBinding
 
     /** Derived text: production's value stays when non-empty, the local value fills an empty one. */
     public const FILL_IF_EMPTY_FIELDS = ['summary', 'meta_description', 'points'];
+
+    /**
+     * Text the earlier pipeline wrote on a pipeline-made production row. The local run's
+     * current-pipeline value replaces it (operator decision, 21 December 2026); the passage
+     * follows the reference. A `curated` title or reference provenance still keeps production's.
+     */
+    public const PIPELINE_REPLACED_FIELDS = ['title', 'reference', 'scripture_passage_id', 'series', 'summary', 'meta_description', 'points'];
+
+    /** The preacher fields a pipeline-made row takes from the local run unless the local preacher is the placeholder. */
+    public const PIPELINE_PREACHER_FIELDS = ['preacher', 'preacher_id', 'preacher_source', 'preacher_confidence', 'needs_preacher_review'];
 
     /** Editorial fields a mapping entry may correct by hand, in place of the production value. */
     public const CORRECTABLE_FIELDS = ['title', 'service', 'reference', 'series', 'summary', 'meta_description'];
@@ -693,6 +705,20 @@ class ProductionSermonBinding
         }
 
         return ['partial_recording' => $productionPartial || $localPartial, 'recording_metadata' => $localMetadata];
+    }
+
+    /**
+     * Whether the bound census row was written by the processing pipeline rather than typed in.
+     * Decided from the census row, never the live one, which a replacement retypes; a missing
+     * source type counts as hand-entered.
+     *
+     * @param  array<string, mixed>|null  $previousRow
+     */
+    public static function isPipelineMade(?array $previousRow): bool
+    {
+        $source = SermonSourceType::tryFrom((string) ($previousRow['source_type'] ?? ''));
+
+        return $source !== null && $source !== SermonSourceType::Manual;
     }
 
     /**
