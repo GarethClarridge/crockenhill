@@ -214,7 +214,7 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
     {
         return [
             'first round accepted' => [['candidate-2'], 'candidate-2', 3, 1],
-            'flex capacity retries the same batch on default' => [['flex unavailable', 'candidate-2'], 'candidate-2', 3, 1],
+            '429 falls back locally without retrying' => [['rate limited'], 'candidate-6', 6, 1],
             'second round accepted' => [['NONE', 'candidate-5'], 'candidate-5', 6, 1],
             'no acceptable portrait' => [['NONE', 'NONE'], null, 6, 0],
             'invalid verdict falls back to local scoring across all candidates' => [['invalid'], 'candidate-6', 6, 1],
@@ -235,10 +235,11 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
     ): void {
         Config::set('thumbnail-generation.frame_review.enabled', true);
         Config::set('openai.api_key', 'fake-key');
+        // Other workloads can use Flex without changing the thumbnail request.
         Config::set('openai.service_tier', 'flex');
         $fake = new ClientFake(array_map(static function (string $pick): \Throwable|CreateResponse {
-            if ($pick === 'flex unavailable') {
-                return new ErrorException(['code' => 'flex_unavailable', 'message' => 'No flex capacity'], new Response(429));
+            if ($pick === 'rate limited') {
+                return new ErrorException(['code' => 'rate_limit_exceeded', 'message' => 'Rate limit exceeded'], new Response(429));
             }
             if ($pick === '5xx') {
                 return new ErrorException(['type' => 'server_error', 'message' => 'Unavailable'], new Response(503));
@@ -325,28 +326,23 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
         $fake->assertSent(Responses::class, static fn (string $method, array $request): bool => $method === 'create'
             && $request['model'] === 'gpt-6-luna'
             && $request['store'] === false
-            && $request['service_tier'] === config('openai.service_tier')
+            && $request['service_tier'] === 'default'
             && $request['reasoning'] === ['effort' => 'none']
             && $request['text']['format']['strict'] === true
             && str_contains($request['input'][0]['content'][0]['text'], 'raised_hand')
             && count(array_filter($request['input'][0]['content'], fn (array $part): bool => $part['type'] === 'input_image')) === 3);
-        $fellBack = in_array('flex unavailable', $picks, true);
-        if ($fellBack) {
-            $fake->assertSent(Responses::class, static fn (string $method, array $request): bool => $method === 'create'
-                && $request['service_tier'] === 'default');
-        }
         $isReviewUsage = fn (string $message, array $fields): bool => $message === 'OpenAI chat completion usage'
             && $fields['operation'] === 'thumbnail_frame_review'
             && $fields['response_model'] === 'gpt-6-luna'
-            && $fields['service_tier'] === ($fellBack ? 'default' : 'flex')
+            && $fields['service_tier'] === 'default'
             && $fields['total_tokens'] === 684;
-        $usageLogs = count(array_diff($picks, ['flex unavailable', '5xx', 'timeout']));
+        $usageLogs = count(array_diff($picks, ['rate limited', '5xx', 'timeout']));
         if ($usageLogs > 0) {
             Log::shouldHaveReceived('info')->withArgs($isReviewUsage)->times($usageLogs);
         } else {
             Log::shouldNotHaveReceived('info', ['OpenAI chat completion usage', \Mockery::any()]);
             Log::shouldHaveReceived('warning')
-                ->with('Sermon frame review failed', ['exception' => in_array('5xx', $picks, true) ? ErrorException::class : ConnectException::class])
+                ->with('Sermon frame review failed', ['exception' => in_array('timeout', $picks, true) ? ConnectException::class : ErrorException::class])
                 ->once();
         }
 

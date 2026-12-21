@@ -63,7 +63,8 @@ class ThumbnailFrameReviewer
             $client = app('openai.thumbnail-review');
             $tiered = OpenAiFlexFallback::send([
                 'model' => $model,
-                'service_tier' => config('openai.service_tier'),
+                // Frame selection has a short timeout; keep slower Flex requests out of this job.
+                'service_tier' => OpenAiFlexFallback::DefaultTier,
                 'store' => false,
                 'reasoning' => ['effort' => 'none'],
                 'max_output_tokens' => 256,
