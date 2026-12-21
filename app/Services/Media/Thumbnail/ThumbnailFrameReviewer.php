@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Media\Thumbnail;
 
 use App\Models\Sermon;
-use Illuminate\Support\Facades\Http;
+use App\Support\OpenAiFlexFallback;
+use App\Support\OpenAiUsageLogger;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use OpenAI\Contracts\ClientContract;
+use OpenAI\Responses\Responses\CreateResponse;
 
 class ThumbnailFrameReviewer
 {
@@ -54,16 +58,12 @@ class ThumbnailFrameReviewer
                 ];
             }
 
-            $request = Http::withToken((string) config('openai.api_key'))->connectTimeout(5)->timeout(20);
-            foreach (['OpenAI-Organization' => 'organization', 'OpenAI-Project' => 'project'] as $header => $setting) {
-                $value = config('openai.'.$setting);
-                if (is_string($value) && $value !== '') {
-                    $request = $request->withHeaders([$header => $value]);
-                }
-            }
-
-            $response = $request->post('https://api.openai.com/v1/responses', [
-                'model' => config('thumbnail-generation.frame_review.model', 'gpt-6-luna'),
+            $model = (string) config('thumbnail-generation.frame_review.model', 'gpt-6-luna');
+            /** @var ClientContract $client */
+            $client = app('openai.thumbnail-review');
+            $tiered = OpenAiFlexFallback::send([
+                'model' => $model,
+                'service_tier' => config('openai.service_tier'),
                 'store' => false,
                 'reasoning' => ['effort' => 'none'],
                 'max_output_tokens' => 256,
@@ -82,24 +82,18 @@ class ThumbnailFrameReviewer
                         ],
                     ],
                 ]],
-            ]);
+            ], static fn (array $payload): CreateResponse => $client->responses()->create($payload), 'thumbnail_frame_review');
 
-            if (! $response->successful() || $response->json('status') !== 'completed') {
-                Log::warning('Sermon frame review unavailable', ['status' => $response->status()]);
+            $response = $tiered->response;
+            OpenAiUsageLogger::log($response, 'thumbnail_frame_review', $model, requestedReasoningEffort: 'none', serviceTier: $tiered->serviceTier);
+
+            if ($response->status !== 'completed') {
+                Log::warning('Sermon frame review did not complete', ['status' => $response->status]);
 
                 return null;
             }
 
-            $text = null;
-            foreach ((array) $response->json('output') as $item) {
-                foreach ((array) data_get($item, 'content', []) as $part) {
-                    if (data_get($part, 'type') === 'output_text') {
-                        $text = data_get($part, 'text');
-                        break 2;
-                    }
-                }
-            }
-            $verdict = is_string($text) ? json_decode($text, true) : null;
+            $verdict = $response->outputText === null ? null : json_decode($response->outputText, true);
 
             if (! is_array($verdict) || ! array_key_exists('pose', $verdict)) {
                 return null;
@@ -125,18 +119,30 @@ class ThumbnailFrameReviewer
     /** @return list<string> */
     public function recentSeriesPoses(Sermon $sermon): array
     {
-        if ($sermon->series === null || $sermon->series === '') {
+        try {
+            $series = $sermon->getAttribute('series');
+            if (! is_string($series) || trim($series) === '') {
+                return [];
+            }
+
+            $date = $sermon->getAttribute('date');
+            if (! $date instanceof CarbonInterface) {
+                return [];
+            }
+
+            $recent = Sermon::query()
+                ->where('series', $series)
+                ->where('date', '<', $date->toDateString())
+                ->whereNotNull('thumbnail_generated_at')
+                ->orderByDesc('date')
+                ->orderByDesc('id')
+                ->limit(4)
+                ->get(['thumbnail_metadata']);
+        } catch (\Throwable $e) {
+            Log::warning('Sermon frame review pose history unavailable', ['exception' => $e::class]);
+
             return [];
         }
-
-        $recent = Sermon::query()
-            ->where('series', $sermon->series)
-            ->where('date', '<', $sermon->date->toDateString())
-            ->whereNotNull('thumbnail_generated_at')
-            ->orderByDesc('date')
-            ->orderByDesc('id')
-            ->limit(4)
-            ->get(['thumbnail_metadata']);
 
         $poses = [];
         foreach ($recent as $previous) {

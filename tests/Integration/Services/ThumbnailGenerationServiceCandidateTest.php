@@ -12,11 +12,18 @@ use App\Services\Media\Thumbnail\ThumbnailGenerationService;
 use App\Services\Media\Video\FrameExtractionService;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\SermonExposurePolicy;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Config;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use OpenAI\Exceptions\ErrorException;
+use OpenAI\Resources\Responses;
+use OpenAI\Responses\Responses\CreateResponse;
+use OpenAI\Testing\ClientFake;
+use OpenAI\Testing\Enums\OverrideStrategy;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -207,9 +214,13 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
     {
         return [
             'first round accepted' => [['candidate-2'], 'candidate-2', 3, 1],
+            'flex capacity retries the same batch on default' => [['flex unavailable', 'candidate-2'], 'candidate-2', 3, 1],
             'second round accepted' => [['NONE', 'candidate-5'], 'candidate-5', 6, 1],
             'no acceptable portrait' => [['NONE', 'NONE'], null, 6, 0],
-            'unavailable verdict falls back to local scoring' => [['invalid'], 'candidate-1', 3, 1],
+            'invalid verdict falls back to local scoring across all candidates' => [['invalid'], 'candidate-6', 6, 1],
+            '5xx falls back to local scoring across all candidates' => [['5xx'], 'candidate-6', 6, 1],
+            'timeout falls back to local scoring across all candidates' => [['timeout'], 'candidate-6', 6, 1],
+            'incomplete verdict falls back to local scoring across all candidates' => [['incomplete'], 'candidate-6', 6, 1],
             'unavailable second verdict cannot undo first rejection' => [['NONE', 'invalid'], null, 6, 0],
         ];
     }
@@ -224,17 +235,39 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
     ): void {
         Config::set('thumbnail-generation.frame_review.enabled', true);
         Config::set('openai.api_key', 'fake-key');
-        Http::preventStrayRequests();
-        $sequence = Http::fakeSequence('https://api.openai.com/v1/responses');
-        foreach ($picks as $pick) {
-            $sequence->push([
-                'status' => 'completed',
-                'output' => [['content' => [[
-                    'type' => 'output_text',
-                    'text' => json_encode(['pick' => $pick, 'pose' => $pick === 'NONE' ? null : 'open_hand']),
-                ]]]],
-            ]);
-        }
+        Config::set('openai.service_tier', 'flex');
+        $fake = new ClientFake(array_map(static function (string $pick): \Throwable|CreateResponse {
+            if ($pick === 'flex unavailable') {
+                return new ErrorException(['code' => 'flex_unavailable', 'message' => 'No flex capacity'], new Response(429));
+            }
+            if ($pick === '5xx') {
+                return new ErrorException(['type' => 'server_error', 'message' => 'Unavailable'], new Response(503));
+            }
+            if ($pick === 'timeout') {
+                return new ConnectException('Timed out', new Request('POST', 'https://thumbnail-review.test/v1/responses'));
+            }
+
+            return CreateResponse::fake([
+                'status' => $pick === 'incomplete' ? 'incomplete' : 'completed',
+                'model' => 'gpt-6-luna',
+                'output' => [[
+                    'type' => 'message',
+                    'id' => 'test-message',
+                    'status' => 'completed',
+                    'role' => 'assistant',
+                    'content' => [[
+                        'type' => 'output_text',
+                        'text' => json_encode([
+                            'pick' => $pick === 'incomplete' ? 'candidate-1' : $pick,
+                            'pose' => $pick === 'NONE' ? null : 'open_hand',
+                        ], JSON_THROW_ON_ERROR),
+                        'annotations' => [],
+                    ]],
+                ]],
+            ], strategy: OverrideStrategy::Replace);
+        }, $picks));
+        $this->app->instance('openai.thumbnail-review', $fake);
+        Log::spy();
 
         Sermon::factory()->create([
             'series' => 'Series test',
@@ -263,7 +296,11 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
             ->willReturnCallback(function (string $path, float $timestamp) use (&$timestamps): string {
                 $timestamps[] = $timestamp;
                 $frame = 'temp/thumbnails/review-'.count($timestamps).'.webp';
-                $this->writeCheckerboard($frame);
+                if (count($timestamps) === 6) {
+                    $this->writeCheckerboard($frame);
+                } else {
+                    $this->writeFlatImage($frame, 128, 128, 128);
+                }
 
                 return $frame;
             });
@@ -284,16 +321,33 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
         $this->assertSame($selectedId, $result->metadata['selected_thumbnail_candidate_id']);
         $this->assertCount($frameCount, $result->metadata['thumbnail_candidates']);
         $this->assertSame(array_slice([300.0, 700.0, 1100.0, 500.0, 900.0, 1300.0], 0, $frameCount), $timestamps);
-        Http::assertSentCount(count($picks));
-        Http::assertSent(fn (Request $request): bool => $request['model'] === 'gpt-6-luna'
+        $fake->assertSent(Responses::class, count($picks));
+        $fake->assertSent(Responses::class, static fn (string $method, array $request): bool => $method === 'create'
+            && $request['model'] === 'gpt-6-luna'
             && $request['store'] === false
+            && $request['service_tier'] === config('openai.service_tier')
+            && $request['reasoning'] === ['effort' => 'none']
+            && $request['text']['format']['strict'] === true
             && str_contains($request['input'][0]['content'][0]['text'], 'raised_hand')
             && count(array_filter($request['input'][0]['content'], fn (array $part): bool => $part['type'] === 'input_image')) === 3);
+        $fellBack = in_array('flex unavailable', $picks, true);
+        if ($fellBack) {
+            $fake->assertSent(Responses::class, static fn (string $method, array $request): bool => $method === 'create'
+                && $request['service_tier'] === 'default');
+        }
+        Log::shouldHaveReceived('info')
+            ->withArgs(fn (string $message, array $fields): bool => $message === 'OpenAI chat completion usage'
+                && $fields['operation'] === 'thumbnail_frame_review'
+                && $fields['response_model'] === 'gpt-6-luna'
+                && $fields['service_tier'] === ($fellBack ? 'default' : 'flex')
+                && $fields['total_tokens'] === 684)
+            ->times(count(array_diff($picks, ['flex unavailable', '5xx', 'timeout'])));
 
         if ($selectedId === null) {
             $this->assertStringEndsWith('_text_only_overlay.webp', (string) $result->thumbnailPath);
             $this->assertSame('flat_fallback', $result->metadata['composition_mode']);
             $this->assertNull($result->metadata['plain_thumbnail_path']);
+            $this->assertNull($result->metadata['timestamp']);
             foreach ($result->metadata['thumbnail_candidates'] as $candidate) {
                 $this->assertArrayNotHasKey('overlay_path', $candidate);
             }
