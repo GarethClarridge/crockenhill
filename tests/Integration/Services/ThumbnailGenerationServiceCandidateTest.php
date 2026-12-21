@@ -335,13 +335,20 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
             $fake->assertSent(Responses::class, static fn (string $method, array $request): bool => $method === 'create'
                 && $request['service_tier'] === 'default');
         }
-        Log::shouldHaveReceived('info')
-            ->withArgs(fn (string $message, array $fields): bool => $message === 'OpenAI chat completion usage'
-                && $fields['operation'] === 'thumbnail_frame_review'
-                && $fields['response_model'] === 'gpt-6-luna'
-                && $fields['service_tier'] === ($fellBack ? 'default' : 'flex')
-                && $fields['total_tokens'] === 684)
-            ->times(count(array_diff($picks, ['flex unavailable', '5xx', 'timeout'])));
+        $isReviewUsage = fn (string $message, array $fields): bool => $message === 'OpenAI chat completion usage'
+            && $fields['operation'] === 'thumbnail_frame_review'
+            && $fields['response_model'] === 'gpt-6-luna'
+            && $fields['service_tier'] === ($fellBack ? 'default' : 'flex')
+            && $fields['total_tokens'] === 684;
+        $usageLogs = count(array_diff($picks, ['flex unavailable', '5xx', 'timeout']));
+        if ($usageLogs > 0) {
+            Log::shouldHaveReceived('info')->withArgs($isReviewUsage)->times($usageLogs);
+        } else {
+            Log::shouldNotHaveReceived('info', ['OpenAI chat completion usage', \Mockery::any()]);
+            Log::shouldHaveReceived('warning')
+                ->with('Sermon frame review failed', ['exception' => in_array('5xx', $picks, true) ? ErrorException::class : ConnectException::class])
+                ->once();
+        }
 
         if ($selectedId === null) {
             $this->assertStringEndsWith('_text_only_overlay.webp', (string) $result->thumbnailPath);
