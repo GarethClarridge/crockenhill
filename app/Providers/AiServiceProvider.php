@@ -39,25 +39,11 @@ class AiServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->singleton(ClientContract::class, static function (): ClientContract {
-            $client = OpenAI::factory()
-                ->withApiKey((string) config('openai.api_key'))
-                ->withOrganization(is_string(config('openai.organization')) ? config('openai.organization') : null)
-                ->withHttpClient(new Client([
-                    'connect_timeout' => (int) config('openai.connect_timeout', 10),
-                    'timeout' => (int) config('openai.request_timeout', 900),
-                ]));
-
-            if (is_string(config('openai.project'))) {
-                $client->withProject(config('openai.project'));
-            }
-
-            if (is_string(config('openai.base_uri'))) {
-                $client->withBaseUri(config('openai.base_uri'));
-            }
-
-            return $client->make();
-        });
+        $this->app->singleton(ClientContract::class, static fn (): ClientContract => self::openAiClient());
+        $this->app->singleton('openai.thumbnail-review', static fn (): ClientContract => self::openAiClient(
+            connectTimeout: 5,
+            requestTimeout: 20,
+        ));
 
         $this->app->alias(ClientContract::class, 'openai');
         $this->app->singleton(SermonAnalysisEvaluationTelemetry::class);
@@ -113,5 +99,26 @@ class AiServiceProvider extends ServiceProvider
         $this->app->singleton(OosParserEvaluationTelemetry::class);
         $this->app->bind(OosSemanticAnnotator::class, OpenAiOosSemanticAnnotator::class);
         $this->app->bind(OosSemanticRepairer::class, OpenAiOosSemanticRepairer::class);
+    }
+
+    private static function openAiClient(?int $connectTimeout = null, ?int $requestTimeout = null): ClientContract
+    {
+        $client = OpenAI::factory()
+            ->withApiKey((string) config('openai.api_key'))
+            ->withOrganization(is_string(config('openai.organization')) ? config('openai.organization') : null)
+            ->withHttpClient(new Client([
+                'connect_timeout' => $connectTimeout ?? (int) config('openai.connect_timeout', 10),
+                'timeout' => $requestTimeout ?? (int) config('openai.request_timeout', 900),
+            ]));
+
+        if (is_string(config('openai.project'))) {
+            $client->withProject(config('openai.project'));
+        }
+
+        if (is_string(config('openai.base_uri'))) {
+            $client->withBaseUri(config('openai.base_uri'));
+        }
+
+        return $client->make();
     }
 }

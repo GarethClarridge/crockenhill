@@ -168,6 +168,8 @@ class ThumbnailGenerationService
             $face = null;
             $textOnly = false;
 
+            $reviewUnavailable = false;
+
             foreach ($rounds as $timestamps) {
                 $round = [];
                 foreach ($timestamps as $timestamp) {
@@ -186,10 +188,17 @@ class ThumbnailGenerationService
                     break;
                 }
 
+                if ($reviewUnavailable) {
+                    continue;
+                }
+
                 $verdict = $this->frameReviewer->review($round, $this->storageDisk, $recentPoses);
                 if ($verdict === null) {
-                    // An outage is not a rejection; retain the local scorer unless a batch was already rejected.
-                    break;
+                    // Keep extracting for manual options/local ranking, but do not call the provider again.
+                    // A prior explicit rejection still requires a text-only result.
+                    $reviewUnavailable = true;
+
+                    continue;
                 }
 
                 $textOnly = $verdict['pick'] === 'NONE';
@@ -226,7 +235,7 @@ class ThumbnailGenerationService
             }
 
             $resultMetadata = [
-                'timestamp' => $selectedCandidate['timestamp'],
+                'timestamp' => $textOnly ? null : $selectedCandidate['timestamp'],
                 'video_duration' => $metadata['duration'],
                 'video_resolution' => [
                     'width' => $metadata['width'],
