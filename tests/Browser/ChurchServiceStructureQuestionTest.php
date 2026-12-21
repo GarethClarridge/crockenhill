@@ -123,10 +123,11 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
             $browser->waitUntil("{$audio}.paused && {$audio}.currentTime >= 594.5 && {$audio}.currentTime < 596.5", 15);
 
             // Each question has its own listening controls. Replay must restart this preview at 6:55.
+            // Seeking back from the end can outlast Dusk's default five-second wait in CI.
             $browser->with($anchor, static function (Browser $question): void {
                 $question->press('Replay');
             });
-            $browser->waitUntil("!{$audio}.paused && !{$audio}.seeking && {$audio}.currentTime >= 415 && {$audio}.currentTime < 420");
+            $browser->waitUntil("!{$audio}.paused && !{$audio}.seeking && {$audio}.currentTime >= 415 && {$audio}.currentTime < 420", 15);
 
             [$beforeStep] = $browser->script("return {$audio}.currentTime");
             $browser->keys("{$anchor} [aria-label=\"Back 5 seconds\"]", '{enter}')
