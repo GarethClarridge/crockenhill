@@ -45,7 +45,7 @@ final class SeriesThumbnailComposer
 
         $titleFont = public_path('fonts/Montserrat-Black.ttf');
         $referenceFont = public_path('fonts/Montserrat-Regular.ttf');
-        $wordmarkFont = public_path('fonts/Montserrat-Bold.ttf');
+        $wordmarkFont = public_path('fonts/Montserrat-ExtraBold.ttf');
         $reference = $this->presenter->displayReference($sermon) ?? '';
         $title = trim($sermon->title);
         $portrait = null;

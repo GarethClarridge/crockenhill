@@ -20,4 +20,8 @@ chmod -R 775 /var/www/html/storage/app/temp \
 chown www:www /var/www/html/storage/app/private/historic-quarantine
 chmod 700 /var/www/html/storage/app/private/historic-quarantine
 
+install -d -m 700 -o www -g www /var/www/html/storage/app/private/thumbnail-foregrounds
+chown www:www /var/www/html/storage/app/private/thumbnail-foregrounds
+chmod 700 /var/www/html/storage/app/private/thumbnail-foregrounds
+
 exec /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf

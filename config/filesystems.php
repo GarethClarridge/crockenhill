@@ -55,6 +55,12 @@ return [
             'visibility' => 'public',
         ],
 
+        'thumbnail_foregrounds' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private/thumbnail-foregrounds'),
+            'visibility' => 'private',
+        ],
+
         'service_artifacts' => [
             'driver' => 'local',
             'root' => env('SERVICE_ARTIFACTS_ROOT', storage_path('app/private/service-artifacts')),
