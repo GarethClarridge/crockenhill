@@ -53,6 +53,7 @@ final class RefreshSermonSeriesThumbnailTest extends TestCase
             'method' => 'pixian',
         ]);
 
+        $this->assertNotNull($sermon->thumbnail_metadata);
         $metadata = $sermon->thumbnail_metadata->raw;
         unset($metadata['thumbnail_series_key']);
         $sermon->update(['thumbnail_metadata' => $metadata]);
@@ -76,8 +77,9 @@ final class RefreshSermonSeriesThumbnailTest extends TestCase
         $fresh = $sermon->fresh();
         $this->assertNotNull($fresh);
         $this->assertNotSame($previous->thumbnail_file_path, $fresh->thumbnail_file_path);
-        $this->assertSame('john', $fresh->thumbnail_metadata?->raw['thumbnail_series_key'] ?? null);
-        $this->assertSame('candidate-1', $fresh->thumbnail_metadata?->selectedThumbnailCandidateId);
+        $this->assertNotNull($fresh->thumbnail_metadata);
+        $this->assertSame('john', $fresh->thumbnail_metadata->raw['thumbnail_series_key'] ?? null);
+        $this->assertSame('candidate-1', $fresh->thumbnail_metadata->selectedThumbnailCandidateId);
         $this->assertSame('pixian', $fresh->thumbnail_metadata->raw['foreground_extraction_method'] ?? null);
         $oldPaths = RetireSermonSeriesThumbnails::renderPaths($previous);
         Storage::disk('public')->assertExists($oldPaths);
