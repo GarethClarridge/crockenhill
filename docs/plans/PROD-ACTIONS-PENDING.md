@@ -9,7 +9,12 @@ deploy-time actions arise. Tick items off here when they are done, with the date
 
 **2026-12-21 hold on incumbent enrichment.** The isolated apply quarantined existing
 sermon 689. Its dated page and API changed from 200 to 404, despite an intact incumbent
-MP3. Preserve published rows until continuity is proved. Run the Scripture passage preflight
+MP3. The census guard also refused a duplicate create. Exclude the 82 candidate replacements
+until genuine closeout and recovery are proved. Temporary downtime is acceptable.
+A fixture release restored 689, but the audited operation remained planned with zero
+checkpoints and could not release. Never set Complete manually. The separate Palm Sunday replay left all 704 existing rows
+unchanged. For manual reviews, including a plan-only item confirms it in the final order.
+Preserve unverified plans separately. Run the Scripture passage preflight
 on every exact media bundle before the window. See [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16).
 
 **2026-12-20 read-only refresh** on `dc8791bdb`. Horizon and scheduler running, ingress

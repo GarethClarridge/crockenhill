@@ -143,15 +143,102 @@ starting copies. No production apply, release or weekly restart was performed.
   **Hold production enrichment.** The dated page and API for sermon 689 returned 200 on
   the baseline and 404 after quarantine. The old slug changed from 301 to 404
   (`visibility.jsonl`). The incumbent MP3 still matched the census. Keep published
-  incumbents out of quarantined enrichment until a rehearsed route preserves public access.
-- **Step 2 remains open.** The manual candidate is 18 August 2024 morning (service 588,
-  run 1142, proposal 10705). Email puts the earlier Bible Reading before Tell Out My Soul
-  (628), OpenLP after it. Both put the main Luke reading after the hymn. The recording
-  omits the hymn. Obtain the operator’s order before recording a decision and proving
-  export, apply, exact audit and unchanged replay. See `question.json` and `order.tsv`.
+  incumbents out of quarantined enrichment until the recovery rehearsal below passes without fixture state.
+- **Continuity scope (21 December).** See `continuity/` beside `followup/` for the
+  census join, lineage register, reproduction script and checksums. The 450 video slots
+  overlap 87 published sermons by date and service. W10 marked 81 for possible enrichment
+  and 703 for enrichment with correction. Hold all 82 from in-place replacement.
+  Retain the four existing holds and leave 719 alone. The other W10 enrichment candidate,
+  692, falls outside the video set (run 1189 superseded). These are screening counts.
+  Only 689 has a measured public outage on the copy. The bound replacement branch in
+  `HistoricMediaGraphPersister` changes the incumbent's disk, paths and publication state
+  together. Verify the existing page, redirect, API and playable audio after release.
+- All ten Email failures link distinct source keys within the same service. Active revisions
+  match across copies for all ten, so evidence parity alone misses these broken links.
+  Eight intersect the video set. The exceptions are 27 December 2015 morning and
+  7 April 2023 other. None concerns the manual sample. Source service 588 maps to
+  destination 481. Destination 588 is 15 March 2026 morning.
+- **Operator decision, 21 December.** On 18 August 2024 morning (source service 588,
+  run 1142, proposal 10705), Tell Out My Soul (628) was **probably sung, exact position
+  unknown**. Both plans include it before the main Luke reading. They disagree on its
+  position relative to the earlier reading. The recording starts partway through the
+  service. The prayer thanks God for hymn writers without naming the hymn. See
+  `question.json`, `order.tsv` and the opening transcript for run 1142.
+  Keep the hymn as `planned_only` evidence. Neither observation nor omission is established.
+  Do not ask the operator to choose a plan again.
+- **Manual replay proved on copies, 21 December.** Leave 10705 pending. Use the
+  29 March 2026 morning rehearsal below for step 2. Never infer that an unrecorded
+  item happened just because a manual review included it.
 - After the drive reconnected, macOS could read HistoricWork while the main Sail container
   could not see its staging directory. The rehearsal used verified copies of the selected
   files at the expected paths. Verify live worker mount visibility before any data pass.
+
+#### 21 December contested review and continuity checks
+
+Use `followup/manual.sha256` and run `verify-manual.py` from that directory. No
+production writes or shared pipeline changes. Keep both rehearsal databases isolated.
+The test reviewer, cached Scripture passages and rehearsal bundles are copy fixtures.
+
+- Of 142 combined conflicts, 131 had matching plan evidence and projection. Of those,
+  39 passed media readiness. None of their existing review bases matched the destination
+  or the combined projection. For 36 the destination had no canonical hash. Do not
+  transplant decisions by changing hashes. The 25 September 2022 harvest review (1260)
+  persisted on the source copy despite a post-commit Redis dispatch failure. The target
+  first lacked the synthetic reviewer, then held the differing base. No target sermon.
+- **Successful route for run 1011.** In temporary source tables, project Email and OpenLP
+  first and require the resulting hash to match destination service 591. Rebuild the
+  Livestream revision from the classified sections, then review its proposal. This
+  regenerated revision differs from the stored one. The source transaction rolled back
+  after export. The original proposal 10750 remains pending. The reader explicitly
+  starts at 2 Peter 3:10, correcting the planned start at verse 1.
+- **Reject the first variant as a model for content.** The audit and replay passed,
+  but including nine plan-only decisions made those items manually confirmed in the
+  canonical list. The projector marks every included manual item confirmed. The audit
+  checks reproduction of that list. It cannot establish that the events happened.
+- **Use `followup/observed/` for the proof.** On a separate restore, the review retained
+  nine unverified items as excluded plan-only decisions without final positions. The
+  six recorded items alone formed the manual order. Both original source records stayed
+  unchanged. Export, binding, passage preflight, quarantined apply (169 assets), exact
+  audit and replay (zero new assets, identical table and file hashes) passed. This
+  proves a fresh review against aligned plans. Portability of existing reviews with
+  different bases remains unproved. Hold those cases, including 1260.
+- All 704 incumbent rows matched baseline after that replay. With `CACHE_DRIVER=array`,
+  689 returned 301/200/200 on both copies. Earlier probes returned 500 because the
+  isolated rate limiter tried Redis. Explicit creation alongside 689 was refused by
+  the census binding check. Exclude affected runs pending real closeout and recovery. The eight transfer and ten lineage holds still stand.
+- Rechecked all eleven recording-only holds. Only 1179 passed readiness and it still
+  needs review. Check preacher identity on 983, 1280, 1316 and 1363, section decisions
+  on 1166, 1316, 1363 and 1144 (also missing its main sermon), failed runs 1114 and
+  1184, the unclassified path on 1196 and Scripture enrichment on 1171.
+
+
+#### 21 December incumbent recovery
+
+**Operator decision.** Temporary downtime during quarantine is acceptable if access
+returns. Keep the existing in-place binding. No parallel public copy is needed.
+Keep the 82 candidates held until the operation can actually reach signed release.
+
+- Run 1191, sermon 689. See `recovery/` beside `followup/`. The signed dry run on a
+  clone of the audited apply refused release. The operation was still `planned` with
+  zero checkpoints. An exact convergence audit and unchanged replay alone cannot
+  satisfy `HistoricImportOperationCloseout` or the release command's Complete gate.
+- **Release mechanics only.** On disposable clones only, the fixture supplied Complete
+  and rebound the target to the clone. Never make those edits in a real operation.
+  The first release committed publication before the read-only sitemap write failed.
+  Check actual state before retrying. With a writable sitemap directory, the second
+  signed batch released just 689 and regenerated its sitemap entry. Use the final
+  `second/http.php` probe with the original Vite assets. Earlier probes using the
+  empty sitemap directory as web root returned 500 for missing frontend assets.
+  The old slug redirected (301), the dated page and API returned 200 and audio
+  redirected (302) to the replacement. The local MP3 matched quarantine exactly
+  and decoded fully (1080.696 seconds). The old MP3 retained its census hash.
+  No live CDN request was made.
+- **Next copy proof.** Reconcile the incremental operation with the Complete gate
+  before applying incumbents. §0.4's audit alone leaves them offline. Trace the
+  retained requirements against the lapsed one-shot controls in §2, then rehearse
+  genuine closeout, signed release and recovery from a failed release without
+  editing operation state. Verify the original URLs, sitemap and served audio.
+  Keep production release separately authorised.
 
 #### Completed and reusable
 
