@@ -20,9 +20,9 @@ touched `.env` or production data. It is a running list, not a complete audit.
 
 ## How to use this index
 
-**Historic import, 21 December.** [Six services are in production quarantine](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16).
-689 is offline. Review the evidence and complete closeout before separate release approval.
-Keep production on `86aaca642` until publication is verified. Do not push or merge to master.
+**Historic import, 21 December.** [Six services are published on production](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16).
+Keep production on `86aaca642` until the observation ends on 22 December at 22:37 UTC and its
+checks pass. Do not push or merge to master before then.
 Weekly processing remains paused. No further whole-video pass.
 
 **Post-round service review (2026-12-09).** The [service review backlog plan](SERVICE-REVIEW-BACKLOG-2026-12-09.md) owns the weekly pipeline and workbench changes to bring the local backlog of 1,948 attention entries below 100 outstanding human decisions. Its follow-on, [remove the old item sync](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md), routes livestream runs and admin saves through the evidence projector so that no new item is written without evidence.

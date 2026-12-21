@@ -1,9 +1,9 @@
 # Historic Import: Incremental Convergence Plan
 
-> **21 December 2026. Six services applied to production quarantine.** Start at
-> [§0.4](#04-getting-production-complete-the-map-2026-10-16). Sermon 689 is temporarily offline.
-> Keep production on `86aaca642` through publication checks. Formal closeout and the separate
-> signed release remain open. Weekly processing remains paused.
+> **21 December 2026. Six services published on production.** Start at
+> [§0.4](#04-getting-production-complete-the-map-2026-10-16). Closeout and the signed release are
+> verified and sermon 689 is back online. Keep production on `86aaca642` until the observation
+> window ends on 22 December at 22:37 UTC and its checks pass. Weekly processing remains paused.
 
 > **Status (2026-08-14): plan of record for the whole historic-import programme.** This plan
 > supersedes the executable content of the three prior authorities, now archived:
@@ -512,6 +512,9 @@ with a closer second pass over `dc8791bdb..86aaca642`. Probes ran in a disposabl
 Production, its `.env`, the media and `storage/scratch` were not seen, so statements about them
 come from these documents or the operator.
 
+**Since this review.** The first batch was published later on 21 December (see
+[the production apply](#21-december-2026--first-production-video-apply)). The review below is as written before that.
+
 **Verdict.** The first batch (six 2024 evening services: 689 replaced, five created) needs no code
 change. It can go ahead once [production action 12](PROD-ACTIONS-PENDING.md#12-prepare-the-container-for-the-first-historic-batch)
 is done. Batches that replace a pipeline-made row, and the bulk rounds, are not ready.
@@ -536,7 +539,8 @@ no migration lies between them.
 | IR11 | **The six-hourly clean-up may delete quarantined clips.** `media:cleanup-unpublished-section-assets` removes media of rejected sections extracted over 48 hours ago, and an imported section keeps its original extraction time. The audit would then find files missing. Blocking ingress stops it. | Read, not run | Rounds with rejected sections that carry media | A, B |
 | IR12 | **Some communion lines read as unidentified songs**, such as "Communion – 1 Corinthians 11:23-26" and "Communion 10.30" entered as custom items. They raise a false question and fail safe. | Reproduced | Nothing | None under G22, unless it recurs weekly |
 
-**A. Before the first batch (operator, no deploy).**
+**A. Before the first batch (operator, no deploy).** Published 21 December. What remains is step 10
+of action 12: save what is needed from the container, then allow the next deploy.
 
 - [ ] Work through production action 12, which covers IR4–IR9 and IR11 by hand.
   *Done when* the six are published, 689's old link, page, API and audio respond, and the ledger

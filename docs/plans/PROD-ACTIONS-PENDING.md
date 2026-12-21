@@ -7,8 +7,8 @@ they touch `.env.production` or production data rather than the repository.
 it begins with the speaker-identification items and should be added to as further
 deploy-time actions arise. Tick items off here when they are done, with the date.
 
-**2026-12-21 — production hold while 689 is offline.** Six evenings passed the live
-quarantine audit. Keep production at `86aaca642` until signed publication and verification.
+**2026-12-21 — production hold until the observation ends.** Six evenings are published and 689
+is back online. Keep production at `86aaca642` until 22 December 22:37 UTC and passing checks.
 Do not push, merge to master, redeploy, roll back, migrate, change the service cutoff or
 recreate the container. See [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16)
 for the exact membership, operation, evidence paths and remaining sequence. Weekly restart
@@ -340,12 +340,12 @@ backup, a failed post-swap canary and a confirmed rollback against the migrated 
 
 ## 12. Prepare the container for the first historic batch
 
-**Status:** open 2026-12-21 · **Urgency:** before the six-service apply · **No deploy needed**
+**Status:** first batch published 2026-12-21; step 10 remains · **Urgency:** before the next deploy
 
 Reasons and evidence: findings IR3–IR9 and IR11 in the
 [import review](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan).
-These steps have not been run on production. Later rounds use the same steps until part B of that
-plan ships.
+These steps were written before the first apply, which programme §0.4 records as it was run. Later
+rounds use the same steps until part B of that plan ships.
 
 ```bash
 cd /srv/crockenhill
