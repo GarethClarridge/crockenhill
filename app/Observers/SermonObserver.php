@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Observers;
 
+use App\Jobs\RefreshSermonSeriesThumbnail;
 use App\Models\Sermon;
+use App\Services\Media\Thumbnail\ThumbnailSeriesPalette;
 use App\Services\Public\PodcastFeedService;
 use App\Services\Public\SermonRepository;
 use App\Services\Scripture\SermonScriptureFilterIndexService;
@@ -36,8 +38,24 @@ class SermonObserver implements ShouldHandleEventsAfterCommit
             $this->scriptureFilterIndexService->syncForSermon($sermon);
         }
 
-        if ($sermon->wasChanged(SermonExposurePolicy::EXPOSURE_ATTRIBUTES)) {
+        if ($sermon->wasChanged([...SermonExposurePolicy::EXPOSURE_ATTRIBUTES, 'thumbnail_file_path'])) {
             $this->forgetPublicListingCaches($sermon);
+        }
+    }
+
+    public function updated(Sermon $sermon): void
+    {
+        if ($sermon->wasChanged('series')
+            && config('thumbnail-generation.enabled') && config('thumbnail-generation.theme.style') === 'series'
+            && $sermon->hasVideoGeneratedThumbnail()
+            && $sermon->thumbnail_file_path !== null
+            && $sermon->thumbnail_metadata?->overlayThumbnailPath === $sermon->thumbnail_file_path
+            && app(SermonExposurePolicy::class)->shouldExposeOnSermonApi($sermon)
+            && app(SermonExposurePolicy::class)->shouldExposeVideo($sermon)) {
+            $seriesKey = ThumbnailSeriesPalette::key($sermon->series);
+            if (($sermon->thumbnail_metadata?->raw['thumbnail_series_key'] ?? null) !== $seriesKey) {
+                RefreshSermonSeriesThumbnail::dispatch($sermon->id, $seriesKey);
+            }
         }
     }
 

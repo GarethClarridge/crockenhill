@@ -10,6 +10,7 @@ use App\Services\Media\Video\FrameExtractionService;
 use App\Services\Media\Video\FrameQualityScorer;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\SermonExposurePolicy;
+use App\Support\Path;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -163,6 +164,7 @@ class ThumbnailGenerationService
             $selectedCandidate = null;
             $candidateNumber = 0;
             $pose = null;
+            $face = null;
             $textOnly = false;
 
             foreach ($rounds as $timestamps) {
@@ -198,6 +200,7 @@ class ThumbnailGenerationService
                     if ($candidate['id'] === $verdict['pick']) {
                         $selectedCandidate = $candidate;
                         $pose = $verdict['pose'];
+                        $face = $verdict['face'];
                         break 2;
                     }
                 }
@@ -211,7 +214,7 @@ class ThumbnailGenerationService
 
             usort($successfulCandidates, static fn (array $left, array $right): int => $right['score'] <=> $left['score']);
 
-            $renderedCandidate = $this->renderAssetsForCandidate($sermon, $selectedCandidate ?? $successfulCandidates[0], $textOnly);
+            $renderedCandidate = $this->renderAssetsForCandidate($sermon, $selectedCandidate ?? $successfulCandidates[0], $textOnly, $face);
             if ($renderedCandidate === null) {
                 return ThumbnailResult::failed('Failed to render the selected thumbnail candidate');
             }
@@ -243,6 +246,12 @@ class ThumbnailGenerationService
 
             if ($pose !== null) {
                 $resultMetadata['frame_review_pose'] = $pose;
+                $resultMetadata['frame_review_face'] = $face;
+                $resultMetadata['frame_review_candidate_id'] = $selectedCandidate['id'];
+            }
+
+            if ($this->seriesStyle()) {
+                $resultMetadata['thumbnail_series_key'] = ThumbnailSeriesPalette::key($sermon->series);
             }
 
             return ThumbnailResult::success($selectedCandidate['overlay_path'], $resultMetadata);
@@ -274,11 +283,14 @@ class ThumbnailGenerationService
         try {
             $image = $this->createResizedBaseImage($baseFramePath);
             $foreground = $this->extractForegroundLayer($image);
-            $mainImage = $this->buildOverlayCanvas($sermon, $foreground);
+            $portraitUsed = $foreground !== null;
+            $mainImage = $this->seriesStyle()
+                ? app(SeriesThumbnailComposer::class)->compose($sermon, $foreground, portraitUsed: $portraitUsed)
+                : $this->buildOverlayCanvas($sermon, $foreground);
 
             return [
                 'path' => $this->saveTemporaryThumbnail($mainImage, 'thumbnail_overlay'),
-                'composition_metadata' => $this->buildCompositionMetadata($foreground),
+                'composition_metadata' => $this->buildCompositionMetadata($portraitUsed ? $foreground : null),
             ];
         } catch (\Throwable $e) {
             Log::error('Branded thumbnail creation failed', [
@@ -398,7 +410,16 @@ class ThumbnailGenerationService
             return ThumbnailResult::skipped('Thumbnail option not found');
         }
 
-        $selectedCandidate = $this->renderAssetsForCandidate($sermon, $candidate);
+        $previous = $sermon->thumbnail_metadata->raw ?? [];
+        $face = ($previous['frame_review_candidate_id'] ?? null) === $candidateId
+            ? ThumbnailFaceBounds::parse($previous['frame_review_face'] ?? null)
+            : null;
+        $staleSeries = $this->seriesStyle() && ($previous['thumbnail_series_key'] ?? null) !== ThumbnailSeriesPalette::key($sermon->series);
+        if ($staleSeries) {
+            unset($candidate['overlay_path'], $candidate['card_path']);
+        }
+
+        $selectedCandidate = $this->renderAssetsForCandidate($sermon, $candidate, face: $face);
         if ($selectedCandidate === null) {
             return ThumbnailResult::failed('Failed to render the selected thumbnail candidate');
         }
@@ -406,12 +427,23 @@ class ThumbnailGenerationService
         /** @var list<ThumbnailCandidate> $existingCandidates */
         $existingCandidates = $sermon->thumbnail_candidates;
 
+        if ($staleSeries) {
+            foreach ($existingCandidates as &$option) {
+                unset($option['overlay_path'], $option['card_path']);
+            }
+            unset($option);
+        }
+
         $thumbnailCandidates = $this->replaceCandidate($existingCandidates, $selectedCandidate);
         $metadata = $this->buildSelectedCandidateMetadata(
             $sermon->thumbnail_metadata?->toArray() ?? [],
             $selectedCandidate,
             $thumbnailCandidates,
         );
+
+        if ($this->seriesStyle()) {
+            $metadata['thumbnail_series_key'] = ThumbnailSeriesPalette::key($sermon->series);
+        }
 
         return ThumbnailResult::success($selectedCandidate['overlay_path'], $metadata);
     }
@@ -470,10 +502,16 @@ class ThumbnailGenerationService
 
     /**
      * @param  ThumbnailCandidate  $candidate
+     * @param  array{x:int,y:int,width:int,height:int}|null  $face
      * @return RenderedThumbnailCandidate|null
      */
-    private function renderAssetsForCandidate(Sermon $sermon, array $candidate, bool $textOnly = false): ?array
-    {
+    private function renderAssetsForCandidate(
+        Sermon $sermon,
+        array $candidate,
+        bool $textOnly = false,
+        ?array $face = null,
+        string $version = '',
+    ): ?array {
         $hasOverlay = isset($candidate['overlay_path']) && $candidate['overlay_path'] !== '' && $this->storedThumbnailExists($candidate['overlay_path']);
         $hasCard = isset($candidate['card_path']) && $candidate['card_path'] !== '' && $this->storedThumbnailExists($candidate['card_path']);
 
@@ -493,7 +531,7 @@ class ThumbnailGenerationService
 
         $renderedAssets = $textOnly
             ? $this->createRenderedAssetsFromImage($sermon, null)
-            : $this->createRenderedAssetsFromStoredPlainPath($sermon, $candidate['plain_path']);
+            : $this->createRenderedAssetsFromStoredPlainPath($sermon, $candidate['plain_path'], $face);
         if ($renderedAssets === null) {
             return null;
         }
@@ -502,13 +540,13 @@ class ThumbnailGenerationService
             $overlayPath = $hasOverlay && isset($candidate['overlay_path']) ? $candidate['overlay_path'] : $this->storeThumbnail(
                 $renderedAssets['overlay_temp_path'],
                 $sermon,
-                $textOnly ? 'text_only_overlay' : "{$candidate['id']}_overlay",
+                ($textOnly ? 'text_only_overlay' : "{$candidate['id']}_overlay").$version,
             );
 
             $cardPath = $hasCard && isset($candidate['card_path']) ? $candidate['card_path'] : $this->storeThumbnail(
                 $renderedAssets['card_temp_path'],
                 $sermon,
-                $textOnly ? 'text_only_card' : "{$candidate['id']}_card",
+                ($textOnly ? 'text_only_card' : "{$candidate['id']}_card").$version,
             );
 
             if (! is_string($overlayPath) || $overlayPath === '' || ! is_string($cardPath) || $cardPath === '') {
@@ -596,19 +634,23 @@ class ThumbnailGenerationService
             $metadata['foreground_extraction_method'],
             $metadata['foreground_bounds'],
             $metadata['foreground_coverage'],
-            $metadata['frame_review_pose'],
         );
+
+        if (($metadata['frame_review_candidate_id'] ?? null) !== $selectedCandidate['id']) {
+            unset($metadata['frame_review_pose'], $metadata['frame_review_face'], $metadata['frame_review_candidate_id']);
+        }
 
         return array_merge($metadata, $this->candidateCompositionMetadata($selectedCandidate));
     }
 
     /**
+     * @param  array{x:int,y:int,width:int,height:int}|null  $face
      * @return RenderedAssets|null
      */
-    private function createRenderedAssetsFromStoredPlainPath(Sermon $sermon, string $plainPath): ?array
+    private function createRenderedAssetsFromStoredPlainPath(Sermon $sermon, string $plainPath, ?array $face = null): ?array
     {
         $disk = $this->storageDisk;
-        if (! Storage::disk($disk)->exists($plainPath)) {
+        if (Path::isUnsafe($plainPath) || ! Storage::disk($disk)->exists($plainPath)) {
             Log::warning('Plain thumbnail not found for overlay rendering', [
                 'sermon_id' => $sermon->id,
                 'plain_path' => $plainPath,
@@ -619,9 +661,12 @@ class ThumbnailGenerationService
         }
 
         try {
-            $image = Image::decode(Storage::disk($disk)->path($plainPath));
+            $bytes = Storage::disk($disk)->get($plainPath);
+            if (! is_string($bytes) || $bytes === '') {
+                return null;
+            }
 
-            return $this->createRenderedAssetsFromImage($sermon, $image);
+            return $this->createRenderedAssetsFromImage($sermon, Image::decode($bytes), $face);
         } catch (\Throwable $e) {
             Log::error('Branded thumbnail creation from stored plain image failed', [
                 'sermon_id' => $sermon->id,
@@ -646,19 +691,27 @@ class ThumbnailGenerationService
     }
 
     /**
+     * @param  array{x:int,y:int,width:int,height:int}|null  $face
      * @return RenderedAssets|null
      */
-    private function createRenderedAssetsFromImage(Sermon $sermon, ?ImageInterface $image): ?array
+    private function createRenderedAssetsFromImage(Sermon $sermon, ?ImageInterface $image, ?array $face = null): ?array
     {
         try {
             $foreground = $image === null ? null : $this->extractForegroundLayer($image);
-            $overlayImage = $this->buildOverlayCanvas($sermon, $foreground);
-            $cardImage = $this->canvasComposer->buildCardThumbnailCanvas($sermon, $foreground);
+            $portraitUsed = $foreground !== null;
+            if ($this->seriesStyle()) {
+                $composer = app(SeriesThumbnailComposer::class);
+                $overlayImage = $composer->compose($sermon, $foreground, $face, $portraitUsed);
+                $cardImage = $composer->compose($sermon, $foreground);
+            } else {
+                $overlayImage = $this->buildOverlayCanvas($sermon, $foreground);
+                $cardImage = $this->canvasComposer->buildCardThumbnailCanvas($sermon, $foreground);
+            }
 
             return [
                 'overlay_temp_path' => $this->saveTemporaryThumbnail($overlayImage, 'thumbnail_overlay'),
                 'card_temp_path' => $this->saveTemporaryThumbnail($cardImage, 'thumbnail_card'),
-                'composition_metadata' => $this->buildCompositionMetadata($foreground),
+                'composition_metadata' => $this->buildCompositionMetadata($portraitUsed ? $foreground : null),
             ];
         } catch (\Throwable $e) {
             Log::error('Branded thumbnail composition failed', [
@@ -809,6 +862,64 @@ class ThumbnailGenerationService
         $image->encode(new WebpEncoder(quality: self::WEB_QUALITY))->save($fullTempThumbnailPath);
 
         return $tempThumbnailPath;
+    }
+
+    public function refreshSeriesThumbnail(Sermon $sermon): ThumbnailResult
+    {
+        if (! $this->seriesStyle() || ! config('thumbnail-generation.enabled')
+            || ! $this->exposurePolicy->shouldExposeOnSermonApi($sermon)
+            || ! $this->exposurePolicy->shouldExposeVideo($sermon)
+            || ! $sermon->hasVideoGeneratedThumbnail()
+            || $sermon->thumbnail_file_path === null
+            || $sermon->thumbnail_metadata?->overlayThumbnailPath !== $sermon->thumbnail_file_path) {
+            return ThumbnailResult::skipped('Series thumbnail refresh does not apply');
+        }
+
+        $metadata = $sermon->thumbnail_metadata->toArray();
+        $seriesKey = ThumbnailSeriesPalette::key($sermon->series);
+        if (($metadata['thumbnail_series_key'] ?? null) === $seriesKey) {
+            return ThumbnailResult::skipped('Thumbnail is already current');
+        }
+
+        $candidate = $sermon->selected_thumbnail_candidate;
+        $textOnly = $candidate === null && str_contains((string) $sermon->thumbnail_file_path, '_text_only_overlay');
+        $candidate ??= $textOnly ? ($sermon->thumbnail_candidates[0] ?? null) : null;
+        if ($candidate === null) {
+            return ThumbnailResult::skipped('No saved frame to refresh');
+        }
+
+        $face = ! $textOnly && ($metadata['frame_review_candidate_id'] ?? null) === $candidate['id']
+            ? ThumbnailFaceBounds::parse($metadata['frame_review_face'] ?? null)
+            : null;
+        /** @var list<ThumbnailCandidate> $candidates */
+        $candidates = $sermon->thumbnail_candidates;
+        foreach ($candidates as &$option) {
+            unset($option['overlay_path'], $option['card_path']);
+        }
+        unset($option, $candidate['overlay_path'], $candidate['card_path']);
+
+        $rendered = $this->renderAssetsForCandidate($sermon, $candidate, $textOnly, $face, '_'.Str::random(12));
+        if ($rendered === null) {
+            return ThumbnailResult::failed('Unable to render the series thumbnail');
+        }
+
+        $metadata = $this->buildSelectedCandidateMetadata(
+            $metadata,
+            $rendered,
+            $textOnly ? $candidates : $this->replaceCandidate($candidates, $rendered),
+        );
+        if ($textOnly) {
+            $metadata['selected_thumbnail_candidate_id'] = null;
+            $metadata['plain_thumbnail_path'] = null;
+        }
+        $metadata['thumbnail_series_key'] = $seriesKey;
+
+        return ThumbnailResult::success($rendered['overlay_path'], $metadata);
+    }
+
+    private function seriesStyle(): bool
+    {
+        return config('thumbnail-generation.theme.style') === 'series';
     }
 
     private function buildStorageFilename(Sermon $sermon, string $variant): string

@@ -231,7 +231,11 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
                 'status' => 'completed',
                 'output' => [['content' => [[
                     'type' => 'output_text',
-                    'text' => json_encode(['pick' => $pick, 'pose' => $pick === 'NONE' ? null : 'open_hand']),
+                    'text' => json_encode([
+                        'pick' => $pick,
+                        'pose' => $pick === 'NONE' ? null : 'open_hand',
+                        'face' => $pick === 'NONE' ? null : ['x' => 500, 'y' => 150, 'width' => 180, 'height' => 230],
+                    ]),
                 ]]]],
             ]);
         }
@@ -289,6 +293,11 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
             && $request['store'] === false
             && str_contains($request['input'][0]['content'][0]['text'], 'raised_hand')
             && count(array_filter($request['input'][0]['content'], fn (array $part): bool => $part['type'] === 'input_image')) === 3);
+
+        if ($selectedId === 'candidate-2' || $selectedId === 'candidate-5') {
+            $this->assertSame($selectedId, $result->metadata['frame_review_candidate_id']);
+            $this->assertSame(['x' => 500, 'y' => 150, 'width' => 180, 'height' => 230], $result->metadata['frame_review_face']);
+        }
 
         if ($selectedId === null) {
             $this->assertStringEndsWith('_text_only_overlay.webp', (string) $result->thumbnailPath);
