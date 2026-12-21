@@ -292,7 +292,41 @@ bound to 703 under [X10](HISTORIC-IMPORT-DECISIONS-2026-09-03.md) with
    Empty summary and points were filled from the local run; the local title was not
    applied. The converged service reads `review_state=not_reviewed` with Manual
    finalisation, as Palm's 591 did. Production still needs real review, live CDN
-   delivery and exact batch approval; multi-service batches remain unproved.
+   delivery and exact batch approval. The multi-service round below supersedes this hold.
+
+**Seven-service signed round passed (21 December, after `519f4261e`).** See
+`roundmulti/evidence.list` (62 hashes) beside `round703/`. Operation
+`historic-8ad8fb04f44cfe7d2bca7f4f2d66b4ce`, one A and one B bundle, one cover, one release batch.
+Members: creates 1134, 1152, 1157, 1173 and 1175 (sermons 766–770), replacement 1191 (689) and
+corrected 1179 (703, evening). 1011 was left out. Its review shadows the source tables with
+temporary tables for the whole session, which would hide the other services' evidence from a
+combined export. Combining a plan-bearing review with others remains unproved.
+
+1. All seven share source batch `d25d2085…`. One rolled-back transaction on `fresh_source` re-ran
+   the 703 review, exported A, bound it and exported B. Six services are byte-identical to their
+   single-service bound exports. 1179 differs only in the review timestamp. Only 1179 carries a
+   reviewer hash.
+2. All 460 bound assets staged with matching hashes. The restore lacked four passages; they were
+   copied from `fresh_source` as a stand-in for the provider fetch. Production must fetch them
+   with `--apply` before the window. The destination was restored from `round689/backup.sql.gz`:
+   704 incumbents matched baseline, none of the seven identities was present.
+3. Apply reported seven services applied, 481 assets (each the bound count plus three). The exact
+   audit passed 7 of 7; replay created none, with identical table and file hashes. Release refused
+   Planned. Seven reports and the cover carry seven completed items and no residue. A corrupted
+   cover was refused; the signed cover and an unchanged repeat were accepted.
+4. **Partial failure:** a read-only sitemap failed after publication. All seven were already
+   published, never a subset. The journal had seven `sermon_released` and no completion. The
+   identical signed retry completed: two `release_batch_started`, still seven releases, one
+   completion, one sitemap entry per sermon.
+5. All seven return 301/200/200/302. Served MP3s match quarantine and decode without error;
+   both original MP3s keep their census hashes. Only 689 and 703 changed among incumbents; both
+   kept slug, title, reference, preacher and date with replacement history. 702 stays morning;
+   all seven are in the evening feed and listing. Media moved to
+   `/Volumes/Staging/HistoricWork/roundmulti-offload-20261221` after hash checks.
+6. Membership was rebuilt by script, as in the earlier rounds.
+   `historic-import:report-video-round-membership` expects a dispatch import plan, not a
+   convergence transfer, so it was not used. Live CDN delivery and exact production batch approval
+   remain open.
 
 #### Completed and reusable
 
