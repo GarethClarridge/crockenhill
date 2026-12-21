@@ -1,9 +1,9 @@
 # Historic Import: Incremental Convergence Plan
 
-> **20 December 2026.** Start at [§0.4](#04-getting-production-complete-the-map-2026-10-16).
-> The final video round closed on 9 December. Production readiness remains unproved.
-> This audit covered local state and saved production evidence. No live production check,
-> import, release or weekly restart took place. Earlier status notes are dated evidence.
+> **21 December 2026. Six services applied to production quarantine.** Start at
+> [§0.4](#04-getting-production-complete-the-map-2026-10-16). Sermon 689 is temporarily offline.
+> Keep production on `86aaca642` through publication checks. Formal closeout and the separate
+> signed release remain open. Weekly processing remains paused.
 
 > **Status (2026-08-14): plan of record for the whole historic-import programme.** This plan
 > supersedes the executable content of the three prior authorities, now archived:
@@ -71,7 +71,85 @@ round evidence pack may be a reviewed collection of existing JSON reports with t
 
 ### 0.4 Getting production complete: the map (2026-10-16)
 
-**Readiness audit, 20 December 2026. Hold production apply, release and weekly restart.**
+#### 21 December 2026 — first production video apply
+
+**Next: review and close out this operation. Do not apply it again.** Keep the deployed
+release, schema, storage settings and `CHURCH_SERVICES_PUBLIC_FROM` unchanged through
+publication and verification. Hold pushes and merges to master (including docs and Dependabot),
+deployments, rollbacks and container recreation. A local docs commit does not change production.
+`HistoricSermonReleaseAuthorisation` checks the live target and release again. A different
+release or migration can strand the batch even if closeout succeeds. This hold is specific
+to the open operation. No other batch, weekly restart or publication is authorised.
+
+| 2024 evening service | Production sermon | Result |
+|---|---:|---|
+| 7 January | 689 | Replaced in place. Existing site routes temporarily unavailable |
+| 24 March | 769 | Created in quarantine |
+| 31 March | 768 | Created in quarantine |
+| 16 June | 767 | Created in quarantine |
+| 7 July | 766 | Created in quarantine |
+| 29 September | 765 | Created in quarantine |
+
+All six finalised automatically. **703 remains out** pending real review of 3 March.
+The seven-service rehearsal used a simulated review. The screening of 82 enrichment
+candidates below did not approve the other 81 for this round.
+
+- **Preparation.** `1ce67bd87` added the persistent private volume. `86aaca642` deployed the
+  release SHA and OpenAI provider checks and changed log routing. Both deployments passed CI.
+  Production resolved the four missing passages (2 Chronicles 30:1–12, Daniel 2, Daniel 9:20–27
+  and Matthew 21:1–11). The exact preflight found all six. Spatie backed up to
+  `do_spaces_backups`. The explicit `enriched.sql.gz` restored into `six86aaca642` with
+  704 incumbents unchanged. On that copy the exact audit passed 6/6 and replay created zero
+  assets with identical table and file hashes. Only incumbent 689 changed during apply.
+- **Live checks.** All 5,538 census rows still matched after transfer. Only the capture time
+  and code revision changed in the header. All 420 staged files (844,688,804 bytes) matched
+  their hashes. Production had about 30 GiB free. The host copy is under
+  `/srv/crockenhill/historic-six-1ce67/assets/`. The container staging directory is disposable.
+  Keep the host and local copies. The runtime encryption evidence covers Spaces, not the
+  local Docker volume. Allow space for both staging and quarantine plus 8 GB for deployment.
+- **Approval and apply.** The deployed config cache contained the signing key and approval
+  path. Two separately signed, expiring plans covered identity creation and convergence.
+  Both active approvals were removed after use. Six identities were created. The first
+  convergence dry run failed because the private parent was root-owned. Creating
+  `historic-convergence` as `www:www` mode 0700 resolved it. Commands ran as `www`.
+  All six applied with no holds. Output matched the rehearsal. No live replay was performed.
+- **Audit.** 6/6 passed, 438 files for 438 references, none missing. Zero song videos,
+  outstanding jobs or external notifications. All 24 guest requests (slug, dated page,
+  audio and API for each sermon) returned 404. This verifies those routes only. Check
+  member-visible service details, including readings and songs, separately because the
+  live cutoff is 1980-01-01. Existing CDN objects may still be reachable.
+
+**Private evidence.** Operation `historic-a43359aa47de5f5f217fb891ebe3acce` remains
+`planned` with external notifications disabled. The live pack is
+`storage/scratch/production-six-1ce67bd87/live/` (parent directory named for the earlier
+storage deployment). Verify `evidence.sha256` there, including the restored dump one level up.
+See `manifest.json`, `operation.txt`, `plan.txt`, both signed approvals, `applied.txt`,
+`audit.json`, `routes.json`, `ledger.jsonl` and the seven §7.3 reports. The deployed-code
+rehearsal is in `storage/scratch/deploy-readiness-20261116-wp58/refresh-20261220/six86aaca642/`.
+The manifest SHA-256 is `c0ff029cba21280c48bba698e06c08c4c2131d9825ae80a74f26b137d85d5f27`.
+Keep the preparation hash distinct from the applied plan hash in `plan.txt`.
+
+**Outstanding for these six, in order**
+
+1. Preserve the live logs and check the private reports against the manifest, backup receipt
+   and operation. The ledger was copied to the host and locally. Before closeout, check
+   `storage/app/private/historic-import` and create it if missing as `www:www` mode 0700.
+   Verify sitemap writability as `www`. Keep admin changes clear of the round. No ingress
+   block was recorded for apply. §7.1 allows a short pause if concurrent work could interfere.
+2. Review and sign the §7.3 cover, run formal video closeout and verify the journal.
+   Copy both `historic-import` and `historic-convergence` off the container after closeout.
+   The quarantine mount does not persist those siblings. Keep command output separately
+   because Docker logs omit exec output. See [production actions](PROD-ACTIONS-PENDING.md)
+   for custody and logging gaps. Do not assume the rehearsal replay was a production replay.
+3. Complete action 8 and the §8 access and editorial checks, then obtain the separate
+   release decision for exactly these IDs. Recheck the live fingerprint before signing.
+   After authorised publication verify 689's old link, dated page, audio bytes, feeds,
+   sitemap and CDN delivery. Inspect the journal before retrying any sitemap failure.
+   Lift the deployment hold only after verification.
+
+#### Earlier readiness findings
+
+**Readiness audit, 20 December 2026 (superseded for the six above).**
 This checklist supersedes earlier sequencing and counts. The heading date preserves existing links.
 The uncommitted publication and audio changes the audit found are committed as `88d71f591` and
 `4dd98cf18` (full suite green, 13,252 tests). No current production manifest, full rehearsal or

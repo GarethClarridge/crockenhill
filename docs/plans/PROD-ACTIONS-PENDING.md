@@ -7,15 +7,39 @@ they touch `.env.production` or production data rather than the repository.
 it begins with the speaker-identification items and should be added to as further
 deploy-time actions arise. Tick items off here when they are done, with the date.
 
-**2026-12-21 incumbent recovery rehearsed.** Temporary downtime is acceptable.
+**2026-12-21 — production hold while 689 is offline.** Six evenings passed the live
+quarantine audit. Keep production at `86aaca642` until signed publication and verification.
+Do not push, merge to master, redeploy, roll back, migrate, change the service cutoff or
+recreate the container. See [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16)
+for the exact membership, operation, evidence paths and remaining sequence. Weekly restart
+and publication are separate decisions. The action list below still applies.
+
+**This round.** The four passages were fetched, signing is active and the two phase approvals
+were retired. Cached configuration already supplied the correct approval path. Passing a
+replacement environment variable to `docker exec` alone would not update cached config.
+Run import and release commands as `www`. The private parent is root-owned. The ledger
+directory was provisioned for apply. Check the closeout directory and sitemap permissions
+before proceeding. Preserve Docker logs before container replacement, capture command output
+privately and copy the ledger and closeout evidence to the host after closeout.
+
+**After publication.** Persist `storage/app/private/historic-staging`, `historic-convergence`
+and `historic-import` independently of the app container. Test ownership and recovery across
+replacement. Only `historic-quarantine` has a dedicated volume today. Retain the separate
+host transfer and local originals until custody and recovery are verified. Check the copy
+off-site before treating the volume as backed up. Address the
+[AM3 logging gaps](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am3--bounded-production-logs)
+before another round.
+
+**Earlier 21 December rehearsals.** Temporary downtime is acceptable.
 Sermon 689 recovered on an isolated copy through signed video round closeout and
 separate signed release; corrected 703 (morning to evening, X10) passed the same route, and
 so did a seven-service batch (five creates, 689, 703) under one operation and one release.
-Fetch missing Scripture passages with `--apply` before the window. Prepare the exact historic_video manifest binding up front
+For future rounds fetch missing Scripture passages with `--apply` before the window.
+Prepare the exact `historic_video` manifest binding up front
 alongside both bundles. Check sitemap writability before release. If publication
 commits before a sitemap failure, inspect the journal before retrying the same
-authorisation. Verify public routes and CDN audio afterwards. The 82 candidates
-still require individual screening and exact batch approval. The separate Palm Sunday replay left all 704 existing rows
+authorisation. Verify public routes and CDN audio afterwards. All 82 candidates were screened.
+Only 689 entered the first production batch. The review for 703 was simulated. The separate Palm Sunday replay left all 704 existing rows
 unchanged. For manual reviews, including a plan-only item confirms it in the final order.
 Preserve unverified plans separately. Run the Scripture passage preflight
 on every exact media bundle before the window. See [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16).
@@ -203,7 +227,13 @@ page in admin (or copy the files to `…/talks.webp`).
 
 ## 8. Archive every production sermon media file before any re-cut (audio-only service plan Q3a)
 
-**Status:** not started · **Urgency:** before any re-cut of a public sermon is published
+**Status:** partial, 21 December 2026. Complete before publishing a re-cut.
+The original 689 MP3 was retrieved from the CDN before apply and remains at
+`storage/scratch/readiness-860ecf558/2024-01-07-pm.mp3` (15,568,762 bytes, SHA-256
+`f045222cbebee0489e041c46eae353ab4dfa63cc1b4f8cc0bab4dbd74e9e78ad`).
+It matches the pre-apply census. Preserve it with its original path
+`legacy/sermons/2024-01-07-pm.mp3` in the verified archive. This local copy and the
+matching 703 sample do not establish complete archive coverage.
 
 Re-cutting replaces a sermon's published audio. The 2014–2020 recordings exist only on production, and
 production's copies of every other year are not proven to match the local archive. Take a listing of every

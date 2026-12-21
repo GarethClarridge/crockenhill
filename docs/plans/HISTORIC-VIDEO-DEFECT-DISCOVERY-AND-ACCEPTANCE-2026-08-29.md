@@ -1,6 +1,8 @@
 # Historic Video Defect Discovery and Acceptance Plan
 
-**20 December 2026.** The last video round closed on 9 December. Start at
+**21 December 2026.** The local processing round closed on 9 December. Six automatic evening
+services are now quarantined in production. Exact audit passed 6/6. Keep 703 out pending real
+review. Hold deployment on `86aaca642` while 689 is offline. For closeout and publication see
 [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16) and §4.0 below.
 Only named repairs remain in scope. Earlier pre-freeze instructions are historical.
 Weekly processing remains paused. No release is authorised.
