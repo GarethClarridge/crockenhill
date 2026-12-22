@@ -135,7 +135,7 @@ OOS PARSER D0-D5 deterministic build ──> D6 paid evaluation ──> D7 appro
 
 ARCHITECTURE AM1-AM5/AM11 safety ────────────────────────────────────────────> independent value
 ARCHITECTURE AM8-AM10 permanent processing ──> waits for historic closeout unless a gate requires it
-ARCHITECTURE AM15 cut planner ──> blocked by the pipeline freeze (G22); AM15.0 tests come first if it lifts
+ARCHITECTURE AM15 cut planner ──> not scheduled; AM15.0 tests come first
 
 SIMPLIFICATION R14 test fold-ins ──> R15 archive
 
@@ -177,8 +177,8 @@ follow. The first is W1: master is red in CI at `37a913cd6` (three staging-conte
 
 **Cut-planner refactor (planned 2026-11-11):** [architecture AM15](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am15--cut-planner-ordered-typed-rules-over-evidence-loaded-once)
 owns the restructuring of the code that places each talk's and song's cut. It changes no cut. The
-last round has closed, but the pipeline freeze (G22, 2026-12-20) blocks it, and its test-only plan
-snapshot (AM15.0) never landed. Outputs may still overlap (E27, E28).
+last round has closed and the pipeline freeze is lifted (G27, 2026-12-22), but it is not scheduled, and its
+test-only plan snapshot (AM15.0) never landed. Outputs may still overlap (E27, E28).
 
 The [post-round audit work package](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md)
 records discovery stopped at 45 services on 11-05, supplemental review stopped after 100 services
@@ -188,8 +188,8 @@ changed hashes invalidate dependent checks.
 
 | Group | Plan | Verified status | Next independently useful slice |
 |---|---|---|---|
-| H0 | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Six 2024 evenings applied, closed out and published on production, 21 December. Observation ends 22 December 22:37 UTC. 703 held for real review. G21 and G22 stand; weekly remains paused. | Close the observation and lift the deployment hold (§0.4). Then the [import review](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan): part B after this batch, part C before any pipeline-made replacement, part D before the bulk rounds. |
-| M0 | [Architectural maintainability delivery](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | AM3 Delivery 1 landed 12-21, and Delivery 1b (logs that outlast a release) blocks the second historic round. AM2 and AM4b are done and AM12 is partly done; the rest is not started. The immediate safety lane and post-G9 permanent-core lane are explicitly separated. **AM15 (cut planner) planned 2026-11-11** from a code review of how services are split into talks and songs; nothing built, and blocked by the pipeline freeze (G22) | Record D1-D6; AM3 Delivery 1b, including scheduled output and retention across replacement; AM15.0's plan snapshot (tests only) comes first if the freeze lifts |
+| H0 | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Six 2024 evenings applied, closed out and published on production, 21 December. Observation ends 22 December 22:37 UTC. 703 held for real review. G21 stands; the pipeline freeze is lifted (G27); weekly remains paused. | Close the observation and lift the deployment hold (§0.4). Then the [import review](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan): part B after this batch, part C before any pipeline-made replacement, part D before the bulk rounds. |
+| M0 | [Architectural maintainability delivery](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | AM3 Delivery 1 landed 12-21, and Delivery 1b (logs that outlast a release) blocks the second historic round. AM2 and AM4b are done and AM12 is partly done; the rest is not started. The immediate safety lane and post-G9 permanent-core lane are explicitly separated. **AM15 (cut planner) planned 2026-11-11** from a code review of how services are split into talks and songs; nothing built, and not scheduled | Record D1-D6; AM3 Delivery 1b, including scheduled output and retention across replacement; AM15.0's plan snapshot (tests only) comes before the rest of AM15 |
 | H1 | [Sentry error tracking](SENTRY-ERROR-TRACKING.md) | Optional; not installed; dependency approval required | If approved, install/configure errors-only capture; sequence caught terminal processing reporting after architecture AM8 |
 | M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2.1/WP6.1 done; other items open; level 8 | WP2's small fail-closed/config/signature fixes plus the computed-call structural guard ([#1427](https://github.com/GarethClarridge/crockenhill/issues/1427)), then WP3, WP4 and WP7 ([#1428](https://github.com/GarethClarridge/crockenhill/issues/1428)) |
 | M2 | [Simplification closeout](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md) | Only R14/R15 remain; R13 settled 12-10; R8/R12 delegated | Fold in the five flat test suites, starting with the two in [#1373](https://github.com/GarethClarridge/crockenhill/issues/1373), then the other three and R15 ([#1426](https://github.com/GarethClarridge/crockenhill/issues/1426)) |
@@ -232,7 +232,6 @@ bound to.
 | Architecture D1 source-recording archive/retention policy | Architecture AM1 only |
 | Architecture D3 supported PHP/Node/Playwright matrix | Architecture AM12 only |
 | Architecture D4 live Shadow-mode value | Architecture AM10 only |
-| Lifting the pipeline freeze (G22) | Architecture AM15 only |
 | Architecture D6 whether an operator-set song end keeps the planner's fade and voice removal | That behaviour change only (video §4.1f row 3 lists it) |
 | Code quality Q3 (`podcast.enabled`) and Q4 (level-9 config flip); approve removal of `spatie/laravel-data` | Respective code-quality slices only |
 | Provide/approve song scripture import columns, theme vocabulary and calibration reports | Corresponding song data/flag flips |

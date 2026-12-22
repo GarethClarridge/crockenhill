@@ -194,8 +194,8 @@ these 57 plus 60 outside historic operations. Do not add the two lists together.
 - [ ] Finish the [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22) batch: trial of six, then the rest. Not authorised yet.
 - [ ] Work through current in-scope holds via §4.8, then W15 and §§4.3–4.6 for acceptance.
   Recheck the [service inventory](SERVICE-REVIEW-BACKLOG-2026-12-09.md) after each group.
-  Do not repeat W14. The separate audio archive is deferred (register G21); no pipeline
-  changes except under G22.
+  Do not repeat W14. The separate audio archive is deferred (register G21). The pipeline
+  freeze is lifted (G27).
 
 ### 4.1 Current processing work
 

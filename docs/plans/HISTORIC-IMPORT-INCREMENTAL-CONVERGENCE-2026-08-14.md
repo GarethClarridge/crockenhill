@@ -188,7 +188,7 @@ The uncommitted publication and audio changes the audit found are committed as `
 `4dd98cf18` (full suite green, 13,252 tests). No current production manifest, full rehearsal or
 release receipt was verified. Reuse prior evidence where inputs and outputs still match.
 
-**Reviewed and amended 20 December (operator).** Pipeline development stops here (G22). The
+**Reviewed and amended 20 December (operator).** Pipeline development stopped here (G22, lifted 22 December by G27). The
 2003–13 audio archive leaves the definition of done (G21). Review answers may follow the
 quarantined apply. Each step now states when it is done.
 
@@ -544,7 +544,7 @@ no migration lies between them.
 | IR9 | **A sitemap failure reports a failed release after the sermons are public.** | Rehearsed above (689) | Nothing: the same signed release can be retried | A, B |
 | IR10 | **Automatic rules were judged on the services that prompted them.** The projection policy went from 10 to 26 on 18–19 December against the same 891 services. T13's word limit was set after seeing its cases, and T14 rests on ten answers. | Records | Bulk rounds | D |
 | IR11 | **The six-hourly clean-up may delete quarantined clips.** `media:cleanup-unpublished-section-assets` removes media of rejected sections extracted over 48 hours ago, and an imported section keeps its original extraction time. The audit would then find files missing. Blocking ingress stops it. | Read, not run | Rounds with rejected sections that carry media | A, B |
-| IR12 | **Some communion lines read as unidentified songs**, such as "Communion – 1 Corinthians 11:23-26" and "Communion 10.30" entered as custom items. They raise a false question and fail safe. | Reproduced | Nothing | None under G22, unless it recurs weekly |
+| IR12 | **Some communion lines read as unidentified songs**, such as "Communion – 1 Corinthians 11:23-26" and "Communion 10.30" entered as custom items. They raise a false question and fail safe. | Reproduced | Nothing | Not planned. G22 no longer prevents a fix (G27) |
 
 **A. Before the first batch (operator, no deploy).** Published 21 December. What remains is step 10
 of action 12: save what is needed from the container, then allow the next deploy.
@@ -555,7 +555,7 @@ of action 12: save what is needed from the container, then allow the next deploy
 
 **B. One release after the first batch is published.** Land it with C's code, so that evidence
 bound to `CodeRevision` is proved again only once. This is import tooling and operations, not a
-pipeline change (G22). Start each item with a failing test.
+pipeline change. Start each item with a failing test.
 
 - [ ] Mount one private volume at `storage/app/private`, owned by `www`, and keep quarantine's own
   volume inside it (IR4). *Done when* `ProductionStoragePersistenceTest` covers it, and files
@@ -568,7 +568,7 @@ pipeline change (G22). Start each item with a failing test.
   runtime evidence write to and read from the quarantine mount as `www`, and check
   `service_structure.transcription_service` (IR8).
 
-**C. Before replacing any pipeline-made row (IR1, IR2).** IR1 is data loss, so G22 allows the fix.
+**C. Before replacing any pipeline-made row (IR1, IR2).** IR1 is data loss.
 
 - [x] Settle the X16 amendment. Agreed 21 December as X18 in the
   [register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md).
@@ -684,11 +684,9 @@ read its "applied" and "held" lines.
 
 #### Decisions, software and deferrals
 
-- **Pipeline freeze (G22).** Change the shared pipeline only for a crash, data loss, or a review
-  class that recurs in weekly-shaped services and costs more operator time to answer than to
-  build. Answer or hold everything else without further investigation. Every pipeline change
-  gives `CodeRevision` a new value and voids evidence bound to the old one, so a fix now also
-  costs its re-proof.
+- **No pipeline freeze (G27, 22 December).** G22 is lifted entirely. Every pipeline change still
+  gives `CodeRevision` a new value and voids evidence bound to the old one, so make changes before
+  a batch is dispatched, never while it runs.
 - **Operator decisions** cover contested identities, unavailable evidence, consequential content
   and publication questions and exact release batches. Existing audience rulings stand. A held
   item needs an explicit disposition and owner.
