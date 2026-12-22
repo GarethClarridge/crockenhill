@@ -85,6 +85,8 @@
         <env name="PROCESSING_PERMANENT_DISK" value="local"/>
         <env name="PROCESSING_TEMP_DISK" value="local"/>
         <env name="SERMON_STORAGE_DISK" value="public"/>
+        <!-- Deleting a sermon removes its folder here, and test ids match real local sermons. -->
+        <env name="THUMBNAIL_FOREGROUNDS_ROOT" value="/tmp/crockenhill-test-thumbnail-foregrounds" force="true"/>
         <!--
             The public service archive fails closed without a cutoff. An early
             bound is the "no lower bound" baseline every test that is not about

@@ -13,6 +13,7 @@ use App\Services\Scripture\SermonScriptureFilterIndexService;
 use App\Services\Sermon\SermonExposurePolicy;
 use App\Services\Sermon\SermonStorageService;
 use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
+use Illuminate\Support\Facades\Storage;
 
 class SermonObserver implements ShouldHandleEventsAfterCommit
 {
@@ -45,7 +46,8 @@ class SermonObserver implements ShouldHandleEventsAfterCommit
 
     public function updated(Sermon $sermon): void
     {
-        if ($sermon->wasChanged('series')
+        // A series corrected while the sermon was held is drawn once a later change makes it public.
+        if ($sermon->wasChanged(['series', ...SermonExposurePolicy::EXPOSURE_ATTRIBUTES])
             && config('thumbnail-generation.enabled') && config('thumbnail-generation.theme.style') === 'series'
             && $sermon->hasVideoGeneratedThumbnail()
             && $sermon->thumbnail_file_path !== null
@@ -61,6 +63,7 @@ class SermonObserver implements ShouldHandleEventsAfterCommit
 
     public function deleted(Sermon $sermon): void
     {
+        Storage::disk('thumbnail_foregrounds')->deleteDirectory((string) $sermon->id);
         $this->forgetPublicListingCaches($sermon);
     }
 

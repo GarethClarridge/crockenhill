@@ -65,6 +65,34 @@ final class SeriesThumbnailComposerTest extends TestCase
         $this->assertSame(strtolower(ThumbnailSeriesPalette::background('Joshua')), sprintf('#%06x', imagecolorat($native, 1180, 650)));
     }
 
+    public function test_title_lines_are_evenly_spaced_whatever_letters_they_hold(): void
+    {
+        // Only the first of the three lines has descenders.
+        $rendered = app(SeriesThumbnailComposer::class)->compose(new Sermon([
+            'title' => 'Happy pilgrimage AAAAAAAAAAAAAAAAA HHHHHHHHHHHHHHHHH',
+            'series' => 'Joshua',
+        ]), null);
+        $canvas = $rendered->core()->native();
+        $this->assertInstanceOf(\GdImage::class, $canvas);
+
+        // Each line's first capital stands on its baseline, below the wordmark.
+        $baselines = [];
+        $inked = false;
+        for ($y = 185; $y < 720; $y++) {
+            $ink = false;
+            for ($x = 60; $x < 100; $x++) {
+                $ink = $ink || (imagecolorat($canvas, $x, $y) >> 16 & 255) > 200;
+            }
+            if ($inked && ! $ink) {
+                $baselines[] = $y;
+            }
+            $inked = $ink;
+        }
+
+        $this->assertCount(3, $baselines);
+        $this->assertEqualsWithDelta($baselines[1] - $baselines[0], $baselines[2] - $baselines[1], 1);
+    }
+
     private function luminance(string $hex): float
     {
         $channels = str_split(ltrim($hex, '#'), 2);

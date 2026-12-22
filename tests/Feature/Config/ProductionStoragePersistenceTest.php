@@ -48,20 +48,34 @@ class ProductionStoragePersistenceTest extends TestCase
         'storage/app/livewire-tmp',
         'storage/app/livestream',
         'storage/app/private/historic-quarantine',
+        'storage/app/private/thumbnail-foregrounds',
         'storage/logs',
     ];
 
+    /**
+     * Private roots only their owner may open. The entrypoint handles them outside its recursive
+     * blocks, so their files keep their own permissions.
+     *
+     * @var list<string>
+     */
+    private const array OWNER_ONLY_STORAGE_PATHS = [
+        'storage/app/private/historic-quarantine',
+        'storage/app/private/thumbnail-foregrounds',
+    ];
+
     #[Test]
-    public function historic_quarantine_has_a_dedicated_private_volume(): void
+    public function each_owner_only_path_has_a_dedicated_private_volume(): void
     {
         $mounts = $this->appServiceMounts();
-        $root = '/var/www/html/storage/app/private/historic-quarantine';
-        $this->assertArrayHasKey($root, $mounts);
-        $this->assertSame(1, array_count_values($mounts)[$mounts[$root]]);
-
         $entrypoint = $this->readProjectFile('docker/production/entrypoint.sh');
-        $this->assertStringContainsString("chown www:www {$root}", $entrypoint);
-        $this->assertStringContainsString("chmod 700 {$root}", $entrypoint);
+
+        foreach (self::OWNER_ONLY_STORAGE_PATHS as $path) {
+            $root = '/var/www/html/'.$path;
+            $this->assertArrayHasKey($root, $mounts);
+            $this->assertSame(1, array_count_values($mounts)[$mounts[$root]]);
+            $this->assertStringContainsString("chown www:www {$root}", $entrypoint);
+            $this->assertStringContainsString("chmod 700 {$root}", $entrypoint);
+        }
     }
 
     #[Test]
@@ -138,7 +152,7 @@ class ProductionStoragePersistenceTest extends TestCase
 
         foreach (self::PERSISTED_STORAGE_PATHS as $path) {
             $absolute = '/var/www/html/'.$path;
-            if ($path === 'storage/app/private/historic-quarantine') {
+            if (in_array($path, self::OWNER_ONLY_STORAGE_PATHS, true)) {
                 // The dedicated test checks owner-only permissions outside the recursive blocks.
                 continue;
             }

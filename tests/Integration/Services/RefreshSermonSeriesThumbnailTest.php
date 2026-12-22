@@ -139,6 +139,47 @@ final class RefreshSermonSeriesThumbnailTest extends TestCase
         $this->assertSame('sermons/thumbnails/old.webp', $sermon->fresh()?->thumbnail_file_path);
     }
 
+    public function test_a_series_corrected_while_held_is_redrawn_when_the_sermon_is_published(): void
+    {
+        $sermon = $this->sermon();
+        $sermon->update(['publication_state' => SermonPublicationState::Quarantined]);
+        $sermon->update(['series' => 'John']);
+        Queue::assertNotPushed(RefreshSermonSeriesThumbnail::class);
+
+        $sermon->update(['publication_state' => SermonPublicationState::Published]);
+
+        Queue::assertPushedTimes(RefreshSermonSeriesThumbnail::class, 1);
+        Queue::assertPushed(RefreshSermonSeriesThumbnail::class, fn (RefreshSermonSeriesThumbnail $job): bool => $job->seriesKey === 'john');
+    }
+
+    public function test_publishing_a_sermon_whose_series_is_already_drawn_queues_nothing(): void
+    {
+        $sermon = $this->sermon();
+        $sermon->update(['publication_state' => SermonPublicationState::Quarantined]);
+        $sermon->update(['publication_state' => SermonPublicationState::Published]);
+
+        Queue::assertNotPushed(RefreshSermonSeriesThumbnail::class);
+    }
+
+    public function test_deleting_a_sermon_removes_only_its_own_private_cutouts_and_only_after_commit(): void
+    {
+        $sermon = $this->sermon();
+        $own = $sermon->id.'/cutout.png';
+        $other = ($sermon->id + 1).'/cutout.png';
+        $foregrounds = Storage::disk('thumbnail_foregrounds');
+        $foregrounds->put($own, 'png');
+        $foregrounds->put($other, 'png');
+
+        DB::beginTransaction();
+        $sermon->delete();
+        DB::rollBack();
+        $foregrounds->assertExists($own);
+
+        Sermon::query()->findOrFail($sermon->id)->delete();
+        $foregrounds->assertMissing($own);
+        $foregrounds->assertExists($other);
+    }
+
     private function sermon(): Sermon
     {
         $plain = 'sermons/thumbnails/old-plain.webp';

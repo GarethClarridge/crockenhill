@@ -224,6 +224,9 @@ class ThumbnailGenerationService
 
             usort($successfulCandidates, static fn (array $left, array $right): int => $right['score'] <=> $left['score']);
 
+            // Every saved cut-out belongs to a frame these candidates replace.
+            Storage::disk('thumbnail_foregrounds')->deleteDirectory((string) $sermon->id);
+
             $renderedCandidate = $this->renderAssetsForCandidate($sermon, $selectedCandidate ?? $successfulCandidates[0], $textOnly, $face);
             if ($renderedCandidate === null) {
                 return ThumbnailResult::failed('Failed to render the selected thumbnail candidate');

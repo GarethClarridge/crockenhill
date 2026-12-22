@@ -57,7 +57,7 @@ return [
 
         'thumbnail_foregrounds' => [
             'driver' => 'local',
-            'root' => storage_path('app/private/thumbnail-foregrounds'),
+            'root' => env('THUMBNAIL_FOREGROUNDS_ROOT', storage_path('app/private/thumbnail-foregrounds')),
             'visibility' => 'private',
         ],
 

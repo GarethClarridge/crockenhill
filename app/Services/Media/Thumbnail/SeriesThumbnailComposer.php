@@ -27,6 +27,8 @@ final class SeriesThumbnailComposer
 
     private const int REFERENCE_SIZE = 27;
 
+    private const int REFERENCE_GAP = 28;
+
     public function __construct(private readonly SermonViewPresenter $presenter) {}
 
     /**
@@ -83,12 +85,13 @@ final class SeriesThumbnailComposer
         }
 
         $y = max(190, (int) floor(420 - $layout['height'] / 2));
-        foreach ($layout['title'] as $line) {
-            $this->draw($canvas, $line, self::INSET, $y, $layout['title_size'], $titleFont, $ink, self::INSET + $line['width'] >= $portraitLeft - self::STROKE ? $ground : null);
-            $y += $line['height'] + 16;
+        ['ascent' => $ascent, 'pitch' => $pitch] = $this->titleMetrics($layout['title_size'], $titleFont);
+        foreach ($layout['title'] as $index => $line) {
+            $inkTop = $y + $ascent + $index * $pitch + $line['top'];
+            $this->draw($canvas, $line, self::INSET, $inkTop, $layout['title_size'], $titleFont, $ink, self::INSET + $line['width'] >= $portraitLeft - self::STROKE ? $ground : null);
         }
 
-        $y += $layout['title'] === [] ? 0 : 12; // 28 px from last visible title ink.
+        $y += $layout['title'] === [] ? 0 : $this->titleHeight($layout['title'], $layout['title_size'], $titleFont) + self::REFERENCE_GAP;
         foreach ($layout['reference'] as $line) {
             $this->draw($canvas, $line, self::INSET, $y, self::REFERENCE_SIZE, $referenceFont, $ink, self::INSET + $line['width'] >= $portraitLeft - self::STROKE ? $ground : null);
             $y += $line['height'] + 10;
@@ -133,12 +136,12 @@ final class SeriesThumbnailComposer
 
         for ($size = 83; $size >= $minSize; $size -= 2) {
             $titleLines = $this->wrap($title, $maxWidth, $size, $titleFont);
-            $height = array_sum(array_column($titleLines, 'height')) + max(0, count($titleLines) - 1) * 16
-                + ($referenceLines === [] || $titleLines === [] ? 0 : 28) + $referenceHeight;
+            $belowTitle = ($referenceLines === [] || $titleLines === [] ? 0 : self::REFERENCE_GAP) + $referenceHeight;
+            $height = $this->titleHeight($titleLines, $size, $titleFont) + $belowTitle;
 
             if ($height <= 436 && max([0, ...array_column($titleLines, 'width'), ...array_column($referenceLines, 'width')]) <= $maxWidth) {
                 $balanced = $this->balanceFinalLine($titleLines, $maxWidth, $size, $titleFont);
-                $balancedHeight = $height - array_sum(array_column($titleLines, 'height')) + array_sum(array_column($balanced, 'height'));
+                $balancedHeight = $this->titleHeight($balanced, $size, $titleFont) + $belowTitle;
 
                 return ['title' => $balancedHeight <= 436 ? $balanced : $titleLines, 'title_size' => $size,
                     'reference' => $referenceLines, 'height' => $balancedHeight <= 436 ? $balancedHeight : $height];
@@ -147,6 +150,35 @@ final class SeriesThumbnailComposer
         }
 
         return null;
+    }
+
+    /**
+     * One baseline step for every line of a size, so the gaps do not follow each line's own letters.
+     *
+     * @return array{ascent:int,pitch:int}
+     */
+    private function titleMetrics(int $size, string $font): array
+    {
+        $capitalAndDescender = $this->measure('Hg', $size, $font);
+
+        return ['ascent' => -$capitalAndDescender['top'], 'pitch' => $capitalAndDescender['height'] + 6];
+    }
+
+    /**
+     * From the first line's capital height to the last line's lowest ink.
+     *
+     * @param  list<Line>  $lines
+     */
+    private function titleHeight(array $lines, int $size, string $font): int
+    {
+        if ($lines === []) {
+            return 0;
+        }
+
+        $metrics = $this->titleMetrics($size, $font);
+        $last = $lines[count($lines) - 1];
+
+        return $metrics['ascent'] + (count($lines) - 1) * $metrics['pitch'] + $last['top'] + $last['height'];
     }
 
     /**
