@@ -1572,6 +1572,42 @@ records.extend([
     reopened(1117, 'start', 713.42, 'inward', 'opens on the end of the music before it (song tails are to be fixed).', section_id=1960),
 ])
 
+# 12-22 "New Openings And Endings" (register G24): the new cut of 14 one-off faults, placed by hand, and of ten edges a code
+# rule moves off a cut ruled right before. Each clip played the new cut; `cut` is its time. Two of 19 more, placed without
+# asking, were answered too. 1240's note carries no edge truth: what comes before is the first reading's last verse.
+answers = saved('openings-endings-20261222/answers/rulings')
+OPENINGS_ENDINGS = {  # question: section id (None for the sermon video), section type, later part of the video
+    '971-talk-end': (499802, 'short_talk', None), '1093-sermon-end': (None, 'sermon', None), '1195-talk-end': (2446, 'short_talk', None),
+    '1271-reading-end': (None, 'sermon', 3392), '960-sermon-start': (None, 'sermon', None), '986-sermon-start': (None, 'sermon', None),
+    '1054-sermon-start': (None, 'sermon', None), '1157-sermon-start': (None, 'sermon', None), '1060-talk-start': (1645, 'short_talk', None),
+    '1283-sermon-start': (None, 'sermon', None), '1248-sermon-start': (None, 'sermon', None), '1322-sermon-start': (None, 'sermon', 4090),
+    '1346-sermon-start': (None, 'sermon', 4373), '1308-sermon-start': (None, 'sermon', None),
+    '932-sermon-start': (None, 'sermon', None), '936-talk-start': (607, 'short_talk', None), '1088-talk-start': (1781, 'short_talk', None),
+    '1212-talk-start': (2903, 'short_talk', None), '1233-talk-start': (2878, 'short_talk', None), '1300-talk-start': (214778, 'short_talk', None),
+    '1364-talk-start': (4548, 'short_talk', None), '1205-sermon-end': (None, 'sermon', None), '1259-sermon-end': (None, 'sermon', None),
+    '1337-talk-end': (4273, 'short_talk', None), '1112-sermon-start': (None, 'sermon', 3740), '1240-sermon-start': None,
+}
+if set(answers) != set(OPENINGS_ENDINGS):
+    sys.exit('openings-endings-20261222: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    if OPENINGS_ENDINGS[question_id] is None:
+        skipped['openings-endings-20261222:no edge truth'] += 1
+        continue
+    section_id, section_type, part = OPENINGS_ENDINGS[question_id]
+    # 1112 and 1346 were heard to open mid-prayer and mid-sentence, so their starts go later, to the next whole sentence.
+    add('openings-endings-20261222', ruling, run=ruling['run'], edge=ruling['edge'], output='sermon' if section_id is None else 'section',
+        section_id=section_id, section_type=section_type, heard=ruling['cut'], expect='inward' if ruling['choice'] == 'neither' else 'keep',
+        # The capture of 1212 holds older section bounds, which put the start a second further into the same quiet, inside the clip heard.
+        heard_range=[ruling['cut'], 884.362] if question_id == '1212-talk-start' else None)
+    if part is not None:
+        records[-1]['part'] = {'section_id': part}
+
+# The same day, on 1073's talk: "Don't we want to drop 'do please sit down'?" A line that only seats people is no part of the
+# item after it.
+records.extend([
+    {**reopened(1073, 'start', 646.01, 'inward', 'opens on "Do please sit down."', section_id=1709), 'ruled_at': '2026-12-22T14:55:00Z', 'answer_source': 'operator'},
+])
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'

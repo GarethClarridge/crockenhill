@@ -138,8 +138,10 @@ class SermonExtractionPlanResolverTest extends TestCase
             $section = $this->section($log, $type, $index + 1, 100, 200);
             $this->bankNoWordOutputEdges($log);
             $plan = app(CueSafeExtractionPlan::class)->forSection($section);
-            $this->assertSame([['start_time' => 90.0, 'end_time' => 210.0]], $plan['segments']);
-            $this->assertSame([10.0, 10.0], array_column($plan['cue_edge_widening'], 'seconds_added'));
+            // A spoken end keeps its tail room (register E8); a song's end has its own rules.
+            $tail = $type === ServiceSectionType::Song ? 0.0 : 0.3;
+            $this->assertEqualsWithDelta([['start_time' => 90.0, 'end_time' => 210.0 + $tail]], $plan['segments'], 0.0001);
+            $this->assertEqualsWithDelta([10.0, 10.0 + $tail], array_column($plan['cue_edge_widening'], 'seconds_added'), 0.0001);
             $this->assertCount(2, $plan['cue_edge_widening'][0]['cues']);
             $this->assertCount(2, $plan['cue_edge_widening'][1]['cues']);
             $this->assertSame(100.0, (float) $section->fresh()->start_time);
@@ -198,7 +200,8 @@ class SermonExtractionPlanResolverTest extends TestCase
 
         $plan = $this->resolver->resolve($log->fresh());
 
-        $this->assertSame([['start_time' => 100.0, 'end_time' => 201.5]], $plan['segments']);
+        // The shared line's end, 201.5, and its tail room (register E8).
+        $this->assertEqualsWithDelta([['start_time' => 100.0, 'end_time' => 201.8]], $plan['segments'], 0.0001);
         $this->assertTrue($plan['metadata']['requires_review']);
         $this->assertSame('sermon_span_crosses_held_section', $plan['metadata']['reason']);
         $this->assertSame([$talk->id], $plan['metadata']['crossed_held_section_ids']);

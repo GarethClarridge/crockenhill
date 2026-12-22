@@ -349,10 +349,11 @@ class RuledEndingsRegressionTest extends RuledEndingsTestCase
         $this->assertEqualsWithDelta($expected, end($plan['segments'])['end_time'], self::FIDELITY_TOLERANCE, $audit);
     }
 
+    /** Each end follows the closing Amen's sound to its stop, or to the gap before the congregation's (12-22): they cut into it before. */
     #[Test]
-    #[TestWith([1270, 4280.22])]
-    #[TestWith([1273, 4029.06])]
-    #[TestWith([1135, 3722.2])]
+    #[TestWith([1270, 4280.35])]
+    #[TestWith([1273, 4029.21])]
+    #[TestWith([1135, 3722.5])]
     public function the_onset_cap_does_not_protect_a_later_lines_word(int $run, float $expected): void
     {
         $fixture = json_decode((string) gzdecode((string) file_get_contents(base_path('tests/Fixtures/RuledEndings/run-'.$run.'-2026-10-23.json.gz'))), true, flags: JSON_THROW_ON_ERROR);
@@ -424,11 +425,11 @@ class RuledEndingsRegressionTest extends RuledEndingsTestCase
      * carried the onset ("It's not the second Amen that's the problem", operator 10-29). It ends in
      * that quiet, after the congregation's Amen (heard 10-29 with 928, 1340 and 1303: "significantly
      * better"). 1202's end also sits on the next word's decoded start, but its words run together
-     * (a 1.5 dB dip), so there is no quiet to end in and it stays where it was heard right.
+     * (a 1.5 dB dip), so there is no quiet to end in; it runs 0.1 s on, to the gap before the congregation's Amen (12-22).
      */
     #[Test]
     #[TestWith(['run-1288-2026-10-28-amen', 3755.19, true])]
-    #[TestWith(['run-1202-2026-10-23', 1600.66, false])]
+    #[TestWith(['run-1202-2026-10-23', 1600.77, false])]
     public function an_end_on_the_next_words_onset_moves_into_the_quiet_before_its_sound(string $capture, float $expected, bool $moves): void
     {
         $fixture = json_decode((string) gzdecode((string) file_get_contents(base_path("tests/Fixtures/RuledEndings/{$capture}.json.gz"))), true, flags: JSON_THROW_ON_ERROR);
@@ -481,6 +482,22 @@ class RuledEndingsRegressionTest extends RuledEndingsTestCase
         $this->assertGreaterThanOrEqual(30.98, $plan['segments'][0]['start_time']);
         $this->assertLessThanOrEqual(32.0, $plan['segments'][0]['start_time'], 'keep "Let me begin"');
         OpenAI::assertSent(Chat::class, static fn (string $method, array $parameters): bool => str_contains($parameters['messages'][0]['content'], 'An opening check also removes complete microphone checks'));
+    }
+
+    /**
+     * 932's recording joins its reading partway through "…the angels came to present themselves before the Lord, and Satan
+     * also came with them". The decode closed a sentence at "Lord." where the transcript has a comma, and the start went
+     * there, 3.6 s in and inside running speech (22 December audit).
+     */
+    #[Test]
+    public function a_start_at_the_recordings_opening_is_not_moved_into_the_sentence_it_joins(): void
+    {
+        $capture = json_decode((string) gzdecode((string) file_get_contents(dirname(__DIR__, 3).'/Fixtures/RuledEndings/run-932-2026-10-23.json.gz')), true, flags: JSON_THROW_ON_ERROR);
+        unset($capture['rulings']);
+
+        $plan = $this->planForRuling($this->prepareCapture($capture), null);
+
+        $this->assertEqualsWithDelta(0.0, $plan['segments'][0]['start_time'], 0.001, json_encode($plan['cue_edge_widening'] ?? $plan['metadata']['cue_edge_widening'] ?? [], JSON_THROW_ON_ERROR));
     }
 
     #[Test]

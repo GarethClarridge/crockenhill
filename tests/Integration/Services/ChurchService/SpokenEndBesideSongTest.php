@@ -558,7 +558,8 @@ class SpokenEndBesideSongTest extends TestCase
 
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log, [['start_time' => 3600.0, 'end_time' => 3702.0]]);
 
-        $this->assertSame(3702.58, $plan['segments'][0]['end_time'], 'the cut line stays whole; the next is not taken');
+        // Its line's end, 3702.58, and tail room of half the pause before the next line (register E8).
+        $this->assertEqualsWithDelta(3702.71, $plan['segments'][0]['end_time'], 0.001, 'the cut line stays whole; the next is not taken');
     }
 
     /** Only a song's start pulls the end on: the next item spoken keeps its own boundary. */

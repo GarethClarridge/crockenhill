@@ -15,6 +15,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DependentSongOpening;
+use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SongEndSpeechOnset;
@@ -1278,6 +1279,295 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertEqualsWithDelta(2987.4, $plan['segments'][0]['start_time'], 0.001, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
     }
 
+    /**
+     * Openings the 22 December listening audit heard start on the item before them, each from its run's own cues and
+     * decodes (shifted by whole seconds where levels are needed).
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  list<array{start: float, end: float, word: string}>  $words  The timing decode
+     * @param  list<array{start: float, end: float, word: string}>  $leadIn
+     * @param  list<array{0: float, 1: float, 2: float|null}>  $stretches
+     */
+    #[Test]
+    #[DataProvider('startsOnTheItemBefore')]
+    public function a_spoken_start_does_not_open_on_the_item_before_it(array $cues, array $words, array $leadIn, array $stretches, float $original, float $from, float $to): void
+    {
+        $evidence = app(OutputEdgeWordTimings::class);
+        $log = $this->logWithCues($cues);
+        if ($stretches !== []) {
+            $this->withLevels($log, $stretches);
+        }
+        $lead = $evidence->leadInWindow($evidence->cues($log), $original, 5000.0);
+        foreach ([[$evidence->timingWindow($evidence->cues($log), $original, 5000.0) ?? $lead, $words], [$lead, $leadIn]] as [$window, $heard]) {
+            $identity = $evidence->identity($log, $window);
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => $heard, 'compute_seconds' => 1.0]);
+        }
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => $original, 'end_time' => 4900.0]]);
+
+        $start = $plan['segments'][0]['start_time'];
+        $this->assertTrue($start >= $from - 0.001 && $start <= $to + 0.001, "{$start} is not in {$from}–{$to}: ".json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    public static function startsOnTheItemBefore(): array
+    {
+        return [
+            // The decoder times a window's first word about 0.14 s into it, wherever it was said: a second before the cue, over the song.
+            '951: the first word of the window timed over the end of the song' => [
+                [['start' => 2984.64, 'end' => 2990.7, 'text' => 'of glory to Christ.'], ['start' => 2992.46, 'end' => 2993.36, 'text' => 'Hello there.'], ['start' => 2993.54, 'end' => 2995.6, 'text' => "We're going to have our missionary slot now"]],
+                [['start' => 2991.61, 'end' => 2992.91, 'word' => ' Hello'], ['start' => 2992.91, 'end' => 2994.35, 'word' => ' there.']],
+                [['start' => 2992.67, 'end' => 2993.0, 'word' => ' Hello'], ['start' => 2993.0, 'end' => 2993.4, 'word' => ' there,'], ['start' => 2993.46, 'end' => 2993.74, 'word' => " we're"], ['start' => 2993.74, 'end' => 2994.01, 'word' => ' going']],
+                [[2980.0, 2992.4, -20.0], [2992.5, 2992.7, -77.0], [2992.7, 3100.0, -18.0]], 2992.46, 2992.4, 2992.7,
+            ],
+            'the same first word over a quiet second loses nothing, and stays' => [
+                [['start' => 2984.64, 'end' => 2990.7, 'text' => 'of glory to Christ.'], ['start' => 2992.46, 'end' => 2993.36, 'text' => 'Hello there.'], ['start' => 2993.54, 'end' => 2995.6, 'text' => "We're going to have our missionary slot now"]],
+                [['start' => 2991.61, 'end' => 2992.91, 'word' => ' Hello'], ['start' => 2992.91, 'end' => 2994.35, 'word' => ' there.']],
+                [['start' => 2992.67, 'end' => 2993.0, 'word' => ' Hello'], ['start' => 2993.0, 'end' => 2993.4, 'word' => ' there,'], ['start' => 2993.46, 'end' => 2993.74, 'word' => " we're"], ['start' => 2993.74, 'end' => 2994.01, 'word' => ' going']],
+                [[2990.7, 2992.7, -77.0], [2992.7, 3100.0, -18.0]], 2992.46, 2991.61, 2992.2,
+            ],
+            '1376: a prayer whose "amen" the decode gives no full stop' => [
+                [['start' => 190.2, 'end' => 193.62, 'text' => 'cleanse us afresh and renew a right spirit'], ['start' => 193.62, 'end' => 200.03, 'text' => 'within us all we commit these things and ourselves to you'], ['start' => 200.03, 'end' => 202.12, 'text' => 'in jesus name amen'], ['start' => 202.12, 'end' => 211.28, 'text' => "oh now i'm hoping that there are going to be some young"]],
+                [['start' => 199.11, 'end' => 199.68, 'word' => ' ourselves'], ['start' => 199.77, 'end' => 199.93, 'word' => ' to'], ['start' => 199.93, 'end' => 200.17, 'word' => ' you'], ['start' => 200.17, 'end' => 200.32, 'word' => ' in'], ['start' => 200.33, 'end' => 200.74, 'word' => ' jesus'], ['start' => 200.74, 'end' => 201.06, 'word' => ' name'], ['start' => 201.48, 'end' => 202.05, 'word' => ' amen']],
+                [['start' => 194.08, 'end' => 194.38, 'word' => ' us'], ['start' => 194.38, 'end' => 194.8, 'word' => ' all'], ['start' => 194.93, 'end' => 194.99, 'word' => ' we'], ['start' => 195.86, 'end' => 195.86, 'word' => ' commit'], ['start' => 196.19, 'end' => 196.52, 'word' => ' these'], ['start' => 196.52, 'end' => 197.31, 'word' => ' things'], ['start' => 197.39, 'end' => 197.71, 'word' => ' and'], ['start' => 197.71, 'end' => 198.92, 'word' => ' ourselves'], ['start' => 198.92, 'end' => 199.18, 'word' => ' to'], ['start' => 199.18, 'end' => 199.28, 'word' => ' you'], ['start' => 199.57, 'end' => 199.58, 'word' => ' in'], ['start' => 199.9, 'end' => 200.5, 'word' => ' jesus'], ['start' => 200.5, 'end' => 201.08, 'word' => ' name'], ['start' => 201.08, 'end' => 202.06, 'word' => ' amen'], ['start' => 203.51, 'end' => 212.12, 'word' => ' you']],
+                [], 202.12, 202.0, 203.51,
+            ],
+            '1137: a start between two sentences, pulled back into the one before' => [
+                [['start' => 34.4, 'end' => 35.68, 'text' => "but it's not. It's church"], ['start' => 35.68, 'end' => 38.03, 'text' => "on a Sunday morning, so I'm not going to do that, but I'm"], ['start' => 38.03, 'end' => 39.22, 'text' => 'going to leave it over here'], ['start' => 39.22, 'end' => 42.76, 'text' => "and I'm going to encourage you to sign up so you can do"], ['start' => 42.76, 'end' => 44.8, 'text' => 'this as soon as possible.'], ['start' => 45.48, 'end' => 50.52, 'text' => 'Well, do have your Bibles open at Luke chapter 13. Luke']],
+                [['start' => 41.9, 'end' => 42.14, 'word' => ' as'], ['start' => 42.14, 'end' => 42.9, 'word' => ' soon'], ['start' => 42.9, 'end' => 43.28, 'word' => ' as'], ['start' => 43.28, 'end' => 44.84, 'word' => ' possible.']],
+                [['start' => 37.23, 'end' => 37.32, 'word' => ' to'], ['start' => 37.32, 'end' => 37.42, 'word' => ' do'], ['start' => 37.42, 'end' => 37.77, 'word' => ' that.'], ['start' => 37.77, 'end' => 37.91, 'word' => ' But'], ['start' => 37.91, 'end' => 38.07, 'word' => " I'm"], ['start' => 38.07, 'end' => 38.31, 'word' => ' going'], ['start' => 38.32, 'end' => 38.41, 'word' => ' to'], ['start' => 38.43, 'end' => 38.66, 'word' => ' leave'], ['start' => 38.67, 'end' => 38.76, 'word' => ' it'], ['start' => 38.97, 'end' => 39.21, 'word' => ' here'], ['start' => 39.34, 'end' => 39.46, 'word' => ' and'], ['start' => 41.47, 'end' => 41.8, 'word' => ' sign'], ['start' => 41.8, 'end' => 41.96, 'word' => ' up'], ['start' => 42.81, 'end' => 43.14, 'word' => ' this'], ['start' => 43.14, 'end' => 43.31, 'word' => ' as'], ['start' => 43.31, 'end' => 43.63, 'word' => ' soon'], ['start' => 43.64, 'end' => 43.81, 'word' => ' as'], ['start' => 43.81, 'end' => 44.8, 'word' => ' possible.'], ['start' => 45.5, 'end' => 45.9, 'word' => ' Well,'], ['start' => 45.9, 'end' => 46.1, 'word' => ' do']],
+                [], 45.246, 44.8, 45.5,
+            ],
+            '1061: nothing decoded for four seconds before the start, or after it' => [
+                [['start' => 12.46, 'end' => 13.64, 'text' => "You're going to stand there, are you? Okay."], ['start' => 13.72, 'end' => 13.72, 'text' => 'Okay'], ['start' => 17.78, 'end' => 18.83, 'text' => 'Genesis 29'], ['start' => 23.52, 'end' => 24.67, 'text' => 'Top of the verse 31']],
+                [['start' => 17.9, 'end' => 18.3, 'word' => ' Genesis'], ['start' => 18.3, 'end' => 18.8, 'word' => ' 29']],
+                [['start' => 12.5, 'end' => 12.64, 'word' => " you're"], ['start' => 12.64, 'end' => 12.76, 'word' => ' going'], ['start' => 12.76, 'end' => 12.8, 'word' => ' to'], ['start' => 12.8, 'end' => 12.92, 'word' => ' stand'], ['start' => 12.92, 'end' => 13.06, 'word' => ' there'], ['start' => 13.06, 'end' => 13.18, 'word' => ' are'], ['start' => 13.18, 'end' => 13.3, 'word' => ' you?'], ['start' => 13.57, 'end' => 13.66, 'word' => ' okay']],
+                [], 17.78, 16.7, 17.9,
+            ],
+            '1379: inside the drawn-out last word of the sentence before' => [
+                [['start' => 2646.0, 'end' => 2653.72, 'text' => "and the focus is on how they point us to Jesus. Because Jesus said, didn't he, that"], ['start' => 2653.72, 'end' => 2658.14, 'text' => 'The whole of the Old Testament was about him.']],
+                [['start' => 2652.8, 'end' => 2653.6, 'word' => ' that'], ['start' => 2653.75, 'end' => 2653.85, 'word' => ' the'], ['start' => 2653.85, 'end' => 2654.3, 'word' => ' whole']],
+                [['start' => 2648.35, 'end' => 2648.68, 'word' => ' they'], ['start' => 2649.3, 'end' => 2649.9, 'word' => ' point'], ['start' => 2649.9, 'end' => 2650.24, 'word' => ' us'], ['start' => 2650.24, 'end' => 2650.54, 'word' => ' to'], ['start' => 2650.58, 'end' => 2651.85, 'word' => ' Jesus.'], ['start' => 2652.12, 'end' => 2652.61, 'word' => ' Because'], ['start' => 2652.61, 'end' => 2653.04, 'word' => ' Jesus'], ['start' => 2653.04, 'end' => 2653.55, 'word' => ' said,'], ['start' => 2653.55, 'end' => 2654.06, 'word' => " didn't"], ['start' => 2654.06, 'end' => 2654.29, 'word' => ' he,'], ['start' => 2654.39, 'end' => 2654.69, 'word' => ' that'], ['start' => 2654.9, 'end' => 2654.99, 'word' => ' the'], ['start' => 2654.99, 'end' => 2655.42, 'word' => ' whole']],
+                [[2640.0, 2700.0, -35.0]], 2653.673, 2651.85, 2652.12,
+            ],
+            '1379: the same, in a quieter moment of that word' => [
+                [['start' => 2646.0, 'end' => 2653.72, 'text' => "and the focus is on how they point us to Jesus. Because Jesus said, didn't he, that"], ['start' => 2653.72, 'end' => 2658.14, 'text' => 'The whole of the Old Testament was about him.']],
+                [['start' => 2652.8, 'end' => 2653.6, 'word' => ' that'], ['start' => 2653.75, 'end' => 2653.85, 'word' => ' the'], ['start' => 2653.85, 'end' => 2654.3, 'word' => ' whole']],
+                [['start' => 2648.35, 'end' => 2648.68, 'word' => ' they'], ['start' => 2649.3, 'end' => 2649.9, 'word' => ' point'], ['start' => 2649.9, 'end' => 2650.24, 'word' => ' us'], ['start' => 2650.24, 'end' => 2650.54, 'word' => ' to'], ['start' => 2650.58, 'end' => 2651.85, 'word' => ' Jesus.'], ['start' => 2652.12, 'end' => 2652.61, 'word' => ' Because'], ['start' => 2652.61, 'end' => 2653.04, 'word' => ' Jesus'], ['start' => 2653.04, 'end' => 2653.55, 'word' => ' said,'], ['start' => 2653.55, 'end' => 2654.06, 'word' => " didn't"], ['start' => 2654.06, 'end' => 2654.29, 'word' => ' he,'], ['start' => 2654.39, 'end' => 2654.69, 'word' => ' that'], ['start' => 2654.9, 'end' => 2654.99, 'word' => ' the'], ['start' => 2654.99, 'end' => 2655.42, 'word' => ' whole']],
+                [[2640.0, 2652.0, -40.0], [2652.0, 2652.1, -55.0], [2652.1, 2700.0, -40.0]], 2653.673, 2652.0, 2652.12,
+            ],
+            '1336: between the two syllables of the prayer\'s "Amen"' => [
+                [['start' => 2313.8, 'end' => 2318.08, 'text' => "So hear our prayer. We ask these things in Jesus' name. Amen."], ['start' => 2319.76, 'end' => 2321.6, 'text' => "Well, we're going to have our Bible reading now."]],
+                [['start' => 2318.9, 'end' => 2319.8, 'word' => ' Well,'], ['start' => 2319.8, 'end' => 2320.4, 'word' => " we're"]],
+                [['start' => 2316.0, 'end' => 2316.4, 'word' => " Jesus'"], ['start' => 2316.4, 'end' => 2317.0, 'word' => ' name.'], ['start' => 2317.01, 'end' => 2318.07, 'word' => ' Amen.'], ['start' => 2318.07, 'end' => 2319.8, 'word' => ' Well,'], ['start' => 2319.8, 'end' => 2320.1, 'word' => " we're"], ['start' => 2320.1, 'end' => 2320.4, 'word' => ' going']],
+                [[2317.4, 2317.7, -50.0], [2318.5, 2319.6, -60.0]], 2319.76, 2318.5, 2319.7,
+            ],
+            "1259: a talk's own first line, said after a long pause and before the detected start, is kept" => [
+                [['start' => 2690.0, 'end' => 2692.2, 'text' => 'Please do sit down.'], ['start' => 2701.02, 'end' => 2703.7, 'text' => "It's great going on holiday, isn't it?"], ['start' => 2705.76, 'end' => 2710.91, 'text' => "When we were on holiday this year, I think it's fair to say"]],
+                [['start' => 2704.92, 'end' => 2705.55, 'word' => ' When'], ['start' => 2705.55, 'end' => 2706.6, 'word' => ' we were'], ['start' => 2706.6, 'end' => 2709.2, 'word' => ' on holiday this year,'], ['start' => 2709.2, 'end' => 2711.9, 'word' => " I think it's fair to say"]],
+                [['start' => 2692.21, 'end' => 2697.58, 'word' => ' down.'], ['start' => 2697.9, 'end' => 2698.62, 'word' => " It's"], ['start' => 2698.62, 'end' => 2699.4, 'word' => ' great'], ['start' => 2699.4, 'end' => 2700.4, 'word' => ' going'], ['start' => 2700.4, 'end' => 2701.21, 'word' => ' on'], ['start' => 2701.21, 'end' => 2703.25, 'word' => ' holiday,'], ['start' => 2703.25, 'end' => 2704.49, 'word' => " isn't"], ['start' => 2704.49, 'end' => 2705.76, 'word' => ' it?'], ['start' => 2705.9, 'end' => 2706.35, 'word' => ' When'], ['start' => 2706.35, 'end' => 2706.64, 'word' => ' we']],
+                [], 2705.76, 2696.0, 2701.1,
+            ],
+        ];
+    }
+
+    /**
+     * A talk's cut starts a second ahead of the voice, as a sermon's does: 20 openings the 22 December audit heard began on
+     * four to ten seconds of silence, nearly all talks, which the sermon's trim never reached (operator: "Fix this kind").
+     *
+     * @param  list<array{0: float, 1: float, 2: float|null}>  $quiet
+     */
+    #[Test]
+    #[TestWith([[[2595.0, 2601.0, -70.0]], null, 2600.0], 'six seconds of silence')]
+    #[TestWith([[[2595.0, 2598.5, -70.0]], null, 2596.34], 'two seconds are fine')]
+    #[TestWith([[[2595.0, 2601.0, -70.0]], 2597.0, 2597.0], 'a start the operator set stays')]
+    public function a_talk_that_opens_on_a_long_silence_starts_just_ahead_of_the_voice(array $quiet, ?float $operatorStart, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 2580.0, 'end' => 2584.0, 'text' => 'Praise the Lord.'], ['start' => 2596.34, 'end' => 2604.01, 'text' => "Well, I'm sure that lots of you have enjoyed opening"]]);
+        $this->withLevels($log, $quiet);
+        $this->bankStart($log, 2596.34, []);
+        $answer = $operatorStart === null ? [] : [OutputEdgeAnswers::METADATA_KEY => ['start' => ['time' => $operatorStart, 'answered_by' => 1, 'answered_at' => '2026-12-22T10:00:00Z']]];
+        $talk = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::ShortTalk, 'song_match_type' => null,
+            'start_time' => 2596.34, 'end_time' => 3000.0, 'metadata' => $answer]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($talk->fresh());
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+        $trimmed = array_values(array_filter($plan['cue_edge_widening'], static fn (array $entry): bool => $entry['reason'] === CueSafeExtractionPlan::TALK_LEADING_QUIET));
+        $this->assertCount($expected === 2600.0 ? 1 : 0, $trimmed);
+    }
+
+    /**
+     * A song's last note dying away before anyone speaks is the song's: 1034 opened on it and then ten seconds of silence,
+     * 1055's talk on six seconds of singing (22 December audit). A pause after speech is the speaker's.
+     *
+     * @param  list<array{0: float|int, 1: float|int, 2: float, 3: float}>  $timeline
+     * @param  list<array{0: float, 1: float, 2: float|null}>  $stretches
+     */
+    #[Test]
+    #[TestWith([[[2980, 2995, 0.95, 0.05]], [[2993.0, 2996.0, -60.0]], 2993.0], 'a song\'s last note')]
+    #[TestWith([[[2980, 2995, 0.05, 0.95]], [[2993.0, 2996.0, -60.0]], 2990.2], 'speech, then a pause')]
+    #[TestWith([[[2980, 2995, 0.95, 0.05]], [[2993.0, 2993.6, -60.0]], 2990.2], 'music that runs on under the speaker')]
+    public function a_spoken_start_waits_for_the_songs_last_note_to_die_away(array $timeline, array $stretches, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 2970.0, 'end' => 2985.0, 'text' => 'of glory to Christ.'], ['start' => 2990.2, 'end' => 2999.0, 'text' => 'As you look back over 2024, I do not know how you view it']]);
+        $this->withLevels($log, $stretches);
+        $log->forceFill(['audio_timeline_path' => 'service-transcripts/edge-test.classes.json'])->save();
+        Storage::disk('local')->put('service-transcripts/edge-test.classes.json', AudioTimelineFixture::json($timeline, 5000.0));
+        $this->bankStart($log, 2990.2, []);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2990.2, 'end_time' => 4900.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.11, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * The classifier hears in five-second windows, so words said on the heels of a song count as music, and a talk's own first
+     * line must not go with it. Telling people to sit is no part of what follows (operator, 12-22, on 1073).
+     */
+    #[Test]
+    #[TestWith(['Good morning, everyone.', 2990.2])]
+    #[TestWith(['Do please sit down.', 2991.5])]
+    #[TestWith(['Good. Please be seated.', 2991.5])]
+    #[TestWith(['Do sit down and turn to Luke.', 2990.2])]
+    public function a_line_spoken_over_a_songs_last_note_is_kept_unless_it_only_seats_people(string $line, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 2970.0, 'end' => 2985.0, 'text' => 'of glory to Christ.'], ['start' => 2990.2, 'end' => 2991.4, 'text' => $line], ['start' => 2993.4, 'end' => 2999.0, 'text' => "And I've asked David if he will come up the front"]]);
+        $this->withLevels($log, [[2991.5, 2993.3, -60.0]]);
+        $log->forceFill(['audio_timeline_path' => 'service-transcripts/edge-test.classes.json'])->save();
+        Storage::disk('local')->put('service-transcripts/edge-test.classes.json', AudioTimelineFixture::json([[2980, 2995, 0.95, 0.05]], 5000.0));
+        $this->bankStart($log, 2990.2, []);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2990.2, 'end_time' => 4900.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.11, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Endings the 22 December listening audit heard cut inside a word, or before a line, each from its run's own words
+     * (shifted to where the test's levels run).
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  list<array{0: float, 1: float, 2: float|null}>  $stretches
+     */
+    #[Test]
+    #[DataProvider('endsInsideTheLastWord')]
+    public function a_spoken_end_keeps_its_last_word_whole(array $cues, array $words, array $stretches, float $original, float $from, float $to): void
+    {
+        $evidence = app(OutputEdgeWordTimings::class);
+        $log = $this->logWithCues($cues);
+        $this->withLevels($log, $stretches);
+        $identity = $evidence->identity($log, $evidence->timingWindow($evidence->cues($log), $original, 5000.0));
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => $words, 'compute_seconds' => 1.0]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2100.0, 'end_time' => $original]]);
+
+        $end = $plan['segments'][0]['end_time'];
+        $this->assertTrue($end >= $from - 0.001 && $end <= $to + 0.001, "{$end} is not in {$from}–{$to}: ".json_encode(array_values(array_filter($plan['cue_edge_widening'], static fn (array $entry): bool => $entry['edge'] === 'end')), JSON_THROW_ON_ERROR));
+    }
+
+    public static function endsInsideTheLastWord(): array
+    {
+        return [
+            '1105: the closing Amen still sounding, decoded a second before it was said' => [
+                [['start' => 2990.0, 'end' => 2996.0, 'text' => "Hear our prayer, and we ask it in Jesus' name."], ['start' => 2996.9, 'end' => 2997.38, 'text' => 'Amen.']],
+                [['start' => 2995.9, 'end' => 2996.2, 'word' => " Jesus' name."], ['start' => 2996.21, 'end' => 2996.44, 'word' => ' Amen.']],
+                [[2996.4, 2997.0, -60.0], [2997.6, 2999.0, -60.0]], 2997.38, 2997.6, 2997.8,
+            ],
+            '1028: the last word still sounding where the decode starts the next' => [
+                [['start' => 2990.0, 'end' => 2996.0, 'text' => "Hear our prayer, and we ask it in Jesus' name."], ['start' => 2996.9, 'end' => 2997.38, 'text' => 'Amen.']],
+                [['start' => 2995.9, 'end' => 2996.2, 'word' => " Jesus' name."], ['start' => 2996.9, 'end' => 2997.38, 'word' => ' Amen.'], ['start' => 2997.38, 'end' => 2997.7, 'word' => ' Well'], ['start' => 2997.7, 'end' => 2998.38, 'word' => ' with']],
+                [[2997.6, 2998.1, -60.0]], 2997.38, 2997.6, 2997.8,
+            ],
+            '1093: speech running straight on gives nowhere better, and it stays' => [
+                [['start' => 2990.0, 'end' => 2996.0, 'text' => "Hear our prayer, and we ask it in Jesus' name."], ['start' => 2996.9, 'end' => 2997.38, 'text' => 'Amen.']],
+                [['start' => 2995.9, 'end' => 2996.2, 'word' => " Jesus' name."], ['start' => 2996.9, 'end' => 2997.38, 'word' => ' Amen.'], ['start' => 2997.38, 'end' => 2997.6, 'word' => ' The'], ['start' => 2997.6, 'end' => 2998.38, 'word' => ' last']],
+                [], 2997.38, 2997.38, 2997.38,
+            ],
+            "948: the congregation's Amen comes in before the preacher's has stopped" => [
+                [['start' => 2990.0, 'end' => 2996.0, 'text' => "Hear our prayer, and we ask it in Jesus' name."], ['start' => 2996.9, 'end' => 2997.38, 'text' => 'Amen.']],
+                [['start' => 2995.9, 'end' => 2996.2, 'word' => " Jesus' name."], ['start' => 2996.6, 'end' => 2997.0, 'word' => ' Amen.']],
+                [[2996.6, 2997.4, -30.0], [2997.4, 2997.5, -36.0], [2997.5, 2997.6, -42.0], [2997.6, 2997.9, -30.0], [2997.9, 2999.0, -60.0]], 2997.38, 2997.4, 2997.6,
+            ],
+            '1287: the next word starting at the cut is not the last one still sounding' => [
+                [['start' => 2990.0, 'end' => 2996.0, 'text' => "We've had Psalm 23 read to us and we're now"], ['start' => 2996.0, 'end' => 2997.38, 'text' => 'going to sing Psalm 23.']],
+                [['start' => 2996.0, 'end' => 2996.6, 'word' => ' Psalm'], ['start' => 2996.6, 'end' => 2997.1, 'word' => ' 23.']],
+                [[2996.8, 2997.35, -42.0], [2997.35, 2997.6, -28.0], [2997.6, 2999.0, -60.0]], 2997.38, 2997.4, 2997.4,
+            ],
+            '1287: nor is one that has just begun, out of the dip after the last' => [
+                [['start' => 2990.0, 'end' => 2996.0, 'text' => "We've had Psalm 23 read to us and we're now"], ['start' => 2996.0, 'end' => 2997.38, 'text' => 'going to sing Psalm 23.']],
+                [['start' => 2996.0, 'end' => 2996.6, 'word' => ' Psalm'], ['start' => 2996.6, 'end' => 2997.13, 'word' => ' 23.']],
+                [[2997.25, 2997.35, -44.0], [2997.45, 2997.55, -44.9], [2998.0, 2999.0, -60.0]], 2997.38, 2997.43, 2997.43,
+            ],
+            'a word already faded into the room stays' => [
+                [['start' => 2990.0, 'end' => 2996.0, 'text' => "Hear our prayer, and we ask it in Jesus' name."], ['start' => 2996.9, 'end' => 2997.38, 'text' => 'Amen.']],
+                [['start' => 2995.9, 'end' => 2996.2, 'word' => " Jesus' name."], ['start' => 2996.6, 'end' => 2997.0, 'word' => ' Amen.']],
+                [[2996.6, 2997.0, -25.0], [2997.0, 2997.6, -40.0], [2997.6, 2999.0, -60.0]], 2997.38, 2997.38, 2997.38,
+            ],
+            'an end already in the quiet stays' => [
+                [['start' => 2990.0, 'end' => 2996.0, 'text' => "Hear our prayer, and we ask it in Jesus' name."], ['start' => 2996.9, 'end' => 2997.38, 'text' => 'Amen.']],
+                [['start' => 2995.9, 'end' => 2996.2, 'word' => " Jesus' name."], ['start' => 2996.6, 'end' => 2997.0, 'word' => ' Amen.']],
+                [[2997.0, 2999.0, -60.0]], 2997.38, 2997.3, 2997.4,
+            ],
+            '951: the next word sounding inside a drawn-out last word' => [
+                [['start' => 2988.19, 'end' => 2990.7, 'text' => 'very prevalent at this time.'], ['start' => 2991.26, 'end' => 2994.0, 'text' => 'So I thought it would be good']],
+                [['start' => 2987.33, 'end' => 2989.03, 'word' => ' need that is very'], ['start' => 2989.03, 'end' => 2990.19, 'word' => ' prevalent at'], ['start' => 2990.19, 'end' => 2990.35, 'word' => ' this'], ['start' => 2990.35, 'end' => 2991.69, 'word' => ' time.'], ['start' => 2991.69, 'end' => 2991.69, 'word' => ' So']],
+                [[2990.9, 2991.3, -60.0]], 2990.7, 2990.9, 2991.3,
+            ],
+            "1195: a reading's last line is not dropped for the pause before its first word" => [
+                [['start' => 2360.0, 'end' => 2367.4, 'text' => 'Having been warned in a dream not to go back to Herod,'], ['start' => 2368.5, 'end' => 2371.44, 'text' => 'they returned to their country by another route.']],
+                [['start' => 2367.63, 'end' => 2368.01, 'word' => ' They'], ['start' => 2368.01, 'end' => 2369.0, 'word' => ' returned to'], ['start' => 2369.0, 'end' => 2370.0, 'word' => ' their country'], ['start' => 2370.0, 'end' => 2370.9, 'word' => ' by another'], ['start' => 2370.9, 'end' => 2372.4, 'word' => ' route.']],
+                [[2371.7, 2373.0, -60.0]], 2371.44, 2371.4, 2372.45,
+            ],
+            '1311: a decode that starts its words after the line has ended does not place the end' => [
+                [['start' => 2994.08, 'end' => 2994.78, 'text' => 'to all my sin.'], ['start' => 2995.9, 'end' => 2996.52, 'text' => 'Thank you.'], ['start' => 2998.5, 'end' => 2999.52, 'text' => 'Right where are you?']],
+                [['start' => 2995.02, 'end' => 2997.51, 'word' => ' I'], ['start' => 2997.51, 'end' => 2997.51, 'word' => "'m getting shot at"], ['start' => 2997.51, 'end' => 2997.51, 'word' => ' it.']],
+                [], 2996.52, 2995.02, 2995.02,
+            ],
+            '1288: a second Amen beginning on the line\'s end is kept' => [
+                [['start' => 2990.0, 'end' => 2996.14, 'text' => "And we ask these things in your Son's name."], ['start' => 2996.14, 'end' => 2997.14, 'text' => 'Amen.'], ['start' => 2997.14, 'end' => 2999.14, 'text' => 'Amen.']],
+                [['start' => 2995.28, 'end' => 2997.07, 'word' => ' Amen.'], ['start' => 2997.08, 'end' => 2999.04, 'word' => ' Amen.']],
+                [[2999.1, 3001.0, -60.0]], 2997.14, 2999.04, 2999.34,
+            ],
+        ];
+    }
+
+    /**
+     * An end with no line near enough after it to be decoded keeps the same tail room as one placed by words (register E8):
+     * 1199's reading ended on the transcript's own end for "conceived", losing its last sound.
+     */
+    #[Test]
+    #[TestWith([2997.0, 2997.3], 'on the line\'s end')]
+    #[TestWith([2997.2, 2997.3], 'inside the tail room')]
+    #[TestWith([2997.8, 2997.8], 'past it')]
+    public function a_spoken_end_no_decode_places_leaves_tail_room_after_its_line(float $original, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 2990.0, 'end' => 2997.0, 'text' => 'the name the angel had given him before he was conceived.'], ['start' => 3004.0, 'end' => 3006.0, 'text' => "Let's stand and sing."]]);
+        $this->bankWindow($log, 2997.0, []);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2100.0, 'end_time' => $original]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['end_time'], 0.001);
+    }
+
+    /** 1049's reading ended inside "reconciliation": its line's end came 0.2 s before the word stopped sounding, and nothing was decoded there. */
+    #[Test]
+    #[TestWith([[[2997.2, 2999.0, -60.0]], 2997.2, 2997.35], 'to where the sound stops')]
+    #[TestWith([[], 2997.0, 2997.0], 'speech running straight on gives nowhere better')]
+    public function a_spoken_end_no_decode_places_follows_its_last_words_sound(array $stretches, float $from, float $to): void
+    {
+        $log = $this->logWithCues([['start' => 2990.0, 'end' => 2997.0, 'text' => 'through whom we have now received reconciliation.'], ['start' => 2997.0, 'end' => 3001.0, 'text' => 'We thank God for the reading of his word.']]);
+        $this->withLevels($log, $stretches);
+        $evidence = app(OutputEdgeWordTimings::class);
+        $identity = $evidence->identity($log, $evidence->timingWindow($evidence->cues($log), 2997.0, 5000.0));
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => [], 'compute_seconds' => 1.0]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2100.0, 'end_time' => 2997.0]]);
+
+        $end = $plan['segments'][0]['end_time'];
+        $this->assertTrue($end >= $from - 0.001 && $end <= $to + 0.001, "{$end} is not in {$from}–{$to}");
+    }
+
     /** The quiet is waited out only after an Amen: after any other sentence a speaker's pause may be inside their opening. */
     #[Test]
     public function a_spoken_start_keeps_its_sentence_across_a_pause_that_follows_no_amen(): void
@@ -1585,7 +1875,8 @@ class WordTimedOutputEdgesTest extends TestCase
         $log = $this->log($cue);
         $this->bank($log, $cue, []);
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 10.0, 'end_time' => 101.0]]);
-        $this->assertSame(101.0, $plan['segments'][0]['end_time']);
+        // The line's end and its tail room (register E8), not the cue's noise.
+        $this->assertEqualsWithDelta(101.3, $plan['segments'][0]['end_time'], 0.0001);
     }
 
     #[Test]
