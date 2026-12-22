@@ -4978,7 +4978,7 @@ class CueSafeExtractionPlan
 
             $window = $back !== null ? $timeline?->windowAt($back) : null;
 
-            if (! $confirmed || $back === null || $timeline === null || $window === null || $timeline->classOf($window) !== SoundClass::Music) {
+            if (! $confirmed || $timeline === null || $window === null || $timeline->classOf($window) !== SoundClass::Music) {
                 return $found;
             }
 
@@ -5071,7 +5071,7 @@ class CueSafeExtractionPlan
 
             if ($sample['rms'] < $levels['threshold']) {
                 $runStart ??= $sample['time'];
-            } elseif ($runStart !== null && $previous !== null) {
+            } elseif ($runStart !== null) {
                 if ($previous - $runStart >= $seconds - 0.0001) {
                     return ['start' => $runStart, 'end' => $previous];
                 }
@@ -5082,7 +5082,7 @@ class CueSafeExtractionPlan
             $previous = $sample['time'];
         }
 
-        return $runStart !== null && $previous !== null && $previous - $runStart >= $seconds - 0.0001
+        return $runStart !== null && $previous - $runStart >= $seconds - 0.0001
             ? ['start' => $runStart, 'end' => $previous] : null;
     }
 
@@ -5170,9 +5170,6 @@ class CueSafeExtractionPlan
             }
 
             if ($sample['rms'] >= $levels['threshold']) {
-                if ($runStart !== null && $runStart >= $until) {
-                    return null;
-                }
                 $runStart = null;
 
                 continue;

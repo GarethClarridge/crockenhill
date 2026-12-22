@@ -2918,7 +2918,7 @@ class ChurchServiceProjector
         $unbroken = $slots !== [] && count($slots) === count($considered) && $slots === range($slots[0], $slots[0] + count($slots) - 1);
         $lastClaim = $considered === [] ? -1 : end($considered);
         $beforeLast = $considered[count($considered) - 2] ?? null;
-        $reachesEnd = $unbroken && $lastClaim >= 0 && (
+        $reachesEnd = $unbroken && (
             ($slots[0] === 0 && count($slots) === $count)
             || (end($slots) === $count - 1 && ($positions[$lastClaim] === 'last' || ($positions[$lastClaim] === 'communion' && $beforeLast !== null && $positions[$beforeLast] === 'last')))
             || ($slots[0] === 0 && $positions[$considered[0]] === 'first')

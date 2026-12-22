@@ -216,7 +216,7 @@ final class SongLyricEdgeExtension
             }
         }
 
-        if ($outermost === null || $innermost === null) {
+        if ($outermost === null) {
             return null;
         }
 

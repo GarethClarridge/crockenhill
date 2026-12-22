@@ -322,11 +322,11 @@ class VideoExtractionService
                 ], 'paired section encode');
                 $audio = $settings === null ? null : $this->audioReport($settings, $parts, $output, $outputPath,
                     $audioRelativePath !== null ? $disk->path($audioRelativePath) : null, $partSettings, $choices);
-                if ($gain !== null && $audio !== null) {
+                if ($gain !== null) {
                     $audio['video_encoding']['peak_retry_gain_db'] = $gain;
                     break;
                 }
-                $gain = $audioRelativePath === null && $settings?->profile === AudioProfile::Music && $audio !== null
+                $gain = $audioRelativePath === null && $settings?->profile === AudioProfile::Music
                     ? SectionAudioTreatment::musicPeakRetryGain($audio) : null;
             } while ($gain !== null);
 

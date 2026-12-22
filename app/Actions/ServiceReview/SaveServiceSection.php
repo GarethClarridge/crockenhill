@@ -376,13 +376,14 @@ class SaveServiceSection
             $this->withSourceContext($section, fn () => app(SermonExtractionPlanResolver::class)->compose($run->refresh()));
         }
 
+        $sourcePath = $run->source_file_path;
         if ((! $changed && ! $answered) || $run->sermon_id !== null
             || ($run->manualReviewMetadata()['reason_code'] ?? null) !== ResumeAnsweredSermonComposition::REASON
-            || ! is_string($run->source_file_path) || $run->source_file_path === '') {
+            || ! is_string($sourcePath) || $sourcePath === '') {
             return;
         }
 
-        if ($this->withSourceContext($section, fn () => app(VideoStorageService::class)->sourceVideoExistsForPath($run->source_file_path))) {
+        if ($this->withSourceContext($section, fn () => app(VideoStorageService::class)->sourceVideoExistsForPath($sourcePath))) {
             app(ResumeAnsweredSermonComposition::class)->recheck($run, $userId);
         }
     }

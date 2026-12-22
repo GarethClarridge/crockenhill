@@ -92,7 +92,7 @@ class PreacherCutoverService
                 if (! $dryRun) {
                     $sermon->update([
                         'preacher' => 'Visiting Speaker',
-                        'preacher_id' => $visitingSpeaker?->id,
+                        'preacher_id' => $visitingSpeaker->id,
                         'preacher_source' => PreacherSource::Default->value,
                         'needs_preacher_review' => true,
                     ]);
