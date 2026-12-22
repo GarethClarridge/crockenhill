@@ -5,6 +5,9 @@
 > second complete feature. No Scout, external search engine, AI call, transcript search, or new
 > dependency is required.
 >
+> **Path change (noted 2026-12-22):** the sermon archive moved to `/christ/talks` in September 2026, and
+> `/christ/sermons` redirects there. Read `/christ/sermons` below as `/christ/talks`.
+>
 > **Sequencing dependency:**
 > [architectural maintainability](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) **AM5 must
 > land before Delivery 1.** AM5 establishes the single server/reactive document-head contract

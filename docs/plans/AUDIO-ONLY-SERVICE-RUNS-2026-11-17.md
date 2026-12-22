@@ -21,7 +21,7 @@ older 'sermons' might benefit from being put through the whole pipeline, as some
 whole services. Also audio quality is sometimes poor and could be improved."
 **Related:** [video plan](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md) W12 ·
 [decisions register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md) ·
-[silent-source exclusion](SILENT-SOURCE-EXCLUSION-AND-ALERT-VISIBILITY-2026-09-01.md) ·
+[silent-source exclusion](../archived-plans/SILENT-SOURCE-EXCLUSION-AND-ALERT-VISIBILITY-2026-09-01.md) ·
 [music and silence detection](MUSIC-AND-SILENCE-DETECTION-2026-09-25.md) ·
 [PROD-ACTIONS](PROD-ACTIONS-PENDING.md) item 8
 

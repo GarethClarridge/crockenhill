@@ -1,6 +1,6 @@
 name: Production Audit
 
-# Read-only, self-service production checks (see docs/issues/README.md O32/O38).
+# Read-only, self-service production checks (see issue #1399).
 # Runs only the whitelisted audit artisan commands below over the same SSH
 # channel the deploy uses. The production-audit environment requires manual
 # approval, so a dispatched run waits for a reviewer before it can touch the

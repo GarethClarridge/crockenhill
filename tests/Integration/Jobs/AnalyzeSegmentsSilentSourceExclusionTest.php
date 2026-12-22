@@ -31,7 +31,7 @@ use Tests\TestCase;
  * for them to read), and still release the run's staging bytes rather than
  * stranding them the way a thrown exception would.
  *
- * @see docs/plans/SILENT-SOURCE-EXCLUSION-AND-ALERT-VISIBILITY-2026-09-01.md
+ * @see docs/archived-plans/SILENT-SOURCE-EXCLUSION-AND-ALERT-VISIBILITY-2026-09-01.md
  */
 class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
 {
