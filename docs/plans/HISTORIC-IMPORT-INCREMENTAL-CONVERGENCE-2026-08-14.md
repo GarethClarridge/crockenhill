@@ -2,8 +2,8 @@
 
 > **21 December 2026. Six services published on production.** Start at
 > [§0.4](#04-getting-production-complete-the-map-2026-10-16). Closeout and the signed release are
-> verified and sermon 689 is back online. Keep production on `86aaca642` until the observation
-> window ends on 22 December at 22:37 UTC and its checks pass. Weekly processing remains paused.
+> verified and sermon 689 is back online. The observation passed on 22 December and the deployment
+> hold is lifted. Weekly processing remains paused.
 >
 > **22 December.** The edge listening audit is done and better source files are built for 54 morning
 > services. The re-cut batch is waiting for the operator: [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22).
@@ -150,8 +150,8 @@ showed audio, with video listed only for January, July and September. The accoun
 access, so this check did not isolate the ordinary member role. The stale approval setting was
 removed after publication on 21 December. Only the app container was recreated on the same
 image. The editing guard allowed mutations, 430 preserved files matched after restoration,
-the journal and target fingerprint verified and all 34 guest checks passed. A device-only
-follow-up is scheduled for 22 December at 22:38 UTC after the observation window closes.
+the journal and target fingerprint verified and all 34 guest checks passed. The follow-up after
+the window closed passed on 22 December (item 4 below).
 
 **Remaining work after the pilot** (separate tasks)
 
@@ -173,13 +173,19 @@ follow-up is scheduled for 22 December at 22:38 UTC after the observation window
    Require a separate rehearsal and approval for the proposed membership before applying.
    Leave out services waiting for a new run or re-cut in [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22), or they
    would be applied twice. None of the 54 with new sources is among the six already published.
-4. **Close observation and lift the deployment hold if healthy.** The window ends on
-   22 December 2026 at 22:37:10 UTC. Review the scheduled check of 689’s old link, all six
-   pages and audio routes, feeds, sitemap, guest access, origin and CDN delivery and privacy,
-   release journal, editing guard and production errors. Record the outcome before lifting
-   the hold. If checks fail or evidence is missing, keep the hold and investigate. This
-   decision is independent of the local review and next-batch work. What to push once it lifts,
-   and in what order, is at the top of [pending production actions](PROD-ACTIONS-PENDING.md).
+4. **Close observation and lift the deployment hold. Done 22 December.** The window ended at
+   22:37:10 UTC and the checks passed at 22:40: 34/34 routes, feeds and sitemap, 36/36 delivery and
+   privacy, 18/18 playback, release journal and editing guard. All six sermons are still published.
+   The container's full log has no 5xx response and one error, the overdue unpublished-asset
+   cleanup, last seen on 21 December at 23:55 and since recovered. Its transcript warnings are the
+   35 already known to be missing, none of them among the six. Evidence is in
+   `storage/scratch/production-six-1ce67bd87/observation-20261222/`. A deploy deletes the
+   container's logs, `historic-import` and `historic-convergence`, so they were saved first,
+   with the encrypted release record, to `predeploy-20261222/` there and in
+   `/srv/crockenhill/historic-six-1ce67/` on the host. All 420 staged files match the host's
+   `assets/`. **Fix before the next batch:** the four historic workers are held because they cannot
+   write to `historic-staging`. What to push, and in what order, is at the top of
+   [pending production actions](PROD-ACTIONS-PENDING.md).
 
 #### Earlier readiness findings
 
