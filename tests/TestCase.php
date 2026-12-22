@@ -11,14 +11,19 @@ use App\Services\Public\PreacherListCache;
 use App\Services\Public\SermonRepository;
 use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Foundation\Testing\WithCachedCommands;
 use Illuminate\Foundation\Testing\WithCachedConfig;
+use Illuminate\Foundation\Testing\WithCachedEvents;
+use Illuminate\Foundation\Testing\WithCachedRoutes;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 abstract class TestCase extends BaseTestCase
 {
-    use CreatesApplication;
+    use WithCachedCommands;
     use WithCachedConfig;
+    use WithCachedEvents;
+    use WithCachedRoutes;
 
     private const TEST_OPENAI_API_KEY = 'testy-test-key';
 
