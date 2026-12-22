@@ -106,7 +106,7 @@ class SermonMetadataIntegrationService
         // Simple organization by sermon ID
         $generation = $processing?->corpusRerunOutputGeneration();
         $finalVideoPath = $this->organizeVideoFile($videoPath, $sermonId, $sourceFileSize, $isReExtraction && $generation === null, $generation);
-        if ($processing instanceof MediaProcessingLog && $provenance !== null) {
+        if ($processing instanceof MediaProcessingLog) {
             $outputs->record($processing, 'sermon', (string) config('media-processing.storage.sermon_disk', 'public'), $finalVideoPath, $provenance);
         }
 

@@ -8,6 +8,11 @@ five-before/five-after comparison. Each slice's rehearsals are still owed. D7–
 not started. The release procedure is `scripts/release.sh`, covered by `ReleaseScriptTest`,
 `PostDeploySmokeScriptTest` and `ProductionReleaseWorkflowTest` with a fake Docker.
 
+**2026-12-22 · Boxes reconciled.** A tick means every part of that box is in the code or recorded
+below. On this date the open boxes in D1–D6 were the rehearsals
+([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372) covers the failed release and
+rollback) and the MySQL, Redis and Caddy pins.
+
 **2026-12-15 · Planned.** Reviewed the [deploy](../../.github/workflows/deploy.yml)
 and [rollback](../../.github/workflows/rollback.yml) workflows, [Compose](../../docker-compose.prod.yml),
 [Supervisor](../../docker/production/supervisord.conf) and [smoke checks](../../scripts/post-deploy-smoke.sh).
@@ -36,7 +41,7 @@ The deployment duration includes preparation and checks. Actual visitor downtime
 the `master` tip, inside the shared `production` lock. A superseded commit skips every remote
 step. A lookup error, or a run from any other ref, fails the job. The rehearsal is owed.
 
-- [ ] Inside the shared production lock, before any remote writes, compare the candidate
+- [x] Inside the shared production lock, before any remote writes, compare the candidate
   SHA with the current remote master tip. Skip superseded pushes, fail on lookup errors
   and restrict manual deploys to current master. Keep deliberate rollback separate.
 - [ ] Add a release hold (added 2026-12-21, import review IR6). While `releases/hold` exists on the
@@ -79,7 +84,7 @@ Running dependency images, for the pins: `mysql:8.0@sha256:7dcddc01f13bab2f15cde
 Writing a pin changes the config hash, so it is applied in a maintenance window rather than
 at go-live.
 
-- [ ] Compare the host Compose file with the repository version and reconcile differences,
+- [x] Compare the host Compose file with the repository version and reconcile differences,
   especially persistent mounts. Record the approved checksum and stop on unexpected drift.
   Stage future file changes explicitly before enforcing a new checksum.
 - [ ] Pin MySQL, Redis and Caddy. Check dependency health, pull only the app and use
@@ -95,10 +100,10 @@ passes. Writes are tested as `www` on all five write roots. A manifest with no r
 `PostDeploySmokeScriptTest` shows that a redirect, an unwritable mount and an empty manifest
 each fail the script, and each test fails against the previous script.
 
-- [ ] Probe /up inside the app with a timeout and require HTTP 200. Host localhost reaches
+- [x] Probe /up inside the app with a timeout and require HTTP 200. Host localhost reaches
   Caddy and a redirect can pass curl's current check. Keep public TLS canaries and repeat
   cached requests. Reject a manifest with no usable routes.
-- [ ] Test writes as www on public, temp, livewire-tmp, livestream and logs. Prove that a
+- [x] Test writes as www on public, temp, livewire-tmp, livestream and logs. Prove that a
   redirect, an unwritable mount and an empty manifest each fail the script independently.
   Retain database, Redis, Horizon and scheduler checks.
 
@@ -148,7 +153,7 @@ if further savings matter, profile PHPUnit before adding runner capacity. The co
 failed-release and rollback rehearsal remains separate
 ([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372)).
 
-- [ ] Run Pint, PHPStan and PHPUnit concurrently alongside Dusk. Benchmark parallel Pint
+- [x] Run Pint, PHPStan and PHPUnit concurrently alongside Dusk. Benchmark parallel Pint
   with a cache keyed by tooling and configuration. Preserve schema, typing, safety and
   dedicated checks. Start a candidate build concurrently, withholding latest and production
   promotion until every gate including image smoke passes.
@@ -165,7 +170,7 @@ rename after the smoke checks pass. Broad pruning is replaced by removal of this
 unprotected images, and a disk check runs before any pull. The first release seeds the record
 from the verified running image. The registry-disabled rehearsal is owed.
 
-- [ ] Use the build digest for smoke, migration and deployment. Keep the commit SHA for
+- [x] Use the build digest for smoke, migration and deployment. Keep the commit SHA for
   APP_RELEASE_IDENTIFIER. Verify the running image matches the candidate. Record the
   attempted release separately and advance current and previous successful SHA/digest
   pairs atomically only after public checks pass.
@@ -183,10 +188,10 @@ only recorded releases and uses the local image first. The guard script now insp
 Redis database (`REDIS_LOCK_DB`), so the cache clear no longer releases them. Queue pause flags
 still live in the cache store and are cleared. The rehearsals are owed.
 
-- [ ] Extract one versioned script for both workflows. Validate the requested target,
+- [x] Extract one versioned script for both workflows. Validate the requested target,
   default rollback to the previous successful release when healthy and offer the last
   known good release after a failed swap. Use the retained local image first.
-- [ ] Preserve deploy-only verified backup and forward migrations, expand/contract schema
+- [x] Preserve deploy-only verified backup and forward migrations, expand/contract schema
   changes and manual database recovery. Both paths coordinate workers, replace the app,
   invalidate incompatible cached data without losing queue locks, optimise except views,
   sync schedule monitoring, generate the sitemap and run compatible smoke checks.

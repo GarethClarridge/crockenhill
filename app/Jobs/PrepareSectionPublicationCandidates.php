@@ -587,7 +587,7 @@ class PrepareSectionPublicationCandidates extends ProcessingJob implements Shoul
                 $cutPlan['audio_fade_out'],
                 AudioTreatmentSettings::overridesFor($this->processingLog, $handler->audioProfile()),
                 withPublicAudio: $handler->requiresAudioExtraction() || ! $withVideo,
-                voiceRemoval: $removal === null || $instrumentsPath === null ? null
+                voiceRemoval: $removal === null ? null
                     : ['from' => $removal['from'], 'instruments_path' => $instrumentsPath, 'instruments_start' => $removal['instruments_start']],
                 withVideo: $withVideo,
                 sourceMap: $this->processingLog->serviceSourceMap(),

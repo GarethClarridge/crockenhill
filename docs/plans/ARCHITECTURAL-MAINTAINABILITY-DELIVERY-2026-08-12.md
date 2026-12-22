@@ -1,6 +1,8 @@
 # Architectural Maintainability Delivery Plan
 
-> **Original scope (2026-08-12).** Verified against
+> **Status (checked against the code 2026-12-22): partly delivered.** See [Progress](#progress).
+>
+> **Original scope (approved 2026-08-12).** Verified against
 > `ac1468b47` and the active plan set on 2026-08-12. Immediate safety packages AM1–AM5 and AM11 may
 > proceed when their named maintainer decisions are recorded. Permanent processing refactors AM8–AM10
 > wait until the historic programme's **closeout** unless one of its round gates proves one is
@@ -34,6 +36,19 @@
 > **No dependency changes are authorised.** AM14d may remove direct frontend dependencies only after
 > explicit approval. Installing Sentry remains separately approval-gated by
 > [the Sentry plan](SENTRY-ERROR-TRACKING.md).
+
+## Progress
+
+Checked against the code on 2026-12-22 at `86aaca642`. Production was not checked. Packages not
+listed have not started.
+
+| Package | State |
+|---|---|
+| AM2 | **Contradictions fixed.** The RMS subprocess limit (7,100 s) is below its job's timeout (7,200 s). Every overlap lock lasts longer than its job. `PipelineQueueSafetyTest` and `QueueRetryAfterInvariantTest` guard both. |
+| AM3 | **Delivery 1 landed 2026-12-21** (`86aaca642`). [Delivery 1b](#delivery-1b--keep-logs-through-a-release) must land before the second historic round; Delivery 2 is on hold. |
+| AM4b | **Delivered by the [deployment plan](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) D5–D6.** Rollback accepts only recorded releases. The rehearsal is owed ([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372)). |
+| AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. Still open: the image builds on Node 26 while CI uses Node 22, the socket is still named `php8.4-fpm.sock`, and Caddy, MySQL and Redis float on major tags. |
+| AM15 | **Not started or scheduled.** The pipeline freeze that blocked it was lifted on 2026-12-22 (register G27). AM15.0's snapshot did not land before the last round, so it must come first. `CueSafeExtractionPlan.php` has grown to about 5,500 lines, so recount before starting. |
 
 ## Outcome
 
@@ -1148,7 +1163,7 @@ the edge step on a prepared run gathers nothing and makes no provider call.
 2. Check each reader of the banked `service_structure` after the post-sync jobs have run
    (`SectionStructureFlagRederiver`, `LivestreamChurchServiceProjectionService`, `BankedRunInputs`,
    `RedetectHistoricServiceStructure`) and confirm it tolerates rows that have moved since. A reader
-   that does not goes to `docs/issues/README.md`.
+   that does not gets its own GitHub issue.
 3. Record, without changing them, the planner rules that act like detection corrections: the
    song-change dip (moves an edge by 5 s or more) and a K16 end that drops a trailing part. Whether
    either belongs earlier is a question for a later ruling, not this package.

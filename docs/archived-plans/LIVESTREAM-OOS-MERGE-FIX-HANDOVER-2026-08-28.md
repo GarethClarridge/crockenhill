@@ -1,3 +1,10 @@
+> **Archived 2026-12-22: finished.** The merge fix shipped 2026-08-28 in `d6070899a`. The service it
+> changed, `ChurchServiceItemSyncService`, was deleted on 2026-12-10
+> ([plan](../plans/REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md)). Two items were still open here in
+> August and have not been rechecked: the order-of-service inversion on 2024-01-14 and the duplicate
+> song on 2025-02-02. Later rounds have reprocessed the archive since, so confirm either still happens
+> before acting on it.
+
 # Handover — livestream/OpenLP merge duplication
 
 Written 2026-08-28. The next session builds the merge fix; this records what is

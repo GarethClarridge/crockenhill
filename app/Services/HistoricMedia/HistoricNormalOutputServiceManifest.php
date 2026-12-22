@@ -62,12 +62,8 @@ class HistoricNormalOutputServiceManifest
     private function livestreamSectionKey(ChurchServiceItem $item): ?string
     {
         $section = $item->livestreamServiceSection;
-        $processingId = $section?->processingLog?->processing_id;
 
-        if ($section === null || ! is_string($processingId)) {
-            return null;
-        }
-
-        return $this->sectionKey->for($processingId, $section, $item->canonical_identity);
+        return $section === null ? null
+            : $this->sectionKey->for($section->processingLog->processing_id, $section, $item->canonical_identity);
     }
 }

@@ -261,7 +261,7 @@ final class SongLyricsOutsideSection
             $firstHolder ??= $holder === null ? 'unsectioned time' : sprintf('section %d (%s)', $holder->id, $holder->section_type->value);
         }
 
-        if (count($pairs) < self::MINIMUM_WORD_PAIRS || $firstHolder === null) {
+        if (count($pairs) < self::MINIMUM_WORD_PAIRS) {
             return null;
         }
 

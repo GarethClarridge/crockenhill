@@ -1,6 +1,7 @@
 # Plans index
 
-Last comprehensively reconciled **2026-08-24**. The historic programme's three prior
+Plans outside the historic import were checked against the code **2026-12-22**. The whole index was
+last reconciled **2026-08-24**. The historic programme's three prior
 authorities were superseded by the single
 [incremental convergence plan](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) under
 maintainer decisions REV-D1–REV-D4 and archived as evidence records. This directory contains
@@ -21,9 +22,12 @@ touched `.env` or production data. It is a running list, not a complete audit.
 ## How to use this index
 
 **Historic import, 21 December.** [Six services are published on production](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16).
-Keep production on `86aaca642` until the observation ends on 22 December at 22:37 UTC and its
-checks pass. Do not push or merge to master before then.
+The observation passed on 22 December and the deployment hold is lifted.
 Weekly processing remains paused. No further whole-video pass.
+
+**Edge faults and better sources, 22 December.** [Video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22)
+owns the one re-cut batch: fixes committed locally, new source files built for 54 services, nothing
+re-processed. The trial of six waits for the operator's go.
 
 **Post-round service review (2026-12-09).** The [service review backlog plan](SERVICE-REVIEW-BACKLOG-2026-12-09.md) owns the weekly pipeline and workbench changes to bring the local backlog of 1,948 attention entries below 100 outstanding human decisions. Its follow-on, [remove the old item sync](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md), routes livestream runs and admin saves through the evidence projector so that no new item is written without evidence.
 
@@ -56,8 +60,7 @@ Do not append another dated handoff below an obsolete one.
   dispositions are binding; the archived predecessors hold finding/decision evidence only.
   Wherever an older document says "G9" or "G9/WP10", read the new plan's **historic
   closeout / IC8**.
-- The numbered product order below optimises for independently usable functionality. Maintenance,
-  historic readiness and operator tasks can run in parallel where their own gates allow.
+- Maintenance, historic readiness and operator tasks can run in parallel where their own gates allow.
 - A plan's “next slice” is the smallest useful deliverable, not permission to execute later gated
   phases.
 - The code and tests remain authoritative. Re-check every dated file/line inventory before coding.
@@ -78,29 +81,41 @@ Do not append another dated handoff below an obsolete one.
 | Future live OBS sidecars | `LIVESTREAM-TRANSCRIPT-REUSE` | Never a historic-import shortcut; invalid/missing sidecars fall back to the normal full-service transcriber |
 | Brand tokens, shared component variants and broad visual baselines | `DESIGN-SYSTEM-REFRESH` | Feature plans own their information architecture, copy and behaviour; rebase onto final tokens |
 
-## Recommended product delivery order
+## What to work on next
 
-These slices put working visitor/operator value ahead of infrastructure-only phases.
+The order is in GitHub issues, not here: [P1 now](https://github.com/GarethClarridge/crockenhill/issues?q=is%3Aopen+is%3Aissue+label%3AP1),
+[P2 next](https://github.com/GarethClarridge/crockenhill/issues?q=is%3Aopen+is%3Aissue+label%3AP2),
+[P3 later](https://github.com/GarethClarridge/crockenhill/issues?q=is%3Aopen+is%3Aissue+label%3AP3).
+A plan with no open issue is not scheduled.
 
-1. **Quick operator/content wins:** complete GA6 in the GA4 console; execute newcomer O16/O20/O21
-   production content/data fixes; delete the workbench orphan partial and add its Dusk behaviour
-   coverage.
-2. **Design correctness only:** design refresh PR1a (title ordinal bug) and PR1b (font faces). They
-   fix defects without imposing the broad token/baseline churn of later design phases.
-3. **Newcomer arrival and path:** O17, then N1/N2/N5. This is the core first-visit journey and is
-   valuable without new infrastructure. Coordinate its one header edit with search; neither feature
-   owns a header refactor.
-4. **Public keyword search:** Site Search Delivery 1, then the complete `/search` page plus its
-   header entry. Each release is usable without embeddings or a new dependency.
-5. **Small planning aids:** song familiarity list/detail, then its picker; then the song plan's exact
-   scripture-reference search and curated theme browsing, both before semantic infrastructure.
-6. **Visual consolidation:** design refresh Phases 2-5 after the preceding public header/page work,
-   then create/approve the service-workbench Playwright baselines once against final tokens.
-7. **Shared semantic layer:** the song plan owns the generic embedding foundation; song semantic
-   search and sermon semantic indexing build on it independently. Site Search Delivery 1 must exist
-   before the sermon archive switches its `q` ranking branch.
-8. **Optional/deferred:** OBS sidecar Phase 0 evaluation; GA5 Measurement Protocol; trust assets,
-   weekly content and other decision-gated newcomer work.
+Each plan's issues are linked here or from its row below. The two largest plans have several:
+
+- **Historic import:** the first batch ([#1396](https://github.com/GarethClarridge/crockenhill/issues/1396)), fixes before the second ([#1406](https://github.com/GarethClarridge/crockenhill/issues/1406)), the remaining batches
+  ([#1407](https://github.com/GarethClarridge/crockenhill/issues/1407)), weekly processing ([#1409](https://github.com/GarethClarridge/crockenhill/issues/1409)), older transcripts ([#1420](https://github.com/GarethClarridge/crockenhill/issues/1420)) and removing the import tools
+  ([#1434](https://github.com/GarethClarridge/crockenhill/issues/1434)). The deferred 2003–2013 audio recordings are [#1419](https://github.com/GarethClarridge/crockenhill/issues/1419).
+- **Architecture:** AM1 [#1408](https://github.com/GarethClarridge/crockenhill/issues/1408), AM4a [#1429](https://github.com/GarethClarridge/crockenhill/issues/1429), AM5 [#1410](https://github.com/GarethClarridge/crockenhill/issues/1410), AM6 [#1430](https://github.com/GarethClarridge/crockenhill/issues/1430), AM7 [#1425](https://github.com/GarethClarridge/crockenhill/issues/1425),
+  AM8–AM10 and AM15 [#1431](https://github.com/GarethClarridge/crockenhill/issues/1431), AM11 [#1415](https://github.com/GarethClarridge/crockenhill/issues/1415), AM12 [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422), AM13 [#1423](https://github.com/GarethClarridge/crockenhill/issues/1423) and AM14 [#1435](https://github.com/GarethClarridge/crockenhill/issues/1435).
+  AM3's remaining work is part of [#1406](https://github.com/GarethClarridge/crockenhill/issues/1406).
+
+### What each piece waits for
+
+These are technical dependencies, not priorities.
+
+- **Newcomer path** ([#1400](https://github.com/GarethClarridge/crockenhill/issues/1400)) and **site search** both change the header. Do one, then the other. Neither owns
+  a header refactor.
+- **Site search:** architecture AM5 ([#1410](https://github.com/GarethClarridge/crockenhill/issues/1410)) first, then Delivery 1 ([#1411](https://github.com/GarethClarridge/crockenhill/issues/1411)), then the complete `/search`
+  page with its header entry ([#1412](https://github.com/GarethClarridge/crockenhill/issues/1412)). Each release is usable without embeddings or a new dependency.
+- **Song search:** exact scripture-reference search and curated theme browsing come before any
+  semantic infrastructure. The song familiarity picker follows its list and detail pages ([#1371](https://github.com/GarethClarridge/crockenhill/issues/1371)).
+- **Visual consolidation:** the style guide's migration order (§B11) follows the public header and page
+  work. Then create and approve the service-workbench Playwright baselines once, against final tokens.
+- **Shared semantic layer:** the song plan owns the generic embedding foundation; song semantic
+  search and sermon semantic indexing build on it independently. Site Search Delivery 1 must exist
+  before the sermon archive switches its `q` ranking branch.
+- **Waiting for a decision, so no issue yet:** GA5 Measurement Protocol, newcomer photographs (N3) and
+  weekly content (N4).
+- **Issues that start with a decision:** Sentry ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)), live captions ([#1421](https://github.com/GarethClarridge/crockenhill/issues/1421)) and how long to keep
+  original recordings ([#1408](https://github.com/GarethClarridge/crockenhill/issues/1408)).
 
 Search/semantic backfills may launch against the current admitted corpus. Historic completion is
 not a launch dependency: as import rounds land (and finally at historic closeout), rerun
@@ -119,19 +134,20 @@ OOS PARSER D0-D5 deterministic build ──> D6 paid evaluation ──> D7 appro
 
 ARCHITECTURE AM1-AM5/AM11 safety ────────────────────────────────────────────> independent value
 ARCHITECTURE AM8-AM10 permanent processing ──> waits for historic closeout unless a gate requires it
-ARCHITECTURE AM15 cut planner ──> AM15.0 tests before the freeze ──> refactor after the last round closes
+ARCHITECTURE AM15 cut planner ──> not scheduled; AM15.0 tests come first
 
-SIMPLIFICATION R13 measurement ───────────────┐
-SIMPLIFICATION R14 test fold-ins ─────────────┴──> R15 archive
+SIMPLIFICATION R14 test fold-ins ──> R15 archive
 
 CODE QUALITY WP2/WP6 ─> WP3 / independent WP4 slices ─> PHPStan level-9 sessions/flip
 ```
 
-None of these lanes blocks the public product sequence except where a plan explicitly says so.
+None of these lanes blocks public product work except where a plan explicitly says so.
 
 ## Active plans
 
-[Deployment improvements](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) covers release safety, CI time, rollback and media worker continuity.
+[Deployment improvements](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) covers release safety, CI time, rollback and media
+worker continuity. D1–D6 are live. The rehearsals ([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372), [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422)) and the image pins ([#1422](https://github.com/GarethClarridge/crockenhill/issues/1422)) are
+owed, and D7–D8 have not started ([#1423](https://github.com/GarethClarridge/crockenhill/issues/1423)).
 
 **Historic video:** the [focused video plan](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md)
 owns execution and acceptance; the [rulings register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md) holds
@@ -159,9 +175,9 @@ with a done-when for each package and the operator decisions it needs, written f
 follow. The first is W1: master is red in CI at `37a913cd6` (three staging-context media tests).
 
 **Cut-planner refactor (planned 2026-11-11):** [architecture AM15](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am15--cut-planner-ordered-typed-rules-over-evidence-loaded-once)
-owns the restructuring of the code that places each talk's and song's cut. It changes no cut and is
-not a prerequisite for the round. Its test-only plan snapshot may land before the freeze; the rest
-waits for the last round to close (AM-D5). Outputs may still overlap (E27, E28).
+owns the restructuring of the code that places each talk's and song's cut. It changes no cut. The
+last round has closed and the pipeline freeze is lifted (G27, 2026-12-22), but it is not scheduled, and its
+test-only plan snapshot (AM15.0) never landed. Outputs may still overlap (E27, E28).
 
 The [post-round audit work package](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md)
 records discovery stopped at 45 services on 11-05, supplemental review stopped after 100 services
@@ -169,24 +185,43 @@ on 11-06, and a completed 2,127-file decode. Old October and November unfinished
 are not resume instructions. Current-output acceptance, semantic audio and delivery remain open;
 changed hashes invalidate dependent checks.
 
-| Order | Plan | Verified status | Next independently useful slice |
+| Group | Plan | Verified status | Next independently useful slice |
 |---|---|---|---|
-| H0 | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Six 2024 evenings applied, closed out and published on production, 21 December. Observation ends 22 December 22:37 UTC. 703 held for real review. G21 and G22 stand; weekly remains paused. | Close the observation and lift the deployment hold (§0.4). Then the [import review](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan): part B after this batch, part C before any pipeline-made replacement, part D before the bulk rounds. |
-| M0 | [Architectural maintainability delivery](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | AM3 Delivery 1 landed 12-21, and Delivery 1b (logs that outlast a release) blocks the second historic round. The rest is not started; immediate safety lane and post-G9 permanent-core lane are explicitly separated. **AM15 (cut planner) planned 2026-11-11** from a code review of how services are split into talks and songs; nothing built | Record D1-D6; AM3 Delivery 1b, including scheduled output and retention across replacement; AM2 timing tests can start independently; AM15.0's plan snapshot (tests only) can land before the last-round freeze |
+| H0 | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Six 2024 evenings applied, closed out and published on production, 21 December. Observation passed 22 December. 703 held for real review. G21 stands; the pipeline freeze is lifted (G27); weekly remains paused. | The [import review](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan): part B after this batch, part C before any pipeline-made replacement, part D before the bulk rounds. |
+| M0 | [Architectural maintainability delivery](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | AM3 Delivery 1 landed 12-21, and Delivery 1b (logs that outlast a release) blocks the second historic round. AM2 and AM4b are done and AM12 is partly done; the rest is not started. The immediate safety lane and post-G9 permanent-core lane are explicitly separated. **AM15 (cut planner) planned 2026-11-11** from a code review of how services are split into talks and songs; nothing built, and not scheduled | Record D1-D6; AM3 Delivery 1b, including scheduled output and retention across replacement; AM15.0's plan snapshot (tests only) comes before the rest of AM15 |
 | H1 | [Sentry error tracking](SENTRY-ERROR-TRACKING.md) | Optional; not installed; dependency approval required | If approved, install/configure errors-only capture; sequence caught terminal processing reporting after architecture AM8 |
-| M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2.1/WP6.1 done; other items open; level 8 | WP2's small fail-closed/config/signature fixes plus the computed-call structural guard |
-| M2 | [Simplification closeout](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md) | Only R13/R14/R15 remain; R8/R12 delegated | Start R13 measurement and fold the five flat suites in parallel |
-| P1 | [Google Analytics enhancement](GOOGLE-ANALYTICS-ENHANCEMENT-2026-06-19.md) | GA1-GA4 shipped; GA6 manual; GA5 optional | Register dimensions/key events in GA4; decide GA5 separately |
-| P1a | [Talks acceptance and production follow-up](TALKS-AND-SHORT-TALK-DETECTION-2026-09-18.md) | PR1–PR4 recorded landed 09-23/24; separate PR3 evaluation/PR5 transferred to historic work. Implementation history archived 11-06. | Verify remaining visual baselines and production actions; reconcile current talk-type/identity candidates and historic detection acceptance. Do not rebuild the feature from its old plan. |
-| P2 | [Service workbench redesign](SERVICE-WORKBENCH-REDESIGN-2026-07-23.md) | A-D shipped; E coverage incomplete | Delete orphan partial and add Dusk behaviour coverage now; visual fixture after design refresh |
-| P3 | [Design system refresh](DESIGN-SYSTEM-REFRESH-2026-07-20.md) | Not started; partly superseded 2026-11-17 | The combined [style guide](../design-style-guide.md) §B11 lists which items still stand; the migration order there replaces Phases 2–5 |
-| P4 | [Newcomer UX](NEWCOMER-UX-BACKLOG-2026-07-11.md) | Not started; O19 gate cleared | O16/O20/O21 operator fixes, then O17; none waits for the newcomer page |
-| P5 | [Site search](SITE-SEARCH-2026-07-20.md) | Not started | Sermon metadata keyword search (Delivery 1), then a complete linked `/search` release |
-| P6 | [Song familiarity](SONG-FAMILIARITY-RATING-2026-07-20.md) | Not started; non-blocking default is Occasional | Implement list/detail as one usable release; picker badge can follow independently |
-| P6a | [Song title curation and OpenLP sync](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) | Planned 2026-09-22; direction revised to one-off local correction and manual SQLite export back to authoritative OpenLP; no data changed | ST1 inventory, ST2 number/identity protection, local cleanup/research, then ST5 verified export and round trip |
-| P7 | [Song scripture/theme/semantic search](SONG-SCRIPTURE-AND-THEME-SEARCH-2026-07-20.md) | Not started | Exact tagged scripture search first, then themes; embeddings are a later shared foundation |
-| P8 | [Semantic sermon search](SEMANTIC-SERMON-SEARCH-AND-QA-2026-06-18.md) | Not started; old backlog gates cleared | Define/index the already-durable timestamped eligible corpus; do not wait for full archive re-transcription |
-| P9 | [OBS transcript reuse](LIVESTREAM-TRANSCRIPT-REUSE-FROM-OBS-2026-06-20.md) | Deferred pending real sidecar evidence | Operational live-caption trial + Phase 0 comparison; app plumbing only after go/no-go |
+| M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2.1/WP6.1 done; other items open; level 8 | WP2's small fail-closed/config/signature fixes plus the computed-call structural guard ([#1427](https://github.com/GarethClarridge/crockenhill/issues/1427)), then WP3, WP4 and WP7 ([#1428](https://github.com/GarethClarridge/crockenhill/issues/1428)) |
+| M2 | [Simplification closeout](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md) | Only R14/R15 remain; R13 settled 12-10; R8/R12 delegated | Fold in the five flat test suites, starting with the two in [#1373](https://github.com/GarethClarridge/crockenhill/issues/1373), then the other three and R15 ([#1426](https://github.com/GarethClarridge/crockenhill/issues/1426)) |
+| Product | [Google Analytics enhancement](GOOGLE-ANALYTICS-ENHANCEMENT-2026-06-19.md) | GA1-GA4 shipped; GA6 manual; GA5 optional | Register dimensions/key events in GA4; decide GA5 separately |
+| Product | [Talks acceptance and production follow-up](TALKS-AND-SHORT-TALK-DETECTION-2026-09-18.md) | PR1–PR4 recorded landed 09-23/24; separate PR3 evaluation/PR5 transferred to historic work. Implementation history archived 11-06. | Verify remaining visual baselines and production actions; reconcile current talk-type/identity candidates and historic detection acceptance. Do not rebuild the feature from its old plan ([#1414](https://github.com/GarethClarridge/crockenhill/issues/1414)) |
+| Product | [Service workbench redesign](SERVICE-WORKBENCH-REDESIGN-2026-07-23.md) | A-D shipped; E coverage incomplete. Review questions now have Dusk tests | Delete the orphan partial; add Dusk coverage for editing the plan, Technical processing details and delete confirmation; visual fixture after design refresh ([#1424](https://github.com/GarethClarridge/crockenhill/issues/1424)) |
+| Product | [Design system refresh](DESIGN-SYSTEM-REFRESH-2026-07-20.md) | Not started; mostly superseded 2026-11-17 | Title ordinals ([#1370](https://github.com/GarethClarridge/crockenhill/issues/1370)). The combined [style guide](../design-style-guide.md) §B11 lists the other items that still stand; the migration order there replaces Phases 2–5 ([#1413](https://github.com/GarethClarridge/crockenhill/issues/1413)) |
+| Product | [Newcomer UX](NEWCOMER-UX-BACKLOG-2026-07-11.md) | Not started; O19 gate cleared | O17/O20/O21 ([#1368](https://github.com/GarethClarridge/crockenhill/issues/1368)), O19 ([#1369](https://github.com/GarethClarridge/crockenhill/issues/1369)) and O16 ([#1398](https://github.com/GarethClarridge/crockenhill/issues/1398)); none waits for the newcomer page ([#1400](https://github.com/GarethClarridge/crockenhill/issues/1400)) |
+| Product | [Site search](SITE-SEARCH-2026-07-20.md) | Not started; waits for architecture AM5 | Sermon metadata keyword search (Delivery 1), then a complete linked `/search` release ([#1411](https://github.com/GarethClarridge/crockenhill/issues/1411), [#1412](https://github.com/GarethClarridge/crockenhill/issues/1412)) |
+| Product | [Song familiarity](SONG-FAMILIARITY-RATING-2026-07-20.md) | Not started; non-blocking default is Occasional | List/detail as one usable release ([#1371](https://github.com/GarethClarridge/crockenhill/issues/1371)); picker badge can follow independently |
+| Product | [Song title curation and OpenLP sync](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) | Planned 2026-09-22; direction revised to one-off local correction and manual SQLite export back to authoritative OpenLP; no data changed | ST1 inventory, ST2 number/identity protection, local cleanup/research, then ST5 verified export and round trip ([#1416](https://github.com/GarethClarridge/crockenhill/issues/1416)) |
+| Product | [Song scripture/theme/semantic search](SONG-SCRIPTURE-AND-THEME-SEARCH-2026-07-20.md) | Not started | Exact tagged scripture search first, then themes; embeddings are a later shared foundation ([#1417](https://github.com/GarethClarridge/crockenhill/issues/1417), then [#1418](https://github.com/GarethClarridge/crockenhill/issues/1418)) |
+| Product | [Semantic sermon search](SEMANTIC-SERMON-SEARCH-AND-QA-2026-06-18.md) | Not started; old backlog gates cleared | Define/index the already-durable timestamped eligible corpus; do not wait for full archive re-transcription ([#1418](https://github.com/GarethClarridge/crockenhill/issues/1418)) |
+| Product | [OBS transcript reuse](LIVESTREAM-TRANSCRIPT-REUSE-FROM-OBS-2026-06-20.md) | Deferred pending real sidecar evidence | Operational live-caption trial + Phase 0 comparison; app plumbing only after go/no-go ([#1421](https://github.com/GarethClarridge/crockenhill/issues/1421)) |
+
+### Supporting records
+
+These support the plans above. They are not worklists, apart from the remaining steps named here.
+
+| Record | What it holds |
+|---|---|
+| [Remove the old item sync](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md) | Steps 1–5 done. The production step and the later column drop remain ([#1433](https://github.com/GarethClarridge/crockenhill/issues/1433)) |
+| [Service review](SERVICE-REVIEW-2026-12-12.md) | What the December review screen delivered, and the volunteer walkthrough still to run |
+| [Sermon 703 rehearsal](SERMON-703-REHEARSAL-HANDOVER-2026-12-21.md) | Completed 2026-12-21; outcome is in programme §0.4 |
+| [Hardware video encoding spike](HARDWARE-VIDEO-ENCODING-SPIKE-2026-10-11.md) | Why the Mac's hardware encoder was not enough on its own; cited in `config/media-processing.php` |
+| [Historic import findings](HISTORIC-IMPORT-FINDINGS-2026-09-04.md) | September findings; the programme plan supersedes its counts |
+| [Review queue causes](HISTORIC-REVIEW-QUEUE-CAUSES-2026-09-03.md) | September survey of why items needed review |
+| [Children's-talk speakers](CHILDRENS-TALK-SPEAKER-DECISIONS-2026-09-03.md) | Decided and built 2026-09-03; cited in `TalkSpeakerService` |
+| [Speaker identification root cause](SPEAKER-IDENTIFICATION-ROOT-CAUSE-2026-09-03.md) | Diagnosis and the September fixes; cited in the speaker services and production actions |
+
+Move the encoding spike and the two speaker records to the archive in the next change that already
+touches `app` or `config`. Moving them alone would change the code revision that import evidence is
+bound to.
 
 ## Decisions and operator inputs
 
@@ -194,21 +229,23 @@ changed hashes invalidate dependent checks.
 |---|---|
 | Approve adding the current compatible `sentry/sentry-laravel` release | Sentry SDK/install slice (not release tagging) |
 | Architecture D1 source-recording archive/retention policy | Architecture AM1 only |
-| Architecture D2 normal rollback policy | Architecture AM4b only |
 | Architecture D3 supported PHP/Node/Playwright matrix | Architecture AM12 only |
 | Architecture D4 live Shadow-mode value | Architecture AM10 only |
-| Architecture D5 when the cut-planner refactor runs relative to the last round | Architecture AM15.1–AM15.7 only; AM15.0 is ungated |
 | Architecture D6 whether an operator-set song end keeps the planner's fade and voice removal | That behaviour change only (video §4.1f row 3 lists it) |
 | Code quality Q3 (`podcast.enabled`) and Q4 (level-9 config flip); approve removal of `spatie/laravel-data` | Respective code-quality slices only |
 | Provide/approve song scripture import columns, theme vocabulary and calibration reports | Corresponding song data/flag flips |
 | Fresh operational OpenLP database and manual installation of the verified corrected SQLite copy | Song title ST5 handoff; inventory and local rehearsal can proceed |
-| Newcomer photographs/consent, weekly editor, Christianity Explored decision | N3/N4/O18 only |
+| Newcomer photographs/consent, weekly editor, Christianity Explored decision | N3/N4 and O18 ([#1401](https://github.com/GarethClarridge/crockenhill/issues/1401)) only |
 | GA4 console access and key-event choice | GA6 |
 | Real OBS recordings + LocalVocal sidecars and preferred format | OBS Phase 0/1 |
 | Historic operator inputs: review consequential unresolved media questions; recover current-era sources after remeasurement; decide irreducible residue after the post-video census; approve exact era releases and verify the already-decided §8.4 access policy on production | Only the historic programme; see the incremental convergence plan §0 and §10 |
 
 ## Recently archived or superseded
 
+- **2026-12-22:** [livestream/OpenLP merge handover](../archived-plans/LIVESTREAM-OOS-MERGE-FIX-HANDOVER-2026-08-28.md)
+  (shipped in August) and
+  [silent-source exclusion](../archived-plans/SILENT-SOURCE-EXCLUSION-AND-ALERT-VISIBILITY-2026-09-01.md)
+  (all seven criteria met).
 - **Media-plan evidence cleanup, 2026-11-06:** full pre-cleanup snapshots preserve
   [video execution](../archived-plans/HISTORIC-VIDEO-EXECUTION-RECORD-THROUGH-2026-11-06.md),
   [audit discovery/checkpoints](../archived-plans/HISTORIC-POST-ROUND-AUDIT-EVIDENCE-2026-11-06.md),
@@ -255,5 +292,5 @@ changed hashes invalidate dependent checks.
   make consumers reference it rather than copying its specification.
 - Move completed/superseded plans to `docs/archived-plans/`; do not retain parallel executable
   sequences as “context”. Git history is the detailed archive.
-- Work generated by audits lands in `docs/issues/README.md` first and is folded into one active
-  owner from there.
+- Work found by an audit gets a GitHub issue with a priority label. Add it to a plan only when it
+  needs one.

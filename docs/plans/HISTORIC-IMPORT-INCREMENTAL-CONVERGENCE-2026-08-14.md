@@ -2,8 +2,11 @@
 
 > **21 December 2026. Six services published on production.** Start at
 > [§0.4](#04-getting-production-complete-the-map-2026-10-16). Closeout and the signed release are
-> verified and sermon 689 is back online. Keep production on `86aaca642` until the observation
-> window ends on 22 December at 22:37 UTC and its checks pass. Weekly processing remains paused.
+> verified and sermon 689 is back online. The observation passed on 22 December and the deployment
+> hold is lifted. Weekly processing remains paused.
+>
+> **22 December.** The edge listening audit is done and better source files are built for 54 morning
+> services. The re-cut batch is waiting for the operator: [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22).
 
 > **Status (2026-08-14): plan of record for the whole historic-import programme.** This plan
 > supersedes the executable content of the three prior authorities, now archived:
@@ -147,12 +150,14 @@ showed audio, with video listed only for January, July and September. The accoun
 access, so this check did not isolate the ordinary member role. The stale approval setting was
 removed after publication on 21 December. Only the app container was recreated on the same
 image. The editing guard allowed mutations, 430 preserved files matched after restoration,
-the journal and target fingerprint verified and all 34 guest checks passed. A device-only
-follow-up is scheduled for 22 December at 22:38 UTC after the observation window closes.
+the journal and target fingerprint verified and all 34 guest checks passed. The follow-up after
+the window closed passed on 22 December (item 4 below).
 
 **Remaining work after the pilot** (separate tasks)
 
-1. **Investigate opening cuts locally.** Select a representative sample of
+1. **Investigate opening cuts locally. Done 22 December, and widened to every edge:** all 648 finished
+   sermons and talks were listened to, 62 have word faults, and the fixes and the one re-cut batch are
+   in [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22). The original brief was: select a representative sample of
    recordings with automatic opening trims, including apparently clean ones. Compare source
    and output at normal speed, record how often speech is lost and whether review caught it.
    Use 765 (run 1134, quiet opening) and 767 (run 1157, clipped first mention of Chronicles)
@@ -166,12 +171,24 @@ follow-up is scheduled for 22 December at 22:38 UTC after the observation window
    post-pilot production census. List exact IDs, exclusions and unresolved holds. Apply
    lessons from the opening checks, private media staging and cached approval freeze.
    Require a separate rehearsal and approval for the proposed membership before applying.
-4. **Close observation and lift the deployment hold if healthy.** The window ends on
-   22 December 2026 at 22:37:10 UTC. Review the scheduled check of 689’s old link, all six
-   pages and audio routes, feeds, sitemap, guest access, origin and CDN delivery and privacy,
-   release journal, editing guard and production errors. Record the outcome before lifting
-   the hold. If checks fail or evidence is missing, keep the hold and investigate. This
-   decision is independent of the local review and next-batch work.
+   Leave out services waiting for a new run or re-cut in [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22), or they
+   would be applied twice. None of the 54 with new sources is among the six already published.
+4. **Close observation and lift the deployment hold. Done 22 December.** The window ended at
+   22:37:10 UTC and the checks passed at 22:40: 34/34 routes, feeds and sitemap, 36/36 delivery and
+   privacy, 18/18 playback, release journal and editing guard. All six sermons are still published.
+   The container's full log has no 5xx response and one error, the overdue unpublished-asset
+   cleanup, last seen on 21 December at 23:55 and since recovered. Its transcript warnings are the
+   35 already known to be missing, none of them among the six. Evidence is in
+   `storage/scratch/production-six-1ce67bd87/observation-20261222/`. A deploy deletes the
+   container's logs, `historic-import` and `historic-convergence`, so they were saved first,
+   with the encrypted release record, to `predeploy-20261222/` there and in
+   `/srv/crockenhill/historic-six-1ce67/` on the host. All 420 staged files match the host's
+   `assets/`. The first push (`e52ad2ac6`) went live at 23:14 UTC and the same route, delivery and
+   privacy checks passed again. As expected, that deploy removed `historic-staging`,
+   `historic-import` and `historic-convergence` from the container, and the four historic workers
+   wait until staging exists again. **Before the next batch,** make the folders persistent (IR4,
+   #1406) and put the saved convergence ledger and evidence back. What to push next is at the top
+   of [pending production actions](PROD-ACTIONS-PENDING.md).
 
 #### Earlier readiness findings
 
@@ -181,7 +198,7 @@ The uncommitted publication and audio changes the audit found are committed as `
 `4dd98cf18` (full suite green, 13,252 tests). No current production manifest, full rehearsal or
 release receipt was verified. Reuse prior evidence where inputs and outputs still match.
 
-**Reviewed and amended 20 December (operator).** Pipeline development stops here (G22). The
+**Reviewed and amended 20 December (operator).** Pipeline development stopped here (G22, lifted 22 December by G27). The
 2003–13 audio archive leaves the definition of done (G21). Review answers may follow the
 quarantined apply. Each step now states when it is done.
 
@@ -537,7 +554,7 @@ no migration lies between them.
 | IR9 | **A sitemap failure reports a failed release after the sermons are public.** | Rehearsed above (689) | Nothing: the same signed release can be retried | A, B |
 | IR10 | **Automatic rules were judged on the services that prompted them.** The projection policy went from 10 to 26 on 18–19 December against the same 891 services. T13's word limit was set after seeing its cases, and T14 rests on ten answers. | Records | Bulk rounds | D |
 | IR11 | **The six-hourly clean-up may delete quarantined clips.** `media:cleanup-unpublished-section-assets` removes media of rejected sections extracted over 48 hours ago, and an imported section keeps its original extraction time. The audit would then find files missing. Blocking ingress stops it. | Read, not run | Rounds with rejected sections that carry media | A, B |
-| IR12 | **Some communion lines read as unidentified songs**, such as "Communion – 1 Corinthians 11:23-26" and "Communion 10.30" entered as custom items. They raise a false question and fail safe. | Reproduced | Nothing | None under G22, unless it recurs weekly |
+| IR12 | **Some communion lines read as unidentified songs**, such as "Communion – 1 Corinthians 11:23-26" and "Communion 10.30" entered as custom items. They raise a false question and fail safe. | Reproduced | Nothing | Not planned. G22 no longer prevents a fix (G27) |
 
 **A. Before the first batch (operator, no deploy).** Published 21 December. What remains is step 10
 of action 12: save what is needed from the container, then allow the next deploy.
@@ -548,7 +565,7 @@ of action 12: save what is needed from the container, then allow the next deploy
 
 **B. One release after the first batch is published.** Land it with C's code, so that evidence
 bound to `CodeRevision` is proved again only once. This is import tooling and operations, not a
-pipeline change (G22). Start each item with a failing test.
+pipeline change. Start each item with a failing test.
 
 - [ ] Mount one private volume at `storage/app/private`, owned by `www`, and keep quarantine's own
   volume inside it (IR4). *Done when* `ProductionStoragePersistenceTest` covers it, and files
@@ -561,7 +578,7 @@ pipeline change (G22). Start each item with a failing test.
   runtime evidence write to and read from the quarantine mount as `www`, and check
   `service_structure.transcription_service` (IR8).
 
-**C. Before replacing any pipeline-made row (IR1, IR2).** IR1 is data loss, so G22 allows the fix.
+**C. Before replacing any pipeline-made row (IR1, IR2).** IR1 is data loss.
 
 - [x] Settle the X16 amendment. Agreed 21 December as X18 in the
   [register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md).
@@ -677,11 +694,9 @@ read its "applied" and "held" lines.
 
 #### Decisions, software and deferrals
 
-- **Pipeline freeze (G22).** Change the shared pipeline only for a crash, data loss, or a review
-  class that recurs in weekly-shaped services and costs more operator time to answer than to
-  build. Answer or hold everything else without further investigation. Every pipeline change
-  gives `CodeRevision` a new value and voids evidence bound to the old one, so a fix now also
-  costs its re-proof.
+- **No pipeline freeze (G27, 22 December).** G22 is lifted entirely. Every pipeline change still
+  gives `CodeRevision` a new value and voids evidence bound to the old one, so make changes before
+  a batch is dispatched, never while it runs.
 - **Operator decisions** cover contested identities, unavailable evidence, consequential content
   and publication questions and exact release batches. Existing audience rulings stand. A held
   item needs an explicit disposition and owner.
@@ -985,7 +1000,9 @@ primary identities and 665 identities when declared additional services are incl
 `storage/scratch/ServiceRecords`, authority batch `openlp-curated-2026-08-23` (655 entries: 614
 include, 36 duplicate-of, 5 exclude); video at `/Volumes/Sonnics/Services` (1.0 TB, 649 supported
 recording files grouped into 462 identities: 347 morning, 115 evening). The old 506-file and
-`_Rejected/` descriptions predate the mounted corpus's current layout and are retired. The hymn
+`_Rejected/` descriptions predate the mounted corpus's current layout and are retired. **`_Rejected/` is not
+junk (found 22 December), and is now called `_OtherServiceRecordings/`:** the 31 July sort kept one file
+per service, so it holds the first halves of 43 mornings; see register G26 and [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22). The hymn
 workbook crosstabs cover 2004–2018 + 2023 (5,759 known-service occurrences over 1,306 identities;
 888 identities have no other source; date-only lane implemented and quarantined).
 

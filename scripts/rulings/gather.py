@@ -1530,6 +1530,84 @@ for ruling in answers.values():
     add('song-sound-end-4-20261214', ruling, run=ruling['run'], edge='end', output='section',
         section_id=ruling['section_id'], section_type='song', heard=ruling['b']['cut'], expect='keep')
 
+# 12-22, rulings reopened after the edge listening audit (edge-listening-20261222/rulings-review.csv), with the operator's
+# agreement. Nobody heard these cuts again: each follows the operator's answer that day for its kind of fault ("Which
+# Faults Matter"), or a register rule, so `answer_source` is operator-rule. Eight replace the operator's own rulings and
+# five replace claude-review ones read from transcripts. Astra (Codex) heard every fault again with the clip on its own.
+# Three proposed with them stay as they were (1077, 1222, 1269): on their own, Astra heard those words whole.
+def reopened(run, edge, heard, expect, note, section_id=None):
+    return {'id': f'operator-20261222:{run}-' + (f's{section_id}' if section_id else 'sermon') + f'-{edge}',
+            'source': 'operator-20261222', 'ruled_on': '2026-12-22', 'ruled_at': '2026-12-22T09:20:00Z', 'run': run,
+            'output': 'section' if section_id else 'sermon', 'section_id': section_id,
+            'section_type': 'short_talk' if section_id else 'sermon', 'title': None, 'edge': edge, 'heard': heard,
+            'answer': None, 'expect': expect, 'ruled_time': None, 'note': 'Reopened 12-22: ' + note,
+            'answer_source': 'operator-rule'}
+
+
+records.extend([
+    reopened(1007, 'start', 2035.92, 'outward', 'opens inside "Let\'s" (part-word openings are to be fixed).'),
+    reopened(1005, 'start', 287.28, 'inward', 'opens on a stray syllable of the words before, then about 8 s of quiet '
+             '(to be fixed).', section_id=1237),
+    reopened(1111, 'start', 1274.23, 'inward', 'opens on the song\'s last chord (song tails are to be fixed).'),
+    reopened(1346, 'start', 1087.4, 'inward', 'opens on the end of the prayer\'s "Amen" (to be fixed).'),
+    reopened(1118, 'start', 595.62, 'inward', 'more than 5 s of silence before anyone speaks (to be fixed).', section_id=1975),
+    reopened(1292, 'start', 1292.0, 'inward', 'a voice fragment and several seconds of noise before the reader. 11-06 chose '
+             'the better of two starts; neither was at the reader.'),
+    reopened(1154, 'start', 1490.16, 'inward', 'about 10 s of movement before anyone speaks. 11-06 chose the better of two '
+             'starts; neither was at the speech.'),
+    reopened(1004, 'end', 2271.9, 'outward', 'stops inside the prayer\'s last phrase, "for the glory of your…"; its sound '
+             'carries on for about 0.3 s (E21, K16).'),
+    reopened(998, 'end', 1279.43, 'outward', 'stops inside "follow" (E5). Replaces a claude-review ruling.'),
+    reopened(1055, 'end', 3280.62, 'outward', 'stops inside the preacher\'s "Amen" (E5, K16). Replaces a claude-review ruling.'),
+    reopened(1093, 'end', 1518.72, 'outward', 'stops inside "servant" (E5). Replaces a claude-review ruling.'),
+    reopened(1105, 'end', 1397.38, 'outward', 'stops inside the preacher\'s "Amen" (E5, K16). Replaces a claude-review ruling.'),
+    reopened(1108, 'end', 4096.6, 'inward', 'ends on half a sentence ("he delight…") where the recording goes dead; the last '
+             'whole sentence is "we are children" (E21). Replaces a claude-review ruling.'),
+])
+
+# The same day, the operator agreed to replace two early "right" answers the dropped-word rule contradicts (register G23).
+records.extend([
+    reopened(1047, 'start', 1016.4, 'inward', 'opens on the prayer\'s last "Amen", then 3 s of silence (prayer tails are to be '
+             'fixed); the finished talk already starts at 1019.6.', section_id=1558),
+    reopened(1117, 'start', 713.42, 'inward', 'opens on the end of the music before it (song tails are to be fixed).', section_id=1960),
+])
+
+# 12-22 "New Openings And Endings" (register G24): the new cut of 14 one-off faults, placed by hand, and of ten edges a code
+# rule moves off a cut ruled right before. Each clip played the new cut; `cut` is its time. Two of 19 more, placed without
+# asking, were answered too. 1240's note carries no edge truth: what comes before is the first reading's last verse.
+answers = saved('openings-endings-20261222/answers/rulings')
+OPENINGS_ENDINGS = {  # question: section id (None for the sermon video), section type, later part of the video
+    '971-talk-end': (499802, 'short_talk', None), '1093-sermon-end': (None, 'sermon', None), '1195-talk-end': (2446, 'short_talk', None),
+    '1271-reading-end': (None, 'sermon', 3392), '960-sermon-start': (None, 'sermon', None), '986-sermon-start': (None, 'sermon', None),
+    '1054-sermon-start': (None, 'sermon', None), '1157-sermon-start': (None, 'sermon', None), '1060-talk-start': (1645, 'short_talk', None),
+    '1283-sermon-start': (None, 'sermon', None), '1248-sermon-start': (None, 'sermon', None), '1322-sermon-start': (None, 'sermon', 4090),
+    '1346-sermon-start': (None, 'sermon', 4373), '1308-sermon-start': (None, 'sermon', None),
+    '932-sermon-start': (None, 'sermon', None), '936-talk-start': (607, 'short_talk', None), '1088-talk-start': (1781, 'short_talk', None),
+    '1212-talk-start': (2903, 'short_talk', None), '1233-talk-start': (2878, 'short_talk', None), '1300-talk-start': (214778, 'short_talk', None),
+    '1364-talk-start': (4548, 'short_talk', None), '1205-sermon-end': (None, 'sermon', None), '1259-sermon-end': (None, 'sermon', None),
+    '1337-talk-end': (4273, 'short_talk', None), '1112-sermon-start': (None, 'sermon', 3740), '1240-sermon-start': None,
+}
+if set(answers) != set(OPENINGS_ENDINGS):
+    sys.exit('openings-endings-20261222: answers do not match the listening page')
+for question_id, ruling in answers.items():
+    if OPENINGS_ENDINGS[question_id] is None:
+        skipped['openings-endings-20261222:no edge truth'] += 1
+        continue
+    section_id, section_type, part = OPENINGS_ENDINGS[question_id]
+    # 1112 and 1346 were heard to open mid-prayer and mid-sentence, so their starts go later, to the next whole sentence.
+    add('openings-endings-20261222', ruling, run=ruling['run'], edge=ruling['edge'], output='sermon' if section_id is None else 'section',
+        section_id=section_id, section_type=section_type, heard=ruling['cut'], expect='inward' if ruling['choice'] == 'neither' else 'keep',
+        # The capture of 1212 holds older section bounds, which put the start a second further into the same quiet, inside the clip heard.
+        heard_range=[ruling['cut'], 884.362] if question_id == '1212-talk-start' else None)
+    if part is not None:
+        records[-1]['part'] = {'section_id': part}
+
+# The same day, on 1073's talk: "Don't we want to drop 'do please sit down'?" A line that only seats people is no part of the
+# item after it.
+records.extend([
+    {**reopened(1073, 'start', 646.01, 'inward', 'opens on "Do please sit down."', section_id=1709), 'ruled_at': '2026-12-22T14:55:00Z', 'answer_source': 'operator'},
+])
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'

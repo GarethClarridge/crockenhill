@@ -6,12 +6,15 @@ namespace Tests\Feature\Security;
 
 use App\Models\Sermon;
 use App\Services\Media\Audio\SermonTranscriptReader;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class LogSanitizationTest extends TestCase
 {
+    use RefreshDatabase;
+
     /**
      * Verify that Log Sanitization is applied to user-controlled or dynamic data
      * in core services. This test ensures the SanitizesLogData trait is correctly

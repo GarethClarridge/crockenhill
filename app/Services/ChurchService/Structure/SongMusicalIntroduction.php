@@ -175,7 +175,7 @@ final class SongMusicalIntroduction
             $first = $window;
         }
 
-        if ($count < self::MINIMUM_WINDOWS || $first === null || $first['start'] >= $start) {
+        if ($count < self::MINIMUM_WINDOWS || $first['start'] >= $start) {
             return null;
         }
 
