@@ -15,12 +15,15 @@ use App\Services\Public\SermonRepository;
 use App\Services\Public\SitemapService;
 use App\Services\Sermon\SermonExposurePolicy;
 use App\Sitemap\SermonSitemapPresenter;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class SitemapServiceTest extends TestCase
 {
+    use RefreshDatabase;
+
     private SitemapService $service;
 
     protected function setUp(): void

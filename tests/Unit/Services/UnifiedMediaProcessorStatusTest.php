@@ -7,11 +7,14 @@ namespace Tests\Unit\Services;
 use App\Models\MediaProcessingLog;
 use App\Services\Processing\UnifiedMediaProcessor;
 use App\Services\Sermon\LivestreamSegmentationService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class UnifiedMediaProcessorStatusTest extends TestCase
 {
+    use RefreshDatabase;
+
     #[Test]
     public function can_handle_does_not_resolve_livestream_services(): void
     {

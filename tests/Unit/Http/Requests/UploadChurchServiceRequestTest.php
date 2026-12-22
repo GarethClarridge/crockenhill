@@ -7,6 +7,7 @@ namespace Tests\Unit\Http\Requests;
 use App\Enums\ApiTokenAbility;
 use App\Http\Requests\UploadChurchServiceRequest;
 use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Validator;
 use PHPUnit\Framework\Attributes\Test;
@@ -15,6 +16,8 @@ use Tests\TestCase;
 
 class UploadChurchServiceRequestTest extends TestCase
 {
+    use RefreshDatabase;
+
     private function makeRequest(?User $user = null, ?string $bearerToken = null): UploadChurchServiceRequest
     {
         $request = UploadChurchServiceRequest::create('/', 'POST');
