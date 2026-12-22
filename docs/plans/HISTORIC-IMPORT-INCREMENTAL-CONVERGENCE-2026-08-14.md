@@ -178,7 +178,8 @@ follow-up is scheduled for 22 December at 22:38 UTC after the observation window
    pages and audio routes, feeds, sitemap, guest access, origin and CDN delivery and privacy,
    release journal, editing guard and production errors. Record the outcome before lifting
    the hold. If checks fail or evidence is missing, keep the hold and investigate. This
-   decision is independent of the local review and next-batch work.
+   decision is independent of the local review and next-batch work. What to push once it lifts,
+   and in what order, is at the top of [pending production actions](PROD-ACTIONS-PENDING.md).
 
 #### Earlier readiness findings
 

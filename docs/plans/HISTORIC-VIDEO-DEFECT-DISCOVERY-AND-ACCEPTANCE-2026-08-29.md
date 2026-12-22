@@ -3403,8 +3403,9 @@ first, then one batch.
 - `ad0afc162`: spoken items start and end on their own whole words (G24, E35).
 - `b2a45deea`: the service MP3 keeps the recording's own time across holes in the sound (G25).
 
-The ruling check is clean (1,605). **Owed before these are pushed:** the full suite. Its last run (13,318 tests)
-was before `b2a45deea`; since then only the 114 related tests have run.
+The ruling check is clean (1,605). The full suite has since passed with all three (13,325 tests, one skipped, at
+`895b156f5`), so nothing is owed before they are pushed. They go in the second push listed in
+[pending production actions](PROD-ACTIONS-PENDING.md).
 
 **3. Better source files (G26).** All 448 finished runs were compared with every other copy of the service.
 
