@@ -20,9 +20,10 @@ touched `.env` or production data. It is a running list, not a complete audit.
 
 ## How to use this index
 
-**Historic import, 20 December.** Start with the [readiness audit and completion checklist](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16).
-The last video round is closed. Check production and catalogue differences first.
-The December review recount supersedes earlier backlog figures. No further whole-video pass.
+**Historic import, 21 December.** [Six services are published on production](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16).
+Keep production on `86aaca642` until the observation ends on 22 December at 22:37 UTC and its
+checks pass. Do not push or merge to master before then.
+Weekly processing remains paused. No further whole-video pass.
 
 **Post-round service review (2026-12-09).** The [service review backlog plan](SERVICE-REVIEW-BACKLOG-2026-12-09.md) owns the weekly pipeline and workbench changes to bring the local backlog of 1,948 attention entries below 100 outstanding human decisions. Its follow-on, [remove the old item sync](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md), routes livestream runs and admin saves through the evidence projector so that no new item is written without evidence.
 
@@ -170,8 +171,8 @@ changed hashes invalidate dependent checks.
 
 | Order | Plan | Verified status | Next independently useful slice |
 |---|---|---|---|
-| H0 | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Programme authority. Final video round closed 12-09; recuts complete 12-20. **12-20: pipeline frozen (G22); 2003–13 audio archive deferred (G21).** No production apply or release yet; weekly remains paused. | §0.4 step 2 (21 December). Six recording-only replays passed, 11 held. Manual replay passed for 1011 on aligned plans. Signed round closeout and release restored 689, and corrected 703 as evening, on copies; a seven-service signed batch also passed. Screen 82 candidates individually. Hold mismatched review bases, transfer hashes and Email lineage. |
-| M0 | [Architectural maintainability delivery](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | Not started; immediate safety lane and post-G9 permanent-core lane are explicitly separated. **AM15 (cut planner) planned 2026-11-11** from a code review of how services are split into talks and songs; nothing built | Record D1-D6; AM2 timing and AM3 log-rotation tests can start independently; AM15.0's plan snapshot (tests only) can land before the last-round freeze |
+| H0 | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Six 2024 evenings applied, closed out and published on production, 21 December. Observation ends 22 December 22:37 UTC. 703 held for real review. G21 and G22 stand; weekly remains paused. | Close the observation and lift the deployment hold (§0.4). Then the [import review](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan): part B after this batch, part C before any pipeline-made replacement, part D before the bulk rounds. |
+| M0 | [Architectural maintainability delivery](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | AM3 Delivery 1 landed 12-21, and Delivery 1b (logs that outlast a release) blocks the second historic round. The rest is not started; immediate safety lane and post-G9 permanent-core lane are explicitly separated. **AM15 (cut planner) planned 2026-11-11** from a code review of how services are split into talks and songs; nothing built | Record D1-D6; AM3 Delivery 1b, including scheduled output and retention across replacement; AM2 timing tests can start independently; AM15.0's plan snapshot (tests only) can land before the last-round freeze |
 | H1 | [Sentry error tracking](SENTRY-ERROR-TRACKING.md) | Optional; not installed; dependency approval required | If approved, install/configure errors-only capture; sequence caught terminal processing reporting after architecture AM8 |
 | M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2.1/WP6.1 done; other items open; level 8 | WP2's small fail-closed/config/signature fixes plus the computed-call structural guard |
 | M2 | [Simplification closeout](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md) | Only R13/R14/R15 remain; R8/R12 delegated | Start R13 measurement and fold the five flat suites in parallel |

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support;
 
 use OpenAI\Responses\Chat\CreateResponse;
+use OpenAI\Responses\Responses\CreateResponse as StructuredResponse;
 
 /**
  * A completion plus the service tier that actually produced it.
@@ -15,11 +16,14 @@ use OpenAI\Responses\Chat\CreateResponse;
  * do — the same class of defect as the client's hardcoded "Request rate limit has been exceeded."
  * that cost a day of misdiagnosis on 2026-09-02. Carrying the tier back with the response is the
  * cheapest way to keep the telemetry true.
+ *
+ * @template T of CreateResponse|StructuredResponse
  */
 final readonly class OpenAiTieredResponse
 {
+    /** @param T $response */
     public function __construct(
-        public CreateResponse $response,
+        public CreateResponse|StructuredResponse $response,
         public ?string $serviceTier,
         public bool $fellBackFromFlex,
     ) {}

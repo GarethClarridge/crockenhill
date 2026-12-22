@@ -299,6 +299,8 @@ class SermonAnalysisService implements SermonAnalysisInterface
     /**
      * Execute AI analysis request via OpenAI SDK.
      *
+     * @return OpenAiTieredResponse<CreateResponse>
+     *
      * @throws Exception|ErrorException|\TypeError
      */
     private function executeAiRequest(string $prompt, string $model, string $processingId): OpenAiTieredResponse

@@ -65,7 +65,7 @@ jobs:
       # restored cache only skips files unchanged since a run with the same Pint
       # version (composer.lock) and configuration (pint.json).
       - name: Restore Pint cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: .pint-cache
           key: pint-${{ runner.os }}-${{ hashFiles('composer.lock', 'pint.json') }}-${{ github.sha }}

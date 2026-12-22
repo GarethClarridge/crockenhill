@@ -6,6 +6,8 @@ namespace App\Support;
 
 use Illuminate\Support\Facades\Log;
 use OpenAI\Responses\Chat\CreateResponse;
+use OpenAI\Responses\Responses\CreateResponse as StructuredResponse;
+use OpenAI\Responses\Responses\CreateResponseUsage as StructuredResponseUsage;
 
 class OpenAiUsageLogger
 {
@@ -25,7 +27,7 @@ class OpenAiUsageLogger
      * reported the configured value after a fallback would misstate what was bought.
      */
     public static function log(
-        CreateResponse $response,
+        CreateResponse|StructuredResponse $response,
         string $operation,
         string $requestedModel,
         ?string $processingId = null,
@@ -48,7 +50,7 @@ class OpenAiUsageLogger
             'effective_reasoning_effort' => $requestedReasoningEffort === null
                 ? null
                 : OpenAiChatPayload::effectiveReasoningEffort($requestedModel, $requestedReasoningEffort),
-            'service_tier' => $serviceTier ?? config('openai.service_tier'),
+            'service_tier' => ($response instanceof StructuredResponse ? $response->serviceTier : null) ?? $serviceTier ?? config('openai.service_tier'),
             ...$usage,
             ...self::headroom($response),
         ]);
@@ -63,7 +65,7 @@ class OpenAiUsageLogger
      *
      * @return array{remaining_requests: int|null, request_limit: int|null, remaining_tokens: int|null, token_limit: int|null}
      */
-    private static function headroom(CreateResponse $response): array
+    private static function headroom(CreateResponse|StructuredResponse $response): array
     {
         $meta = $response->meta();
 
@@ -82,22 +84,33 @@ class OpenAiUsageLogger
      *
      * @return array{input_tokens: int, cached_input_tokens: int, output_tokens: int, reasoning_tokens: int, total_tokens: int}|null
      */
-    public static function extractUsage(CreateResponse $response): ?array
+    public static function extractUsage(CreateResponse|StructuredResponse $response): ?array
     {
-        if ($response->usage === null) {
+        $usage = $response->usage;
+        if ($usage === null) {
             return null;
         }
 
+        if ($usage instanceof StructuredResponseUsage) {
+            return [
+                'input_tokens' => $usage->inputTokens,
+                'cached_input_tokens' => $usage->inputTokensDetails->cachedTokens,
+                'output_tokens' => $usage->outputTokens,
+                'reasoning_tokens' => $usage->outputTokensDetails->reasoningTokens,
+                'total_tokens' => $usage->totalTokens,
+            ];
+        }
+
         return [
-            'input_tokens' => $response->usage->promptTokens,
-            'cached_input_tokens' => $response->usage->promptTokensDetails === null
+            'input_tokens' => $usage->promptTokens,
+            'cached_input_tokens' => $usage->promptTokensDetails === null
                 ? 0
-                : $response->usage->promptTokensDetails->cachedTokens,
-            'output_tokens' => $response->usage->completionTokens ?? 0,
-            'reasoning_tokens' => $response->usage->completionTokensDetails === null
+                : $usage->promptTokensDetails->cachedTokens,
+            'output_tokens' => $usage->completionTokens ?? 0,
+            'reasoning_tokens' => $usage->completionTokensDetails === null
                 ? 0
-                : ($response->usage->completionTokensDetails->reasoningTokens ?? 0),
-            'total_tokens' => $response->usage->totalTokens,
+                : ($usage->completionTokensDetails->reasoningTokens ?? 0),
+            'total_tokens' => $usage->totalTokens,
         ];
     }
 }

@@ -8,10 +8,11 @@ use Illuminate\Support\Facades\Log;
 use OpenAI\Exceptions\ErrorException;
 use OpenAI\Exceptions\RateLimitException;
 use OpenAI\Responses\Chat\CreateResponse;
+use OpenAI\Responses\Responses\CreateResponse as StructuredResponse;
 use Throwable;
 
 /**
- * Sends a chat completion on the flex tier and re-sends it on the default tier when OpenAI has no
+ * Sends a completion on the flex tier and re-sends it on the default tier when OpenAI has no
  * flex capacity for it.
  *
  * Flex trades response time and *availability* for Batch API pricing, and OpenAI refuses a flex
@@ -48,9 +49,12 @@ class OpenAiFlexFallback
     private const FlexUnavailableCode = 'flex_unavailable';
 
     /**
-     * @param  array<string, mixed>  $payload  the chat payload, already normalised by {@see OpenAiChatPayload}
-     * @param  callable(array<string, mixed>): CreateResponse  $send
+     * @template T of CreateResponse|StructuredResponse
+     *
+     * @param  array<string, mixed>  $payload
+     * @param  callable(array<string, mixed>): T  $send
      * @param  string  $operation  the usage-log operation label, so a 429 line names the caller
+     * @return OpenAiTieredResponse<T>
      */
     public static function send(array $payload, callable $send, string $operation): OpenAiTieredResponse
     {

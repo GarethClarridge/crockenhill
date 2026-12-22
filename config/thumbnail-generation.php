@@ -22,6 +22,12 @@ return [
         'min_video_duration' => env('THUMBNAIL_MIN_DURATION', 420),
     ],
 
+    'frame_review' => [
+        // Opt in before sending video stills to OpenAI.
+        'enabled' => env('THUMBNAIL_FRAME_REVIEW_ENABLED', false),
+        'model' => env('THUMBNAIL_FRAME_REVIEW_MODEL', 'gpt-6-luna'),
+    ],
+
     'processing' => [
         'memory_limit' => env('THUMBNAIL_MEMORY_LIMIT', '512M'),
         'temp_disk' => env('THUMBNAIL_TEMP_DISK', 'local'),

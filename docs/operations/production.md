@@ -14,7 +14,11 @@ Single-server Docker Compose (`docker-compose.prod.yml`):
 - **mysql** (8.0) and **redis** (7, AOF-persisted — it holds the queue).
 
 Named volumes persist storage, temp-upload space (`app-temp` — the disk-pressure bottleneck for
-large livestream uploads), logs, MySQL, and Redis data.
+large livestream uploads), original uploads, historic quarantine, logs, MySQL, and Redis data.
+
+`app-historic-quarantine` (`storage/app/private/historic-quarantine`, added 2026-12-21) holds imported
+historic media until it is published. It is private, owned by `www` with mode 700, and has no second
+copy by decision (ruling C2).
 
 `app-livestream` (`storage/app/livestream`) holds the **original uploaded recordings**
 (`livestream/temp/{uuid}.ext`) and is permanent. `app-temp` does not cover it: only the original
@@ -26,7 +30,12 @@ changes (compose mount, compose declaration, `Dockerfile` `mkdir`, `entrypoint.s
 directions.
 
 **Removed 2026-07-25:** `app-private` (`storage/app/private`). Children's-talk assets and
-section-publication preview clips now live on the sermon disk in Spaces, so nothing writes there.
+section-publication preview clips moved to the sermon disk in Spaces, so nothing wrote there then.
+**That is no longer true.** The historic import keeps its default staging folder, ledger and closeout
+evidence there. Only the quarantine folder is mounted: the rest is lost at each release, and the parent
+folder belongs to root, so `www` cannot create anything in it. Follow
+[action 12](../plans/PROD-ACTIONS-PENDING.md#12-prepare-the-container-for-the-first-historic-batch)
+until the [planned mount](../plans/HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan) ships.
 The named volume is not deleted by a deploy — remove the orphan on the host with
 `docker volume rm crockenhill_app-private` once a post-removal deploy is up. It is verified empty
 (see the archived children's-talk storage plan, WP1).
@@ -69,6 +78,11 @@ that the `ScheduleCheck` health check verifies.
 
 - `/health` — spatie/laravel-health dashboard, admin-only. Checks run via the scheduled
   `health:check` every 5 minutes (results for not-due checks show as `skipped` — expected).
+- Logs: `docker compose … logs app` shows Laravel, PHP, Nginx, the scheduler and Horizon since
+  2026-12-21, up to 3 × 50 MB. A release replaces the container and deletes them, so save them first
+  if you need them. Log lines from scheduled commands and `exec` commands are not included.
+  `app-logs` still holds the files written before that date. The fix is
+  [AM3 Delivery 1b](../plans/ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#delivery-1b--keep-logs-through-a-release).
 - Error tracking: **not yet installed**; `docs/plans/SENTRY-ERROR-TRACKING.md` is the plan.
 - One outstanding one-time task: `docs/operations/horizon-staging-smoke-test.md`.
 

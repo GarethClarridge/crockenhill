@@ -1,6 +1,6 @@
 # Architectural Maintainability Delivery Plan
 
-> **Status (2026-08-12): approved planning document; implementation not started.** Verified against
+> **Original scope (2026-08-12).** Verified against
 > `ac1468b47` and the active plan set on 2026-08-12. Immediate safety packages AM1–AM5 and AM11 may
 > proceed when their named maintainer decisions are recorded. Permanent processing refactors AM8–AM10
 > wait until the historic programme's **closeout** unless one of its round gates proves one is
@@ -19,11 +19,12 @@
 > ([video plan §4.1](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#41-current-processing-work)).
 > It needs AM-D5 and AM-D6 from the maintainer.
 >
-> **AM3 Delivery 1 blocks the first historic production round.** Historic FR-D7
-> accepted rotating logs as the operation record in place of Sentry, but AM3's finding is that
-> `storage/logs/laravel.log` does not rotate at all. The rounds' only accepted monitoring control
-> is therefore unbuilt. AM3 Delivery 1 is not free-running infrastructure work and must land before
-> the first RG-B round.
+> **AM3 Delivery 1 landed on 2026-12-21 (`86aaca642`), before the first six-service apply, but logs
+> still do not outlast a release and scheduled command output is not captured.**
+> Historic FR-D7 accepted rotating logs as the operation record in place of Sentry, so the rounds
+> need logs that last through a round and its review. The first round saves them by hand
+> ([action 12](PROD-ACTIONS-PENDING.md#12-prepare-the-container-for-the-first-historic-batch)).
+> [Delivery 1b](#delivery-1b--keep-logs-through-a-release) must land before the next round.
 >
 > **Human authority required:** the maintainer must decide original-recording retention (AM-D1), normal
 > rollback policy (AM-D2), the supported runtime matrix (AM-D3), and whether live Shadow mode remains useful
@@ -139,7 +140,7 @@ a soak, observation window or waiting period that silently blocks everything dow
 | AM0 | Baseline, decisions and invariant test homes | S | — |
 | AM1 | Original recordings have archive/restore or finite-retention proof | L | AM-D1 |
 | AM2 | Queue/subprocess/overlap timing contradictions are impossible | M | — |
-| AM3 | Every production log stream has proved bounded rotation | M | **Delivery 1 blocks the historic operation window (FR-D7)** |
+| AM3 | Every production log stream has proved bounded rotation and outlasts a release | M | Delivery 1 landed 2026-12-21. **Delivery 1b (retention, scheduled command output) blocks the second historic round (FR-D7)** |
 | AM4a | New migrations cannot couple to app code or silently mix DDL/DML | S | — |
 | AM4b | Normal rollback is schema-compatible by construction | L | AM-D2 |
 | AM5 | One SSR/reactive document-head contract | M | Before Site Search Delivery 1 |
@@ -340,7 +341,28 @@ in the ordered chain.
 
 ## AM3 — Bounded production logs
 
-**Review finding:** the historic operation accepted rotating logs as its live record, but the
+**21 December 2026 — Delivery 1 deployed, acceptance incomplete.** `86aaca642`
+forces Laravel `errorlog`, directs PHP errors to stderr, and routes Nginx, Scheduler
+and Horizon through Supervisor streams. The production cross-file test and deployment
+passed. Live checks confirmed the cached channel, PHP destination, scheduler and Horizon
+lines, health requests and Docker `json-file` limits (3 × 50 MB). These are size limits.
+They do not guarantee a retention period or preservation across replacement.
+
+The review reproduced a gap in an isolated container. The scheduler process emits lines
+but individual scheduled commands can send output to `/dev/null`, including cleanup
+diagnostics. A job exit code does not prove its error text survived. Docker also omits
+`exec` output, and container removal can lose logs even on failed deployments. The
+first round kept command output, audit reports and a ledger copy separately. Retain the
+old log volume. **Do not carry out Delivery 2's removal steps on this evidence.**
+
+Before the next round, test failing scheduled commands as well as web and worker requests.
+Evaluate a production stack combining retained daily files and `errorlog`, explicitly
+route scheduled errors, and verify the retention budget through a replacement and rollback.
+Preserve bounded `docker logs --since … --tail …` extracts privately before replacement.
+Capture both streams and preserve the command exit status when using `tee` for import
+commands. Reconcile Delivery 2 with the chosen retention design before removing any mount.
+
+**Original review finding (before the December deployment):** the historic operation accepted rotating logs as its live record, but the
 production log files are not bounded the way that acceptance assumes. Docker's JSON-file rotation
 (`max-size: 50m`, `max-file: 3`) covers stdout/stderr only, which today means Nginx and PHP-FPM.
 
@@ -369,13 +391,9 @@ This package owns transport, rotation and retention. The Sentry plan remains an 
 observability layer for event capture, privacy scrubbing and alerts. If Sentry is installed later,
 it consumes AM8's final exception owner.
 
-**Historic final-readiness FR-D7 accepted "rotating logs as the operation record" in place of
-Sentry. This package's finding is that the accepted control does not yet exist.** FR-D7's premise
-must not be cited as evidence that logging is settled — it is the thing AM3 has to make true.
-Sentry is still not an import gate, because FR-D7 declined it on its own merits; but the
-alternative FR-D7 chose is unbuilt, so **AM3 Delivery 1 is a prerequisite of the historic
-operation**, not free-running infrastructure work. See the loop-back note in the historic
-final-readiness plan's FR-D7 entry.
+FR-D7 accepted rotating logs as the operation record in place of Sentry. Delivery 1
+was required before production apply. Keep the remaining retention checks open until
+there is evidence for each producer and the full review period.
 
 ### Delivery 1 — redirect new logs, retain the old volume
 
@@ -394,7 +412,33 @@ final-readiness plan's FR-D7 entry.
 6. Keep the `app-logs` mount for this first release so old evidence is not made inaccessible during
    the transport change.
 
+**Landed 2026-12-21 (`86aaca642`)** for steps 1–4 and 6. Laravel, PHP, Nginx, the scheduler and Horizon
+write to Docker's log, which rotates at 3 × 50 MB. Web and Horizon messages were confirmed to arrive
+in a test container. Step 5 is open.
+
+### Delivery 1b — keep logs through a release
+
+**Added 2026-12-21** (import review IR7). Docker deletes a container's log with the container, so every
+release, and every rollback after a failed one, discards the record. Two streams never reach
+Docker at all:
+
+- Log lines from scheduled commands. Laravel's scheduler sends each command's output to
+  `/dev/null`, and `errorlog` writes to that same output (reproduced). The media clean-up jobs are
+  among them.
+- Anything run through `docker compose exec`, including every import command.
+
+1. Start with a failing test that a scheduled command's log line and an `exec` command's log line both
+   reach a file under `storage/logs`.
+2. In production, log to both `errorlog` and rotating daily files on the existing `app-logs` volume,
+   with a set retention (30 days suggested). Docker keeps the live view and the files keep the record.
+3. Write PHP, Nginx and supervisor output from the outgoing container to the host in
+   `scripts/release.sh` before the swap, and keep a bounded number of those files.
+4. *Done when* a log line from each producer can still be read after a release and after a rollback.
+
 ### Delivery 2 — verify rotation and contract the old mount
+
+**On hold since 2026-12-21.** Steps 2 and 3 assume nothing needs `storage/logs`. Delivery 1b keeps it in
+use, so rework this delivery to prove rotation of the daily files instead of removing the mount.
 
 1. Operator: generate identifiable application, PHP, Scheduler and Horizon test lines; prove each is
    present through `docker logs` and rotates under the configured limit.
