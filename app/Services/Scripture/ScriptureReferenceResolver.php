@@ -280,7 +280,7 @@ class ScriptureReferenceResolver
                 }
             }
 
-            $chapters = $passage->from()->book()->number() === $passage->to()->book()->number()
+            $chapters = $passage->from()->book()->positionInCanon() === $passage->to()->book()->positionInCanon()
                 ? range($passage->from()->chapter(), $passage->to()->chapter())
                 : [$passage->from()->chapter()];
 
@@ -370,7 +370,7 @@ class ScriptureReferenceResolver
                 $before += $verse->book()->versesInChapter($chapter);
             }
 
-            return $verse->book()->number() * 100_000 + $before + $verse->verse();
+            return $verse->book()->positionInCanon() * 100_000 + $before + $verse->verse();
         };
 
         return array_values(array_map(static fn (BiblePassage $passage): array => [$ordinal($passage->from()), $ordinal($passage->to())], $this->parse($reference)));
@@ -441,8 +441,8 @@ class ScriptureReferenceResolver
     {
         return array_values(array_map(
             static fn (BiblePassage $passage): array => [
-                $passage->from()->integerNotation(),
-                $passage->to()->integerNotation(),
+                $passage->from()->integerNotationCanonOrder(),
+                $passage->to()->integerNotationCanonOrder(),
             ],
             $this->parse($reference)
         ));

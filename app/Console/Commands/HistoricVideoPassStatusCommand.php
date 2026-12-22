@@ -115,7 +115,7 @@ class HistoricVideoPassStatusCommand extends Command
                 $from = $since === null ? null : Carbon::parse($since);
                 $performanceReport = $performance->report($operation, $itemKeys, $from);
 
-                if ($usageLogs !== [] && $from !== null) {
+                if ($usageLogs !== []) {
                     $prices = json_decode((string) @file_get_contents((string) $priceSnapshot), true, flags: JSON_THROW_ON_ERROR);
                     $performanceReport['cost'] = $cost->report(
                         $usageLogs,

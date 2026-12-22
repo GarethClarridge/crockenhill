@@ -212,7 +212,7 @@ trait ReviewsServiceSections
         $this->resetValidation(["sectionEdits.{$sectionId}.*", "speakerEdits.{$sectionId}.*"]);
         $edits = $this->sectionEdits;
         $end = $edits[$sectionId]['end_time'] ?? null;
-        if (is_string($end) && str_contains($end, ':')) {
+        if (isset($edits[$sectionId]) && is_string($end) && str_contains($end, ':')) {
             $edits[$sectionId]['end_time'] = (string) (ServiceTimestamp::parse($end) ?? $end);
         }
 

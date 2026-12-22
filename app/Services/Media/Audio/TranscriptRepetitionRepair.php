@@ -111,7 +111,7 @@ class TranscriptRepetitionRepair
                 fn (float $start, float $end): ?ChurchServiceTranscript => $local === null ? null : $this->decode($log, $local, $start, $end),
             );
         } finally {
-            if ($isDownloaded && is_string($local)) {
+            if ($isDownloaded) {
                 $this->storage->cleanupTempFile($local);
             }
         }

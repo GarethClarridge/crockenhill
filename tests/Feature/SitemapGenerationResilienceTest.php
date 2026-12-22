@@ -19,7 +19,8 @@ use Tests\TestCase;
 
 /**
  * Scheduled sitemap generation must not read stale flexible caches (O46) and
- * must replace the live file atomically (O47) — see docs/issues/README.md.
+ * must replace the live file atomically (O47) — see
+ * docs/archived-plans/OPEN-ISSUES-TRACKER-2026-12-22.md.
  */
 class SitemapGenerationResilienceTest extends TestCase
 {

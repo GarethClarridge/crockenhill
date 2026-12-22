@@ -1,3 +1,8 @@
+# Upload size limit: diagnosis
+
+> **Archived 2026-12-22.** The work is [#1397](https://github.com/GarethClarridge/crockenhill/issues/1397). This is the original diagnosis, kept as evidence.
+> The three 2 GB limits were still in the repository on that date.
+
 Production rejects any upload over 2 GB, and Livewire's upload JavaScript silently swallows the rejection, leaving the UI stuck on "Validating file..." forever. Your livestream files are presumably over 2 GB; my small test file uploaded through the production pipeline without a hitch, which is what isolated the size limit as the trigger.
 
 The full chain

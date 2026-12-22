@@ -36,7 +36,7 @@ Bold type, flat colour, square shapes and movement that never gets in the way of
 - **Warm, not chatty.** "Join us for tea, coffee, homemade cakes and scones."
 - **Times** are written `10:30am`; ranges take an en dash: `11:00–12:00`. Days are written in full:
   "Thursdays", "Wednesdays in term time".
-- **Sentence case** everywhere except small labels, which are uppercase.
+- **Sentence case** everywhere, including small labels.
 - **The three statements** (Worshipping God, Strengthening believers, Proclaiming Jesus Christ to
   all) organise content into services, things for believers and things open to everyone.
 - **Show the Bible at the centre rather than announcing it.** Use the open Bible and its ribbon as
@@ -112,7 +112,7 @@ standalone notices. For the website, apply these rules in order.
 
 | Ground | Text | Accent | Used for |
 | --- | --- | --- | --- |
-| `black` | `white` | `gold-500` | Wordmark, hero fallback, welcome, section dividers |
+| `black` | `white` | `gold-500` | Wordmark, hero fallback, welcome |
 | `teal-800` | `cream` | `gold-500` | The house ground: general information, what to expect, calls to action |
 | `teal-900` | `cream` | `gold-500`, `teal-500` (large) | Header, footer, deep panels |
 | `ink` | `cream` | `gold-500`, `teal-500`, `crimson-500` | Groups, studies, columns of detail |
@@ -120,10 +120,11 @@ standalone notices. For the website, apply these rules in order.
 | `crimson-800` | `cream` | `gold-500`, `rose-300` (large) | Special and seasonal services (Christmas, Easter) |
 | `crimson-500` | `ink` | `cream` (shapes) | Notices that need attention |
 | `coral-800` | `cream` | `gold-500` | Hospitality (Coffee Cup) |
+| `coral-500` | `ink` | `cream`, `gold-500` (decorative shapes only) | Shared meals (Men's Curry Night) |
 | `damson-800` | `cream` | `gold-500`, `damson-500` (large) | Social events, refreshments |
 | `teal-500` | `ink` | `gold-500` and `coral-500` (decorative shapes only) | Children and families |
 | `moss-800` | `cream` | `gold-500` | Schedules and dates |
-| `gold-500` | `ink` | `cream` (shapes) | Wayfinding, practical signs |
+| `gold-500` | `ink` | `cream` (shapes) | Wayfinding, practical signs, section dividers |
 | `paper` / `white` | `ink` | `teal-700`, `crimson-800` | Long reading, editorial pages |
 | any 100 tint | its 800 / 900 | — | Quiet web surfaces: callouts, badges, filter chips |
 
@@ -186,40 +187,43 @@ Use `stone-600` for essential public field boundaries on white or paper.
 ## A5. Type
 
 One family: **Montserrat**, variable weights 100–900, roman and italic, self-hosted woff2. Contrast
-comes from weight, never from a second typeface.
+comes from size, weight and colour, never from a second typeface.
 
-- **Headlines are heavy and tight:** 800–900, letter-spacing −0.03 to −0.045em, line-height
-  0.92–1.05.
-- **Light italic is the counterpoint:** 300 italic for the first word of a two-part headline
-  ("*Next* **Sunday**", "*Concise* **Theology**").
-- **Labels:** 700, uppercase, letter-spacing 0.22em, small.
+- **Headlines are heavy and tight:** 800, letter-spacing −0.03em, line-height 0.92–1.05. Set the
+  whole headline in one weight.
+- **Italic is for titles** of talks, books and series, and for stress in prose. Don't use it, or a
+  light weight, to decorate a headline.
+- **Labels:** 700, sentence case, letter-spacing −0.01em, smaller than the text they introduce.
 - **Body text:** 500 with line-height 1.5–1.6. Montserrat is wide, so public prose is at
   least 18px. Use 600–700 for short descriptions on coloured grounds.
 - **Times and key details:** 800, often in the accent colour; use `font-feature-settings: 'tnum' 1`
   for columns of times.
 - Use `text-wrap: balance` on headings and `text-wrap: pretty` on short paragraphs.
+- **Leave room for the words.** Keep a date or a time on one line, don't leave a short word alone
+  on a last line, and check that nothing is cut off when text is 15% larger. Some phones enlarge
+  it by that much.
 
 | Style | Web size | Weight | Line-height | Tracking |
 | --- | --- | --- | --- | --- |
 | wordmark | 72px (min 44px on phones) | 800 | 0.98 | −0.035em |
-| display | 96px (min 48px) | 900 | 0.92 | −0.045em |
+| display | 96px (min 48px) | 800 | 0.94 | −0.03em |
 | headline | 56px (min 36px) | 800 | 1.02 | −0.03em |
-| headline-light | 56px (min 36px) | 300 italic | 1.02 | −0.02em |
 | title | 32px (min 26px) | 800 | 1.1 | −0.02em |
 | detail | 28px | 800 | 1.1 | −0.01em |
 | lead | 22px | 600 | 1.35 | 0 |
 | body | 18px | 500 | 1.6 | 0 |
 | small | 15px | 500 | 1.45 | 0 |
-| label | 14px | 700 uppercase | 1.2 | 0.22em |
+| label | 16px | 700 | 1.2 | −0.01em |
 
 Use `clamp()` between the phone minimum and the desktop size. Projector scale (1920px stage):
-headline 130–360, key details 60–150, body 44–76, labels 34–40.
+headline 130–360, key details 60–150, body 44–76, labels 50, secondary lines 34–38.
 
 ## A6. Shape and motif
 
 - **Square corners.** Blocks, panels, cards, buttons and inputs are rectangles. The only round
   things are circles: dots, discs, markers, avatars.
 - **Solid blocks** of colour that wipe in, sit behind text as a highlight, or stand as columns.
+  Each of the three statements sits in its own block, as wide as its words.
 - **Rules:** 5px solid lines above a block of text or between rows.
 - **The chevron field:** thin zigzag lines at low opacity drifting behind the wordmark. Use it as a
   quiet texture on `black` or `teal-900`. It replaces the low-poly teal pattern.
@@ -257,6 +261,10 @@ Motion is part of the identity, but it must never make text harder to read.
   objects, sine in-out for slow loops.
 - **Durations:** 0.7–1.2s for reveals on the projector; under 0.6s on the web. Ambient loops run
   for 2–8s.
+- **Words arrive with the picture, not after it.** On the projector, aim for every word to be in
+  place within about two seconds.
+- **Don't repeat a loop's opening screen partway through.** People take it as the end and stop
+  watching. Section dividers list the three statements on gold, without the church name.
 - **Once revealed, text stays still.** Only background shapes keep moving.
 - **No** fades as the main idea, no flashing, no parallax on scroll.
 - Respect `prefers-reduced-motion`: show the finished state with no movement.
@@ -515,7 +523,7 @@ rows, on `teal-800` or `moss-800`.
 ### Tables (admin)
 
 - Wrapper `overflow-x-auto`; table `min-w-full divide-y divide-gray-200`.
-- Header `bg-gray-50`, label style (`text-xs uppercase tracking-[0.22em] font-bold`).
+- Header `bg-gray-50`, `text-sm font-bold`, sentence case.
 - Row hover `hover:bg-gray-50`. Badges use the A4 tint/text pairs, square.
 
 ## B7. Interaction
@@ -558,7 +566,7 @@ action + filters + table. No colour grounds, no reveals.
 ## B10. Why
 
 - **One typeface.** The wordmark and the notices are Montserrat. A single family keeps the site,
-  notices and print visibly one church, and weight alone gives enough hierarchy.
+  notices and print visibly one church, and size and weight give enough hierarchy.
 - **18px body.** Start with Montserrat 500 at 18px and 1.6 line-height for public prose.
   Check the result with older readers and adjust weight and spacing if needed.
 - **Flat colour instead of texture and gradients.** It projects well, prints well, matches the
@@ -667,9 +675,9 @@ before accepting new baselines and update the status note, frontend skill and ga
 ```blade
 <section class="bg-cbc-teal-800 text-cbc-cream">
   <div class="mx-auto max-w-5xl px-6 py-16 sm:px-12">
-    <p class="text-sm font-bold uppercase tracking-[0.22em] text-cbc-gold-500">Sundays</p>
+    <p class="text-base font-bold tracking-[-0.01em] text-cbc-gold-500">Sundays</p>
     <h2 class="mt-2 text-[clamp(2.25rem,5vw,3.5rem)] font-extrabold leading-[1.02] tracking-[-0.03em]">
-      <span class="font-light italic">Come</span> and see
+      Come and see
     </h2>
     <p class="mt-4 max-w-xl text-lg font-semibold">Morning service at 10:30am, evening service at 6:00pm.</p>
     <x-button link="/community/sunday-mornings" variant="feature" size="lg" class="mt-8">Plan your visit</x-button>
@@ -683,7 +691,7 @@ On white or paper, the offset outline uses teal. Adapt it to the surrounding sur
 
 ```blade
 <a href="{{ $url }}" wire:navigate class="block bg-cbc-coral-800 p-10 text-cbc-cream focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-cbc-teal-700">
-  <p class="text-sm font-bold uppercase tracking-[0.22em] text-cbc-gold-500">Coffee Cup</p>
+  <p class="text-base font-bold tracking-[-0.01em] text-cbc-gold-500">Coffee Cup</p>
   <h3 class="mt-2 text-3xl font-extrabold tracking-[-0.02em]">Tea, coffee and cake</h3>
   <p class="mt-4 text-xl font-extrabold text-cbc-gold-500">Thursdays <span aria-hidden="true">●</span> 11:00–12:00</p>
 </a>

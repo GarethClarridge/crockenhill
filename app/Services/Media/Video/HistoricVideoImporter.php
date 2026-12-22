@@ -267,9 +267,7 @@ class HistoricVideoImporter
             $plannedKeys = $stagingContext instanceof HistoricStagingContext
                 ? $this->plannedJobKeys($item, $stagingContext, $noConcat)
                 : [];
-            $ownRuns = $plannedKeys === []
-                ? collect()
-                : $this->preferredOwnRunsForJobKeys($plannedKeys, $this->ownRunsForJobKeys($plannedKeys));
+            $ownRuns = $this->preferredOwnRunsForJobKeys($plannedKeys);
             $resumedKeys = $ownRuns->isEmpty()
                 ? []
                 : $this->completedOwnJobKeys($plannedKeys, $ownRuns);
@@ -526,7 +524,7 @@ class HistoricVideoImporter
         }
 
         if ($reportPath !== null) {
-            $this->writeReport($reportPath, $metrics, $decisions);
+            $this->writeReport($reportPath, $metrics, array_values($decisions));
         }
 
         return $metrics;
@@ -615,7 +613,7 @@ class HistoricVideoImporter
             $services[$item['service']->value] = true;
         }
 
-        if ($dates === [] || $services === []) {
+        if ($dates === []) {
             return [];
         }
 
@@ -1652,11 +1650,16 @@ class HistoricVideoImporter
      * currently running replacement.
      *
      * @param  list<string>  $plannedJobKeys
-     * @param  Collection<int, MediaProcessingLog>  $runs
      * @return Collection<int, MediaProcessingLog>
      */
-    private function preferredOwnRunsForJobKeys(array $plannedJobKeys, Collection $runs): Collection
+    private function preferredOwnRunsForJobKeys(array $plannedJobKeys): Collection
     {
+        if ($plannedJobKeys === []) {
+            return new Collection;
+        }
+
+        $runs = $this->ownRunsForJobKeys($plannedJobKeys);
+
         return collect($plannedJobKeys)
             ->map(function (string $jobKey) use ($runs): ?MediaProcessingLog {
                 return $runs
@@ -2002,7 +2005,7 @@ class HistoricVideoImporter
 
     /**
      * @param  ImportMetrics  $metrics
-     * @param  list<array{decision: string, label: string, work_item_tag?: string, processing_id?: string}>  $decisions
+     * @param  list<array{decision: string, label: string, work_item_tag?: string, processing_id?: string, detail?: string}>  $decisions
      */
     private function writeReport(string $path, array $metrics, array $decisions): void
     {

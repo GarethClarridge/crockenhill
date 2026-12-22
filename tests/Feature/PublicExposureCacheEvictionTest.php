@@ -21,7 +21,7 @@ use Tests\TestCase;
  * Exposure transitions must evict warm public caches immediately: TTL
  * freshness is fine for ordinary edits, but a hidden or deleted media URL
  * must not keep being published from a stale cached model until the stale
- * window closes (issues O40/O41 in docs/issues/README.md).
+ * window closes (O40/O41 in docs/archived-plans/OPEN-ISSUES-TRACKER-2026-12-22.md).
  */
 class PublicExposureCacheEvictionTest extends TestCase
 {

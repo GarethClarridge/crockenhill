@@ -7,15 +7,41 @@ they touch `.env.production` or production data rather than the repository.
 it begins with the speaker-identification items and should be added to as further
 deploy-time actions arise. Tick items off here when they are done, with the date.
 
-**2026-12-21 incumbent recovery rehearsed.** Temporary downtime is acceptable.
+**2026-12-21 — production hold until the observation ends.** Six evenings are published and 689
+is back online. Keep production at `86aaca642` until 22 December 22:37 UTC and passing checks.
+Do not push, merge to master, redeploy, roll back, migrate, change the service cutoff or
+recreate the container. When the hold lifts and the operator says go, push exactly
+`git push origin e52ad2ac6:master`, not the branch tip: the local commits after it change how
+sermons are cut, and the full suite has not run on them. See [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16)
+for the exact membership, operation, evidence paths and remaining sequence. Weekly restart
+and publication are separate decisions. The action list below still applies.
+
+**This round.** The four passages were fetched, signing is active and the two phase approvals
+were retired. Cached configuration already supplied the correct approval path. Passing a
+replacement environment variable to `docker exec` alone would not update cached config.
+Run import and release commands as `www`. The private parent is root-owned. The ledger
+directory was provisioned for apply. Check the closeout directory and sitemap permissions
+before proceeding. Preserve Docker logs before container replacement, capture command output
+privately and copy the ledger and closeout evidence to the host after closeout.
+
+**After publication.** Persist `storage/app/private/historic-staging`, `historic-convergence`
+and `historic-import` independently of the app container. Test ownership and recovery across
+replacement. Only `historic-quarantine` has a dedicated volume today. Retain the separate
+host transfer and local originals until custody and recovery are verified. Check the copy
+off-site before treating the volume as backed up. Address the
+[AM3 logging gaps](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am3--bounded-production-logs)
+before another round.
+
+**Earlier 21 December rehearsals.** Temporary downtime is acceptable.
 Sermon 689 recovered on an isolated copy through signed video round closeout and
 separate signed release; corrected 703 (morning to evening, X10) passed the same route, and
 so did a seven-service batch (five creates, 689, 703) under one operation and one release.
-Fetch missing Scripture passages with `--apply` before the window. Prepare the exact historic_video manifest binding up front
+For future rounds fetch missing Scripture passages with `--apply` before the window.
+Prepare the exact `historic_video` manifest binding up front
 alongside both bundles. Check sitemap writability before release. If publication
 commits before a sitemap failure, inspect the journal before retrying the same
-authorisation. Verify public routes and CDN audio afterwards. The 82 candidates
-still require individual screening and exact batch approval. The separate Palm Sunday replay left all 704 existing rows
+authorisation. Verify public routes and CDN audio afterwards. All 82 candidates were screened.
+Only 689 entered the first production batch. The review for 703 was simulated. The separate Palm Sunday replay left all 704 existing rows
 unchanged. For manual reviews, including a plan-only item confirms it in the final order.
 Preserve unverified plans separately. Run the Scripture passage preflight
 on every exact media bundle before the window. See [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16).
@@ -203,7 +229,13 @@ page in admin (or copy the files to `…/talks.webp`).
 
 ## 8. Archive every production sermon media file before any re-cut (audio-only service plan Q3a)
 
-**Status:** not started · **Urgency:** before any re-cut of a public sermon is published
+**Status:** partial, 21 December 2026. Complete before publishing a re-cut.
+The original 689 MP3 was retrieved from the CDN before apply and remains at
+`storage/scratch/readiness-860ecf558/2024-01-07-pm.mp3` (15,568,762 bytes, SHA-256
+`f045222cbebee0489e041c46eae353ab4dfa63cc1b4f8cc0bab4dbd74e9e78ad`).
+It matches the pre-apply census. Preserve it with its original path
+`legacy/sermons/2024-01-07-pm.mp3` in the verified archive. This local copy and the
+matching 703 sample do not establish complete archive coverage.
 
 Re-cutting replaces a sermon's published audio. The 2014–2020 recordings exist only on production, and
 production's copies of every other year are not proven to match the local archive. Take a listing of every
@@ -305,6 +337,85 @@ reverse order and a re-run of an old run (D1). Dependency container IDs unchange
 deploy and a rollback (D2). A forced failed check promoting nothing, plus five-run timings
 before and after (D4). A previous image starting with registry access disabled (D5). A failed
 backup, a failed post-swap canary and a confirmed rollback against the migrated schema (D6).
+
+---
+
+## 12. Prepare the container for the first historic batch
+
+**Status:** first batch published 2026-12-21; step 10 remains · **Urgency:** before the next deploy
+
+Reasons and evidence: findings IR3–IR9 and IR11 in the
+[import review](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan).
+These steps were written before the first apply, which programme §0.4 records as it was run. Later
+rounds use the same steps until part B of that plan ships.
+
+```bash
+cd /srv/crockenhill
+set -o pipefail
+dc() { docker compose -f docker-compose.prod.yml --env-file .env.production --env-file releases/running.env "$@"; }
+private=/var/www/html/storage/app/private
+```
+
+1. **Hold releases.** In GitHub Actions, check that no Deploy run is in progress, then disable the
+   Deploy workflow. Do not run Rollback, migrate or change `CHURCH_SERVICES_PUBLIC_FROM`. If the
+   operation was prepared under an earlier release, prepare it again.
+2. **Find where the transfer is landing.** If `df` shows `overlay`, the files are in the container
+   layer and vanish when the container is replaced, so keep the local copies. Check the file
+   hashes, and that staging plus quarantine will leave at least 8 GB free for the next deploy.
+
+   ```bash
+   dc exec -T app php artisan config:show filesystems.disks.historic_staging.root
+   dc exec -T app df -h <that folder> "$private/historic-quarantine"
+   ```
+
+3. **Create the ledger and evidence folders for `www`.** Then check that `www` can read every
+   staged file and write the sitemap. The `find` should print nothing.
+
+   ```bash
+   dc exec -T -u root app install -d -m 700 -o www -g www "$private/historic-convergence" "$private/historic-import"
+   dc exec -T -u www app find <staging folder> ! -readable
+   dc exec -T -u www app test -w public && echo "sitemap writable"
+   ```
+
+4. **Take the round dump and test-restore it.** The approval accepts any text as the backup receipt,
+   so record the dump's name, SHA-256 and restore result in it. Archive 689's production original
+   (the part of item 8 this batch needs).
+5. **Block ingress:** `import:ingress block --operation=<id> --reason=<why> --by=<you>`. Avoid admin
+   edits until step 7 is done.
+6. **Run every import command as `www` and keep its output.** Start with the dry run. Creating the
+   service rows and converging them each need their own signed approval, passed as below. The plan
+   expires an hour after the dry run unless you set `--expires-at`.
+   **Leave both `-e` options out of every other command.** Where the approval is set but not used, it
+   freezes sermon writes, so publishing would refuse.
+
+   ```bash
+   dc exec -T -u www -e APP_CONFIG_CACHE=/tmp/none.php \
+     -e HISTORIC_IMPORT_PRODUCTION_APPROVAL=<approval path inside the container> \
+     app php artisan <command> 2>&1 | tee -a <log on the host>
+   ```
+
+7. **After the apply**, expect "Services applied: 6" and no "held" lines. Run the exact audit and the
+   replay. Then run `media:cleanup-unpublished-section-assets --dry-run`, which should list nothing from this
+   batch (IR11). Release ingress (`import:ingress release --operation=<id>`), then run the closeout: exact
+   closeout refuses while ingress is blocked.
+8. **Copy the ledger and evidence off the container** after the apply, after closeout and after
+   publication. Without the ledger, `--resume` cannot tell which services are done.
+
+   ```bash
+   dc cp "app:$private/historic-convergence" <host folder>/
+   dc cp "app:$private/historic-import" <host folder>/
+   dc logs --no-color app > <host folder>/app.log
+   ```
+
+9. **Publish with the separately signed release.** Check 689's old link, page, API and audio. If only the
+   sitemap step failed, inspect the journal, then retry the same authorisation.
+10. **Lift the hold.** Copy anything still needed out of the container, then enable the Deploy workflow
+    and run it on `master`. Delete the staging copy before uploads resume, since they need 20 GB free.
+
+**Before weekly processing restarts**, also check two settings with `config:show`.
+`media-processing.service_structure.transcription_service` must name the real provider, not `mock`.
+`media-processing.storage.service_artifact_disk` should be empty. If it is `service_artifacts`, its
+default folder has the same ownership and persistence faults (IR4).
 
 ---
 

@@ -11,6 +11,7 @@ use App\Traits\DetectsStorageType;
 use App\Traits\RequiresFfmpeg;
 use App\Traits\SanitizesLogData;
 use FFMpeg\Coordinate\TimeCode;
+use FFMpeg\Filters\Audio\SimpleFilter;
 use FFMpeg\Format\Audio\Mp3;
 use FFMpeg\Media\Video;
 use Illuminate\Support\Facades\Log;
@@ -29,6 +30,14 @@ class AudioCompressionService
     use DetectsStorageType;
     use RequiresFfmpeg;
     use SanitizesLogData;
+
+    /**
+     * Where the recording holds no sound at all, silence goes in, so the MP3 keeps the recording's own time. MP3 has no gaps:
+     * without this FFmpeg joins the sound either side, and every later word is timed early against the video it is cut from.
+     * 1332's lost 4.8 s at a damaged spot, and a service joined from several files a little at each join. Holes under 0.05 s
+     * are left to add up to that before they are filled.
+     */
+    private const string KEEP_RECORDING_TIME = 'aresample=async=1:min_hard_comp=0.05:first_pts=0';
 
     private string $tempDisk;
 
@@ -106,7 +115,9 @@ class AudioCompressionService
             $format->setAudioKiloBitrate($config['bitrate']);
             $format->setAudioChannels($config['channels']);
 
-            $video->clip(TimeCode::fromSeconds($startTime), TimeCode::fromSeconds($duration))->save($format, $processingPath);
+            $clip = $video->clip(TimeCode::fromSeconds($startTime), TimeCode::fromSeconds($duration));
+            $clip->addFilter(new SimpleFilter(['-af', self::KEEP_RECORDING_TIME]));
+            $clip->save($format, $processingPath);
 
             // CRITICAL: Immediately check if FFmpeg actually created the file
             if (! file_exists($processingPath)) {

@@ -105,7 +105,6 @@ class HistoricRunIdentityCorrection
             : null;
 
         $duplicateExclusion = $duplicate instanceof MediaProcessingLog
-            && $duplicateOperation instanceof HistoricImportOperation
             && ! $duplicate->isExcluded()
             ? $this->exclusion->inspect(
                 $duplicateOperation,

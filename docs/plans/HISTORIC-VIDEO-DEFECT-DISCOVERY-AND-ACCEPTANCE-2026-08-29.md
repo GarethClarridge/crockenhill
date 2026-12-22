@@ -1,6 +1,12 @@
 # Historic Video Defect Discovery and Acceptance Plan
 
-**20 December 2026.** The last video round closed on 9 December. Start at
+**22 December 2026: start at [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22).** Every sermon and talk edge was listened to, the
+faults are fixed in code (committed locally, not pushed), and better source files are built for 54 services.
+Nothing has been re-cut or re-processed. **Next is a trial of six services; the operator said not yet.**
+
+**21 December 2026.** The local processing round closed on 9 December. Six automatic evening
+services are now published on production. Exact audit passed 6/6. Keep 703 out pending real
+review. Hold deployment on `86aaca642` until 22 December 22:37 UTC. For closeout and publication see
 [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16) and §4.0 below.
 Only named repairs remain in scope. Earlier pre-freeze instructions are historical.
 Weekly processing remains paused. No release is authorised.
@@ -182,12 +188,14 @@ these 57 plus 60 outside historic operations. Do not add the two lists together.
 - [ ] Check the remaining **55 review stops** against prior decisions and current membership
   via §4.8. There are 32 sermon composition, 17 ensemble, 3 section content holds,
   2 structure validation and 1 multiple-block case. These overlap section questions.
-- [x] 1332 remains recorded as an extraction failure. The §4.8 source ruling stands.
-  Keep the earlier cut and do not retry.
+- [x] 1332 remains recorded as an extraction failure. **Superseded 12-22 (G24, G26):** a whole local
+  recording was found, so 1332 gets a new run from it in the [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22) batch. Keep the
+  earlier cut until then and do not retry the old source.
+- [ ] Finish the [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22) batch: trial of six, then the rest. Not authorised yet.
 - [ ] Work through current in-scope holds via §4.8, then W15 and §§4.3–4.6 for acceptance.
   Recheck the [service inventory](SERVICE-REVIEW-BACKLOG-2026-12-09.md) after each group.
-  Do not repeat W14. The separate audio archive is deferred (register G21); no pipeline
-  changes except under G22.
+  Do not repeat W14. The separate audio archive is deferred (register G21). The pipeline
+  freeze is lifted (G27).
 
 ### 4.1 Current processing work
 
@@ -3358,7 +3366,8 @@ finding here as F6 onwards, with the run that showed it. After each answer, chec
 and its outputs with `historic-import:verify-output-generations`.
 
 **Dispositions recorded 12-09.**
-- **1332 — source defect, earlier cut kept (do not retry).** The only recording of the 14 Mar 2021 service (a
+- **1332 — source defect, earlier cut kept (do not retry). Superseded 12-22: this was not the only recording
+  ([§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22)).** The only recording then known of the 14 Mar 2021 service (a
   YouTube-backup webm) has a 4.76 s hole in its audio at 2,993 s from corrupt data in the file. All three attempts
   ended 4.77 s short, so a retry fails the same way, and the timing check was right to refuse (sound would run 5 s
   behind the picture after that point). Sermon 1257's existing cut is sound: video 2,055.47 s, audio 2,055.50 s; an
@@ -3378,12 +3387,86 @@ and its outputs with `historic-import:verify-output-generations`.
 **Done when:** the inbox holds no historic run except recorded dispositions; each finding is fixed or disposed
 of; 1332 (retry or accept the short source) and 1305 (single-run re-extract) are settled.
 
+### 4.9 Edge faults, better sources and the one re-cut batch (2026-12-22)
+
+**State.** Fixes committed on local `master`, not pushed. Source files built and checked. Nothing re-cut,
+re-processed or dispatched. **The operator was asked for the trial on 12-22 and said not yet.** Rulings:
+register G23–G26, K24, K25, E34, E35, A7.
+
+**1. What the listening audit found.** Every start, end and join of the 648 finished sermons and talks was
+listened to by an audio model and flagged ones rechecked against the source. **62 recordings have words lost,
+clipped or stray** (53 sermons, 9 talks); 8 more are uncertain. The operator chose which kinds to fix, all fixes
+first, then one batch.
+
+**2. What is fixed in code** (local commits after `e52ad2ac6`):
+- `7a31182b0`: a spoken start waits for the dropped word before it to stop sounding (G23).
+- `ad0afc162`: spoken items start and end on their own whole words (G24, E35).
+- `b2a45deea`: the service MP3 keeps the recording's own time across holes in the sound (G25).
+
+The ruling check is clean (1,605). **Owed before these are pushed:** the full suite. Its last run (13,318 tests)
+was before `b2a45deea`; since then only the 114 related tests have run.
+
+**3. Better source files (G26).** All 448 finished runs were compared with every other copy of the service.
+
+| Group | Services | New source |
+|---|---:|---|
+| A. First half missing: the run used only the sermon clip | 43 mornings | 40 are camera clips the importer joins itself; 3 (1066, 1372, 1011) are one converted file each |
+| B. YouTube's copy skips words inside the sermon | 10 | One mended file each: the camera's recording over the skips, YouTube's for the songs |
+| B. 1332, 14 March 2021 | 1 | The local 1080p recording |
+
+- **Group B's losses.** 118 skips, 226 s in all, inside finished sermons and talks: 1185 57.7 s, 1203 45.5, 1129 32.4,
+  1164 28.4, 1133 24.6, 18430 22.2, 1167 7.2, 1135 5.1, 1118 1.7, 1100 1.4. YouTube closes up a dropped stream, so
+  words vanish with no silence to show it.
+- **Files.** 160 files, 60.2 GB, at `/Volumes/Staging/HistoricWork/better-sources-20261222/Services/`. That folder may hold
+  only listed recordings. The draft manifest is `storage/scratch/better-sources-20261222/manifest-draft.json`, rule
+  `better-sources-g26-20261222`, **not in force**; never edit the frozen manifest in place.
+- **Checks passed.** Copies match by SHA-256. All 40 joins keep every packet, with sound in place. The 13 built files
+  keep sound in place, picture and sound agree to a frame, and in the ten mended ones the words at the longest skips are back.
+  The importer's own dry run has not been done; it needs the operator's go.
+- **Left out.** 1142's 10:05 clip (practice), 1172's 12:11 clip (after the service) and 1372's two greeting videos
+  (order unknown). 1055 has a separate ten-minute opening clip; it is outside the 43 and not built.
+- **Hand-set times.** The seven on these services carry over (`hand-set-times-carried.json`).
+
+**4. The batch.** Groups A and B are new runs. Group C is about 95 runs re-cut from the same source with the fixes,
+hand-set times, K24, K25 and noise removal turned off where it silenced words (952, 1229). Separately, 33 recordings
+would change content, not only edges. Two of them (1183, 18431) are in group A; compare each of the rest with
+its finished file before cutting. Per-run detail is in
+`BATCH-PLAN.md`, `batch-notes.md` and `HANDOVER.md` in `storage/scratch/edge-fixes-20261222/`.
+
+- [x] Fix the faults; build and check the sources.
+- [ ] Operator's go for the trial and its spend.
+- [ ] Save the old runs' titles, speaker names and review answers. `historic-import:retire-run` deletes the old
+  sermon record, and nothing carries over by itself. Prove this on 1132 before the other five.
+- [ ] Trial of six, heard by the operator: 1132, 1187, 1185, 1332, 1049 and 1308.
+- [ ] Price the whole batch from the trial. Known so far: about $0.10 a service for structure draws. The K16 votes
+  (about 90 sermons) and other calls are not priced.
+- [ ] Repeat the replay behind group C (two small changes came after it), prepare edge evidence and K16 answers, then
+  judge the 17 faults that had no plan or an unknown ending (`line_up.py`).
+- [ ] The rest of the batch, then compare every output with the finished file it replaces.
+
+**5. Not known.** 177 services use a YouTube copy with no camera file over the sermon, so skips there cannot be checked.
+Of the 51 that could be, 11 skip, mostly between November 2023 and April 2025, so that is not a fair sample. Skips
+during the songs of the ten mended services cannot be seen either.
+
+**Custody.** Both scratch folders and a bundle of the three local commits are copied to
+`/Volumes/Staging/crockenhill-edge-listening-backup-20261222/`. No recording on Sonnics was deleted or changed.
+
+**Two Sonnics folders were renamed on 12-22 (operator), because the old names hid real recordings.** Older documents
+use the old names. Every file kept its place inside, size and date, and each folder has a `READ ME FIRST.txt`.
+
+| Old name | New name | Holds |
+|---|---|---|
+| `_Rejected` | `_OtherServiceRecordings` | 510 files: the other clips of over 100 services, from the 31 July sort |
+| `Services Quarantine` | `_OtherServiceRecordings-2026-08-26` | 11 recordings that overlap another of the same service |
+
+Do not move clips from them into `Services/`: the importer refuses a root holding unlisted recordings.
+
 ## 5. Go/no-go
 
 | Decision | Recorded status / next evidence |
 |---|---|
 | Last-round readiness | Superseded by the 9 December closure. Use §4.0 for remaining work. |
-| Processing | **12-09: the last round is finished and closed (166 completed, 48 held, 1332 failed); no further corpus-wide dispatch. Held runs are answered through the routine review pages (§4.8); repairs on named runs only (§4.6).** Earlier: November round and named repairs closed. K19 reach-back built and ruled 11-06, not yet applied; it and the other later built fixes need the measured routes and output checks above. No new dispatch authority. |
+| Processing | **12-09: the last round is finished and closed (166 completed, 48 held, 1332 failed); no further corpus-wide dispatch. Held runs are answered through the routine review pages (§4.8); repairs on named runs only (§4.6).** **12-22: the named repairs are the [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22) batch; its trial, spend and dispatch are not authorised.** Earlier: November round and named repairs closed. K19 reach-back built and ruled 11-06, not yet applied; it and the other later built fixes need the measured routes and output checks above. No new dispatch authority. |
 | Content acceptance | Incomplete. Recheck the earlier ten stale main generations against current hashes; other coverage, content and editorial obligations are in the audit ledger. The old 21-container-path incident is resolved, not an outstanding loss. |
 | Production convergence and delivery | Fresh programme census, rehearsal and destination verification still required. |
 | Public release | No batch authorised; programme §8 owns the separate act. |

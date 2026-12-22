@@ -471,8 +471,8 @@ class ServiceStructureEnsembleRulingApplier
      *   1269). Both are true: the inner answer says the passage is a reading and the whole
      *   reading includes it, so the whole one honours it and the inner answer settles nothing.
      *
-     * Claims are taken in key order, never answer order, so the outcome cannot follow which
-     * answer came first.
+     * All the items inside a section are taken out of it together, from the last to the first, so
+     * the outcome follows neither which answer came first nor the answers' keys, which are random.
      *
      * @param  array<string, array<string, mixed>>  $current
      * @param  array<string, true>  $alreadyAbsent
@@ -481,7 +481,6 @@ class ServiceStructureEnsembleRulingApplier
     private function reconcileNestedClaims(array $current, array $alreadyAbsent): array
     {
         $claims = $this->claims($current, $alreadyAbsent, []);
-        ksort($claims, SORT_STRING);
         $honoured = [];
 
         foreach ($claims as $key => $inner) {
@@ -501,43 +500,36 @@ class ServiceStructureEnsembleRulingApplier
         $changed = [];
         $resumed = [];
 
-        foreach (array_keys($claims) as $outerKey) {
-            foreach ($claims[$outerKey] as $index => $section) {
-                foreach ($claims as $key => $inner) {
-                    if ($key === $outerKey || $inner === []) {
-                        continue;
-                    }
-
-                    $start = min(array_map(static fn (ServiceStructureSection $item): float => $item->startTime, $inner));
-                    $end = max(array_map(static fn (ServiceStructureSection $item): float => $item->endTime, $inner));
-
-                    if (! $this->strictlyWraps($section, $start, $end)
-                        || array_any($inner, static fn (ServiceStructureSection $item): bool => $item->type === $section->type)) {
-                        continue;
-                    }
-
+        foreach ($claims as $outerKey => $outer) {
+            foreach ($outer as $index => $section) {
+                foreach (array_reverse($this->spansInside($section, array_diff_key($claims, [$outerKey => true]))) as [$start, $end]) {
                     $side = $this->sideHoldingScope($section, $start, $end, $current[$outerKey]['scope'] ?? []);
 
-                    if ($side !== null) {
-                        // The sermon-start rule decides where a sermon begins, never that it ends at an
-                        // item inside it: 1148's preacher carried on for four minutes after Revelation 5.
-                        // The part after the item stays a sermon part, which the join makes a continuation.
-                        if ($section->type === ServiceSectionType::Sermon
-                            && abs($side[0] - $section->startTime) <= self::RULING_EDGE_TOLERANCE
-                            && $section->endTime - $end > self::RULING_EDGE_TOLERANCE) {
-                            $resumed[$outerKey][] = $section->withTimes($end, $section->endTime, ['The sermon resumes after an item of its own inside it.']);
-                        }
+                    if ($side === null) {
+                        break;
+                    }
 
-                        $section = $section->withTimes($side[0], $side[1], ['Adjusted around an operator ruling.']);
-                        $claims[$outerKey][$index] = $section;
-                        $changed[$outerKey] = true;
+                    $keepsStart = abs($side[0] - $section->startTime) <= self::RULING_EDGE_TOLERANCE;
+
+                    // The sermon-start rule decides where a sermon begins, never that it ends at an
+                    // item inside it: 1148's preacher carried on for four minutes after Revelation 5.
+                    // The part after the item stays a sermon part, which the join makes a continuation.
+                    if ($section->type === ServiceSectionType::Sermon && $keepsStart && $section->endTime - $end > self::RULING_EDGE_TOLERANCE) {
+                        $resumed[$outerKey][] = $section->withTimes($end, $section->endTime, ['The sermon resumes after an item of its own inside it.']);
+                    }
+
+                    $section = $section->withTimes($side[0], $side[1], ['Adjusted around an operator ruling.']);
+                    $changed[$outerKey][$index] = $section;
+
+                    if (! $keepsStart) {
+                        break;
                     }
                 }
             }
         }
 
-        foreach ($resumed as $key => $parts) {
-            $claims[$key] = [...$claims[$key], ...$parts];
+        foreach ($changed as $key => $sections) {
+            $claims[$key] = [...array_replace($claims[$key], $sections), ...($resumed[$key] ?? [])];
         }
 
         $resolutions = [];
@@ -572,6 +564,47 @@ class ServiceStructureEnsembleRulingApplier
         }
 
         return array_filter($claims, static fn (array $sections): bool => $sections !== []);
+    }
+
+    /**
+     * The stretches of a section that other answers settled as items of another type, in time order.
+     * Items that touch or overlap are one stretch, since nothing of the section is left between them.
+     *
+     * @param  array<string, list<ServiceStructureSection>>  $others
+     * @return list<array{0: float, 1: float}>
+     */
+    private function spansInside(ServiceStructureSection $section, array $others): array
+    {
+        $inside = [];
+
+        foreach ($others as $items) {
+            if ($items === []) {
+                continue;
+            }
+
+            $start = min(array_map(static fn (ServiceStructureSection $item): float => $item->startTime, $items));
+            $end = max(array_map(static fn (ServiceStructureSection $item): float => $item->endTime, $items));
+
+            if ($this->strictlyWraps($section, $start, $end)
+                && ! array_any($items, static fn (ServiceStructureSection $item): bool => $item->type === $section->type)) {
+                $inside[] = [$start, $end];
+            }
+        }
+
+        sort($inside);
+        $spans = [];
+
+        foreach ($inside as [$start, $end]) {
+            $last = array_key_last($spans);
+
+            if ($last !== null && $start - $spans[$last][1] <= self::RULING_EDGE_TOLERANCE) {
+                $spans[$last][1] = max($spans[$last][1], $end);
+            } else {
+                $spans[] = [$start, $end];
+            }
+        }
+
+        return $spans;
     }
 
     /** Whether a section holds the span inside it and is longer than it by more than a snap. */

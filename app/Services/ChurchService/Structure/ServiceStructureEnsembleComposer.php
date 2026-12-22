@@ -275,7 +275,7 @@ class ServiceStructureEnsembleComposer
                 $variants[] = [$claim];
             }
 
-            [$variants, $cores] = $this->withUncitedVariantsMerged(array_values($variants), $context);
+            [$variants, $cores] = $this->withUncitedVariantsMerged($variants, $context);
             $supported = count($group);
             $absent = $validVotes - $supported;
             $order = array_keys($variants);
