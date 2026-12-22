@@ -183,9 +183,12 @@ the window closed passed on 22 December (item 4 below).
    container's logs, `historic-import` and `historic-convergence`, so they were saved first,
    with the encrypted release record, to `predeploy-20261222/` there and in
    `/srv/crockenhill/historic-six-1ce67/` on the host. All 420 staged files match the host's
-   `assets/`. **Fix before the next batch:** the four historic workers are held because they cannot
-   write to `historic-staging`. What to push, and in what order, is at the top of
-   [pending production actions](PROD-ACTIONS-PENDING.md).
+   `assets/`. The first push (`e52ad2ac6`) went live at 23:14 UTC and the same route, delivery and
+   privacy checks passed again. As expected, that deploy removed `historic-staging`,
+   `historic-import` and `historic-convergence` from the container, and the four historic workers
+   wait until staging exists again. **Before the next batch,** make the folders persistent (IR4,
+   #1406) and put the saved convergence ledger and evidence back. What to push next is at the top
+   of [pending production actions](PROD-ACTIONS-PENDING.md).
 
 #### Earlier readiness findings
 

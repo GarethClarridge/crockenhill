@@ -11,9 +11,9 @@ deploy-time actions arise. Tick items off here when they are done, with the date
 in two steps, so a fault is easier to trace. Before each one, save the container's logs and the
 unmounted import folders if they hold anything new, because a deploy deletes them.
 
-1. `git push origin e52ad2ac6:master`, not the branch tip. The operator said go on 22 December.
-   Retarget #1389 to `master` first, or GitHub will not mark it merged.
-2. The tip of local `master`, once the first deploy is healthy and the operator says go. It adds the 22 December changes
+1. **Done 22 December, 23:14 UTC:** `e52ad2ac6` is live and healthy. Its seven pull requests are
+   marked merged.
+2. The tip of local `master`, once the operator says go. It adds the 22 December changes
    to how sermons are cut, the CommonMark security fix (#1395), Symfony 8 mail and HTTP (#1377,
    #1378), Bible parser 3.0 (#1379), and Laravel 13.49 with the other package updates (#1376,
    #1385). At `895b156f5` the full suite (13,325 tests, one skipped), Dusk (76) and PHPStan
