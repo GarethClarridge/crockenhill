@@ -84,14 +84,23 @@ The order is in GitHub issues, not here: [P1 now](https://github.com/GarethClarr
 [P3 later](https://github.com/GarethClarridge/crockenhill/issues?q=is%3Aopen+is%3Aissue+label%3AP3).
 A plan with no open issue is not scheduled.
 
+Each plan's issues are linked from its row below. The two largest plans have several:
+
+- **Historic import:** the first batch ([#1396](https://github.com/GarethClarridge/crockenhill/issues/1396)), fixes before the second ([#1406](https://github.com/GarethClarridge/crockenhill/issues/1406)), the remaining batches
+  ([#1407](https://github.com/GarethClarridge/crockenhill/issues/1407)), weekly processing ([#1409](https://github.com/GarethClarridge/crockenhill/issues/1409)), older transcripts ([#1420](https://github.com/GarethClarridge/crockenhill/issues/1420)) and removing the import tools
+  ([#1434](https://github.com/GarethClarridge/crockenhill/issues/1434)). The deferred 2003–2013 audio recordings are [#1419](https://github.com/GarethClarridge/crockenhill/issues/1419).
+- **Architecture:** AM1 [#1408](https://github.com/GarethClarridge/crockenhill/issues/1408), AM4a [#1429](https://github.com/GarethClarridge/crockenhill/issues/1429), AM5 [#1410](https://github.com/GarethClarridge/crockenhill/issues/1410), AM6 [#1430](https://github.com/GarethClarridge/crockenhill/issues/1430), AM7 [#1425](https://github.com/GarethClarridge/crockenhill/issues/1425),
+  AM8–AM10 and AM15 [#1431](https://github.com/GarethClarridge/crockenhill/issues/1431), AM11 [#1415](https://github.com/GarethClarridge/crockenhill/issues/1415), AM12 [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422), AM13 [#1423](https://github.com/GarethClarridge/crockenhill/issues/1423) and AM14 [#1435](https://github.com/GarethClarridge/crockenhill/issues/1435).
+  AM3's remaining work is part of [#1406](https://github.com/GarethClarridge/crockenhill/issues/1406).
+
 ### What each piece waits for
 
 These are technical dependencies, not priorities.
 
 - **Newcomer path** ([#1400](https://github.com/GarethClarridge/crockenhill/issues/1400)) and **site search** both change the header. Do one, then the other. Neither owns
   a header refactor.
-- **Site search:** architecture AM5 first, then Delivery 1, then the complete `/search` page with its
-  header entry. Each release is usable without embeddings or a new dependency.
+- **Site search:** architecture AM5 ([#1410](https://github.com/GarethClarridge/crockenhill/issues/1410)) first, then Delivery 1 ([#1411](https://github.com/GarethClarridge/crockenhill/issues/1411)), then the complete `/search`
+  page with its header entry ([#1412](https://github.com/GarethClarridge/crockenhill/issues/1412)). Each release is usable without embeddings or a new dependency.
 - **Song search:** exact scripture-reference search and curated theme browsing come before any
   semantic infrastructure. The song familiarity picker follows its list and detail pages ([#1371](https://github.com/GarethClarridge/crockenhill/issues/1371)).
 - **Visual consolidation:** the style guide's migration order (§B11) follows the public header and page
@@ -99,8 +108,10 @@ These are technical dependencies, not priorities.
 - **Shared semantic layer:** the song plan owns the generic embedding foundation; song semantic
   search and sermon semantic indexing build on it independently. Site Search Delivery 1 must exist
   before the sermon archive switches its `q` ranking branch.
-- **Optional, or waiting for a decision:** OBS sidecar Phase 0 evaluation, GA5 Measurement Protocol,
-  newcomer photographs (N3) and weekly content (N4).
+- **Waiting for a decision, so no issue yet:** GA5 Measurement Protocol, newcomer photographs (N3) and
+  weekly content (N4).
+- **Issues that start with a decision:** Sentry ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)), live captions ([#1421](https://github.com/GarethClarridge/crockenhill/issues/1421)) and how long to keep
+  original recordings ([#1408](https://github.com/GarethClarridge/crockenhill/issues/1408)).
 
 Search/semantic backfills may launch against the current admitted corpus. Historic completion is
 not a launch dependency: as import rounds land (and finally at historic closeout), rerun
@@ -131,8 +142,8 @@ None of these lanes blocks public product work except where a plan explicitly sa
 ## Active plans
 
 [Deployment improvements](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) covers release safety, CI time, rollback and media
-worker continuity. D1–D6 are live. The rehearsals ([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372)) and the image pins are owed, and D7–D8 have
-not started.
+worker continuity. D1–D6 are live. The rehearsals ([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372), [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422)) and the image pins ([#1422](https://github.com/GarethClarridge/crockenhill/issues/1422)) are
+owed, and D7–D8 have not started ([#1423](https://github.com/GarethClarridge/crockenhill/issues/1423)).
 
 **Historic video:** the [focused video plan](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md)
 owns execution and acceptance; the [rulings register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md) holds
@@ -174,20 +185,20 @@ changed hashes invalidate dependent checks.
 |---|---|---|---|
 | H0 | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Programme authority. Final video round closed 12-09; recuts complete 12-20. **12-20: pipeline frozen (G22); 2003–13 audio archive deferred (G21).** No production apply or release yet; weekly remains paused. | §0.4 step 2 (21 December). Six recording-only replays passed, 11 held. Manual replay passed for 1011 on aligned plans. Signed round closeout and release restored 689, and corrected 703 as evening, on copies; a seven-service signed batch also passed. Screen 82 candidates individually. Hold mismatched review bases, transfer hashes and Email lineage. |
 | M0 | [Architectural maintainability delivery](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | Not started; immediate safety lane and post-G9 permanent-core lane are explicitly separated. **AM15 (cut planner) planned 2026-11-11** from a code review of how services are split into talks and songs; nothing built | Record D1-D6; AM2 timing and AM3 log-rotation tests can start independently; AM15.0's plan snapshot (tests only) can land before the last-round freeze |
-| H1 | [Sentry error tracking](SENTRY-ERROR-TRACKING.md) | Optional; not installed; dependency approval required | If approved, install/configure errors-only capture; sequence caught terminal processing reporting after architecture AM8 |
-| M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2.1/WP6.1 done; other items open; level 8 | WP2's small fail-closed/config/signature fixes plus the computed-call structural guard |
-| M2 | [Simplification closeout](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md) | Only R14/R15 remain; R13 settled 12-10; R8/R12 delegated | Fold in the five flat test suites, starting with the two in [#1373](https://github.com/GarethClarridge/crockenhill/issues/1373) |
+| H1 | [Sentry error tracking](SENTRY-ERROR-TRACKING.md) | Optional; not installed; dependency approval required | If approved, install/configure errors-only capture; sequence caught terminal processing reporting after architecture AM8 ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)) |
+| M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2.1/WP6.1 done; other items open; level 8 | WP2's small fail-closed/config/signature fixes plus the computed-call structural guard ([#1427](https://github.com/GarethClarridge/crockenhill/issues/1427)), then WP3, WP4 and WP7 ([#1428](https://github.com/GarethClarridge/crockenhill/issues/1428)) |
+| M2 | [Simplification closeout](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md) | Only R14/R15 remain; R13 settled 12-10; R8/R12 delegated | Fold in the five flat test suites, starting with the two in [#1373](https://github.com/GarethClarridge/crockenhill/issues/1373), then the other three and R15 ([#1426](https://github.com/GarethClarridge/crockenhill/issues/1426)) |
 | Product | [Google Analytics enhancement](GOOGLE-ANALYTICS-ENHANCEMENT-2026-06-19.md) | GA1-GA4 shipped; GA6 manual; GA5 optional | Register dimensions/key events in GA4; decide GA5 separately |
-| Product | [Talks acceptance and production follow-up](TALKS-AND-SHORT-TALK-DETECTION-2026-09-18.md) | PR1–PR4 recorded landed 09-23/24; separate PR3 evaluation/PR5 transferred to historic work. Implementation history archived 11-06. | Verify remaining visual baselines and production actions; reconcile current talk-type/identity candidates and historic detection acceptance. Do not rebuild the feature from its old plan. |
-| Product | [Service workbench redesign](SERVICE-WORKBENCH-REDESIGN-2026-07-23.md) | A-D shipped; E coverage incomplete. Review questions now have Dusk tests | Delete the orphan partial; add Dusk coverage for editing the plan, Technical processing details and delete confirmation; visual fixture after design refresh |
-| Product | [Design system refresh](DESIGN-SYSTEM-REFRESH-2026-07-20.md) | Not started; mostly superseded 2026-11-17 | Title ordinals ([#1370](https://github.com/GarethClarridge/crockenhill/issues/1370)). The combined [style guide](../design-style-guide.md) §B11 lists the other items that still stand; the migration order there replaces Phases 2–5 |
+| Product | [Talks acceptance and production follow-up](TALKS-AND-SHORT-TALK-DETECTION-2026-09-18.md) | PR1–PR4 recorded landed 09-23/24; separate PR3 evaluation/PR5 transferred to historic work. Implementation history archived 11-06. | Verify remaining visual baselines and production actions; reconcile current talk-type/identity candidates and historic detection acceptance. Do not rebuild the feature from its old plan ([#1414](https://github.com/GarethClarridge/crockenhill/issues/1414)) |
+| Product | [Service workbench redesign](SERVICE-WORKBENCH-REDESIGN-2026-07-23.md) | A-D shipped; E coverage incomplete. Review questions now have Dusk tests | Delete the orphan partial; add Dusk coverage for editing the plan, Technical processing details and delete confirmation; visual fixture after design refresh ([#1424](https://github.com/GarethClarridge/crockenhill/issues/1424)) |
+| Product | [Design system refresh](DESIGN-SYSTEM-REFRESH-2026-07-20.md) | Not started; mostly superseded 2026-11-17 | Title ordinals ([#1370](https://github.com/GarethClarridge/crockenhill/issues/1370)). The combined [style guide](../design-style-guide.md) §B11 lists the other items that still stand; the migration order there replaces Phases 2–5 ([#1413](https://github.com/GarethClarridge/crockenhill/issues/1413)) |
 | Product | [Newcomer UX](NEWCOMER-UX-BACKLOG-2026-07-11.md) | Not started; O19 gate cleared | O17/O20/O21 ([#1368](https://github.com/GarethClarridge/crockenhill/issues/1368)), O19 ([#1369](https://github.com/GarethClarridge/crockenhill/issues/1369)) and O16 ([#1398](https://github.com/GarethClarridge/crockenhill/issues/1398)); none waits for the newcomer page ([#1400](https://github.com/GarethClarridge/crockenhill/issues/1400)) |
-| Product | [Site search](SITE-SEARCH-2026-07-20.md) | Not started; waits for architecture AM5 | Sermon metadata keyword search (Delivery 1), then a complete linked `/search` release |
+| Product | [Site search](SITE-SEARCH-2026-07-20.md) | Not started; waits for architecture AM5 | Sermon metadata keyword search (Delivery 1), then a complete linked `/search` release ([#1411](https://github.com/GarethClarridge/crockenhill/issues/1411), [#1412](https://github.com/GarethClarridge/crockenhill/issues/1412)) |
 | Product | [Song familiarity](SONG-FAMILIARITY-RATING-2026-07-20.md) | Not started; non-blocking default is Occasional | List/detail as one usable release ([#1371](https://github.com/GarethClarridge/crockenhill/issues/1371)); picker badge can follow independently |
-| Product | [Song title curation and OpenLP sync](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) | Planned 2026-09-22; direction revised to one-off local correction and manual SQLite export back to authoritative OpenLP; no data changed | ST1 inventory, ST2 number/identity protection, local cleanup/research, then ST5 verified export and round trip |
-| Product | [Song scripture/theme/semantic search](SONG-SCRIPTURE-AND-THEME-SEARCH-2026-07-20.md) | Not started | Exact tagged scripture search first, then themes; embeddings are a later shared foundation |
-| Product | [Semantic sermon search](SEMANTIC-SERMON-SEARCH-AND-QA-2026-06-18.md) | Not started; old backlog gates cleared | Define/index the already-durable timestamped eligible corpus; do not wait for full archive re-transcription |
-| Product | [OBS transcript reuse](LIVESTREAM-TRANSCRIPT-REUSE-FROM-OBS-2026-06-20.md) | Deferred pending real sidecar evidence | Operational live-caption trial + Phase 0 comparison; app plumbing only after go/no-go |
+| Product | [Song title curation and OpenLP sync](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) | Planned 2026-09-22; direction revised to one-off local correction and manual SQLite export back to authoritative OpenLP; no data changed | ST1 inventory, ST2 number/identity protection, local cleanup/research, then ST5 verified export and round trip ([#1416](https://github.com/GarethClarridge/crockenhill/issues/1416)) |
+| Product | [Song scripture/theme/semantic search](SONG-SCRIPTURE-AND-THEME-SEARCH-2026-07-20.md) | Not started | Exact tagged scripture search first, then themes; embeddings are a later shared foundation ([#1417](https://github.com/GarethClarridge/crockenhill/issues/1417), then [#1418](https://github.com/GarethClarridge/crockenhill/issues/1418)) |
+| Product | [Semantic sermon search](SEMANTIC-SERMON-SEARCH-AND-QA-2026-06-18.md) | Not started; old backlog gates cleared | Define/index the already-durable timestamped eligible corpus; do not wait for full archive re-transcription ([#1418](https://github.com/GarethClarridge/crockenhill/issues/1418)) |
+| Product | [OBS transcript reuse](LIVESTREAM-TRANSCRIPT-REUSE-FROM-OBS-2026-06-20.md) | Deferred pending real sidecar evidence | Operational live-caption trial + Phase 0 comparison; app plumbing only after go/no-go ([#1421](https://github.com/GarethClarridge/crockenhill/issues/1421)) |
 
 ### Supporting records
 
@@ -195,7 +206,7 @@ These support the plans above. They are not worklists, apart from the remaining 
 
 | Record | What it holds |
 |---|---|
-| [Remove the old item sync](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md) | Steps 1–5 done. The production step and the later column drop remain |
+| [Remove the old item sync](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md) | Steps 1–5 done. The production step and the later column drop remain ([#1433](https://github.com/GarethClarridge/crockenhill/issues/1433)) |
 | [Service review](SERVICE-REVIEW-2026-12-12.md) | What the December review screen delivered, and the volunteer walkthrough still to run |
 | [Sermon 703 rehearsal](SERMON-703-REHEARSAL-HANDOVER-2026-12-21.md) | Completed 2026-12-21; outcome is in programme §0.4 |
 | [Hardware video encoding spike](HARDWARE-VIDEO-ENCODING-SPIKE-2026-10-11.md) | Why the Mac's hardware encoder was not enough on its own; cited in `config/media-processing.php` |
