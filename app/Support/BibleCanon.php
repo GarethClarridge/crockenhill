@@ -158,8 +158,8 @@ class BibleCanon
      */
     public function expandPassageToChapters(BiblePassage $passage): array
     {
-        $fromBookNumber = $passage->from()->book()->number();
-        $toBookNumber = $passage->to()->book()->number();
+        $fromBookNumber = $passage->from()->book()->positionInCanon();
+        $toBookNumber = $passage->to()->book()->positionInCanon();
         $chapters = [];
 
         for ($bookNumber = $fromBookNumber; $bookNumber <= $toBookNumber; $bookNumber++) {

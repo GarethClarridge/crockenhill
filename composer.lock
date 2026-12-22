@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "9faae574f4dd1acadd0959fd5e35ee56",
+    "content-hash": "536326ed9e983fdfcb2ef1fff75a777d",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -10591,24 +10591,24 @@
         },
         {
             "name": "techwilk/bible-verse-parser",
-            "version": "2.8.3",
+            "version": "3.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/TechWilk/bible-verse-parser.git",
-                "reference": "2620d91c4477007661da98ae1227238d7a933609"
+                "reference": "22806858c994d6c105314e1bf719e6a4468287e8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/TechWilk/bible-verse-parser/zipball/2620d91c4477007661da98ae1227238d7a933609",
-                "reference": "2620d91c4477007661da98ae1227238d7a933609",
+                "url": "https://api.github.com/repos/TechWilk/bible-verse-parser/zipball/22806858c994d6c105314e1bf719e6a4468287e8",
+                "reference": "22806858c994d6c105314e1bf719e6a4468287e8",
                 "shasum": ""
             },
             "require": {
-                "php": ">=7.4"
+                "php": ">=8.2"
             },
             "require-dev": {
                 "php-coveralls/php-coveralls": "^2.4",
-                "phpunit/phpunit": "^9.4"
+                "phpunit/phpunit": "^11.5.39"
             },
             "type": "library",
             "autoload": {
@@ -10638,9 +10638,10 @@
             ],
             "support": {
                 "issues": "https://github.com/TechWilk/bible-verse-parser/issues",
-                "source": "https://github.com/TechWilk/bible-verse-parser/tree/2.8.3"
+                "source": "https://github.com/TechWilk/bible-verse-parser/tree/3.0.0"
             },
-            "time": "2024-10-15T20:19:11+00:00"
+            "time": "2026-11-24T21:41:29+00:00",
+            "published-time": "2026-11-24T21:52:23+00:00"
         },
         {
             "name": "tijsverkoyen/css-to-inline-styles",
