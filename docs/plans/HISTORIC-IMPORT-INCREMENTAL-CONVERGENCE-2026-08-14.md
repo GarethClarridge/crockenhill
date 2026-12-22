@@ -4,6 +4,9 @@
 > [§0.4](#04-getting-production-complete-the-map-2026-10-16). Closeout and the signed release are
 > verified and sermon 689 is back online. Keep production on `86aaca642` until the observation
 > window ends on 22 December at 22:37 UTC and its checks pass. Weekly processing remains paused.
+>
+> **22 December.** The edge listening audit is done and better source files are built for 54 morning
+> services. The re-cut batch is waiting for the operator: [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22).
 
 > **Status (2026-08-14): plan of record for the whole historic-import programme.** This plan
 > supersedes the executable content of the three prior authorities, now archived:
@@ -152,7 +155,9 @@ follow-up is scheduled for 22 December at 22:38 UTC after the observation window
 
 **Remaining work after the pilot** (separate tasks)
 
-1. **Investigate opening cuts locally.** Select a representative sample of
+1. **Investigate opening cuts locally. Done 22 December, and widened to every edge:** all 648 finished
+   sermons and talks were listened to, 62 have word faults, and the fixes and the one re-cut batch are
+   in [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22). The original brief was: select a representative sample of
    recordings with automatic opening trims, including apparently clean ones. Compare source
    and output at normal speed, record how often speech is lost and whether review caught it.
    Use 765 (run 1134, quiet opening) and 767 (run 1157, clipped first mention of Chronicles)
@@ -166,6 +171,8 @@ follow-up is scheduled for 22 December at 22:38 UTC after the observation window
    post-pilot production census. List exact IDs, exclusions and unresolved holds. Apply
    lessons from the opening checks, private media staging and cached approval freeze.
    Require a separate rehearsal and approval for the proposed membership before applying.
+   Leave out services waiting for a new run or re-cut in [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22), or they
+   would be applied twice. None of the 54 with new sources is among the six already published.
 4. **Close observation and lift the deployment hold if healthy.** The window ends on
    22 December 2026 at 22:37:10 UTC. Review the scheduled check of 689’s old link, all six
    pages and audio routes, feeds, sitemap, guest access, origin and CDN delivery and privacy,
@@ -985,7 +992,9 @@ primary identities and 665 identities when declared additional services are incl
 `storage/scratch/ServiceRecords`, authority batch `openlp-curated-2026-08-23` (655 entries: 614
 include, 36 duplicate-of, 5 exclude); video at `/Volumes/Sonnics/Services` (1.0 TB, 649 supported
 recording files grouped into 462 identities: 347 morning, 115 evening). The old 506-file and
-`_Rejected/` descriptions predate the mounted corpus's current layout and are retired. The hymn
+`_Rejected/` descriptions predate the mounted corpus's current layout and are retired. **`_Rejected/` is not
+junk (found 22 December):** the 31 July sort kept one file per service, so it holds the first halves of 43
+mornings; see register G26 and [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22). The hymn
 workbook crosstabs cover 2004–2018 + 2023 (5,759 known-service occurrences over 1,306 identities;
 888 identities have no other source; date-only lane implemented and quarantined).
 

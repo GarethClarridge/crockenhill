@@ -10,7 +10,9 @@ deploy-time actions arise. Tick items off here when they are done, with the date
 **2026-12-21 — production hold until the observation ends.** Six evenings are published and 689
 is back online. Keep production at `86aaca642` until 22 December 22:37 UTC and passing checks.
 Do not push, merge to master, redeploy, roll back, migrate, change the service cutoff or
-recreate the container. See [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16)
+recreate the container. When the hold lifts and the operator says go, push exactly
+`git push origin e52ad2ac6:master`, not the branch tip: the local commits after it change how
+sermons are cut, and the full suite has not run on them. See [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16)
 for the exact membership, operation, evidence paths and remaining sequence. Weekly restart
 and publication are separate decisions. The action list below still applies.
 
