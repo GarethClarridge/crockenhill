@@ -136,6 +136,12 @@ class CueSafeExtractionPlan
      */
     private const DROPPED_WORD_REACH = 1.0;
 
+    /**
+     * The quiet that shows the word dropped before a spoken start has stopped sounding, where the decode
+     * heard a pause after it too: longer than a dip between syllables, shorter than 1302's 0.24 s.
+     */
+    private const DROPPED_WORD_QUIET = 0.15;
+
     /** Seconds before a spoken part's start within which a song's end runs straight into it. */
     private const SONG_BEFORE_REACH = 2.0;
 
@@ -597,6 +603,9 @@ class CueSafeExtractionPlan
                             if ($reason === 'word_pause' && ! ($sentenceCheck['asked'] ?? false)) {
                                 $decision = $this->afterDroppedSentence($log, $cues, $original, $decision);
                             }
+                            if ($reason === 'word_pause') {
+                                $decision = $this->afterDroppedWordBeforeSpeech($log, $decision);
+                            }
                         }
                         if ($edge === 'end' && ! $songEnds && ! $besideSong && $reason === 'word_pause' && ! ($sentenceCheck['asked'] ?? false)) {
                             $decision = $this->onToSentenceStop($log, $cues, $words, $original, $decision);
@@ -1021,7 +1030,17 @@ class CueSafeExtractionPlan
      */
     private function afterDroppedWordSounds(array $decision, ?array $levels): array
     {
-        $end = $decision['time'];
+        return [...$decision, 'time' => $this->soundStopsAfter($levels, $decision['time'], $decision['chosen_pause']['end'], self::SONG_END_QUIET_SECONDS)];
+    }
+
+    /**
+     * Where the sound up at a word's decoded end first stops for $quietSeconds, within {@see self::DROPPED_WORD_REACH}
+     * and before $until; the decoded end itself where it is already quiet there, or no such quiet is found.
+     *
+     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}|null  $levels
+     */
+    private function soundStopsAfter(?array $levels, float $end, float $until, float $quietSeconds): float
+    {
         $nearest = null;
         foreach ($levels['samples'] ?? [] as $sample) {
             if ($nearest === null || abs($sample['time'] - $end) < abs($nearest['time'] - $end)) {
@@ -1030,12 +1049,35 @@ class CueSafeExtractionPlan
         }
 
         if ($levels === null || $nearest === null || $nearest['rms'] < $levels['threshold']) {
+            return $end;
+        }
+
+        return $this->firstQuiet($levels, $end, min($until, $end + self::DROPPED_WORD_REACH), $quietSeconds)['start'] ?? $end;
+    }
+
+    /**
+     * A spoken start placed on the decoded end of the word it drops waits for that word to stop sounding, as a
+     * song start does ({@see self::afterDroppedWordSounds()}): 1244's sermon opened on the "-ing" of "this
+     * morning.", 1011's on the "-ter" of "Peter?" (operator, 2026-12-22: "Fix this kind before publishing"). Only where
+     * the decode heard a pause after the word. With none, the sound at the cut may be the start's own first word
+     * (18433's "Will | you"), and the start stays.
+     *
+     * @param  array<string, mixed>  $decision
+     * @return array<string, mixed>
+     */
+    private function afterDroppedWordBeforeSpeech(MediaProcessingLog $log, array $decision): array
+    {
+        $word = $decision['word_before'] ?? null;
+        $pause = $decision['chosen_pause'] ?? null;
+        $time = (float) $decision['time'];
+        if (! is_array($word) || ! is_array($pause) || abs($time - (float) $word['end']) > 0.001
+            || (float) $pause['end'] - $time < self::OBSERVED_GAP - 0.001) {
             return $decision;
         }
 
-        $quiet = $this->firstQuiet($levels, $end, min($decision['chosen_pause']['end'], $end + self::DROPPED_WORD_REACH));
+        $waited = $this->soundStopsAfter($this->levels($log), $time, (float) $pause['end'], self::DROPPED_WORD_QUIET);
 
-        return $quiet === null ? $decision : [...$decision, 'time' => $quiet['start']];
+        return $waited === $time ? $decision : [...$decision, 'time' => $waited, 'waited_from' => $time];
     }
 
     /**
@@ -3138,7 +3180,8 @@ class CueSafeExtractionPlan
             $span = $spans[$index];
             $cue = $entry['cues'][0];
             $original = (float) $entry['original_time'];
-            $cut = (float) $span['start_time'];
+            // A start that waited for a dropped word to stop sounding skipped no more of the cue by waiting (1005's "Please be seated.").
+            $cut = min((float) $span['start_time'], (float) ($entry['waited_from'] ?? INF));
             if ($cue['start'] > $original || $cue['end'] < $original || $cut <= $cue['start'] + self::FIRST_WORD_LEAD) {
                 continue;
             }
@@ -4569,7 +4612,7 @@ class CueSafeExtractionPlan
      * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
      * @return array{start: float, end: float}|null
      */
-    private function firstQuiet(array $levels, float $from, float $until): ?array
+    private function firstQuiet(array $levels, float $from, float $until, float $seconds = self::SONG_END_QUIET_SECONDS): ?array
     {
         $runStart = null;
         $previous = null;
@@ -4586,7 +4629,7 @@ class CueSafeExtractionPlan
             if ($sample['rms'] < $levels['threshold']) {
                 $runStart ??= $sample['time'];
             } elseif ($runStart !== null && $previous !== null) {
-                if ($previous - $runStart >= self::SONG_END_QUIET_SECONDS - 0.0001) {
+                if ($previous - $runStart >= $seconds - 0.0001) {
                     return ['start' => $runStart, 'end' => $previous];
                 }
 
@@ -4596,7 +4639,7 @@ class CueSafeExtractionPlan
             $previous = $sample['time'];
         }
 
-        return $runStart !== null && $previous !== null && $previous - $runStart >= self::SONG_END_QUIET_SECONDS - 0.0001
+        return $runStart !== null && $previous !== null && $previous - $runStart >= $seconds - 0.0001
             ? ['start' => $runStart, 'end' => $previous] : null;
     }
 

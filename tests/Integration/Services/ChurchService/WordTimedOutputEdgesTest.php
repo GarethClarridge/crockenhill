@@ -1221,6 +1221,63 @@ class WordTimedOutputEdgesTest extends TestCase
         ];
     }
 
+    /**
+     * Decoded word ends run early: 1244's sermon opened on the "-ing" of "this morning.", decoded to 997.04 and
+     * sounding to 997.12 (operator, 2026-12-22: "Fix this kind before publishing"). A spoken start placed on the
+     * end of the word it drops waits for that word's first quiet, as a song start does.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $next  What the decode heard after "morning."
+     * @param  list<array{0: float, 1: float, 2: float|null}>  $stretches
+     */
+    #[Test]
+    #[DataProvider('droppedWordTailsBeforeASpokenStart')]
+    public function a_spoken_start_waits_for_the_dropped_word_before_it_to_stop_sounding(array $next, array $stretches, float $expected, float $original = 2996.1): void
+    {
+        $evidence = app(OutputEdgeWordTimings::class);
+        $log = $this->logWithCues([['start' => 2992.4, 'end' => 2996.1, 'text' => "Well, we're going to turn to our Bible reading for this"], ['start' => 2996.1, 'end' => 2997.0, 'text' => 'morning.']]);
+        $this->withLevels($log, $stretches);
+        $words = [['start' => 2991.4, 'end' => 2992.4, 'word' => ' Amen.'], ['start' => 2992.4, 'end' => 2993.4, 'word' => " Well, we're"], ['start' => 2993.4, 'end' => 2994.6, 'word' => ' going to turn'],
+            ['start' => 2994.6, 'end' => 2996.1, 'word' => ' to our Bible reading for this'], ['start' => 2996.1, 'end' => 2997.0, 'word' => ' morning.'], ...$next];
+        $identity = $evidence->identity($log, $evidence->timingWindow($evidence->cues($log), $original, 5000.0));
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => $words, 'compute_seconds' => 1.0]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => $original, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    public static function droppedWordTailsBeforeASpokenStart(): array
+    {
+        // "morning." is decoded to 2997.0 and its window to 2998.0; outside the stretches the level is −30 dB.
+        return [
+            'the word sounds on past its decoded end (1244)' => [[], [[2997.2, 2997.9, -60.0]], 2997.2],
+            'a short pause the decode also heard (1302)' => [[['start' => 2997.5, 'end' => 2997.8, 'word' => " that's"]], [[2997.2, 2997.5, -60.0]], 2997.2],
+            'the word is quiet at its decoded end' => [[], [[2997.0, 2997.9, -60.0]], 2997.0],
+            'a dip between syllables is not its end' => [[], [[2997.2, 2997.3, -60.0], [2997.5, 2997.9, -60.0]], 2997.5],
+            'the sound runs on' => [[], [], 2997.0],
+            'no pause decoded: the sound may be the next word\'s (18433\'s "Will | you")' => [[['start' => 2997.0, 'end' => 2997.2, 'word' => ' and'], ['start' => 2997.2, 'end' => 2998.0, 'word' => ' I']], [[2997.2, 2997.5, -60.0]], 2997.0, 2997.0],
+        ];
+    }
+
+    /**
+     * Waiting for the dropped word to stop must not look like a cue the cut skipped: 1005's talk starts after "Please be
+     * seated." (its cue ends 0.08 s after the decoded word), and waiting past the cue's end had the whole line put back.
+     */
+    #[Test]
+    public function a_spoken_start_that_waits_for_the_dropped_word_does_not_recover_its_cue(): void
+    {
+        $evidence = app(OutputEdgeWordTimings::class);
+        $log = $this->logWithCues([['start' => 2986.3, 'end' => 2987.3, 'text' => 'Please be seated.'], ['start' => 2995.0, 'end' => 2999.0, 'text' => "Right, I think we'll go."]]);
+        $this->withLevels($log, [[2980.0, 2986.3, -60.0], [2987.4, 2994.9, -60.0]]);
+        $words = [['start' => 2986.3, 'end' => 2986.5, 'word' => ' Please'], ['start' => 2986.5, 'end' => 2986.6, 'word' => ' be'], ['start' => 2986.6, 'end' => 2987.2, 'word' => ' seated.']];
+        $identity = $evidence->identity($log, $evidence->timingWindow($evidence->cues($log), 2986.6, 5000.0));
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => $words, 'compute_seconds' => 1.0]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2986.6, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta(2987.4, $plan['segments'][0]['start_time'], 0.001, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
     /** The quiet is waited out only after an Amen: after any other sentence a speaker's pause may be inside their opening. */
     #[Test]
     public function a_spoken_start_keeps_its_sentence_across_a_pause_that_follows_no_amen(): void

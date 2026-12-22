@@ -1530,6 +1530,48 @@ for ruling in answers.values():
     add('song-sound-end-4-20261214', ruling, run=ruling['run'], edge='end', output='section',
         section_id=ruling['section_id'], section_type='song', heard=ruling['b']['cut'], expect='keep')
 
+# 12-22, rulings reopened after the edge listening audit (edge-listening-20261222/rulings-review.csv), with the operator's
+# agreement. Nobody heard these cuts again: each follows the operator's answer that day for its kind of fault ("Which
+# Faults Matter"), or a register rule, so `answer_source` is operator-rule. Eight replace the operator's own rulings and
+# five replace claude-review ones read from transcripts. Astra (Codex) heard every fault again with the clip on its own.
+# Three proposed with them stay as they were (1077, 1222, 1269): on their own, Astra heard those words whole.
+def reopened(run, edge, heard, expect, note, section_id=None):
+    return {'id': f'operator-20261222:{run}-' + (f's{section_id}' if section_id else 'sermon') + f'-{edge}',
+            'source': 'operator-20261222', 'ruled_on': '2026-12-22', 'ruled_at': '2026-12-22T09:20:00Z', 'run': run,
+            'output': 'section' if section_id else 'sermon', 'section_id': section_id,
+            'section_type': 'short_talk' if section_id else 'sermon', 'title': None, 'edge': edge, 'heard': heard,
+            'answer': None, 'expect': expect, 'ruled_time': None, 'note': 'Reopened 12-22: ' + note,
+            'answer_source': 'operator-rule'}
+
+
+records.extend([
+    reopened(1007, 'start', 2035.92, 'outward', 'opens inside "Let\'s" (part-word openings are to be fixed).'),
+    reopened(1005, 'start', 287.28, 'inward', 'opens on a stray syllable of the words before, then about 8 s of quiet '
+             '(to be fixed).', section_id=1237),
+    reopened(1111, 'start', 1274.23, 'inward', 'opens on the song\'s last chord (song tails are to be fixed).'),
+    reopened(1346, 'start', 1087.4, 'inward', 'opens on the end of the prayer\'s "Amen" (to be fixed).'),
+    reopened(1118, 'start', 595.62, 'inward', 'more than 5 s of silence before anyone speaks (to be fixed).', section_id=1975),
+    reopened(1292, 'start', 1292.0, 'inward', 'a voice fragment and several seconds of noise before the reader. 11-06 chose '
+             'the better of two starts; neither was at the reader.'),
+    reopened(1154, 'start', 1490.16, 'inward', 'about 10 s of movement before anyone speaks. 11-06 chose the better of two '
+             'starts; neither was at the speech.'),
+    reopened(1004, 'end', 2271.9, 'outward', 'stops inside the prayer\'s last phrase, "for the glory of your…"; its sound '
+             'carries on for about 0.3 s (E21, K16).'),
+    reopened(998, 'end', 1279.43, 'outward', 'stops inside "follow" (E5). Replaces a claude-review ruling.'),
+    reopened(1055, 'end', 3280.62, 'outward', 'stops inside the preacher\'s "Amen" (E5, K16). Replaces a claude-review ruling.'),
+    reopened(1093, 'end', 1518.72, 'outward', 'stops inside "servant" (E5). Replaces a claude-review ruling.'),
+    reopened(1105, 'end', 1397.38, 'outward', 'stops inside the preacher\'s "Amen" (E5, K16). Replaces a claude-review ruling.'),
+    reopened(1108, 'end', 4096.6, 'inward', 'ends on half a sentence ("he delight…") where the recording goes dead; the last '
+             'whole sentence is "we are children" (E21). Replaces a claude-review ruling.'),
+])
+
+# The same day, the operator agreed to replace two early "right" answers the dropped-word rule contradicts (register G23).
+records.extend([
+    reopened(1047, 'start', 1016.4, 'inward', 'opens on the prayer\'s last "Amen", then 3 s of silence (prayer tails are to be '
+             'fixed); the finished talk already starts at 1019.6.', section_id=1558),
+    reopened(1117, 'start', 713.42, 'inward', 'opens on the end of the music before it (song tails are to be fixed).', section_id=1960),
+])
+
 for record in records:
     if record['output'] == 'section' and record['section_id'] is None:
         column = 'start' if record['edge'] == 'start' else 'end'
