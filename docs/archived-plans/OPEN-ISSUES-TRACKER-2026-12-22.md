@@ -1,4 +1,23 @@
-# Open Issues
+# Open issues tracker (archived)
+
+> **Archived 2026-12-22. GitHub issues replaced this file.** Do not add to it or work from it. The
+> rule is in `AGENTS.md`, "Where work is tracked". The evidence below is still worth reading for the
+> items that moved:
+>
+> | Item | Now |
+> |---|---|
+> | O5 | [#1404](https://github.com/GarethClarridge/crockenhill/issues/1404) |
+> | O12 | [#1405](https://github.com/GarethClarridge/crockenhill/issues/1405) |
+> | O13 | [#1402](https://github.com/GarethClarridge/crockenhill/issues/1402) |
+> | O16 | [#1398](https://github.com/GarethClarridge/crockenhill/issues/1398) |
+> | O17, O20, O21 | [#1368](https://github.com/GarethClarridge/crockenhill/issues/1368) |
+> | O18 | [#1401](https://github.com/GarethClarridge/crockenhill/issues/1401) |
+> | O19 | [#1369](https://github.com/GarethClarridge/crockenhill/issues/1369) |
+> | O32, O38 | [#1399](https://github.com/GarethClarridge/crockenhill/issues/1399) |
+> | O45 | [#1403](https://github.com/GarethClarridge/crockenhill/issues/1403) |
+> | O52 | [#1397](https://github.com/GarethClarridge/crockenhill/issues/1397) |
+> | N1, N2, N5 | [#1400](https://github.com/GarethClarridge/crockenhill/issues/1400) |
+> | N3, N4 | Waiting for a decision, in the [newcomer plan](../plans/NEWCOMER-UX-BACKLOG-2026-07-11.md) |
 
 Consolidated tracker for audit findings (Mortician = dead code/assets, Pathfinder =
 broken links/SEO, public UX review = visitor journeys). Last reconciled against the codebase
@@ -9,13 +28,13 @@ plan-shaped, into the owning active plan listed by `docs/plans/README.md`) and t
 report files are then deleted — they live in git history. Resolved items are listed at the bottom
 for provenance.
 
-## Open now (checked 2026-12-22)
+## Open when this file was archived (2026-12-22)
 
 Everything else in this file is resolved or kept as evidence.
 
 | Item | What is left | Where it is tracked |
 |---|---|---|
-| **O52** | Uploads over 2 GB freeze in production | Below. No plan or GitHub issue yet |
+| **O52** | Uploads over 2 GB freeze in production | Below |
 | O12 | The seeded "Prodigal Son" sermon has a completed log but no audio (local data only) | Below |
 | O13 | Check in production whether pages have heading images attached | Below |
 | O16 | Check that `/christ/free-bible` loads in production | [Newcomer plan](../plans/NEWCOMER-UX-BACKLOG-2026-07-11.md) |
@@ -578,7 +597,7 @@ error. The app advertises and accepts 8 GB for livestreams (`config/media-proces
 server limits are lower: `Caddyfile`, `docker/production/nginx.conf` and `docker/production/php.ini`
 all stop at 2 GB. Local Sail has none of them, so it works there. The limits were rechecked in the
 repository on 2026-12-22, not on the server. The full diagnosis is in
-[`max-size-issue.md`](max-size-issue.md).
+[the upload diagnosis](UPLOAD-SIZE-LIMIT-DIAGNOSIS-2026-12-22.md).
 
 **Who benefits:** the operator uploading a long service.
 **What observably improves:** a livestream over 2 GB uploads, and a refused upload says so.

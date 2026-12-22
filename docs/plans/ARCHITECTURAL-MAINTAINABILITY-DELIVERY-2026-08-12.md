@@ -1117,7 +1117,7 @@ the edge step on a prepared run gathers nothing and makes no provider call.
 2. Check each reader of the banked `service_structure` after the post-sync jobs have run
    (`SectionStructureFlagRederiver`, `LivestreamChurchServiceProjectionService`, `BankedRunInputs`,
    `RedetectHistoricServiceStructure`) and confirm it tolerates rows that have moved since. A reader
-   that does not goes to `docs/issues/README.md`.
+   that does not gets its own GitHub issue.
 3. Record, without changing them, the planner rules that act like detection corrections: the
    song-change dip (moves an edge by 5 s or more) and a K16 end that drops a trailing part. Whether
    either belongs earlier is a question for a later ruling, not this package.

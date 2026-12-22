@@ -12,7 +12,9 @@
 > sequentially or rebase them—none is a reason to combine search, newcomer content and design
 > tokens into one PR.
 
-This plan owns verified issues O16–O21 and opportunities N1–N5 in `docs/issues/README.md`.
+This plan owns verified issues O16–O21 and opportunities N1–N5. Their priority is in GitHub:
+O16 is [#1398](https://github.com/GarethClarridge/crockenhill/issues/1398), O17/O20/O21 [#1368](https://github.com/GarethClarridge/crockenhill/issues/1368), O18 [#1401](https://github.com/GarethClarridge/crockenhill/issues/1401), O19 [#1369](https://github.com/GarethClarridge/crockenhill/issues/1369) and N1/N2/N5 [#1400](https://github.com/GarethClarridge/crockenhill/issues/1400).
+The original evidence is in the [archived tracker](../archived-plans/OPEN-ISSUES-TRACKER-2026-12-22.md).
 O16, O20, O21, O17, O19 and the N1/N2 newcomer path can start independently. O18, N3 and N4
 remain blocked on the maintainer inputs listed below.
 
@@ -51,7 +53,7 @@ The three journeys, in order, are:
    location treatment with O17. Do not invest in recurrence fields removed by backlog item 3.5.
 
 These are separate operational/content changes and may ship as small PRs or maintainer actions.
-Close each tracker issue only after production verification.
+Close each GitHub issue only after production verification.
 
 ### Phase 1 — make arrival actionable
 
