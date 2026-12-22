@@ -301,15 +301,14 @@ before `LIKE` clauses; and render through the shared admin list shell. Mutating 
 
 ## Autonomous fleet status & the do-not-invest list
 
-*Updated 2026-07-20 (originally added 2026-07-07, backlog decision D21). Applies to every
+*Priority updated 2026-12-22, fleet table 2026-07-20 (originally added 2026-07-07, backlog decision D21). Applies to every
 autonomous agent — Jules personas, Codex, Gemini, Claude Code running unattended — and to
 whoever reviews their PRs. Delete this section when the remainder plan's R15 closure lands.*
 
-The July 2026 simplification programme remains the repo's priority and is now in its final
-phase: the D22 promotion soak **passed** (maintainer sign-off 2026-07-19), and the remaining
-work is sequenced R1–R15 in
-`docs/plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md`. **That remainder plan — not the
-original backlog, whose statuses are stale in places — is the source of truth for what is
+**The repo's priority is finishing the historic import** (`docs/plans/README.md` links its plan).
+The July 2026 simplification programme is nearly closed: only R14 (test fold-ins) and R15 (closeout)
+remain in `docs/plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md`. **That remainder plan — not
+the original backlog, whose statuses are stale in places — is the source of truth for what is
 still scheduled for deletion.** The existing review pipeline checks *correctness*; this
 section adds the missing *necessity* check.
 

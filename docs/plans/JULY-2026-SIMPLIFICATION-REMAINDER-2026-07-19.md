@@ -1,6 +1,10 @@
 # July 2026 Simplification — closeout plan
 
-> **Status (reconciled 2026-08-12): R1-R11 are complete; only R13, R14 and R15 remain.**
+> **Status (checked 2026-12-22): only R14 and R15 remain.** R1–R11 are complete. R13 was settled on
+> 2026-12-10, when `f3455d80f` deleted both pieces of code it asked about. R14's five flat suites
+> still exist: 115 tests, of which
+> [#1373](https://github.com/GarethClarridge/crockenhill/issues/1373) covers the two sermon suites.
+>
 > The former parent backlog is now an
 > [archived decision record](../archived-plans/JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md).
 > This file is deliberately self-contained for the remaining work.
@@ -45,28 +49,23 @@ Close the July simplification programme without keeping an active tracker full o
 | R8 | Delegated to historic readiness G9/WP10; no deletion is authorised here |
 | R9-R11 | Complete 2026-07-21; their PHPStan/workbench gates are released |
 | R12 | Delegated to historic readiness; the old paragraph and runbook are superseded |
-| R13 | Open here: two independent evidence-and-decision slices |
+| R13 | Settled 2026-12-10: both seams deleted by `f3455d80f` |
 | R14 | Open here and unblocked: five duplicate-suite fold-ins |
-| R15 | Open here: archive this tracker after R13/R14 |
+| R15 | Open here: archive this tracker after R14 |
 
 The detailed implementation history remains in git and the archived parent record. It is omitted
 here so completed/delegated instructions cannot be mistaken for current work.
 
 ## Recommended delivery order
 
-All three remaining items are answerable from evidence that already exists; none waits on a calendar
-period. R13's two decisions may finish in either order, R14 is independent of both, and R15 is last.
-
-```text
-R13a staged-merge query + decision ────┐
-R14 duplicate-suite fold-ins ──────────┼─> R15 archive
-R13b sync-service reassessment ────────┘
-```
-
-Each R13 decision is independently deliverable as either a small implementation PR or an explicit
-keep decision. R14 is independent of R13 and of the historic import.
+R14, then R15. R14 is independent of the historic import.
 
 ## R13a — staged structure-merge decision
+
+> **Settled 2026-12-10: deleted.** `ResolvePendingStructureMerge` went in `f3455d80f` and nothing in
+> `app` writes a pending merge any more. The `pending_structure_merge_*` columns are still read. Their
+> removal is owned by [the item-sync plan](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md). The
+> original question is kept below for reference.
 
 **Question:** does the pending-structure-merge workflow still earn its complexity under the
 primary pipeline?
@@ -100,6 +99,9 @@ must not block R15.
 
 ## R13b — `ChurchServiceItemSyncService` reassessment
 
+> **Settled 2026-12-10: deleted** in `f3455d80f`. Every item write now goes through the evidence
+> projector. The original question is kept below for reference.
+
 This is a separate decision from R13a and does not wait for it.
 
 Separate the **current pre-G9 decision** from the **permanent post-G9 target**. Historic-readiness
@@ -123,7 +125,7 @@ Append the caller map, evidence and decision here before any code change.
 
 ## R14 — duplicate-suite fold-ins
 
-This work is unblocked. Do it while R13a gathers live evidence. The legacy files are
+This work is unblocked. The legacy files are
 deletion-scheduled, so port missing assertions; do not polish or extend them in place.
 
 | Legacy flat file | Component-owned home |
@@ -153,9 +155,9 @@ probabilistic seams. Amend it only if a rule is missing; do not duplicate rules 
 
 ## R15 — closeout
 
-R15 depends only on R13 and R14, not on the historic import.
+R15 depends only on R14, not on the historic import.
 
-1. Ensure both R13 decisions are recorded and any resulting PRs are merged or explicitly parked.
+1. R13's decisions are recorded above.
 2. Confirm all five flat suites are gone and the full suite is green.
 3. Update `docs/plans/README.md` and `docs/README.md`.
 4. Move this file to `docs/archived-plans/` with a dated completion header.

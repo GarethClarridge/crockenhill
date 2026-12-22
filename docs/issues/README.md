@@ -2,16 +2,34 @@
 
 Consolidated tracker for audit findings (Mortician = dead code/assets, Pathfinder =
 broken links/SEO, public UX review = visitor journeys). Last reconciled against the codebase
-**2026-07-17** and production **2026-07-12**.
+**2026-12-22** and production **2026-07-12**.
 
 Convention: agent-generated per-issue reports get folded into this file (and, where the work is
 plan-shaped, into the owning active plan listed by `docs/plans/README.md`) and the source
 report files are then deleted — they live in git history. Resolved items are listed at the bottom
 for provenance.
 
+## Open now (checked 2026-12-22)
+
+Everything else in this file is resolved or kept as evidence.
+
+| Item | What is left | Where it is tracked |
+|---|---|---|
+| **O52** | Uploads over 2 GB freeze in production | Below. No plan or GitHub issue yet |
+| O12 | The seeded "Prodigal Son" sermon has a completed log but no audio (local data only) | Below |
+| O13 | Check in production whether pages have heading images attached | Below |
+| O16 | Check that `/christ/free-bible` loads in production | [Newcomer plan](../plans/NEWCOMER-UX-BACKLOG-2026-07-11.md) |
+| O17, O20, O21 | Address, directions and the Sunday start time | [#1368](https://github.com/GarethClarridge/crockenhill/issues/1368) |
+| O18 | Decide whether Christianity Explored will run again | [Newcomer plan](../plans/NEWCOMER-UX-BACKLOG-2026-07-11.md) |
+| O19 | Related-page cards | [#1369](https://github.com/GarethClarridge/crockenhill/issues/1369) |
+| O5 | Old meeting photos in `public/images/meetings` (52 files) | The one-shot tooling list in [`AGENTS.md`](../../AGENTS.md): waits for the photo-migration check at historic closeout |
+| O32, O38 | Run the production audit again and record the counts. The runs on 25 July and 7 August 2026 both failed, and their logs have expired | Below |
+| O45 | Check that the Google Calendar service account is read-only | Below |
+| N1–N5 | Newcomer opportunities | [Newcomer plan](../plans/NEWCOMER-UX-BACKLOG-2026-07-11.md) |
+
 ---
 
-## 🟠 July simplification implementation review — production audit pending (2026-07-13)
+## 🟠 July simplification implementation review — O32 and O38 production checks pending (2026-07-13)
 
 **Status updated 2026-07-15:** the repository and runtime fixes for O22–O31 and O33–O37 are
 implemented in `929663ec9` and `1d3988f62`. The quality gate passed with 5,914 parallel PHPUnit
@@ -311,7 +329,7 @@ production access, so the check is recorded here rather than executed.
 (never printing hash material or user ids) and fails when any non-`$2y$` row exists. Dispatch it via
 `production-audit.yml` as described under O32.
 
-## 🟠 July simplification delivery-order item 7 review (2026-07-17)
+## 🟠 July simplification delivery-order item 7 review — O45 pending (2026-07-17)
 
 **Status updated 2026-07-17 (same day):** every repository-side finding is resolved and merged.
 O39 was closed with production deploy evidence and an expand/contract convention in `AGENTS.md`,
@@ -553,13 +571,22 @@ restore invalid conversion names.
 
 ## 🟠 Open — needs a fix, not yet owned by a plan
 
-### O11 · Footer "Listen to evening sermons" links to the unfiltered archive
+### O52 · [P2] Uploads over 2 GB freeze on "Validating file"
 
-`resources/views/components/layout/footer.blade.php` (~line 15): the link labelled "Listen to
-evening sermons" points at `/christ/sermons` instead of `/christ/sermons/evening`. One-line
-`href` fix; both routes exist and work. Verified still present 2026-07-05.
+Production rejects any upload over 2 GB, and the upload page then stays on "Validating file..." with no
+error. The app advertises and accepts 8 GB for livestreams (`config/media-processing.php`), but three
+server limits are lower: `Caddyfile`, `docker/production/nginx.conf` and `docker/production/php.ini`
+all stop at 2 GB. Local Sail has none of them, so it works there. The limits were rechecked in the
+repository on 2026-12-22, not on the server. The full diagnosis is in
+[`max-size-issue.md`](max-size-issue.md).
 
-**Action:** change the `href` to `/christ/sermons/evening`; keep `wire:navigate`.
+**Who benefits:** the operator uploading a long service.
+**What observably improves:** a livestream over 2 GB uploads, and a refused upload says so.
+
+**Action:** raise the three limits to just above 8 GB, after checking the server has disk space for
+several temporary copies of one upload. The Caddyfile is copied to the server by hand, so a deploy
+does not change it. Also show an error when an upload stalls. Do this before weekly processing
+resumes.
 
 ### O12 · Seeder inconsistency: "The Prodigal Son" sermon has a completed log but no audio
 
@@ -663,17 +690,6 @@ also only a name, with no postcode or directions link.
 data, then verify the card renders it. Coordinate any address/map treatment with O17. Avoid
 building against recurrence fields scheduled for removal in backlog item 3.5.
 
-## 🟡 Open — owned by the July 2026 backlog (do not fix separately)
-
-| Issue | Where it lives now |
-|---|---|
-| O5 · Legacy meeting photo folders `public/images/meetings/*` (gated on prod photo-migration; the `link/` folder is already gone) | Backlog item **2.6** |
-| O6 · Redundant `.jpg` heading assets (33 files; the `.webp` siblings are live — prune `.jpg` only) | Backlog item **2.1** (issue-tracker intake block) |
-| O8 · Dead `UpdateSermonRecord` job + `UpdateSermonRequest` form request (+ their test files) | Backlog item **2.1** |
-| O9 · Dead `SermonValidationService` (+ Unit/Integration tests, stale config comment) | Backlog item **2.1** |
-| O14 · Dead `public/images/podcast/*.webp` artwork + unused `PageImagePresenter::headingImageSrcset()` | Backlog item **2.1** (issue-tracker intake block) |
-| O19 · Related-page cards surface legal/policy noise, out-of-season events, robotic "Learn about..." labels, and repeated title/description copy | Reassess while implementing backlog item **3.1**, which deletes/folds the current presentation path including `RelatedPagePresenter`; do not patch that scheduled-to-change seam first |
-
 ## 🔵 Newcomer-UX opportunities — owned by the active plan
 
 The 2026-07-11 review also produced several coherent opportunities rather than discrete defects.
@@ -761,6 +777,16 @@ standing one-to-one offer.
   finding. These claims should not be revived without new evidence.
 
 ## ✅ Resolved
+
+Found fixed in the code on 2026-12-22, dates of the fixes not traced:
+
+- **O6 — Redundant `.jpg` heading images** — none left in `public/images/headings`.
+- **O8 — Dead `UpdateSermonRecord` and `UpdateSermonRequest`** — both gone.
+- **O9 — Dead `SermonValidationService`** — gone.
+- **O11 — Footer "Listen to evening sermons" link** — now uses `route('sermons.service', 'evening')`.
+- **O14 — Dead podcast `.webp` artwork and `headingImageSrcset()`** — both gone.
+
+Earlier:
 
 - **O10 — Unused `<x-icon-button>` component** — removed in commit `aa31358c4` (PR #1024).
 - **O1 — Dead mailable `App\Mail\LivestreamProcessingCompleted`** — removed (class, view, test, `AGENTS.md` reference). *(2026-06-18)*

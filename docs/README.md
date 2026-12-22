@@ -30,7 +30,7 @@ Rules for using this folder, written for AI agents as much as humans:
 | [`operations/SEO_SETUP_GUIDE.md`](operations/SEO_SETUP_GUIDE.md) | Manual Search Console / GA4 setup steps (maintainer tasks). |
 | [`operations/section-extraction-testing.md`](operations/section-extraction-testing.md) | Local-only regression harness for section extraction against real recordings (with `structure-eval-manifest.example.json`). |
 | [`operations/horizon-staging-smoke-test.md`](operations/horizon-staging-smoke-test.md) | Outstanding one-time staging verification. |
-| [`archived-plans/JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md`](archived-plans/JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md) | Archived parent decision record; the active remainder plan now contains only R13–R15. |
+| [`archived-plans/JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md`](archived-plans/JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md) | Archived parent decision record; the active remainder plan now contains only R14–R15. |
 | `reviews/july-2026-simplification/` | The domain reviews behind the July 2026 backlog — reference material for backlog items. |
 | [`archived-plans/`](archived-plans/README.md) | Completed/superseded plans and historical audits. Never treat as current. |
 
@@ -42,7 +42,8 @@ Rules for using this folder, written for AI agents as much as humans:
   saying what superseded them — or are simply deleted (git history is the real archive).
   Point-in-time review/audit reports should be deleted once their findings are folded into
   `issues/README.md` or a plan.
-- The plans index was last comprehensively reconciled against the codebase **2026-08-24**;
+- Plans outside the historic import and the issues tracker were checked against the code **2026-12-22**.
+  The plans index was last comprehensively reconciled **2026-08-24**;
   the media worklists and recorded outstanding work were reconciled **2026-11-06**, with completed
   execution/implementation narratives archived (no fresh production/corpus census). The broader docs cleanup
   was last performed **2026-07-05** (it removed ~50 stale files; use git history for older material).

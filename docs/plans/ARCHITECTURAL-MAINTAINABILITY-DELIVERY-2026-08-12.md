@@ -1,7 +1,7 @@
 # Architectural Maintainability Delivery Plan
 
-> **Status (2026-08-12): approved planning document; implementation not started.** Verified against
-> `ac1468b47` and the active plan set on 2026-08-12. Immediate safety packages AM1–AM5 and AM11 may
+> **Status (checked against the code 2026-12-22): partly delivered.** See [Progress](#progress).
+> Approved 2026-08-12 against `ac1468b47`. Immediate safety packages AM1–AM5 and AM11 may
 > proceed when their named maintainer decisions are recorded. Permanent processing refactors AM8–AM10
 > wait until the historic programme's **closeout** unless one of its round gates proves one is
 > required earlier.
@@ -33,6 +33,19 @@
 > **No dependency changes are authorised.** AM14d may remove direct frontend dependencies only after
 > explicit approval. Installing Sentry remains separately approval-gated by
 > [the Sentry plan](SENTRY-ERROR-TRACKING.md).
+
+## Progress
+
+Checked against the code on 2026-12-22 at `86aaca642`. Production was not checked. Packages not
+listed have not started.
+
+| Package | State |
+|---|---|
+| AM2 | **Contradictions fixed.** The RMS subprocess limit (7,100 s) is below its job's timeout (7,200 s). Every overlap lock lasts longer than its job. `PipelineQueueSafetyTest` and `QueueRetryAfterInvariantTest` guard both. |
+| AM3 | **Delivery 1 landed 2026-12-21** (`86aaca642`). The AM3 section says what remains. |
+| AM4b | **Delivered by the [deployment plan](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) D5–D6.** Rollback accepts only recorded releases. The rehearsal is owed ([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372)). |
+| AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. Still open: the image builds on Node 26 while CI uses Node 22, the socket is still named `php8.4-fpm.sock`, and Caddy, MySQL and Redis float on major tags. |
+| AM15 | **Blocked by the pipeline freeze** (register G22, 2026-12-20). AM15.0's snapshot did not land before the last round, so it must come first if the freeze lifts. `CueSafeExtractionPlan.php` has grown to about 5,500 lines, so recount before starting. |
 
 ## Outcome
 
