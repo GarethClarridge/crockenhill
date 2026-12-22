@@ -993,8 +993,8 @@ primary identities and 665 identities when declared additional services are incl
 include, 36 duplicate-of, 5 exclude); video at `/Volumes/Sonnics/Services` (1.0 TB, 649 supported
 recording files grouped into 462 identities: 347 morning, 115 evening). The old 506-file and
 `_Rejected/` descriptions predate the mounted corpus's current layout and are retired. **`_Rejected/` is not
-junk (found 22 December):** the 31 July sort kept one file per service, so it holds the first halves of 43
-mornings; see register G26 and [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22). The hymn
+junk (found 22 December), and is now called `_OtherServiceRecordings/`:** the 31 July sort kept one file
+per service, so it holds the first halves of 43 mornings; see register G26 and [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22). The hymn
 workbook crosstabs cover 2004–2018 + 2023 (5,759 known-service occurrences over 1,306 identities;
 888 identities have no other source; date-only lane implemented and quarantined).
 

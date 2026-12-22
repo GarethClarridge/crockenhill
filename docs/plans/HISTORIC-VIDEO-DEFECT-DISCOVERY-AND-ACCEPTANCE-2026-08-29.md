@@ -3449,7 +3449,17 @@ Of the 51 that could be, 11 skip, mostly between November 2023 and April 2025, s
 during the songs of the ten mended services cannot be seen either.
 
 **Custody.** Both scratch folders and a bundle of the three local commits are copied to
-`/Volumes/Staging/crockenhill-edge-listening-backup-20261222/`. Nothing on Sonnics was moved or deleted.
+`/Volumes/Staging/crockenhill-edge-listening-backup-20261222/`. No recording on Sonnics was deleted or changed.
+
+**Two Sonnics folders were renamed on 12-22 (operator), because the old names hid real recordings.** Older documents
+use the old names. Every file kept its place inside, size and date, and each folder has a `READ ME FIRST.txt`.
+
+| Old name | New name | Holds |
+|---|---|---|
+| `_Rejected` | `_OtherServiceRecordings` | 510 files: the other clips of over 100 services, from the 31 July sort |
+| `Services Quarantine` | `_OtherServiceRecordings-2026-08-26` | 11 recordings that overlap another of the same service |
+
+Do not move clips from them into `Services/`: the importer refuses a root holding unlisted recordings.
 
 ## 5. Go/no-go
 
