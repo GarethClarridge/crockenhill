@@ -363,6 +363,83 @@ class ServiceStructureEnsembleRulingApplierTest extends TestCase
     }
 
     /**
+     * Ruling keys are random, so two or more items answered inside one sermon were taken out of it in
+     * a random order: 1148's shape lost part of the sermon, or reopened two questions, by chance.
+     *
+     * @param  array{0: float, 1: float}  $sermon
+     * @param  list<array{0: string, 1: float, 2: float}>  $items
+     * @param  list<array{0: string, 1: float, 2: float}>  $expected
+     */
+    #[Test]
+    #[DataProvider('severalItemsAnsweredInsideASermon')]
+    public function several_items_answered_inside_a_sermon_settle_alike_whatever_their_keys(array $sermon, array $items, array $expected): void
+    {
+        $answered = [['sermon', ...$sermon], ...$items];
+        $proposal = [...$this->proposalOf(array_map(fn (array $span): ServiceStructureSection => $this->section(ServiceSectionType::from($span[0]), $span[1], $span[2]), $items), []),
+            'disputes' => array_map(static fn (array $span): array => [
+                'question_id' => "{$span[0]}-{$span[1]}", 'type' => $span[0], 'written' => true, 'start_time' => $span[1], 'end_time' => $span[2],
+            ], $answered)];
+        $applier = app(ServiceStructureEnsembleRulingApplier::class);
+
+        foreach ($this->orders(array_keys($answered)) as $order) {
+            $result = $applier->apply($proposal, array_map(fn (array $span, int $key): array => [
+                ...$this->ruling('choose', ['sections' => [$this->section(ServiceSectionType::from($span[0]), $span[1], $span[2])->toArray()]], "ruling-{$key}"),
+                'scope' => ['type' => $span[0], 'start_time' => $span[1], 'end_time' => $span[2]],
+            ], $answered, $order));
+            $keys = 'keys in the order '.implode(', ', $order);
+
+            $this->assertSame([], $result['conflicting_rulings'], $keys);
+            $this->assertSame([], $result['disputes'], $keys);
+            $this->assertCount(count($answered), $result['applied_rulings'], $keys);
+            $this->assertSame($expected, $this->spans($result), $keys);
+        }
+    }
+
+    /** @return array<string, array{0: array{0: float, 1: float}, 1: list<array{0: string, 1: float, 2: float}>, 2: list<array{0: string, 1: float, 2: float}>}> */
+    public static function severalItemsAnsweredInsideASermon(): array
+    {
+        return [
+            '1148: three items with the preacher between them' => [
+                [2393.0, 3625.0],
+                [['other', 2396.0, 3166.0], ['bible_reading', 3169.0, 3383.0], ['other', 3400.0, 3539.0]],
+                [
+                    ['sermon', 2393.0, 2396.0], ['other', 2396.0, 3166.0], ['sermon', 3166.0, 3169.0], ['bible_reading', 3169.0, 3383.0],
+                    ['sermon', 3383.0, 3400.0], ['other', 3400.0, 3539.0], ['sermon', 3539.0, 3625.0],
+                ],
+            ],
+            'two items one after the other at the start' => [
+                [1500.0, 2200.0],
+                [['other', 1500.0, 1800.0], ['bible_reading', 1800.0, 1900.0]],
+                [['other', 1500.0, 1800.0], ['bible_reading', 1800.0, 1900.0], ['sermon', 1900.0, 2200.0]],
+            ],
+            'an item at the start and a reading later' => [
+                [1500.0, 2200.0],
+                [['other', 1500.0, 1600.0], ['bible_reading', 1800.0, 1900.0]],
+                [['other', 1500.0, 1600.0], ['sermon', 1600.0, 1800.0], ['bible_reading', 1800.0, 1900.0], ['sermon', 1900.0, 2200.0]],
+            ],
+        ];
+    }
+
+    /**
+     * @param  list<int>  $keys
+     * @return list<list<int>>
+     */
+    private function orders(array $keys): array
+    {
+        if (count($keys) < 2) {
+            return [$keys];
+        }
+        $orders = [];
+        foreach ($keys as $key) {
+            foreach ($this->orders(array_values(array_diff($keys, [$key]))) as $rest) {
+                $orders[] = [$key, ...$rest];
+            }
+        }
+
+        return $orders;
+    }
+
+    /**
      * Full pass, 1285, 1305 and 1269: the operator chose one reading spanning two passages, and
      * the short-readings rule answered that one of those passages is a reading. Both are true:
      * the whole reading includes it, so the part's answer is honoured by the whole one.
