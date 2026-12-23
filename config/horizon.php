@@ -236,30 +236,6 @@ return [
             'sleep' => 3,
             'nice' => 0,
         ],
-        // Production's one worker for all four historic queues. The archive is processed elsewhere, so it
-        // only has work when an imported recording is repaired on the live site, and the server has one
-        // processor. Never add these queues to supervisor-media: a worker that serves any of them holds
-        // while the historic staging folder is absent (HistoricStagingQueuePause), weekly work included.
-        // Later stages come first, so a run under way finishes before another starts.
-        'supervisor-historic' => [
-            'connection' => 'redis',
-            'queue' => [
-                $historicOrchestrationQueue,
-                $historicLlmQueue,
-                $historicWhisperQueue,
-                $historicFfmpegQueue,
-            ],
-            'balance' => false,
-            'minProcesses' => 1,
-            'maxProcesses' => 1,
-            'maxTime' => 86400,
-            'maxJobs' => 500,
-            'memory' => 512,
-            'tries' => 3,
-            'timeout' => 7200,
-            'sleep' => 3,
-            'nice' => 0,
-        ],
         // Historic archive work uses isolated queues. Calibration can widen the
         // CPU, single-GPU and remote-API stages independently without changing
         // the current weekly pipeline's worker allocation.
@@ -327,7 +303,36 @@ return [
                 'minProcesses' => 2,
                 'maxProcesses' => 2,
             ],
-            'supervisor-historic' => [],
+            // Production's one worker for all four historic queues. The archive is processed elsewhere, so
+            // it only has work when an imported recording is repaired on the live site, and the server has
+            // one processor. Never add these queues to supervisor-media: a worker that serves any of them
+            // holds while the historic staging folder is absent (HistoricStagingQueuePause), weekly work
+            // included. Later stages come first, so a run under way finishes before another starts.
+            'supervisor-historic' => [
+                'connection' => 'redis',
+                'queue' => [
+                    $historicOrchestrationQueue,
+                    $historicLlmQueue,
+                    $historicWhisperQueue,
+                    $historicFfmpegQueue,
+                ],
+                'balance' => false,
+                'minProcesses' => 1,
+                'maxProcesses' => 1,
+                'maxTime' => 86400,
+                'maxJobs' => 500,
+                'memory' => 512,
+                'tries' => 3,
+                'timeout' => 7200,
+                'sleep' => 3,
+                'nice' => 0,
+            ],
+            // Horizon starts every supervisor in `defaults` in every environment, even one not listed here.
+            // It skips only those allowed no processes.
+            'supervisor-historic-ffmpeg' => ['maxProcesses' => 0],
+            'supervisor-historic-whisper' => ['maxProcesses' => 0],
+            'supervisor-historic-llm' => ['maxProcesses' => 0],
+            'supervisor-historic-orchestration' => ['maxProcesses' => 0],
         ],
 
         'local' => [
