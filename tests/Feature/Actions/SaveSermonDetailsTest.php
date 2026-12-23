@@ -10,6 +10,7 @@ use App\Actions\SaveSermonDetails;
 use App\Enums\PreacherSource;
 use App\Enums\SermonReferenceProvenance;
 use App\Enums\SermonService;
+use App\Enums\SermonTitleProvenance;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
@@ -156,6 +157,42 @@ class SaveSermonDetailsTest extends TestCase
         foreach (['title', 'title_provenance', 'slug', 'series', 'preacher', 'preacher_id', 'preacher_source', 'needs_preacher_review'] as $field) {
             $this->assertSame($before[$field], $sermon->getRawOriginal($field), $field);
         }
+    }
+
+    /** X18: a title changed by hand is kept by analysis and by a historic replacement. */
+    #[Test]
+    #[TestWith([null])]
+    #[TestWith(['generated'])]
+    #[TestWith(['ai_analysis'])]
+    #[TestWith(['curated'])]
+    public function changing_the_title_marks_it_curated(?string $provenance): void
+    {
+        $sermon = Sermon::factory()->create(['title' => 'Morning Sermon', 'title_provenance' => $provenance]);
+
+        $this->action->execute($sermon, $this->validData(['title' => 'A title typed by hand']));
+
+        $sermon->refresh();
+        $this->assertSame('A title typed by hand', $sermon->title);
+        $this->assertSame(SermonTitleProvenance::Curated, $sermon->title_provenance);
+        $this->assertFalse($sermon->titleMayBeReplacedByAnalysis());
+    }
+
+    #[Test]
+    #[TestWith([null])]
+    #[TestWith(['generated'])]
+    #[TestWith(['ai_analysis'])]
+    #[TestWith(['curated'])]
+    public function an_editor_save_that_leaves_the_title_untouched_leaves_its_provenance_untouched(?string $provenance): void
+    {
+        $sermon = Sermon::factory()->create(['title' => 'Morning Sermon', 'title_provenance' => $provenance]);
+        $replaceable = $sermon->titleMayBeReplacedByAnalysis();
+
+        $this->action->execute($sermon, $this->validData(['title' => ' Morning Sermon ', 'series' => 'Another series']));
+
+        $sermon->refresh();
+        $this->assertSame('Another series', $sermon->series);
+        $this->assertSame($provenance, $sermon->title_provenance?->value);
+        $this->assertSame($replaceable, $sermon->titleMayBeReplacedByAnalysis());
     }
 
     #[Test]

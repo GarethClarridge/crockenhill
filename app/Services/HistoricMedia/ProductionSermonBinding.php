@@ -42,11 +42,15 @@ class ProductionSermonBinding
     /**
      * Text the earlier pipeline wrote on a pipeline-made production row. The local run's
      * current-pipeline value replaces it (operator decision, 21 December 2026); the passage
-     * follows the reference. A `curated` title or reference provenance still keeps production's.
+     * follows the reference. A `curated` title or reference provenance still keeps production's,
+     * and a blank local value never replaces a filled one (X18).
      */
     public const PIPELINE_REPLACED_FIELDS = ['title', 'reference', 'scripture_passage_id', 'series', 'summary', 'meta_description', 'points'];
 
-    /** The preacher fields a pipeline-made row takes from the local run unless the local preacher is the placeholder. */
+    /**
+     * The preacher fields a pipeline-made row takes from the local run, unless production's was set
+     * by hand (`manual`, X18) or the local preacher is the placeholder.
+     */
     public const PIPELINE_PREACHER_FIELDS = ['preacher', 'preacher_id', 'preacher_source', 'preacher_confidence', 'needs_preacher_review'];
 
     /** Editorial fields a mapping entry may correct by hand, in place of the production value. */
@@ -719,6 +723,44 @@ class ProductionSermonBinding
         $source = SermonSourceType::tryFrom((string) ($previousRow['source_type'] ?? ''));
 
         return $source !== null && $source !== SermonSourceType::Manual;
+    }
+
+    /**
+     * Whether an editorial field holds nothing a visitor could read: null, an empty or whitespace
+     * string, an empty list, or a list of nothing but those. `points` may be the column's raw JSON.
+     */
+    public static function isBlankField(string $field, mixed $value): bool
+    {
+        if ($field === 'points' && is_string($value)) {
+            $decoded = json_decode($value, true);
+
+            return json_last_error() === JSON_ERROR_NONE ? self::isBlankField($field, $decoded) : blank($value);
+        }
+
+        if (is_array($value)) {
+            foreach ($value as $item) {
+                if (! self::isBlankField($field, $item)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return blank($value);
+    }
+
+    /** The same reference, allowing for how it is written ("Romans 8:1-11", "Romans 8:1–11"). */
+    public static function sameReference(?string $left, ?string $right): bool
+    {
+        if ($left === $right) {
+            return true;
+        }
+
+        $resolver = app(ScriptureReferenceResolver::class);
+        $normalised = blank($left) ? null : $resolver->normalizeAll($left);
+
+        return $normalised !== null && ! blank($right) && $normalised === $resolver->normalizeAll($right);
     }
 
     /**
