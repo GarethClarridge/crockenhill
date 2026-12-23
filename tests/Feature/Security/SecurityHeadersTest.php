@@ -112,6 +112,20 @@ class SecurityHeadersTest extends TestCase
     }
 
     #[Test]
+    public function it_does_not_repeat_the_bucket_when_the_endpoint_already_names_it(): void
+    {
+        config(['filesystems.disks.do_spaces.endpoint' => 'https://my-bucket.nyc3.digitaloceanspaces.com']);
+        config(['filesystems.disks.do_spaces.bucket' => 'my-bucket']);
+        config(['filesystems.disks.do_spaces.cdn_endpoint' => 'https://cdn.example.com']);
+
+        $response = $this->get('/');
+        $csp = $response->headers->get('Content-Security-Policy');
+
+        $this->assertStringContainsString("media-src 'self' https://my-bucket.nyc3.digitaloceanspaces.com https://cdn.example.com", $csp);
+        $this->assertStringNotContainsString('my-bucket.my-bucket', $csp);
+    }
+
+    #[Test]
     public function it_adds_local_origins_to_csp_in_local_environment(): void
     {
         $this->app['env'] = 'local';

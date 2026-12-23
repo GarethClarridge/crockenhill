@@ -50,7 +50,7 @@ listed have not started.
 | AM4b | **Delivered by the [deployment plan](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) D5–D6.** Rollback accepts only recorded releases. The rehearsal is owed ([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372)). |
 | AM5 | **Both deliveries built 2026-12-23** ([#1410](https://github.com/GarethClarridge/crockenhill/issues/1410)). Every title reaches the main layout raw, through `@push('title', $title)`, and is escaped there once. `App\Seo\DocumentHead` names the one event, `resources/js/document-head.js` is the one updater, and each listing sends its whole head once from `render()`. Site Search will use the same event. |
 | AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
-| AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. Still open: the image builds on Node 26 while CI uses Node 22, the socket is still named `php8.4-fpm.sock`, and Caddy, MySQL and Redis float on major tags. |
+| AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. Still open: the image builds on Node 26 while CI uses Node 22, and Caddy, MySQL and Redis float on major tags. |
 | AM15 | **Not started or scheduled.** The pipeline freeze that blocked it was lifted on 2026-12-22 (register G27). AM15.0's snapshot did not land before the last round, so it must come first. `CueSafeExtractionPlan.php` has grown to about 5,500 lines, so recount before starting. |
 
 ## Outcome
@@ -839,8 +839,8 @@ review-visible rather than floating silently.
    production runtime; one version is sufficient.
 4. Align Playwright's package and container tag exactly. Update baselines only if rendering actually
    changes.
-5. Rename the stale `php8.4-fpm.sock` path when production runs PHP 8.5; update PHP-FPM/Nginx and
-   their config tests together.
+5. **Done 2026-12-23.** The PHP-FPM socket is `php-fpm.sock`, and `ProductionWebServerConfigTest`
+   holds PHP-FPM and Nginx to the same path.
 6. Pin Caddy, MySQL, Redis, Node, Composer and PHP production/build images to reviewed patch tags or
    digests. Use automated update PRs if available; do not silently float on major/minor tags.
 7. Add a cross-file runtime test that reports drift with the authoritative value and file location.
