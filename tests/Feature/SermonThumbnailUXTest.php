@@ -6,8 +6,10 @@ namespace Tests\Feature;
 
 use App\Models\Sermon;
 use App\Presenters\SermonViewPresenter;
+use App\Services\Media\Thumbnail\ThumbnailSeriesPalette;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class SermonThumbnailUXTest extends TestCase
@@ -20,69 +22,67 @@ class SermonThumbnailUXTest extends TestCase
         Storage::fake('public');
     }
 
-    public function test_sermon_card_renders_thumbnail_when_available(): void
+    public function test_sermon_card_renders_the_series_portrait_behind_a_live_title(): void
     {
-        $sermon = Sermon::factory()->create([
-            'title' => 'Sermon with Thumbnail',
-            'slug' => 'sermon-with-thumbnail',
-            'thumbnail_file_path' => 'thumbnails/test-overlay.jpg',
-            'thumbnail_metadata' => [
-                'plain_thumbnail_path' => 'thumbnails/test-plain.jpg',
-                'card_thumbnail_path' => 'thumbnails/test-card.jpg',
-            ],
-            'date' => '2026-02-19',
-        ]);
-
-        // Listing cards should use the bare frame, not the generated card/person variant.
-        Storage::disk('public')->put('thumbnails/test-plain.jpg', 'fake content');
-        Storage::disk('public')->put('thumbnails/test-card.jpg', 'fake content');
+        $sermon = $this->sermonWithPortrait();
 
         $response = $this->get('/christ/talks');
         $response->assertStatus(200);
-        $response->assertSee(app(SermonViewPresenter::class)->plainThumbnailUrl($sermon), false);
-        $response->assertDontSee(app(SermonViewPresenter::class)->cardThumbnailUrl($sermon), false);
-        $response->assertSee('?v=', false);
-        // The thumbnail image is decorative; the overlaid heading provides the card's accessible name.
+        $response->assertSee('thumbnails/test-card.webp', false);
+        $response->assertDontSee('thumbnails/test-plain.webp', false);
+        $response->assertSee('data-sermon-card-portrait', false);
+        // The portrait is decorative; the heading over it provides the card's accessible name.
         $response->assertSee('role="presentation"', false);
-        $response->assertSee('Sermon with Thumbnail', false);
+        $response->assertSee('Sermon with Portrait', false);
+        $response->assertSee('--series-ground: '.ThumbnailSeriesPalette::background($sermon->series), false);
+        // The title panel is behind the image, so a failed image only has to remove itself.
+        $response->assertSee('onerror="this.remove()"', false);
     }
 
-    public function test_sermon_card_does_not_render_thumbnail_when_only_overlay_exists(): void
+    /** @param array<string, mixed> $metadata */
+    #[DataProvider('cardsWithoutACurrentPortrait')]
+    public function test_sermon_card_shows_plain_series_colour_without_a_current_portrait(array $metadata): void
     {
-        $sermon = Sermon::factory()->create([
-            'title' => 'Overlay Only Sermon',
-            'slug' => 'overlay-only-sermon',
-            'thumbnail_file_path' => 'thumbnails/overlay-only.jpg',
-            'thumbnail_metadata' => null,
-            'date' => '2026-02-19',
-        ]);
-
-        Storage::disk('public')->put('thumbnails/overlay-only.jpg', 'fake content');
+        $sermon = $this->sermonWithPortrait($metadata);
 
         $response = $this->get('/christ/talks');
         $response->assertStatus(200);
-        $response->assertDontSee('/thumbnail/card', false);
+        $response->assertDontSee('data-sermon-card-portrait', false);
+        $response->assertDontSee('thumbnails/test-plain.webp', false);
+        $response->assertSee('Sermon with Portrait', false);
+        $response->assertSee('--series-ground: '.ThumbnailSeriesPalette::background($sermon->series), false);
     }
 
-    public function test_sermon_card_includes_a_fallback_title_when_thumbnail_file_is_missing(): void
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function cardsWithoutACurrentPortrait(): array
     {
-        $sermon = Sermon::factory()->create([
-            'title' => 'Missing Thumbnail Sermon',
-            'slug' => 'missing-thumbnail-sermon',
-            'thumbnail_file_path' => 'thumbnails/missing-overlay.jpg',
+        return [
+            'an older layout with the title drawn in' => [['thumbnail_series_key' => null]],
+            'drawn in the colour of a previous series' => [['thumbnail_series_key' => 'romans']],
+            'no portrait on the picture' => [['composition_mode' => 'flat_fallback']],
+            'no card picture' => [['card_thumbnail_path' => null]],
+        ];
+    }
+
+    /** @param array<string, mixed> $metadata */
+    private function sermonWithPortrait(array $metadata = []): Sermon
+    {
+        Storage::disk('public')->put('thumbnails/test-card.webp', 'fake content');
+        Storage::disk('public')->put('thumbnails/test-plain.webp', 'fake content');
+
+        return Sermon::factory()->create([
+            'title' => 'Sermon with Portrait',
+            'series' => 'The Book of Joshua',
+            'date' => '2026-02-19',
+            'thumbnail_file_path' => 'thumbnails/test-overlay.webp',
             'thumbnail_metadata' => [
-                'plain_thumbnail_path' => 'thumbnails/missing-plain.jpg',
+                'plain_thumbnail_path' => 'thumbnails/test-plain.webp',
+                'card_thumbnail_path' => 'thumbnails/test-card.webp',
+                'composition_mode' => 'layered_subject',
+                'thumbnail_series_key' => 'the book of joshua',
+                ...$metadata,
             ],
-            'date' => '2026-02-19',
         ]);
-
-        $response = $this->get('/christ/talks');
-
-        $response->assertStatus(200);
-        $response->assertSee(app(SermonViewPresenter::class)->plainThumbnailUrl($sermon), false);
-        $response->assertSee('data-sermon-card-thumbnail', false);
-        $response->assertSee('data-sermon-card-title-fallback', false);
-        $response->assertSee("onerror=\"this.onerror=null; const card = this.closest('[data-sermon-card]'); card?.querySelector('[data-sermon-card-thumbnail]')?.remove(); card?.querySelector('[data-sermon-card-title-fallback]')?.classList.remove('hidden');\"", false);
     }
 
     public function test_sermon_card_does_not_render_livestream_badge(): void

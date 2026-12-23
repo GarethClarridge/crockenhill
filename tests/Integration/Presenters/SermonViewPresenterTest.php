@@ -204,6 +204,7 @@ class SermonViewPresenterTest extends TestCase
             'audio_duration_iso8601',
             'audio_url',
             'canonical_url',
+            'card_portrait_url',
             'card_thumbnail_url',
             'date_iso',
             'date_string',

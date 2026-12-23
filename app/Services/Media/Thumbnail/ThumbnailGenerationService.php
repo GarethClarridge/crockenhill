@@ -456,6 +456,9 @@ class ThumbnailGenerationService
 
         if ($this->seriesStyle()) {
             $metadata['thumbnail_series_key'] = ThumbnailSeriesPalette::key($sermon->series);
+        } else {
+            // Another layout's card carries its own title, so it must not pass for a series portrait.
+            unset($metadata['thumbnail_series_key']);
         }
 
         return ThumbnailResult::success($selectedCandidate['overlay_path'], $metadata);
@@ -743,7 +746,7 @@ class ThumbnailGenerationService
             if ($this->seriesStyle()) {
                 $composer = app(SeriesThumbnailComposer::class);
                 $overlayImage = $composer->compose($sermon, $foreground, $face, $portraitUsed);
-                $cardImage = $composer->compose($sermon, $foreground);
+                $cardImage = $composer->composeCard($sermon, $portraitUsed ? $foreground : null, $face);
             } else {
                 $overlayImage = $this->buildOverlayCanvas($sermon, $foreground);
                 $cardImage = $this->canvasComposer->buildCardThumbnailCanvas($sermon, $foreground);

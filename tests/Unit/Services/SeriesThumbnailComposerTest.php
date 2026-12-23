@@ -29,20 +29,77 @@ final class SeriesThumbnailComposerTest extends TestCase
         }
     }
 
-    public function test_overlap_is_only_allowed_with_a_credible_head_box_clear_of_the_title(): void
+    public function test_only_a_credible_head_box_places_the_portrait_by_its_head(): void
     {
         $composer = app(SeriesThumbnailComposer::class);
         $subject = ['x' => 320, 'y' => 60, 'width' => 580, 'height' => 660];
-        $safeHead = ['x' => 500, 'y' => 120, 'width' => 160, 'height' => 250];
-        $leftHead = ['x' => 270, 'y' => 120, 'width' => 160, 'height' => 250];
-        $outsideHead = ['x' => 900, 'y' => 120, 'width' => 80, 'height' => 250];
+        $head = ['x' => 400, 'y' => 120, 'width' => 120, 'height' => 250];
 
-        $this->assertSame(676, $composer->textRightEdge(700, 550, $subject, null));
-        $this->assertSame(676, $composer->textRightEdge(700, 550, $subject, $leftHead));
-        $this->assertSame(676, $composer->textRightEdge(700, 550, $subject, $outsideHead));
-        $this->assertSame(788, $composer->textRightEdge(700, 550, $subject, $safeHead));
+        $this->assertNotNull($composer->placeByHead($subject, $head, 1280, 720));
+        $this->assertNull($composer->placeByHead($subject, null, 1280, 720));
+        $this->assertNull($composer->placeByHead($subject, [...$head, 'x' => 200], 1280, 720), 'Starts left of the cut-out.');
+        $this->assertNull($composer->placeByHead($subject, [...$head, 'x' => 900, 'width' => 80], 1280, 720), 'Lies outside the cut-out.');
         $this->assertNull(ThumbnailFaceBounds::parse(['x' => 950, 'y' => 120, 'width' => 160, 'height' => 250]));
-        $this->assertSame($safeHead, ThumbnailFaceBounds::parse($safeHead));
+        $this->assertSame($head, ThumbnailFaceBounds::parse($head));
+    }
+
+    public function test_an_outstretched_arm_neither_shrinks_the_preacher_nor_moves_the_head(): void
+    {
+        $composer = app(SeriesThumbnailComposer::class);
+        $head = ['x' => 500, 'y' => 200, 'width' => 80, 'height' => 200];
+        $narrow = $composer->placeByHead(['x' => 540, 'y' => 130, 'width' => 300, 'height' => 590], $head, 1280, 720);
+        $wide = $composer->placeByHead(['x' => 140, 'y' => 130, 'width' => 1000, 'height' => 590], $head, 1280, 720);
+
+        $this->assertNotNull($narrow);
+        $this->assertNotNull($wide);
+        $this->assertSame($narrow['height'], $wide['height']);
+        $scale = $wide['height'] / 590;
+        $narrowHead = $narrow['x'] + (640 - 540) * $scale;
+        $wideHead = $wide['x'] + (640 - 140) * $scale;
+        $this->assertEqualsWithDelta($narrowHead, $wideHead, 1.0);
+        // The title stops at 63.5% of the width, and the padded head starts after it.
+        $this->assertGreaterThan(1280 * 0.635 + 28, $wideHead);
+        $this->assertLessThan(1280 * 0.635, $wide['x'], 'The arm runs behind the title.');
+    }
+
+    public function test_the_card_holds_a_monochrome_portrait_and_leaves_the_title_side_plain(): void
+    {
+        $portrait = Image::createImage(300, 590)->fill('#FF0000');
+        $rendered = app(SeriesThumbnailComposer::class)->composeCard(
+            new Sermon(['title' => 'The happy pilgrimage', 'series' => 'Joshua']),
+            ['image' => $portrait, 'bounds' => ['x' => 540, 'y' => 130, 'width' => 300, 'height' => 590]],
+            ['x' => 500, 'y' => 200, 'width' => 80, 'height' => 200],
+        );
+
+        $this->assertSame([960, 640], [$rendered->width(), $rendered->height()]);
+        $canvas = $rendered->core()->native();
+        $this->assertInstanceOf(\GdImage::class, $canvas);
+        $ground = hexdec(ltrim(ThumbnailSeriesPalette::background('Joshua'), '#'));
+        for ($y = 0; $y < 640; $y += 8) {
+            for ($x = 0; $x < 400; $x += 8) {
+                $this->assertSame($ground, imagecolorat($canvas, $x, $y));
+            }
+        }
+
+        // Pure red becomes a dark tone of the series colour: every channel moves the same share of the way to black.
+        $pixel = imagecolorat($canvas, 720, 600);
+        $this->assertNotSame($ground, $pixel);
+        $share = static fn (int $shift): float => ($pixel >> $shift & 255) / max(1, $ground >> $shift & 255);
+        $this->assertEqualsWithDelta($share(16), $share(8), 0.05);
+        $this->assertEqualsWithDelta($share(16), $share(0), 0.05);
+        $this->assertLessThan(1.0, $share(16));
+    }
+
+    public function test_a_wide_pose_without_a_head_box_leaves_the_card_plain(): void
+    {
+        $rendered = app(SeriesThumbnailComposer::class)->composeCard(
+            new Sermon(['title' => 'The happy pilgrimage', 'series' => 'Joshua']),
+            ['image' => Image::createImage(870, 494)->fill('#FFFFFF'), 'bounds' => ['x' => 100, 'y' => 226, 'width' => 870, 'height' => 494]],
+        );
+
+        $canvas = $rendered->core()->native();
+        $this->assertInstanceOf(\GdImage::class, $canvas);
+        $this->assertSame(hexdec(ltrim(ThumbnailSeriesPalette::background('Joshua'), '#')), imagecolorat($canvas, 800, 620));
     }
 
     public function test_a_long_title_renders_at_full_size_without_a_portrait_when_space_runs_out(): void

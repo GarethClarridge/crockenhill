@@ -485,7 +485,11 @@ states, loading indicators and clearable inputs.
   - a **colour ground** from A4 (event cards: follow the campaign guidance in A4), with label, heavy headline
     and "day ● time" in a contrast-safe colour; or
   - a **white or paper card with a 5px rule on top** in the section's colour, for listings where
-    many cards sit together (sermons).
+    many cards sit together.
+- **`<x-sermon-card>`** matches the generated sermon thumbnails: the title as live text in `cream` on
+  the series colour, over a monochrome portrait in that colour. Words may cross a shoulder or arm but
+  never the head. Reference, date and other details sit on white below. With no portrait the panel is
+  plain series colour.
 - Photo headers may keep the title over the image using A6. Allow long sermon titles to wrap
   without clipping. Keep metadata and actions on a solid surface below.
 - **`<x-card>`** (admin and utility surface): white, 1px `gray-200` border, square.
