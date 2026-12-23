@@ -52,6 +52,7 @@ listed have not started.
 | AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
 | AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. Still open: the image builds on Node 26 while CI uses Node 22, and Caddy, MySQL and Redis float on major tags. |
 | AM15 | **Not started or scheduled.** The pipeline freeze that blocked it was lifted on 2026-12-22 (register G27). AM15.0's snapshot did not land before the last round, so it must come first. `CueSafeExtractionPlan.php` has grown to about 5,500 lines, so recount before starting. |
+| EX-J | **Closed 2026-12-23.** R14 and R15 are done and the July plan is archived, so AM6 and AM14a no longer wait for it. |
 
 ## Outcome
 
@@ -79,7 +80,7 @@ the work it owns, but it does not duplicate executable steps already owned elsew
 | Concern | Sole executable owner | This plan's boundary |
 |---|---|---|
 | Historic source acquisition, staging rehearsal, production rounds, audit reports and retirement | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Track the required steady-state outcome; do not add import gates or delete before historic closeout/IC8 |
-| `ChurchServiceItemSyncService` evidence/decision and the five flat test-suite fold-ins | [July simplification closeout](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md) R13–R15 | Consume the R13b decision; do not remeasure or extend deletion-scheduled tests here |
+| `ChurchServiceItemSyncService` evidence/decision and the five flat test-suite fold-ins | [July simplification closeout](../archived-plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md) R13–R15 (complete 2026-12-23) | Consume the R13b decision; do not remeasure or extend deletion-scheduled tests here |
 | Generic exception capture, Sentry privacy/noise policy and release-tagged error events | [Sentry plan](SENTRY-ERROR-TRACKING.md) | AM3 owns log transport/rotation; AM8 owns terminal state; Sentry Delivery 2 reports only the final owner |
 | Broad PHPStan/config/dependency/test-notice cleanup | [Code-quality plan](CODE-QUALITY-REMEDIATION-2026-07-19.md) | AM9 coordinates with WP2.5 but does not absorb the wider quality backlog |
 | Brand tokens, shared visual components and visual baselines | [Design-system plan](DESIGN-SYSTEM-REFRESH-2026-07-20.md) | AM5 changes metadata behaviour, not visual design |

@@ -11,8 +11,7 @@ Rules for using this folder, written for AI agents as much as humans:
    the bigger jobs is in [`plans/README.md`](plans/README.md). The historic
    archive's sole authority is the
    [`HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE`](plans/HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md)
-   plan (2026-08-14; the three predecessor plans are archived evidence records); the July
-   simplification remainder remains a separate active spine until R15 closes it.
+   plan (2026-08-14; the three predecessor plans are archived evidence records).
 
 ## Map
 
@@ -30,7 +29,7 @@ Rules for using this folder, written for AI agents as much as humans:
 | [`operations/SEO_SETUP_GUIDE.md`](operations/SEO_SETUP_GUIDE.md) | Manual Search Console / GA4 setup steps (maintainer tasks). |
 | [`operations/section-extraction-testing.md`](operations/section-extraction-testing.md) | Local-only regression harness for section extraction against real recordings (with `structure-eval-manifest.example.json`). |
 | [`operations/horizon-staging-smoke-test.md`](operations/horizon-staging-smoke-test.md) | Outstanding one-time staging verification. |
-| [`archived-plans/JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md`](archived-plans/JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md) | Archived parent decision record; the active remainder plan now contains only R14–R15. |
+| [`archived-plans/JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md`](archived-plans/JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md) | Archived parent decision record of the July simplification, which closed on 2026-12-23. |
 | `reviews/july-2026-simplification/` | The domain reviews behind the July 2026 backlog — reference material for backlog items. |
 | [`archived-plans/`](archived-plans/README.md) | Completed/superseded plans and historical audits. Never treat as current. |
 

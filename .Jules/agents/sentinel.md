@@ -3,9 +3,7 @@
 > **▶️ RESUMED 2026-07-20 — weekly cadence (not nightly). The "Worth-it gate" section at the
 > end of this file is binding.**
 > Before choosing work, read `AGENTS.md` § "Autonomous fleet status & the do-not-invest list" —
-> the simplification programme's remaining deletions are sequenced in
-> `docs/plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md` and nothing on that list may
-> receive hardening. Notes:
+> nothing on its do-not-invest list may receive hardening. Notes:
 >
 > 1. The narrowed additive-hardening scope below is unchanged and remains the outer boundary.
 > 2. Already known and tracked — do not re-report: the spatie/laravel-medialibrary CVE and the

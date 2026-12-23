@@ -3,7 +3,7 @@
 > Session brief: `docs/archived-plans/JULY-2026-SIMPLIFICATION-REVIEW-PLAN-2026-07-02.md` §Phase 9.
 > **Precondition note:** the structural work has *substantially but not fully* landed. The maintainer
 > waived the gate knowing R2–R15 of
-> [../../plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md](../../plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md)
+> [../../archived-plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md](../../archived-plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md)
 > remain open. Code on the R8–R12 deletion lists was therefore **counted but not polish-reviewed**;
 > every finding below states its interaction with the remainder plan where one exists.
 > No code was changed in this session.

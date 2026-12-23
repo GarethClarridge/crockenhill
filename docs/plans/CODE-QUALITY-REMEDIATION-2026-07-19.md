@@ -33,9 +33,9 @@
 > — "the findings doc"; F-numbers below refer to it). It is written to be executed by an agent
 > with no prior context: every item names its files, steps, tests, and acceptance check.
 >
-> **Dependencies:** the simplification closeout plan
-> [JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md)
-> now contains only R13-R15 and executes independently. WP7's former R9-R11 gate is satisfied.
+> **Dependencies:** none on the
+> [simplification closeout plan](../archived-plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md),
+> which completed on 2026-12-23. WP7's former R9-R11 gate is satisfied.
 > Read `AGENTS.md` before starting any work package.
 >
 > **Agents must not, without maintainer input:** (a) start WP4a (`laravel-data` removal) —
@@ -235,8 +235,8 @@ slow). For each flagged test:
    example — a test asserting only "no exception on new" adds nothing; PHPUnit-guidelines rule
    "do not remove tests without approval" applies to files, so *strengthen* rather than delete
    where in doubt, and list any outright deletions in the PR description).
-3. Skip the five legacy flat suites owned by active R14 and any one-shot tests explicitly owned by
-   historic G9—port useful assertions to their surviving homes rather than polishing doomed tests.
+3. Skip any one-shot tests explicitly owned by historic G9—port useful assertions to their surviving
+   homes rather than polishing doomed tests.
 
 Acceptance: full-suite notice count reported in the PR (target ≤ a handful of justified
 `#[AllowMockObjectsWithoutExpectations]` sites); zero behaviour changes.
