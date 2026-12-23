@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
@@ -97,7 +98,7 @@ class HistoricImportProductionGuardTest extends TestCase
             'label' => 'round-2026-08-09',
             'manifest_hash' => str_repeat('a', 64),
             'plan_hash' => str_repeat('b', 64),
-            'backup_receipt' => 'spatie-backup-2026-08-09.zip',
+            'backup_receipt' => $this->backupReceipt(),
         ]);
         Config::set('church.historic_corpus.production_import_approval', $path);
         $guard = $this->guard('production');
@@ -138,8 +139,49 @@ class HistoricImportProductionGuardTest extends TestCase
         $refusal = (string) $this->guard('production')->refusalFor('oos:import-archive --import');
 
         $this->assertStringContainsString('format is unsupported', $refusal);
-        $this->assertStringContainsString('version 2', $refusal);
+        $this->assertStringContainsString('version 3', $refusal);
         $this->assertStringNotContainsString('missing or unknown fields', $refusal);
+    }
+
+    /**
+     * IR8: any non-blank text used to pass. The receipt is changed before the approval is signed, so
+     * each case is refused for the receipt and not for its signature.
+     */
+    #[Test]
+    #[DataProvider('unusableBackupReceipts')]
+    public function an_approval_whose_backup_receipt_does_not_name_a_tested_dump_is_refused(mixed $receipt): void
+    {
+        $path = $this->approval('oos:import-archive --import', round: [
+            'label' => 'round-2026-08-09',
+            'manifest_hash' => str_repeat('1', 64),
+            'plan_hash' => str_repeat('2', 64),
+            'backup_receipt' => $receipt,
+        ]);
+        Config::set('church.historic_corpus.production_import_approval', $path);
+
+        $this->assertStringContainsString(
+            'backup receipt',
+            (string) $this->guard('production')->refusalFor('oos:import-archive --import'),
+        );
+    }
+
+    /** @return array<string, array{mixed}> */
+    public static function unusableBackupReceipts(): array
+    {
+        $receipt = ['dump' => 'dump-2026-08-09.sql.gz', 'sha256' => str_repeat('d', 64), 'test_restored_on' => '2026-08-09'];
+
+        return [
+            'plain text' => ['spatie-backup-2026-08-09.zip'],
+            'nothing' => [null],
+            'a blank dump name' => [[...$receipt, 'dump' => ' ']],
+            'no hash' => [array_diff_key($receipt, ['sha256' => true])],
+            'a short hash' => [[...$receipt, 'sha256' => str_repeat('d', 63)]],
+            'a hash in capitals' => [[...$receipt, 'sha256' => str_repeat('D', 64)]],
+            'no restore date' => [array_diff_key($receipt, ['test_restored_on' => true])],
+            'a date that does not exist' => [[...$receipt, 'test_restored_on' => '2026-02-30']],
+            'a restore still to come' => [[...$receipt, 'test_restored_on' => '2999-01-01']],
+            'an unknown field' => [[...$receipt, 'note' => 'looked fine']],
+        ];
     }
 
     /**
@@ -564,7 +606,7 @@ class HistoricImportProductionGuardTest extends TestCase
 
     /**
      * @param  array<string, string>|null  $roles
-     * @param  array<string, string>|null  $round
+     * @param  array<string, mixed>|null  $round
      */
     private function approval(string $command, ?array $roles = null, ?array $round = null): string
     {
@@ -584,7 +626,7 @@ class HistoricImportProductionGuardTest extends TestCase
                 'label' => 'round-2026-08-09',
                 'manifest_hash' => str_repeat('1', 64),
                 'plan_hash' => str_repeat('2', 64),
-                'backup_receipt' => 'spatie-backup-2026-08-09.zip',
+                'backup_receipt' => $this->backupReceipt(),
             ],
             'roles' => $roles ?? [
                 'incident_commander' => 'person-one',
@@ -604,5 +646,15 @@ class HistoricImportProductionGuardTest extends TestCase
         $this->approvalPaths[] = $path;
 
         return $path;
+    }
+
+    /** @return array{dump: string, sha256: string, test_restored_on: string} */
+    private function backupReceipt(): array
+    {
+        return [
+            'dump' => 'dump-2026-08-09.sql.gz',
+            'sha256' => str_repeat('d', 64),
+            'test_restored_on' => now()->toDateString(),
+        ];
     }
 }

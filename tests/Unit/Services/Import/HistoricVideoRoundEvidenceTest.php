@@ -13,6 +13,7 @@ use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\Import\HistoricVideoRoundCloseout;
+use App\Services\Import\HistoricVideoRoundCoverBuilder;
 use App\Services\Import\HistoricVideoRoundEvidence;
 use App\Support\CanonicalJson;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -34,6 +35,10 @@ class HistoricVideoRoundEvidenceTest extends TestCase
             if (is_file($path)) {
                 unlink($path);
             }
+        }
+
+        foreach (glob(sys_get_temp_dir().'/historic-round-cover-*', GLOB_ONLYDIR) ?: [] as $directory) {
+            @rmdir($directory);
         }
 
         parent::tearDown();
@@ -64,6 +69,94 @@ class HistoricVideoRoundEvidenceTest extends TestCase
 
         $this->assertSame('round-4', $verified['round']);
         $this->assertCount(7, $verified['reports']);
+    }
+
+    /** IR8: the cover's receipt meets the same rule as the approval's. */
+    #[Test]
+    public function it_refuses_a_cover_whose_backup_receipt_does_not_name_a_tested_dump(): void
+    {
+        config(['media-processing.historic_import.evidence_signing_key' => 'round-key']);
+        $operation = $this->operation();
+        $cover = $this->cover($operation);
+        $cover['backup_receipt'] = 'backup-2026-09-19';
+        $cover['signature']['digest'] = hash_hmac(
+            'sha256',
+            CanonicalJson::encode(array_diff_key($cover, ['signature' => true])),
+            'round-key',
+        );
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('backup receipt');
+
+        app(HistoricVideoRoundEvidence::class)->verify($cover, $operation);
+    }
+
+    #[Test]
+    public function a_cover_is_signed_only_with_a_receipt_that_names_a_tested_dump(): void
+    {
+        config(['media-processing.historic_import.evidence_signing_key' => 'round-key']);
+        $operation = $this->operation();
+        $reviewed = $this->cover($operation);
+        $build = fn (?array $receipt): array => app(HistoricVideoRoundCoverBuilder::class)->build(
+            operation: $operation,
+            reportPaths: array_map(static fn (array $report): string => $report['path'], $reviewed['reports']),
+            acceptedHoldsPaths: [$reviewed['items'][1]['evidence_reference']['path']],
+            round: 'round-4',
+            commit: str_repeat('f', 40),
+            backupReceipt: $receipt,
+            reviewedBy: 'maintainer',
+            reviewedAt: '2026-09-19T12:00:00Z',
+            signingKey: 'round-key',
+        );
+
+        $this->assertSame(['backup_receipt_missing'], $build(null)['signing']['blockers']);
+        $this->assertSame(
+            ['backup_receipt_invalid'],
+            $build([...$reviewed['backup_receipt'], 'sha256' => 'unknown'])['signing']['blockers'],
+        );
+
+        $signed = $build($reviewed['backup_receipt']);
+        $this->assertSame('signed', $signed['signing']['state']);
+        $this->assertSame($signed, app(HistoricVideoRoundEvidence::class)->verify($signed, $operation));
+    }
+
+    #[Test]
+    public function the_cover_command_takes_the_dump_its_hash_and_its_restore_date(): void
+    {
+        config(['media-processing.historic_import.evidence_signing_key' => 'round-key']);
+        $operation = $this->persistedOperation();
+        $reviewed = $this->cover($operation);
+        $directory = sys_get_temp_dir().'/historic-round-cover-'.uniqid();
+        mkdir($directory);
+
+        foreach ($reviewed['reports'] as $key => $report) {
+            copy($report['path'], $this->paths[] = $directory.'/'.str_replace('_', '-', $key).'.json');
+        }
+
+        copy($reviewed['items'][1]['evidence_reference']['path'], $this->paths[] = "{$directory}/manual-review-dispositions.json");
+        $arguments = [
+            'operation' => $operation->operation_id,
+            'directory' => $directory,
+            'expectation' => "{$directory}/manifest-expectation.json",
+            'output' => $this->paths[] = "{$directory}/cover.json",
+        ];
+
+        $this->artisan('historic-import:build-video-round-cover', $arguments)
+            ->expectsOutputToContain('backup_receipt_missing')
+            ->assertFailed();
+        $this->artisan('historic-import:build-video-round-cover', [
+            ...$arguments,
+            '--backup-dump' => 'dump-2026-09-19.sql.gz',
+            '--backup-sha256' => str_repeat('d', 64),
+            '--backup-restored-on' => '2026-09-19',
+        ])->assertSuccessful();
+
+        $cover = json_decode((string) file_get_contents("{$directory}/cover.json"), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame([
+            'dump' => 'dump-2026-09-19.sql.gz',
+            'sha256' => str_repeat('d', 64),
+            'test_restored_on' => '2026-09-19',
+        ], $cover['backup_receipt']);
     }
 
     #[Test]
@@ -280,7 +373,11 @@ class HistoricVideoRoundEvidenceTest extends TestCase
             'runtime_fingerprint' => $operation->runtime_fingerprint,
             'manifest_hash' => $operation->manifest_hashes['historic_video'],
             'plan_hash' => $operation->plan_hash,
-            'backup_receipt' => 'backup-2026-09-19',
+            'backup_receipt' => [
+                'dump' => 'dump-2026-09-19.sql.gz',
+                'sha256' => str_repeat('d', 64),
+                'test_restored_on' => '2026-09-19',
+            ],
             'reviewed_by' => 'maintainer',
             'reviewed_at' => '2026-09-19T12:00:00Z',
             'reports' => $reports,

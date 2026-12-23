@@ -53,11 +53,12 @@ final class HistoricImportApprovalManifest
     public const Format = 'crockenhill-historic-import-approval';
 
     /**
-     * Bumped to 2 by IC2. The artifact is hand-written by the operator — there is no generator to
-     * regenerate — so the version is the only thing that can tell them a previously valid
-     * approval no longer matches the schema this class enforces.
+     * Bumped to 2 by IC2, and to 3 when the backup receipt stopped being free text (IR8,
+     * {@see HistoricBackupReceipt}). The artifact is hand-written by the operator — there is no
+     * generator to regenerate — so the version is the only thing that can tell them a previously
+     * valid approval no longer matches the schema this class enforces.
      */
-    public const Version = 2;
+    public const Version = 3;
 
     /** @return array<string, mixed> */
     public function authorize(
@@ -92,7 +93,8 @@ final class HistoricImportApprovalManifest
         if (($approval['format'] ?? null) !== self::Format || ($approval['version'] ?? null) !== self::Version) {
             throw new RuntimeException(sprintf(
                 'The historic import production approval format is unsupported; expected %s version %d '
-                .'(IC2 replaced the freeze/abort_thresholds/monitoring fields with a single round block).',
+                .'(IC2 replaced the freeze/abort_thresholds/monitoring fields with a single round block, whose '
+                .'backup_receipt must now hold dump, sha256 and test_restored_on).',
                 self::Format,
                 self::Version,
             ));
@@ -172,14 +174,19 @@ final class HistoricImportApprovalManifest
         if (! is_array($round)
             || ! is_string($round['label'] ?? null) || trim($round['label']) === ''
             || ! is_string($round['manifest_hash'] ?? null) || trim($round['manifest_hash']) === ''
-            || ! is_string($round['plan_hash'] ?? null) || trim($round['plan_hash']) === ''
-            || ! is_string($round['backup_receipt'] ?? null) || trim($round['backup_receipt']) === '') {
+            || ! is_string($round['plan_hash'] ?? null) || trim($round['plan_hash']) === '') {
             throw new RuntimeException('The production approval round is incomplete.');
         }
 
         $this->exactKeys($round, [
             'label', 'manifest_hash', 'plan_hash', 'backup_receipt',
         ], 'production approval round');
+
+        $receiptProblem = HistoricBackupReceipt::problem($round['backup_receipt']);
+
+        if ($receiptProblem !== null) {
+            throw new RuntimeException("The production approval backup receipt {$receiptProblem}.");
+        }
 
         /**
          * The approval binds to one round's exact corpus and reviewed plan. A
