@@ -69,7 +69,8 @@ class ProcessingRunOrchestrator
      *
      * Dispatches the appropriate job pipeline based on the log's profile.
      * Audio and direct video runs use linear chains, while livestream runs
-     * start with a parallel processing phase before chaining.
+     * start with a parallel processing phase before chaining. A run the queue
+     * refuses is marked failed before the failure is rethrown.
      *
      * @param  MediaProcessingLog  $processingLog  The log record for the run to start
      *
@@ -84,34 +85,40 @@ class ProcessingRunOrchestrator
      */
     public function start(MediaProcessingLog $processingLog, bool $resuming = false): void
     {
-        match ($processingLog->processingPipelineProfile()) {
-            'audio' => $this->dispatchChain(
-                $this->pipelineBuilder->buildAudioPipeline($processingLog),
-                $this->audioQueue(),
-                $processingLog,
-                ProcessingRunFailureHandler::PROFILE_AUDIO
-            ),
-            'video' => $this->dispatchChain(
-                $this->pipelineBuilder->buildDirectVideoPipeline($processingLog),
-                $this->videoQueue(),
-                $processingLog,
-                ProcessingRunFailureHandler::PROFILE_VIDEO
-            ),
-            'video_auto_trim' => $this->dispatchChain(
-                $this->pipelineBuilder->buildAutoTrimVideoPipeline($processingLog),
-                $this->videoQueue(),
-                $processingLog,
-                ProcessingRunFailureHandler::PROFILE_VIDEO_AUTO_TRIM
-            ),
-            'livestream', 'service_audio' => $this->dispatchLivestreamStart(
-                $processingLog,
-                $this->pipelineBuilder->buildLivestreamParallelJobs($processingLog, $resuming),
-                $this->pipelineBuilder->buildLivestreamChainJobs($processingLog, $resuming),
-            ),
-            default => throw new \InvalidArgumentException(
-                'Unknown processing pipeline profile: '.$processingLog->processingPipelineProfile()
-            ),
-        };
+        try {
+            match ($processingLog->processingPipelineProfile()) {
+                'audio' => $this->dispatchChain(
+                    $this->pipelineBuilder->buildAudioPipeline($processingLog),
+                    $this->audioQueue(),
+                    $processingLog,
+                    ProcessingRunFailureHandler::PROFILE_AUDIO
+                ),
+                'video' => $this->dispatchChain(
+                    $this->pipelineBuilder->buildDirectVideoPipeline($processingLog),
+                    $this->videoQueue(),
+                    $processingLog,
+                    ProcessingRunFailureHandler::PROFILE_VIDEO
+                ),
+                'video_auto_trim' => $this->dispatchChain(
+                    $this->pipelineBuilder->buildAutoTrimVideoPipeline($processingLog),
+                    $this->videoQueue(),
+                    $processingLog,
+                    ProcessingRunFailureHandler::PROFILE_VIDEO_AUTO_TRIM
+                ),
+                'livestream', 'service_audio' => $this->dispatchLivestreamStart(
+                    $processingLog,
+                    $this->pipelineBuilder->buildLivestreamParallelJobs($processingLog, $resuming),
+                    $this->pipelineBuilder->buildLivestreamChainJobs($processingLog, $resuming),
+                ),
+                default => throw new \InvalidArgumentException(
+                    'Unknown processing pipeline profile: '.$processingLog->processingPipelineProfile()
+                ),
+            };
+        } catch (\Throwable $exception) {
+            $this->failRunThatWasNotQueued($processingLog);
+
+            throw $exception;
+        }
     }
 
     /**
@@ -255,6 +262,8 @@ class ProcessingRunOrchestrator
                 'error' => $exception->getMessage(),
                 'trace' => $exception->getTraceAsString(),
             ]);
+
+            $this->failRunThatWasNotQueued($processingLog);
 
             $message = $exception instanceof ProvidesSafeMessage
                 ? $exception->getSafeMessage()
@@ -656,6 +665,8 @@ class ProcessingRunOrchestrator
                 'error' => $exception->getMessage(),
             ]);
 
+            $this->failRunThatWasNotQueued($processingLog);
+
             return ProcessingResult::failure(
                 processingId: $processingLog->processing_id,
                 message: 'Failed to re-extract sermon: '.$exception->getMessage(),
@@ -1053,6 +1064,8 @@ class ProcessingRunOrchestrator
                 'job_offset' => $jobOffset,
             ]);
 
+            $this->failRunThatWasNotQueued($processingLog);
+
             return ProcessingResult::failure(
                 processingId: $processingLog->processing_id,
                 message: 'No retryable work remained for this processing run',
@@ -1166,6 +1179,25 @@ class ProcessingRunOrchestrator
     private function livestreamQueue(): string
     {
         return (string) config('media-processing.queues.livestream', 'livestream-processing');
+    }
+
+    /**
+     * Fail a run whose jobs never reached the queue. Left `pending` it would wait for ever: nothing is
+     * coming to advance it, it cannot be retried, and it holds the deduplication key of its upload, so
+     * sending the file again is answered with the dead run (#1460). A run a job has already moved on
+     * keeps the state that job gave it.
+     *
+     * A historic run is left alone. Its dispatch is recorded on the run after the jobs are queued, so a
+     * failure to record it arrives here while they are live. Left `pending` it can still be retried once
+     * the historic queues are empty ({@see self::isStrandedHistoricRun()}).
+     */
+    private function failRunThatWasNotQueued(MediaProcessingLog $processingLog): void
+    {
+        $run = $processingLog->fresh();
+
+        if ($run?->status === ProcessingStatus::Pending && $run->historicImportJobKey() === null) {
+            $this->processingRunTransitions->markAsFailed($run, 'The recording could not be queued for processing.');
+        }
     }
 
     private function shouldDispatch(string $processingId): bool
