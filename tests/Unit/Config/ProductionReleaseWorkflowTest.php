@@ -17,11 +17,17 @@ class ProductionReleaseWorkflowTest extends TestCase
 {
     private const array GATES = ['static-analysis', 'pint', 'phpunit', 'dusk', 'build', 'smoke'];
 
+    /**
+     * IR7: Docker keeps the live view and the files keep the record. Scheduled and `exec` commands
+     * never reach Docker's log, and a release deletes that log with the container.
+     */
     #[Test]
-    public function production_processes_send_logs_to_bounded_docker_streams(): void
+    public function production_processes_send_logs_to_bounded_docker_streams_and_dated_files(): void
     {
         $app = $this->compose()['services']['app'];
-        $this->assertSame('errorlog', $app['environment']['LOG_CHANNEL'] ?? null);
+        $this->assertSame('stack', $app['environment']['LOG_CHANNEL'] ?? null);
+        $this->assertSame('errorlog,daily', $app['environment']['LOG_STACK'] ?? null);
+        $this->assertSame('30', $app['environment']['LOG_DAILY_DAYS'] ?? null);
         $this->assertSame('json-file', $app['logging']['driver']);
         $this->assertSame(['max-size' => '50m', 'max-file' => '3'], $app['logging']['options']);
         $this->assertContains('app-logs:/var/www/html/storage/logs', $app['volumes']);

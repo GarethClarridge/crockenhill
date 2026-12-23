@@ -556,10 +556,10 @@ no migration lies between them.
 | IR11 | **The six-hourly clean-up may delete quarantined clips.** `media:cleanup-unpublished-section-assets` removes media of rejected sections extracted over 48 hours ago, and an imported section keeps its original extraction time. The audit would then find files missing. Blocking ingress stops it. | Read, not run | Rounds with rejected sections that carry media | A, B |
 | IR12 | **Some communion lines read as unidentified songs**, such as "Communion – 1 Corinthians 11:23-26" and "Communion 10.30" entered as custom items. They raise a false question and fail safe. | Reproduced | Nothing | Not planned. G22 no longer prevents a fix (G27) |
 
-**A. Before the first batch (operator, no deploy).** Published 21 December. What remains is step 10
-of action 12: save what is needed from the container, then allow the next deploy.
+**A. Before the first batch (operator, no deploy).** Published 21 December. The container's files were
+saved and the hold lifted on 22 December (§0.4 above).
 
-- [ ] Work through production action 12, which covers IR4–IR9 and IR11 by hand.
+- [x] Work through production action 12, which covers IR4–IR9 and IR11 by hand.
   *Done when* the six are published, 689's old link, page, API and audio respond, and the ledger
   and closeout evidence are stored outside the container.
 
@@ -567,16 +567,23 @@ of action 12: save what is needed from the container, then allow the next deploy
 bound to `CodeRevision` is proved again only once. This is import tooling and operations, not a
 pipeline change. Start each item with a failing test.
 
+**Built 23 December on branch `claude/1406-b-import-safeguards`, not yet merged.** It stacks on C's
+branch, and the two must reach production in one release. The operator's steps are in
+[action 12](PROD-ACTIONS-PENDING.md#once-with-the-release-that-carries-1406).
+
 - [ ] Mount one private volume at `storage/app/private`, owned by `www`, and keep quarantine's own
-  volume inside it (IR4). *Done when* `ProductionStoragePersistenceTest` covers it, and files
-  written there by `www` survive a container replacement.
-- [ ] Keep production logs through releases: [AM3](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am3--bounded-production-logs) (IR7).
-- [ ] Add a release hold: [deployment plan D1](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md#d1--prevent-stale-releases) (IR6).
-- [ ] Refuse an apply when the batch would leave less than the upload floor free (IR3). Check that
+  volume inside it (IR4). *Done when* `ProductionStoragePersistenceTest` covers it (it does), and files
+  written there by `www` survive a container replacement (to be shown on the host).
+- [ ] Keep production logs through releases: [AM3](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am3--bounded-production-logs)
+  (IR7). Built; still to be shown on the host.
+- [x] Add a release hold: [deployment plan D1](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md#d1--prevent-stale-releases) (IR6).
+- [x] Refuse an apply when the batch would leave less than the upload floor free (IR3). Check that
   the sitemap can be written before publishing (IR9). Make the clean-up skip the quarantine disk (IR11).
-- [ ] Require `backup_receipt` to name the dump, its SHA-256 and the date of its test restore. Have
+- [x] Require `backup_receipt` to name the dump, its SHA-256 and the date of its test restore. Have
   runtime evidence write to and read from the quarantine mount as `www`, and check
-  `service_structure.transcription_service` (IR8).
+  `service_structure.transcription_service` (IR8). Approvals and runtime evidence made before this
+  release are refused after it, so prepare them again. Round covers signed before it stay valid as
+  records.
 
 **C. Before replacing any pipeline-made row (IR1, IR2).** IR1 is data loss.
 
@@ -1246,14 +1253,15 @@ supersession banner; do not execute it).
   explicit round dump; verification = a test restore of the dump, not a size check).
 - The FR-D7 log-only operation record exists (architecture plan AM3 Delivery 1 — rotating logs
   retained long enough to cover a round and its review). FR-D7 accepted logs *instead of* Sentry;
-  what it accepted must actually be running before the first round. **21 December:** logs rotate but
-  do not survive a release (IR7). Until AM3 closes that, save each command's output and the
-  container log outside the container.
+  what it accepted must actually be running before the first round. **23 December:** log files that
+  survive a release are built and not yet live (IR7). Save each command's output in any case: only
+  log lines reach the files.
 - The container is prepared as in [production action 12](PROD-ACTIONS-PENDING.md#12-prepare-the-container-for-the-first-historic-batch):
   import folders owned by `www`, commands run as `www`, and enough free space for the round's staging and
   quarantine (IR3–IR5). Keep 8 GB free for a deploy, or 20 GB while uploads are open.
-- Releases are held from preparing the operation until its last batch is published: no deploy,
-  rollback, migration or change to `CHURCH_SERVICES_PUBLIC_FROM` (IR6).
+- Releases are [held](../operations/production.md#holding-releases) from preparing the operation until
+  its last batch is published: no deploy, rollback, migration or change to
+  `CHURCH_SERVICES_PUBLIC_FROM` (IR6).
 - `HistoricImportProductionGuard` presented with the named round approval.
 - Recommended: `import:ingress block` from the apply until the audit and replay pass. No freeze is
   required (REV-D3), but the approval freezes only the command that carries it, and the block also

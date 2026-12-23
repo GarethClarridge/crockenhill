@@ -37,13 +37,11 @@ directory was provisioned for apply. Check the closeout directory and sitemap pe
 before proceeding. Preserve Docker logs before container replacement, capture command output
 privately and copy the ledger and closeout evidence to the host after closeout.
 
-**After publication.** Persist `storage/app/private/historic-staging`, `historic-convergence`
-and `historic-import` independently of the app container. Test ownership and recovery across
-replacement. Only `historic-quarantine` has a dedicated volume today. Retain the separate
-host transfer and local originals until custody and recovery are verified. Check the copy
-off-site before treating the volume as backed up. Address the
-[AM3 logging gaps](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am3--bounded-production-logs)
-before another round.
+**After publication.** `storage/app/private/historic-staging`, `historic-convergence` and
+`historic-import` get a volume, and logs outlast a release, with #1406 (built, not yet live). Test
+ownership and recovery across replacement as in [action 12](#12-prepare-the-container-for-the-first-historic-batch).
+Retain the separate host transfer and local originals until custody and recovery are verified. Check
+the copy off-site before treating the volume as backed up.
 
 **Earlier 21 December rehearsals.** Temporary downtime is acceptable.
 Sermon 689 recovered on an isolated copy through signed video round closeout and
@@ -355,12 +353,12 @@ backup, a failed post-swap canary and a confirmed rollback against the migrated 
 
 ## 12. Prepare the container for the first historic batch
 
-**Status:** first batch published 2026-12-21; step 10 remains · **Urgency:** before the next deploy
+**Status:** first batch published 2026-12-21. Rewritten 23 December for the release that carries
+[#1406](https://github.com/GarethClarridge/crockenhill/issues/1406), which is built and not yet live ·
+**Urgency:** before the next batch
 
 Reasons and evidence: findings IR3–IR9 and IR11 in the
 [import review](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan).
-These steps were written before the first apply, which programme §0.4 records as it was run. Later
-rounds use the same steps until part B of that plan ships.
 
 ```bash
 cd /srv/crockenhill
@@ -369,33 +367,53 @@ dc() { docker compose -f docker-compose.prod.yml --env-file .env.production --en
 private=/var/www/html/storage/app/private
 ```
 
-1. **Hold releases.** In GitHub Actions, check that no Deploy run is in progress, then disable the
-   Deploy workflow. Do not run Rollback, migrate or change `CHURCH_SERVICES_PUBLIC_FROM`. If the
-   operation was prepared under an earlier release, prepare it again.
-2. **Find where the transfer is landing.** If `df` shows `overlay`, the files are in the container
-   layer and vanish when the container is replaced, so keep the local copies. Check the file
-   hashes, and that staging plus quarantine will leave at least 8 GB free for the next deploy.
+### Once, with the release that carries #1406
+
+1. **Name the weekly transcription provider.** `SERVICE_TRANSCRIPTION_SERVICE` in `.env.production`
+   must be the real one, not `mock` or missing. Runtime evidence is refused otherwise.
+2. **Save anything still needed from the container's `storage/app/private`**, apart from
+   `historic-quarantine`. The new volume starts empty, so this release still loses it. It is the last
+   that does.
+3. **Copy the new `docker-compose.prod.yml` to the host immediately before merging**, as in
+   [Changing infrastructure](../operations/production.md#changing-infrastructure). Too early, and every
+   other deploy is refused. Not at all, and this one is.
+4. **Afterwards, prove that the volume lasts.** Write a file, let the next release replace the container,
+   then read it back and delete it. Check too that `storage/logs` has a `laravel-` file for today, and
+   its size a week later: the files have no size limit.
+
+   ```bash
+   dc exec -T -u www app sh -c "date > $private/.persistence-check"
+   dc exec -T -u www app cat "$private/.persistence-check"   # after the next release
+   ```
+
+5. **Put the saved ledger and evidence back**, then give the copies to `www`.
+
+   ```bash
+   dc cp <host folder>/historic-convergence "app:$private/"
+   dc cp <host folder>/historic-import "app:$private/"
+   dc exec -T -u root app chown -R www:www "$private/historic-convergence" "$private/historic-import"
+   ```
+
+### For every batch
+
+1. **Hold releases.** Check that no Deploy run is in progress, then
+   [create `releases/hold`](../operations/production.md#holding-releases). It does not stop a migration
+   run by hand or a change to `CHURCH_SERVICES_PUBLIC_FROM`, so do neither. If the operation, its
+   approval or its runtime evidence was prepared under an earlier release, prepare it again.
+2. **Check the transfer.** Check the file hashes, and that `www` can read every staged file: the `find`
+   should print nothing. The dry run prints the quarantine space, and an apply is refused if it
+   would leave uploads less than their free-space floor.
 
    ```bash
    dc exec -T app php artisan config:show filesystems.disks.historic_staging.root
-   dc exec -T app df -h <that folder> "$private/historic-quarantine"
-   ```
-
-3. **Create the ledger and evidence folders for `www`.** Then check that `www` can read every
-   staged file and write the sitemap. The `find` should print nothing.
-
-   ```bash
-   dc exec -T -u root app install -d -m 700 -o www -g www "$private/historic-convergence" "$private/historic-import"
    dc exec -T -u www app find <staging folder> ! -readable
-   dc exec -T -u www app test -w public && echo "sitemap writable"
    ```
 
-4. **Take the round dump and test-restore it.** The approval accepts any text as the backup receipt,
-   so record the dump's name, SHA-256 and restore result in it. Archive 689's production original
-   (the part of item 8 this batch needs).
-5. **Block ingress:** `import:ingress block --operation=<id> --reason=<why> --by=<you>`. Avoid admin
-   edits until step 7 is done.
-6. **Run every import command as `www` and keep its output.** Start with the dry run. Creating the
+3. **Take the round dump and test-restore it.** The approval must name the dump, its SHA-256 and the
+   date of the test restore. The check proves that they were recorded, not that the dump restores.
+4. **Block ingress:** `import:ingress block --operation=<id> --reason=<why> --by=<you>`. Avoid admin
+   edits until step 6 is done.
+5. **Run every import command as `www` and keep its output.** Start with the dry run. Creating the
    service rows and converging them each need their own signed approval, passed as below. The plan
    expires an hour after the dry run unless you set `--expires-at`.
    **Leave both `-e` options out of every other command.** Where the approval is set but not used, it
@@ -407,28 +425,29 @@ private=/var/www/html/storage/app/private
      app php artisan <command> 2>&1 | tee -a <log on the host>
    ```
 
-7. **After the apply**, expect "Services applied: 6" and no "held" lines. Run the exact audit and the
-   replay. Then run `media:cleanup-unpublished-section-assets --dry-run`, which should list nothing from this
-   batch (IR11). Release ingress (`import:ingress release --operation=<id>`), then run the closeout: exact
-   closeout refuses while ingress is blocked.
-8. **Copy the ledger and evidence off the container** after the apply, after closeout and after
-   publication. Without the ledger, `--resume` cannot tell which services are done.
+6. **After the apply**, expect "Services applied" to match the batch and no "held" lines. Run the exact
+   audit and the replay. Release ingress (`import:ingress release --operation=<id>`), then run the
+   closeout: exact closeout refuses while ingress is blocked.
+7. **Copy the ledger and evidence off the server** after the apply, after closeout and after
+   publication. They now survive a release, but the volume is their only copy. Without the ledger,
+   `--resume` cannot tell which services are done.
 
    ```bash
    dc cp "app:$private/historic-convergence" <host folder>/
    dc cp "app:$private/historic-import" <host folder>/
-   dc logs --no-color app > <host folder>/app.log
    ```
 
-9. **Publish with the separately signed release.** Check 689's old link, page, API and audio. If only the
-   sitemap step failed, inspect the journal, then retry the same authorisation.
-10. **Lift the hold.** Copy anything still needed out of the container, then enable the Deploy workflow
-    and run it on `master`. Delete the staging copy before uploads resume, since they need 20 GB free.
+8. **Publish with the separately signed release.** Its dry run checks that the sitemap can be written,
+   and so does the release before it publishes anything. Check the old link, page, API and audio of a
+   replaced sermon. If the sitemap step still fails, inspect the journal, then retry the same
+   authorisation.
+9. **Lift the hold.** Remove `releases/hold`, then re-run the latest Deploy run on `master`. Delete the
+   staging copy before uploads resume, since they need 20 GB free.
 
 **Before weekly processing restarts**, also check two settings with `config:show`.
 `media-processing.service_structure.transcription_service` must name the real provider, not `mock`.
 `media-processing.storage.service_artifact_disk` should be empty. If it is `service_artifacts`, its
-default folder has the same ownership and persistence faults (IR4).
+default folder is on the private volume, which has no second copy.
 
 ---
 

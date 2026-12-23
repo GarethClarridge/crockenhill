@@ -147,7 +147,9 @@ RUN mkdir -p /run/php /var/log/supervisor \
     && mkdir -p storage/app/livewire-tmp storage/app/temp storage/app/public storage/app/livestream \
     && chown -R www:www storage bootstrap/cache \
     && chmod -R 775 storage bootstrap/cache \
-    && install -d -m 700 -o www -g www storage/app/private/historic-quarantine
+    # Parent first: install gives the owner and mode only to the folders it is named,
+    # and a release migrates in a container that never runs entrypoint.sh.
+    && install -d -m 700 -o www -g www storage/app/private storage/app/private/historic-quarantine
 
 # Clear bootstrap cache (may contain development-only references)
 RUN rm -f bootstrap/cache/*.php

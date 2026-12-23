@@ -24,9 +24,9 @@
 > **AM3 Delivery 1 landed on 2026-12-21 (`86aaca642`), before the first six-service apply, but logs
 > still do not outlast a release and scheduled command output is not captured.**
 > Historic FR-D7 accepted rotating logs as the operation record in place of Sentry, so the rounds
-> need logs that last through a round and its review. The first round saves them by hand
-> ([action 12](PROD-ACTIONS-PENDING.md#12-prepare-the-container-for-the-first-historic-batch)).
-> [Delivery 1b](#delivery-1b--keep-logs-through-a-release) must land before the next round.
+> need logs that last through a round and its review. The first round saved them by hand.
+> [Delivery 1b](#delivery-1b--keep-logs-through-a-release) is built (23 December, #1406) and must be
+> live before the next round.
 >
 > **Human authority required:** the maintainer must decide original-recording retention (AM-D1), normal
 > rollback policy (AM-D2), the supported runtime matrix (AM-D3), and whether live Shadow mode remains useful
@@ -449,6 +449,12 @@ Docker at all:
 3. Write PHP, Nginx and supervisor output from the outgoing container to the host in
    `scripts/release.sh` before the swap, and keep a bounded number of those files.
 4. *Done when* a log line from each producer can still be read after a release and after a rollback.
+
+**Built 2026-12-23 on branch `claude/1406-b-import-safeguards` (#1406), not yet merged.** Steps 1–3:
+`LOG_STACK=errorlog,daily` with 30 days of files, and the last five outgoing containers' logs in
+`releases/logs/` on the host. The files have no size limit. Step 4 needs a production release and a
+rollback to show it. A rollback to a release older than this one sends Laravel's lines to a single
+`storage/logs/laravel.log` and not to Docker, because that release does not read `LOG_STACK`.
 
 ### Delivery 2 — verify rotation and contract the old mount
 
