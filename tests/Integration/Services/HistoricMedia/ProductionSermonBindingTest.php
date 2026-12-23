@@ -804,6 +804,131 @@ class ProductionSermonBindingTest extends TestCase
         $this->assertNull($applied['local']);
     }
 
+    /** @return iterable<string, array{array<string, mixed>, list<string>}> */
+    public static function blankedAfterReplacement(): iterable
+    {
+        yield 'nothing' => [[], []];
+        yield 'series' => [['series' => null], ['series']];
+        yield 'summary' => [['summary' => '  '], ['summary']];
+        yield 'description' => [['meta_description' => ''], ['meta_description']];
+        yield 'points as an empty list' => [['points' => []], ['points']];
+        yield 'points as a list of blanks' => [['points' => ['', ' ']], ['points']];
+        yield 'passage alone' => [['scripture_passage_id' => null], ['scripture_passage_id']];
+        yield 'reference with its passage' => [['reference' => null, 'scripture_passage_id' => null], ['reference', 'scripture_passage_id']];
+        yield 'another reference with no passage' => [['reference' => 'John 3:16', 'scripture_passage_id' => null], []];
+        yield 'profile alone' => [['preacher_id' => null], ['preacher_id']];
+        yield 'another preacher with no profile' => [['preacher' => 'Someone Else', 'preacher_id' => null], []];
+        yield 'text changed, not emptied' => [['title' => 'Edited since', 'series' => 'Edited since', 'points' => ['Edited since']], []];
+    }
+
+    /**
+     * X18: the exact audit's check of a replaced row against the row its replacement recorded.
+     *
+     * @param  array<string, mixed>  $since
+     * @param  list<string>  $expected
+     */
+    #[Test]
+    #[DataProvider('blankedAfterReplacement')]
+    public function a_field_filled_before_a_replacement_and_blank_after_it_is_named(array $since, array $expected): void
+    {
+        [$target, $entry] = $this->replacedRow([
+            'reference' => 'Romans 8:1-11', 'series' => 'Production series', 'summary' => 'Production summary',
+            'meta_description' => 'Production description', 'points' => ['Production point'],
+        ]);
+        $target->forceFill($since)->saveQuietly();
+
+        $blanked = app(ProductionSermonBinding::class)->blankedFields($entry);
+
+        $this->assertSame(
+            array_map(static fn (string $field): string => "production_sermon.{$target->id}.{$field}", $expected),
+            array_column($blanked, 'path'),
+        );
+    }
+
+    #[Test]
+    public function fields_blank_before_a_replacement_may_stay_blank(): void
+    {
+        [$target, $entry] = $this->replacedRow([
+            'reference' => null, 'scripture_passage_id' => null, 'series' => null, 'summary' => null,
+            'meta_description' => null, 'points' => [], 'preacher_id' => null,
+        ], ['summary' => null, 'series' => null, 'points' => null]);
+
+        $this->assertNull($target->series);
+        $this->assertNull($target->summary);
+        $this->assertSame([], app(ProductionSermonBinding::class)->blankedFields($entry));
+    }
+
+    #[Test]
+    public function lost_scripture_filters_are_named_while_the_reference_is_the_same(): void
+    {
+        [$target, $entry] = $this->replacedRow(['reference' => 'Romans 8:1-11']);
+        $target->scriptureFilters()->delete();
+        $bindings = app(ProductionSermonBinding::class);
+
+        $this->assertSame(["production_sermon.{$target->id}.scripture_filters"], array_column($bindings->blankedFields($entry), 'path'));
+
+        $target->forceFill(['reference' => 'John 3:16', 'scripture_passage_id' => null])->saveQuietly();
+
+        $this->assertSame([], $bindings->blankedFields($entry));
+    }
+
+    /** Without the recorded row there is nothing to compare with, and that is not a pass. */
+    #[Test]
+    #[TestWith(['none'])]
+    #[TestWith(['twice'])]
+    #[TestWith(['row missing'])]
+    #[TestWith(['field missing'])]
+    #[TestWith(['filters missing'])]
+    #[TestWith(['sermon missing'])]
+    public function a_replacement_whose_record_is_not_usable_is_refused(string $case): void
+    {
+        [$target, $entry] = $this->replacedRow(['series' => 'Production series']);
+        $record = $target->getAttribute('media_replacement_history')[0];
+        $history = match ($case) {
+            'none' => [],
+            'twice' => [$record, $record],
+            'row missing' => [array_diff_key($record, ['previous_row' => true])],
+            'field missing' => [[...$record, 'previous_row' => array_diff_key($record['previous_row'], ['series' => true])]],
+            'filters missing' => [array_diff_key($record, ['previous_scripture_filters' => true])],
+            'sermon missing' => [$record],
+        };
+        $target->forceFill(['media_replacement_history' => $history])->saveQuietly();
+        if ($case === 'sermon missing') {
+            MediaProcessingLog::query()->where('sermon_id', $target->id)->update(['sermon_id' => null]);
+            $target->deleteQuietly();
+        }
+
+        $this->assertSame(
+            [match ($case) {
+                'field missing' => "production_sermon.{$target->id}.series",
+                'filters missing' => "production_sermon.{$target->id}.scripture_filters",
+                default => "production_sermon.{$target->id}.media_replacement_history",
+            }],
+            array_column(app(ProductionSermonBinding::class)->blankedFields($entry), 'path'),
+        );
+    }
+
+    #[Test]
+    public function a_section_target_is_checked_as_the_main_one_is(): void
+    {
+        [$main, $partner, $bundle, $sectionKey] = $this->partnerTalkFixture();
+        $partner->forceFill(['series' => 'Partner series'])->saveQuietly();
+        $this->recordCensusAgain();
+        $bound = $this->bindWith($bundle, [
+            'processing_key' => 'approved-run', 'target_sermon_id' => $main->id, 'section_targets' => [$sectionKey => $partner->id],
+        ]);
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+        $bindings = app(ProductionSermonBinding::class);
+        $entry = $bindings->forService($bound, 0);
+
+        $this->assertSame([], $bindings->blankedFields($entry));
+
+        $partner->refresh()->forceFill(['series' => null])->saveQuietly();
+
+        $this->assertSame(["production_sermon.{$partner->id}.series"], array_column($bindings->blankedFields($entry), 'path'));
+    }
+
     /** X10 on a pipeline-made row (727): the binding's corrections restore the website's title and reference. */
     #[Test]
     public function corrections_on_a_pipeline_made_row_restore_the_production_text_and_are_not_recorded_as_replaced(): void
@@ -1386,6 +1511,30 @@ class ProductionSermonBindingTest extends TestCase
             ['processing_key' => 'approved-run', 'target_sermon_id' => $target]
             + ($corrections === [] ? [] : ['corrections' => $corrections]),
         ]);
+    }
+
+    /**
+     * A pipeline-made production row after its bound replacement, with the binding entry that replaced it.
+     *
+     * @param  array<string, mixed>  $production
+     * @param  array<string, mixed>  $local
+     * @return array{Sermon, array<string, mixed>}
+     */
+    private function replacedRow(array $production, array $local = []): array
+    {
+        $passage = ScripturePassage::factory()->create(['normalized_reference' => 'Romans 8:1-11']);
+        $preacher = Preacher::factory()->create(['name' => 'Production Preacher']);
+        [$target, $bundle] = $this->fixture(null, [
+            'source_type' => 'livestream', 'preacher' => 'Production Preacher', 'preacher_id' => $preacher->id,
+            'scripture_passage_id' => ($production['reference'] ?? null) === null ? null : $passage->id, ...$production,
+        ], localOverrides: ['preacher' => 'Visiting Speaker', 'preacher_source' => 'default', ...$local]);
+        $bound = $this->bind($bundle, $target->id);
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+        $entry = app(ProductionSermonBinding::class)->forService($bound, 0);
+        $this->assertIsArray($entry);
+
+        return [$target->refresh(), $entry];
     }
 
     /** The census again, after the production row changed. */

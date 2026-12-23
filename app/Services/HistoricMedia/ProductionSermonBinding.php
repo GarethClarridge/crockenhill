@@ -53,6 +53,9 @@ class ProductionSermonBinding
      */
     public const PIPELINE_PREACHER_FIELDS = ['preacher', 'preacher_id', 'preacher_source', 'preacher_confidence', 'needs_preacher_review'];
 
+    /** The links among those fields that belong to another one, and may go when that one changes. */
+    private const LINKS = ['scripture_passage_id' => 'reference', 'preacher_id' => 'preacher'];
+
     /** Editorial fields a mapping entry may correct by hand, in place of the production value. */
     public const CORRECTABLE_FIELDS = ['title', 'service', 'reference', 'series', 'summary', 'meta_description'];
 
@@ -748,6 +751,103 @@ class ProductionSermonBinding
         }
 
         return blank($value);
+    }
+
+    /**
+     * What this run's replacements emptied: each field a replaced production row held that is blank
+     * on the live row now (X18), as audit differences naming the sermon and the field.
+     *
+     * The graph comparison cannot see this, because it masks a replaced sermon's editorial facts.
+     * The evidence is the row the replacement recorded in `media_replacement_history`, which
+     * {@see verifyTarget()} ties to the approved census. A passage, its filters or a preacher
+     * profile may go with a reference or name that changed. A record that is missing, repeated or
+     * incomplete is itself a difference, since nothing then shows the replacement was safe.
+     *
+     * @param  array<string, mixed>|null  $entry
+     * @return list<array{path: string, expected: mixed, actual: mixed}>
+     */
+    public function blankedFields(?array $entry): array
+    {
+        if ($entry === null) {
+            return [];
+        }
+
+        $targets = [$entry['target_sermon_id'], ...array_column($entry['section_targets'] ?? [], 'target_sermon_id')];
+        $differences = [];
+
+        foreach (array_filter($targets, is_int(...)) as $id) {
+            $sermon = Sermon::query()->find($id);
+            $records = array_values(array_filter(
+                $sermon?->getAttribute('media_replacement_history') ?? [],
+                static fn (array $record): bool => ($record['binding_hash'] ?? null) === $entry['binding_hash'],
+            ));
+
+            if (! $sermon instanceof Sermon || count($records) !== 1 || ! is_array($records[0]['previous_row'] ?? null)) {
+                $differences[] = [
+                    'path' => "production_sermon.{$id}.media_replacement_history",
+                    'expected' => 'one record of the replaced row',
+                    'actual' => count($records),
+                ];
+
+                continue;
+            }
+
+            foreach ($this->blankedSince($records[0], $sermon) as $field => $difference) {
+                $differences[] = ['path' => "production_sermon.{$id}.{$field}", ...$difference];
+            }
+        }
+
+        return $differences;
+    }
+
+    /**
+     * @param  array<string, mixed>  $record
+     * @return array<string, array{expected: mixed, actual: mixed}>
+     */
+    private function blankedSince(array $record, Sermon $sermon): array
+    {
+        $before = $record['previous_row'];
+        $after = $sermon->getRawOriginal();
+        $blanked = [];
+
+        foreach ([...self::PIPELINE_REPLACED_FIELDS, 'preacher', 'preacher_id'] as $field) {
+            if (! array_key_exists($field, $before)) {
+                $blanked[$field] = ['expected' => 'recorded before the replacement', 'actual' => 'not recorded'];
+
+                continue;
+            }
+
+            $owner = self::LINKS[$field] ?? null;
+
+            if (! self::isBlankField($field, $before[$field]) && self::isBlankField($field, $after[$field])
+                && ($owner === null || ! $this->wasReplaced($owner, $before[$owner] ?? null, $after[$owner]))) {
+                $blanked[$field] = ['expected' => $before[$field], 'actual' => $after[$field]];
+            }
+        }
+
+        $filters = $record['previous_scripture_filters'] ?? null;
+
+        if (! is_array($filters)) {
+            $blanked['scripture_filters'] = ['expected' => 'recorded before the replacement', 'actual' => 'not recorded'];
+        } elseif ($filters !== [] && $sermon->content_type->isSermon() && $sermon->scriptureFilters()->doesntExist()
+            && ! $this->wasReplaced('reference', $before['reference'] ?? null, $after['reference'])) {
+            $blanked['scripture_filters'] = [
+                'expected' => array_map(static fn (array $filter): string => "{$filter['bible_book']} {$filter['bible_chapter']}", $filters),
+                'actual' => [],
+            ];
+        }
+
+        return $blanked;
+    }
+
+    /** Whether a reference or preacher now holds a different value, rather than the same one or none. */
+    private function wasReplaced(string $field, ?string $before, ?string $after): bool
+    {
+        if (blank($after)) {
+            return false;
+        }
+
+        return $field === 'reference' ? ! self::sameReference($before, $after) : $before !== $after;
     }
 
     /** The same reference, allowing for how it is written ("Romans 8:1-11", "Romans 8:1–11"). */
