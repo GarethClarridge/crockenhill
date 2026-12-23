@@ -173,6 +173,21 @@ class EditSermonTest extends TestCase
     }
 
     #[Test]
+    public function it_can_add_a_point_to_a_sermon_with_none(): void
+    {
+        $sermon = Sermon::factory()->create(['points' => null]);
+
+        $this->actingAs($this->admin);
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->assertSet('form.points', [])
+            ->assertDontSeeHtml('aria-label="Remove point: 1"')
+            ->call('addPoint')
+            ->assertSet('form.points', [''])
+            ->assertSeeHtml('aria-label="Remove point: 1"');
+    }
+
+    #[Test]
     public function it_can_add_and_remove_points(): void
     {
         $sermon = Sermon::factory()->create(['points' => ['Point 1']]);

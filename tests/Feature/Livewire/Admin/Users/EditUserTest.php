@@ -84,7 +84,8 @@ class EditUserTest extends TestCase
         Log::shouldReceive('warning')
             ->once()
             ->with('User admin status changed via edit form', \Mockery::on(function ($args) use ($target) {
-                return $args['target_user_id'] === $target->id &&
+                return $args['admin_id'] === $this->admin->id &&
+                       $args['target_user_id'] === $target->id &&
                        $args['old_is_admin'] === false &&
                        $args['new_is_admin'] === true;
             }));
@@ -99,7 +100,8 @@ class EditUserTest extends TestCase
         Log::shouldReceive('warning')
             ->once()
             ->with('User admin status changed via edit form', \Mockery::on(function ($args) use ($target) {
-                return $args['target_user_id'] === $target->id &&
+                return $args['admin_id'] === $this->admin->id &&
+                       $args['target_user_id'] === $target->id &&
                        $args['old_is_admin'] === true &&
                        $args['new_is_admin'] === false;
             }));

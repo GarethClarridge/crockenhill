@@ -3097,12 +3097,32 @@ class ShowChurchServiceTest extends TestCase
             ->state([
                 'date' => '2026-03-23',
                 'service' => SermonService::Morning,
-                'needs_review' => false,
+                'needs_review' => true,
             ])
             ->create();
 
         Livewire::test(ShowChurchService::class, ['churchService' => $service])
-            ->assertDontSee('Pending Structure Merge');
+            ->assertSee('The plan is correct')
+            ->assertDontSee('Two versions of this plan need reconciling');
+    }
+
+    #[Test]
+    public function show_component_leaves_a_pending_merge_to_the_service_administrator(): void
+    {
+        $this->actingAs($this->admin);
+
+        $service = $this->churchServiceScenario()
+            ->state([
+                'date' => '2026-03-23',
+                'service' => SermonService::Morning,
+                'needs_review' => false,
+                'pending_structure_merge_source' => 'openlp',
+            ])
+            ->create();
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Two versions of this plan need reconciling')
+            ->assertDontSee('The plan is correct');
     }
 
     #[Test]
