@@ -161,7 +161,8 @@ the host before that check.
 
 Both workflows then upload and run `scripts/release.sh`, the one release procedure. While one deploy or
 rollback runs on the server, a second is refused at once, however it was started. The lock is on
-`releases/lock`. That file stays there when nothing is running, so leave it alone.
+`releases/lock`. That file stays there when nothing is running, so leave it alone. If the script is killed, the
+lock frees even if a Docker command it started is still working, so check `docker ps` before releasing again.
 
 1. Preflight. Stop if [releases are on hold](#holding-releases). The host's
    `docker-compose.prod.yml` must match `docker/production/compose.sha256`. MySQL and Redis must
@@ -184,7 +185,8 @@ rollback runs on the server, a second is refused at once, however it was started
 8. Advance `releases/known-good.env`, the current and previous successful SHA/digest pairs,
    in a single rename. A failed release never becomes known good.
 
-On failure the script prints the running release and the recovery target.
+On failure the script prints the running release and the recovery target. If it refused before changing anything, it
+says so, and what to put right first.
 
 **Rollback** (`rollback.yml`, manual, from `master`, type `rollback`). Leave the target empty
 for the default. When the known-good release is running, that is the previous one. After a
@@ -325,16 +327,18 @@ together: `ProductionReleaseWorkflowTest` fails if they disagree. The next relea
 and applies any change to the app service when it replaces the container. It never applies a change to MySQL,
 Redis or Caddy.
 
-**Two commands are unsafe while such a change is waiting to be applied.** Always name one service, and always
-give `--no-deps`:
+**Two commands are always unsafe.** They recreate every service whose definition has changed since its container was
+made. MySQL's definition includes the whole of `.env.production`, so an edit to any setting there marks MySQL as well,
+even when no image has changed. Always name one service, and always give `--no-deps`:
 
-- `docker compose … up -d` recreates MySQL, Redis and Caddy together.
-- `docker compose … up -d app` recreates MySQL and Redis as well, because the app depends on them.
+- `docker compose … up -d` can recreate MySQL, Redis and Caddy together.
+- `docker compose … up -d app` can recreate MySQL and Redis as well, because the app depends on them.
 
 ### Changing a pinned image
 
 Rehearsed on a throwaway stack on 23 December 2026. Recreating Caddy took 6 seconds, and Redis and MySQL
-about 16 each. The server may be slower. The app container was not touched.
+about 16 each. The server may be slower. The app container was not touched. Horizon was tried separately, with the same
+Supervisor settings.
 
 1. **Prepare the pull request.** Write the image as `name:version@sha256:digest`, using the digest of the whole
    multi-platform image:
@@ -345,8 +349,9 @@ about 16 each. The server may be slower. The app container was not touched.
 
    Change the [version table](#versions) and the checksum with it. Keep the pull request a draft: merging it
    before step 3 stops every deploy and rollback.
-2. **Get the server ready.** Choose a quiet time. Check that no Deploy run is in progress, that releases are not
-   on hold, and that no job is running in `/horizon`. Then:
+2. **Get the server ready.** Choose a quiet time. Use an account that can write to both `docker-compose.prod.yml` and
+   `releases/`, which need not have the same owner. Check that no Deploy run is in progress, that releases are not on
+   hold, and that no job is running in `/horizon`. Then:
 
    ```bash
    cd /srv/crockenhill
@@ -357,25 +362,48 @@ about 16 each. The server may be slower. The app container was not touched.
 
    If MySQL's version changes, also take a backup, as in step 3 of
    [Restoring the database](#restoring-the-database), and copy it off the server.
-3. **Stage the file.** Put the pull request's `docker-compose.prod.yml` in place. The first command must print
-   the checksum in the pull request's `docker/production/compose.sha256`, and the second must print nothing:
+3. **Stage the file.** Save the pull request's file as `docker-compose.prod.yml.new`, and write it over the old one
+   with `cat`, which keeps the owner and permissions. The second command must print the checksum in the pull
+   request's `docker/production/compose.sha256`, and the third must print nothing:
 
    ```bash
+   cat docker-compose.prod.yml.new > docker-compose.prod.yml
    sha256sum docker-compose.prod.yml
    dc config --quiet
    ```
 
    From here until the merge, every deploy and rollback is refused, so go straight on.
-4. **Merge, and check that the release really ran.** A green Deploy run is not enough, because a superseded one
-   skips its release. `CURRENT_SHA` must be the merge commit:
+4. **Merge, wait for the newest Deploy run, and check that it really released.** A green run is not enough, because
+   a superseded one skips its release. `CURRENT_SHA` must be the merge commit, or a later commit on `master` with the
+   same Compose file:
 
    ```bash
    cat releases/known-good.env
    ```
 
-5. **Hold releases**, so that none starts in the middle: `echo 'server maintenance' > releases/hold`.
-6. **Recreate one service at a time**: Caddy, then Redis, then MySQL. Leave out any that did not change. The long
-   timeout lets MySQL and Redis finish writing.
+5. **Hold releases, then prove that none is running.** One that started before the hold carries on. Go on only if
+   the second command prints `no release running`:
+
+   ```bash
+   echo 'server maintenance' > releases/hold
+   flock -n releases/lock echo 'no release running'
+   ```
+
+6. **Recreate one service at a time**: Caddy, then Redis, then MySQL. Leave out any that did not change.
+
+   Stop Horizon before Redis or MySQL. Otherwise a job that ends while Redis is away is not marked as done, and runs
+   again two hours later. Jobs queued meanwhile wait in Redis. Do it only when `/horizon` shows no running job: the
+   command waits for one, but it also tells programs that the job started, such as FFmpeg, to stop.
+
+   ```bash
+   dc exec -T app supervisorctl -c /etc/supervisor/conf.d/supervisord.conf stop horizon </dev/null
+   ```
+
+   Recreating MySQL also applies every change made to `.env.production` since its container was made. Check first that
+   none of them is a database name, user or password: MySQL takes those only when its data is first created, so the
+   container and its data would disagree.
+
+   The long timeout lets MySQL and Redis finish writing.
 
    ```bash
    dc up -d --no-deps --wait --timeout 120 caddy
@@ -389,6 +417,14 @@ about 16 each. The server may be slower. The app container was not touched.
    docker inspect --format '{{.Config.Image}}' "$(dc ps -q caddy)"
    ```
 
+   Once Redis and MySQL are both healthy, start Horizon and check it. Do not start it while Redis is away: Supervisor
+   gives up after a few tries (`FATAL`), and Horizon then stays off until this command is run again.
+
+   ```bash
+   dc exec -T app supervisorctl -c /etc/supervisor/conf.d/supervisord.conf start horizon </dev/null
+   dc exec -T app php artisan horizon:status </dev/null
+   ```
+
 7. **Run the release's own checks.** The last line must be `Production post-deploy smoke checks passed.` Look at
    `/health` and `/horizon` too.
 
@@ -398,10 +434,11 @@ about 16 each. The server may be slower. The app container was not touched.
 
 8. **Lift the hold** with `rm releases/hold`, and re-run the latest Deploy run if one was refused meanwhile.
 
-**To undo it before the merge,** put the old file back: `cp -p docker-compose.prod.yml.before
-docker-compose.prod.yml`. Releases then work again. **After the merge,** prepare a pull request that reverts it, and
-follow the same steps with the old file. If the site is down, do not wait for that: put the old file back and
-recreate the one service at once. Releases are refused until the revert is merged.
+**To undo it before the merge,** put the old file back: `cat docker-compose.prod.yml.before > docker-compose.prod.yml`.
+Releases then work again. **After the merge,** do the same and recreate the one service at once, then start Horizon if it
+is stopped. Every release is refused while the old file is in place and `master` has the new one, so finish in one of two
+ways. If the new file was not at fault, put it back and lift the hold, which is quicker. Otherwise lift the hold and then
+merge a pull request that reverts the change, because the hold would stop the revert's own release too.
 
 The data is in volumes, so recreating a container does not touch it. A new version may still change the files in
 them. MySQL 8.0 cannot go back to an earlier version once a later one has started on its data, not even to an
