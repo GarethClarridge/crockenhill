@@ -100,7 +100,7 @@ class TalksPageTest extends DuskTestCase
             $archive = 'Explore the sermon archive at Crockenhill Baptist Church. Watch or listen to Bible teaching from our Sunday services, filtered by scripture, preacher, or series.';
             $inSeries = "Watch or listen to Bible-based sermons in the '{$series}' series from Crockenhill Baptist Church. Explore recent teaching from our morning and evening services.";
 
-            $browser->loginAs($user)->resize(1280, 1000)->visit('/christ/talks');
+            $browser->loginAs($user)->resize(390, 844)->visit('/christ/talks');
             $this->assertHeadBecomes($browser, 'Sermons', $archive, '/christ/talks');
 
             $browser->press('Filter sermons')
@@ -109,7 +109,7 @@ class TalksPageTest extends DuskTestCase
                 ->select('[wire\\:model\\.live="seriesFilter"]', $series);
             $this->assertHeadBecomes($browser, $series.' | Sermons', $inSeries, '/christ/talks?series=Law & "Grace"');
 
-            $browser->scrollIntoView('@nextPage.after')->click('@nextPage.after');
+            $browser->scrollIntoView('@nextPage.before')->click('@nextPage.before');
             $this->assertHeadBecomes($browser, $series.' | Sermons (Page 2)', $inSeries.' - Page 2', '/christ/talks?series=Law & "Grace"&page=2');
 
             $browser->back();

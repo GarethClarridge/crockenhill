@@ -58,13 +58,13 @@ class BrowseSongsTest extends DuskTestCase
             $catalogue = 'Browse the full song catalogue of Crockenhill Baptist Church.';
             $notInPraise = $catalogue.' Showing songs without a Praise! hymnbook number.';
 
-            $browser->loginAs($user)->resize(1280, 1000)->visit('/church/songs?range=all');
+            $browser->loginAs($user)->resize(390, 844)->visit('/church/songs?range=all');
             $this->assertHeadBecomes($browser, 'All Songs', $catalogue, '/church/songs?range=all');
 
             $browser->click('#notInPraise');
             $this->assertHeadBecomes($browser, 'All Songs | Not in Praise!', $notInPraise, '/church/songs?range=all&not-in-praise=1');
 
-            $browser->scrollIntoView('@nextPage.after')->click('@nextPage.after');
+            $browser->scrollIntoView('@nextPage.before')->click('@nextPage.before');
             $this->assertHeadBecomes($browser, 'All Songs | Not in Praise! (Page 2)', $notInPraise.' - Page 2', '/church/songs?range=all&not-in-praise=1&page=2');
 
             $browser->back();
@@ -80,7 +80,7 @@ class BrowseSongsTest extends DuskTestCase
             $song = Song::query()->where('praise_number', '123')->sole();
             $this->assertHeadBecomes(
                 $browser,
-                'Abba\'s "love" & mercy',
+                'Abba\'s "love" & mercy | Songs',
                 'Lyrics and recent usage for Abba\'s "love" & mercy at Crockenhill Baptist Church.',
                 (string) parse_url(route('church.songs.show', $song), PHP_URL_PATH),
             );
