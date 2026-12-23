@@ -577,7 +577,7 @@ class ProductionSermonBindingTest extends TestCase
         $this->assertSame('Approved local title', $target->title);
         $this->assertSame('Romans 5:1-11', $target->reference);
         $this->assertSame($passage->id, $target->scripture_passage_id);
-        $this->assertSame('Romans', $target->series);
+        $this->assertSame('Old series', $target->series, 'X20: a series the website has is never renamed.');
         $this->assertSame('Approved local summary', $target->summary);
         $this->assertSame('Local description', $target->meta_description);
         $this->assertSame(['Local point'], $target->points);
@@ -591,6 +591,8 @@ class ProductionSermonBindingTest extends TestCase
         $this->assertSame('Old pipeline title', $entry['replaced_from_local']['title']);
         $this->assertSame('Romans 5:1', $entry['replaced_from_local']['reference']);
         $this->assertSame('Production Preacher', $entry['replaced_from_local']['preacher']);
+        $this->assertArrayNotHasKey('series', $entry['replaced_from_local']);
+        $this->assertSame('Romans', $entry['unapplied_local_values']['series']);
         $this->assertSame([], array_intersect_key($entry['unapplied_local_values'], array_flip(['title', 'reference', 'summary', 'points', 'preacher'])));
         $this->assertSame('already_present', $importer->prepareService($bound)->classification);
     }
@@ -689,7 +691,7 @@ class ProductionSermonBindingTest extends TestCase
 
         $this->assertCount(2, $target->getAttribute('media_replacement_history'));
         $this->assertSame('second-run', $target->livestream_processing_id);
-        $this->assertSame($textKept ? $production : $local, $target->only(array_keys($local)));
+        $this->assertSame($textKept ? $production : [...$local, 'series' => 'First series'], $target->only(array_keys($local)));
         $this->assertSame($textKept ? $first->id : $second->id, $target->preacher_id);
         $this->assertSame($textKept ? [['Romans', 8]] : [['John', 3]], $this->filters($target));
     }
@@ -728,7 +730,7 @@ class ProductionSermonBindingTest extends TestCase
 
     /**
      * X18, the first reproduced loss (IR1). The title is marked curated by the form and the preacher
-     * `manual`. Nothing marks a series corrected by hand, so its binding entry carries it back.
+     * `manual`. Nothing marks a series corrected by hand, so any series the row has stays (X20).
      */
     #[Test]
     public function text_corrected_in_the_admin_form_survives_the_replacement_of_a_pipeline_made_row(): void
@@ -753,7 +755,7 @@ class ProductionSermonBindingTest extends TestCase
             ->assertHasNoErrors();
         $this->recordCensusAgain();
 
-        $bound = $this->bind($bundle, $target->id, ['series' => 'Corrected series']);
+        $bound = $this->bind($bundle, $target->id);
         $importer = app(HistoricProcessingResultBundleImporter::class);
         $importer->importService($bound, $importer->prepareService($bound)->planHash);
         $target->refresh();
@@ -769,6 +771,29 @@ class ProductionSermonBindingTest extends TestCase
         $this->assertSame(['summary'], array_values(array_intersect(array_keys($entry['replaced_from_local']), ['title', 'series', 'summary', 'preacher', 'preacher_id', 'preacher_source'])));
         $this->assertSame('Approved local title', $entry['unapplied_local_values']['title']);
         $this->assertSame('Local Preacher', $entry['unapplied_local_values']['preacher']);
+        $this->assertSame('already_present', $importer->prepareService($bound)->classification);
+    }
+
+    /**
+     * X20: the local run often gives a series a longer name, and taking it would split the series.
+     *
+     * @param  array<string, string>  $corrections
+     */
+    #[Test]
+    #[TestWith(['Romans', [], 'Romans'])]
+    #[TestWith([null, [], 'The Book of Romans'])]
+    #[TestWith([' ', [], 'The Book of Romans'])]
+    #[TestWith(['Acts', ['series' => 'Romans'], 'Romans'])]
+    public function a_series_on_a_pipeline_made_row_stays_unless_it_is_blank_or_corrected(?string $production, array $corrections, string $expected): void
+    {
+        [$target, $bundle] = $this->fixture(null, [
+            'source_type' => 'livestream', 'series' => $production,
+        ], localOverrides: ['series' => 'The Book of Romans']);
+        $bound = $this->bind($bundle, $target->id, $corrections);
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+
+        $this->assertSame($expected, $target->refresh()->series);
         $this->assertSame('already_present', $importer->prepareService($bound)->classification);
     }
 

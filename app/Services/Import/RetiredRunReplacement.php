@@ -167,8 +167,7 @@ final class RetiredRunReplacement
      *
      * A sermon the pipeline made gives up its text by the rule a bound replacement follows
      * ({@see ProductionSermonBinding::fieldsTakenFromLocal()}): a blank replaces nothing, and a
-     * title, reference or preacher set by hand stays. Its series stays whenever it has one,
-     * because nothing marks a corrected series and a release carries no corrections to restore it.
+     * title, reference or preacher set by hand stays, as does any series it already has.
      *
      * A sermon typed in by hand keeps all its text except empty derived text (P7). It also keeps
      * its source type, by which a later replacement knows that it was typed.
@@ -193,10 +192,6 @@ final class RetiredRunReplacement
             $cut->only($text),
             $cut->preacher_source === PreacherSource::Default || NonPersonPreacherName::matches((string) $cut->preacher),
         );
-
-        if (filled($published->series)) {
-            $taken = array_diff($taken, ['series']);
-        }
 
         $kept = array_values(array_diff($text, $taken));
 

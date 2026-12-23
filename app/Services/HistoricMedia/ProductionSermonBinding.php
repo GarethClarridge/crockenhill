@@ -46,7 +46,8 @@ class ProductionSermonBinding
      * Text the earlier pipeline wrote on a pipeline-made production row. The local run's
      * current-pipeline value replaces it (operator decision, 21 December 2026); the passage
      * follows the reference. A `curated` title or reference provenance still keeps production's,
-     * and a blank local value never replaces a filled one (X18).
+     * a blank local value never replaces a filled one (X18), and a series is only ever filled in
+     * (X20).
      */
     public const PIPELINE_REPLACED_FIELDS = ['title', 'reference', 'scripture_passage_id', 'series', 'summary', 'meta_description', 'points'];
 
@@ -749,10 +750,12 @@ class ProductionSermonBinding
     }
 
     /**
-     * The fields a pipeline-made row takes from the local run (X16, amended by X18).
+     * The fields a pipeline-made row takes from the local run (X16, amended by X18 and X20).
      *
      * A blank local value takes nothing: production's stays. A `curated` title or reference is
      * kept, and so is a preacher set by hand; the placeholder preacher never replaces a name.
+     * A series the row already has is always kept: the local run often names the same series
+     * differently, and nothing marks one corrected by hand.
      * The passage goes with its reference and the profile, source and confidence with their
      * preacher, so each group is taken whole or not at all. A group whose local reference or
      * preacher says the same as production's but lost its link is not taken either.
@@ -768,6 +771,10 @@ class ProductionSermonBinding
 
         if ($target->title_provenance === SermonTitleProvenance::Curated) {
             $fields = array_diff($fields, ['title']);
+        }
+
+        if (filled($target->series)) {
+            $fields = array_diff($fields, ['series']);
         }
 
         $fields = array_values(array_filter(
