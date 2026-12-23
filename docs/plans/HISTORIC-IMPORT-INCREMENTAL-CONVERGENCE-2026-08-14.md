@@ -582,9 +582,19 @@ pipeline change. Start each item with a failing test.
 
 - [x] Settle the X16 amendment. Agreed 21 December as X18 in the
   [register](HISTORIC-IMPORT-DECISIONS-2026-09-03.md).
-- [ ] Build X18 in `HistoricMediaGraphPersister::boundReplacementAttributes`, starting from the two
+- [x] Build X18 in `HistoricMediaGraphPersister::boundReplacementAttributes`, starting from the two
   reproduced cases as failing tests. Make the exact audit refuse a filled field that becomes blank.
-  Mark a title changed in the admin form as curated, as X14 does for references.
+  Mark a title changed in the admin form as curated, as X14 does for references. Built 23 December
+  on branch `claude/1406-c-keep-hand-corrections` (`cf8effe9f`, `538198057`), not yet merged:
+  - A blank local value leaves production's. The passage and filters stay or go with the reference,
+    and the profile, source and confidence with the preacher.
+  - The audit compares each replaced row with the one stored in its replacement history
+    (`ProductionSermonBinding::blankedFields`). It names each emptied field, and fails when that
+    history is missing, repeated or incomplete. It reads the live row, so a field an editor
+    empties on purpose after the replacement also fails.
+  - Only titles changed in the form from that release on are marked. **A title corrected earlier,
+    and any corrected series, is still replaced unless its binding carries a correction**, so the
+    list and the rehearsal below are still owed before any pipeline-made row is replaced.
 - [ ] List production, local and resulting values for all 36 rows. Flag possible hand edits:
   `preacher_source = manual`, which the admin form sets on save, or a "Sermon updated by admin" line
   in the old `storage/logs/laravel.log` (only logged since April 2026). The operator marks what to
