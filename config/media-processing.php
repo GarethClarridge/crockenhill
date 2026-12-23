@@ -40,7 +40,7 @@ return [
             'description' => 'Direct sermon video files',
         ],
         'livestream' => [
-            'max_file_size' => (int) env('MEDIA_PROCESSING_LIVESTREAM_MAX_FILE_SIZE', 8 * 1024 * 1024 * 1024), // 8GB
+            'max_file_size' => (int) env('MEDIA_PROCESSING_LIVESTREAM_MAX_FILE_SIZE', 5 * 1024 * 1024 * 1024), // 5GB
             'allowed_extensions' => ['mp4', 'mov', 'avi', 'mkv', 'webm'],
             'allowed_mimes' => ['video/mp4', 'video/quicktime', 'video/x-msvideo', 'video/x-matroska', 'video/webm'],
             'queue' => $livestreamQueue,

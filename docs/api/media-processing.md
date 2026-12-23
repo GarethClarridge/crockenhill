@@ -30,7 +30,7 @@ Validation limits (from `config/media-processing.php`):
 |---|---|---|
 | `audio` | 100 MB | mp3, wav, m4a, mp4 |
 | `video` | 1 GB | mp4, mov, avi, mkv |
-| `livestream` | 8 GB (env `MEDIA_PROCESSING_LIVESTREAM_MAX_FILE_SIZE`) | mp4, mov, avi, mkv, webm |
+| `livestream` | 5 GB (env `MEDIA_PROCESSING_LIVESTREAM_MAX_FILE_SIZE`) | mp4, mov, avi, mkv, webm |
 
 Responses: `202` accepted (body includes `processing_id` and `status_url`), `422` validation or
 processing-initiation failure, `400` unknown type. Rate limiter: `media-upload`.

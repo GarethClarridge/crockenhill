@@ -130,7 +130,8 @@ return [
 
     'temporary_file_upload' => [
         'disk' => 'local',                                    // Always process temporary uploads locally
-        'rules' => 'file|max:5242880',                        // 5 GB in KB
+        // In KB. The largest livestream config/media-processing.php accepts, which cannot be read from here.
+        'rules' => 'file|max:'.intdiv((int) env('MEDIA_PROCESSING_LIVESTREAM_MAX_FILE_SIZE', 5 * 1024 * 1024 * 1024), 1024),
         'directory' => null,                                  // Example: 'tmp'                     | Default: 'livewire-tmp'
         'middleware' => null,                                 // Example: 'throttle:5,1'            | Default: 'throttle:60,1'
         'preview_mimes' => [                                  // Supported file types for temporary pre-signed file URLs...
