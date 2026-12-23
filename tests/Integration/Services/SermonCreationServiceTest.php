@@ -656,6 +656,24 @@ class SermonCreationServiceTest extends TestCase
     }
 
     #[Test]
+    #[TestWith(['sunday-28th-june.mp3', 'Sunday 28th June'])]
+    #[TestWith(['psalm-100.mp3', 'Psalm 100'])]
+    public function it_keeps_ordinal_suffixes_lowercase_in_a_filename_title(string $filename, string $expected): void
+    {
+        $log = MediaProcessingLog::factory()->create();
+
+        $title = $this->service->generateTitle(
+            TitleGenerationStrategy::FilenameOnly,
+            [
+                'filename' => $filename,
+                'processing_log' => $log,
+            ]
+        );
+
+        $this->assertSame($expected, $title);
+    }
+
+    #[Test]
     public function it_cleans_filename_when_generating_title(): void
     {
         $log = MediaProcessingLog::factory()->create();

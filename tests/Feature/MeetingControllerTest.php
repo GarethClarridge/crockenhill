@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\PageArea;
 use App\Models\CalendarEvent;
 use App\Models\Meeting;
+use App\Models\Page;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use PHPUnit\Framework\Attributes\Test;
@@ -33,6 +35,33 @@ class MeetingControllerTest extends TestCase
         $response = $this->get('/community/youth-group');
         $response->assertStatus(200);
         $response->assertSee('Church Hall');
+    }
+
+    #[Test]
+    public function public_meeting_show_drops_the_carols_card_once_the_carols_have_passed(): void
+    {
+        $this->travelTo('2026-12-17 09:00:00');
+
+        $this->assertNotContains('carols-in-the-chequers', $this->relatedSlugsBesideTheCarols());
+    }
+
+    #[Test]
+    public function public_meeting_show_offers_the_carols_card_before_the_carols(): void
+    {
+        $this->travelTo('2026-12-01 09:00:00');
+
+        $this->assertContains('carols-in-the-chequers', $this->relatedSlugsBesideTheCarols());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function relatedSlugsBesideTheCarols(): array
+    {
+        Meeting::factory()->create(['slug' => 'youth-group']);
+        Page::factory()->create(['area' => PageArea::Community, 'slug' => 'carols-in-the-chequers', 'admin' => 'no']);
+
+        return $this->get('/community/youth-group')->assertOk()->viewData('links')->pluck('slug')->all();
     }
 
     #[Test]
