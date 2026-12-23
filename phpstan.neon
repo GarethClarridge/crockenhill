@@ -11,6 +11,12 @@ parameters:
     # Level 10 is the highest level
     level: 8
 
+    # Local development runs 8.4 and the live site 8.5. PHPStan parses as the lowest, so that
+    # GitHub, which runs it on 8.5, still refuses syntax that 8.4 lacks.
+    phpVersion:
+        min: 80400
+        max: 80599
+
     ignoreErrors:
         # Spatie Media Library's nonQueued() method type is not correctly inferred
         # The method exists on Conversion class and works correctly at runtime

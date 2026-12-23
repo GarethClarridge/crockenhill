@@ -11,12 +11,15 @@
 /.idea
 .DS_Store
 
-# Laravel storage (production uses volumes)
-/storage/app/*
-/storage/framework/cache/*
-/storage/framework/sessions/*
-/storage/framework/views/*
-/storage/logs/*
+# Laravel storage (production uses volumes, and the Dockerfile makes the folders). Commands that
+# write to storage/scratch expect the folder to exist, so its .gitignore ships.
+/storage/*
+!/storage/scratch/.gitignore
+
+# Database dumps and credentials. Migrating an empty database loads database/schema.
+**/*.sql
+!/database/schema/*.sql
+/auth.json
 
 # Laravel compiled/generated
 /public/hot
@@ -39,6 +42,15 @@
 .phpunit.cache
 *.cache
 
+# Coding agents, editors and GitHub
+/.agents
+/.claude
+/.codex
+/.codex-attachments
+/.Jules
+/.mcp.json
+/.github
+
 # Git
 .git
 .gitignore
@@ -51,6 +63,7 @@ docker-compose.prod.yml
 # Documentation
 *.md
 !README.md
+/docs
 
 # Media files
 *.mp3

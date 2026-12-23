@@ -41,6 +41,32 @@ second copy, so still copy the ledger and evidence off the server.
 moved to Spaces. The new volume has a different name on purpose, so the old one cannot come back.
 The old volume was no longer on the host on 23 December 2026.
 
+## Versions
+
+This table is the authority. `tests/Unit/Config/VersionMatrixTest.php` reads it, and names any file that
+disagrees. To change a version, change the table and the files together.
+
+| Software | Version | Where |
+|---|---|---|
+| PHP | 8.5 | The live image, and GitHub's tests |
+| PHP, local development | 8.4 | Sail and Jules, and the oldest version that Composer and PHPStan accept |
+| Node | 26 | The live image's build, and GitHub's tests |
+| Node, local development | 22 | Sail |
+| Composer | 2 | The live image's build, and GitHub's tests |
+| Playwright | 1.66.0 | The npm package and the container it runs in, which must match exactly |
+| MySQL client | 8.4 | The live image: `mysqldump` for backups, and `mysql` |
+| MySQL server | 8.0 | The live site, GitHub's tests and Sail |
+
+- **Local development is deliberately behind.** PHP stays on 8.4 until the historic import is finished. Code
+  must therefore run on both. GitHub's tests run only on 8.5. PHPStan is set to refuse syntax that 8.4 lacks,
+  but it reads only `app/`. Sail's Node only builds assets for local use.
+- `Dockerfile` names an exact patch of every image, and each GitHub Action is fixed to one commit, so a build
+  does not move to a newer version by itself. System packages, some Python ones and Docker's own build tools
+  still can. Dependabot proposes updates, and a patch needs no change here. It does not offer a new minor or
+  major version of PHP: change that by hand, in the image and the tests together.
+- MySQL, Redis and Caddy in `docker-compose.prod.yml` still follow a tag that moves. Fixing them is part of
+  [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422).
+
 ## Queues (Horizon)
 
 Workers are managed by Horizon, not raw `queue:work` (adopted June 2026). `supervisor-media` runs 2
@@ -116,7 +142,9 @@ that the `ScheduleCheck` health check verifies.
 Push to `master` → `.github/workflows/deploy.yml`. These run side by side: **Guards & PHPStan**,
 **Pint** (parallel, cached), **PHPUnit** (core + dedicated), **Dusk**, and the **candidate build**,
 which pushes the image tagged with the commit SHA. **smoke** then boots that image by digest, and
-checks that it compresses a request that came through Caddy. Only when every one of these has passed
+checks that it compresses a request that came through Caddy, sends `X-Content-Type-Options` once and does
+not name its PHP version. It also has the image back up a
+throwaway database, and restores the result (`scripts/check-image-backup.sh`). Only when every one of these has passed
 does `latest` move to the digest and the **deploy** job start.
 
 The deploy job holds the `production` lock (shared with rollback). Its first step skips the
@@ -153,7 +181,7 @@ for the default. When the known-good release is running, that is the previous on
 failed deploy has left something else running, it is the last known-good one. You can also
 give `previous`, `last-good` or the SHA of a recorded release. A rollback uses the retained
 local image, so it works without the registry. It takes no backup, runs no migration and leaves
-the schema as it is. Database restore is manual.
+the schema as it is. [Database restore](#restoring-the-database) is manual.
 
 Manual Compose commands need the running release's variables:
 
@@ -165,6 +193,96 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 
 Until D7 of the [deployment plan](../plans/DEPLOYMENT-IMPROVEMENTS-2026-12-15.md), release
 outside active media processing, and wait if a job is running.
+
+### Restoring the database
+
+There are two kinds of backup. A release leaves a gzipped SQL file in `backups/` on the host. The
+nightly archive has one inside it: unpack the archive to get the `.sql.gz` file. If an archive password
+is set (`BACKUP_ARCHIVE_PASSWORD`), ordinary `unzip` cannot open the archive. Use 7-Zip and that
+password, which must be kept somewhere other than the server.
+
+Both files restore the same way. Load the file into a new, empty database first: nothing live changes
+until step 4. Run the commands **one at a time**, because some would swallow lines pasted after them.
+
+```bash
+cd /srv/crockenhill
+umask 077   # these files hold everything in the database
+mkdir -p restore   # not backups/, where each release deletes all but the newest five
+dc() { docker compose -f docker-compose.prod.yml --env-file .env.production --env-file releases/running.env "$@"; }
+sql() { dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot "$@"' sh "$@"; }
+live="$(dc exec -T mysql printenv MYSQL_DATABASE)"
+```
+
+1. **Try the backup.** Any error means that the restore is incomplete. For error 3105, see
+   [below](#a-backup-that-stops-with-error-3105). Then check the newest rows and some counts in `restored`.
+
+   ```bash
+   gunzip -c backup.sql.gz > restore/restore.sql
+   sql -e 'CREATE DATABASE restored'
+   sql restored < restore/restore.sql
+   ```
+
+2. **Stop the site.** [Hold releases](#holding-releases) first. Look at the running and pending jobs in
+   `/horizon`: stopping the app kills a running job, and step 5 explains what can happen to the others.
+
+   ```bash
+   dc stop app
+   ```
+
+3. **Back up the live database.** Go on only if this prints `Backup is good`.
+
+   ```bash
+   (
+     set -o pipefail
+     file=restore/before-restore.sql.gz
+     dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --quick \
+       --skip-lock-tables --no-tablespaces --set-gtid-purged=OFF --triggers --hex-blob "$MYSQL_DATABASE"' </dev/null | gzip >"$file" &&
+       gzip -t "$file" && [ "$(gzip -dc "$file" | wc -c)" -gt 0 ] && echo 'Backup is good'
+   )
+   ```
+
+4. **Replace the live database.** The first command **cannot be undone**: from then on, the file from
+   step 3 is the only copy of what was live. The app's database user keeps its rights. Migrate before the
+   app starts, so that it never meets an older schema. `cache:clear` empties only the cache's own Redis
+   database, not the queue or the job locks.
+
+   ```bash
+   sql -e "DROP DATABASE \`$live\`; CREATE DATABASE \`$live\`"
+   sql "$live" < restore/restore.sql
+   dc run --rm --no-deps app php artisan migrate --force
+   dc run --rm --no-deps app php artisan cache:clear
+   dc start app
+   ```
+
+   If the load or the migration fails, leave the app stopped. To go back, unpack the file from step 3 over
+   `restore/restore.sql` and repeat this step.
+5. **Check the site, `/health` and `/horizon`.** The queue is in Redis, so it was not restored. Jobs queued
+   after the backup was taken may refer to rows that no longer exist, or to a new row that has been
+   given the same number. Look at each failed job before you retry it. Do not use `queue:clear`,
+   `horizon:clear`, `FLUSHDB` or `FLUSHALL` to tidy up: they erase good jobs, and the last two can erase
+   the locks as well.
+6. **Tidy up.** Run `sql -e 'DROP DATABASE restored'`, delete `restore/restore.sql`, and lift the hold.
+   Delete `restore/before-restore.sql.gz` when you are sure that you do not need it.
+
+#### A backup that stops with error 3105
+
+MariaDB's `mysqldump` writes a value for the generated column `church_service_items.active_position`.
+MySQL refuses it and stops there, so most tables are missing. Nothing in the file is lost. This affects
+every nightly file from an image that still had MariaDB's client: those made before the fix was released
+in December 2026, and any made after rolling back to an older image. Make the column an ordinary one for
+the load:
+
+```bash
+sed -i '/^ *`active_position` .*GENERATED ALWAYS AS/s/ GENERATED ALWAYS AS .* STORED//' restore/restore.sql
+```
+
+Drop and create `restored` again, and load the edited file. Straight after **each** load of it, into
+`restored` and into the live database (before migrating), turn the column back. This also recalculates it:
+
+```sql
+ALTER TABLE church_service_items MODIFY active_position int
+  GENERATED ALWAYS AS ((case when (deleted_at is null) then position else NULL end)) STORED;
+```
 
 ### Holding releases
 

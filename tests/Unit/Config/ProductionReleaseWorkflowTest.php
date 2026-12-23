@@ -106,6 +106,43 @@ class ProductionReleaseWorkflowTest extends TestCase
         $this->assertSame('${{ steps.image.outputs.repo }}:${{ github.sha }}', $buildStep['with']['tags']);
     }
 
+    /** Nightly backups that MySQL refused went unnoticed until December 2026, because nothing had restored one. */
+    #[Test]
+    public function the_built_image_must_make_a_backup_that_restores(): void
+    {
+        $step = $this->step($this->workflow('deploy')['jobs']['smoke'], 'Restore a backup made by the built image');
+
+        $this->assertSame('./scripts/check-image-backup.sh "$IMAGE"', $step['run']);
+        $this->assertSame('${{ needs.build.outputs.image_repo }}@${{ needs.build.outputs.image_digest }}', $step['env']['IMAGE']);
+        $this->assertArrayNotHasKey('continue-on-error', $step);
+        $this->assertArrayNotHasKey('if', $step);
+    }
+
+    /** The image's build record is public, and Buildx puts the push event in it unless the builder is told not to. */
+    #[Test]
+    public function the_public_build_record_leaves_out_commit_authors(): void
+    {
+        $build = $this->workflow('deploy')['jobs']['build'];
+
+        $this->assertSame('provenance-add-gha=false', $this->step($build, 'Set up Docker Buildx')['with']['driver-opts'] ?? null);
+        $this->assertSame('mode=min', $this->step($build, 'Build and push')['with']['provenance']);
+    }
+
+    /** `migrate` loads this file into an empty database, so ignoring dumps must not ignore it. */
+    #[Test]
+    public function the_image_leaves_out_database_dumps_but_keeps_the_schema(): void
+    {
+        $rules = file($this->path('.dockerignore'), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        $this->assertIsArray($rules);
+
+        $dumps = array_search('**/*.sql', $rules, true);
+        $schema = array_search('!/database/schema/*.sql', $rules, true);
+
+        $this->assertIsInt($dumps);
+        $this->assertIsInt($schema);
+        $this->assertGreaterThan($dumps, $schema, 'The last matching rule wins, so the exception must come second.');
+    }
+
     /**
      * D1: the master-tip check comes before every remote step, and every remote
      * step is skipped when the candidate has been superseded.

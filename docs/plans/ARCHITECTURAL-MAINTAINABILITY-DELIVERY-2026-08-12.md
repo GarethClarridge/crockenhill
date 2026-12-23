@@ -50,7 +50,7 @@ listed have not started.
 | AM4b | **Delivered by the [deployment plan](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) D5–D6.** Rollback accepts only recorded releases. The rehearsal is owed ([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372)). |
 | AM5 | **Both deliveries built 2026-12-23** ([#1410](https://github.com/GarethClarridge/crockenhill/issues/1410)). Every title reaches the main layout raw, through `@push('title', $title)`, and is escaped there once. `App\Seo\DocumentHead` names the one event, `resources/js/document-head.js` is the one updater, and each listing sends its whole head once from `render()`. Site Search will use the same event. |
 | AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
-| AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. Still open: the image builds on Node 26 while CI uses Node 22, and Caddy, MySQL and Redis float on major tags. |
+| AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. The image and CI share PHP 8.5 and Node 26, and `VersionMatrixTest` reports drift from the table in `docs/operations/production.md`. Still open: Caddy, MySQL and Redis float on major tags. |
 | AM14 | **Closed 2026-12-23.** AM14d's two unused packages stay until the owner approves removing them. See [the decisions](#am14-decisions-2026-12-23-1435). |
 | AM15 | **Not started or scheduled.** The pipeline freeze that blocked it was lifted on 2026-12-22 (register G27). AM15.0's snapshot did not land before the last round, so it must come first. `CueSafeExtractionPlan.php` has grown to about 5,500 lines, so recount before starting. |
 | EX-J | **Closed 2026-12-23.** R14 and R15 are done and the July plan is archived, so AM6 and AM14a no longer wait for it. |
@@ -136,7 +136,7 @@ default, not permission to assume an answer.
 |---|---|---|---|
 | AM-D1 | Are original livestream uploads permanent source evidence, or a recoverability cache with finite retention? | Prefer a finite, explicit retention period after all expected derived assets pass audit, unless the church wants to fund durable private archive storage and tested restores | AM1 |
 | AM-D2 | What may the normal rollback workflow deploy? | Only the immediately previous successful release; anything older is a database/object restore procedure | AM4b |
-| AM-D3 | Which runtime/build matrix is supported? | PHP 8.4 remains the tested minimum/local runtime, PHP 8.5 the production runtime with production-image smoke coverage, and Node 22 the single frontend build version; pin exact Playwright package/image versions | AM12 |
+| AM-D3 | Which runtime/build matrix is supported? | PHP 8.4 remains the tested minimum/local runtime, PHP 8.5 the production runtime with production-image smoke coverage, and Node 22 the single frontend build version; pin exact Playwright package/image versions. **Answered 2026-12-23:** CI moves to PHP 8.5 now, local development stays on 8.4 until the historic import is finished, and Node 26 is the build version | AM12 |
 | AM-D4 | Is live production `ServiceStructureMode::Shadow` still used for model/prompt promotion? | Delete runtime Shadow if offline corpus evaluation has replaced it; otherwise retain it with an owner and a named reconsideration *event* (not a calendar date) | AM10 |
 | AM-D5 | When does the cut-planner refactor run relative to the last corpus-wide round (G13)? | AM15.0 (tests only) before the freeze. AM15.1–AM15.7 after the round closes and before weekly take-over, so the round runs on the code its rulings were heard on and weekly starts on the simpler planner | AM15.1–AM15.7 |
 | AM-D6 | When the operator sets a song's end by ear, does the planner's fade and voice removal still apply? | Keep both, and refuse an end that falls outside the separated-audio window, through the existing refused-edge route. See AM15 "Operator-set song ends". **Answered 2026-11-11: adopted as recommended (register E31).** | The behaviour change only; AM15's refactor keeps whatever is current |
@@ -830,7 +830,7 @@ review-visible rather than floating silently.
 ### Steps
 
 1. Record AM-D3 in one authoritative matrix in `docs/operations/production.md` and a cross-file test.
-   The recommended matrix is:
+   **Done 2026-12-23**, with the versions answered in AM-D3 rather than these. The matrix first recommended was:
    - PHP 8.4: Composer minimum, Sail/Jules and primary PHPUnit/PHPStan;
    - PHP 8.5: production image plus production-image boot/smoke;
    - Node 22: frontend builder and CI/npm jobs;
