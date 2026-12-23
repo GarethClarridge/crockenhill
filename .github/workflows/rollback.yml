@@ -45,7 +45,7 @@ jobs:
     environment: production
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Confirm rollback request
         id: request
@@ -69,7 +69,7 @@ jobs:
           echo "approved_compose=$(cut -d' ' -f1 docker/production/compose.sha256)" >> "$GITHUB_OUTPUT"
 
       - name: Prepare remote script directory
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
@@ -77,7 +77,7 @@ jobs:
           script: mkdir -p /srv/crockenhill/scripts
 
       - name: Upload release scripts
-        uses: appleboy/scp-action@v1
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
@@ -88,7 +88,7 @@ jobs:
           overwrite: true
 
       - name: Roll back
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         env:
           ROLLBACK_TARGET: ${{ inputs.target }}
           APPROVED_COMPOSE_SHA256: ${{ steps.request.outputs.approved_compose }}

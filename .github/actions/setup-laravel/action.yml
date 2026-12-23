@@ -4,10 +4,10 @@ description: Install PHP, Composer dependencies, optional Node dependencies, and
 inputs:
   php-version:
     description: PHP version to install.
-    default: '8.4'
+    default: '8.5'
   node-version:
     description: Node.js version to install when frontend setup is enabled.
-    default: '22'
+    default: '26'
   php-extensions:
     description: PHP extensions required by the application.
     default: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, imagick, redis
@@ -40,11 +40,12 @@ runs:
   using: composite
   steps:
     - name: Setup PHP
-      uses: shivammathur/setup-php@v2
+      uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
       with:
         php-version: ${{ inputs.php-version }}
         extensions: ${{ inputs.php-extensions }}
         coverage: none
+        tools: composer:v2
 
     - name: Install FFmpeg
       if: inputs.install-ffmpeg == 'true'
@@ -53,7 +54,7 @@ runs:
 
     - name: Cache Composer
       if: inputs.composer-install == 'true'
-      uses: actions/cache@v5
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: vendor
         key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
@@ -78,7 +79,7 @@ runs:
 
     - name: Setup Node
       if: inputs.frontend == 'true'
-      uses: actions/setup-node@v6
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
       with:
         node-version: ${{ inputs.node-version }}
         cache: npm

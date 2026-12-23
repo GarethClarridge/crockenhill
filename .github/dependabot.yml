@@ -30,7 +30,10 @@ updates:
           - patch
 
   - package-ecosystem: github-actions
-    directory: /
+    # "/" covers .github/workflows only: a shared action's folder has to be named.
+    directories:
+      - /
+      - /.github/actions/setup-laravel
     schedule:
       interval: weekly
       day: monday

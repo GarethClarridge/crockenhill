@@ -41,6 +41,31 @@ second copy, so still copy the ledger and evidence off the server.
 moved to Spaces. The new volume has a different name on purpose, so the old one cannot come back.
 The old volume was no longer on the host on 23 December 2026.
 
+## Versions
+
+This table is the authority. `tests/Unit/Config/VersionMatrixTest.php` reads it, and names any file that
+disagrees. To change a version, change the table and the files together.
+
+| Software | Version | Where |
+|---|---|---|
+| PHP | 8.5 | The live image, and GitHub's tests |
+| PHP, local development | 8.4 | Sail and Jules, and the oldest version that Composer and PHPStan accept |
+| Node | 26 | The live image's build, and GitHub's tests |
+| Node, local development | 22 | Sail |
+| Composer | 2 | The live image's build, and GitHub's tests |
+| Playwright | 1.66.0 | The npm package and the container it runs in, which must match exactly |
+| MySQL client | 8.4 | The live image: `mysqldump` for backups, and `mysql` |
+| MySQL server | 8.0 | The live site, GitHub's tests and Sail |
+
+- **Local development is deliberately behind.** PHP stays on 8.4 until the historic import is finished. Code
+  must therefore run on both. GitHub's tests run only on 8.5, where PHPStan is set to refuse syntax that 8.4
+  lacks. Sail's Node only builds assets for local use.
+- `Dockerfile` names an exact patch of every image, and each GitHub Action is fixed to one commit, so a build
+  never picks up a newer one by itself. System packages and some Python ones can still move. Dependabot
+  proposes updates, and a patch needs no change here.
+- MySQL, Redis and Caddy in `docker-compose.prod.yml` still follow a tag that moves. Fixing them is part of
+  [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422).
+
 ## Queues (Horizon)
 
 Workers are managed by Horizon, not raw `queue:work` (adopted June 2026). `supervisor-media` runs 2
@@ -116,7 +141,8 @@ that the `ScheduleCheck` health check verifies.
 Push to `master` → `.github/workflows/deploy.yml`. These run side by side: **Guards & PHPStan**,
 **Pint** (parallel, cached), **PHPUnit** (core + dedicated), **Dusk**, and the **candidate build**,
 which pushes the image tagged with the commit SHA. **smoke** then boots that image by digest, and
-checks that it compresses a request that came through Caddy. It also has the image back up a
+checks that it compresses a request that came through Caddy, sends `X-Content-Type-Options` once and does
+not name its PHP version. It also has the image back up a
 throwaway database, and restores the result (`scripts/check-image-backup.sh`). Only when every one of these has passed
 does `latest` move to the digest and the **deploy** job start.
 
