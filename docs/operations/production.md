@@ -86,6 +86,14 @@ that the `ScheduleCheck` health check verifies.
 
 - `/health` — spatie/laravel-health dashboard, admin-only. Checks run via the scheduled
   `health:check` every 5 minutes (results for not-due checks show as `skipped` — expected).
+  A failed check is emailed at most once an hour, and is also shown to admins at the top of the
+  members home, which does not depend on email.
+  - **Email Delivery** fails once Mailgun refuses a health, backup or account email, until one is
+    accepted. The first refusal is logged as an error. `SCHEDULE_HEARTBEAT_URL`, if set, only
+    proves that the scheduler runs: it goes on being pinged while email is broken.
+  - **Unfinished Recordings** finds a weekly recording that has stood still for 12 hours with nothing in
+    the queues to move it on. It fails, and so emails, for two hours, then stays as a warning until the
+    run is [cancelled](../plans/PROD-ACTIONS-PENDING.md#16-close-the-recordings-that-never-finished-1460).
 - Logs are in three places:
   - `docker compose … logs app` is the live view: Laravel, PHP, Nginx, the scheduler and Horizon, up
     to 3 × 50 MB. It is deleted with the container.

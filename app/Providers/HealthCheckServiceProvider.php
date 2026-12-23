@@ -4,9 +4,15 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Services\Monitoring\Checks\EmailDeliveryCheck;
 use App\Services\Monitoring\Checks\RouteCanariesCheck;
 use App\Services\Monitoring\Checks\ScheduledTasksCheck;
 use App\Services\Monitoring\Checks\TempDiskSpaceCheck;
+use App\Services\Monitoring\Checks\UnfinishedRecordingsCheck;
+use App\Services\Monitoring\EmailDelivery;
+use Illuminate\Mail\Events\MessageSent;
+use Illuminate\Notifications\Events\NotificationFailed;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Spatie\Health\Checks\Checks\CacheCheck;
 use Spatie\Health\Checks\Checks\DatabaseCheck;
@@ -34,6 +40,9 @@ class HealthCheckServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        Event::listen(NotificationFailed::class, [EmailDelivery::class, 'recordFailure']);
+        Event::listen(MessageSent::class, [EmailDelivery::class, 'recordSent']);
+
         Health::checks([
             DatabaseCheck::new(),
             RedisCheck::new(),
@@ -42,10 +51,14 @@ class HealthCheckServiceProvider extends ServiceProvider
             HorizonCheck::new(),
             TempDiskSpaceCheck::new(),
             ScheduledTasksCheck::new(),
+            UnfinishedRecordingsCheck::new(),
+            EmailDeliveryCheck::new(),
             // Verifies the per-minute health:schedule-check-heartbeat cache
             // timestamp, and on success pings SCHEDULE_HEARTBEAT_URL so an
             // external service alerts when the scheduler itself dies — the
             // one failure mode the scheduled health:check cannot report.
+            // It says nothing about the other checks: the ping goes on while
+            // they fail, email included.
             ScheduleCheck::new()->heartbeatMaxAgeInMinutes(5),
             // Local dev serves through `artisan serve`, where the canaries'
             // self-directed HTTP probes would deadlock the single PHP process.

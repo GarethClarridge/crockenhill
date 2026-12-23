@@ -1,8 +1,8 @@
 <?php
 
+use App\Services\Monitoring\HealthNotifiable;
 use Spatie\Health\Models\HealthCheckResultHistoryItem;
 use Spatie\Health\Notifications\CheckFailedNotification;
-use Spatie\Health\Notifications\Notifiable;
 use Spatie\Health\ResultStores\EloquentHealthResultStore;
 
 return [
@@ -48,9 +48,10 @@ return [
 
         /*
          * Here you can specify the notifiable to which the notifications should be sent. The default
-         * notifiable will use the variables specified in this config file.
+         * notifiable will use the variables specified in this config file. Ours does the
+         * same, and keeps a refused email from failing the health check.
          */
-        'notifiable' => Notifiable::class,
+        'notifiable' => HealthNotifiable::class,
 
         /*
          * When checks start failing, you could potentially end up getting
