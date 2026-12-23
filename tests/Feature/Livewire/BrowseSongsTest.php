@@ -14,10 +14,12 @@ use App\Services\Public\PublicSongCatalogService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Concerns\ReadsDocumentHead;
 use Tests\TestCase;
 
 class BrowseSongsTest extends TestCase
 {
+    use ReadsDocumentHead;
     use RefreshDatabase;
 
     private User $user;
@@ -103,6 +105,36 @@ class BrowseSongsTest extends TestCase
 
         $this->get(route('church.songs.index', ['not-in-praise' => ['1']]))
             ->assertOk();
+    }
+
+    #[Test]
+    public function every_change_sends_the_head_a_fresh_visit_would_get(): void
+    {
+        $this->actingAs($this->user);
+        Song::factory()->count(25)->create(['praise_number' => null]);
+
+        $component = Livewire::test(BrowseSongs::class);
+        $steps = [
+            'range' => [fn () => $component->set('range', 'all'), ['range' => 'all']],
+            'next page' => [fn () => $component->call('gotoPage', 2), ['range' => 'all', 'page' => 2]],
+            // The browser's Back and Forward buttons write the page straight into the paginator.
+            'back' => [fn () => $component->set('paginators.page', 1), ['range' => 'all']],
+            'forward' => [fn () => $component->set('paginators.page', '2'), ['range' => 'all', 'page' => 2]],
+            'back again' => [fn () => $component->set('paginators.page', '1'), ['range' => 'all']],
+            'not in Praise!' => [fn () => $component->set('notInPraise', true), ['range' => 'all', 'not-in-praise' => 1]],
+            'search' => [fn () => $component->set('search', 'God\'s "love" & mercy'), ['q' => 'God\'s "love" & mercy', 'range' => 'all', 'not-in-praise' => 1]],
+            'two changes at once' => [fn () => $component->set(['search' => 'Grace', 'range' => 'recent']), ['q' => 'Grace', 'not-in-praise' => 1]],
+            'cleared' => [fn () => $component->set(['search' => '', 'notInPraise' => false]), []],
+        ];
+
+        foreach ($steps as $step => [$change, $query]) {
+            $change();
+            $this->assertSame(
+                [$this->documentHead((string) $this->get(route('church.songs.index', $query))->getContent())],
+                $this->sentHeads($component),
+                "After: {$step}",
+            );
+        }
     }
 
     protected function setUp(): void

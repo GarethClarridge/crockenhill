@@ -4,21 +4,14 @@
 <head>
   <meta charset="utf-8">
 
-  @php
-    $siteName = 'Crockenhill Baptist Church';
-    // Titles arrive raw through @push('title', ...) and are escaped once, below.
-    $resolvedTitle = trim($__env->yieldPushContent('title'));
-    $fullTitle = ($resolvedTitle === '' || $resolvedTitle === $siteName || \Illuminate\Support\Str::contains($resolvedTitle, $siteName))
-      ? ($resolvedTitle ?: $siteName)
-      : $resolvedTitle.' | '.$siteName;
-  @endphp
-  <title>{{ $fullTitle }}</title>
+  {{-- Titles arrive raw through @push('title', ...) and are escaped once, here. --}}
+  <title>{{ \App\Seo\DocumentHead::fullTitle($__env->yieldPushContent('title')) }}</title>
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <meta name="msvalidate.01" content="2EF7ECDA9644EAD5B1B36A960808B8DB" />
-  <meta name="robots" content="{{ isset($robots) ? $robots : 'max-image-preview:large' }}">
+  <meta name="robots" content="{{ $robots ?? \App\Seo\DocumentHead::DEFAULT_ROBOTS }}">
 
   {{-- Meta Description: @push from x-page.shell takes priority; @section is the alternate path for full-width and error views. --}}
   @php $pushedDescription = trim($__env->yieldPushContent('meta_description')); @endphp

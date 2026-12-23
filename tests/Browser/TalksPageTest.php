@@ -10,11 +10,13 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Laravel\Dusk\Browser;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Concerns\ReadsBrowserHead;
 use Tests\DuskTestCase;
 
 class TalksPageTest extends DuskTestCase
 {
     use DatabaseTruncation;
+    use ReadsBrowserHead;
 
     #[Test]
     public function a_verified_member_can_switch_to_church_updates(): void
@@ -83,6 +85,53 @@ class TalksPageTest extends DuskTestCase
                 ->visit('/christ/talks/'.$talk->date->format('Y/m').'/'.$talk->slug)
                 ->assertSee('Dusk Simple Talk')
                 ->assertSee('Back to Family Talks');
+        });
+    }
+
+    #[Test]
+    public function the_document_head_follows_filters_pages_types_and_links(): void
+    {
+        $series = 'Law & "Grace"';
+        $user = User::factory()->create();
+        Sermon::factory()->count(25)->create(['series' => $series, 'content_type' => TalkType::Sermon]);
+        $talk = Sermon::factory()->create(['title' => 'Noah\'s "ark" & rainbow', 'content_type' => TalkType::ChildrensTalk]);
+
+        $this->browse(function (Browser $browser) use ($user, $series, $talk): void {
+            $archive = 'Explore the sermon archive at Crockenhill Baptist Church. Watch or listen to Bible teaching from our Sunday services, filtered by scripture, preacher, or series.';
+            $inSeries = "Watch or listen to Bible-based sermons in the '{$series}' series from Crockenhill Baptist Church. Explore recent teaching from our morning and evening services.";
+
+            $browser->loginAs($user)->resize(1280, 1000)->visit('/christ/talks');
+            $this->assertHeadBecomes($browser, 'Sermons', $archive, '/christ/talks');
+
+            $browser->press('Filter sermons')
+                ->waitFor('#sermon-filters')
+                ->pause(400)
+                ->select('[wire\\:model\\.live="seriesFilter"]', $series);
+            $this->assertHeadBecomes($browser, $series.' | Sermons', $inSeries, '/christ/talks?series=Law & "Grace"');
+
+            $browser->scrollIntoView('@nextPage.after')->click('@nextPage.after');
+            $this->assertHeadBecomes($browser, $series.' | Sermons (Page 2)', $inSeries.' - Page 2', '/christ/talks?series=Law & "Grace"&page=2');
+
+            $browser->back();
+            $this->assertHeadBecomes($browser, $series.' | Sermons', $inSeries, '/christ/talks?series=Law & "Grace"');
+
+            $browser->press('Clear filters');
+            $this->assertHeadBecomes($browser, 'Sermons', $archive, '/christ/talks');
+
+            // Family talks are for members, so search engines are told to leave them alone.
+            $familyTalks = 'Watch or listen to family talks from Sunday services at Crockenhill Baptist Church.';
+            $browser->scrollIntoView('@talk-type-childrens_talk')->click('@talk-type-childrens_talk');
+            $this->assertHeadBecomes($browser, 'Family Talks', $familyTalks, '/christ/talks?type=childrens_talk', 'noindex');
+
+            $browser->click('@talk-type-sermon');
+            $this->assertHeadBecomes($browser, 'Sermons', $archive, '/christ/talks');
+
+            $browser->click('@talk-type-childrens_talk');
+            $this->assertHeadBecomes($browser, 'Family Talks', $familyTalks, '/christ/talks?type=childrens_talk', 'noindex');
+
+            $browser->click('#sermon-results a[href*="'.$talk->slug.'"]')
+                ->waitUntil('document.title.startsWith("Noah\'s \\"ark\\" & rainbow")')
+                ->assertPathIs('/christ/talks/'.$talk->date->format('Y/m').'/'.$talk->slug);
         });
     }
 }

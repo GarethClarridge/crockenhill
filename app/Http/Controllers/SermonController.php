@@ -66,7 +66,7 @@ class SermonController extends Controller
             'heading' => $this->seoPresenter->title($filters, $page, $type),
             'description' => $this->seoPresenter->description($filters, $page, $type),
             'canonical_url' => $this->seoPresenter->canonical($filters, $page, $type),
-            'robots' => $exposurePolicy->isTypePublic($type) ? null : 'noindex',
+            'robots' => $this->seoPresenter->robots($type),
             'area' => 'christ',
             'links' => $this->sermonLinks('talks'),
             'slug' => 'talks',
