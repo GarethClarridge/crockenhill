@@ -59,6 +59,9 @@
         <env name="REDIS_DB" value="6" force="true"/>
         <env name="REDIS_CACHE_DB" value="7" force="true"/>
         <env name="REDIS_LOCK_DB" value="10" force="true"/>
+        <!-- Compiled Blade views stay on the container's own disk: every test re-reads them, and
+             Docker Desktop's shared folder is about 50 times slower per file. -->
+        <env name="VIEW_COMPILED_PATH" value="/tmp/crockenhill-test-views"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="LOG_CHANNEL" value="testing" force="true"/>

@@ -145,7 +145,11 @@ These rules exist because each one was broken once.
 - **Run tests only from the main checkout**, via `vendor/bin/sail artisan test`. A checkout with no
   `.env.testing` (the file is untracked, so a `git clone` does not have one) runs the suite against
   the real `crockenhill` database, and `RefreshDatabase` drops every table. This wiped the local
-  database on 2026-10-15. Never run tests inside `crockenhill-round-*` containers.
+  database on 2026-10-15. Never run tests inside `crockenhill-round-*` containers. The one exception
+  is `scripts/test-suite.sh`, started from the main checkout: it copies the checkout to the
+  container's own disk with `.env.testing` as its only settings, refuses to start the tests unless
+  that copy resolves to the `testing` database, and deletes it afterwards. Never make such a copy by
+  hand.
 - **Never run the test suite or Dusk while a data pass is in flight.** Dusk swaps `.env` for its
   whole run, so every concurrent `artisan` process sees the Dusk database; PHPUnit flushes the
   Redis database that holds the workers' pause flags and locks. Check first with
@@ -173,7 +177,8 @@ vendor/bin/sail artisan db:seed             # Seed sample data + mock transcript
 
 ### Testing (always parallel for speed)
 ```bash
-vendor/bin/sail artisan test --parallel --compact                       # Full suite
+scripts/test-suite.sh                                                   # Full suite (about twice as fast)
+vendor/bin/sail artisan test --parallel --compact                       # Full suite, in place
 vendor/bin/sail artisan test --compact tests/Path/To/Test.php           # Single file
 vendor/bin/sail artisan test --compact --filter=testName                # Single test
 ```
@@ -189,7 +194,7 @@ vendor/bin/sail bin pint --dirty       # Auto-fix formatting on changed files
 1. Focused tests for the changed behaviour (write or update them — no untested changes).
 2. `vendor/bin/sail composer phpstan` — must remain at 0 errors.
 3. `vendor/bin/sail bin pint --dirty` — auto-fix formatting.
-4. `vendor/bin/sail artisan test --parallel --compact` — full suite for non-trivial changes.
+4. `scripts/test-suite.sh` — full suite for non-trivial changes.
 5. `vendor/bin/sail artisan dusk` — for UI changes that affect browser behaviour.
 
 ## Testing Rules
@@ -210,7 +215,7 @@ vendor/bin/sail bin pint --dirty       # Auto-fix formatting on changed files
 ### Diagnosing test failures without re-running
 The parallel suite output is often truncated before the failure summary. Pipe through `tee` so the full output is on disk:
 ```bash
-vendor/bin/sail artisan test --parallel --compact 2>&1 | tee /tmp/test-output.txt
+scripts/test-suite.sh 2>&1 | tee /tmp/test-output.txt
 grep -E "^\s+[0-9]+\)" /tmp/test-output.txt        # list failing tests
 vendor/bin/sail artisan test --compact --filter=failingTestName
 ```

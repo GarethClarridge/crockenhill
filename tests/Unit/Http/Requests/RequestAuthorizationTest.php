@@ -11,11 +11,14 @@ use App\Http\Requests\MediaStatusRequest;
 use App\Http\Requests\ProcessMediaRequest;
 use App\Http\Requests\RetryMediaProcessingRequest;
 use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class RequestAuthorizationTest extends TestCase
 {
+    use RefreshDatabase;
+
     #[Test]
     public function process_media_request_denies_guests(): void
     {

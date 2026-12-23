@@ -6,7 +6,7 @@ Nothing has been re-cut or re-processed. **Next is a trial of six services; the 
 
 **21 December 2026.** The local processing round closed on 9 December. Six automatic evening
 services are now published on production. Exact audit passed 6/6. Keep 703 out pending real
-review. Hold deployment on `86aaca642` until 22 December 22:37 UTC. For closeout and publication see
+review. The observation passed on 22 December and the deployment hold is lifted. For closeout and publication see
 [programme §0.4](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#04-getting-production-complete-the-map-2026-10-16) and §4.0 below.
 Only named repairs remain in scope. Earlier pre-freeze instructions are historical.
 Weekly processing remains paused. No release is authorised.
@@ -3403,8 +3403,9 @@ first, then one batch.
 - `ad0afc162`: spoken items start and end on their own whole words (G24, E35).
 - `b2a45deea`: the service MP3 keeps the recording's own time across holes in the sound (G25).
 
-The ruling check is clean (1,605). **Owed before these are pushed:** the full suite. Its last run (13,318 tests)
-was before `b2a45deea`; since then only the 114 related tests have run.
+The ruling check is clean (1,605). The full suite has since passed with all three (13,325 tests, one skipped, at
+`895b156f5`), so nothing is owed before they are pushed. They go in the second push listed in
+[pending production actions](PROD-ACTIONS-PENDING.md).
 
 **3. Better source files (G26).** All 448 finished runs were compared with every other copy of the service.
 
