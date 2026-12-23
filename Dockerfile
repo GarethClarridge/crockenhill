@@ -82,12 +82,6 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
     # Cleanup
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# MySQL's own client: mysqldump for the nightly backup, and mysql, which Artisan
-# uses to load the schema dump into an empty database. libncurses6, installed
-# above, is the one library they need that the base image lacks.
-COPY --from=mysql-client /usr/bin/mysql /usr/bin/mysqldump /usr/local/bin/
-RUN mysql --version && mysqldump --version
-
 # Speech denoiser: the DeepFilterNet CLI, MIT OR Apache-2.0 (audio-only plan §12.3, B21). Upstream release
 # v0.5.6 publishes no checksums or signatures, so each architecture's artifact is pinned by the sha256 taken
 # when it was fetched from the release (2026-11-19). The aarch64 artifact is byte-identical to the binary
@@ -125,6 +119,13 @@ RUN HF_HUB_OFFLINE=0 python3 -c "from huggingface_hub import snapshot_download; 
     && rm -rf "$SPEAKER_ECAPA_MODEL_DIR/.cache" \
     && python3 -c "from speechbrain.inference.speaker import EncoderClassifier; d='$SPEAKER_ECAPA_MODEL_DIR'; EncoderClassifier.from_hparams(source=d, savedir=d, overrides={'pretrained_path': d}, run_opts={'device': 'cpu'})" \
     && chmod -R a+rX /opt/speechbrain
+
+# MySQL's own client: mysqldump for the nightly backup, and mysql, which Artisan
+# uses to load the schema dump into an empty database. libncurses6, installed
+# above, is the one library they need that the base image lacks. A 9.x client keeps
+# mysql_native_password in a plugin file, to be copied too if an account still uses it.
+COPY --from=mysql-client /usr/bin/mysql /usr/bin/mysqldump /usr/local/bin/
+RUN mysql --version && mysqldump --version
 
 # Application user
 RUN if getent passwd ubuntu; then userdel -r ubuntu; fi \

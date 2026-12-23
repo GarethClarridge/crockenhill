@@ -5,7 +5,8 @@
 # restores the dump unedited, and compares the two databases.
 #
 # Usage: scripts/check-image-backup.sh IMAGE
-#   MYSQL_IMAGE  the server to test against (default: the one production runs)
+#   MYSQL_IMAGE  the server to test against (default: the version docker-compose.prod.yml names, which
+#                may be newer than the running server until that file pins an exact version)
 #   CHECK_NAME   prefix for the container and network this creates and removes
 
 set -euo pipefail
@@ -13,7 +14,7 @@ set -euo pipefail
 IMAGE="${1:?Usage: scripts/check-image-backup.sh IMAGE}"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-MYSQL_IMAGE="${MYSQL_IMAGE:-$(sed -n 's/^ *image: *\(mysql:[^ ]*\).*/\1/p' docker-compose.prod.yml)}"
+MYSQL_IMAGE="${MYSQL_IMAGE:-$(sed -n "s/^ *image: *[\"']\{0,1\}\(mysql:[^ \"']*\).*/\1/p" docker-compose.prod.yml)}"
 : "${MYSQL_IMAGE:?No MySQL image found in docker-compose.prod.yml}"
 CHECK_NAME="${CHECK_NAME:-crockenhill-backup-check}"
 PASSWORD="$(openssl rand -hex 16)"
@@ -57,7 +58,10 @@ for attempt in $(seq 1 60); do
   if in_mysql mysql -h127.0.0.1 -uapp original -e 'SELECT 1' >/dev/null 2>&1; then
     break
   fi
-  [ "$attempt" -lt 60 ] || die "MySQL did not start."
+  if [ "$attempt" -eq 60 ]; then
+    docker logs --tail 50 "$CHECK_NAME-mysql" >&2 || true
+    die "MySQL did not start."
+  fi
   sleep 2
 done
 
