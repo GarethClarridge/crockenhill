@@ -153,6 +153,13 @@ class HistoricImportRuntimePreflight
             throw new RuntimeException('Historic runtime provider evidence is missing.');
         }
 
+        // Named here as well as at capture: evidence that leaves one out says nothing about it (IR8).
+        foreach (['service_transcription', 'sermon_transcription'] as $required) {
+            if (! array_key_exists($required, $providers)) {
+                throw new RuntimeException("Historic runtime provider evidence does not name {$required}.");
+            }
+        }
+
         foreach ($providers as $stage => $provider) {
             if (! is_string($stage) || ! is_array($provider)
                 || ! is_string($provider['service'] ?? null)
@@ -176,6 +183,10 @@ class HistoricImportRuntimePreflight
 
         if (($storage['quarantine_round_trip_verified'] ?? null) !== true) {
             throw new RuntimeException('Historic runtime storage must prove a write to and read from the quarantine disk.');
+        }
+
+        if (! is_string($storage['quarantine_verified_as'] ?? null) || $storage['quarantine_verified_as'] === '') {
+            throw new RuntimeException('Historic runtime storage must say which user proved the quarantine disk.');
         }
     }
 

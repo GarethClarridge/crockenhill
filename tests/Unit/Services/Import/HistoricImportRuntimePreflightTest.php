@@ -6,6 +6,7 @@ namespace Tests\Unit\Services\Import;
 
 use App\Services\Import\HistoricImportRuntimePreflight;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -59,6 +60,32 @@ class HistoricImportRuntimePreflightTest extends TestCase
     }
 
     #[Test]
+    public function it_refuses_storage_evidence_that_does_not_say_who_proved_quarantine(): void
+    {
+        $evidence = $this->evidence();
+        unset($evidence['storage']['quarantine_verified_as']);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('which user');
+
+        (new HistoricImportRuntimePreflight)->fingerprint($evidence);
+    }
+
+    #[Test]
+    #[TestWith(['service_transcription'])]
+    #[TestWith(['sermon_transcription'])]
+    public function it_refuses_provider_evidence_without_both_transcription_providers(string $provider): void
+    {
+        $evidence = $this->evidence();
+        unset($evidence['providers'][$provider]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage($provider);
+
+        (new HistoricImportRuntimePreflight)->fingerprint($evidence);
+    }
+
+    #[Test]
     public function evidence_from_an_earlier_contract_is_told_to_be_captured_again(): void
     {
         $this->expectException(RuntimeException::class);
@@ -86,9 +113,15 @@ class HistoricImportRuntimePreflightTest extends TestCase
                 'quarantine_verified_as' => 'www',
             ],
             'providers' => [
-                'transcription' => [
+                'service_transcription' => [
                     'service' => 'openai',
                     'model' => 'whisper-1',
+                    'credential_present' => true,
+                    'connectivity_verified' => true,
+                ],
+                'sermon_transcription' => [
+                    'service' => 'openai',
+                    'model' => 'gpt-4o-transcribe',
                     'credential_present' => true,
                     'connectivity_verified' => true,
                 ],

@@ -374,7 +374,8 @@ private=/var/www/html/storage/app/private
 2. **Save anything still needed from the container's `storage/app/private`**, apart from
    `historic-quarantine`. The new volume starts empty, so this release still loses it. It is the last
    that does.
-3. **Copy the new `docker-compose.prod.yml` to the host immediately before merging**, as in
+3. **Check that no Deploy is running. Then copy the new `docker-compose.prod.yml` to the host
+   immediately before merging #1438 to `master`** (not before #1406 part B merges into #1438), as in
    [Changing infrastructure](../operations/production.md#changing-infrastructure). Too early, and every
    other deploy is refused. Not at all, and this one is.
 4. **Afterwards, prove that the volume lasts.** Write a file, let the next release replace the container,
