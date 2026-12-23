@@ -1,9 +1,10 @@
 # Site search — keyword discovery
 
-> **Status (2026-08-12): approved, not started.** Deliver the sermon-archive search first; it is
-> useful without any other plan. Deliver the site-wide page and its navigation entry together as a
-> second complete feature. No Scout, external search engine, AI call, transcript search, or new
-> dependency is required.
+> **Status (2026-12-23): Delivery 1 is built**
+> ([#1411](https://github.com/GarethClarridge/crockenhill/issues/1411)). Delivery 2
+> ([#1412](https://github.com/GarethClarridge/crockenhill/issues/1412)) has not started: deliver the
+> site-wide page and its navigation entry together as one complete feature. No Scout, external search
+> engine, AI call, transcript search, or new dependency is required.
 >
 > **Path change (noted 2026-12-22):** the sermon archive moved to `/christ/talks` in September 2026, and
 > `/christ/sermons` redirects there. Read `/christ/sermons` below as `/christ/talks`.
@@ -46,6 +47,12 @@ At the current content scale, escaped metadata `LIKE` queries are appropriate. R
 only with measured latency and query-plan evidence.
 
 ## Delivery 1 — useful sermon archive search
+
+> **Built 2026-12-23.** `App\Support\SearchTerms` reads the words, and Delivery 2 should use it too.
+> Every alternative for a word sits in one group inside `SermonRepository::publicBrowseQuery()`, so a
+> search cannot reach an unreleased recording. Three things differ from the text below. Search covers
+> sermons only and ends when the visitor changes to another type of talk. Straight and curly
+> apostrophes match each other. The robots slot already existed, so none was added.
 
 Ship one complete PR on `/christ/sermons`.
 
