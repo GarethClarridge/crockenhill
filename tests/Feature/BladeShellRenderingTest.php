@@ -105,12 +105,13 @@ class BladeShellRenderingTest extends TestCase
      * that way is escaped a second time by the layout. Titles go through the stack.
      */
     #[Test]
-    public function no_view_sends_its_title_through_a_section(): void
+    public function no_view_escapes_its_title_before_the_layout_does(): void
     {
         $offenders = [];
 
         foreach (File::allFiles(resource_path('views')) as $view) {
-            if (preg_match('/@section\(\s*[\'"]title[\'"]/', $view->getContents()) === 1) {
+            // The block form of @push escapes what it prints, just as a section does.
+            if (preg_match('/@section\(\s*[\'"]title[\'"]|@push\(\s*[\'"]title[\'"]\s*\)/', $view->getContents()) === 1) {
                 $offenders[] = $view->getRelativePathname();
             }
         }

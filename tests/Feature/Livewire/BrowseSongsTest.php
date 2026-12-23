@@ -123,6 +123,8 @@ class BrowseSongsTest extends TestCase
             'back again' => [fn () => $component->set('paginators.page', '1'), ['range' => 'all']],
             'not in Praise!' => [fn () => $component->set('notInPraise', true), ['range' => 'all', 'not-in-praise' => 1]],
             'search' => [fn () => $component->set('search', 'God\'s "love" & mercy'), ['q' => 'God\'s "love" & mercy', 'range' => 'all', 'not-in-praise' => 1]],
+            // Laravel trims an address's search words, but Livewire does not trim what is typed.
+            'search with a space after it' => [fn () => $component->set('search', 'Mercy '), ['q' => 'Mercy', 'range' => 'all', 'not-in-praise' => 1]],
             'two changes at once' => [fn () => $component->set(['search' => 'Grace', 'range' => 'recent']), ['q' => 'Grace', 'not-in-praise' => 1]],
             'cleared' => [fn () => $component->set(['search' => '', 'notInPraise' => false]), []],
         ];
