@@ -445,7 +445,11 @@ class ReleaseScriptTest extends TestCase
         $process = $this->deploy();
 
         $this->assertSame(0, $process->getExitCode(), $this->sandbox->output($process));
-        $this->assertCallsInOrder(['logs --timestamps container-app', 'up -d --no-deps app']);
+        $this->assertCallsInOrder([
+            'logs --timestamps container-app',
+            'exec -T app php artisan horizon:terminate',
+            'up -d --no-deps app',
+        ]);
 
         $saved = $this->savedLogs();
         $this->assertCount(1, $saved);

@@ -452,11 +452,13 @@ save_outgoing_log() {
 }
 
 swap_app() {
+  # First, because Supervisor restarts Horizon once it has stopped: any wait
+  # between the two steps below is time for it to take a job the swap then kills.
+  save_outgoing_log || log "Could not save the outgoing container's log; continuing."
+
   # Ask the outgoing Horizon to finish and stop consuming before the swap.
   # Tolerated because an unhealthy outgoing release must still be replaceable.
   app_exec php artisan horizon:terminate || log "horizon:terminate failed on the outgoing release; continuing."
-
-  save_outgoing_log || log "Could not save the outgoing container's log; continuing."
 
   log "Replacing the app container."
   compose up -d --no-deps app
