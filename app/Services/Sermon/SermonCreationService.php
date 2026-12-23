@@ -32,6 +32,7 @@ use App\Support\NonPersonPreacherName;
 use App\Support\PlaceholderSermonTitle;
 use App\Support\PublicationCandidate;
 use App\Support\SeedSignature;
+use App\Support\SermonTitleCase;
 use App\Traits\SanitizesLogData;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -1306,7 +1307,7 @@ class SermonCreationService
         }
 
         // Capitalize words properly
-        $title = Str::title($title);
+        $title = SermonTitleCase::fromFilename($title);
 
         // Ensure it's not too long
         return Str::limit($title, 100, '');

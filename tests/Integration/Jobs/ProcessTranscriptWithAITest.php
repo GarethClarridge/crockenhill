@@ -1005,6 +1005,38 @@ class ProcessTranscriptWithAITest extends TestCase
     }
 
     #[Test]
+    public function the_fallback_title_keeps_ordinal_suffixes_lowercase(): void
+    {
+        Storage::fake();
+        Storage::put('transcripts/1/transcript.txt', $this->sampleTranscript);
+
+        $sermon = Sermon::factory()->create([
+            'title' => 'Evening Sermon - January 16, 2022',
+            'slug' => 'evening-sermon-january-16-2022',
+        ]);
+        $log = MediaProcessingLog::factory()->audio()->processing()->create([
+            'sermon_id' => $sermon->id,
+            'transcript_file_path' => 'transcripts/1/transcript.txt',
+            'original_filename' => 'Harvest 21st September.mp3',
+        ]);
+
+        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService->expects($this->once())
+            ->method('analyzeSermon')
+            ->willThrowException(new \Exception('AI service unavailable'));
+
+        Log::shouldReceive('info')->atLeast()->once();
+        Log::shouldReceive('error')->atLeast()->once();
+
+        $job = new ProcessTranscriptWithAI($log);
+        $job->handle($mockService, $this->app->make(SermonRepository::class));
+
+        $sermon->refresh();
+        $this->assertEquals('Harvest 21st September', $sermon->title);
+        $this->assertEquals('harvest-21st-september', $sermon->slug);
+    }
+
+    #[Test]
     public function the_fallback_does_not_wipe_an_existing_summary_and_points(): void
     {
         Storage::fake();
