@@ -56,7 +56,7 @@ class Page extends Model implements HasMedia
 
     use InteractsWithMedia;
 
-    /** The slug, in the christ area, of the one page with its own route and view. */
+    /** The slug, in the christ area, of the one page with its own view, holding the request form. */
     public const string FREE_BIBLE_SLUG = 'free-bible';
 
     public function isFreeBiblePage(): bool
@@ -156,7 +156,7 @@ class Page extends Model implements HasMedia
         $slugRule[] = $uniqueRule;
         $areaRule = ['required', Rule::enum(PageArea::class)];
 
-        // Its route finds it by address, so moving it would take the form off the site.
+        // It is known by its address, so moving it would take the form off the site.
         if ($page?->isFreeBiblePage()) {
             $slugRule[] = Rule::in([$page->slug]);
             $areaRule[] = Rule::in([$page->area->value]);

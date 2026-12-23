@@ -75,19 +75,6 @@ class PageController extends Controller
      */
     public function show(string $area, string $slug): Response
     {
-        return $this->pageResponse($area, $slug, 'pages.show');
-    }
-
-    /**
-     * The free Bible page is an ordinary page whose route gives it a view with the request form.
-     */
-    public function freeBible(): Response
-    {
-        return $this->pageResponse(PageArea::Christ->value, Page::FREE_BIBLE_SLUG, 'pages.christ.free-bible');
-    }
-
-    private function pageResponse(string $area, string $slug, string $view): Response
-    {
         /**
          * Performance Optimization: Limits retrieved columns for the page to required
          * fields for visibility checks, read models, and view rendering to reduce
@@ -102,6 +89,10 @@ class PageController extends Controller
         if ($redirect = $this->publicPageVisibilityGuard->enforce($page)) {
             return $redirect;
         }
+
+        // Asked of the page found, not of the address: the database also matches
+        // other capitals and a trailing space, and those need the form too.
+        $view = $page->isFreeBiblePage() ? 'pages.christ.free-bible' : 'pages.show';
 
         return response()->view($view, $this->publicPageReadModelCache->get($page)->toViewData(
             links: $this->relatedLinks($page),

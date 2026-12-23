@@ -432,8 +432,8 @@ class PageSeeder extends Seeder
                 'heading' => 'Free Bible',
                 'description' => 'Would you like a free Bible? We\'d love to give you one — no strings attached — for anyone in the Crockenhill or Chelsfield area.',
                 'area' => 'christ',
-                // Body is intentionally blank: the /christ/free-bible route renders this row
-                // through resources/views/pages/christ/free-bible.blade.php, which holds the
+                // Body is intentionally blank: PageController renders this row through
+                // resources/views/pages/christ/free-bible.blade.php, which holds the
                 // request form. Any body copy here appears above the form.
                 'body' => '',
                 'admin' => 'no',
