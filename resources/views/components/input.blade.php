@@ -29,6 +29,8 @@ $clearLabel = 'Clear ' . ($label ?: ($attributes->get('placeholder') ?: 'input')
         count = $refs.input.value.length;
         @if($autofocus) $nextTick(() => $refs.input.focus()); @endif
         @if($modelName)
+            {{-- Livewire has not filled the box yet when a page opens with a value already set. --}}
+            count = ($wire.{{ $jsModelPath }} ?? '').toString().length;
             $watch('$wire.{{ $jsModelPath }}', value => {
                 count = (value ?? '').toString().length;
             });

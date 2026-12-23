@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Livewire\Admin\CalendarEvents;
 
+use App\Exceptions\CalendarSyncAlreadyRunning;
 use App\Livewire\Admin\CalendarEvents\ListCalendarEvents;
 use App\Models\CalendarEvent;
 use App\Models\Meeting;
@@ -179,6 +180,7 @@ class ListCalendarEventsTest extends TestCase
                 ->once()
                 ->andReturn([
                     'processed_events' => 12,
+                    'skipped_events' => 0,
                     'deleted_events' => 2,
                     'uncategorized_events' => 3,
                 ]);
@@ -190,6 +192,51 @@ class ListCalendarEventsTest extends TestCase
                 'notify',
                 type: 'success',
                 message: 'Sync completed! Processed: 12, Deleted: 2, Uncategorised: 3'
+            );
+    }
+
+    #[Test]
+    public function it_warns_when_a_sync_could_not_save_every_event(): void
+    {
+        $this->actingAs($this->admin);
+
+        $this->mock(GoogleCalendarSyncService::class, function ($mock): void {
+            $mock->shouldReceive('syncFromGoogleCalendar')
+                ->once()
+                ->andReturn([
+                    'processed_events' => 12,
+                    'skipped_events' => 1,
+                    'deleted_events' => 2,
+                    'uncategorized_events' => 3,
+                ]);
+        });
+
+        Livewire::test(ListCalendarEvents::class)
+            ->call('syncCalendar')
+            ->assertDispatched(
+                'notify',
+                type: 'warning',
+                message: 'Sync finished, but 1 event(s) could not be synced. Processed: 12, Deleted: 2, Uncategorised: 3'
+            );
+    }
+
+    #[Test]
+    public function it_warns_when_a_calendar_sync_is_already_running(): void
+    {
+        $this->actingAs($this->admin);
+
+        $this->mock(GoogleCalendarSyncService::class, function ($mock): void {
+            $mock->shouldReceive('syncFromGoogleCalendar')
+                ->once()
+                ->andThrow(new CalendarSyncAlreadyRunning);
+        });
+
+        Livewire::test(ListCalendarEvents::class)
+            ->call('syncCalendar')
+            ->assertDispatched(
+                'notify',
+                type: 'warning',
+                message: 'A calendar sync is already running. Try again in a few minutes.'
             );
     }
 

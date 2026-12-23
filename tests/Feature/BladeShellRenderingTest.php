@@ -7,13 +7,123 @@ namespace Tests\Feature;
 use App\Models\Page;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Vite;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Concerns\ReadsDocumentHead;
 use Tests\TestCase;
 
 class BladeShellRenderingTest extends TestCase
 {
+    use ReadsDocumentHead;
     use RefreshDatabase;
+
+    private const string AWKWARD_TEXT = 'God\'s love & "mercy" <script>alert(1)</script>';
+
+    // -------------------------------------------------------------------------
+    // What a visitor reads in the browser tab, whichever shell wrote the title
+    // -------------------------------------------------------------------------
+
+    #[Test]
+    public function page_title_shows_special_characters_once(): void
+    {
+        Page::factory()->create([
+            'slug' => 'awkward-title-page',
+            'area' => 'church',
+            'heading' => self::AWKWARD_TEXT,
+            'body' => 'Body content',
+        ]);
+
+        $response = $this->get('/church/awkward-title-page');
+
+        $response->assertOk();
+        $this->assertTitleReads(self::AWKWARD_TEXT.' | Crockenhill Baptist Church', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function admin_title_shows_special_characters_once(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true, 'email_verified_at' => now()]);
+        $page = Page::factory()->create([
+            'slug' => 'awkward-admin-page',
+            'area' => 'church',
+            'heading' => self::AWKWARD_TEXT,
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.pages.edit', $page));
+
+        $response->assertOk();
+        $this->assertTitleReads('Edit: '.self::AWKWARD_TEXT.' | Crockenhill Baptist Church', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function sign_in_title_and_description_show_special_characters_once(): void
+    {
+        $html = Blade::render(
+            "@extends('layouts.main') @section('content') <x-auth.shell :\$heading :description=\"\$heading\">Form</x-auth.shell> @endsection",
+            ['heading' => self::AWKWARD_TEXT],
+        );
+
+        $this->assertTitleReads(self::AWKWARD_TEXT.' | Crockenhill Baptist Church', $html);
+        $this->assertSame(self::AWKWARD_TEXT, $this->documentHead($html)['description']);
+    }
+
+    #[Test]
+    public function a_page_with_an_empty_heading_still_renders_under_the_site_name(): void
+    {
+        $html = Blade::render(
+            "@extends('layouts.main') @section('content') <x-page.shell heading=\"\" description=\"Something\">Body text</x-page.shell> @endsection",
+        );
+
+        $this->assertTitleReads('Crockenhill Baptist Church', $html);
+        $this->assertStringContainsString('Body text', $html);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function fixedTitles(): array
+    {
+        return [
+            'home, which already names the church' => ['/', 'Crockenhill Baptist Church | Worshipping God, Strengthening believers, Proclaiming Jesus Christ'],
+            'area landing page' => ['/community', 'Community | Crockenhill Baptist Church'],
+            'error page' => ['/no-such-page-here', 'Page not found | Crockenhill Baptist Church'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('fixedTitles')]
+    public function pages_without_a_shell_keep_their_titles(string $path, string $title): void
+    {
+        $this->assertTitleReads($title, (string) $this->get($path)->getContent());
+    }
+
+    /**
+     * Laravel escapes a section's inline content as it is stored, so a title sent
+     * that way is escaped a second time by the layout. Titles go through the stack.
+     */
+    #[Test]
+    public function no_view_escapes_its_title_before_the_layout_does(): void
+    {
+        $offenders = [];
+
+        foreach (File::allFiles(resource_path('views')) as $view) {
+            // The block form of @push escapes what it prints, just as a section does.
+            if (preg_match('/@section\(\s*[\'"]title[\'"]|@push\(\s*[\'"]title[\'"]\s*\)/', $view->getContents()) === 1) {
+                $offenders[] = $view->getRelativePathname();
+            }
+        }
+
+        $this->assertSame([], $offenders);
+    }
+
+    private function assertTitleReads(string $expected, string $html): void
+    {
+        $this->assertSame($expected, $this->documentHead($html)['title']);
+        $this->assertNotContains('alert(1)', $this->scriptBodies($html), 'Unsafe text ran as code.');
+    }
 
     // -------------------------------------------------------------------------
     // x-auth.shell

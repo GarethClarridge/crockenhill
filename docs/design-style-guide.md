@@ -592,7 +592,7 @@ This guide supersedes parts of `docs/plans/DESIGN-SYSTEM-REFRESH-2026-07-20.md`:
 
 | July plan item | Now |
 | --- | --- |
-| 1.1 Sermon title ordinals | Still needed, unchanged |
+| 1.1 Sermon title ordinals | Built; production repair still to run |
 | 1.2 Lato bold / Oswald 600 font repairs | Dropped: both fonts are replaced by Montserrat |
 | 2.1 gray → slate alias | Still useful for admin only |
 | 2.2 Button cleanup | Replaced by B6 (same variant names, new looks) |

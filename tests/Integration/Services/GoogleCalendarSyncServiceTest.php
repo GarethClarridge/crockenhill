@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
+use App\Exceptions\CalendarSyncAlreadyRunning;
 use App\Models\CalendarEvent;
 use App\Models\Meeting;
 use App\Services\Calendar\GoogleCalendarSyncService;
 use App\Services\Public\PublicMeetingReadModelCache;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Mockery;
 use PHPUnit\Framework\Attributes\Test;
 use Spatie\GoogleCalendar\Event;
@@ -286,6 +289,137 @@ class GoogleCalendarSyncServiceTest extends TestCase
 
         $this->assertDatabaseCount('projector_calendar_slots', 0);
         $this->get('/api/notices/calendar')->assertOk()->assertDontSee('trustees-meeting');
+    }
+
+    #[Test]
+    public function it_saves_the_other_events_and_counts_the_one_that_failed(): void
+    {
+        $this->travelTo(Carbon::parse('2026-03-10 10:00:00'));
+        CalendarEvent::factory()->create([
+            'google_event_id' => 'broken',
+            'title' => 'Old copy',
+            'start_datetime' => now()->addDays(5),
+            'end_datetime' => now()->addDays(5)->addHour(),
+        ]);
+
+        $broken = $this->makeGoogleEvent('broken', 'Broken event');
+        $broken->googleEvent->getStart()->setDateTime(null);
+        $service = $this->serviceReturning($broken, $this->makeGoogleEvent('good', 'Good event'));
+
+        $report = $service->syncFromGoogleCalendar();
+
+        $this->assertSame(1, $report['processed_events']);
+        $this->assertSame(1, $report['skipped_events']);
+        $this->assertSame(0, $report['deleted_events']);
+        $this->assertDatabaseHas('calendar_events', ['google_event_id' => 'good']);
+        $this->assertDatabaseHas('calendar_events', ['google_event_id' => 'broken', 'title' => 'Old copy']);
+    }
+
+    #[Test]
+    public function it_carries_on_after_an_event_raises_a_php_error(): void
+    {
+        $broken = $this->makeGoogleEvent('broken', 'Broken event');
+        $good = $this->makeGoogleEvent('good', 'Good event');
+        $service = $this->serviceReturning($broken, $good);
+        $service->shouldReceive('syncSingleEvent')->with($broken)->andThrow(new \TypeError('Simulated type error'));
+        $service->shouldReceive('syncSingleEvent')->with($good)->andReturn(new CalendarEvent);
+
+        $report = $service->syncFromGoogleCalendar();
+
+        $this->assertSame(1, $report['processed_events']);
+        $this->assertSame(1, $report['skipped_events']);
+    }
+
+    #[Test]
+    public function it_skips_an_all_day_event_with_a_plain_reason_and_keeps_its_existing_copy(): void
+    {
+        $this->travelTo(Carbon::parse('2026-03-10 10:00:00'));
+        CalendarEvent::factory()->create([
+            'google_event_id' => 'all-day',
+            'start_datetime' => now()->addDays(5),
+            'end_datetime' => now()->addDays(5)->addHour(),
+        ]);
+        $event = new Event;
+        $event->id = 'all-day';
+        $event->name = 'Church holiday';
+        $event->startDate = Carbon::parse('2026-03-15');
+        $event->endDate = Carbon::parse('2026-03-16');
+        Log::spy();
+
+        $report = $this->serviceReturning($event)->syncFromGoogleCalendar();
+
+        $this->assertSame(1, $report['skipped_events']);
+        $this->assertDatabaseHas('calendar_events', ['google_event_id' => 'all-day']);
+        Log::shouldHaveReceived('warning')->once()->withArgs(
+            fn (string $message, array $context): bool => $context['event_id'] === 'all-day'
+                && str_contains($context['error'], 'All-day events are not supported')
+        );
+    }
+
+    #[Test]
+    public function it_counts_projector_notices_with_unusable_times_as_skipped(): void
+    {
+        $missing = $this->makeGoogleEvent('missing', '[projector:members-meeting] Members');
+        $missing->googleEvent->getStart()->setDateTime(null);
+        $backwards = $this->makeGoogleEvent('backwards', '[projector:members-meeting] Members');
+        $backwards->endDateTime = Carbon::create(2026, 3, 15, 9, 0, 0);
+        $unreadable = $this->makeGoogleEvent('unreadable', '[projector:trustees-meeting] Trustees');
+        $unreadable->googleEvent->getStart()->setDateTime('not a time');
+        $good = $this->makeGoogleEvent('good', '[projector:trustees-meeting] Trustees');
+
+        $report = $this->serviceReturning($missing, $backwards, $unreadable, $good)->syncFromGoogleCalendar();
+
+        $this->assertSame(3, $report['skipped_events']);
+        $this->assertDatabaseCount('projector_calendar_slots', 1);
+    }
+
+    #[Test]
+    public function it_does_not_start_while_another_sync_holds_the_lock(): void
+    {
+        Cache::lock(GoogleCalendarSyncService::LOCK_NAME, GoogleCalendarSyncService::LOCK_SECONDS)->get();
+        $service = $this->partiallyMockedService();
+        $service->shouldNotReceive('fetchEventsFromGoogle');
+
+        $this->expectException(CalendarSyncAlreadyRunning::class);
+
+        $service->syncFromGoogleCalendar();
+    }
+
+    #[Test]
+    public function it_releases_the_lock_after_a_run_and_after_a_failed_fetch(): void
+    {
+        $this->serviceReturning()->syncFromGoogleCalendar();
+
+        $failing = $this->partiallyMockedService();
+        $failing->shouldReceive('fetchEventsFromGoogle')->once()->andThrow(new \Exception('Google is unavailable'));
+
+        try {
+            $failing->syncFromGoogleCalendar();
+            $this->fail('The fetch failure should have been thrown.');
+        } catch (\Exception $e) {
+            $this->assertSame('Google is unavailable', $e->getMessage());
+        }
+
+        $this->serviceReturning()->syncFromGoogleCalendar();
+    }
+
+    #[Test]
+    public function a_lock_left_by_a_stuck_run_expires(): void
+    {
+        Cache::lock(GoogleCalendarSyncService::LOCK_NAME, GoogleCalendarSyncService::LOCK_SECONDS)->get();
+        $this->travel(31)->minutes();
+
+        $report = $this->serviceReturning()->syncFromGoogleCalendar();
+
+        $this->assertSame(0, $report['processed_events']);
+    }
+
+    private function serviceReturning(Event ...$events): GoogleCalendarSyncService&Mockery\MockInterface
+    {
+        $service = $this->partiallyMockedService();
+        $service->shouldReceive('fetchEventsFromGoogle')->once()->andReturn(collect($events));
+
+        return $service;
     }
 
     /**

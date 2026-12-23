@@ -8,12 +8,14 @@ use App\Enums\TalkType;
 use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Presenters\SermonViewPresenter;
+use App\Seo\DocumentHead;
 use App\Seo\SermonArchiveSeoPresenter;
 use App\Seo\SermonItemListPresenter;
 use App\Services\Public\PreacherListCache;
 use App\Services\Public\SermonRepository;
 use App\Services\Sermon\SermonExposurePolicy;
 use App\Support\BibleCanon;
+use App\Support\SearchTerms;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
@@ -52,9 +54,16 @@ class BrowseSermons extends Component
     #[Url(as: 'series', except: null)]
     public ?string $seriesFilter = null;
 
+    #[Url(as: 'q', except: '')]
+    public string $q = '';
+
     public function mount(BibleCanon $bibleCanon): void
     {
         $this->typeFilter = $this->accessibleType($this->typeFilter)->value;
+
+        // Livewire reads address values as JSON, so it would open "true" as "1". Take the
+        // words as they were typed, as the controller does.
+        $this->q = SearchTerms::clean(request()->query('q'));
 
         $normalized = $bibleCanon->normalizeArchiveFilters(
             $this->bookFilter,
@@ -67,14 +76,17 @@ class BrowseSermons extends Component
         $this->chapterFilter = $normalized['chapter'];
         $this->preacherFilter = $normalized['preacherId'];
         $this->seriesFilter = $normalized['series'];
+
+        if (! $this->talkType()->isSermon()) {
+            $this->resetFilters();
+        }
     }
 
     public function updatedTypeFilter(): void
     {
         $this->typeFilter = $this->accessibleType($this->typeFilter)->value;
-        $this->reset(['bookFilter', 'chapterFilter', 'preacherFilter', 'seriesFilter']);
+        $this->resetFilters();
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
     }
 
     public function selectType(string $type): void
@@ -118,48 +130,52 @@ class BrowseSermons extends Component
     {
         $this->chapterFilter = null;
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
     }
 
     public function updatedChapterFilter(): void
     {
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
     }
 
     public function updatedPreacherFilter(): void
     {
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
     }
 
     public function updatedSeriesFilter(): void
     {
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
     }
 
-    public function updatedPage(): void
+    /**
+     * Only the length is held here. Trimming too would take away a space somebody has just
+     * typed and run their next word into this one.
+     */
+    public function updatedQ(): void
     {
-        $this->dispatchMetadataUpdate();
+        $this->q = SearchTerms::clean($this->q);
+        $this->resetPage();
     }
 
     public function clearFilters(): void
     {
-        $this->reset([
-            'bookFilter',
-            'chapterFilter',
-            'preacherFilter',
-            'seriesFilter',
-        ]);
-
+        $this->resetFilters();
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
+    }
+
+    /**
+     * The search and the filters cover sermons only, so another type must never keep one unseen.
+     */
+    private function resetFilters(): void
+    {
+        $this->reset(['q', 'bookFilter', 'chapterFilter', 'preacherFilter', 'seriesFilter']);
     }
 
     public function removeFilter(string $filter): void
     {
-        if ($filter === 'book') {
+        if ($filter === 'q') {
+            $this->q = '';
+        } elseif ($filter === 'book') {
             $this->bookFilter = null;
             $this->chapterFilter = null;
         } elseif ($filter === 'chapter') {
@@ -171,28 +187,15 @@ class BrowseSermons extends Component
         }
 
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
-    }
-
-    private function dispatchMetadataUpdate(): void
-    {
-        // Livewire memoizes computed properties for the whole request. Several
-        // filter updates can arrive in one round trip, so bust the SEO cache
-        // before reading it or a later hook would dispatch an earlier hook's
-        // metadata.
-        unset($this->seoTitle, $this->seoDescription, $this->seoCanonical);
-
-        $this->dispatch('sermon-filters-updated', [
-            'title' => $this->seoTitle,
-            'description' => $this->seoDescription,
-            'canonical' => $this->seoCanonical,
-        ]);
     }
 
     public function render(BibleCanon $bibleCanon): View
     {
         $preacherOptions = $this->preacherOptions;
         $seriesOptions = $this->seriesOptions;
+        $sermons = $this->sermons;
+
+        $this->sendDocumentHead();
 
         return view('livewire.sermons.browse-sermons', [
             'bookOptions' => $bibleCanon->bookOptions($this->enabledBooks),
@@ -202,14 +205,41 @@ class BrowseSermons extends Component
             'preacherOptions' => $preacherOptions,
             'seriesOptions' => $seriesOptions,
             'activeFilterLabels' => $this->activeFilterLabels($preacherOptions, $seriesOptions),
-            'sermons' => $this->sermons,
+            'sermons' => $sermons,
             'hasActiveFilters' => $this->hasActiveFilters(),
+            'hasFacetFilters' => $this->hasFacetFilters(),
+            'hasSearch' => $this->hasSearch(),
             'talkType' => $this->talkType(),
             'typeOptions' => $this->accessibleTypes(),
         ]);
     }
 
+    /**
+     * Sent from render(), after the page number is settled, so every way of changing
+     * the listing (the browser's Back button included) sends the final state once.
+     */
+    private function sendDocumentHead(): void
+    {
+        $this->dispatch(
+            DocumentHead::UPDATED_EVENT,
+            title: DocumentHead::fullTitle($this->seoTitle),
+            description: $this->seoDescription,
+            canonical: $this->seoCanonical,
+            robots: app(SermonArchiveSeoPresenter::class)->robots($this->talkType(), $this->q),
+        );
+    }
+
     public function hasActiveFilters(): bool
+    {
+        return $this->hasSearch() || $this->hasFacetFilters();
+    }
+
+    private function hasSearch(): bool
+    {
+        return ! SearchTerms::from($this->q)->isEmpty();
+    }
+
+    private function hasFacetFilters(): bool
     {
         return $this->bookFilter !== null
             || $this->chapterFilter !== null
@@ -303,13 +333,24 @@ class BrowseSermons extends Component
     #[Computed]
     public function sermons(): LengthAwarePaginator
     {
-        return app(SermonRepository::class)->publicBrowseQuery(
+        $listing = app(SermonRepository::class)->publicBrowseQuery(
             book: $this->bookFilter,
             chapter: $this->chapterFilter,
             preacherId: $this->preacherFilter,
             series: $this->seriesFilter,
             type: $this->talkType(),
-        )->paginate(24);
+            q: $this->q,
+        );
+
+        $sermons = (clone $listing)->paginate(24);
+
+        if ($sermons->isEmpty() && $sermons->currentPage() > 1) {
+            $this->resetPage();
+
+            $sermons = $listing->paginate(24);
+        }
+
+        return $sermons;
     }
 
     #[Computed]
@@ -331,7 +372,7 @@ class BrowseSermons extends Component
     }
 
     /**
-     * @return array{book: string|null, chapter: int|null, preacherId: int|null, series: string|null}
+     * @return array{book: string|null, chapter: int|null, preacherId: int|null, series: string|null, q: string}
      */
     private function activeFilters(): array
     {
@@ -340,6 +381,7 @@ class BrowseSermons extends Component
             'chapter' => $this->chapterFilter,
             'preacherId' => $this->preacherFilter,
             'series' => $this->seriesFilter,
+            'q' => $this->q,
         ];
     }
 
@@ -351,6 +393,10 @@ class BrowseSermons extends Component
     private function activeFilterLabels(array $preacherOptions, array $seriesOptions): array
     {
         $labels = [];
+
+        if ($this->hasSearch()) {
+            $labels['q'] = '“'.SearchTerms::from($this->q)->text().'”';
+        }
 
         if ($this->bookFilter !== null) {
             $labels['book'] = $this->chapterFilter !== null

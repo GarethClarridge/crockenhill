@@ -165,9 +165,23 @@ class SchedulerRegistrationTest extends TestCase
     }
 
     #[Test]
+    public function calendar_sync_runs_one_at_a_time_and_gives_up_its_lock_before_the_next_run(): void
+    {
+        $event = $this->findEvent('calendar:sync');
+
+        $this->assertNotNull($event, 'calendar:sync should be registered in the scheduler');
+        $this->assertTrue($event->withoutOverlapping, 'calendar:sync should have withoutOverlapping enabled');
+        $this->assertSame(30, $event->expiresAt);
+        $this->assertLessThan(240, $event->expiresAt, 'a stuck run must not block the next four-hourly run');
+        $this->assertTrue($event->onOneServer, 'calendar:sync should run on one server only');
+        $this->assertContains('production', $event->environments);
+    }
+
+    #[Test]
     public function long_running_tasks_have_grace_times_matching_their_overlap_lock_windows(): void
     {
         $expectedGraceTimes = [
+            'calendar:sync' => 30,
             'media:cleanup-temp-files' => 60,
             'media:cleanup-unpublished-section-assets' => 30,
             'scripture:refresh-passages' => 60,

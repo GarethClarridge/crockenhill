@@ -12,6 +12,8 @@ class SongArchiveSeoPresenter
 
     public function title(?string $search, string $range, int $page = 1, bool $notInPraise = false): string
     {
+        $search = trim((string) $search);
+
         if (filled($search)) {
             $base = "{$search} | Songs";
         } else {
@@ -33,6 +35,8 @@ class SongArchiveSeoPresenter
 
     public function description(?string $search, string $range, int $page = 1, bool $notInPraise = false): string
     {
+        $search = trim((string) $search);
+
         if (filled($search)) {
             $desc = "Browse songs matching '{$search}' at Crockenhill Baptist Church.";
         } else {
@@ -54,6 +58,7 @@ class SongArchiveSeoPresenter
 
     public function canonical(?string $search, string $range, int $page = 1, bool $notInPraise = false): string
     {
+        $search = trim((string) $search);
         $normalizedRange = $this->catalog->normalizeRange($range);
 
         $params = array_filter([

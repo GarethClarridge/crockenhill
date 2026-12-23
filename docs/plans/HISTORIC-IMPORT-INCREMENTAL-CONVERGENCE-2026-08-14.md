@@ -599,13 +599,17 @@ branch, and the two must reach production in one release. The operator's steps a
     (`ProductionSermonBinding::blankedFields`). It names each emptied field, and fails when that
     history is missing, repeated or incomplete. It reads the live row, so a field an editor
     empties on purpose after the replacement also fails.
-  - Only titles changed in the form from that release on are marked. **A title corrected earlier,
-    and any corrected series, is still replaced unless its binding carries a correction**, so the
-    list and the rehearsal below are still owed before any pipeline-made row is replaced.
+  - Only titles changed in the form from that release on are marked. **A title corrected earlier is
+    still replaced unless its binding carries a correction**, so the list and the rehearsal below
+    are still owed before any pipeline-made row is replaced.
+  - A series the website already has is kept, and changes only by a correction (X20).
+- [x] Give the same protection to a retired weekly run's published sermon, which a release replaces
+  by another route (`RetiredRunReplacement`). Agreed and built 23 December as X19, on the same branch.
 - [ ] List production, local and resulting values for all 36 rows. Flag possible hand edits:
   `preacher_source = manual`, which the admin form sets on save, or a "Sermon updated by admin" line
   in the old `storage/logs/laravel.log` (only logged since April 2026). The operator marks what to
-  keep, and those values enter the binding as corrections, as 727's did.
+  keep, and those values enter the binding as corrections, as 727's did. **Listed and answered
+  23 December** (X20): 10 of the 36 rows need corrections. Still to do: enter them in the binding.
 - [ ] Rehearse a signed round with at least one pipeline-made row and one such correction.
   *Done when* apply, audit, replay and release pass on the release revision, and the row's
   text matches the agreed list.

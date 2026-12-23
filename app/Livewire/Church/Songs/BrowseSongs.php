@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Livewire\Church\Songs;
 
 use App\Models\Song;
+use App\Seo\DocumentHead;
 use App\Seo\SongArchiveSeoPresenter;
 use App\Seo\SongItemListPresenter;
 use App\Services\Public\PublicSongCatalogService;
@@ -40,36 +41,28 @@ class BrowseSongs extends Component
     {
         $this->notInPraise = filter_var($this->notInPraise, FILTER_VALIDATE_BOOLEAN);
         $this->resetPage();
-        $this->dispatchSeoTitleUpdate();
     }
 
     public function updatedSearch(): void
     {
         $this->resetPage();
-        $this->dispatchSeoTitleUpdate();
     }
 
     public function updatedRange(): void
     {
         $this->resetPage();
-        $this->dispatchSeoTitleUpdate();
-    }
-
-    private function dispatchSeoTitleUpdate(): void
-    {
-        $this->dispatch('seo-title-updated', title: $this->seoTitle);
     }
 
     #[Computed]
     public function seoTitle(): string
     {
-        return app(SongArchiveSeoPresenter::class)->title($this->search, $this->range, notInPraise: $this->notInPraise);
+        return app(SongArchiveSeoPresenter::class)->title($this->search, $this->range, $this->getPage(), $this->notInPraise);
     }
 
     #[Computed]
     public function seoDescription(): string
     {
-        return app(SongArchiveSeoPresenter::class)->description($this->search, $this->range, notInPraise: $this->notInPraise);
+        return app(SongArchiveSeoPresenter::class)->description($this->search, $this->range, $this->getPage(), $this->notInPraise);
     }
 
     #[Computed]
@@ -115,6 +108,8 @@ class BrowseSongs extends Component
         /** @var LengthAwarePaginator<int, Song> $songs */
         $songs = $this->songs;
 
+        $this->sendDocumentHead();
+
         // Build lyric snippets only when a search is active and only for songs
         // whose match may be in the lyrics (not already explained by title alone).
         $snippetsBySongId = [];
@@ -144,5 +139,20 @@ class BrowseSongs extends Component
             'snippetsBySongId' => $snippetsBySongId,
             'hasActiveSearch' => $tokens->isNotEmpty(),
         ]);
+    }
+
+    /**
+     * Sent from render(), after the page number is settled, so every way of changing
+     * the listing (the browser's Back button included) sends the final state once.
+     */
+    private function sendDocumentHead(): void
+    {
+        $this->dispatch(
+            DocumentHead::UPDATED_EVENT,
+            title: DocumentHead::fullTitle($this->seoTitle),
+            description: $this->seoDescription,
+            canonical: $this->seoCanonical,
+            robots: DocumentHead::DEFAULT_ROBOTS,
+        );
     }
 }

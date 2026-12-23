@@ -11,6 +11,7 @@ use App\Models\Builders\SermonBuilder;
 use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\SermonScriptureFilter;
+use App\Support\SearchTerms;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -102,6 +103,9 @@ class SermonRepository
 
     /**
      * Build the ordered public sermon query for the canonical archive page.
+     *
+     * A search narrows the listing like any other filter: every word must match, in any of
+     * the fields a visitor can see.
      */
     public function publicBrowseQuery(
         ?string $book = null,
@@ -109,6 +113,7 @@ class SermonRepository
         ?int $preacherId = null,
         ?string $series = null,
         TalkType $type = TalkType::Sermon,
+        ?string $q = null,
     ): SermonBuilder {
         $query = $this->basePublicSermonQuery($type)
             ->when($preacherId, fn (Builder $builder): Builder => $builder->where('preacher_id', $preacherId))
@@ -124,10 +129,39 @@ class SermonRepository
             });
         }
 
+        foreach (SearchTerms::from($q)->likePatterns() as $pattern) {
+            $this->whereAnyPublicFieldMatches($query, $pattern);
+        }
+
         return $query
             ->orderBy('date', 'desc')
             ->orderBy('service', 'asc')
             ->orderBy('id', 'desc');
+    }
+
+    /**
+     * The alternatives must stay inside this one group. An `or` outside it would sit beside the
+     * released and content type conditions, not under them, and publish the unreleased archive.
+     *
+     * A summary counts only where it is shown, or a search would give away its hidden text.
+     */
+    private function whereAnyPublicFieldMatches(SermonBuilder $query, string $pattern): void
+    {
+        $query->where(function (Builder $word) use ($pattern): void {
+            $word->where('title', 'like', $pattern)
+                ->orWhere('preacher', 'like', $pattern)
+                ->orWhere('series', 'like', $pattern)
+                ->orWhere('reference', 'like', $pattern)
+                ->orWhere(fn (Builder $summary): Builder => $summary
+                    ->where('show_summary', true)
+                    ->where('summary', 'like', $pattern))
+                ->orWhereHas('preacherProfile', fn (Builder $preacher): Builder => $preacher
+                    ->where('name', 'like', $pattern))
+                ->orWhereHas('scripturePassage', fn (Builder $passage): Builder => $passage
+                    ->where(fn (Builder $reference): Builder => $reference
+                        ->where('display_reference', 'like', $pattern)
+                        ->orWhere('normalized_reference', 'like', $pattern)));
+        });
     }
 
     /**

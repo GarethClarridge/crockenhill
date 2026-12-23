@@ -1,6 +1,6 @@
 @extends('layouts.main')
 
-@section('title', $event['name'])
+@push('title', $event['name'])
 
 @section('meta_tags')
   <meta name="robots" content="noindex">

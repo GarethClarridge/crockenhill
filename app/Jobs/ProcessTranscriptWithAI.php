@@ -21,12 +21,12 @@ use App\Services\Sermon\SermonSeriesCorroboration;
 use App\Services\Sermon\SermonSlugGenerator;
 use App\Support\OpenAiTransientFailure;
 use App\Support\PlaceholderSermonTitle;
+use App\Support\SermonTitleCase;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 
 class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
 {
@@ -395,7 +395,7 @@ class ProcessTranscriptWithAI extends ProcessingJob implements ShouldQueue
             return 'Sermon - '.($this->processingLog->created_at ?? now())->format('F j, Y');
         }
 
-        return Str::title($title);
+        return SermonTitleCase::fromFilename($title);
     }
 
     /**
