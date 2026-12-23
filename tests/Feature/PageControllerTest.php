@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -108,6 +109,32 @@ class PageControllerTest extends TestCase
             ->assertOk()
             ->assertViewIs('pages.christ.free-bible')
             ->assertSee('New words above the form.')
+            ->assertSeeLivewire(BibleRequestForm::class);
+    }
+
+    /**
+     * The database matches these to the same page, so they must not lose the form.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function otherSpellingsOfTheFreeBibleAddress(): array
+    {
+        return [
+            'capitals in the slug' => ['/christ/Free-Bible'],
+            'a capital in the area' => ['/Christ/free-bible'],
+            'a trailing space' => ['/christ/free-bible%20'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('otherSpellingsOfTheFreeBibleAddress')]
+    public function other_spellings_of_the_free_bible_address_keep_the_form(string $address): void
+    {
+        Page::factory()->create(['area' => PageArea::Christ, 'slug' => 'free-bible']);
+
+        $this->get($address)
+            ->assertOk()
+            ->assertViewIs('pages.christ.free-bible')
             ->assertSeeLivewire(BibleRequestForm::class);
     }
 
