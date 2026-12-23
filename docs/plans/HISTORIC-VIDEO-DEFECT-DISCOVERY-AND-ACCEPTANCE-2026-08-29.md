@@ -1,8 +1,9 @@
 # Historic Video Defect Discovery and Acceptance Plan
 
 **22 December 2026: start at [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22).** Every sermon and talk edge was listened to, the
-faults are fixed in code (committed locally, not pushed), and better source files are built for 54 services.
-Nothing has been re-cut or re-processed. **Next is a trial of six services; the operator said not yet.**
+faults are fixed in code (live since 22 December, `9b9dc9cba`), and better source files are built for 54 services.
+Nothing has been re-cut or re-processed. **Next is a trial of six services; the operator said not yet.** A review on
+23 December lists what to settle around it: §4.9 part 6. That trial is not the six services published on 21 December.
 
 **21 December 2026.** The local processing round closed on 9 December. Six automatic evening
 services are now published on production. Exact audit passed 6/6. Keep 703 out pending real
@@ -191,7 +192,7 @@ these 57 plus 60 outside historic operations. Do not add the two lists together.
 - [x] 1332 remains recorded as an extraction failure. **Superseded 12-22 (G24, G26):** a whole local
   recording was found, so 1332 gets a new run from it in the [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22) batch. Keep the
   earlier cut until then and do not retry the old source.
-- [ ] Finish the [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22) batch: trial of six, then the rest. Not authorised yet.
+- [ ] Finish the [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22) batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)): trial of six, then the rest. Not authorised yet.
 - [ ] Work through current in-scope holds via §4.8, then W15 and §§4.3–4.6 for acceptance.
   Recheck the [service inventory](SERVICE-REVIEW-BACKLOG-2026-12-09.md) after each group.
   Do not repeat W14. The separate audio archive is deferred (register G21). The pipeline
@@ -3148,7 +3149,10 @@ in the [record](../archived-plans/HISTORIC-VIDEO-EXECUTION-RECORD-THROUGH-2026-1
   changes no cut; its acceptance is the round's recorded cuts replayed unchanged.
 - [ ] Run the services recorded from 2026-08-30 through the production weekly path at take-over (R16, §4.1f W17), measuring time,
   CPU and cost, with all questions answerable and outputs accepted under the audit procedure.
-- [ ] Preserve originals for the backlog from 2026-08-30 onward and process oldest first after take-over.
+- [ ] Preserve originals for the backlog from 2026-08-30 onward and process oldest first after take-over. **Not found on 12-23:**
+  a Spotlight search of this Mac, Sonnics and Staging gave no recording of a service after 2026-08-23 ([#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)).
+- [ ] Accept a service recorded in more than one part ([#1473](https://github.com/GarethClarridge/crockenhill/issues/1473)). The upload page takes one file; only the historic importer joins
+  clips. Read from code on 12-23, not tried. 43 archive mornings were split like this.
 - [ ] Extend the source-reviewed evaluation set beyond deterministic cut fixtures to structure and
   song identity; score before and after take-over. Keep mock-response tests distinct from model evidence.
 - [ ] Measure model redraw stability when a pipeline attempt legitimately needs new answers under
@@ -3166,8 +3170,13 @@ for this livestream round. Another backend needs its own verification before use
 
 #### Production transcription migration (planned 2026-11-19)
 
+**Starts after the historic import (operator, 12-23, register R23); tracked as [#1472](https://github.com/GarethClarridge/crockenhill/issues/1472).** The import transcribes
+locally and is not affected. If it is still open on 2027-02-26, standalone sermon uploads to production will fail to
+transcribe from that day and weekly cannot restart on `whisper-1`, so raise this again in good time.
+
 Replace `whisper-1` for weekly services and `gpt-4o-transcribe` for standalone sermon uploads
-**before 2027-02-26**, when OpenAI shuts down both models. The weekly backend in R13/R20 is the
+**before 2027-02-26**, when OpenAI shuts down both models. The standalone model is a constant in
+`AudioTranscriptionService::Model`, so changing it needs a release; the weekly one is `SERVICE_TRANSCRIPTION_MODEL`. The weekly backend in R13/R20 is the
 baseline for the existing take-over work. If take-over lands after the shutdown, verify the chosen
 replacement on production for W17. This assessment uses the recorded weekly setup and checked-in
 code. Confirm the live model settings and deployed revision at the server visit.
@@ -3389,23 +3398,22 @@ of; 1332 (retry or accept the short source) and 1305 (single-run re-extract) are
 
 ### 4.9 Edge faults, better sources and the one re-cut batch (2026-12-22)
 
-**State.** Fixes committed on local `master`, not pushed. Source files built and checked. Nothing re-cut,
-re-processed or dispatched. **The operator was asked for the trial on 12-22 and said not yet.** Rulings:
-register G23–G26, K24, K25, E34, E35, A7.
+**State.** Fixes live on production since 12-22 (`9b9dc9cba`). Source files built and checked. Nothing re-cut,
+re-processed or dispatched. **The operator was asked for the trial on 12-22 and said not yet.** Tracked as
+[#1467](https://github.com/GarethClarridge/crockenhill/issues/1467). Rulings: register G23–G26, G28, K24, K25, E34, E35, A7.
 
 **1. What the listening audit found.** Every start, end and join of the 648 finished sermons and talks was
 listened to by an audio model and flagged ones rechecked against the source. **62 recordings have words lost,
 clipped or stray** (53 sermons, 9 talks); 8 more are uncertain. The operator chose which kinds to fix, all fixes
 first, then one batch.
 
-**2. What is fixed in code** (local commits after `e52ad2ac6`):
+**2. What is fixed in code** (commits after `e52ad2ac6`, all on `master`):
 - `7a31182b0`: a spoken start waits for the dropped word before it to stop sounding (G23).
 - `ad0afc162`: spoken items start and end on their own whole words (G24, E35).
 - `b2a45deea`: the service MP3 keeps the recording's own time across holes in the sound (G25).
 
 The ruling check is clean (1,605). The full suite has since passed with all three (13,325 tests, one skipped, at
-`895b156f5`), so nothing is owed before they are pushed. They go in the second push listed in
-[pending production actions](PROD-ACTIONS-PENDING.md).
+`895b156f5`), and they went live in the second push of 12-22 (`9b9dc9cba`).
 
 **3. Better source files (G26).** All 448 finished runs were compared with every other copy of the service.
 
@@ -3436,14 +3444,23 @@ its finished file before cutting. Per-run detail is in
 
 - [x] Fix the faults; build and check the sources.
 - [ ] Operator's go for the trial and its spend.
-- [ ] Save the old runs' titles, speaker names and review answers. `historic-import:retire-run` deletes the old
-  sermon record, and nothing carries over by itself. Prove this on 1132 before the other five.
+- [ ] Importer dry run on `manifest-draft.json`, on the operator's go. It has never been run.
+- [ ] Save the old runs' titles, speaker names and review answers, **and build a way to put them back**.
+  `historic-import:retire-run` deletes the old sermon record, and nothing carries over by itself. On 12-23 the 54 runs held
+  20 structure answers (18 runs), 20 hand-set preachers, 18 sections with content holds and 1 operator edge. Prove this on
+  1132 before the other five.
+- [ ] Check free space first. On 12-23: Sonnics 4.3 GiB, this Mac 23 GiB, Staging 176 GiB.
 - [ ] Trial of six, heard by the operator: 1132, 1187, 1185, 1332, 1049 and 1308.
 - [ ] Price the whole batch from the trial. Known so far: about $0.10 a service for structure draws. The K16 votes
   (about 90 sermons) and other calls are not priced.
 - [ ] Repeat the replay behind group C (two small changes came after it), prepare edge evidence and K16 answers, then
   judge the 17 faults that had no plan or an unknown ending (`line_up.py`).
 - [ ] The rest of the batch, then compare every output with the finished file it replaces.
+- [ ] **Two sermons already on production are in the batch (G28).** Their public audio is byte-identical to the audited files.
+  - Run 1157, 16 June 2024, production sermon 767: starts partway through “2 Chronicles”. The operator agreed a start of 2.55 s.
+  - Run 1134, 29 September 2024, production sermon 765: opens with its subject missing. The new rules leave it where it is and
+    no start is set by hand, so it needs one.
+  - Make sure both are in group C, then replace the live files through their own signed release. 765 has public video as well.
 
 **5. Not known.** 177 services use a YouTube copy with no camera file over the sermon, so skips there cannot be checked.
 Of the 51 that could be, 11 skip, mostly between November 2023 and April 2025, so that is not a fair sample. Skips
@@ -3461,6 +3478,32 @@ use the old names. Every file kept its place inside, size and date, and each fol
 | `Services Quarantine` | `_OtherServiceRecordings-2026-08-26` | 11 recordings that overlap another of the same service |
 
 Do not move clips from them into `Services/`: the importer refuses a root holding unlisted recordings.
+
+**6. Readiness review (12-23).** Read-only: plans, code, the local database and the December audit files. No tests, dry run
+or listening. **Verdict: close to ready for the trial of six, not for the whole batch.**
+
+| Finding | Evidence | Where it goes |
+|---|---|---|
+| The rules have no independent test. They were fitted to the faults they fix. | 146 captures rebaselined and 26 answers added from the same audit | [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468) |
+| Songs were not in the edge audit, and song stage 2 is unfinished. | The audit's 648 outputs hold no songs. 1,138 song sections on 298 current runs have a cut clip; 1,029 have a `SongVideo` row | [#1470](https://github.com/GarethClarridge/crockenhill/issues/1470) |
+| Nothing checks a finished cut. `OutputEdgeCheck` and `SermonCutProbe` only plan. | Only the outside audio model found the 62 faulty recordings | [#1469](https://github.com/GarethClarridge/crockenhill/issues/1469) |
+| Some faults are fixed by hand, not by rule, so weekly could repeat them. | `s9` replay of 125 faulty edges on 118 recordings: 79 move, 29 do not, 10 have no plan, 7 have an unknown ending. Moved edges were checked by measuring the sound, not all heard, so a move is not proof of a fix. Unmoved with no hand-set time: 1134's opening, and the uncertain endings of 973, 1382 and 1110 | [#1469](https://github.com/GarethClarridge/crockenhill/issues/1469) |
+| Hand decisions on the 54 runs would be lost. | Part 4 | [#1467](https://github.com/GarethClarridge/crockenhill/issues/1467) |
+| The cut planner keeps growing, and planning a sermon's cut writes to the database. | 3,779 lines on 11-11, 6,018 now, 159 methods | [#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), architecture AM15 |
+| Production has not run today's pipeline on a whole service, or timed one. | Its 18 completed whole services are all older; the last was on 1 March 2026. One CPU and 1,968 MiB; the voice library is empty ([#1456](https://github.com/GarethClarridge/crockenhill/issues/1456)); email is refused ([#1437](https://github.com/GarethClarridge/crockenhill/issues/1437)) | [#1409](https://github.com/GarethClarridge/crockenhill/issues/1409) |
+| 223 of the 456 current historic runs are stopped or have a flagged section. | 57 failed. Many flags clear by machine, so this is not a count of questions | §4.8, [#1407](https://github.com/GarethClarridge/crockenhill/issues/1407) |
+
+**Proposed order. Only G28 and R23 are decided:**
+
+1. Find the originals from 2026-08-30 and copy them somewhere safe.
+2. Land AM15.0 and AM15.1. Any `app/` change gives `CodeRevision` a new value and voids evidence bound to the old one, so
+   finish code changes before the batch.
+3. Run a few unseen services with nothing published, and listen. **This needs the operator to change R16,** which puts that
+   trial after the round. Asked on 12-23, not answered.
+4. Listen to a sample of songs, and build the check on finished cuts.
+5. Build and prove the carry-over of hand decisions on 1132, then the trial of six, then the price, then the batch.
+6. Do the rest of AM15 after the batch, before weekly restarts (AM-D5, not answered).
+7. Time one whole service on production before weekly restarts.
 
 ## 5. Go/no-go
 

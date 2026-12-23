@@ -701,7 +701,8 @@ read its "applied" and "held" lines.
    playback and access, and explicitly hold every unreleased remainder, including outputs whose
    review is still open. Record evidence and outstanding exceptions.
    *Done when* every round is applied and audited and every era is released or held.
-7. [ ] **Prove weekly take-over.** Preserve originals from 30 August 2026 onward. Resolve
+7. [ ] **Prove weekly take-over** ([#1409](https://github.com/GarethClarridge/crockenhill/issues/1409)). Preserve originals from 30 August 2026 onward (none found on the Mac
+   or either drive on 23 December, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)). Resolve
    production actions 1–4, 9 and 10 in their stated order, including wrong recordings before
    voice enrolment and shadow validation before enforcement. Verify actual provider, model
    migration and worker capacity (video §4.2, R21). **Check memory on the production server:**
@@ -1159,6 +1160,13 @@ contract tests, §3.2 canaries and public read-side tests permanently; archive t
 reconcile the plans index. The retirement surface is *larger* than WP10 anticipated — it now also
 includes the ingress-freeze tooling and one-shot ceremony left unused by REV-D1 — and that is the
 point.
+
+**Measured 23 December 2026 ([#1434](https://github.com/GarethClarridge/crockenhill/issues/1434)).** By name search, so approximate: 360 of 1,334 app files and 82,934 of 272,882
+lines are reachable only from console commands. Four small classes (448 lines) have no user outside tests and need not wait
+for closeout, if the operator agrees to delete the three tests: `HistoricImportAssetTransferService`,
+`HistoricImportCheckpointPlanner`, `HistoricImportDispositionEvidence` and `OosEmailExtractionTruncatedException` (no
+test). `HistoricNormalOutputContract` and `HistoricNormalOutputServiceManifest` look unused but serve the permanent
+canary (§3.2), so keep them. `CutReviewEvidence` is used by `scripts/ruled-endings/capture.php`.
 
 ### Legacy transcript follow-up (decided 2026-10-17)
 
