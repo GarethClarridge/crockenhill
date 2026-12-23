@@ -10,7 +10,7 @@
 
 services:
   caddy:
-    image: caddy:2
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: always
     ports:
       - "80:80"
@@ -80,7 +80,7 @@ services:
       - crockenhill
 
   mysql:
-    image: mysql:8.0
+    image: mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
     restart: always
     env_file:
       - .env.production
@@ -109,7 +109,7 @@ services:
       - crockenhill
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: always
     command: redis-server --appendonly yes
     volumes:

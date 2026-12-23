@@ -7,6 +7,8 @@ namespace Tests\Unit\Config;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
+use Symfony\Component\Yaml\Yaml;
 
 /**
  * Holds every file that names a version to the table in docs/operations/production.md ("Versions").
@@ -19,6 +21,8 @@ class VersionMatrixTest extends TestCase
     private const string SETUP_ACTION = '.github/actions/setup-laravel/action.yml';
 
     private const string NIGHTLY = '.github/workflows/nightly.yml';
+
+    private const string PRODUCTION_COMPOSE = 'docker-compose.prod.yml';
 
     /** @var array<string, list<array{string, string}>> Table row to the files that name it, and how to find each version. */
     private const array SOURCES = [
@@ -61,11 +65,20 @@ class VersionMatrixTest extends TestCase
             ['Dockerfile', '/^FROM mysql:([\d.]+)/m'],
         ],
         'MySQL server' => [
-            ['docker-compose.prod.yml', '/image: [\'"]?mysql:([\d.]+)/'],
+            [self::PRODUCTION_COMPOSE, '/image: [\'"]?mysql:([\d.]+)/'],
             ['docker-compose.yml', '/image: [\'"]?mysql:([\d.]+)/'],
             ['.github/workflows/deploy.yml', '/image: [\'"]?mysql:([\d.]+)/'],
             [self::NIGHTLY, '/image: [\'"]?mysql:([\d.]+)/'],
             ['.github/workflows/pr.yml', '/image: [\'"]?mysql:([\d.]+)/'],
+        ],
+        'MySQL server, live site' => [
+            [self::PRODUCTION_COMPOSE, '/^    image: mysql:([\d.]+)/m'],
+        ],
+        'Redis, live site' => [
+            [self::PRODUCTION_COMPOSE, '/^    image: redis:([\d.]+)/m'],
+        ],
+        'Caddy, live site' => [
+            [self::PRODUCTION_COMPOSE, '/^    image: caddy:([\d.]+)/m'],
         ],
     ];
 
@@ -100,13 +113,41 @@ class VersionMatrixTest extends TestCase
             'the Playwright package alone' => ['package.json', '~("@playwright/test": ")[^"]+~', '${1}1.0.0', 'package.json: Playwright is 1.0.0'],
             'the Playwright container alone' => [self::NIGHTLY, '~playwright:v[\d.]+~', 'playwright:v1.0.0', self::NIGHTLY.': Playwright is 1.0.0'],
             'the MySQL client' => ['Dockerfile', '/^FROM mysql:[\d.]+/m', 'FROM mysql:9.7.1', 'Dockerfile: MySQL client is 9.7.1'],
-            'the MySQL server' => ['docker-compose.prod.yml', '/mysql:[\d.]+/', 'mysql:8.4.13', 'docker-compose.prod.yml: MySQL server is 8.4.13'],
+            'the MySQL server' => [self::PRODUCTION_COMPOSE, '/mysql:[\d.]+/', 'mysql:8.4.13', self::PRODUCTION_COMPOSE.': MySQL server is 8.4.13'],
+            'a patch of the live MySQL server' => [self::PRODUCTION_COMPOSE, '/mysql:[\d.]+/', 'mysql:8.0.47', self::PRODUCTION_COMPOSE.': MySQL server, live site is 8.0.47'],
+            'the live Redis' => [self::PRODUCTION_COMPOSE, '/redis:[\d.]+/', 'redis:7.4.13', self::PRODUCTION_COMPOSE.': Redis, live site is 7.4.13'],
+            'the live Caddy' => [self::PRODUCTION_COMPOSE, '/caddy:[\d.]+/', 'caddy:2.12.0', self::PRODUCTION_COMPOSE.': Caddy, live site is 2.12.0'],
+            'a live image without its digest' => [
+                self::PRODUCTION_COMPOSE, '/(redis:[^@\s]+)\S*/', '$1', self::PRODUCTION_COMPOSE.': redis:7.4.12-alpine is not fixed to an exact version and digest',
+            ],
             'a version that is no longer named' => ['.nvmrc', '/.+/', 'lts', '.nvmrc: Node is not named'],
             'an image without an exact version' => ['Dockerfile', '/^FROM composer:[\d.]+/m', 'FROM composer:2', 'Dockerfile: composer:2 is not an exact version'],
             'an action fixed only to a tag' => [
                 self::SETUP_ACTION, '~actions/cache@\S+ # \S+~', 'actions/cache@v6', self::SETUP_ACTION.': actions/cache@v6 is not fixed to a commit, with its version in a comment',
             ],
         ];
+    }
+
+    /**
+     * A merged change to the live Compose file blocks every release until the server's copy matches, so
+     * nothing may offer one automatically. Dependabot's `docker` updates read Dockerfiles, not Compose files.
+     */
+    #[Test]
+    public function dependabot_does_not_update_compose_files(): void
+    {
+        $updates = Yaml::parse($this->read('.github/dependabot.yml'))['updates'];
+
+        $this->assertNotContains('docker-compose', array_column($updates, 'package-ecosystem'));
+    }
+
+    /** The backup check restores into the live server's version, which it reads from the Compose file. */
+    #[Test]
+    public function the_backup_check_uses_the_live_mysql_image(): void
+    {
+        preg_match('/^MYSQL_IMAGE=.*\$\((sed .+)\)\}"$/m', $this->read('scripts/check-image-backup.sh'), $command);
+        $sed = Process::fromShellCommandline($command[1] ?? 'false', dirname(__DIR__, 3));
+
+        $this->assertMatchesRegularExpression('/^mysql:[\d.]+@sha256:[0-9a-f]{64}$/', trim($sed->mustRun()->getOutput()));
     }
 
     /**
@@ -139,7 +180,12 @@ class VersionMatrixTest extends TestCase
             }
         }
 
-        return [...$drift, ...$this->floatingImages($contents('Dockerfile')), ...$this->floatingActions($contents)];
+        return [
+            ...$drift,
+            ...$this->floatingImages($contents('Dockerfile')),
+            ...$this->floatingLiveImages($contents(self::PRODUCTION_COMPOSE)),
+            ...$this->floatingActions($contents),
+        ];
     }
 
     /** @return array<string, string> */
@@ -164,6 +210,22 @@ class VersionMatrixTest extends TestCase
         $floating = array_filter($matches[1], fn (string $image): bool => preg_match('/:\d+\.\d+\.\d+(-|$)/', $image) !== 1);
 
         return array_values(array_map(fn (string $image): string => "Dockerfile: {$image} is not an exact version", $floating));
+    }
+
+    /**
+     * Every image but the site's own, which each release names by digest.
+     *
+     * @return list<string>
+     */
+    private function floatingLiveImages(string $compose): array
+    {
+        preg_match_all('/^\s+image: (?!ghcr\.io\/garethclarridge\/crockenhill@)(\S+)/m', $compose, $matches);
+        $floating = array_filter($matches[1], fn (string $image): bool => preg_match('/:\d+\.\d+\.\d+(-\w+)?@sha256:[0-9a-f]{64}$/', $image) !== 1);
+
+        return array_values(array_map(
+            fn (string $image): string => self::PRODUCTION_COMPOSE.": {$image} is not fixed to an exact version and digest",
+            $floating,
+        ));
     }
 
     /**

@@ -11,7 +11,8 @@ Single-server Docker Compose (`docker-compose.prod.yml`):
 - **caddy** — TLS termination / reverse proxy (Let's Encrypt via volume-persisted certs).
 - **app** — `ghcr.io/garethclarridge/crockenhill@{digest}`. One container runs nginx, php-fpm,
   the scheduler (`schedule:work`), and **Laravel Horizon**, all under supervisord.
-- **mysql** (8.0) and **redis** (7, AOF-persisted — it holds the queue).
+- **mysql** and **redis** (AOF-persisted — it holds the queue). [Versions](#versions) has the exact
+  version of these and of Caddy.
 
 Named volumes persist storage, temp-upload space (`app-temp` — the disk-pressure bottleneck for
 large livestream uploads), original uploads, the historic import's private files and quarantine,
@@ -56,6 +57,9 @@ disagrees. To change a version, change the table and the files together.
 | Playwright | 1.66.0 | The npm package and the container it runs in, which must match exactly |
 | MySQL client | 8.4 | The live image: `mysqldump` for backups, and `mysql` |
 | MySQL server | 8.0 | The live site, GitHub's tests and Sail |
+| MySQL server, live site | 8.0.46 | The exact image that `docker-compose.prod.yml` names |
+| Redis, live site | 7.4.12 | The same |
+| Caddy, live site | 2.11.9 | The same |
 
 - **Local development is deliberately behind.** PHP stays on 8.4 until the historic import is finished. Code
   must therefore run on both. GitHub's tests run only on 8.5. PHPStan is set to refuse syntax that 8.4 lacks,
@@ -64,8 +68,11 @@ disagrees. To change a version, change the table and the files together.
   does not move to a newer version by itself. System packages, some Python ones and Docker's own build tools
   still can. Dependabot proposes updates, and a patch needs no change here. It does not offer a new minor or
   major version of PHP: change that by hand, in the image and the tests together.
-- MySQL, Redis and Caddy in `docker-compose.prod.yml` still follow a tag that moves. Fixing them is part of
-  [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422).
+- `docker-compose.prod.yml` fixes MySQL, Redis and Caddy to one version and one digest each. Dependabot does
+  not offer updates to that file, and must not: a merged change to it stops every release until the server has
+  the same file. Look for new versions by hand, and follow
+  [Changing a pinned image](#changing-a-pinned-image). GitHub's tests and Sail use `mysql:8.0`, which does
+  move to newer patches.
 
 ## Queues (Horizon)
 
@@ -152,7 +159,9 @@ release unless the commit is still the tip of `master`. This covers builds that 
 order and re-runs of old commits. A failure to read the tip fails the job. Nothing is written to
 the host before that check.
 
-Both workflows then upload and run `scripts/release.sh`, the one release procedure:
+Both workflows then upload and run `scripts/release.sh`, the one release procedure. While one deploy or
+rollback runs on the server, a second is refused at once, however it was started. The lock is on
+`releases/lock`. That file stays there when nothing is running, so leave it alone.
 
 1. Preflight. Stop if [releases are on hold](#holding-releases). The host's
    `docker-compose.prod.yml` must match `docker/production/compose.sha256`. MySQL and Redis must
@@ -161,7 +170,8 @@ Both workflows then upload and run `scripts/release.sh`, the one release procedu
    Before a pull, it removes this repository's images except the current and previous releases.
 3. Record the attempt in `releases/attempted.env`.
 4. **Deploy only:** take a verified backup to `backups/`, then migrate forward with
-   `run --rm --no-deps`. A failed backup stops the release before any migration.
+   `run --rm --no-deps`. A backup that fails, or lacks the closing line that `mysqldump` writes last, stops the
+   release before any migration. Backups are written readable by their owner only.
 5. Run `horizon:terminate`, save the outgoing container's log to `releases/logs/` (the newest five are
    kept, and a failure to save one only warns), then `up -d --no-deps app`. Check that the container runs the
    release's image ID and reports its SHA, and write `releases/running.env`.
@@ -237,7 +247,7 @@ live="$(dc exec -T mysql printenv MYSQL_DATABASE)"
      file=restore/before-restore.sql.gz
      dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --quick \
        --skip-lock-tables --no-tablespaces --set-gtid-purged=OFF --triggers --hex-blob "$MYSQL_DATABASE"' </dev/null | gzip >"$file" &&
-       gzip -t "$file" && [ "$(gzip -dc "$file" | wc -c)" -gt 0 ] && echo 'Backup is good'
+       gzip -t "$file" && gzip -dc "$file" | tail -n 1 | grep '^-- Dump completed' && echo 'Backup is good'
    )
    ```
 
@@ -310,18 +320,92 @@ rm releases/hold                             # lifts it
 ## Changing infrastructure
 
 A release replaces only the app. Edits to `docker-compose.prod.yml` (dependency images, mounts,
-networks) are staged by hand in a quiet window:
+networks) are staged by hand in a quiet window. Update that file and `docker/production/compose.sha256`
+together: `ProductionReleaseWorkflowTest` fails if they disagree. The next release checks the new checksum,
+and applies any change to the app service when it replaces the container. It never applies a change to MySQL,
+Redis or Caddy.
 
-1. Update `docker-compose.prod.yml` and `docker/production/compose.sha256` together.
-   `ProductionReleaseWorkflowTest` fails if they disagree.
-2. Before touching MySQL, take and verify a backup. The release script's `backup_database` shows
-   the procedure.
-3. Copy the file to `/srv/crockenhill/` **immediately before merging**, and check `sha256sum` against
-   the recorded value. Until both have happened, the host and `master` disagree, and every deploy and
-   rollback is refused. Then apply dependency changes deliberately, e.g.
-   `docker compose ... up -d --no-deps redis`.
-4. The next release checks the new checksum, and applies any change to the app service when it
-   replaces the container.
+**Two commands are unsafe while such a change is waiting to be applied.** Always name one service, and always
+give `--no-deps`:
+
+- `docker compose … up -d` recreates MySQL, Redis and Caddy together.
+- `docker compose … up -d app` recreates MySQL and Redis as well, because the app depends on them.
+
+### Changing a pinned image
+
+Rehearsed on a throwaway stack on 23 December 2026. Recreating Caddy took 6 seconds, and Redis and MySQL
+about 16 each. The server may be slower. The app container was not touched.
+
+1. **Prepare the pull request.** Write the image as `name:version@sha256:digest`, using the digest of the whole
+   multi-platform image:
+
+   ```bash
+   docker buildx imagetools inspect mysql:8.0.46 --format '{{.Manifest.Digest}}'
+   ```
+
+   Change the [version table](#versions) and the checksum with it. Keep the pull request a draft: merging it
+   before step 3 stops every deploy and rollback.
+2. **Get the server ready.** Choose a quiet time. Check that no Deploy run is in progress, that releases are not
+   on hold, and that no job is running in `/horizon`. Then:
+
+   ```bash
+   cd /srv/crockenhill
+   dc() { docker compose -f docker-compose.prod.yml --env-file .env.production --env-file releases/running.env "$@"; }
+   cp -p docker-compose.prod.yml docker-compose.prod.yml.before
+   docker pull <each new image, as written in the file>
+   ```
+
+   If MySQL's version changes, also take a backup, as in step 3 of
+   [Restoring the database](#restoring-the-database), and copy it off the server.
+3. **Stage the file.** Put the pull request's `docker-compose.prod.yml` in place. The first command must print
+   the checksum in the pull request's `docker/production/compose.sha256`, and the second must print nothing:
+
+   ```bash
+   sha256sum docker-compose.prod.yml
+   dc config --quiet
+   ```
+
+   From here until the merge, every deploy and rollback is refused, so go straight on.
+4. **Merge, and check that the release really ran.** A green Deploy run is not enough, because a superseded one
+   skips its release. `CURRENT_SHA` must be the merge commit:
+
+   ```bash
+   cat releases/known-good.env
+   ```
+
+5. **Hold releases**, so that none starts in the middle: `echo 'server maintenance' > releases/hold`.
+6. **Recreate one service at a time**: Caddy, then Redis, then MySQL. Leave out any that did not change. The long
+   timeout lets MySQL and Redis finish writing.
+
+   ```bash
+   dc up -d --no-deps --wait --timeout 120 caddy
+   ```
+
+   After each one, check that it is up (`healthy` for Redis and MySQL), that it runs the new image, and that the
+   site loads. Go on to the next only then.
+
+   ```bash
+   dc ps
+   docker inspect --format '{{.Config.Image}}' "$(dc ps -q caddy)"
+   ```
+
+7. **Run the release's own checks.** The last line must be `Production post-deploy smoke checks passed.` Look at
+   `/health` and `/horizon` too.
+
+   ```bash
+   ( set -a; . ./.env.production; . releases/running.env; CANARY_BASE_URL="$APP_URL" ./scripts/post-deploy-smoke.sh )
+   ```
+
+8. **Lift the hold** with `rm releases/hold`, and re-run the latest Deploy run if one was refused meanwhile.
+
+**To undo it before the merge,** put the old file back: `cp -p docker-compose.prod.yml.before
+docker-compose.prod.yml`. Releases then work again. **After the merge,** prepare a pull request that reverts it, and
+follow the same steps with the old file. If the site is down, do not wait for that: put the old file back and
+recreate the one service at once. Releases are refused until the revert is merged.
+
+The data is in volumes, so recreating a container does not touch it. A new version may still change the files in
+them. MySQL 8.0 cannot go back to an earlier version once a later one has started on its data, not even to an
+earlier patch, so there the only undo is [restoring the backup](#restoring-the-database) into the old version.
 
 ## One-shot data convergence
 

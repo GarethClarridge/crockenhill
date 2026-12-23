@@ -84,6 +84,12 @@ Running dependency images, for the pins: `mysql:8.0@sha256:7dcddc01f13bab2f15cde
 Writing a pin changes the config hash, so it is applied in a maintenance window rather than
 at go-live.
 
+**Pins written 2026-12-23** for [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422): the same three
+images, by version and digest. [Changing a pinned image](../operations/production.md#changing-a-pinned-image) has the
+procedure, and the server still has to be changed by it. On a throwaway stack that day, a deploy and a rollback
+left the three containers untouched, and a wrong Compose file stopped the release. The script now also refuses a
+second release while one is running, and a backup that was cut short.
+
 - [x] Compare the host Compose file with the repository version and reconcile differences,
   especially persistent mounts. Record the approved checksum and stop on unexpected drift.
   Stage future file changes explicitly before enforcing a new checksum.

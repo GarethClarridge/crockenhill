@@ -5,8 +5,7 @@
 # restores the dump unedited, and compares the two databases.
 #
 # Usage: scripts/check-image-backup.sh IMAGE
-#   MYSQL_IMAGE  the server to test against (default: the version docker-compose.prod.yml names, which
-#                may be newer than the running server until that file pins an exact version)
+#   MYSQL_IMAGE  the server to test against (default: the exact image docker-compose.prod.yml names)
 #   CHECK_NAME   prefix for the container and network this creates and removes
 
 set -euo pipefail
