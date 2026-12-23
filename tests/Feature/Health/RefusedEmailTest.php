@@ -6,7 +6,9 @@ namespace Tests\Feature\Health;
 
 use App\Models\MediaProcessingLog;
 use App\Models\User;
+use App\Services\Media\TempDiskSpace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -71,6 +73,9 @@ class RefusedEmailTest extends TestCase
             'media-processing.storage.temp_disk_min_free_gb' => 1_000_000,
         ]);
 
+        // Free space cannot be measured in a folder nothing has written to yet.
+        File::ensureDirectoryExists(TempDiskSpace::path());
+
         $this->refusal = new TransportException('Unable to send an email: Forbidden (code 401).');
     }
 
@@ -131,7 +136,8 @@ class RefusedEmailTest extends TestCase
     public function a_stopped_recording_is_emailed_once_however_long_the_email_is_delayed(): void
     {
         $this->stoppedRecording();
-
+        $this->checkTwice();
+        $this->travel(1)->days();
         $this->checkTwice();
         $this->assertSame('failed', $this->latestStatus('UnfinishedRecordings'), 'A refused email has told nobody.');
 
@@ -220,7 +226,7 @@ class RefusedEmailTest extends TestCase
 
     private function stoppedRecording(): void
     {
-        MediaProcessingLog::factory()->livestream()->processing()->create(['updated_at' => now()->subHours(13)]);
+        MediaProcessingLog::factory()->livestream()->processing()->create(['updated_at' => now()->subHours(20)]);
     }
 
     /** The second check reports what sending the first one's warning found. The store tells runs apart by the second. */

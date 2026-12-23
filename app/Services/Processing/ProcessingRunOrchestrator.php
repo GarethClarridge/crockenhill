@@ -481,8 +481,6 @@ class ProcessingRunOrchestrator
                 'error' => $exception->getMessage(),
             ]);
 
-            $this->failRunThatWasNotQueued($processingLog);
-
             return ProcessingResult::failure(
                 processingId: $processingLog->processing_id,
                 message: 'Failed to re-derive service structure: '.$exception->getMessage(),

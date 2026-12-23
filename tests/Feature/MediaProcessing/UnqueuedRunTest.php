@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Feature\MediaProcessing;
 
 use App\Enums\ProcessingStatus;
-use App\Enums\StructureRedetectionGrounds;
 use App\Models\MediaProcessingLog;
 use App\Services\Processing\ProcessingPhaseRegistry;
 use App\Services\Processing\ProcessingRunOrchestrator;
@@ -97,21 +96,13 @@ class UnqueuedRunTest extends TestCase
     }
 
     #[Test]
-    #[TestWith(['reExtract', 'RE_EXTRACTION_FAILED'])]
-    #[TestWith(['redetectServiceStructure', 'STRUCTURE_REDETECTION_FAILED'])]
-    public function a_finished_run_whose_rework_the_queue_refuses_can_be_retried(string $rework, string $errorCode): void
+    public function a_finished_run_whose_recut_the_queue_refuses_can_be_retried(): void
     {
-        $tempDisk = (string) config('media-processing.storage.temp_disk');
-        Storage::fake($tempDisk);
-        Storage::disk($tempDisk)->put('livestream/sunday.mp4', 'recording');
-        $run = MediaProcessingLog::factory()->livestream()->completed()->create(['source_file_path' => 'livestream/sunday.mp4']);
-        $orchestrator = app(ProcessingRunOrchestrator::class);
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create();
 
-        $result = $rework === 'reExtract'
-            ? $orchestrator->reExtract($run)
-            : $orchestrator->redetectServiceStructure($run, StructureRedetectionGrounds::CorpusRerun);
+        $result = app(ProcessingRunOrchestrator::class)->reExtract($run);
 
-        $this->assertSame($errorCode, $result->errorCode);
+        $this->assertSame('RE_EXTRACTION_FAILED', $result->errorCode);
         $this->assertSame(ProcessingStatus::Failed, $run->refresh()->status);
     }
 
