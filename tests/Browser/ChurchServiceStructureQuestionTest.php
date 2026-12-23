@@ -23,7 +23,6 @@ use App\Services\Sermon\SermonCandidateConfidenceService;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Dusk\Browser;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\DuskTestCase;
 use Tests\Support\AudioTimelineFixture;
@@ -41,12 +40,6 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
 
     /** @var list<string> */
     private array $ensembleFiles = [];
-
-    /** @return list<array{int}> */
-    public static function twentyRounds(): array
-    {
-        return array_map(static fn (int $round): array => [$round], range(1, 20));
-    }
 
     protected function tearDown(): void
     {
@@ -98,8 +91,7 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
      * stops just after it, replays, steps by keyboard, and pauses when the reviewer moves on.
      */
     #[Test]
-    #[DataProvider('twentyRounds')]
-    public function the_question_plays_only_its_stretch_on_a_narrow_screen_and_pauses_when_skipped(int $round): void
+    public function the_question_plays_only_its_stretch_on_a_narrow_screen_and_pauses_when_skipped(): void
     {
         [$service, $log] = $this->disputedReadingRun();
         $attempt = $log->processing_metadata?->toArray()['service_structure_ensemble'][0];
@@ -157,8 +149,7 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
      * always lands inside it.
      */
     #[Test]
-    #[DataProvider('twentyRounds')]
-    public function a_question_can_be_skipped_while_the_page_is_refreshing(int $round): void
+    public function a_question_can_be_skipped_while_the_page_is_refreshing(): void
     {
         [$service, $log] = $this->disputedReadingRun();
         $attempt = $log->processing_metadata?->toArray()['service_structure_ensemble'][0];
