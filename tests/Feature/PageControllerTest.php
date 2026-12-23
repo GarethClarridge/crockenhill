@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Enums\PageArea;
+use App\Livewire\Christ\BibleRequestForm;
 use App\Models\Page;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\View;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -91,18 +95,53 @@ class PageControllerTest extends TestCase
     }
 
     #[Test]
-    public function show_resolves_custom_override_view_when_it_exists(): void
+    public function the_free_bible_page_has_its_own_view_whatever_its_content(): void
     {
-        // pages.christ.free-bible exists in resources/views/pages/christ/free-bible.blade.php
-        $page = Page::factory()->create([
+        Page::factory()->create([
             'area' => PageArea::Christ,
             'slug' => 'free-bible',
+            'heading' => 'Ask us for a Bible',
+            'markdown' => 'New words above the form.',
         ]);
 
-        $response = $this->get('/christ/free-bible');
+        $this->get('/christ/free-bible')
+            ->assertOk()
+            ->assertViewIs('pages.christ.free-bible')
+            ->assertSee('New words above the form.')
+            ->assertSeeLivewire(BibleRequestForm::class);
+    }
 
-        $response->assertStatus(200);
-        $response->assertViewIs('pages.christ.free-bible');
+    #[Test]
+    public function a_page_of_the_same_name_in_another_area_is_an_ordinary_page(): void
+    {
+        Page::factory()->create(['area' => PageArea::Church, 'slug' => 'free-bible']);
+
+        $this->get('/church/free-bible')
+            ->assertOk()
+            ->assertViewIs('pages.show')
+            ->assertDontSeeLivewire(BibleRequestForm::class);
+    }
+
+    #[Test]
+    public function a_view_file_named_after_a_page_does_not_take_it_over(): void
+    {
+        $views = storage_path('framework/testing/page-views-'.Str::random(8));
+        File::makeDirectory($views.'/pages/christ', 0755, true);
+        File::put($views.'/pages/christ/standard-page.blade.php', 'Taken over');
+        View::addLocation($views);
+        Page::factory()->create(['area' => PageArea::Christ, 'slug' => 'standard-page']);
+
+        try {
+            $this->get('/christ/standard-page')->assertOk()->assertViewIs('pages.show');
+        } finally {
+            File::deleteDirectory($views);
+        }
+    }
+
+    #[Test]
+    public function the_free_bible_address_is_not_found_without_its_page(): void
+    {
+        $this->get('/christ/free-bible')->assertNotFound();
     }
 
     #[Test]

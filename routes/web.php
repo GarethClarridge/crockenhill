@@ -85,6 +85,8 @@ Route::get('/christ/childrens-corner/{slug}', [LegacyTalkRedirectController::cla
 Route::get('/christ/sermons/{path?}', [LegacyTalkRedirectController::class, 'sermons'])->where('path', '.*');
 Route::get('/church', [LandingPageController::class, 'church'])->name('pages.church');
 Route::get('/community', [LandingPageController::class, 'community'])->name('pages.community');
+// A page row like any other, but with its own view for the request form.
+Route::get('/christ/free-bible', [PageController::class, 'freeBible'])->name('pages.free-bible');
 
 Route::middleware(['service-tracking.enabled', 'auth', 'verified'])->prefix('church/services')->name('church.services.')->group(function () {
     Route::get('', [PublicChurchServiceController::class, 'index'])->name('index');
