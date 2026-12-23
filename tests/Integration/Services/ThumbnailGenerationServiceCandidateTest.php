@@ -37,6 +37,7 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
 
         Storage::fake('local');
         Storage::fake('public');
+        Storage::fake('thumbnail_foregrounds');
 
         Config::set('thumbnail-generation', [
             'enabled' => true,
@@ -95,6 +96,7 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
         $this->writeFlatImage($framePaths[0], 128, 128, 128);
         $this->writeHorizontalGradient($framePaths[1]);
         $this->writeCheckerboard($framePaths[2]);
+        Storage::disk('thumbnail_foregrounds')->put($sermon->id.'/superseded.png', 'png');
 
         $frameExtractionService->expects($this->exactly(3))
             ->method('extractBaseFrame')
@@ -117,6 +119,7 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
         $this->assertInstanceOf(ThumbnailResult::class, $result);
         $this->assertTrue($result->isSuccess());
         $this->assertSame('candidate-3', $result->metadata['selected_thumbnail_candidate_id']);
+        Storage::disk('thumbnail_foregrounds')->assertMissing($sermon->id.'/superseded.png');
         $this->assertSame('sermons/thumbnails/sermon_'.$sermon->id.'_'.date('Y-m-d').'_candidate-3_overlay.webp', $result->thumbnailPath);
         $this->assertCount(3, $result->metadata['thumbnail_candidates']);
         $this->assertSame('sermons/thumbnails/sermon_'.$sermon->id.'_'.date('Y-m-d').'_candidate-3_plain.webp', $result->metadata['plain_thumbnail_path']);
@@ -261,6 +264,7 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
                         'text' => json_encode([
                             'pick' => $pick === 'incomplete' ? 'candidate-1' : $pick,
                             'pose' => $pick === 'NONE' ? null : 'open_hand',
+                            'face' => $pick === 'NONE' ? null : ['x' => 500, 'y' => 150, 'width' => 180, 'height' => 230],
                         ], JSON_THROW_ON_ERROR),
                         'annotations' => [],
                     ]],
@@ -344,6 +348,11 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
             Log::shouldHaveReceived('warning')
                 ->with('Sermon frame review failed', ['exception' => in_array('timeout', $picks, true) ? ConnectException::class : ErrorException::class])
                 ->once();
+        }
+
+        if ($selectedId === 'candidate-2' || $selectedId === 'candidate-5') {
+            $this->assertSame($selectedId, $result->metadata['frame_review_candidate_id']);
+            $this->assertSame(['x' => 500, 'y' => 150, 'width' => 180, 'height' => 230], $result->metadata['frame_review_face']);
         }
 
         if ($selectedId === null) {

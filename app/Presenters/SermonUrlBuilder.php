@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Presenters;
 
 use App\Models\Sermon;
+use App\Services\Media\Thumbnail\ThumbnailSeriesPalette;
 use App\Services\Sermon\SermonExposurePolicy;
 use App\Services\Sermon\SermonStorageService;
 
@@ -78,6 +79,29 @@ class SermonUrlBuilder
         }
 
         if (! $sermon->hasPlainThumbnail()) {
+            return null;
+        }
+
+        return $this->storageService->getCardThumbnailDeliveryUrl($sermon);
+    }
+
+    /**
+     * Get the text-free portrait on the series colour that sits behind a listing card's title.
+     *
+     * Null unless it was drawn in the sermon's current series colour with a portrait on it. Cards from
+     * the older layouts have the title drawn into the picture, and carry no series key.
+     */
+    public function cardPortraitUrl(Sermon $sermon): ?string
+    {
+        if (! isset($sermon->getAttributes()['thumbnail_metadata'])) {
+            return null;
+        }
+
+        $metadata = $sermon->thumbnail_metadata;
+        if ($metadata?->cardThumbnailPath === null
+            || $metadata->compositionMode !== 'layered_subject'
+            || ($metadata->raw['thumbnail_series_key'] ?? null) !== ThumbnailSeriesPalette::key($sermon->series)
+            || ! $this->exposurePolicy->shouldExposeThumbnail($sermon)) {
             return null;
         }
 

@@ -142,20 +142,23 @@ class TalksPageTest extends TestCase
     }
 
     #[Test]
-    public function the_listing_renders_the_card_thumbnail_url(): void
+    public function the_listing_renders_the_card_portrait_url(): void
     {
         $this->actingAs(User::factory()->create());
         $this->childrensTalk([
             'thumbnail_metadata' => [
                 'plain_thumbnail_path' => 'thumbnails/card-little-listeners-plain.jpg',
                 'card_thumbnail_path' => 'thumbnails/card-little-listeners.jpg',
+                'composition_mode' => 'layered_subject',
+                'thumbnail_series_key' => '',
             ],
+            'series' => null,
         ]);
 
         $response = $this->get('/christ/talks?type=childrens_talk');
 
         $response->assertOk();
-        $response->assertSee('thumbnails/card-little-listeners-plain.jpg', false);
+        $response->assertSee('thumbnails/card-little-listeners.jpg', false);
         $response->assertDontSee('/storage/private/', false);
     }
 

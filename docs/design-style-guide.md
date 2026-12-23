@@ -54,9 +54,8 @@ Church.
 ```
 
 - Montserrat 800, letter-spacing −0.035em, line-height 0.98, left-aligned.
-- White on `black` or over the homepage photograph with the protection in A6. Reverse (black on white) is acceptable in print.
-- Never on one line, never without the full stop, never in a colour, never outlined, never with
-  effects.
+- Set the wordmark in the composition’s text colour, directly on its background, with no separate backing. Over a photograph, use the protection in A6.
+- Never on one line, never without the full stop, never outlined, never with effects.
 - Clear space: at least the height of the capital C on every side.
 - On the web, set it as live text with these values. The supplied artwork is a JPEG with no vector
   version, so use it only where live text is impossible.
@@ -275,7 +274,7 @@ Motion is part of the identity, but it must never make text harder to read.
 
 ## A9. Do not
 
-- Put the wordmark on one line, drop its full stop or colour it.
+- Put the wordmark on one line, drop its full stop or give it a separate backing.
 - Number lists for decoration (01 / 02 / 03).
 - Use decorative gradients or shadows, rounded cards or more than three designed colours at once.
 - Set small text in a large-only pair (A4 Contrast).
@@ -486,7 +485,11 @@ states, loading indicators and clearable inputs.
   - a **colour ground** from A4 (event cards: follow the campaign guidance in A4), with label, heavy headline
     and "day ● time" in a contrast-safe colour; or
   - a **white or paper card with a 5px rule on top** in the section's colour, for listings where
-    many cards sit together (sermons).
+    many cards sit together.
+- **`<x-sermon-card>`** matches the generated sermon thumbnails: the title as live text in `cream` on
+  the series colour, over a monochrome portrait in that colour. Words may cross a shoulder or arm but
+  never the head. Reference, date and other details sit on white below. With no portrait the panel is
+  plain series colour.
 - Photo headers may keep the title over the image using A6. Allow long sermon titles to wrap
   without clipping. Keep metadata and actions on a solid surface below.
 - **`<x-card>`** (admin and utility surface): white, 1px `gray-200` border, square.

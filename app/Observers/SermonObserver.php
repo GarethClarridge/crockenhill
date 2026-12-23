@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace App\Observers;
 
+use App\Jobs\RefreshSermonSeriesThumbnail;
 use App\Models\Sermon;
+use App\Services\Media\Thumbnail\ThumbnailSeriesPalette;
 use App\Services\Public\PodcastFeedService;
 use App\Services\Public\SermonRepository;
 use App\Services\Scripture\SermonScriptureFilterIndexService;
 use App\Services\Sermon\SermonExposurePolicy;
 use App\Services\Sermon\SermonStorageService;
 use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
+use Illuminate\Support\Facades\Storage;
 
 class SermonObserver implements ShouldHandleEventsAfterCommit
 {
@@ -36,13 +39,31 @@ class SermonObserver implements ShouldHandleEventsAfterCommit
             $this->scriptureFilterIndexService->syncForSermon($sermon);
         }
 
-        if ($sermon->wasChanged(SermonExposurePolicy::EXPOSURE_ATTRIBUTES)) {
+        if ($sermon->wasChanged([...SermonExposurePolicy::EXPOSURE_ATTRIBUTES, 'thumbnail_file_path'])) {
             $this->forgetPublicListingCaches($sermon);
+        }
+    }
+
+    public function updated(Sermon $sermon): void
+    {
+        // A series corrected while the sermon was held is drawn once a later change makes it public.
+        if ($sermon->wasChanged(['series', ...SermonExposurePolicy::EXPOSURE_ATTRIBUTES])
+            && config('thumbnail-generation.enabled') && config('thumbnail-generation.theme.style') === 'series'
+            && $sermon->hasVideoGeneratedThumbnail()
+            && $sermon->thumbnail_file_path !== null
+            && $sermon->thumbnail_metadata?->overlayThumbnailPath === $sermon->thumbnail_file_path
+            && app(SermonExposurePolicy::class)->shouldExposeOnSermonApi($sermon)
+            && app(SermonExposurePolicy::class)->shouldExposeVideo($sermon)) {
+            $seriesKey = ThumbnailSeriesPalette::key($sermon->series);
+            if (($sermon->thumbnail_metadata?->raw['thumbnail_series_key'] ?? null) !== $seriesKey) {
+                RefreshSermonSeriesThumbnail::dispatch($sermon->id, $seriesKey);
+            }
         }
     }
 
     public function deleted(Sermon $sermon): void
     {
+        Storage::disk('thumbnail_foregrounds')->deleteDirectory((string) $sermon->id);
         $this->forgetPublicListingCaches($sermon);
     }
 
