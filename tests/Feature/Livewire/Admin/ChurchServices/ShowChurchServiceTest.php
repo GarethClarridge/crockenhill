@@ -9,11 +9,15 @@ use App\Actions\HoldSectionForContentReview;
 use App\Actions\SaveChurchServiceFromAdmin;
 use App\Enums\AudioProfile;
 use App\Enums\ChurchServiceItemSource;
+use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
+use App\Enums\ServiceSectionStatus;
 use App\Enums\ServiceSectionType;
+use App\Events\ChurchServiceCanonicalListChanged;
 use App\Jobs\PublishApprovedServiceSection;
+use App\Jobs\ReconcileServiceSections;
 use App\Livewire\Admin\ChurchServices\AddToService;
 use App\Livewire\Admin\ChurchServices\ShowChurchService;
 use App\Models\ChurchService;
@@ -22,6 +26,7 @@ use App\Models\LivestreamSegment;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
+use App\Models\SermonProcessingStep;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\User;
@@ -29,16 +34,20 @@ use App\Presenters\ChurchServiceShowPresenter;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Support\ChurchServiceProcessingTimeline;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\PublicationCandidateFixture;
 use Tests\TestCase;
+use Tests\Traits\BuildsTestScenarios;
 
 class ShowChurchServiceTest extends TestCase
 {
+    use BuildsTestScenarios;
     use RefreshDatabase;
 
     private User $admin;
@@ -2498,5 +2507,667 @@ class ShowChurchServiceTest extends TestCase
             'end_time' => 900.0,
             'needs_manual_review' => true,
         ]);
+    }
+
+    #[Test]
+    public function admin_can_edit_a_manual_service_and_reorder_add_and_remove_items(): void
+    {
+        $this->actingAs($this->admin);
+
+        $service = ChurchService::factory()->create([
+            'date' => '2026-05-10',
+            'service' => SermonService::Evening,
+            'source' => 'openlp',
+            'original_filename' => '2026-05-10 PM.osz',
+            'needs_review' => true,
+            'import_metadata' => [
+                'confidence_score' => 1.0,
+                'warnings' => [],
+            ],
+        ]);
+
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 1,
+            'type' => 'custom',
+            'source' => 'manual',
+            'title' => 'Welcome',
+            'source_title' => 'Welcome',
+            'openlp_search_title' => null,
+            'metadata' => ['section_type' => ServiceSectionType::Welcome->value],
+        ]);
+
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 2,
+            'type' => 'custom',
+            'title' => 'Opening Prayer',
+            'metadata' => ['section_type' => ServiceSectionType::Prayer->value],
+        ]);
+
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 3,
+            'type' => 'custom',
+            'title' => 'Sermon',
+            'metadata' => ['section_type' => ServiceSectionType::Sermon->value],
+        ]);
+
+        $song = Song::factory()->create([
+            'title' => 'Closing Song',
+            'canonical_key' => 'closing song',
+        ]);
+
+        $component = Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->call('startEditingOrderOfService')
+            ->assertSet('form.items.0.section_type', ServiceSectionType::Welcome->value)
+            ->assertSet('form.items.1.section_type', ServiceSectionType::Prayer->value)
+            ->call('moveItemDown', 0)
+            ->call('removeItem', 2)
+            ->set('form.items.1.title', 'Welcome and Notices')
+            ->call('addItem')
+            ->set('form.items.2.section_type', ServiceSectionType::Song->value)
+            ->set('form.items.2.title', 'Closing')
+            ->assertSee('Closing Song')
+            ->call('selectSong', 2, $song->id)
+            ->call('save');
+
+        $service->refresh();
+        $service->load(['items' => fn ($query) => $query->orderBy('position')->orderBy('id')]);
+
+        $component->assertNoRedirect();
+
+        $this->assertSame('manual', $service->source);
+        $this->assertFalse($service->needs_review);
+        $this->assertSame('2026-05-10 PM.osz', $service->original_filename);
+        $this->assertSame(3, $service->items->count());
+        $this->assertSame('Opening Prayer', $service->items[0]->title);
+        $this->assertSame(ServiceSectionType::Prayer, $service->items[0]->section_type);
+        $this->assertArrayNotHasKey('section_type', $service->items[0]->metadata ?? []);
+        $this->assertSame('Welcome and Notices', $service->items[1]->title);
+        $this->assertSame(ServiceSectionType::Welcome, $service->items[1]->section_type);
+        $this->assertArrayNotHasKey('section_type', $service->items[1]->metadata ?? []);
+        $this->assertSame('Closing Song', $service->items[2]->title);
+        $this->assertSame($song->id, $service->items[2]->song_id);
+        $this->assertDatabaseMissing('church_service_items', [
+            'church_service_id' => $service->id,
+            'title' => 'Sermon',
+            'deleted_at' => null,
+        ]);
+    }
+
+    #[Test]
+    public function manual_item_edits_dispatch_reconciliation_for_matching_processed_livestreams(): void
+    {
+        Queue::fake();
+        $this->actingAs($this->admin);
+
+        $service = ChurchService::factory()->create([
+            'date' => '2026-05-17',
+            'service' => SermonService::Morning,
+            'source' => 'manual',
+        ]);
+
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 1,
+            'type' => 'custom',
+            'source' => 'manual',
+            'title' => 'Welcome',
+            'source_title' => 'Welcome',
+            'openlp_search_title' => null,
+            'metadata' => ['section_type' => ServiceSectionType::Welcome->value],
+        ]);
+
+        $processingLog = MediaProcessingLog::factory()->livestream()->completed()->create([
+            'extracted_date' => '2026-05-17',
+            'extracted_service' => SermonService::Morning->value,
+        ]);
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->call('startEditingOrderOfService')
+            ->set('form.items.0.title', 'Welcome and Notices')
+            ->call('save')
+            ->assertNoRedirect();
+
+        Queue::assertPushed(
+            ReconcileServiceSections::class,
+            fn (ReconcileServiceSections $job): bool => $job->processingLogId() === $processingLog->id
+                && $job->churchServiceId() === $service->id
+        );
+
+        $processingLog->refresh();
+        $this->assertSame(
+            'church_service_canonical_list_changed',
+            $processingLog->processing_metadata['reconciliation_triggers'][0]['event'] ?? null
+        );
+        $this->assertSame(
+            'manual',
+            $processingLog->processing_metadata['reconciliation_triggers'][0]['source'] ?? null
+        );
+    }
+
+    #[Test]
+    public function no_op_manual_save_does_not_emit_a_canonical_list_changed_event(): void
+    {
+        Event::fake([ChurchServiceCanonicalListChanged::class]);
+        $this->actingAs($this->admin);
+
+        $service = ChurchService::factory()->create([
+            'date' => '2026-05-24',
+            'service' => SermonService::Evening,
+            'source' => 'manual',
+        ]);
+
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 1,
+            'type' => 'custom',
+            'source' => 'manual',
+            'title' => 'Welcome',
+            'source_title' => 'Welcome',
+            'openlp_search_title' => null,
+            'metadata' => ['section_type' => ServiceSectionType::Welcome->value],
+        ]);
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->call('startEditingOrderOfService')
+            ->call('save')
+            ->assertNoRedirect();
+
+        Event::assertNotDispatched(ChurchServiceCanonicalListChanged::class);
+    }
+
+    #[Test]
+    public function editing_an_existing_service_names_a_linked_song_whose_title_differs(): void
+    {
+        $this->actingAs($this->admin);
+
+        $song = Song::factory()->create([
+            'title' => 'Holy Spirit, living breath of God',
+            'canonical_key' => 'holy spirit living breath of god',
+        ]);
+
+        $service = ChurchService::factory()->create([
+            'date' => '2026-07-12',
+            'service' => SermonService::Morning,
+        ]);
+
+        ChurchServiceItem::factory()->song()->create([
+            'church_service_id' => $service->id,
+            'position' => 1,
+            'source' => ChurchServiceItemSource::Email->value,
+            'title' => 'NIP ‘Holy, Spirit, living breath of God’',
+            'source_title' => 'NIP ‘Holy, Spirit, living breath of God’',
+            'openlp_search_title' => null,
+            'song_id' => $song->id,
+        ]);
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->call('startEditingOrderOfService')
+            ->assertSee('Linked song: Holy Spirit, living breath of God')
+            // This row predates title cleaning, so its title and its raw line are the same
+            // string — there is nothing for a provenance line to add.
+            ->assertDontSee('From the order of service');
+    }
+
+    #[Test]
+    public function show_component_displays_items_and_import_warnings(): void
+    {
+        $this->actingAs($this->admin);
+
+        $service = ChurchService::factory()->create([
+            'date' => '2026-02-22',
+            'service' => SermonService::Morning,
+            'needs_review' => true,
+            'import_metadata' => [
+                'confidence_score' => 0.4,
+                'parse_method' => 'upload_filename',
+                'filename_mismatch' => true,
+                'warnings' => ['Upload filename and embedded .osj filename identities do not match.'],
+            ],
+        ]);
+
+        $song = Song::factory()->create([
+            'title' => 'Opening Hymn',
+            'canonical_key' => 'opening hymn@',
+        ]);
+
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 2,
+            'type' => 'custom',
+            'title' => 'Closing Prayer',
+        ]);
+
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 1,
+            'type' => 'songs',
+            'title' => 'Opening Hymn',
+            'song_id' => $song->id,
+        ]);
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSeeInOrder(['Opening Hymn', 'Closing Prayer'])
+            ->assertSee('Upload filename and embedded .osj filename identities do not match.')
+            ->assertSee('40%');
+    }
+
+    #[Test]
+    public function show_component_displays_classified_sections_for_related_livestream_runs(): void
+    {
+        $this->actingAs($this->admin);
+
+        $service = $this->churchServiceScenario()
+            ->state([
+                'date' => '2026-02-22',
+                'service' => SermonService::Morning,
+            ])
+            ->create();
+
+        $item = ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 1,
+            'type' => 'custom',
+            'title' => 'Service Opening',
+        ]);
+
+        $matchingRun = $this->processingLogScenario()
+            ->as(MediaType::Livestream)
+            ->state([
+                'extracted_date' => '2026-02-22',
+                'extracted_service' => SermonService::Morning,
+            ])
+            ->create();
+
+        $nonMatchingRun = $this->processingLogScenario()
+            ->as(MediaType::Livestream)
+            ->state([
+                'extracted_date' => '2026-02-23',
+                'extracted_service' => SermonService::Morning,
+            ])
+            ->create();
+
+        $this->serviceSectionScenario()
+            ->forProcessingLog($matchingRun)
+            ->forChurchServiceItem($item)
+            ->type(ServiceSectionType::Song)
+            ->needsManualReview()
+            ->state([
+                'section_order' => 2,
+                'title' => 'Closing Song',
+                'start_time' => 120.0,
+                'end_time' => 360.0,
+                'duration' => 240.0,
+                'status' => ServiceSectionStatus::Identified,
+                'source_segment_ids' => [3],
+                'metadata' => [
+                    'confidence_level' => 'low',
+                    'review_reason' => 'expected_type_mismatch',
+                ],
+                'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            ])
+            ->create();
+
+        $this->serviceSectionScenario()
+            ->forProcessingLog($matchingRun)
+            ->forChurchServiceItem($item)
+            ->type(ServiceSectionType::Welcome)
+            ->state([
+                'section_order' => 1,
+                'title' => 'Welcome',
+                'start_time' => 0.0,
+                'end_time' => 120.0,
+                'duration' => 120.0,
+                'status' => ServiceSectionStatus::Identified,
+                'source_segment_ids' => [1],
+                'metadata' => [
+                    'confidence_level' => 'high',
+                ],
+                'publication_status' => ServiceSectionPublicationStatus::Published,
+            ])
+            ->create();
+
+        $this->serviceSectionScenario()
+            ->forProcessingLog($nonMatchingRun)
+            ->forChurchServiceItem($item)
+            ->state([
+                'title' => 'Should Not Appear',
+            ])
+            ->create();
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Service record')
+            ->assertSee($matchingRun->processing_id)
+            ->assertDontSee($nonMatchingRun->processing_id)
+            ->assertSeeInOrder(['Welcome', 'Closing Song'])
+            ->assertDontSee('expected type mismatch')
+            ->assertSee('Published')
+            ->assertSee('Pending Approval');
+    }
+
+    #[Test]
+    public function show_component_displays_processing_timelines_for_related_livestream_runs(): void
+    {
+        $this->actingAs($this->admin);
+
+        $service = ChurchService::factory()->create([
+            'date' => '2026-03-01',
+            'service' => SermonService::Morning,
+        ]);
+
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create([
+            'extracted_date' => '2026-03-01',
+            'extracted_service' => SermonService::Morning->value,
+        ]);
+
+        SermonProcessingStep::factory()->create([
+            'processing_id' => $run->processing_id,
+            'step' => ChurchServiceProcessingTimeline::TRANSCRIBE_FULL_SERVICE,
+            'status' => 'completed',
+            'message' => 'Stored full-service transcript',
+            'started_at' => now()->subMinutes(30),
+            'completed_at' => now()->subMinutes(29),
+        ]);
+
+        SermonProcessingStep::factory()->create([
+            'processing_id' => $run->processing_id,
+            'step' => ChurchServiceProcessingTimeline::DETECT_SERVICE_STRUCTURE,
+            'status' => 'failed',
+            'message' => 'Transcript API timeout',
+            'started_at' => now()->subMinutes(28),
+            'completed_at' => now()->subMinutes(27)->subSeconds(30),
+        ]);
+
+        SermonProcessingStep::factory()->create([
+            'processing_id' => $run->processing_id,
+            'step' => ChurchServiceProcessingTimeline::PROJECT_LIVESTREAM_SERVICE_STRUCTURE,
+            'status' => 'skipped',
+            'message' => 'No sections available for transcript classification',
+            'started_at' => now()->subMinutes(27),
+            'completed_at' => now()->subMinutes(27),
+        ]);
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Technical processing details')
+            ->assertSee('Recorded processing steps')
+            ->assertSeeInOrder([
+                'Transcribe full service',
+                'Detect service structure',
+                'Project service structure',
+            ])
+            ->assertSee('1m 00s')
+            ->assertSee('30s')
+            ->assertSee('Transcript API timeout')
+            ->assertSee('Skipped')
+            ->assertSee('Failed')
+            ->assertDontSee('No step log recorded for this older run.');
+    }
+
+    #[Test]
+    public function show_component_displays_planned_only_list_when_no_livestream_runs_exist(): void
+    {
+        $this->actingAs($this->admin);
+
+        $service = ChurchService::factory()->create([
+            'date' => '2026-05-01',
+            'service' => SermonService::Morning,
+        ]);
+
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 1,
+            'type' => 'custom',
+            'title' => 'Opening Prayer',
+            'source' => ChurchServiceItemSource::Email,
+        ]);
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Service record')
+            ->assertSee('Plan imported from an email')
+            ->assertSee('Opening Prayer')
+            ->assertDontSee('Other uploads');
+    }
+
+    #[Test]
+    public function show_component_displays_unified_timeline_with_matched_sections(): void
+    {
+        $this->actingAs($this->admin);
+
+        $service = ChurchService::factory()->create([
+            'date' => '2026-05-08',
+            'service' => SermonService::Morning,
+        ]);
+
+        $item = ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 1,
+            'type' => 'custom',
+            'title' => 'Notices',
+            'source' => ChurchServiceItemSource::OpenLp,
+        ]);
+
+        $run = MediaProcessingLog::factory()->livestream()->create([
+            'extracted_date' => '2026-05-08',
+            'extracted_service' => SermonService::Morning,
+        ]);
+
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'church_service_item_id' => $item->id,
+            'section_type' => ServiceSectionType::Notices->value,
+            'section_order' => 1,
+            'title' => 'Notices',
+            'start_time' => 300.0,
+            'end_time' => 420.0,
+            'metadata' => [],
+        ]);
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Service record')
+            ->assertSee('Notices')
+            ->assertSee('Matches plan')
+            ->assertSee('5:00')
+            ->assertSee('7:00');
+    }
+
+    #[Test]
+    public function show_component_shows_mismatch_row_with_expected_and_detected_values(): void
+    {
+        $this->actingAs($this->admin);
+
+        $service = ChurchService::factory()->create([
+            'date' => '2026-05-15',
+            'service' => SermonService::Morning,
+        ]);
+
+        $item = ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 1,
+            'type' => 'custom',
+            'title' => 'Planned Sermon',
+        ]);
+
+        $run = MediaProcessingLog::factory()->livestream()->create([
+            'extracted_date' => '2026-05-15',
+            'extracted_service' => SermonService::Morning,
+        ]);
+
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'church_service_item_id' => $item->id,
+            'section_type' => ServiceSectionType::Song->value,
+            'section_order' => 1,
+            'title' => 'Detected Song',
+            'start_time' => 0.0,
+            'end_time' => 60.0,
+            'metadata' => [
+                'oos_alignment' => [
+                    'mismatch_reason' => 'type_mismatch',
+                    'expected_item_id' => $item->id,
+                    'expected_item_title' => 'Planned Sermon',
+                    'expected_section_type' => ServiceSectionType::Sermon->value,
+                ],
+            ],
+        ]);
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Planned Sermon')
+            ->assertSee('Detected Song')
+            ->assertSee('Mismatch')
+            ->assertSee('Type mismatch');
+    }
+
+    #[Test]
+    public function show_component_shows_unplanned_sections_in_timeline(): void
+    {
+        $this->actingAs($this->admin);
+
+        $service = ChurchService::factory()->create([
+            'date' => '2026-05-22',
+            'service' => SermonService::Morning,
+        ]);
+
+        $run = MediaProcessingLog::factory()->livestream()->create([
+            'extracted_date' => '2026-05-22',
+            'extracted_service' => SermonService::Morning,
+        ]);
+
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'church_service_item_id' => null,
+            'section_type' => ServiceSectionType::Other->value,
+            'section_order' => 1,
+            'title' => 'Unplanned Section',
+            'start_time' => 0.0,
+            'end_time' => 60.0,
+            'metadata' => [],
+        ]);
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Unplanned Section')
+            ->assertSee('Recording only')
+            ->assertDontSee('Not in plan');
+    }
+
+    #[Test]
+    public function show_component_shows_archived_planned_context_for_soft_deleted_items(): void
+    {
+        $this->actingAs($this->admin);
+
+        $service = ChurchService::factory()->create([
+            'date' => '2026-05-29',
+            'service' => SermonService::Morning,
+        ]);
+
+        $item = ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 1,
+            'title' => 'Deleted Item',
+        ]);
+        $item->delete();
+
+        $run = MediaProcessingLog::factory()->livestream()->create([
+            'extracted_date' => '2026-05-29',
+            'extracted_service' => SermonService::Morning,
+        ]);
+
+        ServiceSection::factory()->create([
+            'media_processing_log_id' => $run->id,
+            'church_service_item_id' => $item->id,
+            'section_type' => ServiceSectionType::Other->value,
+            'section_order' => 1,
+            'start_time' => 0.0,
+            'end_time' => 60.0,
+            'metadata' => [],
+        ]);
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Deleted Item')
+            ->assertSee('Matches plan');
+    }
+
+    #[Test]
+    public function show_component_does_not_display_merge_panel_when_no_pending_merge(): void
+    {
+        $this->actingAs($this->admin);
+
+        $service = $this->churchServiceScenario()
+            ->state([
+                'date' => '2026-03-23',
+                'service' => SermonService::Morning,
+                'needs_review' => false,
+            ])
+            ->create();
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertDontSee('Pending Structure Merge');
+    }
+
+    #[Test]
+    public function show_component_renders_the_pipeline_stepper(): void
+    {
+        $this->actingAs($this->admin);
+
+        $service = ChurchService::factory()->create([
+            'date' => '2026-05-08',
+            'service' => SermonService::Morning,
+            'needs_review' => false,
+        ]);
+
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 1,
+            'type' => 'custom',
+            'title' => 'Welcome',
+        ]);
+
+        MediaProcessingLog::factory()->livestream()->completed()->create([
+            'extracted_date' => '2026-05-08',
+            'extracted_service' => SermonService::Morning,
+            'sermon_id' => null,
+        ]);
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSee('Ready')
+            ->assertDontSeeHtml('aria-label="Pipeline progress"');
+    }
+
+    #[Test]
+    public function an_existing_audited_song_link_is_loaded_as_inferred_without_an_explicit_marker(): void
+    {
+        $this->actingAs($this->admin);
+
+        $song = Song::factory()->create();
+        $service = ChurchService::factory()->create([
+            'date' => '2026-07-26',
+            'service' => SermonService::Morning,
+        ]);
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 1,
+            'type' => 'songs',
+            'section_type' => ServiceSectionType::Song,
+            'title' => $song->title,
+            'song_id' => $song->id,
+            'metadata' => ['song_link' => ['match_type' => 'fuzzy', 'confidence' => 0.9]],
+        ]);
+        ChurchServiceItem::factory()->create([
+            'church_service_id' => $service->id,
+            'position' => 2,
+            'type' => 'songs',
+            'section_type' => ServiceSectionType::Song,
+            'title' => $song->title,
+            'song_id' => $song->id,
+            'metadata' => [
+                'song_link' => ['match_type' => 'fuzzy', 'confidence' => 0.9],
+                'linked_song_canonical_key' => $song->canonical_key,
+            ],
+        ]);
+
+        Livewire::test(ShowChurchService::class, ['churchService' => $service])
+            ->assertSet('form.items.0.inferred_song_link', true)
+            ->assertSet('form.items.1.inferred_song_link', false);
     }
 }
