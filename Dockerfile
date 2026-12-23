@@ -1,7 +1,7 @@
 # =============================================================================
 # Stage 1: Frontend Assets
 # =============================================================================
-FROM node:26-alpine AS frontend
+FROM node:26.15.1-alpine AS frontend
 
 WORKDIR /build
 
@@ -16,7 +16,7 @@ RUN npm run build
 # =============================================================================
 # Stage 2: PHP Dependencies
 # =============================================================================
-FROM composer:2 AS vendor
+FROM composer:2.11.4 AS vendor
 
 WORKDIR /build
 
