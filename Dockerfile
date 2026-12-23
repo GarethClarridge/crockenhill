@@ -39,7 +39,7 @@ FROM mysql:8.4.13 AS mysql-client
 # =============================================================================
 # Stage 4: Production Image
 # =============================================================================
-FROM php:8.5.14-fpm-bookworm
+FROM php:8.6.1-fpm-bookworm
 
 LABEL maintainer="Crockenhill Baptist Church"
 
