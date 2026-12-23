@@ -135,7 +135,7 @@
                                         </h2>
                                     </a>
                                     <div class="relative z-10">
-                                        <x-clipboard-button :url="$songUrl" hideLabel label="Copy link to {{ $song->title }}" title="Copy link to clipboard" />
+                                        <x-clipboard-button :url="$songUrl" hideLabel :label="'Copy link to '.$song->title" title="Copy link to clipboard" />
                                     </div>
                                 </div>
 

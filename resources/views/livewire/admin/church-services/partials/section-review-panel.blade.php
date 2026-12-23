@@ -183,7 +183,7 @@
                 @foreach($panel['composition_sections'] ?? [] as $candidate)
                     <div class="min-h-11">
                         <x-checkbox id="include-{{ $section->id }}-{{ $candidate->id }}" value="{{ $candidate->id }}"
-                            label="{{ $candidate->section_type->label() }} · {{ $candidate->title }} ({{ \App\Support\ServiceTimestamp::format((float) $candidate->start_time) }})"
+                            :label="$candidate->section_type->label().' · '.$candidate->title.' ('.\App\Support\ServiceTimestamp::format((float) $candidate->start_time).')'"
                             x-bind:checked="selected().includes('{{ $candidate->id }}')" x-on:change="choose()"
                             dusk="include-{{ $section->id }}-{{ $candidate->id }}" />
                     </div>

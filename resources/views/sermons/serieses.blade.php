@@ -43,7 +43,7 @@
         @foreach ($series as $seriesName)
             <li class="text-center p-3">
                 <x-clickable-card
-                    heading="{{ $seriesName }}"
+                    :heading="$seriesName"
                     link="{{ $seriesUrls[$seriesName] }}"
                     content="" />
             </li>

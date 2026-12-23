@@ -137,6 +137,17 @@ class BrowseSongsTest extends TestCase
         }
     }
 
+    #[Test]
+    public function the_copy_link_button_names_a_song_without_codes(): void
+    {
+        Song::factory()->create(['title' => "God's Love & Mercy"]);
+
+        Livewire::test(BrowseSongs::class)
+            ->set('range', 'all')
+            ->assertSee("God's Love & Mercy")
+            ->assertDontSeeHtml(['&amp;#039;', '&amp;amp;', '\u0026#039;', '\u0026amp;']);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
