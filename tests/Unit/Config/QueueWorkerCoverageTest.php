@@ -7,6 +7,10 @@ namespace Tests\Unit\Config;
 use App\Jobs\GenerateThumbnail;
 use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricProcessingThroughput;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
+use Laravel\Horizon\Contracts\HorizonCommandQueue;
+use Laravel\Horizon\ProvisioningPlan;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -48,15 +52,20 @@ class QueueWorkerCoverageTest extends TestCase
     public function production_serves_the_historic_queues_with_one_worker_of_their_own(): void
     {
         $historicQueues = array_values(app(HistoricProcessingThroughput::class)->configuredQueues());
-        $defaults = (array) config('horizon.defaults');
 
-        $serving = collect((array) config('horizon.environments.production'))
-            ->map(fn (array $overrides, string $supervisor): array => array_merge((array) ($defaults[$supervisor] ?? []), $overrides))
-            ->filter(fn (array $options): bool => array_intersect($options['queue'], $historicQueues) !== []);
+        $serving = $this->startedSupervisors('production')
+            ->filter(fn (array $options): bool => array_intersect(explode(',', $options['queue']), $historicQueues) !== []);
 
-        $this->assertCount(1, $serving, 'One idle supervisor is enough on a one-processor server.');
-        $this->assertEqualsCanonicalizing($historicQueues, $serving->first()['queue']);
+        $this->assertSame(['supervisor-historic'], $serving->keys()->all(), 'One idle supervisor is enough on a one-processor server.');
+        $this->assertEqualsCanonicalizing($historicQueues, explode(',', $serving->first()['queue']));
         $this->assertSame(1, $serving->first()['maxProcesses']);
+    }
+
+    /** The archive's stage widths are recorded as evidence, so nothing else may take work from those queues. */
+    #[Test]
+    public function the_shared_historic_worker_is_started_only_in_production(): void
+    {
+        $this->assertFalse($this->startedSupervisors('local')->has('supervisor-historic'));
     }
 
     /**
@@ -135,27 +144,41 @@ class QueueWorkerCoverageTest extends TestCase
     }
 
     /**
-     * Queues consumed in production: each supervisor listed for the production
-     * environment, with its options merged over the Horizon defaults.
-     *
      * @return array<int, string>
      */
     private function productionHorizonQueues(): array
     {
-        $defaults = (array) config('horizon.defaults');
-        $production = (array) config('horizon.environments.production');
+        $supervisors = $this->startedSupervisors('production');
 
-        $this->assertNotEmpty($production, 'No Horizon supervisors are configured for production.');
+        $this->assertNotEmpty($supervisors, 'No Horizon supervisors are started in production.');
 
-        $queues = [];
+        return $supervisors
+            ->flatMap(fn (array $options): array => explode(',', $options['queue']))
+            ->unique()
+            ->values()
+            ->all();
+    }
 
-        foreach ($production as $supervisor => $overrides) {
-            $options = array_merge((array) ($defaults[$supervisor] ?? []), (array) $overrides);
+    /**
+     * What Horizon starts, taken from its own start-up step with the commands recorded instead of sent.
+     * Reading the config by hand is not enough: Horizon also starts supervisors from `horizon.defaults`
+     * that the environment does not list.
+     *
+     * @return Collection<string, array{queue: string, maxProcesses: int}>
+     */
+    private function startedSupervisors(string $environment): Collection
+    {
+        $started = collect();
 
-            $queues = array_merge($queues, (array) ($options['queue'] ?? []));
-        }
+        $this->mock(HorizonCommandQueue::class)
+            ->shouldReceive('push')
+            ->andReturnUsing(function (string $master, string $command, array $options) use ($started): void {
+                $started->put(Str::after($options['name'], ':'), $options);
+            });
 
-        return array_values(array_unique($queues));
+        ProvisioningPlan::get('test')->deploy($environment);
+
+        return $started;
     }
 
     /**
