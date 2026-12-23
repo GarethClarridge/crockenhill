@@ -33,8 +33,8 @@
 > (AM-D4). Production restore, rotation, rollback and startup acceptance checks are operator-run. No
 > production command is authorised by this plan.
 >
-> **No dependency changes are authorised.** AM14d may remove direct frontend dependencies only after
-> explicit approval. Installing Sentry remains separately approval-gated by
+> **No other dependency changes are authorised.** AM14d's removal of Axios and Alpine was approved on
+> 2026-12-23. Installing Sentry remains separately approval-gated by
 > [the Sentry plan](SENTRY-ERROR-TRACKING.md).
 
 ## Progress
@@ -51,7 +51,7 @@ listed have not started.
 | AM5 | **Both deliveries built 2026-12-23** ([#1410](https://github.com/GarethClarridge/crockenhill/issues/1410)). Every title reaches the main layout raw, through `@push('title', $title)`, and is escaped there once. `App\Seo\DocumentHead` names the one event, `resources/js/document-head.js` is the one updater, and each listing sends its whole head once from `render()`. Site Search will use the same event. |
 | AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
 | AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. The image and CI share PHP 8.5 and Node 26, and `VersionMatrixTest` reports drift from the table in `docs/operations/production.md`. Caddy, MySQL and Redis are pinned by digest in `docker-compose.prod.yml`; still open: [applying that on the server](../operations/production.md#changing-a-pinned-image). |
-| AM14 | **Closed 2026-12-23.** AM14d's two unused packages stay until the owner approves removing them. See [the decisions](#am14-decisions-2026-12-23-1435). |
+| AM14 | **Closed 2026-12-23.** The owner approved removing AM14d's two unused packages the same day. See [the decisions](#am14-decisions-2026-12-23-1435). |
 | AM15 | **Not started or scheduled.** The pipeline freeze that blocked it was lifted on 2026-12-22 (register G27). AM15.0's snapshot did not land before the last round, so it must come first. `CueSafeExtractionPlan.php` has grown to about 5,500 lines, so recount before starting. |
 | EX-J | **Closed 2026-12-23.** R14 and R15 are done and the July plan is archived, so AM6 and AM14a no longer wait for it. |
 
@@ -758,6 +758,10 @@ outcomes and proposal comparison are testable without dispatching a job.
 
 ### AM10.1 — Resolve Shadow ownership
 
+**Checked 2026-12-23:** production runs `primary`, and AM-D4 is still unanswered. Deleting Shadow would remove `runShadow()` and
+`detectShadowCandidate()` from `DetectServiceStructure`, and `StructureShadowReportCommand`. Step 1's evidence query has not
+been run.
+
 1. Use AM0 evidence to determine whether production Shadow has ever run and whether anyone reads its
    reports for model promotion. Query the accumulated run metadata that already exists — the
    presence or absence of Shadow proposals across the retained history is the evidence, and it is
@@ -949,7 +953,7 @@ worker and test; otherwise remove the surface.
 | AM14b bespoke page | **Done.** The controller gives the free Bible page its view by name; no view is found by file name; the admin cannot move that page. It still needs its `pages` row ([#1398](https://github.com/GarethClarridge/crockenhill/issues/1398)). |
 | AM14c1 namespace move | **Leave it while the historic import is open.** Look again at IC8 ([#1434](https://github.com/GarethClarridge/crockenhill/issues/1434)). |
 | AM14c2 metadata casts | **Leave it.** `set()` and the JSON decoding match across all five, but reading does not: three give an empty object for null or bad JSON, two give null, sermon analysis builds through `fromAiAnalysis()`, and section metadata also compares. A shared base would need a hook for each difference. |
-| AM14d Axios and Alpine | **Left in place: removing a package needs the owner's approval.** Nothing imports `alpinejs` (Livewire brings its own). Only `resources/js/bootstrap.js` imports `axios`, to set `window.axios`, which nothing in the repository reads, so visitors download it for nothing. Removing both is one dependency-only change, then a clean build, Dusk and Playwright. |
+| AM14d Axios and Alpine | **Done, approved 2026-12-23.** Both packages and `resources/js/bootstrap.js` are gone. Nothing read `window.axios`, the rest of that file was commented-out Echo setup, and Livewire brings its own Alpine. The site's main script fell from 66 kB to 9 kB before compression, and the stylesheet did not change. |
 | AM14e queue connections | **Done, by proof rather than deletion.** Removing the `database` and `beanstalkd` entries would bring back the framework's own, with a 90 second `retry_after`. Both now use 7,260 seconds and `QueueRetryAfterInvariantTest` checks every connection. Only Redis has workers. |
 
 ## AM15 — Cut planner: ordered, typed rules over evidence loaded once
@@ -963,6 +967,12 @@ rules stop changing, and the first consumers are the single-run repair routes an
 both of which come before IC8. AM15 is not a prerequisite for the round, and the open cut-changing
 items in [video §4.1f row 3](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#41f-making-the-next-round-the-last-review-2026-11-10)
 are built in the planner as it stands.
+
+**Recounted 2026-12-23** (`2fafc49cf`): the planner is 6,018 lines with 159 methods and 62 `app()` lookups, up from 3,779
+lines on 11-11. The corpus-wide round closed on 9 December without AM15.0, and one re-cut batch is still to come
+([video §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22)).
+**Proposed, not decided (AM-D5):** AM15.0 and AM15.1 before that batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), AM15.2–AM15.7 after it and before
+weekly take-over ([#1431](https://github.com/GarethClarridge/crockenhill/issues/1431)). Nothing in AM15 lands while the batch runs.
 
 **Who benefits:** whoever adds or changes a cut rule, and the operator who waits for the suite.
 **Observable improvement:** a new edge rule is one class, one line in an ordered list and its test.
