@@ -79,6 +79,7 @@ class FormButtonTest extends TestCase
             'submit by default' => ['<form wire:submit="save"><x-form-button>Save</x-form-button></form>'],
             'submit with an Alpine handler' => ['<form wire:submit="save"><x-form-button type="submit" x-on:click="tidy()">Save</x-form-button></form>'],
             'Alpine calling a Livewire action' => ['<x-form-button type="button" x-on:click="$wire.publish()">Publish</x-form-button>'],
+            'Alpine calling a Livewire action another way' => ['<x-form-button type="button" x-on:click="$wire?.[\'publish\']()">Publish</x-form-button>'],
             'Alpine calling a Livewire magic action' => ['<x-form-button type="button" x-on:click="$wire.$set(\'time\', now)">Use this time</x-form-button>'],
         ];
     }
