@@ -758,6 +758,10 @@ outcomes and proposal comparison are testable without dispatching a job.
 
 ### AM10.1 — Resolve Shadow ownership
 
+**Checked 2026-12-23:** production runs `primary`, and AM-D4 is still unanswered. Deleting Shadow would remove `runShadow()` and
+`detectShadowCandidate()` from `DetectServiceStructure`, and `StructureShadowReportCommand`. Step 1's evidence query has not
+been run.
+
 1. Use AM0 evidence to determine whether production Shadow has ever run and whether anyone reads its
    reports for model promotion. Query the accumulated run metadata that already exists — the
    presence or absence of Shadow proposals across the retained history is the evidence, and it is
@@ -963,6 +967,12 @@ rules stop changing, and the first consumers are the single-run repair routes an
 both of which come before IC8. AM15 is not a prerequisite for the round, and the open cut-changing
 items in [video §4.1f row 3](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#41f-making-the-next-round-the-last-review-2026-11-10)
 are built in the planner as it stands.
+
+**Recounted 2026-12-23** (`2fafc49cf`): the planner is 6,018 lines with 159 methods and 62 `app()` lookups, up from 3,779
+lines on 11-11. The corpus-wide round closed on 9 December without AM15.0, and one re-cut batch is still to come
+([video §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22)).
+**Proposed, not decided (AM-D5):** AM15.0 and AM15.1 before that batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), AM15.2–AM15.7 after it and before
+weekly take-over ([#1431](https://github.com/GarethClarridge/crockenhill/issues/1431)). Nothing in AM15 lands while the batch runs.
 
 **Who benefits:** whoever adds or changes a cut rule, and the operator who waits for the suite.
 **Observable improvement:** a new edge rule is one class, one line in an ordered list and its test.
