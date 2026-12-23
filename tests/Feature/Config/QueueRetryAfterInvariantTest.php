@@ -67,4 +67,33 @@ class QueueRetryAfterInvariantTest extends TestCase
             );
         }
     }
+
+    /**
+     * Only Redis has workers. The database and Beanstalkd connections cannot be
+     * removed, because the framework merges its own definitions back in with a
+     * 90 second `retry_after`, so they are held to the same rule.
+     */
+    #[Test]
+    public function no_connection_releases_a_job_before_a_production_worker_would_stop_it(): void
+    {
+        $defaults = (array) config('horizon.defaults');
+        $timeouts = [];
+
+        foreach ((array) config('horizon.environments.production') as $supervisor => $overrides) {
+            $options = array_merge((array) ($defaults[$supervisor] ?? []), (array) $overrides);
+            $timeouts[] = (int) ($options['timeout'] ?? 0);
+        }
+
+        $connections = array_filter(
+            (array) config('queue.connections'),
+            static fn (array $connection): bool => array_key_exists('retry_after', $connection),
+        );
+
+        $this->assertEqualsCanonicalizing(['database', 'beanstalkd', 'redis'], array_keys($connections));
+        $this->assertNotEmpty($timeouts);
+
+        foreach ($connections as $name => $connection) {
+            $this->assertGreaterThan(max($timeouts), (int) $connection['retry_after'], "queue.connections.{$name}.retry_after");
+        }
+    }
 }
