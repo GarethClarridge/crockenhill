@@ -72,7 +72,8 @@ final class DeployScriptSandbox
             ['bash', $this->projectRoot.'/'.$script, ...$arguments],
             $this->root,
             [
-                'PATH' => $this->projectRoot.'/tests/Fixtures/Deploy/bin:'.getenv('PATH'),
+                'PATH' => $this->projectRoot.'/tests/Fixtures/Deploy/bin:'.getenv('PATH')
+                    .':'.$this->projectRoot.'/tests/Fixtures/Deploy/bin-fallback',
                 'FAKE_DOCKER_LOG' => $this->log,
                 'FAKE_APP_ROOT' => $this->appRoot,
                 'FAKE_STATE_DIR' => $this->stateDir,

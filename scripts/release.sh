@@ -19,6 +19,8 @@
 #                   checks pass, so a failed candidate never becomes known good
 #   hold            placed by the operator while a historic batch is open; its
 #                   presence refuses every release, and its text says why
+#   lock            locked while a deploy or rollback runs, so that a second one is
+#                   refused. The file stays; deleting it would let two overlap
 #   logs/           the last five outgoing containers' logs, which Docker
 #                   deletes with the container
 #
@@ -49,7 +51,9 @@ target_digest=''
 known_good_file="$RELEASE_STATE_DIR/known-good.env"
 attempted_file="$RELEASE_STATE_DIR/attempted.env"
 hold_file="$RELEASE_STATE_DIR/hold"
+lock_file="$RELEASE_STATE_DIR/lock"
 held=''
+locked_out=''
 dependency_ids_before=''
 
 CURRENT_SHA=''
@@ -64,6 +68,13 @@ log() {
 die() {
   printf 'ERROR: %s\n' "$*" >&2
   exit 1
+}
+
+# Every Docker command goes through here, without the release lock (descriptor 9): one
+# that outlived this script would otherwise keep it. `env` makes it a plain program,
+# because a function or builtin can leave a copy of the descriptor open.
+docker() {
+  env docker "$@" 9<&-
 }
 
 # docker-compose.prod.yml requires APP_IMAGE_DIGEST and RELEASE_SHA, and Compose
@@ -105,6 +116,12 @@ report_failure() {
   if [ -n "$held" ]; then
     printf '\nRelease held (%s %s). The running release was not changed.\n' "$mode" "${target_sha:-?}" >&2
     printf '  Remove %s when the batch is finished, then re-run this workflow.\n' "$hold_file" >&2
+    return 0
+  fi
+
+  # What is running now is the other command's business, and so is recovering it.
+  if [ -n "$locked_out" ]; then
+    printf '\nThis %s changed nothing. Wait for the other one to finish, then check whether this is still needed.\n' "$mode" >&2
     return 0
   fi
 
@@ -232,6 +249,21 @@ seed_known_good() {
 # Preconditions
 # ---------------------------------------------------------------------------
 
+# GitHub runs one production job at a time, but it cannot see a release started by
+# hand on the server, or one still going there after its job was cut off. The lock
+# belongs to descriptor 9, so it ends with this script however that ends. It is
+# opened for reading because the file may belong to another user.
+take_release_lock() {
+  mkdir -p "$RELEASE_STATE_DIR"
+  [ -e "$lock_file" ] || : >"$lock_file"
+  exec 9<"$lock_file"
+
+  if ! flock -n 9; then
+    locked_out=1
+    die "Another release or rollback is running on this server (lock: $lock_file)."
+  fi
+}
+
 # A historic batch can only be published by the release it was prepared on, so a
 # release in the middle of one strands it. A rollback may still be needed to
 # keep the site up; a deploy never is.
@@ -269,7 +301,7 @@ check_compose_file() {
   actual="$(sha256sum "$COMPOSE_FILE" | cut -d' ' -f1)"
 
   if [ "$actual" != "$APPROVED_COMPOSE_SHA256" ]; then
-    die "$COMPOSE_FILE on this host (sha256 $actual) is not the approved file ($APPROVED_COMPOSE_SHA256). Stage the approved file by hand (docs/operations/production.md, 'Changing infrastructure') before releasing."
+    die "$COMPOSE_FILE on this host (sha256 $actual) is not the approved file ($APPROVED_COMPOSE_SHA256). Stage the approved file by hand (docs/operations/production.md, 'Changing infrastructure') before releasing or rolling back."
   fi
 
   compose config --quiet >/dev/null || die "$COMPOSE_FILE does not validate."
@@ -399,16 +431,20 @@ backup_database() {
   log "Backing up the database to $backup_file."
 
   # A consistent InnoDB snapshot that takes no table locks, written to a
-  # .partial name and only renamed once mysqldump, gzip -t and a non-empty
-  # check have all passed. Any failure stops the release before migrations.
+  # .partial name and only renamed once mysqldump and gzip -t have passed and the
+  # dump ends with mysqldump's own closing line, which a dump cut short lacks even
+  # when every command reports success. `tail` reads to the end, so gzip never
+  # meets a closed pipe. Any failure stops the release before migrations.
   local partial="${backup_file}.partial"
   mkdir -p "$(dirname "$backup_file")"
+  rm -f "$partial"
 
-  if ! {
+  if ! (
+    umask 077
     compose exec -T -e MYSQL_PWD="$DB_PASSWORD" mysql \
       mysqldump --single-transaction --quick --skip-lock-tables --no-tablespaces --set-gtid-purged=OFF \
       --triggers --hex-blob -u"$DB_USERNAME" "$DB_DATABASE" | gzip >"$partial"
-  } || ! gzip -t "$partial" || [ "$(gzip -dc "$partial" | wc -c)" -eq 0 ]; then
+  ) || ! gzip -t "$partial" || [[ "$(gzip -dc "$partial" | tail -n 1)" != '-- Dump completed'* ]]; then
     rm -f "$partial"
     die "The database backup failed; nothing was migrated."
   fi
@@ -482,7 +518,7 @@ after_swap() {
 }
 
 smoke() {
-  CANARY_BASE_URL="$APP_URL" "$SMOKE_SCRIPT"
+  CANARY_BASE_URL="$APP_URL" "$SMOKE_SCRIPT" 9<&-
 }
 
 promote() {
@@ -505,12 +541,12 @@ promote() {
 common_preflight() {
   check_release_hold
   load_env_file
+  # Before the checks below, so that a refusal can name the recovery target.
+  load_known_good
   check_compose_file
   check_dependency_health
   dependency_ids_before="$(dependency_container_ids)"
-  mkdir -p "$RELEASE_STATE_DIR"
   seed_known_good
-  load_known_good
   log "Running dependency images:"
   compose images mysql redis caddy || true
 }
@@ -627,10 +663,12 @@ main() {
   shift || true
 
   case "$mode" in
-    deploy) deploy_command "$@" ;;
-    rollback) rollback_command "$@" ;;
+    deploy | rollback) ;;
     *) die "Usage: release.sh deploy <git-sha> <sha256:digest> <backup-file> | rollback [target]" ;;
   esac
+
+  take_release_lock
+  "${mode}_command" "$@"
 }
 
 main "$@"
