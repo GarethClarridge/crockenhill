@@ -7,18 +7,12 @@ they touch `.env.production` or production data rather than the repository.
 it begins with the speaker-identification items and should be added to as further
 deploy-time actions arise. Tick items off here when they are done, with the date.
 
-**2026-12-22 — production hold lifted.** The observation of the six published evenings passed. Push
-in two steps, so a fault is easier to trace. Before each one, save the container's logs and the
-unmounted import folders if they hold anything new, because a deploy deletes them.
-
-1. **Done 22 December, 23:14 UTC:** `e52ad2ac6` is live and healthy. Its seven pull requests are
-   marked merged.
-2. The tip of local `master`, once the operator says go. It adds the 22 December changes
-   to how sermons are cut, the CommonMark security fix (#1395), Symfony 8 mail and HTTP (#1377,
-   #1378), Bible parser 3.0 (#1379), and Laravel 13.49 with the other package updates (#1376,
-   #1385). At `895b156f5` the full suite (13,325 tests, one skipped), Dusk (76) and PHPStan
-   passed. No migration, Compose or Dockerfile change. Afterwards check that a real email
-   arrives: tests only prove the Mailgun sender can be built.
+**2026-12-22 — both held pushes are live.** The observation of the six published evenings passed and
+the hold is lifted. `e52ad2ac6` went live at 23:14 UTC and `9b9dc9cba` at 23:47 UTC. The second brought
+the 22 December changes to how sermons are cut, the CommonMark security fix, Symfony 8 mail and HTTP,
+Bible parser 3.0 and Laravel 13.49. After each one, 34 routes and 36 delivery and privacy checks
+passed, with no 5xx response. **Production cannot send email**: see
+[action 15](#15-get-the-live-site-sending-email-again-1437).
 
 Keep series thumbnails (#1383) off `master` until its new Compose file is on the production
 host. The deploy refuses a host file that does not match `docker/production/compose.sha256`, so
@@ -514,11 +508,101 @@ Do this when no recording is being processed. Check each size again first.
    ```
 
 4. **An unused volume.** `docker volume rm crockenhill_app-transcripts` (empty, and the site no longer uses it).
-5. **Settings nothing reads.** Remove `CACHE_PREFIX`, `QUEUE_WORKER_MEMORY` and `OPENAI_MODEL` from
-   `.env.production`. Sermon analysis reads `ANALYSIS_MODEL`, which is not set, so it uses the default
-   `gpt-5.6-luna` and not the `gpt-5.6-sol` that `OPENAI_MODEL` names. Set `ANALYSIS_MODEL` if that is not
-   what is wanted. The four `MYSQL_*` lines are not needed either, because Compose sets them from the
-   `DB_*` ones. Leave those until MySQL is next changed (#1388), since removing them changes its container.
+5. **Settings nothing reads.** Remove `QUEUE_WORKER_MEMORY` and `OPENAI_MODEL` from `.env.production`.
+   **Keep `CACHE_PREFIX`:** `config/cache.php` reads it, so removing it changes the name of every cached
+   entry, and would probably sign everyone out. Sermon analysis reads `ANALYSIS_MODEL`, which is not set,
+   so it uses the default `gpt-5.6-luna`. That is the model wanted, so nothing needs setting. The four
+   `MYSQL_*` lines are not needed either, because Compose sets them from the `DB_*` ones. Leave those until
+   MySQL is next changed (#1388), since removing them changes its container.
+
+---
+
+## 15. Get the live site sending email again (#1437)
+
+**Status:** not started, set aside by the operator on 23 December 2026 · **Urgency:** health and backup
+alerts, failed-processing warnings, account confirmation and password resets all depend on it
+
+Mailgun refuses every message with `Forbidden (code 401)`. The log holds about 4,300 refusals from
+11 June 2026 on, nearly all of them hourly health alerts and a few from sign-up. The last website
+email known to have arrived was on 1 March. A test on 23 December failed the same way, so the December
+package updates did not cause it. **Not known:** why Mailgun rejects the key. It may have been deleted
+or replaced, or limited to certain IP addresses.
+
+1. **Operator only.** In Mailgun's EU region, check the key's status and any IP restrictions, then
+   create a sending key for `mg.crockenhill.org`. Put it in `MAILGUN_SECRET` in `.env.production`.
+   Never paste it into a chat, an issue or this file.
+2. Save the container's Docker log, because the next step deletes it.
+3. Recreate only the app container so it reads the new value, then rebuild the cached settings.
+   Wait if a recording is being processed. The site is briefly unavailable.
+
+   ```bash
+   cd /srv/crockenhill
+   dc() { docker compose -f docker-compose.prod.yml --env-file .env.production --env-file releases/running.env "$@"; }
+   dc up -d --no-deps --force-recreate app
+   dc exec -T app php artisan optimize --except=views
+   set -a; . ./releases/running.env; set +a
+   ./scripts/post-deploy-smoke.sh
+   ```
+
+4. Send a password reset to your own account. The Bible request page does not exist on production, so
+   it cannot be used for this.
+
+   ```bash
+   dc exec -T -u www app php artisan tinker --execute 'dump(Illuminate\Support\Facades\Password::sendResetLink(["email" => "<your account email>"]));'
+   ```
+
+   `passwords.sent` means that Mailgun accepted it, and an error shows its refusal. `passwords.throttled`
+   means that one was asked for in the last minute.
+
+**Verify:** the email arrives, and "Email Delivery" on `/health` is green after the next check.
+
+**Before the key is replaced,** run step 4 once after the first release with the "Email Delivery" check.
+The check starts green and learns of this outage only when an email is next refused. The command records
+the refusal, and `/health` and the members home then show it within five minutes. `Mail::raw` would not
+be recorded.
+
+---
+
+## 16. Close the recordings that never finished (#1460)
+
+**Status:** not started · **Urgency:** low. Nothing is waiting for them
+
+Production had 26 `pending` and 8 `processing` recordings on 23 December 2026. Once the release with the
+"Unfinished Recordings" check is live, `/health` and the members home list the latest five and the total.
+They send no email, because they stopped long ago.
+
+Cancel them one at a time. Cancelling does not touch the sermon or its published files, but it does this:
+
+- It replaces the run's step and error message, which are the evidence of what went wrong.
+- **For a livestream, whole-service audio or auto-trimmed video it permanently deletes the run's working
+  files, including the original upload if it is still there.** `MEDIA_PAUSE_TEMP_FILE_CLEANUP` does not
+  prevent that. For other types it deletes nothing, but the six-hourly clean-up may then remove the
+  upload.
+
+1. **List them all.** This only reads. Leave out any that is still being processed, which `updated_at`
+   shows:
+
+   ```bash
+   cd /srv/crockenhill
+   dc() { docker compose -f docker-compose.prod.yml --env-file .env.production --env-file releases/running.env "$@"; }
+   dc exec -T -u www app php artisan tinker --execute 'App\Models\MediaProcessingLog::query()->notSuperseded()->whereNull("historic_import_operation_id")->whereIn("status", ["pending", "started", "processing"])->orderBy("id")->toBase()->get(["id", "status", "current_step", "created_at", "updated_at", "sermon_id"])->each(function ($run) { echo json_encode($run), PHP_EOL; });'
+   ```
+
+2. **Record the run, and keep the output:**
+
+   ```bash
+   dc exec -T -u www app php artisan tinker --execute 'dump(App\Models\MediaProcessingLog::findOrFail(<run number>)->only(["processing_id", "processing_type", "status", "current_step", "created_at", "updated_at", "sermon_id", "source_file_path"]));'
+   ```
+
+3. **Check that it is the right one.** A `pending` run whose step is `preparing`, with no
+   `source_file_path`, is a leftover from the upload form used before 16 February 2026, and has nothing to
+   lose. For a `processing` run, play its sermon on the site first. If `source_file_path` names a file that
+   is the only copy, copy it off the server.
+4. **Cancel it**, using the `processing_id` from step 2. Expect `success` to be `true`:
+
+   ```bash
+   dc exec -T -u www app php artisan tinker --execute 'dump(app(App\Services\Processing\UnifiedMediaProcessor::class)->cancel("<processing_id>"));'
+   ```
 
 ---
 

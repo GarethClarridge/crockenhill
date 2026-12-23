@@ -187,8 +187,8 @@ the window closed passed on 22 December (item 4 below).
    privacy checks passed again. As expected, that deploy removed `historic-staging`,
    `historic-import` and `historic-convergence` from the container, and the four historic workers
    wait until staging exists again. **Before the next batch,** make the folders persistent (IR4,
-   #1406) and put the saved convergence ledger and evidence back. What to push next is at the top
-   of [pending production actions](PROD-ACTIONS-PENDING.md).
+   #1406) and put the saved convergence ledger and evidence back. The second push
+   (`9b9dc9cba`) went live at 23:47 UTC and passed the same checks.
 
 #### Earlier readiness findings
 

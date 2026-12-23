@@ -66,6 +66,8 @@ class HealthEndpointTest extends TestCase
             'Horizon',
             'Temp Disk Space',
             'Scheduled Tasks',
+            'Unfinished Recordings',
+            'Email Delivery',
             'Schedule',
             'Route Canaries',
         ] as $label) {

@@ -260,7 +260,9 @@ class LivestreamSegmentationServiceTest extends TestCase
             ->andReturn((new ProcessingPipelineBuilder)->serviceAudioChainJobClasses());
         $dummyLog = MediaProcessingLog::factory()->audio()->pending()->make();
         $this->pipelineBuilder->shouldReceive('buildLivestreamParallelJobs')->andReturn([new CleanupTemporaryFiles($dummyLog)]);
-        $this->pipelineBuilder->shouldReceive('buildLivestreamChainJobs')->andReturn([new CleanupTemporaryFiles($dummyLog)]);
+        // The whole chain: a retry resumes partway along it, so a shorter one leaves nothing to dispatch.
+        $this->pipelineBuilder->shouldReceive('buildLivestreamChainJobs')
+            ->andReturnUsing(fn (MediaProcessingLog $log, bool $resuming = false): array => (new ProcessingPipelineBuilder)->buildLivestreamChainJobs($log, $resuming));
 
         $this->assertSame('pending', $this->service->retryProcessing('retry-audio-service')->status);
     }

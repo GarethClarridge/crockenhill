@@ -24,6 +24,17 @@
           </div>
         </div>
 
+        @if (($websiteProblems ?? []) !== [])
+        <x-alert type="warning" title="Something on the website needs fixing">
+          <ul class="mt-1 list-disc space-y-1 pl-5 break-words">
+            @foreach ($websiteProblems as $problem)
+            <li>{{ $problem }}</li>
+            @endforeach
+          </ul>
+          <p class="mt-2"><a href="{{ route('health') }}" class="font-semibold underline">See every check</a></p>
+        </x-alert>
+        @endif
+
         {{-- Sermons Section --}}
         @if (auth()->user()?->canAccessAdmin())
         <div class="rounded-lg shadow bg-white border border-gray-300 overflow-hidden">
