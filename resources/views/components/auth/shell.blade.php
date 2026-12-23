@@ -3,9 +3,14 @@
     'description' => null,
 ])
 
-@push('title'){{ $heading }}@endpush
+{{-- Pushed raw: the layout escapes both once. An empty string must never be pushed: Laravel reads it as the start of a block. --}}
+@if (filled($heading))
+@push('title', $heading)
+@endif
 
-@push('meta_description'){{ $description ?? $heading }}@endpush
+@if (filled($description ?? $heading))
+@push('meta_description', $description ?? $heading)
+@endif
 
 <main id="main-content" class="mb-3" tabindex="-1">
 

@@ -1,8 +1,6 @@
 @extends('layouts.main')
 
-@section('title')
-Church
-@stop
+@push('title', 'Church')
 
 @section('meta_description', 'Learn about Crockenhill Baptist Church - who we are, when we meet, and what kind of church we are. An independent evangelical Baptist church in Kent.')
 

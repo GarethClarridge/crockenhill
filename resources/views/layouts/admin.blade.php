@@ -1,8 +1,7 @@
 @extends('layouts.main')
 
-@section('title')
-{{ $title ?? $heading ?? 'Admin' }}
-@stop
+{{-- Pushed raw: the main layout escapes it once. An empty string must never be pushed: Laravel reads it as the start of a block. --}}
+@push('title', ($title ?? $heading ?? null) ?: 'Admin')
 
 @section('content')
 <main id="main-content" class="mb-3" tabindex="-1">

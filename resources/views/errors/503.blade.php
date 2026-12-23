@@ -1,6 +1,6 @@
 @extends('layouts.main')
 
-@section('title', 'Be back soon')
+@push('title', 'Be back soon')
 
 @section('meta_description', 'The site is temporarily unavailable for maintenance.')
 

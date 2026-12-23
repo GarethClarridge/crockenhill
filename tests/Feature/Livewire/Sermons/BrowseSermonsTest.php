@@ -4,20 +4,24 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Livewire\Sermons;
 
+use App\Enums\TalkType;
 use App\Livewire\Sermons\BrowseSermons;
 use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Models\SermonScriptureFilter;
+use App\Models\User;
 use App\Services\Scripture\SermonScriptureFilterIndexService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Concerns\ReadsDocumentHead;
 use Tests\TestCase;
 
 class BrowseSermonsTest extends TestCase
 {
+    use ReadsDocumentHead;
     use RefreshDatabase;
 
     private SermonScriptureFilterIndexService $indexService;
@@ -83,7 +87,43 @@ class BrowseSermonsTest extends TestCase
 
         Livewire::test(BrowseSermons::class)
             ->call('gotoPage', 2)
-            ->assertDispatched('sermon-filters-updated');
+            ->assertDispatched('document-head-updated');
+    }
+
+    #[Test]
+    public function every_change_sends_the_head_a_fresh_visit_would_get(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $preacher = Preacher::factory()->create(['name' => 'Peter O\'Test']);
+        Sermon::factory()->count(25)->create(['preacher_id' => $preacher->id, 'series' => 'Law & "Grace"']);
+        Sermon::factory()->create(['content_type' => TalkType::ChildrensTalk]);
+        $filtered = ['preacher' => $preacher->id, 'series' => 'Law & "Grace"'];
+
+        $component = Livewire::test(BrowseSermons::class);
+        $steps = [
+            'series' => [fn () => $component->set('seriesFilter', 'Law & "Grace"'), ['series' => 'Law & "Grace"']],
+            'preacher' => [fn () => $component->set('preacherFilter', $preacher->id), $filtered],
+            'next page' => [fn () => $component->call('gotoPage', 2), [...$filtered, 'page' => 2]],
+            // The browser's Back and Forward buttons write the page straight into the paginator.
+            'back' => [fn () => $component->set('paginators.page', 1), $filtered],
+            'forward' => [fn () => $component->set('paginators.page', '2'), [...$filtered, 'page' => 2]],
+            'back again' => [fn () => $component->set('paginators.page', '1'), $filtered],
+            'one filter removed' => [fn () => $component->call('removeFilter', 'series'), ['preacher' => $preacher->id]],
+            'two changes at once' => [fn () => $component->set(['preacherFilter' => null, 'seriesFilter' => 'Law & "Grace"']), ['series' => 'Law & "Grace"']],
+            'cleared' => [fn () => $component->call('clearFilters'), []],
+            'members-only type' => [fn () => $component->call('selectType', 'childrens_talk'), ['type' => 'childrens_talk']],
+        ];
+
+        foreach ($steps as $step => [$change, $query]) {
+            $change();
+            $this->assertSame(
+                [$this->documentHead((string) $this->get(route('sermons.index', $query))->getContent())],
+                $this->sentHeads($component),
+                "After: {$step}",
+            );
+        }
+
+        $this->assertSame('noindex', $this->sentHeads($component)[0]['robots']);
     }
 
     #[Test]

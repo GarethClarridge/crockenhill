@@ -429,6 +429,18 @@ class SermonPagesTest extends TestCase
     }
 
     #[Test]
+    public function the_series_list_shows_special_characters_in_a_name_once(): void
+    {
+        Sermon::factory()->create(['series' => 'Mothers\' "Day" & more']);
+
+        $this->get(route('sermons.series'))
+            ->assertOk()
+            ->assertSeeText('Mothers\' "Day" & more')
+            ->assertDontSee('&amp;#039;', false)
+            ->assertDontSee('&amp;amp;', false);
+    }
+
+    #[Test]
     public function sermon_index_renders_correctly_when_preacher_list_is_served_from_cache(): void
     {
         $preacher = Preacher::factory()->create(['name' => 'Cached Preacher', 'is_active' => true]);

@@ -8,6 +8,7 @@ use App\Enums\TalkType;
 use App\Models\Preacher;
 use App\Models\Sermon;
 use App\Presenters\SermonViewPresenter;
+use App\Seo\DocumentHead;
 use App\Seo\SermonArchiveSeoPresenter;
 use App\Seo\SermonItemListPresenter;
 use App\Services\Public\PreacherListCache;
@@ -74,7 +75,6 @@ class BrowseSermons extends Component
         $this->typeFilter = $this->accessibleType($this->typeFilter)->value;
         $this->reset(['bookFilter', 'chapterFilter', 'preacherFilter', 'seriesFilter']);
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
     }
 
     public function selectType(string $type): void
@@ -118,30 +118,21 @@ class BrowseSermons extends Component
     {
         $this->chapterFilter = null;
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
     }
 
     public function updatedChapterFilter(): void
     {
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
     }
 
     public function updatedPreacherFilter(): void
     {
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
     }
 
     public function updatedSeriesFilter(): void
     {
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
-    }
-
-    public function updatedPage(): void
-    {
-        $this->dispatchMetadataUpdate();
     }
 
     public function clearFilters(): void
@@ -154,7 +145,6 @@ class BrowseSermons extends Component
         ]);
 
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
     }
 
     public function removeFilter(string $filter): void
@@ -171,28 +161,15 @@ class BrowseSermons extends Component
         }
 
         $this->resetPage();
-        $this->dispatchMetadataUpdate();
-    }
-
-    private function dispatchMetadataUpdate(): void
-    {
-        // Livewire memoizes computed properties for the whole request. Several
-        // filter updates can arrive in one round trip, so bust the SEO cache
-        // before reading it or a later hook would dispatch an earlier hook's
-        // metadata.
-        unset($this->seoTitle, $this->seoDescription, $this->seoCanonical);
-
-        $this->dispatch('sermon-filters-updated', [
-            'title' => $this->seoTitle,
-            'description' => $this->seoDescription,
-            'canonical' => $this->seoCanonical,
-        ]);
     }
 
     public function render(BibleCanon $bibleCanon): View
     {
         $preacherOptions = $this->preacherOptions;
         $seriesOptions = $this->seriesOptions;
+        $sermons = $this->sermons;
+
+        $this->sendDocumentHead();
 
         return view('livewire.sermons.browse-sermons', [
             'bookOptions' => $bibleCanon->bookOptions($this->enabledBooks),
@@ -202,11 +179,26 @@ class BrowseSermons extends Component
             'preacherOptions' => $preacherOptions,
             'seriesOptions' => $seriesOptions,
             'activeFilterLabels' => $this->activeFilterLabels($preacherOptions, $seriesOptions),
-            'sermons' => $this->sermons,
+            'sermons' => $sermons,
             'hasActiveFilters' => $this->hasActiveFilters(),
             'talkType' => $this->talkType(),
             'typeOptions' => $this->accessibleTypes(),
         ]);
+    }
+
+    /**
+     * Sent from render(), after the page number is settled, so every way of changing
+     * the listing (the browser's Back button included) sends the final state once.
+     */
+    private function sendDocumentHead(): void
+    {
+        $this->dispatch(
+            DocumentHead::UPDATED_EVENT,
+            title: DocumentHead::fullTitle($this->seoTitle),
+            description: $this->seoDescription,
+            canonical: $this->seoCanonical,
+            robots: app(SermonArchiveSeoPresenter::class)->robots($this->talkType()),
+        );
     }
 
     public function hasActiveFilters(): bool

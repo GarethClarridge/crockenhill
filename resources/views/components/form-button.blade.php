@@ -32,7 +32,8 @@ $target = $attributes->get('wire:target', $wireClick ?: $wireSubmit);
 $filteredAttributes = $attributes->except(['wire:target']);
 
 if ($slot->isEmpty() && $attributes->has('aria-label') && !$attributes->has('title')) {
-    $filteredAttributes = $filteredAttributes->merge(['title' => $attributes->get('aria-label')]);
+    // Everything in the attribute bag is already escaped, so it is not escaped again.
+    $filteredAttributes = $filteredAttributes->merge(['title' => $attributes->get('aria-label')], escape: false);
 }
 @endphp
 
