@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Presenters;
 
 use App\Enums\SermonService;
+use App\Enums\TalkType;
 use App\Models\Preacher;
 use App\Seo\SermonArchiveSeoPresenter;
 use App\Services\Public\PreacherListCache;
@@ -298,5 +299,46 @@ class SermonArchiveSeoPresenterTest extends TestCase
             'Listen to recent Other sermons from Crockenhill Baptist Church.',
             $this->presenter->serviceDescription(SermonService::Other, 'other')
         );
+    }
+
+    #[Test]
+    public function a_search_is_described_but_left_out_of_the_canonical_address(): void
+    {
+        $filters = ['book' => 'John', 'chapter' => 3, 'preacherId' => null, 'series' => null, 'q' => '  living   water '];
+
+        $this->assertSame('living water | John 3 | Sermons', $this->presenter->title($filters));
+        $this->assertSame(
+            "Watch or listen to Bible-based sermons matching 'living water' on John 3 from Crockenhill Baptist Church. Explore recent teaching from our morning and evening services.",
+            $this->presenter->description($filters),
+        );
+        $this->assertSame(route('sermons.index', ['book' => 'John', 'chapter' => 3, 'page' => 2]), $this->presenter->canonical($filters, 2));
+    }
+
+    #[Test]
+    public function a_search_for_zero_counts_and_one_of_spaces_does_not(): void
+    {
+        $filters = ['book' => null, 'chapter' => null, 'preacherId' => null, 'series' => null];
+
+        $this->assertSame('0 | Sermons', $this->presenter->title([...$filters, 'q' => '0']));
+        $this->assertSame('Sermons', $this->presenter->title([...$filters, 'q' => '  ']));
+        $this->assertSame($this->presenter->description($filters), $this->presenter->description([...$filters, 'q' => '  ']));
+    }
+
+    #[Test]
+    public function search_engines_are_told_not_to_list_search_results(): void
+    {
+        $this->assertSame('noindex, follow', $this->presenter->robots(search: 'grace'));
+        $this->assertSame('max-image-preview:large', $this->presenter->robots(search: '  '));
+        $this->assertSame('max-image-preview:large', $this->presenter->robots());
+        $this->assertSame('noindex', $this->presenter->robots(TalkType::ChildrensTalk, 'grace'));
+    }
+
+    #[Test]
+    public function a_search_does_not_describe_a_type_it_does_not_cover(): void
+    {
+        $filters = ['book' => null, 'chapter' => null, 'preacherId' => null, 'series' => null, 'q' => 'grace'];
+
+        $this->assertSame('Family Talks', $this->presenter->title($filters, 1, TalkType::ChildrensTalk));
+        $this->assertStringNotContainsString('grace', $this->presenter->description($filters, 1, TalkType::ChildrensTalk));
     }
 }

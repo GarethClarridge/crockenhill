@@ -22,6 +22,9 @@ final class DocumentHead
     /** Kept out of search engines: the page is for signed-in members. */
     public const string MEMBERS_ONLY_ROBOTS = 'noindex';
 
+    /** Search results are not worth listing, but the pages they link to are. */
+    public const string SEARCH_RESULTS_ROBOTS = 'noindex, follow';
+
     public const string UPDATED_EVENT = 'document-head-updated';
 
     /**
