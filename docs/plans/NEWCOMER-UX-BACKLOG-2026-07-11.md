@@ -104,6 +104,9 @@ person, entrance, or activity.
 
 ### Independent slice — repair related-page relevance (O19)
 
+**Built ([#1369](https://github.com/GarethClarridge/crockenhill/issues/1369)).**
+`RelatedPagePresenter::forVisitors()` holds the rules. Members' and admin pages still vary.
+
 Deliver **O19** against the settled `RelatedPagePresenter` seam. Define deterministic selection
 rules that exclude legal/policy noise from ordinary visitor journeys, avoid stale
 seasonal recommendations, suppress repeated title/description copy, and use human card labels.

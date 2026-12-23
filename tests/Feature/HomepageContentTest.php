@@ -29,8 +29,8 @@ class HomepageContentTest extends TestCase
         $response->assertSee('Welcome');
         $response->assertSee('is a friendly, Bible-teaching church in the village of Crockenhill');
         $response->assertDontSee('is friendly, Bible teaching church in');
-        $response->assertSee('Learn about Sunday evenings');
-        $response->assertSee('Learn about Bible study');
+        $response->assertSee('href="/community/sunday-evenings"', false);
+        $response->assertSee('href="/community/bible-study"', false);
         $response->assertSee('Explore the good news about Jesus');
     }
 
@@ -59,7 +59,7 @@ class HomepageContentTest extends TestCase
 
         $content = (string) $response->getContent();
 
-        $this->assertGreaterThanOrEqual(2, substr_count($content, 'Learn about '));
+        $this->assertGreaterThanOrEqual(2, substr_count($content, 'Find out more'));
     }
 
     private function ensureHomepageCtaPagesExist(): void

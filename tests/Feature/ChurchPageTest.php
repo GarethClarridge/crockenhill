@@ -77,7 +77,22 @@ class ChurchPageTest extends TestCase
         $content = $response->getContent();
         $relatedPagesSection = strstr($content, 'data-testid="related-pages"');
 
-        $this->assertStringNotContainsString('Learn about Privacy notice', $relatedPagesSection ?: '');
-        $this->assertStringContainsString('Learn about Other church page', $relatedPagesSection ?: '');
+        $relatedPagesSection = (string) strstr((string) $relatedPagesSection, 'Our policies', true);
+
+        $this->assertStringNotContainsString('href="/church/privacy-notice"', $relatedPagesSection);
+        $this->assertStringContainsString('href="/church/other-page"', $relatedPagesSection);
+    }
+
+    #[Test]
+    public function it_does_not_offer_policies_as_related_pages_on_the_church_landing_page(): void
+    {
+        Page::factory()->create(['slug' => 'data-protection-policy', 'area' => PageArea::Church, 'admin' => 'no']);
+        Page::factory()->create(['slug' => 'other-page', 'area' => PageArea::Church, 'admin' => 'no']);
+
+        $content = (string) $this->get('/church')->assertOk()->getContent();
+        $relatedPagesSection = (string) strstr((string) strstr($content, 'data-testid="related-pages"'), 'Our policies', true);
+
+        $this->assertStringContainsString('href="/church/other-page"', $relatedPagesSection);
+        $this->assertStringNotContainsString('href="/church/data-protection-policy"', $relatedPagesSection);
     }
 }

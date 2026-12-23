@@ -9,6 +9,7 @@ use App\Enums\SermonService;
 use App\Models\Page;
 use App\Models\Sermon;
 use App\Models\User;
+use App\Presenters\PageCardPresenter;
 use App\Presenters\RelatedPagePresenter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\View;
@@ -251,9 +252,28 @@ class ViewComposerTest extends TestCase
             'page' => $page,
         ])->render();
 
-        $this->assertStringContainsString('Learn about Sunday Evenings', $view);
+        $this->assertStringContainsString('Find out more', $view);
         $this->assertStringContainsString('bg-[linear-gradient(120deg,var(--color-cbc-teal)_0%,var(--color-cbc-teal-dark)_55%,#0e3a3c_100%)]', $view);
         $this->assertStringContainsString('justify-between', $view);
+    }
+
+    #[Test]
+    public function it_does_not_repeat_the_heading_as_a_page_card_description(): void
+    {
+        $page = Page::factory()->create([
+            'slug' => 'view-composer-repeated-card',
+            'heading' => 'Quiet Garden',
+            'description' => 'quiet garden. ',
+            'area' => PageArea::Community,
+        ]);
+
+        $view = View::make('components.page-card', [
+            'page' => app(PageCardPresenter::class)->present($page),
+        ])->render();
+
+        $this->assertStringContainsString('Quiet Garden', $view);
+        $this->assertStringNotContainsStringIgnoringCase('quiet garden.', $view);
+        $this->assertStringNotContainsString('<p class=', $view);
     }
 
     #[Test]
