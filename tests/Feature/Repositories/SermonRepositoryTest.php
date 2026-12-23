@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Repositories;
 
+use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\TalkType;
 use App\Models\Preacher;
+use App\Models\ScripturePassage;
 use App\Models\Sermon;
 use App\Models\SermonScriptureFilter;
 use App\Services\Public\SermonRepository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -249,5 +252,158 @@ class SermonRepositoryTest extends TestCase
         // Verify the cache is serving the result: a second call without DB changes returns identical data.
         $cached = $this->repository->getSeriesForDisplay();
         $this->assertSame($result, $cached, 'Second call should return the cached series list');
+    }
+
+    // ── Public Search ────────────────────────────────────────────────────────
+
+    /**
+     * The rule that matters most: a search narrows the public archive and never widens it.
+     */
+    #[Test]
+    #[DataProvider('searchableFields')]
+    public function search_never_returns_unreleased_or_other_types(string $field): void
+    {
+        $matching = $this->attributesMatchingZebraIn($field);
+        $published = $this->searchableSermon([...$matching, 'slug' => 'published']);
+        $this->searchableSermon([...$matching, 'slug' => 'quarantined', 'publication_state' => SermonPublicationState::Quarantined]);
+        $this->searchableSermon([...$matching, 'slug' => 'talk', 'content_type' => TalkType::ChildrensTalk]);
+        $this->searchableSermon(['slug' => 'no-match']);
+
+        $this->assertSame([$published->id], $this->search('zebra'));
+
+        // With a filter set as well, sharing that filter must not let them back in.
+        foreach (['quarantined', 'talk'] as $slug) {
+            Sermon::query()->where('slug', $slug)->update(['preacher_id' => $published->preacher_id, 'series' => $published->series]);
+        }
+
+        $this->assertSame([$published->id], $this->repository->publicBrowseQuery(
+            preacherId: $published->preacher_id,
+            series: $published->series,
+            q: 'zebra',
+        )->pluck('id')->all());
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function searchableFields(): iterable
+    {
+        yield 'title' => ['title'];
+        yield 'preacher as printed' => ['preacher'];
+        yield 'series' => ['series'];
+        yield 'reference' => ['reference'];
+        yield 'shown summary' => ['summary'];
+        yield 'preacher profile' => ['preacherProfile.name'];
+        yield 'passage as shown' => ['scripturePassage.display_reference'];
+        yield 'passage as stored' => ['scripturePassage.normalized_reference'];
+    }
+
+    #[Test]
+    public function a_match_on_a_hidden_summary_is_not_a_result(): void
+    {
+        $this->searchableSermon(['summary' => 'About a zebra.', 'show_summary' => false]);
+
+        $this->assertSame([], $this->search('zebra'));
+    }
+
+    #[Test]
+    public function every_word_must_match_but_not_in_the_same_place(): void
+    {
+        $both = $this->searchableSermon(['title' => 'A zebra', 'series' => 'Quokka studies']);
+        $this->searchableSermon(['title' => 'A zebra']);
+        $this->searchableSermon(['series' => 'Quokka studies']);
+
+        $this->assertSame([$both->id], $this->search('quokka ZEBRA'));
+        $this->assertSame([], $this->search('zebra quokka aardvark'));
+    }
+
+    #[Test]
+    public function an_empty_search_returns_the_whole_public_archive_newest_first(): void
+    {
+        $older = $this->searchableSermon(['date' => '2026-01-04']);
+        $newer = $this->searchableSermon(['date' => '2026-01-11']);
+
+        foreach ([null, '', '   '] as $q) {
+            $this->assertSame([$newer->id, $older->id], $this->search($q));
+        }
+    }
+
+    #[Test]
+    public function wildcards_match_only_themselves(): void
+    {
+        $percent = $this->searchableSermon(['title' => 'Give 100% today']);
+        $underscore = $this->searchableSermon(['title' => 'The snake_case text']);
+        $backslash = $this->searchableSermon(['title' => 'Either\\or']);
+        $this->searchableSermon(['title' => 'Give 1000 today']);
+
+        $this->assertSame([$percent->id], $this->search('100%'));
+        $this->assertSame([$underscore->id], $this->search('_'));
+        $this->assertSame([$backslash->id], $this->search('\\'));
+    }
+
+    #[Test]
+    public function either_apostrophe_finds_either_apostrophe(): void
+    {
+        $curly = $this->searchableSermon(['title' => 'God’s zebra', 'date' => '2026-01-04']);
+        $straight = $this->searchableSermon(['title' => "God's zebra", 'date' => '2026-01-11']);
+
+        $this->assertSame([$straight->id, $curly->id], $this->search("god's"));
+        $this->assertSame([$straight->id, $curly->id], $this->search('god’s'));
+    }
+
+    #[Test]
+    public function text_the_sermons_table_cannot_hold_finds_nothing_and_does_not_fail(): void
+    {
+        $this->searchableSermon(['title' => 'A zebra']);
+
+        $this->assertSame([], $this->search('zebra🦓'));
+        $this->assertSame([], $this->search('🦓'));
+        $this->assertSame([], $this->search("zebra\xFF"));
+    }
+
+    /** @return list<int> */
+    private function search(?string $q): array
+    {
+        return array_values($this->repository->publicBrowseQuery(q: $q)->pluck('id')->all());
+    }
+
+    /**
+     * A sermon whose every searched field is fixed, as the factory fills several at random.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function searchableSermon(array $attributes = []): Sermon
+    {
+        $attributes += [
+            'title' => 'Plain title',
+            'preacher' => 'Plain Preacher',
+            'preacher_id' => null,
+            'series' => 'Plain series',
+            'reference' => 'Ruth 1',
+            'scripture_passage_id' => null,
+            'summary' => 'Plain summary.',
+            'show_summary' => true,
+        ];
+        $sermon = Sermon::factory()->create($attributes);
+
+        // Saving copies the profile's name over the printed one, so a test of either would test both.
+        Sermon::query()->whereKey($sermon->id)->update(['preacher' => $attributes['preacher']]);
+
+        return $sermon->refresh();
+    }
+
+    /** @return array<string, mixed> */
+    private function attributesMatchingZebraIn(string $field): array
+    {
+        $preacher = Preacher::factory()->create(['name' => $field === 'preacherProfile.name' ? 'Zebra Smith' : 'Plain Preacher']);
+
+        return ['preacher_id' => $preacher->id] + match ($field) {
+            'preacherProfile.name' => [],
+            'scripturePassage.display_reference' => ['scripture_passage_id' => ScripturePassage::factory()->create([
+                'normalized_reference' => 'Ruth 1', 'display_reference' => 'Zebra 1',
+            ])->id],
+            'scripturePassage.normalized_reference' => ['scripture_passage_id' => ScripturePassage::factory()->create([
+                'normalized_reference' => 'Zebra 1', 'display_reference' => 'Ruth 1',
+            ])->id],
+            default => [$field => 'Zebra Crossing'],
+        };
     }
 }

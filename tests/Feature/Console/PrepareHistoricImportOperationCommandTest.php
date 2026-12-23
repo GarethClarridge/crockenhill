@@ -105,6 +105,30 @@ class PrepareHistoricImportOperationCommandTest extends TestCase
         $this->assertDatabaseCount('historic_import_operations', 0);
     }
 
+    #[Test]
+    public function a_production_target_refuses_evidence_that_root_captured(): void
+    {
+        $this->app['env'] = 'production';
+        $path = (string) tempnam(sys_get_temp_dir(), 'runtime-evidence');
+        file_put_contents($path, json_encode(['storage' => ['quarantine_verified_as' => 'root']], JSON_THROW_ON_ERROR));
+
+        try {
+            $this->artisan('historic-import:prepare-operation', [
+                'batch' => 'production-batch',
+                'plan-hash' => str_repeat('e', 64),
+                '--manifest' => ['historic_video='.str_repeat('f', 64)],
+                '--runtime-evidence' => $path,
+                '--deadline' => now()->addDay()->startOfSecond()->toIso8601String(),
+            ])
+                ->expectsOutputToContain('captured as root')
+                ->assertExitCode(1);
+        } finally {
+            unlink($path);
+        }
+
+        $this->assertDatabaseCount('historic_import_operations', 0);
+    }
+
     /**
      * Omission is deliberate; a typo is not. A named path that does not resolve must fail rather
      * than silently degrade into the rehearsal fallback.

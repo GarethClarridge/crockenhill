@@ -6,6 +6,7 @@ namespace Tests\Unit\Services\Import;
 
 use App\Services\Import\HistoricImportRuntimePreflight;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -46,11 +47,58 @@ class HistoricImportRuntimePreflightTest extends TestCase
         }
     }
 
+    #[Test]
+    public function it_refuses_storage_evidence_without_a_quarantine_round_trip(): void
+    {
+        $evidence = $this->evidence();
+        unset($evidence['storage']['quarantine_round_trip_verified']);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('quarantine');
+
+        (new HistoricImportRuntimePreflight)->fingerprint($evidence);
+    }
+
+    #[Test]
+    public function it_refuses_storage_evidence_that_does_not_say_who_proved_quarantine(): void
+    {
+        $evidence = $this->evidence();
+        unset($evidence['storage']['quarantine_verified_as']);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('which user');
+
+        (new HistoricImportRuntimePreflight)->fingerprint($evidence);
+    }
+
+    #[Test]
+    #[TestWith(['service_transcription'])]
+    #[TestWith(['sermon_transcription'])]
+    public function it_refuses_provider_evidence_without_both_transcription_providers(string $provider): void
+    {
+        $evidence = $this->evidence();
+        unset($evidence['providers'][$provider]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage($provider);
+
+        (new HistoricImportRuntimePreflight)->fingerprint($evidence);
+    }
+
+    #[Test]
+    public function evidence_from_an_earlier_contract_is_told_to_be_captured_again(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('capture it again');
+
+        (new HistoricImportRuntimePreflight)->fingerprint([...$this->evidence(), 'format' => 'crockenhill.historic-runtime.v1']);
+    }
+
     /** @return array<string, mixed> */
     private function evidence(): array
     {
         return [
-            'format' => 'crockenhill.historic-runtime.v1',
+            'format' => 'crockenhill.historic-runtime.v2',
             'commit' => str_repeat('a', 64),
             'image_digest' => 'registry.example/crockenhill@sha256:'.str_repeat('b', 64),
             'package_lock_sha256' => str_repeat('c', 64),
@@ -61,11 +109,19 @@ class HistoricImportRuntimePreflightTest extends TestCase
                 'production' => 'bucket-1/prefix',
                 'encryption_at_rest_verified' => true,
                 'encryption_in_transit_verified' => true,
+                'quarantine_round_trip_verified' => true,
+                'quarantine_verified_as' => 'www',
             ],
             'providers' => [
-                'transcription' => [
+                'service_transcription' => [
                     'service' => 'openai',
                     'model' => 'whisper-1',
+                    'credential_present' => true,
+                    'connectivity_verified' => true,
+                ],
+                'sermon_transcription' => [
+                    'service' => 'openai',
+                    'model' => 'gpt-4o-transcribe',
                     'credential_present' => true,
                     'connectivity_verified' => true,
                 ],

@@ -309,6 +309,7 @@ class ChurchServiceConvergenceAuditor
                     $this->portableAuditValue($this->mediaBindings->comparableGraph($this->mediaInventory->build($run), $plan->productionBinding)),
                     'media_graph',
                 ),
+                ...$this->mediaBindings->blankedFields($plan->productionBinding),
             ];
 
             if ($plan->classification !== HistoricImportClassification::AlreadyPresent->value) {

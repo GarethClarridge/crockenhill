@@ -17,11 +17,17 @@ class ProductionReleaseWorkflowTest extends TestCase
 {
     private const array GATES = ['static-analysis', 'pint', 'phpunit', 'dusk', 'build', 'smoke'];
 
+    /**
+     * IR7: Docker keeps the live view and the files keep the record. Scheduled and `exec` commands
+     * never reach Docker's log, and a release deletes that log with the container.
+     */
     #[Test]
-    public function production_processes_send_logs_to_bounded_docker_streams(): void
+    public function production_processes_send_logs_to_bounded_docker_streams_and_dated_files(): void
     {
         $app = $this->compose()['services']['app'];
-        $this->assertSame('errorlog', $app['environment']['LOG_CHANNEL'] ?? null);
+        $this->assertSame('stack', $app['environment']['LOG_CHANNEL'] ?? null);
+        $this->assertSame('errorlog,daily', $app['environment']['LOG_STACK'] ?? null);
+        $this->assertSame('30', $app['environment']['LOG_DAILY_DAYS'] ?? null);
         $this->assertSame('json-file', $app['logging']['driver']);
         $this->assertSame(['max-size' => '50m', 'max-file' => '3'], $app['logging']['options']);
         $this->assertContains('app-logs:/var/www/html/storage/logs', $app['volumes']);
@@ -140,6 +146,25 @@ class ProductionReleaseWorkflowTest extends TestCase
         }
 
         $this->assertSame('production', $this->workflow('rollback')['concurrency']['group']);
+    }
+
+    /** IR6: only a rollback may go ahead on a hold, and only when the operator ticks the box for that run. */
+    #[Test]
+    public function only_the_rollback_workflow_can_pass_a_hold_override(): void
+    {
+        $workflow = $this->workflow('rollback');
+        // An unquoted `on` is a boolean to YAML 1.1 parsers and a string to this one.
+        $input = ($workflow['on'] ?? $workflow[1])['workflow_dispatch']['inputs']['override_hold'];
+        $step = $this->step($workflow['jobs']['rollback'], 'Roll back');
+
+        $this->assertSame('boolean', $input['type']);
+        $this->assertFalse($input['default']);
+        $this->assertSame('${{ inputs.override_hold }}', $step['env']['RELEASE_HOLD_OVERRIDE']);
+        $this->assertContains('RELEASE_HOLD_OVERRIDE', explode(',', $step['with']['envs']));
+        $this->assertStringNotContainsString(
+            'RELEASE_HOLD_OVERRIDE',
+            (string) file_get_contents($this->path('.github/workflows/deploy.yml')),
+        );
     }
 
     /** @param array<string, mixed> $job */

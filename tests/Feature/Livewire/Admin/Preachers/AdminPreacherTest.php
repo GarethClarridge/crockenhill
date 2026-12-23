@@ -61,6 +61,18 @@ class AdminPreacherTest extends TestCase
     }
 
     #[Test]
+    public function the_buttons_beside_a_preacher_show_the_name_without_codes(): void
+    {
+        Preacher::factory()->create(['name' => "Sam O'Test"]);
+
+        $this->actingAs($this->admin);
+
+        Livewire::test(ListPreachers::class)
+            ->assertSee("Sam O'Test")
+            ->assertDontSeeHtml(['&amp;#039;', '\u0026#039;']);
+    }
+
+    #[Test]
     public function list_preachers_route_forbids_non_admins(): void
     {
         $user = User::factory()->create(['is_admin' => false]);

@@ -3,6 +3,7 @@
 @section('content')
 <x-page.shell
     :heading="$heading"
+    :title="$fullTitle"
     :description="$description ?? null"
     :metaDescription="$metaDescription ?? $description"
     :headingpicture="$headingpicture ?? null"
@@ -16,14 +17,14 @@
 >
     @push('meta_tags')
         <x-meta-tags
-            :title="$heading"
+            :title="$fullTitle"
             :description="$description"
             :canonical="$canonical_url"
             :image="asset('/images/headings/large/sermons.webp')"
             image-alt="Sermons at Crockenhill Baptist Church"
         />
         <x-schema.webpage
-            :heading="$heading"
+            :heading="$fullTitle"
             :description="$description"
             :image="asset('/images/headings/large/sermons.webp')"
             :canonical="$canonical_url"

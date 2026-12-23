@@ -24,9 +24,9 @@
 > **AM3 Delivery 1 landed on 2026-12-21 (`86aaca642`), before the first six-service apply, but logs
 > still do not outlast a release and scheduled command output is not captured.**
 > Historic FR-D7 accepted rotating logs as the operation record in place of Sentry, so the rounds
-> need logs that last through a round and its review. The first round saves them by hand
-> ([action 12](PROD-ACTIONS-PENDING.md#12-prepare-the-container-for-the-first-historic-batch)).
-> [Delivery 1b](#delivery-1b--keep-logs-through-a-release) must land before the next round.
+> need logs that last through a round and its review. The first round saved them by hand.
+> [Delivery 1b](#delivery-1b--keep-logs-through-a-release) is built (23 December, #1406) and must be
+> live before the next round.
 >
 > **Human authority required:** the maintainer must decide original-recording retention (AM-D1), normal
 > rollback policy (AM-D2), the supported runtime matrix (AM-D3), and whether live Shadow mode remains useful
@@ -46,7 +46,10 @@ listed have not started.
 |---|---|
 | AM2 | **Contradictions fixed.** The RMS subprocess limit (7,100 s) is below its job's timeout (7,200 s). Every overlap lock lasts longer than its job. `PipelineQueueSafetyTest` and `QueueRetryAfterInvariantTest` guard both. |
 | AM3 | **Delivery 1 landed 2026-12-21** (`86aaca642`). [Delivery 1b](#delivery-1b--keep-logs-through-a-release) must land before the second historic round; Delivery 2 is on hold. |
+| AM4a | **Delivered** ([#1429](https://github.com/GarethClarridge/crockenhill/issues/1429)). `MigrationSafetyTest` refuses new migrations that use app code, mix structure and data, or give no way back. It is a text check. |
 | AM4b | **Delivered by the [deployment plan](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) D5–D6.** Rollback accepts only recorded releases. The rehearsal is owed ([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372)). |
+| AM5 | **Both deliveries built 2026-12-23** ([#1410](https://github.com/GarethClarridge/crockenhill/issues/1410)). Every title reaches the main layout raw, through `@push('title', $title)`, and is escaped there once. `App\Seo\DocumentHead` names the one event, `resources/js/document-head.js` is the one updater, and each listing sends its whole head once from `render()`. Site Search will use the same event. |
+| AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
 | AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. Still open: the image builds on Node 26 while CI uses Node 22, the socket is still named `php8.4-fpm.sock`, and Caddy, MySQL and Redis float on major tags. |
 | AM15 | **Not started or scheduled.** The pipeline freeze that blocked it was lifted on 2026-12-22 (register G27). AM15.0's snapshot did not land before the last round, so it must come first. `CueSafeExtractionPlan.php` has grown to about 5,500 lines, so recount before starting. |
 
@@ -449,6 +452,13 @@ Docker at all:
 3. Write PHP, Nginx and supervisor output from the outgoing container to the host in
    `scripts/release.sh` before the swap, and keep a bounded number of those files.
 4. *Done when* a log line from each producer can still be read after a release and after a rollback.
+
+**Built 2026-12-23 on branch `claude/1406-b-import-safeguards` (#1406), not yet merged.** Steps 2 and 3.
+Of step 1, only the log channels are tested, not a scheduled or an `exec` command's own line:
+`LOG_STACK=errorlog,daily` with 30 days of files, and the last five outgoing containers' logs in
+`releases/logs/` on the host. The files have no size limit. Step 4 needs a production release and a
+rollback to show it. A rollback to a release older than this one sends Laravel's lines to a single
+`storage/logs/laravel.log` and not to Docker, because that release does not read `LOG_STACK`.
 
 ### Delivery 2 — verify rotation and contract the old mount
 

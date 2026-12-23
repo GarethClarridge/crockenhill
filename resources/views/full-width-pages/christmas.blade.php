@@ -9,7 +9,7 @@
     $names = ['Jesus', 'Immanuel', 'Son of the Most High', 'Prince of Peace', 'Mighty God'];
 @endphp
 
-@section('title', 'Christmas')
+@push('title', 'Christmas')
 
 @section('meta_description', $description)
 

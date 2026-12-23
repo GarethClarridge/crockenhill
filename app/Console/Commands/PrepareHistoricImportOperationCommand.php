@@ -86,6 +86,11 @@ class PrepareHistoricImportOperationCommand extends Command
                 );
             }
 
+            // Capture refuses root on production, but a rehearsal may capture as root, and that file must not serve here.
+            if (($evidence['storage']['quarantine_verified_as'] ?? null) === 'root' && $productionGuard->guardsCurrentEnvironment()) {
+                throw new RuntimeException('Runtime evidence captured as root does not prove that the site can use the quarantine disk; capture it as www.');
+            }
+
             $identity = HistoricImportOperationIdentity::fromBindings(
                 batchKey: trim((string) $this->argument('batch')),
                 manifestHashes: $this->manifestHashes(),

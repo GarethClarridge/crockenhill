@@ -6,6 +6,7 @@ namespace Tests\Integration\Services\ChurchService;
 
 use App\Actions\IngestChurchServiceSourceRevision;
 use App\Data\ChurchServiceSourceRevision;
+use App\Data\HistoricConvergenceBatchResult;
 use App\Data\PortableChurchServiceSourceRevision;
 use App\Enums\ChurchServiceEvidenceKind;
 use App\Enums\ChurchServiceSource;
@@ -30,6 +31,8 @@ use App\Services\ChurchService\HistoricConvergenceLedger;
 use App\Services\HistoricMedia\HistoricProcessingResultBundle;
 use App\Services\HistoricMedia\HistoricProcessingResultBundleImporter;
 use App\Services\HistoricMedia\HistoricProcessingResultInventory;
+use App\Services\HistoricMedia\ProductionSermonBinding;
+use App\Services\Import\ProductionCensusExporter;
 use App\Support\CanonicalJson;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -66,6 +69,8 @@ class ConvergeHistoricChurchServiceApplyTest extends TestCase
         config()->set('media-processing.storage.historic_staging_disk', 'historic_staging');
         config()->set('media-processing.storage.historic_quarantine_disk', 'local');
         config()->set('media-processing.storage.sermon_disk', 'local');
+        // The check still runs; the machine running the tests need not have the upload floor free.
+        config()->set('media-processing.storage.temp_disk_min_free_gb', 0);
         config()->set('app.release_identifier', 'test-release');
 
         $path = tempnam(sys_get_temp_dir(), 'crockenhill-apply-ledger-');
@@ -329,6 +334,35 @@ class ConvergeHistoricChurchServiceApplyTest extends TestCase
         $this->assertSame(42.5, $duration['actual']);
     }
 
+    /**
+     * X18 (IR1): the graph comparison masks a replaced sermon's text, so on its own the audit passed a
+     * replacement that had emptied it. The row recorded at the replacement says what was there before.
+     */
+    #[Test]
+    public function the_closeout_audit_passes_a_correct_replacement_and_names_a_field_left_blank(): void
+    {
+        [$sermon, $mediaBundle, $convergenceBundle] = $this->corpusReplacing([
+            'source_type' => 'livestream', 'title' => 'Production title', 'series' => 'Production series', 'summary' => null,
+        ]);
+        app(ConvergeHistoricChurchService::class)->execute($mediaBundle, $convergenceBundle, 0, 0);
+        $auditor = app(ChurchServiceConvergenceAuditor::class);
+
+        $report = $auditor->audit($convergenceBundle, $mediaBundle);
+
+        $this->assertTrue($report['passed'], json_encode($report['services'][0]['differences'] ?? []));
+        $this->assertSame('Sermon for 2026-08-02', $sermon->refresh()->title, 'The row really was replaced.');
+        $this->assertNull($sermon->summary, 'A field blank before the replacement may stay blank.');
+
+        $sermon->forceFill(['series' => null])->saveQuietly();
+        $report = $auditor->audit($convergenceBundle, $mediaBundle);
+
+        $this->assertFalse($report['passed']);
+        $this->assertSame(
+            [['path' => "production_sermon.{$sermon->id}.series", 'expected' => 'Production series', 'actual' => null]],
+            $report['services'][0]['differences'],
+        );
+    }
+
     #[Test]
     public function a_dry_run_changes_no_row_and_no_destination_asset(): void
     {
@@ -512,6 +546,45 @@ class ConvergeHistoricChurchServiceApplyTest extends TestCase
         $this->assertCount(1, $held);
         $this->assertSame('2026-08-09|morning', $held[0]['identity']);
         $this->assertSame('media_blocked_difference', $held[0]['reason']);
+    }
+
+    /** IR3: a batch must leave the weekly uploads their floor, and a refused one records nothing as held. */
+    #[Test]
+    public function an_apply_that_would_leave_less_than_the_upload_floor_is_refused_before_any_write(): void
+    {
+        [$mediaBundle, $convergenceBundle] = $this->corpus(['2026-08-02', '2026-08-09']);
+        MediaProcessingLog::factory()->create(['processing_id' => 'imported-run-2026-08-09', 'church_service_id' => null]);
+        $before = Storage::disk('local')->allFiles();
+        config()->set('media-processing.storage.temp_disk_min_free_gb', 1_000_000);
+        $converge = app(ConvergeHistoricChurchService::class);
+
+        foreach ([
+            'one service' => fn (): array => $converge->execute($mediaBundle, $convergenceBundle),
+            'a batch' => fn (): HistoricConvergenceBatchResult => $converge->executeBatch($mediaBundle, $convergenceBundle),
+        ] as $case => $apply) {
+            try {
+                $apply();
+                $this->fail("{$case} applied without room for it.");
+            } catch (RuntimeException $exception) {
+                $this->assertMatchesRegularExpression('/needs .+ has .+ free, .+ keep .+ for uploads/', $exception->getMessage(), $case);
+            }
+        }
+
+        $this->assertSame(0, MediaProcessingLog::query()->where('processing_id', 'imported-run-2026-08-02')->count());
+        $this->assertSame($before, Storage::disk('local')->allFiles());
+        $this->assertSame([], $this->ledgerEntries('service_started'));
+        $this->assertSame([], $this->ledgerEntries('service_held'));
+    }
+
+    #[Test]
+    public function a_replay_that_copies_nothing_is_not_stopped_by_a_full_disk(): void
+    {
+        [$mediaBundle, $convergenceBundle] = $this->corpus();
+        $converge = app(ConvergeHistoricChurchService::class);
+        $converge->executeBatch($mediaBundle, $convergenceBundle);
+        config()->set('media-processing.storage.temp_disk_min_free_gb', 1_000_000);
+
+        $this->assertCount(1, $converge->executeBatch($mediaBundle, $convergenceBundle)->applied);
     }
 
     /**
@@ -822,6 +895,35 @@ class ConvergeHistoricChurchServiceApplyTest extends TestCase
         }
 
         return [$mediaBundle, $convergenceBundle];
+    }
+
+    /**
+     * The corpus with its publication bound to a sermon production already has.
+     *
+     * @param  array<string, mixed>  $production
+     * @return array{0: Sermon, 1: array<string, mixed>, 2: array<string, mixed>}
+     */
+    private function corpusReplacing(array $production): array
+    {
+        ScripturePassage::factory()->create(['bible_id' => self::PUBLICATION_BIBLE_ID, 'normalized_reference' => 'John 3:16']);
+        [$mediaBundle, $convergenceBundle] = $this->corpus(withPublication: true);
+        $sermon = Sermon::factory()->create([
+            'date' => '2026-08-02', 'service' => 'morning', 'slug' => 'production-address', ...$production,
+        ]);
+        $census = sys_get_temp_dir().'/crockenhill-census-'.bin2hex(random_bytes(8)).'.jsonl';
+
+        try {
+            app(ProductionCensusExporter::class)->export($census, false);
+            $mediaBundle = app(ProductionSermonBinding::class)->bind($mediaBundle, $census, [
+                ['processing_key' => 'imported-run', 'target_sermon_id' => $sermon->id],
+            ]);
+        } finally {
+            unlink($census);
+        }
+
+        return [$sermon, $mediaBundle, app(ChurchServiceConvergenceBundle::class)->make(
+            $convergenceBundle['batch_hash'], $mediaBundle['bundle_hash'], $convergenceBundle['processing_fingerprint'], $convergenceBundle['services'],
+        )];
     }
 
     /**

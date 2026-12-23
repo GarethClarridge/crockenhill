@@ -27,6 +27,7 @@ use App\Services\HistoricMedia\HistoricProcessingResultAssetTransfer;
 use App\Services\HistoricMedia\HistoricProcessingResultBundle;
 use App\Services\HistoricMedia\HistoricProcessingResultBundleImporter;
 use App\Services\HistoricMedia\HistoricProcessingResultInventory;
+use App\Services\HistoricMedia\HistoricQuarantineSpace;
 use App\Services\HistoricMedia\HistoricScripturePassageRequirements;
 use App\Services\HistoricMedia\ProductionSermonBinding;
 use App\Support\CanonicalJson;
@@ -77,6 +78,7 @@ class ConvergeHistoricChurchService
         private readonly ?HistoricConvergenceDispatchGuard $dispatchGuard = null,
         private readonly ?HistoricConvergenceAdmission $admission = null,
         private readonly ?HistoricScripturePassageRequirements $scriptureRequirements = null,
+        private readonly ?HistoricQuarantineSpace $quarantineSpace = null,
     ) {}
 
     /**
@@ -318,6 +320,7 @@ class ConvergeHistoricChurchService
         }
 
         $this->assertPlanApplicable($revalidated);
+        $this->quarantineSpace()->assertRoomFor($revalidated->services);
 
         return Model::withoutEvents(
             fn (): array => $this->applyPreparedService($revalidated, $servicePlan, $mediaBundle, $convergenceBundle),
@@ -369,6 +372,7 @@ class ConvergeHistoricChurchService
          * batch-wide refusal is gone.
          */
         $admission = $this->partitionApplicable($plan);
+        $this->quarantineSpace()->assertRoomFor($admission->applicable);
 
         foreach ($admission->held as $held) {
             $this->ledger()->recordHeld($plan, $held['identity'], $held['reason']);
@@ -1088,6 +1092,11 @@ class ConvergeHistoricChurchService
     private function scriptureRequirements(): HistoricScripturePassageRequirements
     {
         return $this->scriptureRequirements ?? app(HistoricScripturePassageRequirements::class);
+    }
+
+    private function quarantineSpace(): HistoricQuarantineSpace
+    {
+        return $this->quarantineSpace ?? app(HistoricQuarantineSpace::class);
     }
 
     private function deploymentIdentifier(): string

@@ -16,6 +16,7 @@ use App\Services\Import\HistoricImportArtifactWriter;
 use App\Services\Import\HistoricImportJournal;
 use App\Services\Import\HistoricSermonPublicationService;
 use App\Services\Import\HistoricSermonReleaseAuthorisation;
+use App\Services\Public\SitemapService;
 use App\Support\CanonicalJson;
 use Illuminate\Console\Command;
 use RuntimeException;
@@ -47,6 +48,7 @@ class ReleaseHistoricImportBatchCommand extends Command
         HistoricSermonPublicationService $publication,
         HistoricImportArtifactWriter $artifacts,
         HistoricImportJournal $journal,
+        SitemapService $sitemap,
     ): int {
         try {
             $authorisation = $authorisations->authorize(
@@ -91,6 +93,7 @@ class ReleaseHistoricImportBatchCommand extends Command
                     return self::FAILURE;
                 }
 
+                $sitemap->assertWritable();
                 $this->info('Release authorisation is valid and no record is held for review. No record was published.');
 
                 return self::SUCCESS;

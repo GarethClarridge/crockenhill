@@ -36,7 +36,11 @@ services:
       - .env.production
     environment:
       APP_RELEASE_IDENTIFIER: ${RELEASE_SHA:?RELEASE_SHA must be the release's git SHA}
-      LOG_CHANNEL: errorlog
+      # Docker keeps the live view. The dated files on app-logs keep the record: they
+      # outlive a release, and scheduled and exec commands reach only them.
+      LOG_CHANNEL: stack
+      LOG_STACK: errorlog,daily
+      LOG_DAILY_DAYS: "30"
     depends_on:
       mysql:
         condition: service_healthy
@@ -61,8 +65,11 @@ services:
       # is destroyed on deploy, killing in-flight processing runs and any chance
       # of re-deriving a lost derived asset.
       - app-livestream:/var/www/html/storage/app/livestream
+      # The historic import's staging files, ledger and closeout evidence. The
+      # quarantine inside it keeps the volume it already had.
+      - app-private-state:/var/www/html/storage/app/private
       - app-historic-quarantine:/var/www/html/storage/app/private/historic-quarantine
-      # Retain earlier file logs while new process output rotates through Docker.
+      # Laravel's dated log files (LOG_STACK above).
       - app-logs:/var/www/html/storage/logs
     logging:
       driver: "json-file"
@@ -131,6 +138,7 @@ volumes:
   app-temp:        # Temp storage for large file uploads and processing
   app-livewire-tmp: # Livewire temporary file uploads
   app-livestream:  # Original uploaded recordings (permanent — not moving to Spaces)
+  app-private-state: # Historic import staging, ledger and evidence (www only)
   app-historic-quarantine:  # Private media retained across releases until publication
   app-logs:        # Laravel logs (persisted across container restarts)
   mysql-data:      # Database persistence

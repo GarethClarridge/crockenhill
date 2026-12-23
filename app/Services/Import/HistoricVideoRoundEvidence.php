@@ -13,7 +13,8 @@ final class HistoricVideoRoundEvidence
 {
     public const Format = 'crockenhill-historic-video-round-evidence';
 
-    public const Version = 1;
+    /** Bumped to 2 when the backup receipt stopped being free text (IR8, {@see HistoricBackupReceipt}). */
+    public const Version = 2;
 
     /** @var list<string> */
     public const ReportKeys = [
@@ -36,7 +37,11 @@ final class HistoricVideoRoundEvidence
     public function verify(array $cover, HistoricImportOperation $operation): array
     {
         if (($cover['format'] ?? null) !== self::Format || ($cover['version'] ?? null) !== self::Version) {
-            throw new RuntimeException('Historic video round evidence format is unsupported.');
+            throw new RuntimeException(sprintf(
+                'Historic video round evidence format is unsupported; expected version %d. A cover signed under '
+                .'an earlier version stays valid as a record and cannot be closed out again.',
+                self::Version,
+            ));
         }
 
         $bindings = [
@@ -55,10 +60,16 @@ final class HistoricVideoRoundEvidence
             }
         }
 
-        foreach (['round', 'commit', 'backup_receipt', 'reviewed_by', 'reviewed_at'] as $field) {
+        foreach (['round', 'commit', 'reviewed_by', 'reviewed_at'] as $field) {
             if (! is_string($cover[$field] ?? null) || trim($cover[$field]) === '') {
                 throw new RuntimeException("Historic video round evidence {$field} is missing.");
             }
+        }
+
+        $receiptProblem = HistoricBackupReceipt::problem($cover['backup_receipt'] ?? null);
+
+        if ($receiptProblem !== null) {
+            throw new RuntimeException("Historic video round evidence backup receipt {$receiptProblem}.");
         }
 
         $reports = $cover['reports'] ?? null;

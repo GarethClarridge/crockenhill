@@ -21,6 +21,7 @@ use App\Services\Public\SermonRepository;
 use App\Services\Sermon\SermonExposurePolicy;
 use App\Services\Sermon\SermonPageContextService;
 use App\Support\BibleCanon;
+use App\Support\SearchTerms;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -61,12 +62,16 @@ class SermonController extends Controller
         );
 
         $page = $request->integer('page', 1);
+        $search = SearchTerms::clean($request->query('q'));
+        $searched = [...$filters, 'q' => $search];
 
         return view('sermons.index', [
+            // The heading is outside the component, so it would still name a search after it was cleared.
             'heading' => $this->seoPresenter->title($filters, $page, $type),
-            'description' => $this->seoPresenter->description($filters, $page, $type),
-            'canonical_url' => $this->seoPresenter->canonical($filters, $page, $type),
-            'robots' => $exposurePolicy->isTypePublic($type) ? null : 'noindex',
+            'fullTitle' => $this->seoPresenter->title($searched, $page, $type),
+            'description' => $this->seoPresenter->description($searched, $page, $type),
+            'canonical_url' => $this->seoPresenter->canonical($searched, $page, $type),
+            'robots' => $this->seoPresenter->robots($type, $search),
             'area' => 'christ',
             'links' => $this->sermonLinks('talks'),
             'slug' => 'talks',

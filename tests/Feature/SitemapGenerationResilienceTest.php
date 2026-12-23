@@ -126,4 +126,16 @@ class SitemapGenerationResilienceTest extends TestCase
         $this->assertStringNotContainsString('stale placeholder', $sitemapXml);
         $this->assertSame([], glob("{$path}.*") ?: [], 'expected no temporary files to be left behind');
     }
+
+    #[Test]
+    public function the_writability_check_leaves_the_served_sitemap_and_its_folder_as_they_were(): void
+    {
+        $path = app(SitemapService::class)->getFilePath();
+        file_put_contents($path, 'last known good');
+
+        app(SitemapService::class)->assertWritable();
+
+        $this->assertSame('last known good', file_get_contents($path));
+        $this->assertSame([], glob("{$path}.*") ?: [], 'expected no probe to be left behind');
+    }
 }

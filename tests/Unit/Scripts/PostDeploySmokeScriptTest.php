@@ -83,7 +83,7 @@ class PostDeploySmokeScriptTest extends TestCase
             $this->sandbox->calls(),
         );
 
-        foreach (['storage/app/public', 'storage/app/temp', 'storage/app/livewire-tmp', 'storage/app/livestream', 'storage/logs'] as $path) {
+        foreach (['storage/app/public', 'storage/app/temp', 'storage/app/livewire-tmp', 'storage/app/livestream', 'storage/app/private', 'storage/app/private/historic-quarantine', 'storage/logs'] as $path) {
             $this->assertStringContainsString(" {$path}", $this->sandbox->calls());
         }
     }

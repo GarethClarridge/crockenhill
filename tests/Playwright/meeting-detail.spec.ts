@@ -13,10 +13,10 @@ test('meeting detail', async ({ stablePage }) => {
 
   await stablePage.goto(href!);
 
-  // Related pages on meeting routes come from RelatedPagePresenter::random(),
-  // so the cards re-shuffle on every render — both the *content* and the
-  // *height* of the section change. Hide it outright so the rest of the
-  // page (header, info card, footer) is what the snapshot enforces.
+  // Related pages on meeting routes leave out seasonal pages whose date has
+  // passed, so both the *content* and the *height* of the section depend on
+  // the day of the run. Hide it outright so the rest of the page (header,
+  // info card, footer) is what the snapshot enforces.
   await stablePage.addStyleTag({
     content: '[data-testid="related-pages"] { display: none !important; }',
   });

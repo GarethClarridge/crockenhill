@@ -28,6 +28,7 @@ use App\Models\Song;
 use App\Models\SongVideo;
 use App\Services\Processing\SermonIdentitySyncService;
 use App\Services\Scripture\SermonScriptureFilterIndexService;
+use App\Support\NonPersonPreacherName;
 use App\Support\SeedSignature;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -327,7 +328,9 @@ class HistoricMediaGraphPersister
                     $attributes,
                     $corrections,
                     ProductionSermonBinding::isPipelineMade($entry['previous_row'] ?? null),
-                    ($publication['preacher_source'] ?? null) === PreacherSource::Default->value,
+                    // A saved admin form marks the placeholder `manual`, so its name is checked too.
+                    ($publication['preacher_source'] ?? null) === PreacherSource::Default->value
+                        || NonPersonPreacherName::matches((string) $attributes['preacher']),
                 );
                 $referenceReplaced = array_key_exists('reference', $replacement['replaced']);
                 $history[array_key_last($history)] += [
@@ -430,10 +433,9 @@ class HistoricMediaGraphPersister
      * (media, timings, grading) is taken from the local run.
      *
      * A pipeline-made row's text came from an earlier pipeline, not a person, so the local
-     * value replaces it ({@see ProductionSermonBinding::PIPELINE_REPLACED_FIELDS}); its
-     * preacher too, unless the local preacher is the placeholder default. The replaced
-     * production values are returned for the replacement history. A correction overrides both
-     * and is not recorded as replaced; a corrected title or reference becomes `curated`.
+     * value replaces it ({@see ProductionSermonBinding::fieldsTakenFromLocal()}). The replaced
+     * production values are returned for the replacement history. A correction overrides both and
+     * is not recorded as replaced; a corrected title or reference becomes `curated`.
      *
      * @param  array<string, mixed>  $attributes
      * @param  array<string, string>  $corrections
@@ -450,19 +452,7 @@ class HistoricMediaGraphPersister
         $filled = [];
         $replaced = [];
         $applied = [];
-        $fromLocal = [];
-        if ($pipelineMade) {
-            $fromLocal = ProductionSermonBinding::PIPELINE_REPLACED_FIELDS;
-            if ($target->title_provenance === SermonTitleProvenance::Curated) {
-                $fromLocal = array_diff($fromLocal, ['title']);
-            }
-            if ($target->reference_provenance === SermonReferenceProvenance::Curated) {
-                $fromLocal = array_diff($fromLocal, ['reference', 'scripture_passage_id']);
-            }
-            if (! $localPreacherIsPlaceholder && ! blank($attributes['preacher'] ?? null)) {
-                $fromLocal = [...$fromLocal, ...ProductionSermonBinding::PIPELINE_PREACHER_FIELDS];
-            }
-        }
+        $fromLocal = $pipelineMade ? ProductionSermonBinding::fieldsTakenFromLocal($target, $attributes, $localPreacherIsPlaceholder) : [];
         foreach ($fromLocal as $field) {
             if (array_key_exists($field, $attributes)
                 && $this->comparable($target->getAttribute($field)) !== $this->comparable($attributes[$field])) {
@@ -513,7 +503,7 @@ class HistoricMediaGraphPersister
                 'production' => $target->getAttribute($field) instanceof \BackedEnum
                     ? $target->getAttribute($field)->value
                     : $target->getAttribute($field),
-                'local' => $unapplied[$field] ?? $attributes[$field] ?? null,
+                'local' => array_key_exists($field, $unapplied) ? $unapplied[$field] : ($attributes[$field] ?? null),
                 'applied' => $value,
             ];
             $attributes[$field] = $value;

@@ -25,6 +25,7 @@ class CleanupUnpublishedSectionAssetsCommand extends Command
         $hours = max(1, (int) $this->option('hours'));
         $dryRun = (bool) $this->option('dry-run');
         $cutoff = now()->subHours($hours);
+        $quarantineDisk = config('media-processing.storage.historic_quarantine_disk');
 
         $targetStatuses = [
             ServiceSectionPublicationStatus::PendingApproval->value,
@@ -39,6 +40,18 @@ class CleanupUnpublishedSectionAssetsCommand extends Command
         $query = ServiceSection::query()
             ->whereIn('publication_status', $targetStatuses)
             ->whereNull('published_sermon_id')
+            /**
+             * An import keeps its clips until its own release (IR11). Its run is what identifies it:
+             * the importer records no disk on the section, so the disk alone would protect none.
+             */
+            ->whereDoesntHave('processingLog', function ($query): void {
+                $query->whereNotNull('historic_import_operation_id');
+            })
+            ->when(filled($quarantineDisk), function ($query) use ($quarantineDisk): void {
+                $query->where(function ($query) use ($quarantineDisk): void {
+                    $query->whereNull('asset_disk')->orWhere('asset_disk', '!=', $quarantineDisk);
+                });
+            })
             ->where(function ($query) use ($cutoff): void {
                 $query->whereNotNull('unpublished_expires_at')
                     ->where('unpublished_expires_at', '<=', now())

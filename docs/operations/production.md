@@ -14,7 +14,8 @@ Single-server Docker Compose (`docker-compose.prod.yml`):
 - **mysql** (8.0) and **redis** (7, AOF-persisted — it holds the queue).
 
 Named volumes persist storage, temp-upload space (`app-temp` — the disk-pressure bottleneck for
-large livestream uploads), original uploads, historic quarantine, logs, MySQL, and Redis data.
+large livestream uploads), original uploads, the historic import's private files and quarantine,
+logs, MySQL, and Redis data.
 
 `app-historic-quarantine` (`storage/app/private/historic-quarantine`, added 2026-12-21) holds imported
 historic media until it is published. It is private, owned by `www` with mode 700, and has no second
@@ -24,19 +25,21 @@ copy by decision (ruling C2).
 (`livestream/temp/{uuid}.ext`) and is permanent. `app-temp` does not cover it: only the original
 upload lives under `livestream/`, and derived processing artifacts under `temp/`. Without this
 volume every source recording is destroyed on deploy, taking in-flight processing runs and any
-chance of re-deriving a lost asset with it. Adding a new local write root means four coordinated
-changes (compose mount, compose declaration, `Dockerfile` `mkdir`, `entrypoint.sh` chown/chmod);
+chance of re-deriving a lost asset with it. Adding a new local write root means five coordinated
+changes (compose mount, compose declaration, `Dockerfile` `mkdir`, `entrypoint.sh` chown/chmod,
+`WRITABLE_PATHS` in `scripts/post-deploy-smoke.sh`);
 `tests/Feature/Config/ProductionStoragePersistenceTest.php` holds them in agreement in both
 directions.
 
-**Removed 2026-07-25:** `app-private` (`storage/app/private`). Children's-talk assets and
-section-publication preview clips moved to the sermon disk in Spaces, so nothing wrote there then.
-**That is no longer true.** The historic import keeps its default staging folder, ledger and closeout
-evidence there. Only the quarantine folder is mounted: the rest is lost at each release, and the parent
-folder belongs to root, so `www` cannot create anything in it. Follow
-[action 12](../plans/PROD-ACTIONS-PENDING.md#12-prepare-the-container-for-the-first-historic-batch)
-until the [planned mount](../plans/HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan) ships.
-The named volume is not deleted by a deploy — remove the orphan on the host with
+`app-private-state` (`storage/app/private`, added with #1406) holds the historic import's staging files,
+convergence ledger and closeout evidence. It is owned by `www` with mode 700, and quarantine keeps its
+own volume inside it. **Run every import command as `www`** (`exec -T -u www app …`): the website and
+the workers cannot read files that root leaves there. The volume survives a release, but it is not a
+second copy, so still copy the ledger and evidence off the server.
+
+**Removed 2026-07-25:** `app-private`, an earlier volume at the same path, when children's-talk media
+moved to Spaces. The new volume has a different name on purpose, so the old one cannot come back.
+The old volume is not deleted by a deploy — remove the orphan on the host with
 `docker volume rm crockenhill_app-private` once a post-removal deploy is up. It is verified empty
 (see the archived children's-talk storage plan, WP1).
 
@@ -78,11 +81,15 @@ that the `ScheduleCheck` health check verifies.
 
 - `/health` — spatie/laravel-health dashboard, admin-only. Checks run via the scheduled
   `health:check` every 5 minutes (results for not-due checks show as `skipped` — expected).
-- Logs: `docker compose … logs app` shows Laravel, PHP, Nginx, the scheduler and Horizon since
-  2026-12-21, up to 3 × 50 MB. A release replaces the container and deletes them, so save them first
-  if you need them. Log lines from scheduled commands and `exec` commands are not included.
-  `app-logs` still holds the files written before that date. The fix is
-  [AM3 Delivery 1b](../plans/ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#delivery-1b--keep-logs-through-a-release).
+- Logs are in three places:
+  - `docker compose … logs app` is the live view: Laravel, PHP, Nginx, the scheduler and Horizon, up
+    to 3 × 50 MB. It is deleted with the container.
+  - `storage/logs/laravel-YYYY-MM-DD.log` (the `app-logs` volume) is the record of Laravel's own lines,
+    including those from scheduled and `exec` commands, which never reach Docker. It survives
+    releases. 30 days are kept (`LOG_DAILY_DAYS`), with no limit on size. What a command prints is
+    not logged, so save the output of an import command yourself.
+  - `releases/logs/` on the host holds the Docker log of each of the last five containers a release or
+    rollback replaced. Recreating the container by hand saves nothing.
 - Error tracking: **not yet installed**; `docs/plans/SENTRY-ERROR-TRACKING.md` is the plan.
 - One outstanding one-time task: `docs/operations/horizon-staging-smoke-test.md`.
 
@@ -101,15 +108,16 @@ the host before that check.
 
 Both workflows then upload and run `scripts/release.sh`, the one release procedure:
 
-1. Preflight. The host's `docker-compose.prod.yml` must match `docker/production/compose.sha256`.
-   MySQL and Redis must already be healthy, because a release never starts or recreates them.
-   The script also records the dependency container IDs and logs their images.
+1. Preflight. Stop if [releases are on hold](#holding-releases). The host's
+   `docker-compose.prod.yml` must match `docker/production/compose.sha256`. MySQL and Redis must
+   already be healthy, because a release never starts or recreates them. The script also records the dependency container IDs and logs their images.
 2. Use the image already on the host, or pull it by digest if Docker has `MIN_FREE_GB` (8) free.
    Before a pull, it removes this repository's images except the current and previous releases.
 3. Record the attempt in `releases/attempted.env`.
 4. **Deploy only:** take a verified backup to `backups/`, then migrate forward with
    `run --rm --no-deps`. A failed backup stops the release before any migration.
-5. Run `horizon:terminate`, then `up -d --no-deps app`. Check that the container runs the
+5. Run `horizon:terminate`, save the outgoing container's log to `releases/logs/` (the newest five are
+   kept, and a failure to save one only warns), then `up -d --no-deps app`. Check that the container runs the
    release's image ID and reports its SHA, and write `releases/running.env`.
 6. Run `cache:clear`, `optimize --except=views`, `schedule-monitor:sync` and `sitemap:generate`.
    Job locks and scheduler mutexes live in their own Redis database (`REDIS_LOCK_DB`, 2), so the
@@ -140,6 +148,29 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 Until D7 of the [deployment plan](../plans/DEPLOYMENT-IMPROVEMENTS-2026-12-15.md), release
 outside active media processing, and wait if a job is running.
 
+### Holding releases
+
+A historic batch can only be published by the release it was prepared on, and every push to
+`master` deploys. Hold releases from before you prepare the operation until its last batch is
+published:
+
+```bash
+cd /srv/crockenhill
+echo 'historic batch open' > releases/hold   # any file there is a hold, even an empty one
+rm releases/hold                             # lifts it
+```
+
+- Before placing it, check that no Deploy run is in progress. The script checks at the start and
+  again after pulling the image, and a release past that point carries on.
+- A held Deploy or Rollback run fails with "Release held" and the file's text, before it touches
+  the running site. **That text appears in the public workflow log**, so put no names or addresses
+  in it.
+- After lifting the hold, re-run the latest Deploy run on `master`. The pushes made meanwhile are not live.
+- Rollback has a tick box to go ahead anyway, for when the site must come back at once. The open
+  batch must then be prepared again. A deploy has no override.
+- The hold stops only `scripts/release.sh`. It does not stop a Compose command typed on the host, a
+  migration run by hand, an edit to `.env.production` or a change to `CHURCH_SERVICES_PUBLIC_FROM`.
+
 ## Changing infrastructure
 
 A release replaces only the app. Edits to `docker-compose.prod.yml` (dependency images, mounts,
@@ -149,9 +180,12 @@ networks) are staged by hand in a quiet window:
    `ProductionReleaseWorkflowTest` fails if they disagree.
 2. Before touching MySQL, take and verify a backup. The release script's `backup_database` shows
    the procedure.
-3. Copy the file to `/srv/crockenhill/`, check `sha256sum` against the recorded value, then
-   apply dependency changes deliberately, e.g. `docker compose ... up -d --no-deps redis`.
-4. The next release checks the new checksum.
+3. Copy the file to `/srv/crockenhill/` **immediately before merging**, and check `sha256sum` against
+   the recorded value. Until both have happened, the host and `master` disagree, and every deploy and
+   rollback is refused. Then apply dependency changes deliberately, e.g.
+   `docker compose ... up -d --no-deps redis`.
+4. The next release checks the new checksum, and applies any change to the app service when it
+   replaces the container.
 
 ## One-shot data convergence
 

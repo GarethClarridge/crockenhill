@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin\CalendarEvents;
 
+use App\Exceptions\CalendarSyncAlreadyRunning;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Livewire\Traits\WithFilterableListing;
 use App\Livewire\Traits\WithNotifications;
@@ -72,11 +73,17 @@ class ListCalendarEvents extends Component
         try {
             $report = $syncService->syncFromGoogleCalendar();
 
-            $this->success(
-                "Sync completed! Processed: {$report['processed_events']}, ".
+            $counts = "Processed: {$report['processed_events']}, ".
                 "Deleted: {$report['deleted_events']}, ".
-                "Uncategorised: {$report['uncategorized_events']}"
-            );
+                "Uncategorised: {$report['uncategorized_events']}";
+
+            if ($report['skipped_events'] > 0) {
+                $this->warning("Sync finished, but {$report['skipped_events']} event(s) could not be synced. {$counts}");
+            } else {
+                $this->success("Sync completed! {$counts}");
+            }
+        } catch (CalendarSyncAlreadyRunning) {
+            $this->warning('A calendar sync is already running. Try again in a few minutes.');
         } catch (\Exception) {
             $this->error('Sync failed due to an internal error.');
         }

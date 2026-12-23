@@ -44,12 +44,12 @@ step. A lookup error, or a run from any other ref, fails the job. The rehearsal 
 - [x] Inside the shared production lock, before any remote writes, compare the candidate
   SHA with the current remote master tip. Skip superseded pushes, fail on lookup errors
   and restrict manual deploys to current master. Keep deliberate rollback separate.
-- [ ] Add a release hold (added 2026-12-21, import review IR6). While `releases/hold` exists on the
+- [x] Add a release hold (added 2026-12-21, import review IR6; built 2026-12-23,
+  [how to use it](../operations/production.md#holding-releases)). While `releases/hold` exists on the
   host, `scripts/release.sh` refuses to deploy or roll back before any write, and prints the reason
   stored in the file. A historic round needs this because publication is bound to the exact release
   it was prepared on, and every push to `master` deploys, documentation included. An explicit
-  override keeps emergency rollback possible, and says that it strands the open round. Until this is
-  built, disable the Deploy workflow by hand ([action 12](PROD-ACTIONS-PENDING.md#12-prepare-the-container-for-the-first-historic-batch)).
+  override keeps emergency rollback possible, and says that it strands the open round.
 - [ ] Rehearse two builds finishing in reverse order and a rerun of an old commit.
   Only the current candidate may reach the host. Confirm a rollback still works.
 

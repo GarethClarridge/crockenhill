@@ -46,8 +46,8 @@ class HistoricImportRuntimePreflight
         $expected = self::ExactKeys;
         sort($expected, SORT_STRING);
 
-        if ($keys !== $expected || ($evidence['format'] ?? null) !== 'crockenhill.historic-runtime.v1') {
-            throw new RuntimeException('Historic runtime evidence must contain the exact v1 contract.');
+        if ($keys !== $expected || ($evidence['format'] ?? null) !== 'crockenhill.historic-runtime.v2') {
+            throw new RuntimeException('Historic runtime evidence must contain the exact v2 contract; capture it again on this release.');
         }
 
         if (! is_string($evidence['commit']) || preg_match('/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/', $evidence['commit']) !== 1) {
@@ -153,6 +153,13 @@ class HistoricImportRuntimePreflight
             throw new RuntimeException('Historic runtime provider evidence is missing.');
         }
 
+        // Named here as well as at capture: evidence that leaves one out says nothing about it (IR8).
+        foreach (['service_transcription', 'sermon_transcription'] as $required) {
+            if (! array_key_exists($required, $providers)) {
+                throw new RuntimeException("Historic runtime provider evidence does not name {$required}.");
+            }
+        }
+
         foreach ($providers as $stage => $provider) {
             if (! is_string($stage) || ! is_array($provider)
                 || ! is_string($provider['service'] ?? null)
@@ -172,6 +179,14 @@ class HistoricImportRuntimePreflight
             || ($storage['encryption_at_rest_verified'] ?? null) !== true
             || ($storage['encryption_in_transit_verified'] ?? null) !== true) {
             throw new RuntimeException('Historic runtime storage must prove encryption at rest and in transit.');
+        }
+
+        if (($storage['quarantine_round_trip_verified'] ?? null) !== true) {
+            throw new RuntimeException('Historic runtime storage must prove a write to and read from the quarantine disk.');
+        }
+
+        if (! is_string($storage['quarantine_verified_as'] ?? null) || $storage['quarantine_verified_as'] === '') {
+            throw new RuntimeException('Historic runtime storage must say which user proved the quarantine disk.');
         }
     }
 

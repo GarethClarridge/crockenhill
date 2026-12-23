@@ -22,7 +22,9 @@ class BuildHistoricVideoRoundCoverCommand extends Command
         {directory : Directory containing the reviewed round reports}
         {expectation : Bound historic-video manifest expectation JSON}
         {output : Absolute private output path}
-        {--backup-receipt= : Durable backup receipt identifier}
+        {--backup-dump= : Name of the database dump taken before the round}
+        {--backup-sha256= : SHA-256 of that dump}
+        {--backup-restored-on= : Date that dump was restored as a test, YYYY-MM-DD}
         {--reviewed-by=maintainer : Accountable reviewer}
         {--reviewed-at= : ISO-8601 review timestamp}
         {--round=round-4 : Round identifier}
@@ -65,7 +67,7 @@ class BuildHistoricVideoRoundCoverCommand extends Command
                 acceptedHoldsPaths: $this->acceptedHoldPaths($directory),
                 round: (string) $this->option('round'),
                 commit: (string) ($this->option('commit') ?: config('app.release_identifier')),
-                backupReceipt: is_string($this->option('backup-receipt')) ? $this->option('backup-receipt') : null,
+                backupReceipt: $this->backupReceipt(),
                 reviewedBy: (string) $this->option('reviewed-by'),
                 reviewedAt: (string) ($this->option('reviewed-at') ?: now()->utc()->toIso8601String()),
                 signingKey: config('media-processing.historic_import.evidence_signing_key'),
@@ -87,6 +89,18 @@ class BuildHistoricVideoRoundCoverCommand extends Command
 
             return self::FAILURE;
         }
+    }
+
+    /** @return array<string, mixed>|null */
+    private function backupReceipt(): ?array
+    {
+        $receipt = [
+            'dump' => $this->option('backup-dump'),
+            'sha256' => $this->option('backup-sha256'),
+            'test_restored_on' => $this->option('backup-restored-on'),
+        ];
+
+        return array_filter($receipt, 'filled') === [] ? null : $receipt;
     }
 
     /** @return list<string> */

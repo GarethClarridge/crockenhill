@@ -24,6 +24,8 @@ class AudioTranscriptionService implements TranscriptionServiceInterface
     use HandlesTranscriptStorage;
     use SanitizesLogData;
 
+    public const string Model = 'gpt-4o-transcribe';
+
     public function __construct(
         private readonly SermonProcessingLogger $logger,
         private readonly TranscriptStorageService $storageService,
@@ -200,7 +202,7 @@ class AudioTranscriptionService implements TranscriptionServiceInterface
 
             $response = OpenAI::audio()->transcribe([
                 'file' => fopen($filePath, 'r'),
-                'model' => 'gpt-4o-transcribe',
+                'model' => self::Model,
                 'response_format' => 'text',
                 'language' => 'en',
                 'prompt' => (string) config('media-processing.transcription.prompts.sermon'),
@@ -215,7 +217,7 @@ class AudioTranscriptionService implements TranscriptionServiceInterface
                 $apiTime,
                 200,
                 null,
-                ['model' => 'gpt-4o-transcribe']
+                ['model' => self::Model]
             );
 
             $transcript = $response->text;

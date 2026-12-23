@@ -135,9 +135,12 @@ class HistoricSermonPublicationService
         /**
          * Plan §4.2.1, asked once and up front. The object store refuses the
          * same write as its last line, but asking here means a refused release
-         * leaves no claims behind to reconcile.
+         * leaves no claims behind to reconcile. The sitemap is asked for the same
+         * reason: it is written after the commit, where a refusal reports a
+         * failed release whose sermons are already public (IR9).
          */
         $this->destinations->assertWritable($targetDiskName);
+        $this->sitemap->assertWritable();
 
         /**
          * Claim, then work. The transaction closes before the first stream is

@@ -8,6 +8,8 @@ use App\Enums\SermonService;
 use App\Enums\TalkType;
 use App\Models\Preacher;
 use App\Services\Public\PreacherListCache;
+use App\Services\Sermon\SermonExposurePolicy;
+use App\Support\SearchTerms;
 use Illuminate\Support\Str;
 
 class SermonArchiveSeoPresenter
@@ -19,19 +21,21 @@ class SermonArchiveSeoPresenter
 
     public function __construct(
         private readonly PreacherListCache $preacherListRepository,
+        private readonly SermonExposurePolicy $exposurePolicy,
     ) {}
 
     /**
      * Generate SEO title based on filters.
      *
-     * @param  array{book: string|null, chapter: int|null, preacherId: int|null, series: string|null}  $filters
+     * @param  array{book: string|null, chapter: int|null, preacherId: int|null, series: string|null, q?: string|null}  $filters
      */
     public function title(array $filters, int $page = 1, TalkType $type = TalkType::Sermon): string
     {
         $base = $type->pluralLabel();
+        $search = $this->searchText($filters);
 
-        if ($type->isSermon() && array_filter($filters)) {
-            $parts = [];
+        if ($type->isSermon() && ($search !== '' || $this->hasFacets($filters))) {
+            $parts = $search !== '' ? [$search] : [];
 
             if ($filters['book']) {
                 $parts[] = $filters['chapter'] ? "{$filters['book']} {$filters['chapter']}" : $filters['book'];
@@ -61,16 +65,18 @@ class SermonArchiveSeoPresenter
     /**
      * Generate SEO description based on filters.
      *
-     * @param  array{book: string|null, chapter: int|null, preacherId: int|null, series: string|null}  $filters
+     * @param  array{book: string|null, chapter: int|null, preacherId: int|null, series: string|null, q?: string|null}  $filters
      */
     public function description(array $filters, int $page = 1, TalkType $type = TalkType::Sermon): string
     {
+        $search = $this->searchText($filters);
+
         if (! $type->isSermon()) {
             $desc = 'Watch or listen to '.Str::lower($type->pluralLabel()).' from Sunday services at Crockenhill Baptist Church.';
-        } elseif (! array_filter($filters)) {
+        } elseif ($search === '' && ! $this->hasFacets($filters)) {
             $desc = 'Explore the sermon archive at Crockenhill Baptist Church. Watch or listen to Bible teaching from our Sunday services, filtered by scripture, preacher, or series.';
         } else {
-            $parts = [];
+            $parts = $search !== '' ? ["matching '{$search}'"] : [];
 
             if ($filters['book']) {
                 $scripture = $filters['chapter'] ? "{$filters['book']} {$filters['chapter']}" : $filters['book'];
@@ -99,9 +105,10 @@ class SermonArchiveSeoPresenter
     }
 
     /**
-     * Generate canonical URL based on filters and page.
+     * Generate canonical URL based on filters and page. A search is left out: its results are
+     * a passing view of the archive, not a page of their own.
      *
-     * @param  array{book: string|null, chapter: int|null, preacherId: int|null, series: string|null}  $filters
+     * @param  array{book: string|null, chapter: int|null, preacherId: int|null, series: string|null, q?: string|null}  $filters
      */
     public function canonical(array $filters, int $page = 1, TalkType $type = TalkType::Sermon): string
     {
@@ -119,6 +126,38 @@ class SermonArchiveSeoPresenter
         ]);
 
         return route('sermons.index', $params);
+    }
+
+    /**
+     * What search engines may do with a listing of this type, or with a search of it.
+     */
+    public function robots(TalkType $type = TalkType::Sermon, ?string $search = null): string
+    {
+        return match (true) {
+            ! $this->exposurePolicy->isTypePublic($type) => DocumentHead::MEMBERS_ONLY_ROBOTS,
+            $type->isSermon() && ! SearchTerms::from($search)->isEmpty() => DocumentHead::SEARCH_RESULTS_ROBOTS,
+            default => DocumentHead::DEFAULT_ROBOTS,
+        };
+    }
+
+    /**
+     * The words the listing was searched for, tidied so that the server and the browser agree.
+     *
+     * @param  array{book: string|null, chapter: int|null, preacherId: int|null, series: string|null, q?: string|null}  $filters
+     */
+    private function searchText(array $filters): string
+    {
+        return SearchTerms::from($filters['q'] ?? null)->text();
+    }
+
+    /**
+     * @param  array{book: string|null, chapter: int|null, preacherId: int|null, series: string|null, q?: string|null}  $filters
+     */
+    private function hasFacets(array $filters): bool
+    {
+        unset($filters['q']);
+
+        return array_filter($filters) !== [];
     }
 
     /**
