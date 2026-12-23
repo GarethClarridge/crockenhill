@@ -46,11 +46,32 @@ class HistoricImportRuntimePreflightTest extends TestCase
         }
     }
 
+    #[Test]
+    public function it_refuses_storage_evidence_without_a_quarantine_round_trip(): void
+    {
+        $evidence = $this->evidence();
+        unset($evidence['storage']['quarantine_round_trip_verified']);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('quarantine');
+
+        (new HistoricImportRuntimePreflight)->fingerprint($evidence);
+    }
+
+    #[Test]
+    public function evidence_from_an_earlier_contract_is_told_to_be_captured_again(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('capture it again');
+
+        (new HistoricImportRuntimePreflight)->fingerprint([...$this->evidence(), 'format' => 'crockenhill.historic-runtime.v1']);
+    }
+
     /** @return array<string, mixed> */
     private function evidence(): array
     {
         return [
-            'format' => 'crockenhill.historic-runtime.v1',
+            'format' => 'crockenhill.historic-runtime.v2',
             'commit' => str_repeat('a', 64),
             'image_digest' => 'registry.example/crockenhill@sha256:'.str_repeat('b', 64),
             'package_lock_sha256' => str_repeat('c', 64),
@@ -61,6 +82,8 @@ class HistoricImportRuntimePreflightTest extends TestCase
                 'production' => 'bucket-1/prefix',
                 'encryption_at_rest_verified' => true,
                 'encryption_in_transit_verified' => true,
+                'quarantine_round_trip_verified' => true,
+                'quarantine_verified_as' => 'www',
             ],
             'providers' => [
                 'transcription' => [
