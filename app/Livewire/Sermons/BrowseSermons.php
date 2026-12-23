@@ -333,14 +333,24 @@ class BrowseSermons extends Component
     #[Computed]
     public function sermons(): LengthAwarePaginator
     {
-        return app(SermonRepository::class)->publicBrowseQuery(
+        $listing = app(SermonRepository::class)->publicBrowseQuery(
             book: $this->bookFilter,
             chapter: $this->chapterFilter,
             preacherId: $this->preacherFilter,
             series: $this->seriesFilter,
             type: $this->talkType(),
             q: $this->q,
-        )->paginate(24);
+        );
+
+        $sermons = (clone $listing)->paginate(24);
+
+        if ($sermons->isEmpty() && $sermons->currentPage() > 1) {
+            $this->resetPage();
+
+            $sermons = $listing->paginate(24);
+        }
+
+        return $sermons;
     }
 
     #[Computed]

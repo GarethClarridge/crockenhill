@@ -1,13 +1,16 @@
 {{--
     keepFocus: the button just pressed is about to leave the page, and focus would go with it.
     The search box is the next useful place, but on a touch screen focusing it opens the
-    keyboard over the results, so there focus goes to the results instead.
+    keyboard over the results, so there focus goes to the results instead. Safari before 18.2
+    does not say what pressed the button, so there the kind of screen decides.
 --}}
 <div
     class="pb-12"
     x-data="{
         keepFocus(event) {
-            const touch = event.pointerType === 'touch';
+            const touch = event.pointerType === undefined
+                ? window.matchMedia('(pointer: coarse)').matches
+                : event.pointerType === 'touch';
             document.getElementById(touch ? 'sermon-results' : 'sermon-search').focus({ preventScroll: touch });
         },
     }"

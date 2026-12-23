@@ -10,7 +10,8 @@ use App\Traits\EscapesLikeWildcards;
  * The words of a public search, taken from anything a visitor can put in the box or the address.
  *
  * Every word must match. A search is short on purpose: words past the limits are ignored,
- * and text() returns the words that were used so a page can show them.
+ * and text() returns the words that were used so a page can show them. Quotation marks
+ * around words are dropped: there is no phrase search, and titles rarely contain them.
  */
 final readonly class SearchTerms
 {
@@ -31,6 +32,12 @@ final readonly class SearchTerms
         $terms = [];
 
         foreach ($words as $word) {
+            $word = preg_replace('/^[\'"‘’“”]+|[\'"‘’“”]+$/u', '', $word) ?? $word;
+
+            if ($word === '') {
+                continue;
+            }
+
             // Prefixed because PHP turns a numeric key back into an integer.
             $terms['word '.mb_strtolower($word)] ??= $word;
         }

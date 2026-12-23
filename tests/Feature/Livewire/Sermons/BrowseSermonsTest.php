@@ -421,6 +421,27 @@ class BrowseSermonsTest extends TestCase
     }
 
     /**
+     * The Back button brings back the page number but not the search, and a shared
+     * address can name a page that has since gone.
+     */
+    #[Test]
+    public function a_page_past_the_last_one_shows_the_first_page_instead_of_a_blank_list(): void
+    {
+        Sermon::factory()->create(['title' => 'Zebra']);
+
+        Livewire::test(BrowseSermons::class)
+            ->set('q', 'zebra')
+            ->set('paginators.page', 2)
+            ->assertSee('Zebra')
+            ->assertSet('paginators.page', 1);
+
+        Livewire::withQueryParams(['q' => 'zebra', 'page' => 5])
+            ->test(BrowseSermons::class)
+            ->assertSee('Zebra')
+            ->assertSet('paginators.page', 1);
+    }
+
+    /**
      * Writing back a trimmed value would join the next word on to this one.
      */
     #[Test]

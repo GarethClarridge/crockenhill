@@ -30,6 +30,8 @@ class SearchTermsTest extends TestCase
         yield 'spaces only' => [" \t\u{00A0} "];
         yield 'an array from the address' => [['grace']];
         yield 'a number' => [316];
+        yield 'an apostrophe alone' => ["'"];
+        yield 'quotation marks around nothing' => ['“ ”'];
     }
 
     #[Test]
@@ -74,6 +76,25 @@ class SearchTermsTest extends TestCase
         $this->assertSame(['%God_s%'], SearchTerms::from("God's")->likePatterns());
         $this->assertSame(['%God_s%'], SearchTerms::from('God’s')->likePatterns());
         $this->assertSame('God’s', SearchTerms::from('God’s')->text());
+    }
+
+    #[Test]
+    #[DataProvider('quotedSearches')]
+    public function quotation_marks_around_words_are_not_searched_for(string $typed): void
+    {
+        $terms = SearchTerms::from($typed);
+
+        $this->assertSame('Grace alone', $terms->text());
+        $this->assertSame(['%Grace%', '%alone%'], $terms->likePatterns());
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function quotedSearches(): iterable
+    {
+        yield 'straight double' => ['"Grace alone"'];
+        yield 'straight single' => ["'Grace alone'"];
+        yield 'curly double' => ['“Grace alone”'];
+        yield 'curly single' => ['‘Grace alone’'];
     }
 
     #[Test]

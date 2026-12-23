@@ -65,11 +65,11 @@ class SermonBrowseSeoTest extends TestCase
 
     public function test_a_searched_archive_is_described_but_kept_out_of_search_engines(): void
     {
-        $response = $this->get('/christ/talks?'.http_build_query(['q' => ' "grace" &  truth ', 'book' => 'John']))->assertOk();
+        $response = $this->get('/christ/talks?'.http_build_query(['q' => " God's &  truth ", 'book' => 'John']))->assertOk();
 
         $this->assertSame([
-            'title' => '"grace" & truth | John | Sermons | Crockenhill Baptist Church',
-            'description' => 'Watch or listen to Bible-based sermons matching \'"grace" & truth\' on John from Crockenhill Baptist Church. Explore recent teaching from our morning and evening services.',
+            'title' => 'God\'s & truth | John | Sermons | Crockenhill Baptist Church',
+            'description' => 'Watch or listen to Bible-based sermons matching \'God\'s & truth\' on John from Crockenhill Baptist Church. Explore recent teaching from our morning and evening services.',
             'canonical' => 'http://localhost/christ/talks?book=John',
             'robots' => 'noindex, follow',
         ], $this->documentHead((string) $response->getContent()));
