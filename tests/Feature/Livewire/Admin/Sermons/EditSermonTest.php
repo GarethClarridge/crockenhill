@@ -5,9 +5,14 @@ declare(strict_types=1);
 namespace Tests\Feature\Livewire\Admin\Sermons;
 
 use App\Actions\QueueScriptureEnrichment;
+use App\Enums\PreacherSource;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
 use App\Enums\SermonTitleProvenance;
+use App\Enums\SermonVideoQualityStatus;
+use App\Enums\SermonVideoVisibilityOverride;
+use App\Enums\TalkType;
+use App\Jobs\AssessSermonVideoQuality;
 use App\Livewire\Admin\Sermons\EditSermon;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
@@ -17,6 +22,7 @@ use App\Services\Sermon\SuspectRecordingHold;
 use App\Services\Sermon\WeeklyPublicationGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -167,6 +173,21 @@ class EditSermonTest extends TestCase
     }
 
     #[Test]
+    public function it_can_add_a_point_to_a_sermon_with_none(): void
+    {
+        $sermon = Sermon::factory()->create(['points' => null]);
+
+        $this->actingAs($this->admin);
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->assertSet('form.points', [])
+            ->assertDontSeeHtml('aria-label="Remove point: 1"')
+            ->call('addPoint')
+            ->assertSet('form.points', [''])
+            ->assertSeeHtml('aria-label="Remove point: 1"');
+    }
+
+    #[Test]
     public function it_can_add_and_remove_points(): void
     {
         $sermon = Sermon::factory()->create(['points' => ['Point 1']]);
@@ -298,5 +319,258 @@ class EditSermonTest extends TestCase
         $sermon->refresh();
         $this->assertEquals('New Resolved Preacher', $sermon->preacher);
         $this->assertEquals($preacher->id, $sermon->preacher_id);
+    }
+
+    #[Test]
+    public function it_renders_with_sermon_data_pre_populated(): void
+    {
+        $this->actingAs($this->admin);
+        $sermon = $this->existingSermon();
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->assertSet('form.title', 'Original Title')
+            ->assertSet('form.slug', 'original-title')
+            ->assertSet('form.preacher', 'John Smith')
+            ->assertSet('form.reference', 'John 3:16')
+            ->assertStatus(200);
+    }
+
+    #[Test]
+    public function generated_slug_tracks_title_until_slug_is_edited_manually(): void
+    {
+        $this->actingAs($this->admin);
+        $sermon = $this->existingSermon();
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->set('form.title', 'First Sermon Title')
+            ->assertSet('form.slug', 'first-sermon-title')
+            ->set('form.title', 'Second Sermon Title')
+            ->assertSet('form.slug', 'second-sermon-title')
+            ->set('form.slug', 'custom-sermon-slug')
+            ->set('form.title', 'Third Sermon Title')
+            ->assertSet('form.slug', 'custom-sermon-slug');
+    }
+
+    #[Test]
+    public function it_saves_updated_sermon_fields(): void
+    {
+        $this->actingAs($this->admin);
+        $sermon = $this->existingSermon();
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->set('form.title', 'Updated Title')
+            ->set('form.slug', 'updated-title')
+            ->set('form.date', '2025-07-01')
+            ->set('form.service', SermonService::Evening->value)
+            ->set('form.preacherId', null)
+            ->set('form.preacher', 'David Johnson')
+            ->set('form.reference', 'Romans 8:28')
+            ->call('save')
+            ->assertDispatched('notify', type: 'success', message: 'Sermon updated');
+
+        $sermon->refresh();
+        $this->assertEquals('Updated Title', $sermon->title);
+        $this->assertEquals('updated-title', $sermon->slug);
+        $this->assertEquals('David Johnson', $sermon->preacher);
+        $this->assertEquals('Romans 8:28', $sermon->reference);
+    }
+
+    #[Test]
+    public function it_saves_the_partial_recording_flag(): void
+    {
+        $this->actingAs($this->admin);
+        $sermon = $this->existingSermon();
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->assertSet('form.partialRecording', false)
+            ->set('form.partialRecording', true)
+            ->call('save')
+            ->assertDispatched('notify', type: 'success', message: 'Sermon updated');
+
+        $this->assertTrue($sermon->refresh()->partial_recording);
+    }
+
+    #[Test]
+    public function it_pre_populates_the_partial_recording_flag(): void
+    {
+        $this->actingAs($this->admin);
+        $sermon = $this->existingSermon();
+        $sermon->update(['partial_recording' => true]);
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon->refresh()])
+            ->assertSet('form.partialRecording', true)
+            ->assertSee('Partial recording');
+    }
+
+    #[Test]
+    public function it_links_sermon_to_preacher_model_when_preacher_id_is_set(): void
+    {
+        $this->actingAs($this->admin);
+        $sermon = $this->existingSermon();
+
+        $preacher = Preacher::factory()->create([
+            'name' => 'Mark Drury Admin Edit',
+            'slug' => 'mark-drury-admin-edit',
+        ]);
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->set('form.preacherId', $preacher->id)
+            ->set('form.preacher', $preacher->name)
+            ->call('save')
+            ->assertDispatched('notify', type: 'success', message: 'Sermon updated');
+
+        $sermon->refresh();
+        $this->assertEquals($preacher->id, $sermon->preacher_id);
+        $this->assertEquals(PreacherSource::Manual, $sermon->preacher_source);
+        $this->assertFalse($sermon->needs_preacher_review);
+    }
+
+    #[Test]
+    public function it_updates_video_visibility_override_from_the_edit_screen(): void
+    {
+        $this->actingAs($this->admin);
+        $sermon = $this->existingSermon();
+
+        $sermon->update([
+            'video_file_path' => 'sermons/1/video.mp4',
+            'video_quality_status' => SermonVideoQualityStatus::Rejected,
+        ]);
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->assertSee('Video quality')
+            ->call('setVideoVisibilityOverride', 'force_show')
+            ->assertDispatched('notify', type: 'success', message: 'Video visibility override updated');
+
+        $sermon->refresh();
+        $this->assertSame(SermonVideoVisibilityOverride::ForceShow, $sermon->video_visibility_override);
+    }
+
+    #[Test]
+    public function it_reruns_video_quality_assessment_from_the_edit_screen(): void
+    {
+        $this->actingAs($this->admin);
+        $sermon = $this->existingSermon();
+        Queue::fake();
+
+        $sermon->update([
+            'video_file_path' => 'sermons/1/video.mp4',
+        ]);
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->call('rerunVideoQualityAssessment')
+            ->assertDispatched('notify', type: 'success', message: 'Video quality assessment queued');
+
+        Queue::assertPushedOn('video-processing', AssessSermonVideoQuality::class);
+    }
+
+    #[Test]
+    public function it_refreshes_queued_video_quality_assessment_results(): void
+    {
+        $this->actingAs($this->admin);
+        $sermon = $this->existingSermon();
+
+        $sermon->update([
+            'video_file_path' => 'sermons/1/video.mp4',
+            'video_quality_status' => SermonVideoQualityStatus::Unassessed,
+        ]);
+
+        $component = Livewire::test(EditSermon::class, ['sermon' => $sermon]);
+
+        $this->assertEquals(SermonVideoQualityStatus::Unassessed, $component->get('sermon')->video_quality_status);
+
+        $sermon->update([
+            'video_quality_status' => SermonVideoQualityStatus::Approved,
+            'video_quality_assessed_at' => now(),
+        ]);
+
+        $component->call('refreshVideoQualityAssessment');
+
+        // refreshVideoQualityAssessment() calls $sermon->refresh() so the model
+        // reflects the updated DB state. The video quality card lives inside @island
+        // which re-renders independently; assert on the model property instead of HTML.
+        $this->assertEquals(SermonVideoQualityStatus::Approved, $component->get('sermon')->video_quality_status);
+    }
+
+    #[Test]
+    public function it_validates_required_fields(): void
+    {
+        $this->actingAs($this->admin);
+        $sermon = $this->existingSermon();
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->set('form.title', '')
+            ->set('form.slug', '')
+            ->set('form.date', '')
+            ->set('form.preacher', '')
+            ->call('save')
+            ->assertHasErrors(['form.title', 'form.slug', 'form.date', 'form.preacher']);
+    }
+
+    #[Test]
+    public function it_validates_slug_uniqueness_against_other_sermons(): void
+    {
+        $this->actingAs($this->admin);
+        $sermon = $this->existingSermon();
+
+        $other = Sermon::factory()->create(['slug' => 'taken-slug']);
+
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->set('form.slug', 'taken-slug')
+            ->call('save')
+            ->assertHasErrors(['form.slug']);
+    }
+
+    #[Test]
+    public function it_allows_saving_with_the_sermons_own_slug(): void
+    {
+        $this->actingAs($this->admin);
+        $sermon = $this->existingSermon();
+
+        // The unique rule should exclude the current sermon's own ID
+        Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->set('form.slug', 'original-title')
+            ->call('save')
+            ->assertHasNoErrors(['form.slug']);
+    }
+
+    #[Test]
+    public function it_adapts_the_edit_surface_for_childrens_talks(): void
+    {
+        $this->actingAs($this->admin);
+
+        $talk = Sermon::factory()->create([
+            'title' => 'Talk To Edit',
+            'content_type' => TalkType::ChildrensTalk,
+            'reference' => 'John 3:16',
+            'show_summary' => true,
+            'show_points' => true,
+        ]);
+
+        Livewire::test(EditSermon::class, ['sermon' => $talk])
+            ->assertSee('Edit Family Talk')
+            ->assertSee('Speaker')
+            ->assertSee('Family talk notes')
+            ->assertDontSee('Bible reference')
+            ->assertDontSee('AI-generated content')
+            ->assertDontSee('Display options')
+            ->call('save')
+            ->assertDispatched('notify', type: 'success', message: 'Family Talk updated');
+    }
+
+    private function existingSermon(): Sermon
+    {
+        return Sermon::factory()->create([
+            'title' => 'Original Title',
+            'slug' => 'original-title',
+            'date' => '2025-06-15',
+            'service' => SermonService::Morning->value,
+            'preacher' => 'John Smith',
+            'reference' => 'John 3:16',
+            'series' => null,
+            'summary' => null,
+            'points' => null,
+            'show_summary' => true,
+            'show_points' => true,
+        ]);
     }
 }

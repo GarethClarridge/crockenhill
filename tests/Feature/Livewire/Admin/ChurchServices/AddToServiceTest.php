@@ -12,6 +12,7 @@ use App\Jobs\ProcessInboundOosEmail;
 use App\Livewire\Admin\ChurchServices\AddToService;
 use App\Models\ChurchService;
 use App\Models\InboundEmail;
+use App\Models\Song;
 use App\Models\User;
 use App\Services\ChurchService\ImportChurchServiceFromOpenLp;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -22,9 +23,11 @@ use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\OpenLpArchiveFactory;
 use Tests\TestCase;
+use Tests\Traits\BuildsTestScenarios;
 
 class AddToServiceTest extends TestCase
 {
+    use BuildsTestScenarios;
     use RefreshDatabase;
 
     private User $admin;
@@ -241,5 +244,75 @@ class AddToServiceTest extends TestCase
 
         $this->get(route('admin.services.add'))->assertNotFound();
         $this->get(route('admin.services.upload-recording'))->assertOk();
+    }
+
+    #[Test]
+    public function admin_can_upload_openlp_archive_from_livewire_ui(): void
+    {
+        $this->actingAs($this->admin);
+
+        $openLpUpload = OpenLpArchiveFactory::makeUpload(
+            archiveName: '2024-11-17 AM.osz',
+            osjName: '2024-11-17 AM.osj',
+            payload: OpenLpArchiveFactory::payload([
+                OpenLpArchiveFactory::serviceItem(
+                    OpenLpArchiveFactory::songHeader('Song One', 'song one@')
+                ),
+                OpenLpArchiveFactory::serviceItem(
+                    OpenLpArchiveFactory::customHeader('Notices')
+                ),
+            ]),
+        );
+
+        $upload = $this->makeLivewireUpload($openLpUpload, '2024-11-17 AM.osz', 'application/zip');
+
+        $component = Livewire::test(AddToService::class)
+            ->set('file', $upload)
+            ->call('importPlan');
+
+        $service = ChurchService::query()->firstOrFail();
+
+        $component->assertRedirect(route('admin.services.show', $service));
+
+        $this->assertDatabaseHas('church_services', [
+            'id' => $service->id,
+            'date' => '2024-11-17',
+            'service' => SermonService::Morning->value,
+            'source' => 'openlp',
+            'original_filename' => '2024-11-17 AM.osz',
+        ]);
+        $this->assertDatabaseCount('church_service_items', 2);
+    }
+
+    #[Test]
+    public function upload_component_links_song_items_to_catalog_after_import(): void
+    {
+        $this->actingAs($this->admin);
+
+        $song = Song::factory()->create([
+            'canonical_key' => 'song one',
+            'title' => 'Song One Canonical',
+        ]);
+
+        $openLpUpload = OpenLpArchiveFactory::makeUpload(
+            archiveName: '2024-11-17 AM.osz',
+            osjName: '2024-11-17 AM.osj',
+            payload: OpenLpArchiveFactory::payload([
+                OpenLpArchiveFactory::serviceItem(
+                    OpenLpArchiveFactory::songHeader('Song One', 'song one@')
+                ),
+            ]),
+        );
+
+        $upload = $this->makeLivewireUpload($openLpUpload, '2024-11-17 AM.osz', 'application/zip');
+
+        Livewire::test(AddToService::class)
+            ->set('file', $upload)
+            ->call('importPlan');
+
+        $this->assertDatabaseHas('church_service_items', [
+            'openlp_search_title' => 'song one@',
+            'song_id' => $song->id,
+        ]);
     }
 }

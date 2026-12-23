@@ -1,18 +1,25 @@
 # July 2026 Simplification — closeout plan
 
+> **Archived 2026-12-23: complete.** R14 folded the five flat Livewire suites into their
+> component-owned homes ([#1373](https://github.com/GarethClarridge/crockenhill/issues/1373),
+> [#1426](https://github.com/GarethClarridge/crockenhill/issues/1426)) and R15 closed this tracker.
+> R8 and R12 were never completed here: the historic plan's closeout (IC8,
+> [#1434](https://github.com/GarethClarridge/crockenhill/issues/1434)) still owns those deletions,
+> and `AGENTS.md` still lists them as not to be invested in. The text below is the plan as it stood.
+
 > **Status (checked 2026-12-22): only R14 and R15 remain.** R1–R11 are complete. R13 was settled on
 > 2026-12-10, when `f3455d80f` deleted both pieces of code it asked about. R14's five flat suites
 > still exist: 115 tests, of which
 > [#1373](https://github.com/GarethClarridge/crockenhill/issues/1373) covers the two sermon suites.
 >
 > The former parent backlog is now an
-> [archived decision record](../archived-plans/JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md).
+> [archived decision record](JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md).
 > This file is deliberately self-contained for the remaining work.
 >
 > **Ownership correction:** R8 and R12 are not work packages in this plan any more. Historic
 > acquisition, Email/OpenLP/video convergence, hymn evidence, Bundle A/B promotion and every
 > import-related one-shot retirement are owned exclusively by
-> [incremental convergence plan](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md)
+> [incremental convergence plan](../plans/HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md)
 > (which superseded the final-readiness and readiness-remediation plans on 2026-08-14; where this
 > document says "G9/WP10" read its **historic closeout / IC8**). Its rounds
 > decide when those tools can be deleted. Do not reconstruct that operation from
@@ -23,7 +30,7 @@
 > import, which is now a separate programme.
 >
 > **Consumers of this plan's output.**
-> [Architectural maintainability](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) depends on
+> [Architectural maintainability](../plans/ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) depends on
 > three outcomes here and owns none of them:
 >
 > - **R13b** produces the `ChurchServiceItemSyncService` caller/evidence decision that AM's EX-H
@@ -64,7 +71,7 @@ R14, then R15. R14 is independent of the historic import.
 
 > **Settled 2026-12-10: deleted.** `ResolvePendingStructureMerge` went in `f3455d80f` and nothing in
 > `app` writes a pending merge any more. The `pending_structure_merge_*` columns are still read. Their
-> removal is owned by [the item-sync plan](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md). The
+> removal is owned by [the item-sync plan](../plans/REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md). The
 > original question is kept below for reference.
 
 **Question:** does the pending-structure-merge workflow still earn its complexity under the

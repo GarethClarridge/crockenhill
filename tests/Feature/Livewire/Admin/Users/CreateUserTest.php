@@ -87,11 +87,15 @@ class CreateUserTest extends TestCase
             ->set('email', 'verify@example.com')
             ->set('password', 'C0mplex_Passw0rd!')
             ->set('passwordConfirmation', 'C0mplex_Passw0rd!')
+            ->set('isAdmin', false)
             ->set('sendVerification', true)
-            ->call('save');
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertRedirect(route('admin.users.index'));
 
         $user = User::where('email', 'verify@example.com')->first();
         $this->assertNotNull($user);
+        $this->assertFalse($user->is_admin);
         $this->assertNull($user->email_verified_at);
         Notification::assertSentTo($user, VerifyEmail::class);
     }
@@ -141,6 +145,39 @@ class CreateUserTest extends TestCase
         Livewire::test(CreateUser::class)
             ->set('password', 'short')
             ->set('passwordConfirmation', 'short')
+            ->call('save')
+            ->assertHasErrors(['password']);
+    }
+
+    #[Test]
+    public function it_rejects_a_malformed_email_and_passwords_that_miss_a_policy_rule(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(CreateUser::class)
+            ->set('name', '')
+            ->set('email', '')
+            ->set('password', '')
+            ->call('save')
+            ->assertHasErrors(['name', 'email', 'password'])
+            ->set('email', 'not-an-email')
+            ->set('password', 'short')
+            ->call('save')
+            ->assertHasErrors(['email', 'password'])
+            ->set('password', 'password123') // 11 chars, no symbols
+            ->set('passwordConfirmation', 'password123')
+            ->call('save')
+            ->assertHasErrors(['password'])
+            ->set('password', 'Short1!') // 7 chars, has everything but length
+            ->set('passwordConfirmation', 'Short1!')
+            ->call('save')
+            ->assertHasErrors(['password'])
+            ->set('password', 'PasswordNoSymbols123') // 20 chars, no symbols
+            ->set('passwordConfirmation', 'PasswordNoSymbols123')
+            ->call('save')
+            ->assertHasErrors(['password'])
+            ->set('password', 'StrongPassword123!')
+            ->set('passwordConfirmation', 'different')
             ->call('save')
             ->assertHasErrors(['password']);
     }

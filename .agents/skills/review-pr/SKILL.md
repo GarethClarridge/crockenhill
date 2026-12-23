@@ -32,9 +32,8 @@ Work through the diff systematically. Check for:
 ### Necessity (check this first — it can end the review early)
 
 - **Do-not-invest list:** if the PR touches anything in `AGENTS.md` § "Autonomous fleet status &
-  the do-not-invest list" (code the July 2026 simplification backlog schedules for deletion or
-  rewrite), that is an automatic **decline** regardless of code quality. Say which backlog item
-  covers the code.
+  the do-not-invest list" (code an owning plan schedules for deletion), that is an automatic
+  **decline** regardless of code quality. Say which plan or issue covers the code.
 - **Worth-it gate (autonomous PRs only):** every unattended autonomous PR — including Jules,
   Codex, and Claude Code — must state **Who benefits** and **What observably improves**
   in the description. Missing or vacuous answers ("developers benefit from cleaner code") are a

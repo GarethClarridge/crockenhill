@@ -148,7 +148,7 @@ class ListUsersTest extends TestCase
 
         Livewire::test(ListUsers::class)
             ->call('delete', $user->id)
-            ->assertDispatched('notify');
+            ->assertDispatched('notify', type: 'success', message: 'User deleted');
 
         $this->assertDatabaseMissing('users', ['id' => $user->id]);
     }
@@ -186,7 +186,7 @@ class ListUsersTest extends TestCase
 
         Livewire::test(ListUsers::class)
             ->call('toggleAdmin', $user->id)
-            ->assertDispatched('notify');
+            ->assertDispatched('notify', type: 'success', message: 'Admin granted');
 
         $this->assertTrue($user->fresh()->is_admin);
 
@@ -198,7 +198,7 @@ class ListUsersTest extends TestCase
 
         Livewire::test(ListUsers::class)
             ->call('toggleAdmin', $user->id)
-            ->assertDispatched('notify');
+            ->assertDispatched('notify', type: 'success', message: 'Admin revoked');
 
         $this->assertFalse($user->fresh()->is_admin);
     }
@@ -217,5 +217,81 @@ class ListUsersTest extends TestCase
             });
 
         $this->assertTrue($this->admin->fresh()->is_admin);
+    }
+
+    #[Test]
+    public function it_can_sort_users_by_created_at(): void
+    {
+        $admin = User::factory()->admin()->create();
+        User::factory()->create(['name' => 'Old User', 'created_at' => now()->subDays(10)]);
+        User::factory()->create(['name' => 'New User', 'created_at' => now()]);
+
+        $this->actingAs($admin);
+
+        Livewire::test(ListUsers::class)
+            ->set('sortBy', 'created_at')
+            ->set('sortDirection', 'asc')
+            ->assertSeeInOrder(['Old User', 'New User'])
+            ->set('sortDirection', 'desc')
+            ->assertSeeInOrder(['New User', 'Old User']);
+    }
+
+    #[Test]
+    public function it_resets_invalid_sort_columns_to_default(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+
+        Livewire::test(ListUsers::class)
+            ->set('sortBy', 'password')
+            ->assertSet('sortBy', 'created_at');
+    }
+
+    #[Test]
+    public function it_can_toggle_sort_direction_via_sort_action(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+
+        Livewire::test(ListUsers::class)
+            ->call('sort', 'name')
+            ->assertSet('sortBy', 'name')
+            ->assertSet('sortDirection', 'asc')
+            ->call('sort', 'name')
+            ->assertSet('sortBy', 'name')
+            ->assertSet('sortDirection', 'desc')
+            ->call('sort', 'email')
+            ->assertSet('sortBy', 'email')
+            ->assertSet('sortDirection', 'asc');
+    }
+
+    #[Test]
+    public function sorting_does_not_offer_to_clear_filters(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(ListUsers::class)
+            ->call('sort', 'name')
+            ->assertSet('sortBy', 'name')
+            ->assertSet('hasFilters', false)
+            ->call('sort', 'name')
+            ->assertSet('sortDirection', 'desc')
+            ->assertSet('hasFilters', false);
+    }
+
+    #[Test]
+    public function clearing_filters_keeps_the_chosen_sort_order(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(ListUsers::class)
+            ->call('sort', 'email')
+            ->set('search', 'nobody')
+            ->assertSet('hasFilters', true)
+            ->call('resetFilters')
+            ->assertSet('search', '')
+            ->assertSet('hasFilters', false)
+            ->assertSet('sortBy', 'email')
+            ->assertSet('sortDirection', 'asc');
     }
 }

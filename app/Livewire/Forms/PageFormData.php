@@ -70,11 +70,26 @@ class PageFormData extends Form
         ];
     }
 
+    /**
+     * @return array<string, string>
+     */
+    protected function messages(): array
+    {
+        $fixedAddress = 'The free Bible form is shown at /christ/free-bible, so this page keeps that address.';
+
+        return [
+            'slug.in' => $fixedAddress,
+            'area.in' => $fixedAddress,
+        ];
+    }
+
     public function updatedHeading(string $value): void
     {
         $generatedSlug = (string) Str::slug($value);
 
-        if ($this->slug === '' || $this->slug === $this->lastGeneratedSlug) {
+        $slugFollowsHeading = $this->slug === '' || $this->slug === $this->lastGeneratedSlug;
+
+        if ($slugFollowsHeading && ! $this->page?->isFreeBiblePage()) {
             $this->slug = $generatedSlug;
         }
 

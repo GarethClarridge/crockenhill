@@ -35,12 +35,15 @@ return [
             'driver' => 'sync',
         ],
 
+        // Only the redis connection has workers. The framework merges its own
+        // database and beanstalkd entries back in if they are removed here, so
+        // they stay, held to the same retry_after rule as redis (see below).
         'database' => [
             'driver' => 'database',
             'connection' => env('DB_QUEUE_CONNECTION'),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
-            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 3600),
+            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 7260),
             'after_commit' => false,
         ],
 
@@ -48,7 +51,7 @@ return [
             'driver' => 'beanstalkd',
             'host' => env('BEANSTALKD_QUEUE_HOST', 'localhost'),
             'queue' => env('BEANSTALKD_QUEUE', 'default'),
-            'retry_after' => (int) env('BEANSTALKD_QUEUE_RETRY_AFTER', 3600),
+            'retry_after' => (int) env('BEANSTALKD_QUEUE_RETRY_AFTER', 7260),
             'block_for' => 0,
             'after_commit' => false,
         ],

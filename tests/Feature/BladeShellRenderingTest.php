@@ -219,11 +219,11 @@ class BladeShellRenderingTest extends TestCase
     }
 
     // -------------------------------------------------------------------------
-    // x-admin.shell
+    // layouts.admin (the layout behind the full-page admin components)
     // -------------------------------------------------------------------------
 
     #[Test]
-    public function admin_shell_pushes_heading_as_page_title(): void
+    public function admin_layout_pushes_heading_as_page_title(): void
     {
         $admin = User::factory()->create(['is_admin' => true, 'email_verified_at' => now()]);
 
@@ -258,7 +258,7 @@ class BladeShellRenderingTest extends TestCase
         Page::factory()->create(['slug' => 'tabindex-test', 'area' => 'church']);
         $this->get('/church/tabindex-test')->assertSee('id="main-content"', false)->assertSee('tabindex="-1"', false);
 
-        // Admin Shell
+        // Admin layout
         $admin = User::factory()->create(['is_admin' => true, 'email_verified_at' => now()]);
         $this->actingAs($admin)->get('/admin/meetings')->assertSee('id="main-content"', false)->assertSee('tabindex="-1"', false);
     }

@@ -205,6 +205,12 @@ vendor/bin/sail bin pint --dirty       # Auto-fix formatting on changed files
 - Use PHPUnit, not Pest. Use `#[Test]` attributes on test methods. Use `RefreshDatabase` for isolation, as nearly all of the suite does (`DatabaseTransactions` survives in older tests — match the sibling files). Use factories for model creation.
 - Cover happy path, failure paths, and edge cases.
 - You must not remove existing tests without approval.
+- One suite per component or class. Test shared behaviour once, at the trait, plus the structural
+  tests (`AdminLivewireComponentsUseTraitTest` and the like).
+- Deleting a class deletes its tests in the same commit.
+- New schema and data-integrity invariants go in `tests/Feature/DataIntegrity/`.
+- LLM and other probabilistic seams get evaluation manifests (for example `structure:evaluate`), not
+  characterisation suites.
 
 ### Browser-test division of labour: Dusk vs Playwright
 - **Dusk verifies interaction; Playwright verifies visual output.** This is a deliberate boundary, not an accident of history.
@@ -323,26 +329,25 @@ before `LIKE` clauses; and render through the shared admin list shell. Mutating 
 
 ## Autonomous fleet status & the do-not-invest list
 
-*Priority updated 2026-12-22, fleet table 2026-07-20 (originally added 2026-07-07, backlog decision D21). Applies to every
+*Priority updated 2026-12-23, fleet table 2026-07-20 (originally added 2026-07-07, backlog decision D21). Applies to every
 autonomous agent — Jules personas, Codex, Gemini, Claude Code running unattended — and to
-whoever reviews their PRs. Delete this section when the remainder plan's R15 closure lands.*
+whoever reviews their PRs.*
 
 **The repo's priority is finishing the historic import** (`docs/plans/README.md` links its plan).
-The July 2026 simplification programme is nearly closed: only R14 (test fold-ins) and R15 (closeout)
-remain in `docs/plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md`. **That remainder plan — not
-the original backlog, whose statuses are stale in places — is the source of truth for what is
-still scheduled for deletion.** The existing review pipeline checks *correctness*; this
-section adds the missing *necessity* check.
+The July 2026 simplification programme closed on 2026-12-23; its plan is archived at
+`docs/archived-plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md`. What stays below has an
+owner outside that programme. The existing review pipeline checks *correctness*; this section adds
+the missing *necessity* check.
 
 ### Fleet status (2026-07-20)
 
 | Persona | Status | One-line reason |
 |---|---|---|
-| Mortician 🪦, Pathfinder 🔗 | **Active** | Issue-first diagnostics; findings feed the remainder plan |
-| Aria ♿, Editor 📖, Sentinel 🛡️ | **Resumed 2026-07-20 (weekly)** | Domains orthogonal to the remaining deletions; worth-it gate binding |
+| Mortician 🪦, Pathfinder 🔗 | **Active** | Issue-first diagnostics; findings become GitHub issues |
+| Aria ♿, Editor 📖, Sentinel 🛡️ | **Resumed 2026-07-20 (weekly)** | Domains orthogonal to the planned deletions; worth-it gate binding |
 | Palette 🎨 | **Paused** | Resumes after the design-system-refresh plan's PRs merge — parallel visual PRs double the Playwright-baseline churn |
 | Lighthouse 🔦 | **Paused** | SEO ceremony was deliberately thinned by the backlog (3.4); resumes after the site-search and design-refresh plans land |
-| Tidy 🧹 | **Paused** | Quality work is owned by `CODE-QUALITY-REMEDIATION-2026-07-19.md` + remainder R3–R14; reassess at R15 closure |
+| Tidy 🧹 | **Paused** | Quality work is owned by `CODE-QUALITY-REMEDIATION-2026-07-19.md`; resumes only if the operator decides a general refactoring remit still has a domain |
 | Warden 🏛️, Herald 📜, Bolt ⚡, Scribe 📝, Steward 🧪 | **Retired** | Domain saturated or self-defeating; rationale in each `.Jules/agents/*.md` |
 
 Each persona's mission file carries its own status banner; the banner in the file an agent is
@@ -367,25 +372,19 @@ accepted findings are.
 
 ### Do-not-invest list
 
-The remainder plan schedules the following for deletion or rewrite. **Do not invest in any of
-it** — no tests, no PHPDoc, no optimisation, no hardening, no refactoring, no copy or markup
-polish. Reviewers treat a PR touching this list as an automatic decline. Source of truth is
-`docs/plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md` (R-numbers in parentheses);
-verify there before relying on this summary.
+The following is scheduled for deletion. **Do not invest in any of it** — no tests, no PHPDoc, no
+optimisation, no hardening, no refactoring, no copy or markup polish. Reviewers treat a PR touching
+this list as an automatic decline. This list is the authority on which classes are covered: the
+historic plan's closeout, IC8 ([#1434](https://github.com/GarethClarridge/crockenhill/issues/1434)),
+owns deleting them but does not name them. Do not add an entry without a current owning plan.
 
-**Reconciled 2026-08-12: R1–R11 are complete, so their entries are gone from this list.** The
-heuristic cluster (R9), media visual stack and song clusters (R10), admin residue (R3/R4),
-timeline relocation (R5), workflow state (R6) and OoS regex parsing (R7) were all verified deleted
-or completed in the tree; the deterministic analysis stub (2.2) no longer has an owning plan. Only
-two entries remain live. Do not reinstate a removed entry without a current owning plan.
-
-- **One-shot tooling (R8, R12):** `LegacySermonImporter`, `PreacherCutoverCommand`, `LegacyPlayDateSongUsageImporter`, `LegacySongReconciler`,
+- **One-shot tooling:** `LegacySermonImporter`, `PreacherCutoverCommand`, `LegacyPlayDateSongUsageImporter`, `LegacySongReconciler`,
   `HistoricVideoImporter` + `ImportHistoricVideoBatchCommand`, `ConvertJpgToWebp`,
   `ImportOpenLpDirectoryCommand`, `BackfillMediaProcessingIdentityCommand`,
   `FixUploadDirectories`, `MeetingMigratePhotosCommand` + `MeetingPhotoMigrationService`,
   `ImportOosArchiveCommand` + `OosArchiveEvaluator`, `BackfillSongPraiseNumbersCommand`.
-  Each deletion is gated on an operator-run production check, now owned by the historic plan's
-  **closeout/IC8** (formerly G9/WP10) rather than by the July plan.
+  Each deletion is gated on an operator-run production check, owned by the historic plan's
+  **closeout/IC8** (formerly G9/WP10).
 
   **Bounded exception:** production-readiness *safety* fixes inside `ImportOosArchiveCommand` and
   `HistoricVideoImporter` are permitted where
@@ -403,10 +402,6 @@ two entries remain live. Do not reinstate a removed entry without a current owni
   *evidence*; unattended finalisation and publication are unchanged — see §2.2 of the
   [incremental convergence plan](docs/plans/HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md).
   Without a recorded approval, the automatic-decline rule still applies.
-- **Legacy duplicate test suites (R14):** the flat `tests/Feature/Livewire/Admin/EditSermonTest`
-  / `ListSermonsTest` and `tests/Feature/Livewire/AdminUserTest` / `AdminMeetingTest` /
-  `AdminChurchServiceTest`. All five still exist and are being folded in by R14; add no coverage
-  to them.
 
 ## Jules / Remote CI Environment
 

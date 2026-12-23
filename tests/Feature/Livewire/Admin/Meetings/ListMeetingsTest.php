@@ -180,4 +180,32 @@ class ListMeetingsTest extends TestCase
 
         $this->assertDatabaseMissing('meetings', ['id' => $meeting->id]);
     }
+
+    #[Test]
+    public function it_resets_invalid_sort_input_to_safe_defaults(): void
+    {
+        $this->actingAs($this->admin);
+
+        Meeting::factory()->create(['slug' => 'list-meeting-slug']);
+
+        Livewire::test(ListMeetings::class)
+            ->set('sortBy', 'invalid_column')
+            ->set('sortDirection', 'sideways')
+            ->assertSet('sortBy', 'updated_at')
+            ->assertSet('sortDirection', 'desc')
+            ->assertSee('list-meeting-slug');
+    }
+
+    #[Test]
+    public function sort_action_rejects_non_allowlisted_columns(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(ListMeetings::class)
+            ->set('sortBy', 'day')
+            ->set('sortDirection', 'asc')
+            ->call('sort', 'invalid_column')
+            ->assertSet('sortBy', 'updated_at')
+            ->assertSet('sortDirection', 'desc');
+    }
 }

@@ -3,9 +3,7 @@
 > **▶️ RESUMED 2026-07-20 — weekly cadence (not nightly). The "Worth-it gate" section at the
 > end of this file is binding.**
 > Before choosing work, read `AGENTS.md` § "Autonomous fleet status & the do-not-invest list" —
-> the simplification programme's remaining deletions are sequenced in
-> `docs/plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md` and nothing on that list may
-> receive copy polish. Notes:
+> nothing on its do-not-invest list may receive copy polish. Notes:
 >
 > 1. Good hunting ground: `docs/plans/NEWCOMER-UX-BACKLOG-2026-07-11.md` lists approved,
 >    visitor-facing copy fixes — cite the item number when you pick one up.

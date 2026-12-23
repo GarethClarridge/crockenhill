@@ -56,8 +56,6 @@ class ListUsers extends Component
             'search' => '',
             'verifiedFilter' => null,
             'adminFilter' => null,
-            'sortBy' => self::DEFAULT_SORT_COLUMN,
-            'sortDirection' => self::DEFAULT_SORT_DIRECTION,
         ];
     }
 

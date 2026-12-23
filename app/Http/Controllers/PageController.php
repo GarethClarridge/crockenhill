@@ -90,7 +90,11 @@ class PageController extends Controller
             return $redirect;
         }
 
-        return response()->view($this->resolveView($page->area->value, $page->slug), $this->publicPageReadModelCache->get($page)->toViewData(
+        // Asked of the page found, not of the address: the database also matches
+        // other capitals and a trailing space, and those need the form too.
+        $view = $page->isFreeBiblePage() ? 'pages.christ.free-bible' : 'pages.show';
+
+        return response()->view($view, $this->publicPageReadModelCache->get($page)->toViewData(
             links: $this->relatedLinks($page),
             page: $page,
         ));
@@ -114,23 +118,5 @@ class PageController extends Controller
         }
 
         return $this->relatedPagePresenter->forVisitors($page->area->value, $page->slug);
-    }
-
-    /**
-     * Resolves the view for a page, allowing per-slug child views to override
-     * the default layout. If a view exists at pages.{area}.{slug} it will be
-     * used; otherwise the pages.show template is returned.
-     *
-     * NOTE: The override view file name is coupled to the page slug and area.
-     * If a page with a bespoke view (e.g. pages/christ/free-bible.blade.php)
-     * has its slug or area changed in the admin, this method will silently
-     * fall back to pages.show and the custom content will stop rendering.
-     * Keep slug, area, and view file name in sync when making such changes.
-     */
-    private function resolveView(string $area, string $slug): string
-    {
-        $override = "pages.{$area}.{$slug}";
-
-        return view()->exists($override) ? $override : 'pages.show';
     }
 }
