@@ -42,6 +42,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $schedule->command('calendar:sync')
             ->cron('0 */4 * * *')
+            ->withoutOverlapping(30)
+            ->graceTimeInMinutes(30)
+            ->onOneServer()
             ->environments(['production']);
         $schedule->command('sitemap:generate')
             ->dailyAt('04:00')

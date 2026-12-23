@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Calendar;
 
+use App\Exceptions\CalendarSyncAlreadyRunning;
 use App\Models\CalendarEvent;
 use App\Models\Meeting;
 use App\Models\ProjectorCalendarSlot;
@@ -12,6 +13,7 @@ use App\Traits\SanitizesLogData;
 use Carbon\Carbon;
 use Google\Service\Calendar\EventDateTime;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Spatie\GoogleCalendar\Event;
@@ -19,6 +21,12 @@ use Spatie\GoogleCalendar\Event;
 class GoogleCalendarSyncService
 {
     use SanitizesLogData;
+
+    /** Held by every sync, whether the scheduler, the command or the admin button starts it. */
+    public const string LOCK_NAME = 'calendar-sync';
+
+    /** A run that never releases the lock stops blocking others after this long. */
+    public const int LOCK_SECONDS = 1800;
 
     /** @var array<int, string>|null */
     private ?array $knownMeetingSlugs = null;
@@ -32,9 +40,30 @@ class GoogleCalendarSyncService
     /**
      * @return array<string, mixed>
      *
+     * @throws CalendarSyncAlreadyRunning
      * @throws \Exception
      */
     public function syncFromGoogleCalendar(): array
+    {
+        $lock = Cache::lock(self::LOCK_NAME, self::LOCK_SECONDS);
+
+        if (! $lock->get()) {
+            throw new CalendarSyncAlreadyRunning;
+        }
+
+        try {
+            return $this->performSync();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     *
+     * @throws \Exception
+     */
+    private function performSync(): array
     {
         $startDate = now()->subMonths(config('calendar.sync_window.past_months', 3));
         $endDate = now()->addYears(config('calendar.sync_window.future_years', 2));
@@ -58,6 +87,7 @@ class GoogleCalendarSyncService
         $processedEventIds = [];
         $nonPublicIds = [];
         $projectorSlots = [];
+        $unusableProjectorSlots = 0;
 
         foreach ($googleEvents as $googleEvent) {
             $title = trim((string) $googleEvent->googleEvent->getSummary());
@@ -76,6 +106,9 @@ class GoogleCalendarSyncService
                         $rawStart = $this->timedValue($googleEvent->googleEvent->getStart());
                         $rawEnd = $this->timedValue($googleEvent->googleEvent->getEnd());
                         if (! $rawStart || ! $rawEnd) {
+                            $unusableProjectorSlots++;
+                            $this->logUnusableProjectorSlot($googleEvent, 'it has no start or end time');
+
                             continue;
                         }
                         $start = Carbon::parse($rawStart);
@@ -87,10 +120,14 @@ class GoogleCalendarSyncService
                                 'start_datetime' => $start->copy()->setTimezone('Europe/London')->toDateTimeString(),
                                 'end_datetime' => $end->copy()->setTimezone('Europe/London')->toDateTimeString(),
                             ];
+                        } else {
+                            $unusableProjectorSlots++;
+                            $this->logUnusableProjectorSlot($googleEvent, 'it does not end after it starts');
                         }
                     } catch (\Exception) {
                         // Never let one invalid projector time block the visibility cleanup.
-                        Log::warning('Skipped projector calendar slot with invalid times');
+                        $unusableProjectorSlots++;
+                        $this->logUnusableProjectorSlot($googleEvent, 'its times could not be read');
                     }
                 }
 
@@ -103,7 +140,7 @@ class GoogleCalendarSyncService
                 $this->syncSingleEvent($googleEvent);
                 /** @phpstan-ignore-next-line */
                 $processedEventIds[] = $googleEvent->id;
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 Log::warning('Failed to sync single event', $this->sanitizeArrayForLog([
                     /** @phpstan-ignore-next-line */
                     'event_id' => (string) $googleEvent->id,
@@ -149,11 +186,11 @@ class GoogleCalendarSyncService
             ->whereNull('meeting_slug')
             ->count();
 
-        $skippedEventIds = array_diff($seenUpstreamIds, $processedEventIds);
+        $skippedCount = count(array_diff($seenUpstreamIds, $processedEventIds)) + $unusableProjectorSlots;
 
         Log::info('Google Calendar sync completed', $this->sanitizeArrayForLog([
             'processed_events' => count($processedEventIds),
-            'skipped_events' => count($skippedEventIds),
+            'skipped_events' => $skippedCount,
             'deleted_events' => $deletedCount,
             'uncategorized_events' => $uncategorizedCount,
             'sync_window' => [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')],
@@ -161,12 +198,25 @@ class GoogleCalendarSyncService
 
         return [
             'processed_events' => count($processedEventIds),
-            'skipped_events' => count($skippedEventIds),
+            'skipped_events' => $skippedCount,
             'deleted_events' => $deletedCount,
             'uncategorized_events' => $uncategorizedCount,
             'start_date' => $startDate->format('Y-m-d'),
             'end_date' => $endDate->format('Y-m-d'),
         ];
+    }
+
+    private function logUnusableProjectorSlot(Event $googleEvent, string $reason): void
+    {
+        Log::warning('Skipped projector calendar slot', $this->sanitizeArrayForLog([
+            'event_id' => (string) $googleEvent->googleEvent->getId(),
+            'reason' => $reason,
+        ]));
+    }
+
+    private function isAllDay(?EventDateTime $start): bool
+    {
+        return (string) $start?->getDate() !== '';
     }
 
     private function timedValue(?EventDateTime $value): ?string
@@ -196,6 +246,10 @@ class GoogleCalendarSyncService
 
     public function syncSingleEvent(Event $googleEvent): CalendarEvent
     {
+        if ($this->isAllDay($googleEvent->googleEvent->getStart())) {
+            throw new \RuntimeException('All-day events are not supported: give the event a start and end time.');
+        }
+
         $meetingSlug = $this->determineMeetingSlug($googleEvent);
 
         // Access extended properties from the underlying Google Calendar event
