@@ -17,6 +17,7 @@ export const mediaUploadController = (config = {}) => {
         uploadCancelled: false,
         uploadInProgress: false,
         uploadProgressValue: 0,
+        uploadProblem: null,
         currentFileName: null,
         listeners: [],
 
@@ -66,6 +67,17 @@ export const mediaUploadController = (config = {}) => {
             }
         },
 
+        /**
+         * Shown by the browser alone: Livewire gives no reason for the failure, and nothing has been
+         * processed, so there is no processing error to record on the server.
+         */
+        showUploadFailure() {
+            this.processingTriggered = false;
+            this.uploadInProgress = false;
+            this.uploadProblem = 'failed';
+            this.setUploadProgressVisibility(false);
+        },
+
         registerUploadListeners() {
             this.registerListener('livewire-upload-start', (event) => {
                 if (! hasMediaFileDetail(event, this.componentId)) {
@@ -74,6 +86,7 @@ export const mediaUploadController = (config = {}) => {
 
                 this.processingTriggered = false;
                 this.uploadCancelled = false;
+                this.uploadProblem = null;
                 this.uploadInProgress = true;
                 this.uploadProgressValue = 0;
                 this.setUploadProgressVisibility(true);
@@ -122,10 +135,7 @@ export const mediaUploadController = (config = {}) => {
                     return;
                 }
 
-                this.processingTriggered = false;
-                this.uploadInProgress = false;
-                this.setUploadProgressVisibility(false);
-                this.$wire.call('handleUploadError', `Upload failed: ${event.detail.error || 'Unknown error'}`);
+                this.showUploadFailure();
             });
 
             this.registerListener('beforeunload', (event) => {
@@ -169,6 +179,7 @@ export const mediaUploadController = (config = {}) => {
             this.uploadCancelled = true;
             this.processingTriggered = false;
             this.uploadInProgress = false;
+            this.uploadProblem = null;
             this.setUploadProgressVisibility(false);
             this.$wire.$cancelUpload('mediaFile', () => {
                 this.$wire.call('cancelUpload');

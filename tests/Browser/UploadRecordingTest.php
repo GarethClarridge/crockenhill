@@ -109,6 +109,28 @@ class UploadRecordingTest extends DuskTestCase
         }
     }
 
+    public function test_a_refused_upload_says_what_happened_and_what_to_do(): void
+    {
+        $this->browseWithAudioFile(function (Browser $browser, string $uploadPath): void {
+            // Without its signature the upload address answers 401. Livewire treats that and a 413 alike.
+            $browser->script(<<<'JS'
+                const open = XMLHttpRequest.prototype.open;
+                XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+                    return open.call(this, method, url.includes('upload-file') ? url.split('?')[0] : url, ...rest);
+                };
+            JS);
+
+            $browser->attach('#media-file', $uploadPath)
+                ->waitForText('Your recording was not uploaded.', 10)
+                ->assertSee('Nothing has been processed, and the file is still on your computer.')
+                ->assertDontSee('Unknown error')
+                ->assertDontSee('Processing Status')
+                ->assertPresent('input#media-file');
+        });
+
+        $this->assertSame(0, MediaProcessingLog::query()->count());
+    }
+
     public function test_terminal_runs_hide_the_picker_but_a_validation_failure_keeps_it_available(): void
     {
         $admin = User::factory()->crockenhillAdmin()->create();
@@ -136,5 +158,31 @@ class UploadRecordingTest extends DuskTestCase
             $browser->script("window.mediaUploadWire.set('status', 'failed');");
             $browser->waitFor('input#media-file', 5);
         });
+    }
+
+    /**
+     * Opens the upload page as an administrator with "Audio only" chosen, and a small file ready to attach.
+     *
+     * @param  callable(Browser, string): void  $callback
+     */
+    private function browseWithAudioFile(callable $callback): void
+    {
+        $admin = User::factory()->crockenhillAdmin()->create();
+        $uploadPath = tempnam(sys_get_temp_dir(), 'dusk-upload-');
+        $this->assertIsString($uploadPath);
+        file_put_contents($uploadPath, str_repeat('audio-data', 1024));
+
+        try {
+            $this->browse(function (Browser $browser) use ($admin, $callback, $uploadPath): void {
+                $browser->loginAs($admin)
+                    ->visit('/admin/services/upload-recording')
+                    ->select('#mediaType', 'audio')
+                    ->waitFor('input#media-file');
+
+                $callback($browser, $uploadPath);
+            });
+        } finally {
+            @unlink($uploadPath);
+        }
     }
 }

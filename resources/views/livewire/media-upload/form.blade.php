@@ -164,6 +164,16 @@
                                 @endif
                             </label>
 
+                            {{-- The upload controller shows this without asking the server, which may be the thing that cannot be reached. --}}
+                            <x-alert type="error" title="Your recording was not uploaded." class="mb-4" x-show="uploadProblem === 'failed'" x-cloak>
+                                <p class="mt-1">
+                                    The connection was lost, or the website refused the file. Nothing has been processed, and the file is still on your computer.
+                                </p>
+                                <p class="mt-1">
+                                    Check your internet connection, then choose the file again. If the same file fails twice, it may be too big for the website.
+                                </p>
+                            </x-alert>
+
                             {{-- Drag and Drop Area --}}
                             <div
                                 x-on:dragover.prevent="isDragOver = true"
