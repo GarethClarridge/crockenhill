@@ -23,10 +23,12 @@
 
 @endphp
 
-{{-- Title is escaped here to match @section('title', ...) which also stores escaped content; layout escapes again, yielding the double-escape used by tests. --}}
-@push('title'){{ $resolvedTitle }}@endpush
+{{-- Titles travel raw and the layout escapes them once. An empty string must never be pushed: Laravel reads it as the start of a block. --}}
+@if (filled($resolvedTitle))
+@push('title', $resolvedTitle)
+@endif
 
-{{-- Description is pushed raw so the layout single-escapes it, matching the @section('meta_description', ...) → @yield path. --}}
+{{-- Description is pushed raw so the layout single-escapes it, matching the title. --}}
 @push('meta_description'){!! $resolvedDescription !!}@endpush
 
 @if ($metaTags)

@@ -3,7 +3,9 @@
     'title' => null,
 ])
 
-@push('title'){{ $title ?? $heading }}@endpush
+@if (filled($title ?? $heading))
+@push('title', $title ?? $heading)
+@endif
 
 <main id="main-content" class="mb-3" tabindex="-1">
 

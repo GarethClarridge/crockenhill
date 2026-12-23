@@ -37,13 +37,7 @@ class MeetingController extends Controller
             return $redirect;
         }
 
-        $links = $this->relatedPagePresenter->random(
-            linkArea: 'community',
-            slugToExclude: $meeting->slug,
-            secondSlugToExclude: $meeting->slug,
-            excludeAdminPages: true,
-            extraExcludedSlugs: ['privacy-policy'],
-        );
+        $links = $this->relatedPagePresenter->forVisitors('community', $meeting->slug);
         $readModel = $this->publicMeetingReadModelCache->get($meeting);
         $pastEvents = $this->publicMeetingReadModelCache->getPastEventsForMeeting($meeting);
 

@@ -8,6 +8,7 @@ use App\Enums\SermonService;
 use App\Enums\TalkType;
 use App\Models\Preacher;
 use App\Services\Public\PreacherListCache;
+use App\Services\Sermon\SermonExposurePolicy;
 use Illuminate\Support\Str;
 
 class SermonArchiveSeoPresenter
@@ -19,6 +20,7 @@ class SermonArchiveSeoPresenter
 
     public function __construct(
         private readonly PreacherListCache $preacherListRepository,
+        private readonly SermonExposurePolicy $exposurePolicy,
     ) {}
 
     /**
@@ -119,6 +121,16 @@ class SermonArchiveSeoPresenter
         ]);
 
         return route('sermons.index', $params);
+    }
+
+    /**
+     * What search engines may do with a listing of this type.
+     */
+    public function robots(TalkType $type = TalkType::Sermon): string
+    {
+        return $this->exposurePolicy->isTypePublic($type)
+            ? DocumentHead::DEFAULT_ROBOTS
+            : DocumentHead::MEMBERS_ONLY_ROBOTS;
     }
 
     /**

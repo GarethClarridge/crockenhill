@@ -81,34 +81,13 @@ style guide + skill so they describe the codebase that actually exists.
 
 ### 1.1 Sermon title ordinal casing (D1)
 
-**Code:** in `app/Services/Sermon/SermonCreationService.php` (~line 749), replace the
-bare `Str::title($title)` with a helper (private method on the service) that
-title-cases and then lowercases ordinal suffixes:
+**Built (issue #1370).** `App\Support\SermonTitleCase` title-cases filename titles and keeps
+ordinal suffixes lowercase; `SermonCreationService` and the fallback title in
+`ProcessTranscriptWithAI` both use it.
 
-```php
-$title = preg_replace('/\b(\d+)(St|Nd|Rd|Th)\b/', '$1' . '\L$2', Str::title($title));
-```
-
-(PHP `preg_replace` has no `\L`; implement with `preg_replace_callback` lowercasing
-capture 2. Keep it a pure function.)
-
-**Tests first** (failing-test-first per standing feedback): unit-test the helper with
-`"sunday 28th june 2026" → "Sunday 28th June 2026"`, `"1st"`, `"2nd"`, `"3rd"`,
-`"21st"`, and a non-ordinal digit case (`"Psalm 100"` must stay untouched — the pattern
-requires the suffix letters, so it does).
-
-**Backfill:** new artisan command `sermons:fix-title-ordinals` with `--dry-run`
-(default) printing `id, old title → new title`, and `--force` to apply.
-- Match via the same regex; update through Eloquent `save()` in chunks so model
-  observers fire (mass `update()` bypasses cache invalidation — known trap).
-- The sermons table is polymorphic (children's talks share it): fix **all**
-  content types; the bug is content-type-independent.
-- Feature-test the command (factory sermons with mangled titles; assert dry-run
-  changes nothing, `--force` fixes and leaves clean titles alone).
-- Its class docblock declares its deletion trigger: remove the command after the reviewed
-  production force run, one clean idempotency dry run, and the agreed rollback window.
-- **Production run is maintainer-gated** (see status header). After `--force`, clear
-  the public read-model/flexible caches the same way the scripture-filter remedy does.
+**Still to do on production (maintainer-gated):** run `sermons:fix-title-ordinals` (a dry run by
+default), review it, then run it with `--apply` when no historic census is waiting for its batch.
+The command's docblock gives the reason and its deletion trigger.
 
 ### 1.2 Font-face repairs (D2, part of D3)
 

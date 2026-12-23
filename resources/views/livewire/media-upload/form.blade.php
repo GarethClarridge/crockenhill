@@ -4,7 +4,6 @@
         maxFileSizeBytes: @js($maxFileSizeBytes ?? 0),
         maxFileSizeLabel: @js($maxFileSize ?? 'N/A')
     })"
-    x-init="init()"
     x-on:media-upload-cancel.window="cancelUpload"
 >
     <x-admin.form-shell title="Upload recording" description="Audio, sermon video, or full livestream — processing starts automatically.">
@@ -74,6 +73,7 @@
                             label="Media type"
                             required
                             wire:model.live="mediaType"
+                            x-bind:disabled="isPickerClosed()"
                             placeholder="Select media type..."
                             :options="[
                                 ['id' => 'audio', 'name' => 'Audio only'],
@@ -164,6 +164,25 @@
                                 @endif
                             </label>
 
+                            {{-- The upload controller shows this without asking the server, which may be the thing that cannot be reached. --}}
+                            <x-alert type="error" title="Your recording was not uploaded." class="mb-4" x-show="uploadProblem === 'failed'" x-cloak>
+                                <p class="mt-1">
+                                    The connection was lost, or the website refused the file. Nothing has been processed, and the file is still on your computer.
+                                </p>
+                                <p class="mt-1">
+                                    Check your internet connection, then choose the file again. If the same file fails twice, it may be too big for the website.
+                                </p>
+                            </x-alert>
+
+                            <x-alert type="error" title="The upload has stopped." class="mb-4" x-show="uploadProblem === 'stalled'" x-cloak>
+                                <p class="mt-1">
+                                    The upload is no longer moving. Check your internet connection and wait a moment.
+                                </p>
+                                <p class="mt-1">
+                                    If the bar does not start moving again, press Cancel and choose the file again.
+                                </p>
+                            </x-alert>
+
                             {{-- Drag and Drop Area --}}
                             <div
                                 x-on:dragover.prevent="isDragOver = true"
@@ -175,7 +194,8 @@
                                 }"
                                 class="border-2 border-dashed rounded-lg p-8 text-center hover:border-gray-400 transition-colors duration-200"
                             >
-                                <div wire:loading.remove wire:target="mediaFile">
+                                {{-- Follows the controller, not wire:loading: that ends only when the server has answered, so a lost connection left it showing for ever. --}}
+                                <div x-show="! uploadInProgress">
                                     <svg class="mx-auto h-12 w-12 text-gray-400 mb-4" stroke="currentColor" fill="none" viewBox="0 0 48 48" aria-hidden="true">
                                         <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                                     </svg>
@@ -190,13 +210,13 @@
                                     @endif
                                 </div>
 
-                                <div wire:loading wire:target="mediaFile" class="inline-block align-middle mt-4 mr-4">
+                                <div x-show="uploadInProgress" x-cloak class="inline-block align-middle mt-4 mr-4">
                                     <span class="text-cbc-teal inline-flex items-center py-2">
                                         <svg class="animate-spin h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" aria-hidden="true">
                                             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                                             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                                         </svg>
-                                        <span class="text-sm leading-none">Validating file...</span>
+                                        <span class="text-sm leading-none">Uploading...</span>
                                     </span>
                                 </div>
 
@@ -208,10 +228,11 @@
                                     accept="{{ $acceptAttribute }}"
                                     aria-describedby="{{ $mediaFile ? 'media-file-selected media-file-ready' : 'media-file-size media-file-formats' }}{{ $errors->has('mediaFile') ? ' media-file-error' : '' }}"
                                     @error('mediaFile') aria-invalid="true" @enderror
+                                    x-bind:disabled="isPickerClosed()"
                                     x-on:change="handleFileInputChange($event)"
                                 />
                                 <input type="hidden" x-model="fileModifiedDate" />
-                                <label for="media-file" class="cursor-pointer inline-block align-middle">
+                                <label for="media-file" class="cursor-pointer inline-block align-middle" x-bind:class="{ 'pointer-events-none opacity-50': isPickerClosed() }">
                                     <span class="mt-4 inline-flex items-center rounded-md bg-cbc-teal px-4 py-2 text-white transition-colors duration-200 hover:bg-cbc-teal-dark focus-within:ring-2 focus-within:ring-cbc-teal focus-within:ring-offset-2">
                                         Choose file
                                     </span>

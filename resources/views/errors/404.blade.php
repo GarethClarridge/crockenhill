@@ -1,6 +1,6 @@
 @extends('layouts.main')
 
-@section('title', 'Page not found')
+@push('title', 'Page not found')
 
 @section('meta_description', 'Sorry, that page doesn\'t seem to exist.')
 

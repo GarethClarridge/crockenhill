@@ -1,6 +1,6 @@
 @extends('layouts.main')
 
-@section('title', 'Component Gallery')
+@push('title', 'Component Gallery')
 
 @section('content')
 <div class="mx-auto max-w-7xl px-6 py-10 space-y-16">
@@ -309,7 +309,7 @@
                             <p class="mx-auto max-w-[30ch] text-center text-slate-700">Join us each Sunday morning at 10:30am.</p>
                         </div>
                         <div class="mt-auto flex w-full items-center justify-between gap-3 bg-[linear-gradient(120deg,var(--color-cbc-teal)_0%,var(--color-cbc-teal-dark)_55%,#0e3a3c_100%)] px-6 py-3.5 text-left text-white">
-                            <span>Learn about Morning Services</span>
+                            <span>Find out more</span>
                             <x-heroicon-s-arrow-right-circle class="h-6 w-6 shrink-0 text-white/90" />
                         </div>
                     </div>

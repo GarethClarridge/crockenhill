@@ -32,11 +32,13 @@
         </h2>
     </a>
 
-    <div class="flex flex-1 items-center justify-center px-6 py-5">
-        <p class="mx-auto max-w-[30ch] text-center text-slate-700">
-            {{ $pageDescription }}
-        </p>
-    </div>
+    @if (filled($pageDescription))
+        <div class="flex flex-1 items-center justify-center px-6 py-5">
+            <p class="mx-auto max-w-[30ch] text-center text-slate-700">
+                {{ $pageDescription }}
+            </p>
+        </div>
+    @endif
 
     <div class="mt-auto">
         <x-button
@@ -50,9 +52,8 @@
             class="w-full justify-between rounded-none text-left font-normal"
             tabindex="-1"
             aria-hidden="true"
-            aria-label="Learn about {{ $pageHeading }}"
         >
-            Learn about {{ $pageHeading }}
+            Find out more
         </x-button>
     </div>
 

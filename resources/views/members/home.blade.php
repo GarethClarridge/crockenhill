@@ -1,6 +1,6 @@
 @extends('layouts/main')
 
-@section('title', 'Members')
+@push('title', 'Members')
 
 @section('content')
 <main id="main-content" class="mb-3" tabindex="-1">

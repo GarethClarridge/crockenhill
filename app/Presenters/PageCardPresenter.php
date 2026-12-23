@@ -28,12 +28,24 @@ class PageCardPresenter
 
         return [
             'area' => $area,
-            'description' => (string) $page->description,
+            'description' => $this->description($page),
             'heading' => $page->heading,
             'image_url' => $this->pageImagePresenter->headingImageSmallUrl($page) ?? '/images/headings/small/default.webp',
             'slug' => $page->slug,
             'url' => $url,
         ];
+    }
+
+    /**
+     * A page saved without a description is given its heading as one, which a card
+     * would then show twice.
+     */
+    private function description(Page $page): ?string
+    {
+        $normalise = static fn (string $text): string => mb_strtolower(rtrim(trim($text), '. '));
+        $description = (string) $page->description;
+
+        return $normalise($description) === $normalise($page->heading) ? null : $description;
     }
 
     /**

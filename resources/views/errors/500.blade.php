@@ -1,6 +1,6 @@
 @extends('layouts.main')
 
-@section('title', 'Something went wrong')
+@push('title', 'Something went wrong')
 
 @section('meta_description', 'Sorry, something has gone wrong.')
 

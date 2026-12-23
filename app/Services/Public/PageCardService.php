@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Public;
 
-use App\Enums\PageArea;
-use App\Models\Page;
 use App\Presenters\PageCardPresenter;
+use App\Presenters\RelatedPagePresenter;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
@@ -69,7 +68,8 @@ class PageCardService
 
     public function __construct(
         private readonly PageCardPresenter $pageCardPresenter,
-        private readonly PageListCache $pageRepository
+        private readonly PageListCache $pageRepository,
+        private readonly RelatedPagePresenter $relatedPagePresenter,
     ) {}
 
     /**
@@ -101,19 +101,7 @@ class PageCardService
      */
     public function churchLinks(): Collection
     {
-        /**
-         * Performance Optimization: Use PageListCache to fetch cached area links.
-         */
-        $pages = $this->pageRepository->getAllLinksForArea(PageArea::Church)
-            ->filter(function (Page $page) {
-                return $page->slug !== 'privacy-notice'
-                    && $page->slug !== 'privacy-policy'
-                    && $page->slug !== 'safeguarding-policy'
-                    && ! $page->isAdminOnly();
-            })
-            ->values();
-
-        return $this->pageCardPresenter->presentCollection($pages);
+        return $this->relatedPagePresenter->forVisitors('church', 'church', limit: null);
     }
 
     /**
