@@ -119,7 +119,9 @@ class SecurityHeaders
             $host = parse_url($endpoint, PHP_URL_HOST);
 
             if ($host) {
-                $origins[] = "{$scheme}://{$bucket}.{$host}";
+                // The endpoint may already name the bucket (bucket.region.host) or only the region.
+                $bucketHost = str_starts_with($host, "{$bucket}.") ? $host : "{$bucket}.{$host}";
+                $origins[] = "{$scheme}://{$bucketHost}";
             }
         }
 
