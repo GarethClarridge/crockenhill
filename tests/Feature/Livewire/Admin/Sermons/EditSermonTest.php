@@ -7,6 +7,7 @@ namespace Tests\Feature\Livewire\Admin\Sermons;
 use App\Actions\QueueScriptureEnrichment;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
+use App\Enums\SermonTitleProvenance;
 use App\Livewire\Admin\Sermons\EditSermon;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
@@ -102,6 +103,25 @@ class EditSermonTest extends TestCase
         $sermon->refresh();
         $this->assertEquals('New Updated Title', $sermon->title);
         $this->assertEquals('custom-slug-override', $sermon->slug);
+    }
+
+    #[Test]
+    public function only_a_changed_title_is_marked_as_corrected_by_hand(): void
+    {
+        $sermon = Sermon::factory()->create(['title' => 'Pipeline Title', 'title_provenance' => SermonTitleProvenance::AiAnalysis]);
+
+        $this->actingAs($this->admin);
+
+        $component = Livewire::test(EditSermon::class, ['sermon' => $sermon])
+            ->set('form.series', 'A corrected series')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertSame(SermonTitleProvenance::AiAnalysis, $sermon->refresh()->title_provenance);
+
+        $component->set('form.title', 'A corrected title')->call('save')->assertHasNoErrors();
+
+        $this->assertSame(SermonTitleProvenance::Curated, $sermon->refresh()->title_provenance);
     }
 
     #[Test]

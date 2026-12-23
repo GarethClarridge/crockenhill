@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Enums\PreacherSource;
 use App\Enums\SermonReferenceProvenance;
+use App\Enums\SermonTitleProvenance;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
@@ -52,6 +53,10 @@ class SaveSermonDetails
         $newReference = $validated['reference'];
         $updateData = [
             'title' => $validated['title'],
+            // A title changed here is a person's: analysis and a historic replacement both keep it (X18).
+            'title_provenance' => $sermon->title === trim($validated['title'])
+                ? $sermon->title_provenance
+                : SermonTitleProvenance::Curated,
             'slug' => $validated['slug'],
             'date' => $validated['date'],
             'service' => $validated['service'],

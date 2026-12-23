@@ -4,13 +4,20 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\PreacherSource;
 use App\Enums\SermonPublicationState;
+use App\Enums\SermonReferenceProvenance;
 use App\Enums\SermonService;
+use App\Enums\SermonSourceType;
+use App\Enums\SermonTitleProvenance;
 use App\Models\ChurchService;
 use App\Models\HistoricImportOperation;
 use App\Models\HistoricImportReleaseAttempt;
 use App\Models\MediaProcessingLog;
+use App\Models\Preacher;
+use App\Models\ScripturePassage;
 use App\Models\Sermon;
+use App\Models\SermonScriptureFilter;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\SongVideo;
@@ -18,6 +25,7 @@ use App\Services\Import\HistoricSermonPublicationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 /**
@@ -123,6 +131,126 @@ class HistoricSermonRetiredRunReplacementTest extends TestCase
         $this->assertSame('Sunday 1St March 2026', $published->fresh()?->title);
     }
 
+    /** X19: the published sermon's hand corrections stay, and the deleted cut's own text is recorded. */
+    #[Test]
+    public function text_corrected_by_hand_on_the_published_sermon_survives_the_new_cut(): void
+    {
+        $passage = ScripturePassage::factory()->create(['normalized_reference' => 'Romans 8:1-11']);
+        $preacher = Preacher::factory()->create(['name' => 'Corrected Preacher']);
+        $corrected = [
+            'title' => 'Corrected title', 'title_provenance' => SermonTitleProvenance::Curated,
+            'reference' => 'Romans 8:1-11', 'reference_provenance' => SermonReferenceProvenance::Curated,
+            'scripture_passage_id' => $passage->id, 'series' => 'Corrected series',
+            'preacher' => 'Corrected Preacher', 'preacher_id' => $preacher->id, 'preacher_source' => PreacherSource::Manual,
+        ];
+        [$published, $retired] = $this->retiredWeeklyRun(attributes: [...$corrected, 'summary' => 'Old pipeline summary']);
+        [$cut] = $this->reimportedCut([
+            'title_provenance' => SermonTitleProvenance::AiAnalysis, 'reference' => 'John 3:16', 'series' => 'Cut series',
+            'preacher' => 'Cut Preacher', 'preacher_source' => PreacherSource::SpeakerModel, 'summary' => 'Cut summary',
+        ]);
+
+        app(HistoricSermonPublicationService::class)->releaseRecords($this->operation, [$cut->id], []);
+        $published->refresh();
+
+        $this->assertSame($corrected, $published->only(array_keys($corrected)));
+        $this->assertSame([['Romans', 8]], $this->filters($published));
+        $this->assertSame('Cut summary', $published->summary, 'Text nobody marked as corrected is still replaced.');
+        $this->assertSame(self::NewAudio, $published->audio_file_path);
+
+        $unapplied = $retired->fresh()?->retirementRecord()['sermon']['unapplied_cut_text'] ?? [];
+        $this->assertSame('Remembering the faithful God', $unapplied['title'] ?? null);
+        $this->assertSame('John 3:16', $unapplied['reference'] ?? null);
+        $this->assertSame('Cut series', $unapplied['series'] ?? null);
+        $this->assertSame('Cut Preacher', $unapplied['preacher'] ?? null);
+        $this->assertArrayNotHasKey('summary', $unapplied);
+    }
+
+    #[Test]
+    public function a_blank_on_the_new_cut_never_empties_the_published_sermon(): void
+    {
+        $passage = ScripturePassage::factory()->create(['normalized_reference' => 'Romans 8:1-11']);
+        $filled = [
+            'reference' => 'Romans 8:1-11', 'scripture_passage_id' => $passage->id, 'series' => 'Published series',
+            'summary' => 'Published summary', 'meta_description' => 'Published description', 'points' => ['Published point'],
+        ];
+        [$published] = $this->retiredWeeklyRun(attributes: $filled);
+        [$cut] = $this->reimportedCut([
+            'reference' => null, 'series' => null, 'summary' => ' ', 'meta_description' => null, 'points' => ['', ' '],
+        ]);
+
+        app(HistoricSermonPublicationService::class)->releaseRecords($this->operation, [$cut->id], []);
+        $published->refresh();
+
+        $this->assertSame($filled, $published->only(array_keys($filled)));
+        $this->assertSame([['Romans', 8]], $this->filters($published));
+        $this->assertSame('Remembering the faithful God', $published->title);
+    }
+
+    /** The mark of who set a reference goes with it, so a later replacement still knows the cut's was corrected. */
+    #[Test]
+    public function uncorrected_pipeline_text_is_replaced_and_a_blank_series_is_filled(): void
+    {
+        $passage = ScripturePassage::factory()->create(['normalized_reference' => 'John 3:16']);
+        $preacher = Preacher::factory()->create(['name' => 'Cut Preacher']);
+        $text = [
+            'reference' => 'John 3:16', 'reference_provenance' => SermonReferenceProvenance::Curated,
+            'scripture_passage_id' => $passage->id, 'series' => 'Cut series', 'summary' => 'Cut summary',
+            'preacher' => 'Cut Preacher', 'preacher_id' => $preacher->id, 'preacher_source' => PreacherSource::SpeakerModel,
+        ];
+        [$published, $retired] = $this->retiredWeeklyRun(attributes: [
+            'reference' => 'Romans 8:1-11', 'series' => null, 'summary' => 'Old pipeline summary',
+            'preacher' => 'Old Preacher', 'preacher_source' => PreacherSource::SpeakerModel,
+        ]);
+        [$cut] = $this->reimportedCut($text);
+
+        app(HistoricSermonPublicationService::class)->releaseRecords($this->operation, [$cut->id], []);
+        $published->refresh();
+
+        $this->assertSame($text, $published->only(array_keys($text)));
+        $this->assertSame([['John', 3]], $this->filters($published));
+        $this->assertSame([], $retired->fresh()?->retirementRecord()['sermon']['unapplied_cut_text'] ?? null);
+    }
+
+    /** Saving the admin form marks the placeholder `manual`, and it is still nobody's name. */
+    #[Test]
+    #[TestWith([PreacherSource::Default])]
+    #[TestWith([PreacherSource::Manual])]
+    public function the_placeholder_preacher_never_replaces_a_name(PreacherSource $source): void
+    {
+        [$published] = $this->retiredWeeklyRun(attributes: [
+            'preacher' => 'Published Preacher', 'preacher_source' => PreacherSource::SpeakerModel,
+        ]);
+        [$cut] = $this->reimportedCut(['preacher' => 'Visiting Speaker', 'preacher_source' => $source]);
+
+        app(HistoricSermonPublicationService::class)->releaseRecords($this->operation, [$cut->id], []);
+        $published->refresh();
+
+        $this->assertSame('Published Preacher', $published->preacher);
+        $this->assertSame(PreacherSource::SpeakerModel, $published->preacher_source);
+    }
+
+    /** P7: a typed row's text is a person's throughout, and it must still read as typed to a later replacement. */
+    #[Test]
+    public function a_hand_entered_sermon_keeps_its_text_and_only_empty_derived_text_is_filled(): void
+    {
+        $typed = [
+            'source_type' => SermonSourceType::Manual, 'title' => 'Typed title', 'reference' => 'Romans 8:1-11',
+            'series' => null, 'preacher' => 'Typed Preacher', 'summary' => 'Typed summary',
+        ];
+        [$published] = $this->retiredWeeklyRun(attributes: [...$typed, 'meta_description' => null]);
+        [$cut] = $this->reimportedCut([
+            'reference' => 'John 3:16', 'series' => 'Cut series', 'preacher' => 'Cut Preacher',
+            'preacher_source' => PreacherSource::SpeakerModel, 'summary' => 'Cut summary', 'meta_description' => 'Cut description',
+        ]);
+
+        app(HistoricSermonPublicationService::class)->releaseRecords($this->operation, [$cut->id], []);
+        $published->refresh();
+
+        $this->assertSame($typed, $published->only(array_keys($typed)));
+        $this->assertSame('Cut description', $published->meta_description);
+        $this->assertSame(self::NewAudio, $published->audio_file_path);
+    }
+
     #[Test]
     public function release_withdraws_the_retired_runs_published_clip_of_the_same_song_only(): void
     {
@@ -156,12 +284,14 @@ class HistoricSermonRetiredRunReplacementTest extends TestCase
      * The shape 910 has after retirement: superseded, its published sermon 858 kept and
      * recorded as awaiting replacement by this operation.
      *
+     * @param  array<string, mixed>  $attributes
      * @return array{0: Sermon, 1: MediaProcessingLog}
      */
     private function retiredWeeklyRun(
         string $date = '2026-03-01',
         ?string $operationId = null,
         ?ChurchService $churchService = null,
+        array $attributes = [],
     ): array {
         $published = Sermon::factory()->create([
             'date' => $date,
@@ -171,10 +301,12 @@ class HistoricSermonRetiredRunReplacementTest extends TestCase
             'publication_state' => SermonPublicationState::Published,
             'asset_disk' => null,
             'historic_import_operation_id' => null,
+            'source_type' => SermonSourceType::Livestream,
             'video_file_path' => self::OldVideo,
             'audio_file_path' => null,
             'transcript_file_path' => null,
             'thumbnail_file_path' => null,
+            ...$attributes,
         ]);
         Storage::disk('public')->put(self::OldVideo, 'old-video-bytes');
 
@@ -200,8 +332,11 @@ class HistoricSermonRetiredRunReplacementTest extends TestCase
         return [$published, $retired->fresh() ?? $retired];
     }
 
-    /** @return array{0: Sermon, 1: MediaProcessingLog} */
-    private function reimportedCut(): array
+    /**
+     * @param  array<string, mixed>  $attributes
+     * @return array{0: Sermon, 1: MediaProcessingLog}
+     */
+    private function reimportedCut(array $attributes = []): array
     {
         $cut = Sermon::factory()->create([
             'date' => '2026-03-01',
@@ -211,10 +346,12 @@ class HistoricSermonRetiredRunReplacementTest extends TestCase
             'publication_state' => SermonPublicationState::Quarantined,
             'asset_disk' => 'historic_quarantine',
             'historic_import_operation_id' => $this->operation->id,
+            'source_type' => SermonSourceType::Livestream,
             'audio_file_path' => self::NewAudio,
             'video_file_path' => null,
             'transcript_file_path' => null,
             'thumbnail_file_path' => null,
+            ...$attributes,
         ]);
         Storage::disk('historic_quarantine')->put(self::NewAudio, 'new-audio-bytes');
 
@@ -224,6 +361,13 @@ class HistoricSermonRetiredRunReplacementTest extends TestCase
         $cut->forceFill(['livestream_processing_id' => $reimport->processing_id])->save();
 
         return [$cut->fresh() ?? $cut, $reimport];
+    }
+
+    /** @return list<array{0: string, 1: int}> */
+    private function filters(Sermon $sermon): array
+    {
+        return array_values($sermon->scriptureFilters()->get()
+            ->map(static fn (SermonScriptureFilter $filter): array => [$filter->bible_book, $filter->bible_chapter])->all());
     }
 
     private function publishedClip(MediaProcessingLog $run, Song $song, ChurchService $service): SongVideo

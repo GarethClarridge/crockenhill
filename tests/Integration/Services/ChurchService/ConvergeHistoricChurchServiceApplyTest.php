@@ -30,6 +30,8 @@ use App\Services\ChurchService\HistoricConvergenceLedger;
 use App\Services\HistoricMedia\HistoricProcessingResultBundle;
 use App\Services\HistoricMedia\HistoricProcessingResultBundleImporter;
 use App\Services\HistoricMedia\HistoricProcessingResultInventory;
+use App\Services\HistoricMedia\ProductionSermonBinding;
+use App\Services\Import\ProductionCensusExporter;
 use App\Support\CanonicalJson;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -327,6 +329,35 @@ class ConvergeHistoricChurchServiceApplyTest extends TestCase
         $this->assertContains('media_graph.run.duration', $paths, implode(', ', $paths));
         $this->assertSame(60.0, $duration['expected']);
         $this->assertSame(42.5, $duration['actual']);
+    }
+
+    /**
+     * X18 (IR1): the graph comparison masks a replaced sermon's text, so on its own the audit passed a
+     * replacement that had emptied it. The row recorded at the replacement says what was there before.
+     */
+    #[Test]
+    public function the_closeout_audit_passes_a_correct_replacement_and_names_a_field_left_blank(): void
+    {
+        [$sermon, $mediaBundle, $convergenceBundle] = $this->corpusReplacing([
+            'source_type' => 'livestream', 'title' => 'Production title', 'series' => 'Production series', 'summary' => null,
+        ]);
+        app(ConvergeHistoricChurchService::class)->execute($mediaBundle, $convergenceBundle, 0, 0);
+        $auditor = app(ChurchServiceConvergenceAuditor::class);
+
+        $report = $auditor->audit($convergenceBundle, $mediaBundle);
+
+        $this->assertTrue($report['passed'], json_encode($report['services'][0]['differences'] ?? []));
+        $this->assertSame('Sermon for 2026-08-02', $sermon->refresh()->title, 'The row really was replaced.');
+        $this->assertNull($sermon->summary, 'A field blank before the replacement may stay blank.');
+
+        $sermon->forceFill(['series' => null])->saveQuietly();
+        $report = $auditor->audit($convergenceBundle, $mediaBundle);
+
+        $this->assertFalse($report['passed']);
+        $this->assertSame(
+            [['path' => "production_sermon.{$sermon->id}.series", 'expected' => 'Production series', 'actual' => null]],
+            $report['services'][0]['differences'],
+        );
     }
 
     #[Test]
@@ -822,6 +853,35 @@ class ConvergeHistoricChurchServiceApplyTest extends TestCase
         }
 
         return [$mediaBundle, $convergenceBundle];
+    }
+
+    /**
+     * The corpus with its publication bound to a sermon production already has.
+     *
+     * @param  array<string, mixed>  $production
+     * @return array{0: Sermon, 1: array<string, mixed>, 2: array<string, mixed>}
+     */
+    private function corpusReplacing(array $production): array
+    {
+        ScripturePassage::factory()->create(['bible_id' => self::PUBLICATION_BIBLE_ID, 'normalized_reference' => 'John 3:16']);
+        [$mediaBundle, $convergenceBundle] = $this->corpus(withPublication: true);
+        $sermon = Sermon::factory()->create([
+            'date' => '2026-08-02', 'service' => 'morning', 'slug' => 'production-address', ...$production,
+        ]);
+        $census = sys_get_temp_dir().'/crockenhill-census-'.bin2hex(random_bytes(8)).'.jsonl';
+
+        try {
+            app(ProductionCensusExporter::class)->export($census, false);
+            $mediaBundle = app(ProductionSermonBinding::class)->bind($mediaBundle, $census, [
+                ['processing_key' => 'imported-run', 'target_sermon_id' => $sermon->id],
+            ]);
+        } finally {
+            unlink($census);
+        }
+
+        return [$sermon, $mediaBundle, app(ChurchServiceConvergenceBundle::class)->make(
+            $convergenceBundle['batch_hash'], $mediaBundle['bundle_hash'], $convergenceBundle['processing_fingerprint'], $convergenceBundle['services'],
+        )];
     }
 
     /**
