@@ -715,15 +715,32 @@ class ProductionSermonBinding
     }
 
     /**
-     * Whether the bound census row was written by the processing pipeline rather than typed in.
-     * Decided from the census row, never the live one, which a replacement retypes; a missing
-     * source type counts as hand-entered.
+     * Whether the bound census row was first written by the processing pipeline rather than typed in.
+     *
+     * Decided from the census row, never the live one. A replacement gives the row the local run's
+     * source type, so a row replaced before is judged by the row its oldest replacement recorded.
+     * The census carries that history as the column's raw JSON. A missing or unreadable history
+     * record or source type counts as hand-entered, which keeps the production text.
      *
      * @param  array<string, mixed>|null  $previousRow
      */
     public static function isPipelineMade(?array $previousRow): bool
     {
-        $source = SermonSourceType::tryFrom((string) ($previousRow['source_type'] ?? ''));
+        $history = $previousRow['media_replacement_history'] ?? [];
+        $history = is_string($history) ? json_decode($history, true) : $history;
+
+        if (! is_array($history) || ! array_is_list($history)) {
+            return false;
+        }
+
+        if ($history !== []) {
+            $firstMade = is_array($history[0]) ? ($history[0]['previous_row'] ?? null) : null;
+
+            return is_array($firstMade) && self::isPipelineMade($firstMade);
+        }
+
+        $source = $previousRow['source_type'] ?? null;
+        $source = is_string($source) ? SermonSourceType::tryFrom($source) : null;
 
         return $source !== null && $source !== SermonSourceType::Manual;
     }

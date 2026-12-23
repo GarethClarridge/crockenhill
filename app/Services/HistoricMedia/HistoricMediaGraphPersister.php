@@ -28,6 +28,7 @@ use App\Models\Song;
 use App\Models\SongVideo;
 use App\Services\Processing\SermonIdentitySyncService;
 use App\Services\Scripture\SermonScriptureFilterIndexService;
+use App\Support\NonPersonPreacherName;
 use App\Support\SeedSignature;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -327,7 +328,9 @@ class HistoricMediaGraphPersister
                     $attributes,
                     $corrections,
                     ProductionSermonBinding::isPipelineMade($entry['previous_row'] ?? null),
-                    ($publication['preacher_source'] ?? null) === PreacherSource::Default->value,
+                    // A saved admin form marks the placeholder `manual`, so its name is checked too.
+                    ($publication['preacher_source'] ?? null) === PreacherSource::Default->value
+                        || NonPersonPreacherName::matches((string) $attributes['preacher']),
                 );
                 $referenceReplaced = array_key_exists('reference', $replacement['replaced']);
                 $history[array_key_last($history)] += [

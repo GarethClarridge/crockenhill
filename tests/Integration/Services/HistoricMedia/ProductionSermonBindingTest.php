@@ -595,14 +595,18 @@ class ProductionSermonBindingTest extends TestCase
         $this->assertSame('already_present', $importer->prepareService($bound)->classification);
     }
 
+    /** Saving the admin form marks the placeholder `manual`, and it is still nobody's name. */
     #[Test]
-    public function a_pipeline_made_row_keeps_its_preacher_when_the_local_one_is_the_placeholder(): void
+    #[TestWith(['default'])]
+    #[TestWith(['manual'])]
+    public function a_pipeline_made_row_keeps_its_preacher_when_the_local_one_is_the_placeholder(string $localSource): void
     {
         $production = Preacher::factory()->create(['name' => 'Production Preacher']);
+        $placeholder = Preacher::factory()->create(['name' => 'Visiting Speaker']);
         [$target, $bundle] = $this->fixture(null, [
             'source_type' => 'video_upload', 'title_provenance' => null,
             'preacher' => 'Production Preacher', 'preacher_id' => $production->id,
-        ], localOverrides: ['preacher' => 'Visiting Speaker', 'preacher_source' => 'default']);
+        ], localOverrides: ['preacher' => 'Visiting Speaker', 'preacher_id' => $placeholder->id, 'preacher_source' => $localSource]);
         $bound = $this->bind($bundle, $target->id);
         $importer = app(HistoricProcessingResultBundleImporter::class);
         $importer->importService($bound, $importer->prepareService($bound)->planHash);
@@ -628,6 +632,98 @@ class ProductionSermonBindingTest extends TestCase
         $this->assertSame('Hand title', $target->title);
         $this->assertSame('Approved local summary', $target->summary);
         $this->assertSame('Approved local title', $target->getAttribute('media_replacement_history')[0]['unapplied_local_values']['title']);
+    }
+
+    #[Test]
+    public function a_curated_reference_on_a_pipeline_made_row_is_kept_with_its_passage_and_filters(): void
+    {
+        $byHand = ScripturePassage::factory()->create(['normalized_reference' => 'Romans 8:1-11']);
+        $local = ScripturePassage::factory()->create(['normalized_reference' => 'John 3:16']);
+        [$target, $bundle] = $this->fixture(null, [
+            'source_type' => 'livestream', 'title_provenance' => null, 'reference_provenance' => 'curated',
+            'reference' => 'Romans 8:1-11', 'scripture_passage_id' => $byHand->id,
+        ], localOverrides: ['reference' => 'John 3:16', 'scripture_passage_id' => $local->id]);
+        $bound = $this->bind($bundle, $target->id);
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+        $target->refresh();
+
+        $this->assertSame('Romans 8:1-11', $target->reference);
+        $this->assertSame($byHand->id, $target->scripture_passage_id);
+        $this->assertSame([['Romans', 8]], $this->filters($target));
+        $this->assertSame('Approved local title', $target->title, 'The rest of the row still takes the local text.');
+        $this->assertSame('John 3:16', $target->getAttribute('media_replacement_history')[0]['unapplied_local_values']['reference']);
+    }
+
+    /**
+     * A replacement gives the row the local run's source type, so the row as it was first made decides
+     * whose text it is: a second replacement must not take a hand-entered row for a pipeline-made one.
+     */
+    #[Test]
+    #[TestWith(['manual', true])]
+    #[TestWith(['livestream', false])]
+    public function a_second_replacement_treats_the_row_as_the_first_one_did(string $firstMade, bool $textKept): void
+    {
+        $first = Preacher::factory()->create(['name' => 'First Preacher']);
+        $second = Preacher::factory()->create(['name' => 'Second Preacher']);
+        $passage = ScripturePassage::factory()->create(['normalized_reference' => 'Romans 8:1-11']);
+        $localPassage = ScripturePassage::factory()->create(['normalized_reference' => 'John 3:16']);
+        $production = ['title' => 'First title', 'reference' => 'Romans 8:1-11', 'series' => 'First series', 'preacher' => 'First Preacher'];
+        [$target, $bundle] = $this->fixture(null, [
+            'source_type' => $firstMade, 'title_provenance' => null, 'scripture_passage_id' => $passage->id,
+            'preacher_id' => $first->id, 'preacher_source' => 'id3', ...$production,
+        ], localOverrides: ['source_type' => 'livestream', 'series' => 'Local series']);
+        $importer = app(HistoricProcessingResultBundleImporter::class);
+        $bound = $this->bind($bundle, $target->id);
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+        $this->assertSame('livestream', $target->refresh()->source_type?->value);
+        $this->recordCensusAgain();
+
+        $local = ['title' => 'Second title', 'reference' => 'John 3:16', 'series' => 'Second series', 'preacher' => 'Second Preacher'];
+        $bound = $this->bindWith($this->localBundle([
+            'source_type' => 'livestream', 'preacher_id' => $second->id, 'preacher_source' => 'speaker_model',
+            'scripture_passage_id' => $localPassage->id, ...$local,
+        ], [], 'second-run', str_repeat('f', 64)), ['processing_key' => 'second-run', 'target_sermon_id' => $target->id]);
+        $importer->importService($bound, $importer->prepareService($bound)->planHash);
+        $target->refresh();
+
+        $this->assertCount(2, $target->getAttribute('media_replacement_history'));
+        $this->assertSame('second-run', $target->livestream_processing_id);
+        $this->assertSame($textKept ? $production : $local, $target->only(array_keys($local)));
+        $this->assertSame($textKept ? $first->id : $second->id, $target->preacher_id);
+        $this->assertSame($textKept ? [['Romans', 8]] : [['John', 3]], $this->filters($target));
+    }
+
+    /** @return iterable<string, array{array<string, mixed>|null, bool}> */
+    public static function censusRowsByOrigin(): iterable
+    {
+        $replaced = static fn (mixed ...$firstMade): array => array_map(
+            static fn (mixed $source): array => ['previous_row' => ['source_type' => $source]],
+            array_values($firstMade),
+        );
+
+        yield 'no row' => [null, false];
+        yield 'typed in' => [['source_type' => 'manual'], false];
+        yield 'made by the pipeline' => [['source_type' => 'video_upload', 'media_replacement_history' => null], true];
+        yield 'no replacements yet' => [['source_type' => 'livestream', 'media_replacement_history' => '[]'], true];
+        yield 'typed in, then replaced' => [['source_type' => 'livestream', 'media_replacement_history' => json_encode($replaced('manual', 'livestream'))], false];
+        yield 'pipeline-made, then replaced' => [['source_type' => 'livestream', 'media_replacement_history' => json_encode($replaced('audio_upload', 'livestream'))], true];
+        yield 'history already decoded' => [['source_type' => 'livestream', 'media_replacement_history' => $replaced('manual')], false];
+        yield 'oldest source type empty' => [['source_type' => 'livestream', 'media_replacement_history' => json_encode($replaced(null, 'livestream'))], false];
+        yield 'oldest source type unknown' => [['source_type' => 'livestream', 'media_replacement_history' => json_encode($replaced('cassette'))], false];
+        yield 'oldest source type not text' => [['source_type' => 'livestream', 'media_replacement_history' => json_encode($replaced(['livestream']))], false];
+        yield 'oldest row missing' => [['source_type' => 'livestream', 'media_replacement_history' => '[{"binding_hash":"a"}]'], false];
+        yield 'oldest entry not a record' => [['source_type' => 'livestream', 'media_replacement_history' => '["a"]'], false];
+        yield 'history not a list' => [['source_type' => 'livestream', 'media_replacement_history' => '{"a":1}'], false];
+        yield 'history unreadable' => [['source_type' => 'livestream', 'media_replacement_history' => '[{'], false];
+    }
+
+    /** @param array<string, mixed>|null $row */
+    #[Test]
+    #[DataProvider('censusRowsByOrigin')]
+    public function a_census_row_is_pipeline_made_only_when_its_first_making_proves_it(?array $row, bool $expected): void
+    {
+        $this->assertSame($expected, ProductionSermonBinding::isPipelineMade($row));
     }
 
     /**
@@ -793,7 +889,7 @@ class ProductionSermonBindingTest extends TestCase
     #[Test]
     public function a_correction_over_a_blank_local_value_records_that_the_local_run_had_none(): void
     {
-        [$target, $bundle] = $this->fixture(null, ['source_type' => 'livestream', 'series' => 'Misspelt sereis'], localOverrides: ['series' => null]);
+        [$target, $bundle] = $this->fixture(null, ['source_type' => 'manual', 'series' => 'Misspelt sereis'], localOverrides: ['series' => null]);
         $bound = $this->bind($bundle, $target->id, ['series' => 'Misspelt series']);
         $importer = app(HistoricProcessingResultBundleImporter::class);
         $importer->importService($bound, $importer->prepareService($bound)->planHash);
@@ -1457,23 +1553,7 @@ class ProductionSermonBindingTest extends TestCase
      */
     private function fixture(?int $targetId = null, array $targetOverrides = [], array $occupants = [], array $runMetadata = [], array $localOverrides = []): array
     {
-        $source = Sermon::factory()->create([
-            'title' => 'Approved local title', 'summary' => 'Approved local summary',
-            'slug' => 'local-address', 'date' => '2026-08-02', 'service' => 'morning',
-            'reference' => null, 'preacher' => 'Unknown', 'preacher_id' => null,
-            'audio_file_path' => 'approved.mp3', 'video_file_path' => null,
-            'transcript_file_path' => null, 'thumbnail_file_path' => null,
-            ...$localOverrides,
-        ]);
-        $run = MediaProcessingLog::factory()->livestream()->completed()->create([
-            'processing_id' => 'approved-run', 'sermon_id' => $source->id,
-            'file_hash' => str_repeat('e', 64),
-            'audio_file_path' => null, 'video_file_path' => null, 'transcript_file_path' => null,
-            'processing_metadata' => ['service_artifacts' => [], ...$runMetadata], 'church_service_id' => null,
-        ]);
-        $graph = app(HistoricProcessingResultInventory::class)->build($run);
-        $source->deleteQuietly();
-        $run->deleteQuietly();
+        $bundle = $this->localBundle($localOverrides, $runMetadata);
         $target = Sermon::factory()->create([
             ...($targetId === null ? [] : ['id' => $targetId]),
             'slug' => 'production-public-address', 'date' => '2026-08-02', 'service' => 'morning',
@@ -1489,9 +1569,40 @@ class ProductionSermonBindingTest extends TestCase
         Storage::disk('binding_old')->put('old.mp3', 'old audio');
         $target->scriptureFilters()->firstOrCreate(['bible_book' => 'Romans', 'bible_chapter' => 8]);
         Storage::disk('binding_old')->put('old.mp4', 'old video');
-        Storage::disk('historic_staging')->put('approved.mp3', 'approved audio');
         app(ProductionCensusExporter::class)->export($this->folder.'/census.jsonl', false);
-        $bundle = app(HistoricProcessingResultBundle::class)->make(str_repeat('a', 64), ['version' => 1], [[
+
+        return [$target, $bundle];
+    }
+
+    /**
+     * The approved bundle of one local run, which leaves no local rows behind.
+     *
+     * @param  array<string, mixed>  $localOverrides
+     * @param  array<string, mixed>  $runMetadata
+     * @return array<string, mixed>
+     */
+    private function localBundle(array $localOverrides = [], array $runMetadata = [], string $processingKey = 'approved-run', ?string $fileHash = null): array
+    {
+        $source = Sermon::factory()->create([
+            'title' => 'Approved local title', 'summary' => 'Approved local summary',
+            'slug' => 'local-address', 'date' => '2026-08-02', 'service' => 'morning',
+            'reference' => null, 'preacher' => 'Unknown', 'preacher_id' => null,
+            'audio_file_path' => 'approved.mp3', 'video_file_path' => null,
+            'transcript_file_path' => null, 'thumbnail_file_path' => null,
+            ...$localOverrides,
+        ]);
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create([
+            'processing_id' => $processingKey, 'sermon_id' => $source->id,
+            'file_hash' => $fileHash ?? str_repeat('e', 64),
+            'audio_file_path' => null, 'video_file_path' => null, 'transcript_file_path' => null,
+            'processing_metadata' => ['service_artifacts' => [], ...$runMetadata], 'church_service_id' => null,
+        ]);
+        $graph = app(HistoricProcessingResultInventory::class)->build($run);
+        $source->deleteQuietly();
+        $run->deleteQuietly();
+        Storage::disk('historic_staging')->put('approved.mp3', 'approved audio');
+
+        return app(HistoricProcessingResultBundle::class)->make(str_repeat('a', 64), ['version' => 1], [[
             'date' => '2026-08-02', 'service' => 'morning',
             'source_manifest_hash' => str_repeat('b', 64), 'evidence_set_hash' => str_repeat('c', 64),
             'pre_review_hash' => str_repeat('d', 64), 'media_graph' => $graph,
@@ -1500,8 +1611,6 @@ class ProductionSermonBindingTest extends TestCase
                 'kind' => 'audio', 'roles' => ['publication:main:audio_file_path'],
             ]],
         ]]);
-
-        return [$target, $bundle];
     }
 
     /** @param array<string, mixed> $bundle @param array<string, mixed> $corrections @return array<string, mixed> */
