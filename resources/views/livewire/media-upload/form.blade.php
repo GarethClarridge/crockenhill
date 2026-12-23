@@ -173,6 +173,15 @@
                                 </p>
                             </x-alert>
 
+                            <x-alert type="error" title="The upload has stopped." class="mb-4" x-show="uploadProblem === 'stalled'" x-cloak>
+                                <p class="mt-1">
+                                    The upload is no longer moving. Check your internet connection and wait a moment.
+                                </p>
+                                <p class="mt-1">
+                                    If the bar does not start moving again, press Cancel and choose the file again.
+                                </p>
+                            </x-alert>
+
                             {{-- Drag and Drop Area --}}
                             <div
                                 x-on:dragover.prevent="isDragOver = true"

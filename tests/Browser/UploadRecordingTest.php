@@ -165,6 +165,67 @@ class UploadRecordingTest extends DuskTestCase
         $this->assertSame(0, MediaProcessingLog::query()->count());
     }
 
+    public function test_a_stalled_upload_tells_the_person_and_clears_itself_when_bytes_move_again(): void
+    {
+        $this->browseWithAudioFile(function (Browser $browser, string $uploadPath): void {
+            $browser->script('XMLHttpRequest.prototype.send = function () {};');
+            $this->shortenStallLimit($browser, 500);
+
+            $browser->attach('#media-file', $uploadPath)
+                ->waitForText('The upload has stopped.', 10)
+                ->assertVisible('@cancel-upload');
+
+            // Exactly what Livewire sends: the event names neither the component nor the property.
+            $browser->script(<<<'JS'
+                Alpine.$data(document.querySelector('[x-data^="mediaUploadController"]')).stallLimitMs = 60000;
+                document.querySelector('#media-file').dispatchEvent(
+                    new CustomEvent('livewire-upload-progress', { bubbles: true, detail: { progress: 40 } })
+                );
+            JS);
+
+            $browser->waitUntilMissingText('The upload has stopped.', 5)
+                ->assertSeeIn('[data-upload-progress-value]', '40')
+                ->click('@cancel-upload')
+                ->waitUntilMissing('@cancel-upload', 10)
+                ->assertSee('Drop your file here');
+        });
+
+        $this->assertSame(0, MediaProcessingLog::query()->count());
+    }
+
+    public function test_a_slow_upload_that_keeps_moving_is_never_called_stopped(): void
+    {
+        $this->browseWithAudioFile(function (Browser $browser, string $uploadPath): void {
+            $this->countUploadProgressEvents($browser);
+            $this->shortenStallLimit($browser, 2000);
+            $browser->script(<<<'JS'
+                window.uploadCalledStopped = false;
+                const upload = Alpine.$data(document.querySelector('[x-data^="mediaUploadController"]'));
+                Alpine.effect(() => window.uploadCalledStopped ||= upload.uploadProblem !== null);
+            JS);
+            $this->emulateNetwork($browser, uploadThroughput: 256 * 1024);
+
+            try {
+                $browser->attach('#media-file', $uploadPath);
+                $this->waitForUploadProgress($browser);
+
+                $browser->pause(6000)
+                    ->assertVisible('@cancel-upload')
+                    ->assertDontSeeIn('[data-upload-progress-value]', '100')
+                    ->assertScript('window.uploadCalledStopped', false)
+                    ->assertScript('Number(document.querySelector("[data-upload-progress-value]").textContent) > 0')
+                    ->click('@cancel-upload')
+                    ->waitUntilMissing('@cancel-upload', 10);
+
+                // The timer goes with the upload: nothing may be reported after a cancel.
+                $browser->pause(2500)
+                    ->assertScript('window.uploadCalledStopped', false);
+            } finally {
+                $this->emulateNetwork($browser);
+            }
+        }, megabytes: 10);
+    }
+
     public function test_terminal_runs_hide_the_picker_but_a_validation_failure_keeps_it_available(): void
     {
         $admin = User::factory()->crockenhillAdmin()->create();
@@ -246,5 +307,12 @@ class UploadRecordingTest extends DuskTestCase
             'downloadThroughput' => -1,
             'uploadThroughput' => $uploadThroughput,
         ]);
+    }
+
+    private function shortenStallLimit(Browser $browser, int $milliseconds): void
+    {
+        $browser->script(<<<JS
+            Alpine.\$data(document.querySelector('[x-data^="mediaUploadController"]')).stallLimitMs = {$milliseconds};
+        JS);
     }
 }

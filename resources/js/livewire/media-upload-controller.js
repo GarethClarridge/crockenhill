@@ -1,4 +1,6 @@
 const PROGRESS_THROTTLE_MS = 500; // 2 updates per second
+const STALL_LIMIT_MS = 60 * 1000;
+const ARRIVAL_LIMIT_MS = 15 * 60 * 1000; // Every byte is sent, and the server is still copying the file
 
 const hasMediaFileDetail = (event, componentId) => {
     return event?.detail?.id === componentId && event?.detail?.property === 'mediaFile';
@@ -18,6 +20,9 @@ export const mediaUploadController = (config = {}) => {
         uploadInProgress: false,
         uploadProgressValue: 0,
         uploadProblem: null,
+        stallLimitMs: STALL_LIMIT_MS,
+        arrivalLimitMs: ARRIVAL_LIMIT_MS,
+        stallTimer: null,
         currentFileName: null,
         listeners: [],
         stopWatchingRequests: [],
@@ -32,6 +37,7 @@ export const mediaUploadController = (config = {}) => {
         },
 
         destroy() {
+            this.stopWatchingForStall();
             this.removeUploadListeners();
             this.stopWatchingRequests.forEach((stopWatching) => stopWatching());
             this.stopWatchingRequests = [];
@@ -76,10 +82,38 @@ export const mediaUploadController = (config = {}) => {
          * processed, so there is no processing error to record on the server.
          */
         showUploadFailure() {
+            this.stopWatchingForStall();
             this.processingTriggered = false;
             this.uploadInProgress = false;
             this.uploadProblem = 'failed';
             this.setUploadProgressVisibility(false);
+        },
+
+        /**
+         * Tells the person when nothing has moved for a while. It never stops the upload: the file cannot be
+         * resumed, and a slow connection may still recover, so that choice is left to them.
+         */
+        watchForStall() {
+            this.stopWatchingForStall();
+
+            const limitMs = this.uploadProgressValue >= 100 ? this.arrivalLimitMs : this.stallLimitMs;
+
+            this.stallTimer = window.setTimeout(() => {
+                this.uploadProblem = 'stalled';
+            }, limitMs);
+        },
+
+        stopWatchingForStall() {
+            window.clearTimeout(this.stallTimer);
+            this.stallTimer = null;
+        },
+
+        /**
+         * Livewire's progress event names neither its component nor its property, unlike its other upload
+         * events, so it is matched by the input that sent it.
+         */
+        isOwnProgress(event) {
+            return this.uploadInProgress && event.target === this.$root.querySelector('#media-file');
         },
 
         /**
@@ -127,15 +161,18 @@ export const mediaUploadController = (config = {}) => {
                 this.uploadProgressValue = 0;
                 this.setUploadProgressVisibility(true);
                 this.updateUploadProgressDisplay(0);
+                this.watchForStall();
             });
 
             this.registerListener('livewire-upload-progress', (event) => {
-                if (! hasMediaFileDetail(event, this.componentId)) {
+                if (! this.isOwnProgress(event)) {
                     return;
                 }
 
+                this.uploadProblem = null;
                 this.uploadProgressValue = Math.round(event.detail.progress);
                 this.updateUploadProgressDisplay(this.uploadProgressValue);
+                this.watchForStall();
 
                 if (this.$wire.status !== 'uploading') {
                     return;
@@ -160,8 +197,10 @@ export const mediaUploadController = (config = {}) => {
                     return;
                 }
 
+                this.stopWatchingForStall();
                 this.processingTriggered = true;
                 this.uploadInProgress = false;
+                this.uploadProblem = null;
                 this.setUploadProgressVisibility(false);
                 this.$wire.call('uploadComplete');
             });
@@ -212,6 +251,7 @@ export const mediaUploadController = (config = {}) => {
         },
 
         cancelUpload() {
+            this.stopWatchingForStall();
             this.uploadCancelled = true;
             this.processingTriggered = false;
             this.uploadInProgress = false;
