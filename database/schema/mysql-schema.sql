@@ -320,21 +320,6 @@ CREATE TABLE `church_services` (
   CONSTRAINT `church_services_review_state_check` CHECK ((((`review_state` = _utf8mb4'not_reviewed') and (`manual_reviewed_at` is null) and (`manual_review_reopened_at` is null) and (`manual_review_reopened_by_source` is null)) or ((`review_state` = _utf8mb4'reviewed') and (`manual_reviewed_at` is not null) and (`manual_review_reopened_at` is null) and (`manual_review_reopened_by_source` is null)) or ((`review_state` = _utf8mb4'reopened') and (`manual_reviewed_at` is not null) and (`manual_review_reopened_at` is not null) and (`manual_review_reopened_by_source` is not null))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
-DROP TABLE IF EXISTS `documents`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `documents` (
-  `id` int unsigned NOT NULL AUTO_INCREMENT,
-  `title` varchar(75) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
-  `type` varchar(50) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
-  `filename` varchar(50) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
-  `filetype` varchar(8) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
-  `owner` varchar(50) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
-  `created_at` timestamp NOT NULL DEFAULT '0000-00-00 00:00:00',
-  `updated_at` timestamp NOT NULL DEFAULT '0000-00-00 00:00:00',
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_unicode_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `failed_jobs`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -1006,17 +991,6 @@ CREATE TABLE `password_reset_tokens` (
   KEY `password_reset_tokens_email_index` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
-DROP TABLE IF EXISTS `password_resets`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `password_resets` (
-  `email` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
-  `token` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
-  `created_at` timestamp NOT NULL DEFAULT '0000-00-00 00:00:00',
-  KEY `password_resets_email_index` (`email`),
-  KEY `password_resets_token_index` (`token`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_unicode_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `personal_access_tokens`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -1120,18 +1094,6 @@ CREATE TABLE `scripture_passages` (
   CONSTRAINT `scripture_passages_html_content_check` CHECK (((cast(`html_content` as char charset binary) = trim(`html_content`)) and (`html_content` <> _utf8mb4''))),
   CONSTRAINT `scripture_passages_normalized_reference_check` CHECK (((cast(`normalized_reference` as char charset binary) = trim(`normalized_reference`)) and (`normalized_reference` <> _utf8mb4'')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-DROP TABLE IF EXISTS `scripture_references`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `scripture_references` (
-  `id` int unsigned NOT NULL AUTO_INCREMENT,
-  `reference` varchar(11) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
-  `song_id` smallint NOT NULL,
-  `created_at` timestamp NOT NULL DEFAULT '0000-00-00 00:00:00',
-  `updated_at` timestamp NOT NULL DEFAULT '0000-00-00 00:00:00',
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `sermon_audio_fingerprints`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1437,19 +1399,6 @@ CREATE TABLE `service_sections` (
   CONSTRAINT `service_sections_publication_media_check` CHECK (((`publication_status` in (_utf8mb4'not_applicable',_utf8mb4'pending_approval',_utf8mb4'rejected')) or ((`publication_status` in (_utf8mb4'approved',_utf8mb4'published')) and (`extracted_at` is not null) and (((coalesce(`output_media_kind`,_utf8mb4'video') = _utf8mb4'video') and (`extracted_video_path` is not null) and ((`section_type` = _utf8mb4'song') or (`extracted_audio_path` is not null))) or ((coalesce(`output_media_kind`,_utf8mb4'video') = _utf8mb4'audio') and (`extracted_audio_path` is not null) and (`extracted_video_path` is null)))))),
   CONSTRAINT `service_sections_timing_invariants_check` CHECK (((`start_time` >= 0) and (`end_time` > `start_time`) and (`duration` >= 0) and (abs(((`end_time` - `start_time`) - `duration`)) <= 0.050)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-DROP TABLE IF EXISTS `sessions`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `sessions` (
-  `id` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
-  `payload` text CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
-  `last_activity` int NOT NULL,
-  `user_id` int DEFAULT NULL,
-  `ip_address` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci DEFAULT NULL,
-  `user_agent` text CHARACTER SET utf8mb3 COLLATE utf8mb3_unicode_ci NOT NULL,
-  UNIQUE KEY `sessions_id_unique` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `song_author_song`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -2035,3 +1984,4 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_11_27_173758_creat
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_02_130000_add_rms_log_digest_to_service_section_audio_fingerprints',122);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_02_130100_expand_sermon_audio_fingerprint_envelope_capacity',122);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_05_170000_create_projector_calendar_slots_table',123);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_23_140000_drop_unused_tables',124);
