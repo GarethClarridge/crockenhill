@@ -430,6 +430,36 @@ private=/var/www/html/storage/app/private
 `media-processing.storage.service_artifact_disk` should be empty. If it is `service_artifacts`, its
 default folder has the same ownership and persistence faults (IR4).
 
+## 13. Raise the upload limits (#1397)
+
+The pull request that raises them deploys when it merges, and changes nginx, PHP and Livewire by itself.
+Caddy reads its own file on the host, so that one is changed by hand. Do steps 1 to 3 **before** merging.
+
+1. **Check the free disk** with `df -h`, when nothing has been uploaded for a day. It must be more than four
+   times the largest real recording: 32 GiB for an 8 GiB file. Nginx, PHP and Livewire each keep a copy while
+   the upload is handled, and the app then refuses the file unless twice its size is still free. Copies can
+   stay for a day, so a second recording the same day needs more. MySQL and Redis share this disk.
+2. **Compare the Caddyfiles.** Diff the host's file against the repository's. The repository's old version
+   held a `timeouts` block that, by Caddy's documentation, does not load, so the host may be running
+   something else. Keep any difference that matters.
+3. **Check the app's own limit.** `config:show media-processing.types.livestream.max_file_size` must say
+   8589934592.
+4. **Merge**, and let the deploy finish.
+5. **Validate the new Caddyfile before using it.** Save it on the host as `Caddyfile.new`. Caddy keeps the old settings until it is reloaded, but a
+   file that does not load takes the site down at its next restart:
+
+   ```bash
+   cd /srv/crockenhill && cp Caddyfile Caddyfile.before-1397
+   in_caddy() { docker compose -f docker-compose.prod.yml --env-file .env.production --env-file releases/running.env exec -T caddy "$@"; }
+   in_caddy sh -c 'cat > /tmp/Caddyfile' < Caddyfile.new
+   in_caddy caddy validate --config /tmp/Caddyfile --adapter caddyfile
+   ```
+
+6. **Replace it in place** with `cat Caddyfile.new > Caddyfile`. Do not use `mv`: the container mounts this
+   one file, and would go on reading the old one. Check that `in_caddy cat /etc/caddy/Caddyfile` shows the
+   new limit, then run `in_caddy caddy reload --config /etc/caddy/Caddyfile`.
+7. **Upload a real recording over 2 GB.** #1397 stays open until that works.
+
 ---
 
 ## Not on this list
