@@ -52,7 +52,8 @@ $classes = $baseClasses . ' ' . $sizeClasses[$size] . ' ' . $variantClasses[$var
 $resolvedIconClass = trim(($iconSizeClasses[$size] ?? 'h-4 w-4').' '.$iconClass);
 
 if ($slot->isEmpty() && $attributes->has('aria-label') && !$attributes->has('title')) {
-    $attributes = $attributes->merge(['title' => $attributes->get('aria-label')]);
+    // Everything in the attribute bag is already escaped, so it is not escaped again.
+    $attributes = $attributes->merge(['title' => $attributes->get('aria-label')], escape: false);
 }
 @endphp
 
