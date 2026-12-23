@@ -15,9 +15,10 @@ crockenhill.org, www.crockenhill.org {
         }
     }
 
-    # Handle large uploads (2GB)
+    # Just above the largest livestream the app accepts (8 GiB). tests/Feature/Config/UploadLimitsTest.php
+    # keeps this in step with nginx, PHP and Livewire.
     request_body {
-        max_size 2GB
+        max_size 9GiB
     }
 
     # Redirect www to non-www
