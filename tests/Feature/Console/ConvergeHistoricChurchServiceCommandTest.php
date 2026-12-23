@@ -77,6 +77,7 @@ class ConvergeHistoricChurchServiceCommandTest extends TestCase
 
         $this->artisan('service-tracking:converge-historic-service', $arguments)
             ->expectsOutputToContain('bundle pair is valid')
+            ->expectsOutputToContain('Quarantine space')
             ->assertSuccessful();
     }
 
