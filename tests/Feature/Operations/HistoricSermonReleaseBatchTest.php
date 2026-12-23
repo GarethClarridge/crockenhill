@@ -27,13 +27,17 @@ use App\Services\Import\HistoricImportTargetFingerprint;
 use App\Services\Import\HistoricSermonPublicationService;
 use App\Services\Public\PublicSongUsageService;
 use App\Services\Public\SermonRepository;
+use App\Services\Public\SitemapService;
+use App\Services\Sermon\SermonExposurePolicy;
 use App\Services\Sermon\SuspectRecordingHold;
+use App\Sitemap\SermonSitemapPresenter;
 use App\Support\CanonicalJson;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
@@ -355,6 +359,42 @@ class HistoricSermonReleaseBatchTest extends TestCase
         $this->artisan('historic-import:roll-back-sermon-redirects', ['operation' => $operation->operation_id, 'batch' => 'batch-one'])->assertSuccessful();
 
         $this->get(route('sitemap'))->assertOk()->assertSee('side-b-continued');
+    }
+
+    /**
+     * IR9. Item 689 went public and its command still reported failure, because the sitemap is
+     * written after the commit. A missing folder is used rather than a mode: tests may run as root,
+     * which no mode stops.
+     */
+    #[Test]
+    public function a_batch_is_refused_while_the_sitemap_cannot_be_written(): void
+    {
+        $operation = $this->completedOperation();
+        $sermon = $this->quarantinedSermon($operation);
+        $path = $this->authorisation($operation, [$sermon->id], []);
+        $this->serveSitemapFrom(storage_path('framework/testing/no-such-folder/sitemap.xml'));
+
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path, '--dry-run' => true])
+            ->expectsOutputToContain('sitemap')
+            ->assertFailed();
+        $this->artisan('historic-import:release-batch', ['authorisation' => $path])
+            ->expectsOutputToContain('sitemap')
+            ->assertFailed();
+
+        $this->assertQuarantineIntact($sermon);
+        $this->assertSame(0, HistoricImportReleaseAttempt::query()->count());
+        $this->assertSame([], Storage::disk('public')->allFiles());
+    }
+
+    private function serveSitemapFrom(string $filePath): void
+    {
+        $sitemap = Mockery::mock(SitemapService::class, [
+            app(SermonExposurePolicy::class),
+            app(SermonRepository::class),
+            app(SermonSitemapPresenter::class),
+        ])->makePartial();
+        $sitemap->shouldReceive('getFilePath')->andReturn($filePath);
+        $this->app->instance(SitemapService::class, $sitemap);
     }
 
     /** @return array{0: HistoricImportOperation, 1: Sermon, 2: Sermon, 3: string} */
