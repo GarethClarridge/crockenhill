@@ -13,7 +13,7 @@ UP_MAX_TIME="${UP_MAX_TIME:-5}"
 # Every local write root the app uses, written as the www user php-fpm and Horizon
 # run as. Root can write to a root-owned volume, so a root probe proves nothing.
 # Keep in step with PERSISTED_STORAGE_PATHS in ProductionStoragePersistenceTest.
-WRITABLE_PATHS="${WRITABLE_PATHS:-storage/app/public storage/app/temp storage/app/livewire-tmp storage/app/livestream storage/logs}"
+WRITABLE_PATHS="${WRITABLE_PATHS:-storage/app/public storage/app/temp storage/app/livewire-tmp storage/app/livestream storage/app/private storage/app/private/historic-quarantine storage/logs}"
 WRITE_USER="${WRITE_USER:-www}"
 # Canaries exercise the real public edge (Caddy vhost, TLS, redirects): the release
 # script passes APP_URL, and this default keeps a standalone run honest. They

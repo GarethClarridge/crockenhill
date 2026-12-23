@@ -4,15 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services\Import;
 
+use App\Services\Media\Audio\AudioTranscriptionService;
 use App\Support\CanonicalJson;
 use App\Support\RepositoryCommit;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Throwable;
 
 /**
- * Produces the `crockenhill.historic-runtime.v1` artifact {@see HistoricImportRuntimePreflight}
+ * Produces the `crockenhill.historic-runtime.v2` artifact {@see HistoricImportRuntimePreflight}
  * validates.
  *
  * The validator existed without a producer, which is why no historic operation could be created on
@@ -28,10 +30,14 @@ use Throwable;
  */
 class HistoricImportRuntimeEvidenceCollector
 {
-    private const Format = 'crockenhill.historic-runtime.v1';
+    private const Format = 'crockenhill.historic-runtime.v2';
 
     /** @var array{ok: bool, date: string|null}|null */
     private ?array $probe = null;
+
+    public function __construct(
+        private readonly HistoricImportProductionGuard $guard,
+    ) {}
 
     /**
      * @param  array{image_digest:string,storage_at_rest_evidence:string,storage_in_transit_evidence:string}  $attested
@@ -180,7 +186,56 @@ class HistoricImportRuntimeEvidenceCollector
             'encryption_in_transit_verified' => true,
             'at_rest_evidence' => $this->requiredEvidenceNote($attested['storage_at_rest_evidence'], 'at rest'),
             'in_transit_evidence' => $this->requiredEvidenceNote($attested['storage_in_transit_evidence'], 'in transit'),
+            ...$this->quarantineRoundTrip(),
         ];
+    }
+
+    /**
+     * A batch writes its media to the quarantine disk and the site reads it from there, so the user
+     * the site runs as has to manage both (IR4, IR8). Root can write anywhere and proves neither.
+     *
+     * The probe itself stays out of the artifact: its bytes are random, and the artifact is hashed
+     * into the operation.
+     *
+     * @return array{quarantine_round_trip_verified: true, quarantine_verified_as: string}
+     */
+    private function quarantineRoundTrip(): array
+    {
+        $user = $this->processUser();
+
+        if ($user['id'] === 0 && $this->guard->guardsCurrentEnvironment()) {
+            throw new RuntimeException('Runtime evidence for production must be captured as www, not as root: root can write to a quarantine disk the site cannot.');
+        }
+
+        $diskName = config('media-processing.storage.historic_quarantine_disk');
+
+        if (! is_string($diskName) || trim($diskName) === '') {
+            throw new RuntimeException('Runtime evidence cannot check the quarantine disk: none is configured.');
+        }
+
+        $path = '.runtime-evidence-'.bin2hex(random_bytes(8));
+        $contents = bin2hex(random_bytes(32));
+
+        try {
+            $disk = Storage::disk($diskName);
+
+            try {
+                $matches = $disk->put($path, $contents) !== false && $disk->get($path) === $contents;
+            } finally {
+                $disk->delete($path);
+            }
+        } catch (Throwable $exception) {
+            throw new RuntimeException(
+                "Runtime evidence could not write to and read back from the quarantine disk: {$exception->getMessage()}",
+                previous: $exception,
+            );
+        }
+
+        if (! $matches) {
+            throw new RuntimeException('Runtime evidence did not read back from the quarantine disk what it wrote.');
+        }
+
+        return ['quarantine_round_trip_verified' => true, 'quarantine_verified_as' => $user['name']];
     }
 
     /**
@@ -218,7 +273,21 @@ class HistoricImportRuntimeEvidenceCollector
             (string) config('media-processing.service_structure.model'),
         );
 
-        $providers['service_transcription'] = $this->transcriptionProvider();
+        /**
+         * Two settings, two paths. The weekly service transcribes a whole recording with
+         * `service_structure.transcription_service`, which defaults to a stub; a sermon uploaded on
+         * its own uses `transcription.service` (IR8).
+         */
+        $providers['service_transcription'] = $this->transcriptionProvider(
+            (string) config('media-processing.service_structure.transcription_service'),
+            (string) config('media-processing.service_structure.transcription_model'),
+            'SERVICE_TRANSCRIPTION_SERVICE',
+        );
+        $providers['sermon_transcription'] = $this->transcriptionProvider(
+            (string) config('media-processing.transcription.service'),
+            AudioTranscriptionService::Model,
+            'TRANSCRIPTION_SERVICE_TYPE',
+        );
 
         return $providers;
     }
@@ -245,16 +314,17 @@ class HistoricImportRuntimeEvidenceCollector
     }
 
     /** @return array<string, mixed> */
-    private function transcriptionProvider(): array
+    private function transcriptionProvider(string $service, string $openAiModel, string $setting): array
     {
-        $service = (string) config('media-processing.transcription.service');
-
         if (in_array(strtolower($service), ['', 'mock', 'fake'], true)) {
-            throw new RuntimeException("Runtime evidence refuses a '{$service}' transcription provider.");
+            throw new RuntimeException(
+                "Runtime evidence refuses a '{$service}' transcription provider. Set {$setting} and recreate the "
+                .'container: a running one keeps its cached configuration.',
+            );
         }
 
         if ($service === 'openai') {
-            return $this->openAiProvider($service, (string) config('media-processing.service_structure.transcription_model'));
+            return $this->openAiProvider($service, $openAiModel);
         }
 
         $model = (string) config('media-processing.transcription.local_whisper_model');
@@ -276,6 +346,23 @@ class HistoricImportRuntimeEvidenceCollector
             'credential_present' => true,
             'connectivity_verified' => true,
         ];
+    }
+
+    /**
+     * Extracted so tests can state who is running, since a container's suite may itself run as root.
+     *
+     * @return array{id: int, name: string}
+     */
+    protected function processUser(): array
+    {
+        $id = trim((string) @shell_exec('id -u 2>/dev/null'));
+        $name = trim((string) @shell_exec('id -un 2>/dev/null'));
+
+        if (! ctype_digit($id) || $name === '') {
+            throw new RuntimeException('Runtime evidence could not observe which user it runs as.');
+        }
+
+        return ['id' => (int) $id, 'name' => $name];
     }
 
     private function verifyOpenAiConnectivity(): bool

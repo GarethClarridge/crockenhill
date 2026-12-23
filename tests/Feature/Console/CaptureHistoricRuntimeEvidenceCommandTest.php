@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Console;
 
+use App\Services\Import\HistoricImportProductionGuard;
 use App\Services\Import\HistoricImportRuntimeEvidenceCollector;
 use App\Services\Import\HistoricImportRuntimePreflight;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Tests\TestCase;
@@ -30,6 +32,10 @@ class CaptureHistoricRuntimeEvidenceCommandTest extends TestCase
 
         $this->root = sys_get_temp_dir().'/historic-runtime-'.bin2hex(random_bytes(6));
         mkdir($this->root);
+        Config::set('media-processing.storage.historic_quarantine_disk', 'historic_quarantine');
+        Storage::fake('historic_quarantine');
+        // The suite runs as root in some containers, which production evidence refuses.
+        $this->collectAs(1000, 'www');
     }
 
     protected function tearDown(): void
@@ -55,27 +61,14 @@ class CaptureHistoricRuntimeEvidenceCommandTest extends TestCase
     #[Test]
     public function it_produces_evidence_the_real_preflight_accepts(): void
     {
-        Config::set('media-processing.storage.sermon_disk', 'probe_disk');
-        Config::set('filesystems.disks.probe_disk', [
-            'driver' => 's3',
-            'endpoint' => 'https://secure.example.com',
-        ]);
-        Config::set('openai.api_key', 'test-key');
-        Config::set('media-processing.analysis.service', 'openai');
-        Config::set('media-processing.service_structure.detector', 'openai');
-        Config::set('media-processing.transcription.service', 'local');
-
-        Http::fake([
-            '*/models' => Http::response(['data' => []], 200, ['Date' => gmdate('D, d M Y H:i:s').' GMT']),
-            '*' => Http::response('', 200),
-        ]);
+        $this->configureCompleteRuntime();
 
         $evidence = app(HistoricImportRuntimeEvidenceCollector::class)->collect($this->attested());
 
         $fingerprint = app(HistoricImportRuntimePreflight::class)->fingerprint($evidence);
 
         $this->assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', $fingerprint);
-        $this->assertSame('crockenhill.historic-runtime.v1', $evidence['format']);
+        $this->assertSame('crockenhill.historic-runtime.v2', $evidence['format']);
         $this->assertTrue($evidence['storage']['encryption_at_rest_verified']);
         $this->assertSame(
             ['ffmpeg', 'ffprobe'],
@@ -83,6 +76,58 @@ class CaptureHistoricRuntimeEvidenceCommandTest extends TestCase
             'The contract requires exactly these two binaries.',
         );
         $this->assertTrue($evidence['providers']['sermon_analysis']['connectivity_verified']);
+        $this->assertTrue($evidence['storage']['quarantine_round_trip_verified']);
+        $this->assertSame('www', $evidence['storage']['quarantine_verified_as']);
+        $this->assertSame([], Storage::disk('historic_quarantine')->allFiles(), 'The probe is removed.');
+    }
+
+    /**
+     * IR4 and IR8: the folder belonged to root, and nothing asked the quarantine disk before a batch
+     * depended on it. The disk sits beneath a regular file here, which stops root as well.
+     */
+    #[Test]
+    public function evidence_is_refused_when_quarantine_cannot_be_written(): void
+    {
+        $this->configureCompleteRuntime();
+        file_put_contents("{$this->root}/not-a-folder", '');
+        Config::set('filesystems.disks.historic_quarantine.root', "{$this->root}/not-a-folder/quarantine");
+        Storage::forgetDisk('historic_quarantine');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('quarantine disk');
+
+        app(HistoricImportRuntimeEvidenceCollector::class)->collect($this->attested());
+    }
+
+    /** Root can write anywhere, so its round trip says nothing about the site's own user. */
+    #[Test]
+    public function production_evidence_captured_as_root_is_refused(): void
+    {
+        $this->configureCompleteRuntime();
+        $this->collectAs(0, 'root');
+        $rehearsed = app(HistoricImportRuntimeEvidenceCollector::class)->collect($this->attested());
+        $this->assertSame('root', $rehearsed['storage']['quarantine_verified_as']);
+
+        $this->app->detectEnvironment(fn (): string => 'production');
+        Config::set('app.release_identifier', str_repeat('a', 40));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('as www');
+
+        app(HistoricImportRuntimeEvidenceCollector::class)->collect($this->attested());
+    }
+
+    /** `media-processing.transcription.service` is the sermon path. The weekly service has its own setting, which defaults to mock. */
+    #[Test]
+    public function evidence_is_refused_when_weekly_service_transcription_is_a_stub(): void
+    {
+        $this->configureCompleteRuntime();
+        Config::set('media-processing.service_structure.transcription_service', 'mock');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('SERVICE_TRANSCRIPTION_SERVICE');
+
+        app(HistoricImportRuntimeEvidenceCollector::class)->collect($this->attested());
     }
 
     #[Test]
@@ -96,6 +141,7 @@ class CaptureHistoricRuntimeEvidenceCommandTest extends TestCase
         Config::set('media-processing.analysis.service', 'openai');
         Config::set('media-processing.service_structure.detector', 'openai');
         Config::set('media-processing.transcription.service', 'openai');
+        Config::set('media-processing.service_structure.transcription_service', 'openai');
         Config::set('media-processing.service_structure.transcription_model', 'whisper-1');
         Http::fake(['*/models' => Http::response([], 200, ['Date' => gmdate(DATE_RFC7231)])]);
 
@@ -103,6 +149,7 @@ class CaptureHistoricRuntimeEvidenceCommandTest extends TestCase
 
         $this->assertSame(str_repeat('a', 40), $evidence['commit']);
         $this->assertSame('whisper-1', $evidence['providers']['service_transcription']['model']);
+        $this->assertSame('gpt-4o-transcribe', $evidence['providers']['sermon_transcription']['model']);
         Http::assertSentCount(1);
     }
 
@@ -209,6 +256,44 @@ class CaptureHistoricRuntimeEvidenceCommandTest extends TestCase
             ->assertExitCode(1);
 
         $this->assertSame('{}', file_get_contents($path));
+    }
+
+    private function configureCompleteRuntime(): void
+    {
+        Config::set('media-processing.storage.sermon_disk', 'probe_disk');
+        Config::set('filesystems.disks.probe_disk', [
+            'driver' => 's3',
+            'endpoint' => 'https://secure.example.com',
+        ]);
+        Config::set('openai.api_key', 'test-key');
+        Config::set('media-processing.analysis.service', 'openai');
+        Config::set('media-processing.service_structure.detector', 'openai');
+        Config::set('media-processing.service_structure.transcription_service', 'openai');
+        Config::set('media-processing.transcription.service', 'local');
+
+        Http::fake([
+            '*/models' => Http::response(['data' => []], 200, ['Date' => gmdate('D, d M Y H:i:s').' GMT']),
+            '*' => Http::response('', 200),
+        ]);
+    }
+
+    private function collectAs(int $userId, string $userName): void
+    {
+        $this->app->bind(HistoricImportRuntimeEvidenceCollector::class, fn (): HistoricImportRuntimeEvidenceCollector => new class(app(HistoricImportProductionGuard::class), $userId, $userName) extends HistoricImportRuntimeEvidenceCollector
+        {
+            public function __construct(
+                HistoricImportProductionGuard $guard,
+                private readonly int $id,
+                private readonly string $name,
+            ) {
+                parent::__construct($guard);
+            }
+
+            protected function processUser(): array
+            {
+                return ['id' => $this->id, 'name' => $this->name];
+            }
+        });
     }
 
     /**

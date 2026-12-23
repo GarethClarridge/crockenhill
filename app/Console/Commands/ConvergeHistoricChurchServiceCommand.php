@@ -8,6 +8,7 @@ use App\Data\HistoricConvergenceOperationPlan;
 use App\Services\ChurchService\ChurchServiceConvergenceBundle;
 use App\Services\ChurchService\ConvergeHistoricChurchService;
 use App\Services\HistoricMedia\HistoricProcessingResultBundle;
+use App\Services\HistoricMedia\HistoricQuarantineSpace;
 use App\Services\Import\HistoricImportProductionGuard;
 use Illuminate\Console\Command;
 use RuntimeException;
@@ -40,6 +41,7 @@ class ConvergeHistoricChurchServiceCommand extends Command
         ChurchServiceConvergenceBundle $convergenceBundles,
         ConvergeHistoricChurchService $converge,
         HistoricImportProductionGuard $productionGuard,
+        HistoricQuarantineSpace $quarantineSpace,
     ): int {
         try {
             $mediaBundle = $mediaBundles->validate($this->readBundle((string) $this->argument('media-bundle')));
@@ -82,6 +84,7 @@ class ConvergeHistoricChurchServiceCommand extends Command
                 $this->line("Operation ID: {$plan->operationId}");
                 $this->line("Plan hash: {$plan->planHash}");
                 $this->line("Expires at: {$plan->expiresAt->format(DATE_ATOM)}");
+                $this->line($quarantineSpace->describe($plan->services));
                 $this->line('No database records or destination assets were changed.');
                 $this->newLine();
                 $this->line('Apply this exact plan with:');

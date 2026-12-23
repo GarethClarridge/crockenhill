@@ -43,6 +43,30 @@ class SitemapService
     }
 
     /**
+     * Prove the next {@see generate()} can put its file in place, without touching the served one.
+     *
+     * The swap renames a sibling into the folder, so the folder is what must accept a write. The
+     * live file's own permissions say nothing about that.
+     */
+    public function assertWritable(): void
+    {
+        $path = $this->getFilePath();
+        $probe = $path.'.'.uniqid('probe', true);
+
+        try {
+            $written = @file_put_contents($probe, 'probe') !== false;
+        } finally {
+            if (file_exists($probe)) {
+                @unlink($probe);
+            }
+        }
+
+        if (! $written) {
+            throw new \RuntimeException("The sitemap cannot be written at {$path}: its folder refuses new files.");
+        }
+    }
+
+    /**
      * Nginx serves the live file concurrently, so it must never be truncated
      * in place: render to a sibling temporary file, verify it is complete
      * XML, then swap it in with a same-filesystem atomic rename. On any

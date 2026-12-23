@@ -6,6 +6,7 @@ namespace Tests\Integration\Services\ChurchService;
 
 use App\Actions\IngestChurchServiceSourceRevision;
 use App\Data\ChurchServiceSourceRevision;
+use App\Data\HistoricConvergenceBatchResult;
 use App\Data\PortableChurchServiceSourceRevision;
 use App\Enums\ChurchServiceEvidenceKind;
 use App\Enums\ChurchServiceSource;
@@ -68,6 +69,8 @@ class ConvergeHistoricChurchServiceApplyTest extends TestCase
         config()->set('media-processing.storage.historic_staging_disk', 'historic_staging');
         config()->set('media-processing.storage.historic_quarantine_disk', 'local');
         config()->set('media-processing.storage.sermon_disk', 'local');
+        // The check still runs; the machine running the tests need not have the upload floor free.
+        config()->set('media-processing.storage.temp_disk_min_free_gb', 0);
         config()->set('app.release_identifier', 'test-release');
 
         $path = tempnam(sys_get_temp_dir(), 'crockenhill-apply-ledger-');
@@ -543,6 +546,45 @@ class ConvergeHistoricChurchServiceApplyTest extends TestCase
         $this->assertCount(1, $held);
         $this->assertSame('2026-08-09|morning', $held[0]['identity']);
         $this->assertSame('media_blocked_difference', $held[0]['reason']);
+    }
+
+    /** IR3: a batch must leave the weekly uploads their floor, and a refused one records nothing as held. */
+    #[Test]
+    public function an_apply_that_would_leave_less_than_the_upload_floor_is_refused_before_any_write(): void
+    {
+        [$mediaBundle, $convergenceBundle] = $this->corpus(['2026-08-02', '2026-08-09']);
+        MediaProcessingLog::factory()->create(['processing_id' => 'imported-run-2026-08-09', 'church_service_id' => null]);
+        $before = Storage::disk('local')->allFiles();
+        config()->set('media-processing.storage.temp_disk_min_free_gb', 1_000_000);
+        $converge = app(ConvergeHistoricChurchService::class);
+
+        foreach ([
+            'one service' => fn (): array => $converge->execute($mediaBundle, $convergenceBundle),
+            'a batch' => fn (): HistoricConvergenceBatchResult => $converge->executeBatch($mediaBundle, $convergenceBundle),
+        ] as $case => $apply) {
+            try {
+                $apply();
+                $this->fail("{$case} applied without room for it.");
+            } catch (RuntimeException $exception) {
+                $this->assertMatchesRegularExpression('/needs .+ has .+ free, .+ keep .+ for uploads/', $exception->getMessage(), $case);
+            }
+        }
+
+        $this->assertSame(0, MediaProcessingLog::query()->where('processing_id', 'imported-run-2026-08-02')->count());
+        $this->assertSame($before, Storage::disk('local')->allFiles());
+        $this->assertSame([], $this->ledgerEntries('service_started'));
+        $this->assertSame([], $this->ledgerEntries('service_held'));
+    }
+
+    #[Test]
+    public function a_replay_that_copies_nothing_is_not_stopped_by_a_full_disk(): void
+    {
+        [$mediaBundle, $convergenceBundle] = $this->corpus();
+        $converge = app(ConvergeHistoricChurchService::class);
+        $converge->executeBatch($mediaBundle, $convergenceBundle);
+        config()->set('media-processing.storage.temp_disk_min_free_gb', 1_000_000);
+
+        $this->assertCount(1, $converge->executeBatch($mediaBundle, $convergenceBundle)->applied);
     }
 
     /**

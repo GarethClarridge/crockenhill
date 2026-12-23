@@ -18,6 +18,7 @@ final class HistoricVideoRoundCoverBuilder
     /**
      * @param  array<string, string>  $reportPaths
      * @param  list<string>  $acceptedHoldsPaths
+     * @param  array<string, mixed>|null  $backupReceipt  {@see HistoricBackupReceipt}
      * @return array<string, mixed>
      */
     public function build(
@@ -26,7 +27,7 @@ final class HistoricVideoRoundCoverBuilder
         array $acceptedHoldsPaths,
         string $round,
         string $commit,
-        ?string $backupReceipt,
+        ?array $backupReceipt,
         string $reviewedBy,
         string $reviewedAt,
         ?string $signingKey = null,
@@ -115,8 +116,10 @@ final class HistoricVideoRoundCoverBuilder
         ]));
         $blockers = [];
 
-        if (! is_string($backupReceipt) || trim($backupReceipt) === '') {
+        if ($backupReceipt === null) {
             $blockers[] = 'backup_receipt_missing';
+        } elseif (HistoricBackupReceipt::problem($backupReceipt) !== null) {
+            $blockers[] = 'backup_receipt_invalid';
         }
 
         if (! is_string($signingKey) || $signingKey === '') {

@@ -18,6 +18,13 @@ on:
         required: false
         default: ''
         type: string
+      override_hold:
+        description: >-
+          Roll back even though releases are on hold for a historic batch. Any
+          batch now open must then be prepared again.
+        required: false
+        default: false
+        type: boolean
       confirm:
         description: Type "rollback" to confirm.
         required: true
@@ -85,12 +92,13 @@ jobs:
         env:
           ROLLBACK_TARGET: ${{ inputs.target }}
           APPROVED_COMPOSE_SHA256: ${{ steps.request.outputs.approved_compose }}
+          RELEASE_HOLD_OVERRIDE: ${{ inputs.override_hold }}
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
           key: ${{ secrets.PROD_SSH_KEY }}
           command_timeout: 60m
-          envs: ROLLBACK_TARGET,APPROVED_COMPOSE_SHA256
+          envs: ROLLBACK_TARGET,APPROVED_COMPOSE_SHA256,RELEASE_HOLD_OVERRIDE
           script: |
             set -eu
             cd /srv/crockenhill

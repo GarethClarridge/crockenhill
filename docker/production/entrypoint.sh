@@ -16,7 +16,9 @@ chmod -R 775 /var/www/html/storage/app/temp \
              /var/www/html/storage/app/livestream \
              /var/www/html/storage/logs
 
-# Keep the root private without changing individual media permissions on every boot.
+# Keep both roots private without changing individual file permissions on every boot.
+chown www:www /var/www/html/storage/app/private
+chmod 700 /var/www/html/storage/app/private
 chown www:www /var/www/html/storage/app/private/historic-quarantine
 chmod 700 /var/www/html/storage/app/private/historic-quarantine
 

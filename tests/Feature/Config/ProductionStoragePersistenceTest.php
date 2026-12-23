@@ -15,12 +15,12 @@ use Tests\TestCase;
  *
  * Production runs an image pinned to a git SHA, so anything written to a path
  * that is not a named volume lives in the container's writable layer and is
- * destroyed when the next deploy replaces the container. This has bitten twice:
- * `storage/app/livestream` (the original uploaded recordings) and the former
- * `storage/app/private` (children's-talk media and section-publication
- * previews, since moved to Spaces). Both failed silently — database rows
- * survive pointing at nothing, so listings render and only the asset routes
- * 404.
+ * destroyed when the next deploy replaces the container. This has bitten twice.
+ * `storage/app/livestream` (the original uploaded recordings) failed silently:
+ * database rows survive pointing at nothing, so listings render and only the
+ * asset routes 404. `storage/app/private` was mounted, then unmounted in July
+ * 2026 when children's-talk media moved to Spaces, just as the historic import
+ * began to keep its staging files, ledger and closeout evidence there.
  *
  * Three files must agree for a path to be safe:
  *   - docker-compose.prod.yml  mounts the named volume AND declares it
@@ -47,21 +47,70 @@ class ProductionStoragePersistenceTest extends TestCase
         'storage/app/temp',
         'storage/app/livewire-tmp',
         'storage/app/livestream',
+        'storage/app/private',
         'storage/app/private/historic-quarantine',
         'storage/logs',
     ];
 
+    /**
+     * Private roots only their owner may open. The entrypoint handles them outside its recursive
+     * blocks, so their files keep their own permissions. A parent comes before its children.
+     *
+     * @var list<string>
+     */
+    private const array OWNER_ONLY_STORAGE_PATHS = [
+        'storage/app/private',
+        'storage/app/private/historic-quarantine',
+    ];
+
+    /** Each command is matched to the end of its line: one path here is the start of another. */
     #[Test]
-    public function historic_quarantine_has_a_dedicated_private_volume(): void
+    public function each_owner_only_path_has_a_dedicated_private_volume(): void
     {
         $mounts = $this->appServiceMounts();
-        $root = '/var/www/html/storage/app/private/historic-quarantine';
-        $this->assertArrayHasKey($root, $mounts);
-        $this->assertSame(1, array_count_values($mounts)[$mounts[$root]]);
-
         $entrypoint = $this->readProjectFile('docker/production/entrypoint.sh');
-        $this->assertStringContainsString("chown www:www {$root}", $entrypoint);
-        $this->assertStringContainsString("chmod 700 {$root}", $entrypoint);
+
+        foreach (self::OWNER_ONLY_STORAGE_PATHS as $path) {
+            $root = '/var/www/html/'.$path;
+            $this->assertArrayHasKey($root, $mounts);
+            $this->assertSame(1, array_count_values($mounts)[$mounts[$root]]);
+            $this->assertMatchesRegularExpression('~^chown www:www '.preg_quote($root).'$~m', $entrypoint);
+            $this->assertMatchesRegularExpression('~^chmod 700 '.preg_quote($root).'$~m', $entrypoint);
+        }
+    }
+
+    /**
+     * A release migrates in a container that never runs the entrypoint, and that container is the
+     * first to use a new volume. Docker seeds the volume from the image, so the image alone must
+     * already give `www` the folder. Creating only a child leaves its parent owned by root, which
+     * is how the first historic batch found it.
+     */
+    #[Test]
+    public function the_image_gives_www_every_owner_only_path_parent_first(): void
+    {
+        preg_match('~install -d -m 700 -o www -g www ([^&\\\\\n]+)~', $this->readProjectFile('Dockerfile'), $matches);
+
+        $this->assertSame(self::OWNER_ONLY_STORAGE_PATHS, explode(' ', trim($matches[1] ?? '')));
+    }
+
+    /** The smoke script is shell, so it cannot share the list; this holds the two together. */
+    #[Test]
+    public function the_release_smoke_writes_to_every_persisted_path(): void
+    {
+        preg_match('~^WRITABLE_PATHS="\$\{WRITABLE_PATHS:-([^}]+)\}"$~m', $this->readProjectFile('scripts/post-deploy-smoke.sh'), $matches);
+
+        $this->assertEqualsCanonicalizing(self::PERSISTED_STORAGE_PATHS, explode(' ', $matches[1] ?? ''));
+    }
+
+    /**
+     * The volume that held children's-talk media until July 2026 may still exist on the host. Docker
+     * seeds only an empty volume, so reusing its name could bring back its old files and ownership.
+     */
+    #[Test]
+    public function the_private_volume_does_not_reuse_the_name_of_the_one_removed_in_july(): void
+    {
+        $this->assertNotContains('app-private', $this->appServiceMounts());
+        $this->assertArrayNotHasKey('app-private', $this->compose()['volumes']);
     }
 
     #[Test]
@@ -81,10 +130,11 @@ class ProductionStoragePersistenceTest extends TestCase
     /**
      * The converse of the test above, so the list is the single source of truth
      * in both directions. Without this, a path the application has stopped
-     * writing to keeps its mount, its `mkdir` and its chown indefinitely — which
-     * is exactly what `storage/app/private` did once children's-talk media moved
-     * to Spaces. A stale mount is not a data-loss bug, but it is four files
-     * claiming a requirement that no longer exists.
+     * writing to keeps its mount, its `mkdir` and its chown indefinitely. A stale
+     * mount is not a data-loss bug, but it is four files claiming a requirement
+     * that no longer exists. Before removing one, check every command that writes
+     * there as well as the web application: that is what the July 2026 removal of
+     * `storage/app/private` missed.
      */
     #[Test]
     public function no_storage_path_is_mounted_that_the_application_no_longer_writes_to(): void
@@ -138,7 +188,7 @@ class ProductionStoragePersistenceTest extends TestCase
 
         foreach (self::PERSISTED_STORAGE_PATHS as $path) {
             $absolute = '/var/www/html/'.$path;
-            if ($path === 'storage/app/private/historic-quarantine') {
+            if (in_array($path, self::OWNER_ONLY_STORAGE_PATHS, true)) {
                 // The dedicated test checks owner-only permissions outside the recursive blocks.
                 continue;
             }

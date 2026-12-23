@@ -30,9 +30,13 @@ return [
     */
 
     'channels' => [
+        // Production stacks the error log, which Docker rotates and a release discards, with daily
+        // files on the logs volume, which outlast a release and hold what scheduled commands log.
         'stack' => [
             'driver' => 'stack',
-            'channels' => ['single'],
+            'channels' => explode(',', (string) env('LOG_STACK', 'single')),
+            // A log file that cannot be written must not fail the request that was logging to it.
+            'ignore_exceptions' => true,
         ],
 
         'single' => [
@@ -51,7 +55,9 @@ return [
             'driver' => 'daily',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
-            'days' => 7,
+            'days' => (int) env('LOG_DAILY_DAYS', 7),
+            // A release runs Artisan as root. Whoever writes the day's first line, www must be able to add to it.
+            'permission' => 0666,
         ],
 
         'performance' => [

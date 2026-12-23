@@ -17,6 +17,10 @@
 #   known-good.env  CURRENT_* and PREVIOUS_* releases that passed every check,
 #                   advanced together (one atomic rename) only after the smoke
 #                   checks pass, so a failed candidate never becomes known good
+#   hold            placed by the operator while a historic batch is open; its
+#                   presence refuses every release, and its text says why
+#   logs/           the last five outgoing containers' logs, which Docker
+#                   deletes with the container
 #
 # The image is addressed by digest throughout. The git SHA is kept only as the
 # release identifier the app reports (APP_RELEASE_IDENTIFIER).
@@ -36,12 +40,16 @@ DEPENDENCY_SERVICES="${DEPENDENCY_SERVICES:-mysql redis caddy}"
 # file must match it exactly: infrastructure changes are staged by the operator
 # (docs/operations/production.md), never by a release.
 APPROVED_COMPOSE_SHA256="${APPROVED_COMPOSE_SHA256:-}"
+# Read once, here, so a value left in $ENV_FILE cannot lift a hold.
+hold_override="${RELEASE_HOLD_OVERRIDE:-}"
 
 mode=''
 target_sha=''
 target_digest=''
 known_good_file="$RELEASE_STATE_DIR/known-good.env"
 attempted_file="$RELEASE_STATE_DIR/attempted.env"
+hold_file="$RELEASE_STATE_DIR/hold"
+held=''
 dependency_ids_before=''
 
 CURRENT_SHA=''
@@ -92,6 +100,13 @@ report_failure() {
   local status="$1"
 
   [ "$status" -eq 0 ] && return 0
+
+  # Nothing went wrong and nothing changed, so there is nothing to recover.
+  if [ -n "$held" ]; then
+    printf '\nRelease held (%s %s). The running release was not changed.\n' "$mode" "${target_sha:-?}" >&2
+    printf '  Remove %s when the batch is finished, then re-run this workflow.\n' "$hold_file" >&2
+    return 0
+  fi
 
   local running_sha running_image
   running_sha="$(running_release_sha 2>/dev/null || true)"
@@ -216,6 +231,24 @@ seed_known_good() {
 # ---------------------------------------------------------------------------
 # Preconditions
 # ---------------------------------------------------------------------------
+
+# A historic batch can only be published by the release it was prepared on, so a
+# release in the middle of one strands it. A rollback may still be needed to
+# keep the site up; a deploy never is.
+check_release_hold() {
+  [ -e "$hold_file" ] || return 0
+
+  local reason
+  reason="$(cat "$hold_file" 2>/dev/null || true)"
+
+  if [ "$mode" = 'rollback' ] && [ "$hold_override" = 'true' ]; then
+    log "WARNING: overriding the release hold (${reason:-No reason was recorded}). Any historic batch now open must be prepared again."
+    return 0
+  fi
+
+  held=1
+  die "Releases are on hold: ${reason:-No reason was recorded}"
+}
 
 load_env_file() {
   [ -f "$ENV_FILE" ] || die "Missing $ENV_FILE."
@@ -393,7 +426,36 @@ migrate() {
   compose run --rm --no-deps app php artisan migrate --force
 }
 
+# Docker deletes a container's log with the container. Rollback shares this, so
+# a failed release's log is kept as well. Called where `set -e` does not apply:
+# a log that cannot be saved must never stop a release.
+save_outgoing_log() {
+  local container directory file
+  directory="$RELEASE_STATE_DIR/logs"
+  file="$directory/app-$(date -u +%Y%m%dT%H%M%SZ)-$(running_release_sha 2>/dev/null || true).log.gz"
+  container="$(app_container)"
+  [ -n "$container" ] || return 1
+
+  if ! (
+    umask 077
+    mkdir -p "$directory" &&
+      docker logs --timestamps "$container" 2>&1 | gzip >"$file.partial" &&
+      mv "$file.partial" "$file"
+  ); then
+    rm -f "$file.partial"
+    return 1
+  fi
+
+  # Keep the five newest.
+  # shellcheck disable=SC2012 # names are ours: app-<time>-<sha>.log.gz
+  ls -t "$directory"/*.log.gz | tail -n +6 | xargs -r rm
+}
+
 swap_app() {
+  # First, because Supervisor restarts Horizon once it has stopped: any wait
+  # between the two steps below is time for it to take a job the swap then kills.
+  save_outgoing_log || log "Could not save the outgoing container's log; continuing."
+
   # Ask the outgoing Horizon to finish and stop consuming before the swap.
   # Tolerated because an unhealthy outgoing release must still be replaceable.
   app_exec php artisan horizon:terminate || log "horizon:terminate failed on the outgoing release; continuing."
@@ -441,6 +503,7 @@ promote() {
 }
 
 common_preflight() {
+  check_release_hold
   load_env_file
   check_compose_file
   check_dependency_health
@@ -459,6 +522,8 @@ release() {
   export RELEASE_SHA="$target_sha"
 
   ensure_image_present
+  # Again: a pull takes minutes, and a batch may have been opened in them.
+  check_release_hold
   record_attempt
 
   if [ "$mode" = 'deploy' ]; then
