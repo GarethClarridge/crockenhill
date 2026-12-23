@@ -264,4 +264,34 @@ class ListUsersTest extends TestCase
             ->assertSet('sortBy', 'email')
             ->assertSet('sortDirection', 'asc');
     }
+
+    #[Test]
+    public function sorting_does_not_offer_to_clear_filters(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(ListUsers::class)
+            ->call('sort', 'name')
+            ->assertSet('sortBy', 'name')
+            ->assertSet('hasFilters', false)
+            ->call('sort', 'name')
+            ->assertSet('sortDirection', 'desc')
+            ->assertSet('hasFilters', false);
+    }
+
+    #[Test]
+    public function clearing_filters_keeps_the_chosen_sort_order(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(ListUsers::class)
+            ->call('sort', 'email')
+            ->set('search', 'nobody')
+            ->assertSet('hasFilters', true)
+            ->call('resetFilters')
+            ->assertSet('search', '')
+            ->assertSet('hasFilters', false)
+            ->assertSet('sortBy', 'email')
+            ->assertSet('sortDirection', 'asc');
+    }
 }
