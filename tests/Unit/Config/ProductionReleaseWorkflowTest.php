@@ -106,6 +106,18 @@ class ProductionReleaseWorkflowTest extends TestCase
         $this->assertSame('${{ steps.image.outputs.repo }}:${{ github.sha }}', $buildStep['with']['tags']);
     }
 
+    /** Nightly backups that MySQL refused went unnoticed until December 2026, because nothing had restored one. */
+    #[Test]
+    public function the_built_image_must_make_a_backup_that_restores(): void
+    {
+        $step = $this->step($this->workflow('deploy')['jobs']['smoke'], 'Restore a backup made by the built image');
+
+        $this->assertSame('./scripts/check-image-backup.sh "$IMAGE"', $step['run']);
+        $this->assertSame('${{ needs.build.outputs.image_repo }}@${{ needs.build.outputs.image_digest }}', $step['env']['IMAGE']);
+        $this->assertArrayNotHasKey('continue-on-error', $step);
+        $this->assertArrayNotHasKey('if', $step);
+    }
+
     /**
      * D1: the master-tip check comes before every remote step, and every remote
      * step is skipped when the candidate has been superseded.

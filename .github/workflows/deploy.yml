@@ -286,9 +286,12 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       packages: read
 
     steps:
+      - uses: actions/checkout@v7
+
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
         with:
@@ -349,6 +352,11 @@ jobs:
           echo "Smoke check failed. Container logs:"
           docker logs crockenhill-smoke
           exit 1
+
+      - name: Restore a backup made by the built image
+        env:
+          IMAGE: ${{ needs.build.outputs.image_repo }}@${{ needs.build.outputs.image_digest }}
+        run: ./scripts/check-image-backup.sh "$IMAGE"
 
   promote-latest:
     name: Tag latest

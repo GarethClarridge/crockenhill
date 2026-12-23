@@ -27,7 +27,17 @@ COPY . .
 RUN composer dump-autoload --optimize --no-dev --no-scripts
 
 # =============================================================================
-# Stage 3: Production Image
+# Stage 3: MySQL client
+# =============================================================================
+# Debian's default-mysql-client is MariaDB's. Its mysqldump writes values for
+# generated columns, which MySQL refuses, so the nightly backup did not restore.
+# This client was tested with MySQL 8.0 and 9.7 servers. The deploy workflow
+# restores a dump made by the built image before every release
+# (scripts/check-image-backup.sh).
+FROM mysql:8.4.13 AS mysql-client
+
+# =============================================================================
+# Stage 4: Production Image
 # =============================================================================
 FROM php:8.5.14-fpm-bookworm
 
@@ -43,7 +53,7 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         curl ca-certificates zip unzip \
-        supervisor nginx ffmpeg default-mysql-client \
+        supervisor nginx ffmpeg libncurses6 \
         python3 python3-pip \
         $PHPIZE_DEPS build-essential python3-dev \
         libcurl4-openssl-dev libfreetype6-dev libicu-dev libjpeg62-turbo-dev \
@@ -109,6 +119,13 @@ RUN HF_HUB_OFFLINE=0 python3 -c "from huggingface_hub import snapshot_download; 
     && rm -rf "$SPEAKER_ECAPA_MODEL_DIR/.cache" \
     && python3 -c "from speechbrain.inference.speaker import EncoderClassifier; d='$SPEAKER_ECAPA_MODEL_DIR'; EncoderClassifier.from_hparams(source=d, savedir=d, overrides={'pretrained_path': d}, run_opts={'device': 'cpu'})" \
     && chmod -R a+rX /opt/speechbrain
+
+# MySQL's own client: mysqldump for the nightly backup, and mysql, which Artisan
+# uses to load the schema dump into an empty database. libncurses6, installed
+# above, is the one library they need that the base image lacks. A 9.x client keeps
+# mysql_native_password in a plugin file, to be copied too if an account still uses it.
+COPY --from=mysql-client /usr/bin/mysql /usr/bin/mysqldump /usr/local/bin/
+RUN mysql --version && mysqldump --version
 
 # Application user
 RUN if getent passwd ubuntu; then userdel -r ubuntu; fi \

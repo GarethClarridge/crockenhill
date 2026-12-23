@@ -62,9 +62,14 @@ return [
             ],
             // Read by spatie/laravel-backup's db-dumper: all tables are InnoDB,
             // so a single-transaction dump avoids locking the live site's tables
-            // during the nightly backup:run.
+            // during the nightly backup:run. The app's database user may read only
+            // its own database, so tablespaces and GTIDs are left out: with either,
+            // mysqldump needs a server-wide privilege, and MySQL 9.7 turns GTIDs on
+            // by default. scripts/release.sh leaves both out as well.
             'dump' => [
                 'useSingleTransaction' => true,
+                'mysql_gtid_purged' => 'OFF',
+                'addExtraOption' => '--no-tablespaces',
             ],
         ],
 
