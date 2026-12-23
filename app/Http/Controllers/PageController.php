@@ -9,6 +9,7 @@ use App\Models\Page;
 use App\Presenters\RelatedPagePresenter;
 use App\Services\Public\PublicPageReadModelCache;
 use App\Services\Public\PublicPageVisibilityGuard;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -61,13 +62,7 @@ class PageController extends Controller
         }
 
         return response()->view('pages.show', $this->publicPageReadModelCache->get($page)->toViewData(
-            links: $this->relatedPagePresenter->random(
-                linkArea: $area,
-                slugToExclude: $page->slug,
-                secondSlugToExclude: $page->slug,
-                excludeAdminPages: true,
-                extraExcludedSlugs: ['privacy-policy'],
-            ),
+            links: $this->relatedLinks($page),
             page: $page,
         ));
     }
@@ -96,15 +91,29 @@ class PageController extends Controller
         }
 
         return response()->view($this->resolveView($page->area->value, $page->slug), $this->publicPageReadModelCache->get($page)->toViewData(
-            links: $this->relatedPagePresenter->random(
+            links: $this->relatedLinks($page),
+            page: $page,
+        ));
+    }
+
+    /**
+     * Members' and admin pages keep a varied selection of everything in their area.
+     *
+     * @return Collection<int, array{area: string, description: string|null, heading: string, image_url: string, slug: string, url: string}>
+     */
+    private function relatedLinks(Page $page): Collection
+    {
+        if ($page->area === PageArea::Members || $page->isAdminOnly()) {
+            return $this->relatedPagePresenter->random(
                 linkArea: $page->area->value,
                 slugToExclude: $page->slug,
                 secondSlugToExclude: $page->slug,
                 excludeAdminPages: true,
                 extraExcludedSlugs: ['privacy-policy'],
-            ),
-            page: $page,
-        ));
+            );
+        }
+
+        return $this->relatedPagePresenter->forVisitors($page->area->value, $page->slug);
     }
 
     /**

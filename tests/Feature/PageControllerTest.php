@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Enums\PageArea;
 use App\Models\Page;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -137,5 +138,27 @@ class PageControllerTest extends TestCase
 
         // PublicPageVisibilityGuard::enforce returns a 403 (ForbiddenResponse) for admin pages if guest
         $response->assertStatus(403);
+    }
+
+    #[Test]
+    public function a_visitor_page_does_not_recommend_policies(): void
+    {
+        Page::factory()->create(['area' => PageArea::Church, 'slug' => 'standard-page']);
+        Page::factory()->create(['area' => PageArea::Church, 'slug' => 'ordinary-page', 'admin' => 'no']);
+        Page::factory()->create(['area' => PageArea::Church, 'slug' => 'privacy-notice', 'admin' => 'no']);
+
+        $response = $this->get('/church/standard-page')->assertOk();
+
+        $this->assertSame(['ordinary-page'], $response->viewData('links')->pluck('slug')->all());
+    }
+
+    #[Test]
+    public function a_members_page_still_offers_its_policy_pages(): void
+    {
+        Page::factory()->create(['area' => PageArea::Members, 'slug' => 'standard-page']);
+        Page::factory()->create(['area' => PageArea::Members, 'slug' => 'rota-policy', 'admin' => 'no']);
+
+        $response = $this->actingAs(User::factory()->create())->get('/members/standard-page')->assertOk();
+        $this->assertContains('rota-policy', $response->viewData('links')->pluck('slug')->all());
     }
 }
