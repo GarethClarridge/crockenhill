@@ -149,6 +149,12 @@ case "${1:-}" in
   info)
     echo "${FAKE_STATE_DIR:-/tmp}"
     ;;
+  logs)
+    # Half a log and then a failure, as when the disk or the daemon gives out.
+    echo "written to stdout"
+    fail_if "${FAKE_FAIL:-}" logs
+    echo "written to stderr" >&2
+    ;;
   inspect)
     case "$*" in
       *Config.Env*container-app*) printf 'APP_RELEASE_IDENTIFIER=%s\n' "$(cat "$state/running-sha" 2>/dev/null || printf '%s' "${FAKE_RUNNING_SHA:-}")" ;;

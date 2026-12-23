@@ -142,6 +142,25 @@ class ProductionReleaseWorkflowTest extends TestCase
         $this->assertSame('production', $this->workflow('rollback')['concurrency']['group']);
     }
 
+    /** IR6: only a rollback may go ahead on a hold, and only when the operator ticks the box for that run. */
+    #[Test]
+    public function only_the_rollback_workflow_can_pass_a_hold_override(): void
+    {
+        $workflow = $this->workflow('rollback');
+        // An unquoted `on` is a boolean to YAML 1.1 parsers and a string to this one.
+        $input = ($workflow['on'] ?? $workflow[1])['workflow_dispatch']['inputs']['override_hold'];
+        $step = $this->step($workflow['jobs']['rollback'], 'Roll back');
+
+        $this->assertSame('boolean', $input['type']);
+        $this->assertFalse($input['default']);
+        $this->assertSame('${{ inputs.override_hold }}', $step['env']['RELEASE_HOLD_OVERRIDE']);
+        $this->assertContains('RELEASE_HOLD_OVERRIDE', explode(',', $step['with']['envs']));
+        $this->assertStringNotContainsString(
+            'RELEASE_HOLD_OVERRIDE',
+            (string) file_get_contents($this->path('.github/workflows/deploy.yml')),
+        );
+    }
+
     /** @param array<string, mixed> $job */
     private function releaseStep(array $job): string
     {

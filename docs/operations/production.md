@@ -101,15 +101,16 @@ the host before that check.
 
 Both workflows then upload and run `scripts/release.sh`, the one release procedure:
 
-1. Preflight. The host's `docker-compose.prod.yml` must match `docker/production/compose.sha256`.
-   MySQL and Redis must already be healthy, because a release never starts or recreates them.
-   The script also records the dependency container IDs and logs their images.
+1. Preflight. Stop if [releases are on hold](#holding-releases). The host's
+   `docker-compose.prod.yml` must match `docker/production/compose.sha256`. MySQL and Redis must
+   already be healthy, because a release never starts or recreates them. The script also records the dependency container IDs and logs their images.
 2. Use the image already on the host, or pull it by digest if Docker has `MIN_FREE_GB` (8) free.
    Before a pull, it removes this repository's images except the current and previous releases.
 3. Record the attempt in `releases/attempted.env`.
 4. **Deploy only:** take a verified backup to `backups/`, then migrate forward with
    `run --rm --no-deps`. A failed backup stops the release before any migration.
-5. Run `horizon:terminate`, then `up -d --no-deps app`. Check that the container runs the
+5. Run `horizon:terminate`, save the outgoing container's log to `releases/logs/` (the newest five are
+   kept, and a failure to save one only warns), then `up -d --no-deps app`. Check that the container runs the
    release's image ID and reports its SHA, and write `releases/running.env`.
 6. Run `cache:clear`, `optimize --except=views`, `schedule-monitor:sync` and `sitemap:generate`.
    Job locks and scheduler mutexes live in their own Redis database (`REDIS_LOCK_DB`, 2), so the
@@ -139,6 +140,29 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 
 Until D7 of the [deployment plan](../plans/DEPLOYMENT-IMPROVEMENTS-2026-12-15.md), release
 outside active media processing, and wait if a job is running.
+
+### Holding releases
+
+A historic batch can only be published by the release it was prepared on, and every push to
+`master` deploys. Hold releases from before you prepare the operation until its last batch is
+published:
+
+```bash
+cd /srv/crockenhill
+echo 'historic batch open' > releases/hold   # any file there is a hold, even an empty one
+rm releases/hold                             # lifts it
+```
+
+- Before placing it, check that no Deploy run is in progress. The script checks at the start and
+  again after pulling the image, and a release past that point carries on.
+- A held Deploy or Rollback run fails with "Release held" and the file's text, before it touches
+  the running site. **That text appears in the public workflow log**, so put no names or addresses
+  in it.
+- After lifting the hold, re-run the latest Deploy run on `master`. The pushes made meanwhile are not live.
+- Rollback has a tick box to go ahead anyway, for when the site must come back at once. The open
+  batch must then be prepared again. A deploy has no override.
+- The hold stops only `scripts/release.sh`. It does not stop a Compose command typed on the host, a
+  migration run by hand, an edit to `.env.production` or a change to `CHURCH_SERVICES_PUBLIC_FROM`.
 
 ## Changing infrastructure
 

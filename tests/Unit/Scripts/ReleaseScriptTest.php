@@ -336,6 +336,174 @@ class ReleaseScriptTest extends TestCase
         $this->assertStringContainsString('No previous successful release is recorded.', $process->getErrorOutput());
     }
 
+    /**
+     * IR6: publishing a historic batch needs the exact release it was prepared on, and every push to
+     * master deploys. The hold is what keeps an open round from being stranded by one.
+     */
+    #[Test]
+    public function a_held_release_refuses_a_deploy_before_any_remote_write(): void
+    {
+        $this->hold('historic batch two is open');
+
+        $process = $this->deploy();
+
+        $this->assertSame(1, $process->getExitCode());
+        $error = $process->getErrorOutput();
+        $this->assertStringContainsString('historic batch two is open', $error);
+        $this->assertStringContainsString('Release held', $error);
+        $this->assertStringNotContainsString('Recover with the Rollback workflow', $error);
+        $this->assertNoRemoteWrites();
+        $this->assertFileDoesNotExist($this->sandbox->root.'/releases/known-good.env');
+    }
+
+    #[Test]
+    public function an_empty_hold_file_is_still_a_hold(): void
+    {
+        $this->hold('');
+
+        $process = $this->deploy();
+
+        $this->assertSame(1, $process->getExitCode());
+        $this->assertStringContainsString('No reason was recorded', $process->getErrorOutput());
+        $this->assertNoRemoteWrites();
+    }
+
+    /** Pulling several gigabytes takes minutes, in which a round may be opened. */
+    #[Test]
+    public function a_hold_placed_during_the_pull_stops_the_release_before_the_backup(): void
+    {
+        $override = $this->sandbox->root.'/override.sh';
+        file_put_contents($override, <<<'SH'
+            fake_docker_override() {
+              if [ "${1:-}" = pull ]; then
+                echo 'opened during the pull' >releases/hold
+              fi
+              return 1
+            }
+            SH);
+
+        $process = $this->deploy(environment: [
+            'FAKE_DOCKER_OVERRIDE' => $override,
+            'FAKE_MISSING_IMAGE' => self::REPO.'@'.$this->digest('c'),
+        ]);
+
+        $this->assertSame(1, $process->getExitCode());
+        $this->assertStringContainsString('opened during the pull', $process->getErrorOutput());
+        $this->assertStringNotContainsString('mysqldump', $this->sandbox->calls());
+        $this->assertStringNotContainsString('up -d', $this->sandbox->calls());
+        $this->assertFileDoesNotExist($this->sandbox->root.'/releases/attempted.env');
+    }
+
+    #[Test]
+    public function a_hold_stops_a_rollback_too(): void
+    {
+        $this->readyToRollBack();
+        $this->hold('historic batch two is open');
+
+        $process = $this->sandbox->run(self::SCRIPT, ['rollback'], $this->environment());
+
+        $this->assertSame(1, $process->getExitCode());
+        $this->assertStringContainsString('historic batch two is open', $process->getErrorOutput());
+        $this->assertNoRemoteWrites();
+        $this->assertSame(self::CANDIDATE_SHA, $this->knownGood()['CURRENT_SHA']);
+    }
+
+    #[Test]
+    public function an_overridden_hold_lets_a_rollback_through_with_a_warning(): void
+    {
+        $this->readyToRollBack();
+        $this->hold('historic batch two is open');
+
+        $process = $this->sandbox->run(self::SCRIPT, ['rollback'], $this->environment(['RELEASE_HOLD_OVERRIDE' => 'true']));
+
+        $this->assertSame(0, $process->getExitCode(), $this->sandbox->output($process));
+        $this->assertStringContainsString('must be prepared again', $this->sandbox->output($process));
+        $this->assertSame(self::RUNNING_SHA, $this->knownGood()['CURRENT_SHA']);
+        $this->assertFileExists($this->sandbox->root.'/releases/hold', 'Lifting the hold stays the operator\'s decision.');
+    }
+
+    /** The hold is lifted by removing it. An override left in the host's own settings must not lift it either. */
+    #[Test]
+    public function a_deploy_cannot_override_a_hold_and_a_rollback_takes_no_override_from_the_env_file(): void
+    {
+        $this->readyToRollBack();
+        $this->hold('historic batch two is open');
+        file_put_contents($this->sandbox->root.'/.env.production', "RELEASE_HOLD_OVERRIDE=true\n", FILE_APPEND);
+
+        $deploy = $this->deploy(environment: ['RELEASE_HOLD_OVERRIDE' => 'true']);
+        $rollback = $this->sandbox->run(self::SCRIPT, ['rollback'], $this->environment());
+
+        $this->assertSame(1, $deploy->getExitCode());
+        $this->assertSame(1, $rollback->getExitCode());
+        $this->assertNoRemoteWrites();
+    }
+
+    /** IR7: replacing the container deletes its log, so a release keeps a copy. */
+    #[Test]
+    public function a_swap_first_saves_the_outgoing_containers_log(): void
+    {
+        $process = $this->deploy();
+
+        $this->assertSame(0, $process->getExitCode(), $this->sandbox->output($process));
+        $this->assertCallsInOrder(['logs --timestamps container-app', 'up -d --no-deps app']);
+
+        $saved = $this->savedLogs();
+        $this->assertCount(1, $saved);
+        $this->assertStringContainsString(self::RUNNING_SHA, $saved[0]);
+        $contents = (string) gzdecode((string) file_get_contents($saved[0]));
+        $this->assertStringContainsString('written to stdout', $contents);
+        $this->assertStringContainsString('written to stderr', $contents);
+        $this->assertSame(0600, fileperms($saved[0]) & 0777);
+    }
+
+    #[Test]
+    public function a_log_that_cannot_be_saved_does_not_stop_the_release(): void
+    {
+        $process = $this->deploy(environment: ['FAKE_FAIL' => 'logs']);
+
+        $this->assertSame(0, $process->getExitCode(), $this->sandbox->output($process));
+        $this->assertStringContainsString("Could not save the outgoing container's log", $this->sandbox->output($process));
+        $this->assertSame([], $this->savedLogs());
+        $this->assertSame([], glob($this->sandbox->root.'/releases/logs/*') ?: [], 'A part-written log is not left behind.');
+    }
+
+    #[Test]
+    public function only_the_five_newest_saved_logs_are_kept(): void
+    {
+        mkdir($this->sandbox->root.'/releases/logs', 0777, true);
+
+        foreach (range(1, 6) as $age) {
+            $file = $this->sandbox->root."/releases/logs/app-old-{$age}.log.gz";
+            touch($file, time() - $age * 3600);
+        }
+
+        $process = $this->deploy();
+
+        $this->assertSame(0, $process->getExitCode(), $this->sandbox->output($process));
+        $names = array_map('basename', $this->savedLogs());
+        $this->assertCount(5, $names);
+        $this->assertContains('app-old-4.log.gz', $names);
+        $this->assertNotContains('app-old-5.log.gz', $names);
+    }
+
+    private function hold(string $reason): void
+    {
+        @mkdir($this->sandbox->root.'/releases');
+        file_put_contents($this->sandbox->root.'/releases/hold', $reason);
+    }
+
+    private function readyToRollBack(): void
+    {
+        $this->writeKnownGood(self::CANDIDATE_SHA, $this->digest('c'), self::RUNNING_SHA, $this->digest('a'));
+        $this->markRunning(self::CANDIDATE_SHA, $this->digest('c'));
+    }
+
+    /** @return list<string> */
+    private function savedLogs(): array
+    {
+        return array_values(glob($this->sandbox->root.'/releases/logs/*.log.gz') ?: []);
+    }
+
     /** @param array<string, string> $environment */
     private function deploy(?string $digest = null, array $environment = [], ?DeployScriptSandbox $sandbox = null): Process
     {
