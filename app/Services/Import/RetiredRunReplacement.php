@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Import;
 
+use App\Enums\PreacherSource;
 use App\Enums\SermonPublicationState;
 use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
@@ -12,6 +13,8 @@ use App\Models\ServiceSection;
 use App\Models\SongUsageReport;
 use App\Models\SongVideo;
 use App\Models\SpeakerSample;
+use App\Services\HistoricMedia\ProductionSermonBinding;
+use App\Support\NonPersonPreacherName;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -23,7 +26,8 @@ use RuntimeException;
  * (plan §4.1a step 3b). When the re-import's cut is released, its content is folded into that
  * published row, which keeps its id, slug and podcast GUID (`sermon-{id}`; the feed carries the
  * latest 100), and the released row is deleted (R11, amended 10-31). The old row's files stay
- * where they are, recorded in the retirement: release never deletes by path.
+ * where they are, recorded in the retirement: release never deletes by path. Text corrected by
+ * hand on the published row stays too ({@see textKept()}, X19).
  *
  * The run's published song clips are withdrawn one song at a time, as the re-import's clip of
  * the same song in the same service is released; a song the re-import does not release keeps
@@ -40,15 +44,16 @@ final class RetiredRunReplacement
 {
     /**
      * What a cut is: everything the pipeline wrote. Identity (id, slug, date, service), the
-     * public state, download count and the operator's display choices stay with the row.
+     * public state, download count and the operator's display choices stay with the row, and so
+     * does the text {@see textKept()} names.
      */
     private const CUT_COLUMNS = [
         'livestream_processing_id', 'content_type', 'asset_disk', 'historic_import_operation_id',
         'audio_file_path', 'video_file_path', 'transcript_file_path', 'thumbnail_file_path',
         'thumbnail_generated_at', 'thumbnail_metadata', 'video_quality_status', 'video_quality_reason',
         'video_quality_assessed_at', 'source_type', 'segment_start_time', 'segment_end_time', 'duration',
-        'filetype', 'title', 'title_provenance', 'reference', 'scripture_passage_id', 'preacher',
-        'preacher_id', 'preacher_source', 'preacher_confidence', 'needs_preacher_review', 'series',
+        'filetype', 'title', 'title_provenance', 'reference', 'reference_provenance', 'scripture_passage_id',
+        'preacher', 'preacher_id', 'preacher_source', 'preacher_confidence', 'needs_preacher_review', 'series',
         'points', 'partial_recording', 'summary', 'meta_description',
     ];
 
@@ -115,7 +120,14 @@ final class RetiredRunReplacement
             }
 
             $replacedContent = $published->only(self::CUT_COLUMNS);
-            $published->forceFill($cut->only(self::CUT_COLUMNS))->save();
+            $kept = $this->textKept($published, $cut);
+            $unappliedText = array_filter(
+                $cut->only($kept),
+                static fn (mixed $value, string $field): bool => ! ProductionSermonBinding::isBlankField($field, $value)
+                    && $value !== $replacedContent[$field],
+                ARRAY_FILTER_USE_BOTH,
+            );
+            $published->forceFill($cut->only(array_diff(self::CUT_COLUMNS, $kept)))->save();
 
             $cut->scriptureFilters()->delete();
             MediaProcessingLog::query()->where('sermon_id', $cut->id)->update(['sermon_id' => $published->id]);
@@ -129,6 +141,8 @@ final class RetiredRunReplacement
                 'replaced_by' => $cut->id,
                 'replaced_at' => now()->toIso8601String(),
                 'replaced_content' => $replacedContent,
+                // The cut's row is deleted, so this is the only record of its text that was not used.
+                'unapplied_cut_text' => $unappliedText,
             ];
             $retired->putRetirement($record);
 
@@ -146,6 +160,53 @@ final class RetiredRunReplacement
 
             return $published->fresh() ?? $published;
         });
+    }
+
+    /**
+     * The columns the published sermon keeps, because a person may have written them (X19).
+     *
+     * A sermon the pipeline made gives up its text by the rule a bound replacement follows
+     * ({@see ProductionSermonBinding::fieldsTakenFromLocal()}): a blank replaces nothing, and a
+     * title, reference or preacher set by hand stays. Its series stays whenever it has one,
+     * because nothing marks a corrected series and a release carries no corrections to restore it.
+     *
+     * A sermon typed in by hand keeps all its text except empty derived text (P7). It also keeps
+     * its source type, by which a later replacement knows that it was typed.
+     *
+     * @return list<string>
+     */
+    private function textKept(Sermon $published, Sermon $cut): array
+    {
+        $text = [...ProductionSermonBinding::PIPELINE_REPLACED_FIELDS, ...ProductionSermonBinding::PIPELINE_PREACHER_FIELDS];
+
+        if (! ProductionSermonBinding::isPipelineMade($published->getRawOriginal())) {
+            $emptyDerived = array_filter(
+                ProductionSermonBinding::FILL_IF_EMPTY_FIELDS,
+                static fn (string $field): bool => ProductionSermonBinding::isBlankField($field, $published->getAttribute($field)),
+            );
+
+            return array_values(array_diff([...$text, 'title_provenance', 'reference_provenance', 'source_type'], $emptyDerived));
+        }
+
+        $taken = ProductionSermonBinding::fieldsTakenFromLocal(
+            $published,
+            $cut->only($text),
+            $cut->preacher_source === PreacherSource::Default || NonPersonPreacherName::matches((string) $cut->preacher),
+        );
+
+        if (filled($published->series)) {
+            $taken = array_diff($taken, ['series']);
+        }
+
+        $kept = array_values(array_diff($text, $taken));
+
+        foreach (['title' => 'title_provenance', 'reference' => 'reference_provenance'] as $field => $provenance) {
+            if (in_array($field, $kept, true)) {
+                $kept[] = $provenance;
+            }
+        }
+
+        return $kept;
     }
 
     private function withdrawReplacedClips(HistoricImportOperation $operation, SongVideo $released): void

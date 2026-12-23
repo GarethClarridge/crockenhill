@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Services\HistoricMedia;
 
 use App\Actions\SaveSermonDetails;
+use App\Enums\PreacherSource;
+use App\Enums\SermonReferenceProvenance;
 use App\Enums\SermonService;
 use App\Enums\SermonSourceType;
+use App\Enums\SermonTitleProvenance;
 use App\Enums\TalkType;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -743,6 +746,51 @@ class ProductionSermonBinding
         $source = is_string($source) ? SermonSourceType::tryFrom($source) : null;
 
         return $source !== null && $source !== SermonSourceType::Manual;
+    }
+
+    /**
+     * The fields a pipeline-made row takes from the local run (X16, amended by X18).
+     *
+     * A blank local value takes nothing: production's stays. A `curated` title or reference is
+     * kept, and so is a preacher set by hand; the placeholder preacher never replaces a name.
+     * The passage goes with its reference and the profile, source and confidence with their
+     * preacher, so each group is taken whole or not at all. A group whose local reference or
+     * preacher says the same as production's but lost its link is not taken either.
+     *
+     * A bound replacement and the fold into a retired run's sermon both decide by this rule.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return list<string>
+     */
+    public static function fieldsTakenFromLocal(Sermon $target, array $attributes, bool $localPreacherIsPlaceholder): array
+    {
+        $fields = array_diff(self::PIPELINE_REPLACED_FIELDS, ['reference', 'scripture_passage_id']);
+
+        if ($target->title_provenance === SermonTitleProvenance::Curated) {
+            $fields = array_diff($fields, ['title']);
+        }
+
+        $fields = array_values(array_filter(
+            $fields,
+            static fn (string $field): bool => ! self::isBlankField($field, $attributes[$field] ?? null),
+        ));
+
+        $reference = $attributes['reference'] ?? null;
+        $losesPassage = $target->scripture_passage_id !== null && blank($attributes['scripture_passage_id'] ?? null)
+            && self::sameReference($target->reference, $reference);
+
+        if ($target->reference_provenance !== SermonReferenceProvenance::Curated && ! blank($reference) && ! $losesPassage) {
+            $fields = [...$fields, 'reference', 'scripture_passage_id'];
+        }
+
+        $preacher = $attributes['preacher'] ?? null;
+        $losesProfile = $target->preacher_id !== null && blank($attributes['preacher_id'] ?? null) && $target->preacher === $preacher;
+
+        if ($target->preacher_source !== PreacherSource::Manual && ! $localPreacherIsPlaceholder && ! blank($preacher) && ! $losesProfile) {
+            $fields = [...$fields, ...self::PIPELINE_PREACHER_FIELDS];
+        }
+
+        return $fields;
     }
 
     /**

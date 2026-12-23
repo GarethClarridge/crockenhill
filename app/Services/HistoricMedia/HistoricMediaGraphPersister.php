@@ -433,9 +433,9 @@ class HistoricMediaGraphPersister
      * (media, timings, grading) is taken from the local run.
      *
      * A pipeline-made row's text came from an earlier pipeline, not a person, so the local
-     * value replaces it ({@see fieldsTakenFromLocal()}). The replaced production values are
-     * returned for the replacement history. A correction overrides both and is not recorded as
-     * replaced; a corrected title or reference becomes `curated`.
+     * value replaces it ({@see ProductionSermonBinding::fieldsTakenFromLocal()}). The replaced
+     * production values are returned for the replacement history. A correction overrides both and
+     * is not recorded as replaced; a corrected title or reference becomes `curated`.
      *
      * @param  array<string, mixed>  $attributes
      * @param  array<string, string>  $corrections
@@ -452,7 +452,7 @@ class HistoricMediaGraphPersister
         $filled = [];
         $replaced = [];
         $applied = [];
-        $fromLocal = $pipelineMade ? $this->fieldsTakenFromLocal($target, $attributes, $localPreacherIsPlaceholder) : [];
+        $fromLocal = $pipelineMade ? ProductionSermonBinding::fieldsTakenFromLocal($target, $attributes, $localPreacherIsPlaceholder) : [];
         foreach ($fromLocal as $field) {
             if (array_key_exists($field, $attributes)
                 && $this->comparable($target->getAttribute($field)) !== $this->comparable($attributes[$field])) {
@@ -521,49 +521,6 @@ class HistoricMediaGraphPersister
         }
 
         return ['attributes' => $attributes, 'unapplied' => $unapplied, 'filled' => $filled, 'replaced' => $replaced, 'corrections' => $applied];
-    }
-
-    /**
-     * The fields a pipeline-made row takes from the local run (X16, amended by X18).
-     *
-     * A blank local value takes nothing: production's stays. A `curated` title or reference is
-     * kept, and so is a preacher set by hand; the placeholder preacher never replaces a name.
-     * The passage goes with its reference and the profile, source and confidence with their
-     * preacher, so each group is taken whole or not at all. A group whose local reference or
-     * preacher says the same as production's but lost its link is not taken either.
-     *
-     * @param  array<string, mixed>  $attributes
-     * @return list<string>
-     */
-    private function fieldsTakenFromLocal(Sermon $target, array $attributes, bool $localPreacherIsPlaceholder): array
-    {
-        $fields = array_diff(ProductionSermonBinding::PIPELINE_REPLACED_FIELDS, ['reference', 'scripture_passage_id']);
-
-        if ($target->title_provenance === SermonTitleProvenance::Curated) {
-            $fields = array_diff($fields, ['title']);
-        }
-
-        $fields = array_values(array_filter(
-            $fields,
-            static fn (string $field): bool => ! ProductionSermonBinding::isBlankField($field, $attributes[$field] ?? null),
-        ));
-
-        $reference = $attributes['reference'] ?? null;
-        $losesPassage = $target->scripture_passage_id !== null && blank($attributes['scripture_passage_id'] ?? null)
-            && ProductionSermonBinding::sameReference($target->reference, $reference);
-
-        if ($target->reference_provenance !== SermonReferenceProvenance::Curated && ! blank($reference) && ! $losesPassage) {
-            $fields = [...$fields, 'reference', 'scripture_passage_id'];
-        }
-
-        $preacher = $attributes['preacher'] ?? null;
-        $losesProfile = $target->preacher_id !== null && blank($attributes['preacher_id'] ?? null) && $target->preacher === $preacher;
-
-        if ($target->preacher_source !== PreacherSource::Manual && ! $localPreacherIsPlaceholder && ! blank($preacher) && ! $losesProfile) {
-            $fields = [...$fields, ...ProductionSermonBinding::PIPELINE_PREACHER_FIELDS];
-        }
-
-        return $fields;
     }
 
     private function comparable(mixed $value): string
