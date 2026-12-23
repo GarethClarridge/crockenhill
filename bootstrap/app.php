@@ -108,6 +108,13 @@ return Application::configure(basePath: dirname(__DIR__))
         ])
             ->daily()
             ->environments(['production']);
+        // Nothing else removes these: finished batches from February 2026 were still there in December.
+        $schedule->command('queue:prune-batches --hours=2160 --unfinished=2160 --cancelled=2160')
+            ->daily()
+            ->environments(['production']);
+        $schedule->command('queue:prune-failed --hours=2160')
+            ->daily()
+            ->environments(['production']);
         $schedule->command('horizon:snapshot')
             ->everyFiveMinutes()
             ->environments(['production']);

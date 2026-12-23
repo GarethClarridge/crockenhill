@@ -128,6 +128,24 @@ class SchedulerRegistrationTest extends TestCase
     }
 
     #[Test]
+    public function old_queue_records_are_pruned_after_ninety_days_in_production(): void
+    {
+        $batches = $this->findEvent('queue:prune-batches');
+        $failedJobs = $this->findEvent('queue:prune-failed');
+
+        $this->assertNotNull($batches, 'queue:prune-batches should be registered in the scheduler');
+        $this->assertNotNull($failedJobs, 'queue:prune-failed should be registered in the scheduler');
+
+        foreach (['--hours=2160', '--unfinished=2160', '--cancelled=2160'] as $option) {
+            $this->assertStringContainsString($option, (string) $batches->command);
+        }
+
+        $this->assertStringContainsString('--hours=2160', (string) $failedJobs->command);
+        $this->assertSame(['production'], $batches->environments);
+        $this->assertSame(['production'], $failedJobs->environments);
+    }
+
+    #[Test]
     public function the_retired_canary_checker_is_no_longer_scheduled(): void
     {
         $this->assertNull(
