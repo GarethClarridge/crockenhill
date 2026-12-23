@@ -374,9 +374,9 @@ accepted findings are.
 
 The following is scheduled for deletion. **Do not invest in any of it** — no tests, no PHPDoc, no
 optimisation, no hardening, no refactoring, no copy or markup polish. Reviewers treat a PR touching
-this list as an automatic decline. Source of truth is the historic plan's closeout, IC8
-([#1434](https://github.com/GarethClarridge/crockenhill/issues/1434)); verify there before relying
-on this summary. Do not add an entry without a current owning plan.
+this list as an automatic decline. This list is the authority on which classes are covered: the
+historic plan's closeout, IC8 ([#1434](https://github.com/GarethClarridge/crockenhill/issues/1434)),
+owns deleting them but does not name them. Do not add an entry without a current owning plan.
 
 - **One-shot tooling:** `LegacySermonImporter`, `PreacherCutoverCommand`, `LegacyPlayDateSongUsageImporter`, `LegacySongReconciler`,
   `HistoricVideoImporter` + `ImportHistoricVideoBatchCommand`, `ConvertJpgToWebp`,

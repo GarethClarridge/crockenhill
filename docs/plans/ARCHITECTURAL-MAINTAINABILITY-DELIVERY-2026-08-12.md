@@ -51,7 +51,7 @@ listed have not started.
 | AM5 | **Both deliveries built 2026-12-23** ([#1410](https://github.com/GarethClarridge/crockenhill/issues/1410)). Every title reaches the main layout raw, through `@push('title', $title)`, and is escaped there once. `App\Seo\DocumentHead` names the one event, `resources/js/document-head.js` is the one updater, and each listing sends its whole head once from `render()`. Site Search will use the same event. |
 | AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
 | AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. Still open: the image builds on Node 26 while CI uses Node 22, and Caddy, MySQL and Redis float on major tags. |
-| AM14 | **Closed 2026-12-23** AM14d's two unused packages stay until the owner approves removing them. See [the decisions](#am14-decisions-2026-12-23-1435). |
+| AM14 | **Closed 2026-12-23.** AM14d's two unused packages stay until the owner approves removing them. See [the decisions](#am14-decisions-2026-12-23-1435). |
 | AM15 | **Not started or scheduled.** The pipeline freeze that blocked it was lifted on 2026-12-22 (register G27). AM15.0's snapshot did not land before the last round, so it must come first. `CueSafeExtractionPlan.php` has grown to about 5,500 lines, so recount before starting. |
 | EX-J | **Closed 2026-12-23.** R14 and R15 are done and the July plan is archived, so AM6 and AM14a no longer wait for it. |
 
