@@ -1,11 +1,11 @@
 #!/usr/bin/env perl
-# Stands in for util-linux's `flock -n <descriptor>` where the system has none, as on macOS. It is last on
+# Stands in for util-linux's `flock -n -E <status> <descriptor>` where the system has none, as on macOS. It is last on
 # the tests' PATH. The lock belongs to the open file, so it is a real one that outlives this process.
 use strict;
 use warnings;
 use Fcntl qw(:flock);
 
-my ($option, $descriptor) = @ARGV;
-die "Only flock -n <descriptor> is supported.\n" unless @ARGV == 2 && $option eq '-n';
+my (undef, undef, $conflict, $descriptor) = @ARGV;
+die "Only flock -n -E <status> <descriptor> is supported.\n" unless @ARGV == 4 && "@ARGV[0, 1]" eq '-n -E';
 open(my $file, "<&=$descriptor") or die "Descriptor $descriptor is not open: $!\n";
-exit(flock($file, LOCK_EX | LOCK_NB) ? 0 : 1);
+exit(flock($file, LOCK_EX | LOCK_NB) ? 0 : $conflict);

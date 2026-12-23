@@ -27,6 +27,8 @@
 # The image is addressed by digest throughout. The git SHA is kept only as the
 # release identifier the app reports (APP_RELEASE_IDENTIFIER).
 
+# ShellCheck takes the `exit` on the last line to mean that nothing calls the functions.
+# shellcheck disable=SC2329
 set -euo pipefail
 
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
@@ -53,7 +55,8 @@ attempted_file="$RELEASE_STATE_DIR/attempted.env"
 hold_file="$RELEASE_STATE_DIR/hold"
 lock_file="$RELEASE_STATE_DIR/lock"
 held=''
-locked_out=''
+# What to do about a refusal made before anything changed; empty once that is past.
+refusal_advice=''
 dependency_ids_before=''
 
 CURRENT_SHA=''
@@ -119,9 +122,10 @@ report_failure() {
     return 0
   fi
 
-  # What is running now is the other command's business, and so is recovering it.
-  if [ -n "$locked_out" ]; then
-    printf '\nThis %s changed nothing. Wait for the other one to finish, then check whether this is still needed.\n' "$mode" >&2
+  if [ -n "$refusal_advice" ]; then
+    printf '\nThis %s changed nothing. %s\n' "$mode" "$refusal_advice" >&2
+    [ -z "$CURRENT_SHA" ] ||
+      printf '  Recovery target:     last known good %s (%s)\n' "$CURRENT_SHA" "$(image_ref "$CURRENT_DIGEST")" >&2
     return 0
   fi
 
@@ -253,15 +257,31 @@ seed_known_good() {
 # hand on the server, or one still going there after its job was cut off. The lock
 # belongs to descriptor 9, so it ends with this script however that ends. It is
 # opened for reading because the file may belong to another user.
+#
+# If the script is killed during a Docker command, the lock can free while that
+# command, or a migration it started in a container, carries on. That is the lesser
+# evil: a leftover that hung with the lock would refuse the rollback that recovery
+# needs. After a kill, check `docker ps` before releasing again.
 take_release_lock() {
+  local status=0
+
+  refusal_advice='Put that right on the server first.'
   mkdir -p "$RELEASE_STATE_DIR"
   [ -e "$lock_file" ] || : >"$lock_file"
   exec 9<"$lock_file"
 
-  if ! flock -n 9; then
-    locked_out=1
-    die "Another release or rollback is running on this server (lock: $lock_file)."
-  fi
+  # 75 is ours for "already locked", because flock's own failures have other codes.
+  flock -n -E 75 9 || status=$?
+
+  case "$status" in
+    0) refusal_advice='' ;;
+    75)
+      refusal_advice='Wait for the other one to finish, then check whether this is still needed.'
+      die "Another release or rollback is running on this server (lock: $lock_file)."
+      ;;
+    127) die "flock is not installed, so nothing would stop a second release from overlapping this one." ;;
+    *) die "Could not lock $lock_file: flock failed with status $status." ;;
+  esac
 }
 
 # A historic batch can only be published by the release it was prepared on, so a
@@ -294,8 +314,10 @@ load_env_file() {
 }
 
 check_compose_file() {
-  [ -f "$COMPOSE_FILE" ] || die "Missing $COMPOSE_FILE."
   [ -n "$APPROVED_COMPOSE_SHA256" ] || die "APPROVED_COMPOSE_SHA256 is not set."
+
+  refusal_advice='Put the matching Compose file in place first: until then a rollback is refused as well.'
+  [ -f "$COMPOSE_FILE" ] || die "Missing $COMPOSE_FILE."
 
   local actual
   actual="$(sha256sum "$COMPOSE_FILE" | cut -d' ' -f1)"
@@ -303,6 +325,8 @@ check_compose_file() {
   if [ "$actual" != "$APPROVED_COMPOSE_SHA256" ]; then
     die "$COMPOSE_FILE on this host (sha256 $actual) is not the approved file ($APPROVED_COMPOSE_SHA256). Stage the approved file by hand (docs/operations/production.md, 'Changing infrastructure') before releasing or rolling back."
   fi
+
+  refusal_advice=''
 
   compose config --quiet >/dev/null || die "$COMPOSE_FILE does not validate."
 }
@@ -671,4 +695,7 @@ main() {
   "${mode}_command" "$@"
 }
 
-main "$@"
+# On one line, so that Bash has read `exit` before main starts. The workflows upload this
+# file over itself, and Bash would otherwise go on reading the new one when main returns.
+# Not `main && exit`, which would switch off `set -e` inside main.
+main "$@"; exit

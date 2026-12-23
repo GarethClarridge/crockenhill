@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Exception\ProcessSignaledException;
+use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 use Tests\Support\DeployScriptSandbox;
 
@@ -138,11 +139,15 @@ class ReleaseScriptTest extends TestCase
 
         $process = $this->deploy(environment: ['APPROVED_COMPOSE_SHA256' => str_repeat('0', 64)]);
 
+        $error = $process->getErrorOutput();
         $this->assertSame(1, $process->getExitCode());
         $this->assertStringContainsString(
             'Recovery target:     last known good '.self::CANDIDATE_SHA.' ('.self::REPO.'@'.$this->digest('c').')',
-            $process->getErrorOutput(),
+            $error,
         );
+        $this->assertStringContainsString('This deploy changed nothing', $error);
+        $this->assertStringContainsString('Put the matching Compose file in place first', $error);
+        $this->assertStringNotContainsString('Recover with the Rollback workflow', $error, 'A rollback fails the same check.');
         $this->assertNoRemoteWrites();
     }
 
@@ -263,6 +268,64 @@ class ReleaseScriptTest extends TestCase
             'a deploy during a rollback' => ['rollback', $deploy],
             'a deploy during a deploy' => [$deploy, $deploy],
         ];
+    }
+
+    /** Only a lock that is held may be reported as another release. Anything else has to be put right first. */
+    #[Test]
+    #[DataProvider('lockFailures')]
+    public function a_lock_that_cannot_be_taken_refuses_with_its_own_reason(?string $flock, string $reason): void
+    {
+        $commands = $this->sandbox->root.'/commands';
+        mkdir($commands);
+
+        foreach (['bash', 'env', 'mkdir'] as $command) {
+            symlink((new ExecutableFinder)->find($command) ?? $command, "{$commands}/{$command}");
+        }
+
+        if ($flock !== null) {
+            file_put_contents("{$commands}/flock", "#!{$commands}/bash\n{$flock}\n");
+            chmod("{$commands}/flock", 0755);
+        }
+
+        $process = $this->deploy(environment: ['PATH' => $commands]);
+
+        $error = $process->getErrorOutput();
+        $this->assertSame(1, $process->getExitCode(), $error);
+        $this->assertStringContainsString($reason, $error);
+        $this->assertStringContainsString('This deploy changed nothing', $error);
+        $this->assertStringNotContainsString('Another release', $error);
+        $this->assertStringNotContainsString('Recover with the Rollback workflow', $error);
+        $this->assertSame('', $this->sandbox->calls());
+    }
+
+    /** @return array<string, array{?string, string}> */
+    public static function lockFailures(): array
+    {
+        return [
+            'flock is missing' => [null, 'flock is not installed'],
+            'flock fails' => ['exit 71', 'flock failed with status 71'],
+            'flock fails with the status it uses by default for a held lock' => ['exit 1', 'flock failed with status 1'],
+        ];
+    }
+
+    /**
+     * The workflows upload the script before they call it, so a second release overwrites the file that the first
+     * is still running, even though the lock then refuses it.
+     */
+    #[Test]
+    public function an_upload_during_a_release_runs_nothing_from_the_new_file(): void
+    {
+        $override = $this->overrideOnSwap($this->sandbox->uploadOver(self::SCRIPT));
+
+        $process = $this->sandbox->run(
+            $this->sandbox->root.'/'.self::SCRIPT,
+            ['deploy', self::CANDIDATE_SHA, $this->digest('c'), 'backups/db-1-1.sql.gz'],
+            $this->environment(['FAKE_DOCKER_OVERRIDE' => $override]),
+        );
+
+        $this->assertSame(0, $process->getExitCode(), $this->sandbox->output($process));
+        $this->assertStringContainsString('is live and known good', $process->getOutput());
+        $this->assertFileDoesNotExist($this->sandbox->root.'/ran-new');
     }
 
     /** A lock that something else had inherited would refuse every later release. */
