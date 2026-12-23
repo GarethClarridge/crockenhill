@@ -6,9 +6,8 @@
 
   @php
     $siteName = 'Crockenhill Baptist Church';
-    $pushedTitle = trim($__env->yieldPushContent('title'));
-    $sectionTitle = trim($__env->yieldContent('title'));
-    $resolvedTitle = $pushedTitle !== '' ? $pushedTitle : $sectionTitle;
+    // Titles arrive raw through @push('title', ...) and are escaped once, below.
+    $resolvedTitle = trim($__env->yieldPushContent('title'));
     $fullTitle = ($resolvedTitle === '' || $resolvedTitle === $siteName || \Illuminate\Support\Str::contains($resolvedTitle, $siteName))
       ? ($resolvedTitle ?: $siteName)
       : $resolvedTitle.' | '.$siteName;

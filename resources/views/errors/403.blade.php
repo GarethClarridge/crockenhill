@@ -1,6 +1,6 @@
 @extends('layouts.main')
 
-@section('title', 'Access denied')
+@push('title', 'Access denied')
 
 @section('meta_description', 'You do not have permission to access that page.')
 
