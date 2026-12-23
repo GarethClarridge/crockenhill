@@ -102,7 +102,7 @@
                                 @endforeach
                             </div>
                             <x-form-button type="button" size="sm" variant="secondary" class="min-h-11"
-                                x-on:click="$wire.set('{{ $timeField }}', format(position))">
+                                x-on:click="$wire.set('{{ $timeField }}', format(position))" wire:target="{{ $timeField }}">
                                 {{ $edgeLabel }} here <span class="ml-1 font-mono tabular-nums" x-text="format(position)"></span>
                             </x-form-button>
                         </div>

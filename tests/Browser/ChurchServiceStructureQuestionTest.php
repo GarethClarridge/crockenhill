@@ -144,6 +144,86 @@ class ChurchServiceStructureQuestionTest extends DuskTestCase
     }
 
     /**
+     * The service page refreshes itself while a run is processing, and a press during a refresh was
+     * lost because the button was disabled (#1455). The refresh is held open here, so the press
+     * always lands inside it.
+     */
+    #[Test]
+    public function a_question_can_be_skipped_while_the_page_is_refreshing(): void
+    {
+        [$service, $log] = $this->disputedReadingRun();
+        $attempt = $log->processing_metadata?->toArray()['service_structure_ensemble'][0];
+        $this->ensembleFiles = [$attempt['input_path'], ...array_column($attempt['slots'], 'path')];
+        $dispute = collect($attempt['composition']['disputes'] ?? [])->firstWhere('type', 'bible_reading');
+        $this->assertIsArray($dispute);
+        $anchor = "#ensemble-question-{$log->id}-{$dispute['question_id']}";
+
+        $this->browse(function (Browser $browser) use ($service, $anchor): void {
+            $browser->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit("/admin/services/{$service->id}")
+                ->waitForTextIn($anchor, 'Skip for now without saving');
+            $this->holdLivewireRequests($browser, '$refresh');
+            $browser->script("Livewire.find(document.querySelector('{$anchor}').closest('[wire\\\\:id]').getAttribute('wire:id')).\$refresh().then(() => window.refreshApplied = true)");
+            $browser->waitUntil('window.heldRequests.length > 0');
+
+            $browser->with($anchor, static function (Browser $question): void {
+                $question->press('Skip for now without saving');
+            });
+            $browser->waitForText('Skipped for this visit. Nothing was saved, so it stays on your list.')
+                ->assertScript('window.heldRequests.length > 0');
+
+            $this->releaseLivewireRequests($browser);
+            $browser->waitUntil('window.refreshApplied === true')
+                ->assertSeeIn($anchor, 'Return to this question');
+        });
+    }
+
+    #[Test]
+    public function a_button_with_a_livewire_action_is_disabled_while_that_action_runs(): void
+    {
+        [$service, $log] = $this->disputedReadingRun();
+        $attempt = $log->processing_metadata?->toArray()['service_structure_ensemble'][0];
+        $this->ensembleFiles = [$attempt['input_path'], ...array_column($attempt['slots'], 'path')];
+        $button = '[wire\\:click="startEditingOrderOfService"]';
+
+        $this->browse(function (Browser $browser) use ($service, $button): void {
+            $browser->loginAs(User::factory()->crockenhillAdmin()->create())
+                ->visit("/admin/services/{$service->id}")
+                ->waitFor($button)
+                ->assertButtonEnabled($button);
+            $this->holdLivewireRequests($browser, 'startEditingOrderOfService');
+
+            $browser->click($button)
+                ->waitUntil('window.heldRequests.length > 0')
+                ->assertButtonDisabled($button);
+
+            $this->releaseLivewireRequests($browser);
+            $browser->waitForText('Save plan');
+        });
+    }
+
+    /** Hold every Livewire request that calls the given method until it is released. */
+    private function holdLivewireRequests(Browser $browser, string $method): void
+    {
+        $browser->script(sprintf(<<<'JS'
+            window.heldRequests = [];
+            window.unheldFetch = window.fetch;
+            window.fetch = (uri, options) => String(options?.body).includes(%s)
+                ? new Promise((resolve) => window.heldRequests.push(() => resolve(window.unheldFetch(uri, options))))
+                : window.unheldFetch(uri, options);
+        JS, json_encode('"'.$method.'"', JSON_THROW_ON_ERROR)));
+    }
+
+    /** Let the held requests go, and hold no more. */
+    private function releaseLivewireRequests(Browser $browser): void
+    {
+        $browser->script(<<<'JS'
+            window.fetch = window.unheldFetch;
+            window.heldRequests.splice(0).forEach((release) => release());
+        JS);
+    }
+
+    /**
      * A 2–2 split on the reading's reference, as DetectServiceStructureTest's fixture.
      *
      * @return array{0: ChurchService, 1: MediaProcessingLog, 2: ServiceSection}
