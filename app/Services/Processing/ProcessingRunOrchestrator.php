@@ -481,6 +481,8 @@ class ProcessingRunOrchestrator
                 'error' => $exception->getMessage(),
             ]);
 
+            $this->failRunThatWasNotQueued($processingLog);
+
             return ProcessingResult::failure(
                 processingId: $processingLog->processing_id,
                 message: 'Failed to re-derive service structure: '.$exception->getMessage(),
@@ -664,6 +666,8 @@ class ProcessingRunOrchestrator
                 'processing_id' => $processingLog->processing_id,
                 'error' => $exception->getMessage(),
             ]);
+
+            $this->failRunThatWasNotQueued($processingLog);
 
             return ProcessingResult::failure(
                 processingId: $processingLog->processing_id,
@@ -1062,6 +1066,8 @@ class ProcessingRunOrchestrator
                 'job_offset' => $jobOffset,
             ]);
 
+            $this->failRunThatWasNotQueued($processingLog);
+
             return ProcessingResult::failure(
                 processingId: $processingLog->processing_id,
                 message: 'No retryable work remained for this processing run',
@@ -1182,12 +1188,16 @@ class ProcessingRunOrchestrator
      * coming to advance it, it cannot be retried, and it holds the deduplication key of its upload, so
      * sending the file again is answered with the dead run (#1460). A run a job has already moved on
      * keeps the state that job gave it.
+     *
+     * A historic run is left alone. Its dispatch is recorded on the run after the jobs are queued, so a
+     * failure to record it arrives here while they are live. Left `pending` it can still be retried once
+     * the historic queues are empty ({@see self::isStrandedHistoricRun()}).
      */
     private function failRunThatWasNotQueued(MediaProcessingLog $processingLog): void
     {
         $run = $processingLog->fresh();
 
-        if ($run?->status === ProcessingStatus::Pending) {
+        if ($run?->status === ProcessingStatus::Pending && $run->historicImportJobKey() === null) {
             $this->processingRunTransitions->markAsFailed($run, 'The recording could not be queued for processing.');
         }
     }

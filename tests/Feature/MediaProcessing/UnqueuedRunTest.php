@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Feature\MediaProcessing;
 
 use App\Enums\ProcessingStatus;
+use App\Enums\StructureRedetectionGrounds;
 use App\Models\MediaProcessingLog;
+use App\Services\Processing\ProcessingPhaseRegistry;
 use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\UnifiedMediaProcessor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -92,5 +94,63 @@ class UnqueuedRunTest extends TestCase
         $this->assertFalse(app(ProcessingRunOrchestrator::class)->retry($run)->success);
 
         $this->assertSame(ProcessingStatus::Failed, $run->refresh()->status);
+    }
+
+    #[Test]
+    #[TestWith(['reExtract', 'RE_EXTRACTION_FAILED'])]
+    #[TestWith(['redetectServiceStructure', 'STRUCTURE_REDETECTION_FAILED'])]
+    public function a_finished_run_whose_rework_the_queue_refuses_can_be_retried(string $rework, string $errorCode): void
+    {
+        $tempDisk = (string) config('media-processing.storage.temp_disk');
+        Storage::fake($tempDisk);
+        Storage::disk($tempDisk)->put('livestream/sunday.mp4', 'recording');
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create(['source_file_path' => 'livestream/sunday.mp4']);
+        $orchestrator = app(ProcessingRunOrchestrator::class);
+
+        $result = $rework === 'reExtract'
+            ? $orchestrator->reExtract($run)
+            : $orchestrator->redetectServiceStructure($run, StructureRedetectionGrounds::CorpusRerun);
+
+        $this->assertSame($errorCode, $result->errorCode);
+        $this->assertSame(ProcessingStatus::Failed, $run->refresh()->status);
+    }
+
+    #[Test]
+    public function a_retry_with_nothing_left_to_do_does_not_leave_the_run_waiting(): void
+    {
+        $run = MediaProcessingLog::factory()->audio()->failed()->create();
+        $this->partialMock(ProcessingPhaseRegistry::class)
+            ->shouldReceive('retryPlanFor')
+            ->andReturn(['action' => 'dispatch_chain', 'pipeline' => 'audio', 'job_offset' => 999, 'rerun_strategy' => 'resume', 'reset_scope' => 'none']);
+
+        $result = app(ProcessingRunOrchestrator::class)->retry($run);
+
+        $this->assertSame('EMPTY_RETRY_PLAN', $result->errorCode);
+        $this->assertSame(ProcessingStatus::Failed, $run->refresh()->status);
+    }
+
+    /** The jobs are queued before the dispatch is recorded on the run, so by then they are live. */
+    #[Test]
+    public function a_queued_historic_run_is_not_failed_when_its_dispatch_cannot_be_recorded(): void
+    {
+        Bus::fake();
+        $run = MediaProcessingLog::factory()->livestream()->pending()->create([
+            'processing_metadata' => ['historic_import' => ['job_key' => 'sunday']],
+        ]);
+        MediaProcessingLog::saving(function (MediaProcessingLog $saving): void {
+            if (data_get($saving->processing_metadata?->toArray(), 'historic_import.queue') !== null) {
+                throw new RuntimeException('Dispatch not recorded');
+            }
+        });
+
+        try {
+            app(ProcessingRunOrchestrator::class)->start($run);
+            $this->fail('The caller must still hear that the dispatch was not recorded.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Dispatch not recorded', $exception->getMessage());
+        }
+
+        Bus::assertBatchCount(1);
+        $this->assertSame(ProcessingStatus::Pending, $run->refresh()->status);
     }
 }

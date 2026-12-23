@@ -544,14 +544,22 @@ or replaced, or limited to certain IP addresses.
    ./scripts/post-deploy-smoke.sh
    ```
 
-4. Send one test to an inbox you can read. The Bible request page does not exist on production, so it
-   cannot be used for this.
+4. Send a password reset to your own account. The Bible request page does not exist on production, so
+   it cannot be used for this.
 
    ```bash
-   dc exec -T -u www app php artisan tinker --execute 'Mail::raw("Website email test", fn ($m) => $m->to("<your address>")->subject("Website email test"));'
+   dc exec -T -u www app php artisan tinker --execute 'dump(Illuminate\Support\Facades\Password::sendResetLink(["email" => "<your account email>"]));'
    ```
 
-**Verify:** the test arrives, a password reset email arrives, and "Email Delivery" on `/health` is green.
+   `passwords.sent` means that Mailgun accepted it, and an error shows its refusal. `passwords.throttled`
+   means that one was asked for in the last minute.
+
+**Verify:** the email arrives, and "Email Delivery" on `/health` is green after the next check.
+
+**Before the key is replaced,** run step 4 once after the first release with the "Email Delivery" check.
+The check starts green and learns of this outage only when an email is next refused. The command records
+the refusal, and `/health` and the members home then show it within five minutes. `Mail::raw` would not
+be recorded.
 
 ---
 
@@ -571,19 +579,26 @@ Cancel them one at a time. Cancelling does not touch the sermon or its published
   prevent that. For other types it deletes nothing, but the six-hourly clean-up may then remove the
   upload.
 
-1. **Record the run, and keep the output:**
+1. **List them all.** This only reads. Leave out any that is still being processed, which `updated_at`
+   shows:
 
    ```bash
    cd /srv/crockenhill
    dc() { docker compose -f docker-compose.prod.yml --env-file .env.production --env-file releases/running.env "$@"; }
+   dc exec -T -u www app php artisan tinker --execute 'App\Models\MediaProcessingLog::query()->notSuperseded()->whereNull("historic_import_operation_id")->whereIn("status", ["pending", "started", "processing"])->orderBy("id")->toBase()->get(["id", "status", "current_step", "created_at", "updated_at", "sermon_id"])->each(function ($run) { echo json_encode($run), PHP_EOL; });'
+   ```
+
+2. **Record the run, and keep the output:**
+
+   ```bash
    dc exec -T -u www app php artisan tinker --execute 'dump(App\Models\MediaProcessingLog::findOrFail(<run number>)->only(["processing_id", "processing_type", "status", "current_step", "created_at", "updated_at", "sermon_id", "source_file_path"]));'
    ```
 
-2. **Check that it is the right one.** A `pending` run whose step is `preparing`, with no
+3. **Check that it is the right one.** A `pending` run whose step is `preparing`, with no
    `source_file_path`, is a leftover from the upload form used before 16 February 2026, and has nothing to
    lose. For a `processing` run, play its sermon on the site first. If `source_file_path` names a file that
    is the only copy, copy it off the server.
-3. **Cancel it**, using the `processing_id` from step 1. Expect `success` to be `true`:
+4. **Cancel it**, using the `processing_id` from step 2. Expect `success` to be `true`:
 
    ```bash
    dc exec -T -u www app php artisan tinker --execute 'dump(app(App\Services\Processing\UnifiedMediaProcessor::class)->cancel("<processing_id>"));'

@@ -16,14 +16,12 @@ class EmailDeliveryCheck extends Check
 {
     public function run(): Result
     {
-        $refusedSince = app(EmailDelivery::class)->refusedSince();
-
-        if ($refusedSince === null) {
+        if (! app(EmailDelivery::class)->isRefused()) {
             return Result::make()->ok()->shortSummary('No refusals');
         }
 
         return Result::make()
-            ->failed("Emails have been refused since {$refusedSince->format('j F Y, H:i')}, so the website cannot send email. If this reached you as an email, sending works again.")
+            ->failed('The mail service is refusing emails, so the website cannot send email. If this reached you as an email, sending works again.')
             ->shortSummary('Refused');
     }
 }

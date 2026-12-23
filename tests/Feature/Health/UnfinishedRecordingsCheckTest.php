@@ -43,10 +43,19 @@ class UnfinishedRecordingsCheckTest extends TestCase
         $this->assertStringContainsString("sunday-morning.mp4 (run {$run->id}, {$status} since ", $result->notificationMessage);
     }
 
+    /** Another recording may keep the queues busy long after this one qualifies. */
     #[Test]
-    public function it_stops_emailing_after_the_first_hours_but_goes_on_showing_the_recording(): void
+    public function a_recording_noticed_late_is_still_emailed(): void
     {
-        $this->recording('processing', now()->subHours(14));
+        $this->recording('processing', now()->subDays(3));
+
+        $this->assertEquals(Status::failed(), UnfinishedRecordingsCheck::new()->run()->status);
+    }
+
+    #[Test]
+    public function a_recording_that_stopped_long_ago_is_shown_and_not_emailed(): void
+    {
+        $this->recording('processing', now()->subDays(8));
 
         $this->assertEquals(Status::warning(), UnfinishedRecordingsCheck::new()->run()->status);
     }

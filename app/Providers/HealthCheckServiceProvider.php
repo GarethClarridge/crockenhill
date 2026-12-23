@@ -12,6 +12,7 @@ use App\Services\Monitoring\Checks\UnfinishedRecordingsCheck;
 use App\Services\Monitoring\EmailDelivery;
 use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Notifications\Events\NotificationFailed;
+use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Spatie\Health\Checks\Checks\CacheCheck;
@@ -42,6 +43,7 @@ class HealthCheckServiceProvider extends ServiceProvider
     {
         Event::listen(NotificationFailed::class, [EmailDelivery::class, 'recordFailure']);
         Event::listen(MessageSent::class, [EmailDelivery::class, 'recordSent']);
+        Event::listen(NotificationSent::class, UnfinishedRecordingsCheck::recordReported(...));
 
         Health::checks([
             DatabaseCheck::new(),

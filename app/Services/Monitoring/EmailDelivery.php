@@ -7,20 +7,19 @@ namespace App\Services\Monitoring;
 use App\Services\Monitoring\Checks\EmailDeliveryCheck;
 use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Notifications\Events\NotificationFailed;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 /**
- * Remembers since when the mail service has refused the website's email, for {@see EmailDeliveryCheck}
- * to show without an email. The first refusal of an outage is logged; the next email accepted ends it.
- * A release clears the cache, so an outage that outlasts one is noticed and logged again.
+ * Remembers that the mail service refuses the website's email, for {@see EmailDeliveryCheck} to show
+ * without an email. The first refusal of an outage is logged; the next email accepted ends it. A
+ * release does not: a check that went green would send no warning, and so never find email still broken.
+ *
+ * Laravel announces a refused notification but not a refused `Mail::` message, so only notifications
+ * (health, backup and account emails) are noticed.
  */
 final class EmailDelivery
 {
-    private const REFUSED_SINCE = 'monitoring:email-refused-since';
-
     public function recordFailure(NotificationFailed $event): void
     {
         $exception = $event->data['exception'] ?? null;
@@ -29,7 +28,7 @@ final class EmailDelivery
             return;
         }
 
-        if (Cache::add(self::REFUSED_SINCE, now()->getTimestamp())) {
+        if ($this->refused()->raise()) {
             Log::error('An email was refused; the website may not be able to send any', [
                 'notification' => $event->notification::class,
                 'error' => $exception->getMessage(),
@@ -39,13 +38,16 @@ final class EmailDelivery
 
     public function recordSent(MessageSent $event): void
     {
-        Cache::forget(self::REFUSED_SINCE);
+        $this->refused()->lower();
     }
 
-    public function refusedSince(): ?Carbon
+    public function isRefused(): bool
     {
-        $timestamp = Cache::get(self::REFUSED_SINCE);
+        return $this->refused()->isRaised();
+    }
 
-        return $timestamp === null ? null : Carbon::createFromTimestamp($timestamp);
+    private function refused(): LastingFlag
+    {
+        return new LastingFlag('monitoring:email-refused');
     }
 }

@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Health;
 
+use App\Models\MediaProcessingLog;
 use App\Models\User;
-use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Spatie\Health\Models\HealthCheckResultHistoryItem;
@@ -93,6 +94,23 @@ class RefusedEmailTest extends TestCase
         $this->assertSame('ok', $this->latestStatus('EmailDelivery'));
     }
 
+    /** scripts/release.sh clears the cache. A green check sends no warning, so it would never find out. */
+    #[Test]
+    public function a_release_does_not_hide_that_email_is_refused(): void
+    {
+        $this->checkTwice();
+
+        $this->artisan('cache:clear')->assertSuccessful();
+        $this->travel(5)->minutes();
+        $this->artisan('health:check', ['--no-notification' => true])->assertSuccessful();
+        $this->assertSame('failed', $this->latestStatus('EmailDelivery'));
+
+        $this->refusal = null;
+        $this->travel(5)->minutes();
+        $this->checkTwice();
+        $this->assertSame('ok', $this->latestStatus('EmailDelivery'));
+    }
+
     #[Test]
     public function a_long_outage_is_logged_once(): void
     {
@@ -100,12 +118,48 @@ class RefusedEmailTest extends TestCase
 
         foreach (range(1, 3) as $hour) {
             $this->artisan('health:check')->assertSuccessful();
+            $this->artisan('cache:clear')->assertSuccessful();
             $this->travel(61)->minutes();
         }
 
         $log->shouldHaveReceived('error')
             ->withArgs(fn (string $message): bool => str_contains($message, 'email was refused'))
             ->once();
+    }
+
+    #[Test]
+    public function a_stopped_recording_is_emailed_once_however_long_the_email_is_delayed(): void
+    {
+        $this->stoppedRecording();
+
+        $this->checkTwice();
+        $this->assertSame('failed', $this->latestStatus('UnfinishedRecordings'), 'A refused email has told nobody.');
+
+        $this->refusal = null;
+        $this->travel(1)->days();
+        $this->checkTwice();
+        $this->assertSame('warning', $this->latestStatus('UnfinishedRecordings'));
+
+        $this->artisan('cache:clear')->assertSuccessful();
+        $this->travel(1)->days();
+        $this->checkTwice();
+        $this->assertSame('warning', $this->latestStatus('UnfinishedRecordings'), 'A release must not repeat the email.');
+    }
+
+    #[Test]
+    public function a_recording_that_stops_just_after_another_warning_waits_for_the_next_email(): void
+    {
+        $this->refusal = null;
+        $this->artisan('health:check')->assertSuccessful();
+
+        $this->travel(5)->minutes();
+        $this->stoppedRecording();
+        $this->checkTwice();
+        $this->assertSame('failed', $this->latestStatus('UnfinishedRecordings'), 'Health emails are an hour apart, so none has named it yet.');
+
+        $this->travel(61)->minutes();
+        $this->checkTwice();
+        $this->assertSame('warning', $this->latestStatus('UnfinishedRecordings'));
     }
 
     #[Test]
@@ -121,10 +175,11 @@ class RefusedEmailTest extends TestCase
     #[Test]
     public function an_account_email_that_is_refused_shows_on_the_health_page_too(): void
     {
-        $user = User::factory()->create(['email_verified_at' => null]);
+        $user = User::factory()->create();
 
         try {
-            $user->notify(new VerifyEmail);
+            // The test email in docs/plans/PROD-ACTIONS-PENDING.md, item 15.
+            Password::sendResetLink(['email' => $user->email]);
             $this->fail('Only the health check may carry on past a refused email.');
         } catch (TransportException) {
         }
@@ -161,6 +216,11 @@ class RefusedEmailTest extends TestCase
             ->get('/church/members')
             ->assertOk()
             ->assertDontSeeText('Something on the website needs fixing');
+    }
+
+    private function stoppedRecording(): void
+    {
+        MediaProcessingLog::factory()->livestream()->processing()->create(['updated_at' => now()->subHours(13)]);
     }
 
     /** The second check reports what sending the first one's warning found. The store tells runs apart by the second. */

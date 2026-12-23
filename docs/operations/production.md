@@ -89,11 +89,16 @@ that the `ScheduleCheck` health check verifies.
   A failed check is emailed at most once an hour, and is also shown to admins at the top of the
   members home, which does not depend on email.
   - **Email Delivery** fails once Mailgun refuses a health, backup or account email, until one is
-    accepted. The first refusal is logged as an error. `SCHEDULE_HEARTBEAT_URL`, if set, only
-    proves that the scheduler runs: it goes on being pinged while email is broken.
-  - **Unfinished Recordings** finds a weekly recording that has stood still for 12 hours with nothing in
-    the queues to move it on. It fails, and so emails, for two hours, then stays as a warning until the
-    run is [cancelled](../plans/PROD-ACTIONS-PENDING.md#16-close-the-recordings-that-never-finished-1460).
+    accepted. A release does not reset it. The first refusal is logged as an error. A refused
+    "processing failed" email, or one sent with `Mail::raw`, does not count. Until something has been
+    refused it is green, so an outage from before the check existed shows only after the next refusal.
+    `SCHEDULE_HEARTBEAT_URL`, if set, only proves that the scheduler runs: it goes on being pinged
+    while email is broken.
+  - **Unfinished Recordings** finds a weekly recording that has stood still for 12 hours. It fails until
+    one health email reporting that recording has been accepted, then stays as a warning until the run is
+    [cancelled](../plans/PROD-ACTIONS-PENDING.md#16-close-the-recordings-that-never-finished-1460). One
+    that stopped more than a week ago is only a warning. It says nothing while any job is queued, so a
+    job left in a paused queue hides a stopped recording until the queue is empty.
 - Logs are in three places:
   - `docker compose … logs app` is the live view: Laravel, PHP, Nginx, the scheduler and Horizon, up
     to 3 × 50 MB. It is deleted with the container.
