@@ -131,6 +131,40 @@ class UploadRecordingTest extends DuskTestCase
         $this->assertSame(0, MediaProcessingLog::query()->count());
     }
 
+    public function test_losing_the_network_during_an_upload_shows_an_error_and_frees_the_picker(): void
+    {
+        $this->browseWithAudioFile(function (Browser $browser, string $uploadPath): void {
+            $this->countUploadProgressEvents($browser);
+            $this->emulateNetwork($browser, uploadThroughput: 32 * 1024);
+
+            try {
+                $browser->attach('#media-file', $uploadPath);
+                $this->waitForUploadProgress($browser);
+
+                $this->emulateNetwork($browser, offline: true);
+
+                $browser->waitForText('Your recording was not uploaded.', 10)
+                    ->assertSee('Check your internet connection, then choose the file again.')
+                    ->assertSee('Drop your file here')
+                    ->assertMissing('@cancel-upload');
+
+                $this->emulateNetwork($browser, uploadThroughput: 32 * 1024);
+                $this->countUploadProgressEvents($browser);
+
+                $browser->attach('#media-file', $uploadPath);
+                $this->waitForUploadProgress($browser);
+
+                $browser->assertDontSee('Your recording was not uploaded.')
+                    ->click('@cancel-upload')
+                    ->waitUntilMissing('@cancel-upload', 10);
+            } finally {
+                $this->emulateNetwork($browser);
+            }
+        }, megabytes: 10);
+
+        $this->assertSame(0, MediaProcessingLog::query()->count());
+    }
+
     public function test_terminal_runs_hide_the_picker_but_a_validation_failure_keeps_it_available(): void
     {
         $admin = User::factory()->crockenhillAdmin()->create();
@@ -161,16 +195,16 @@ class UploadRecordingTest extends DuskTestCase
     }
 
     /**
-     * Opens the upload page as an administrator with "Audio only" chosen, and a small file ready to attach.
+     * Opens the upload page as an administrator with "Audio only" chosen, and a file ready to attach.
      *
      * @param  callable(Browser, string): void  $callback
      */
-    private function browseWithAudioFile(callable $callback): void
+    private function browseWithAudioFile(callable $callback, int $megabytes = 1): void
     {
         $admin = User::factory()->crockenhillAdmin()->create();
         $uploadPath = tempnam(sys_get_temp_dir(), 'dusk-upload-');
         $this->assertIsString($uploadPath);
-        file_put_contents($uploadPath, str_repeat('audio-data', 1024));
+        file_put_contents($uploadPath, str_repeat('audio-data', $megabytes * 1024 * 100));
 
         try {
             $this->browse(function (Browser $browser) use ($admin, $callback, $uploadPath): void {
@@ -184,5 +218,33 @@ class UploadRecordingTest extends DuskTestCase
         } finally {
             @unlink($uploadPath);
         }
+    }
+
+    private function countUploadProgressEvents(Browser $browser): void
+    {
+        $browser->script(<<<'JS'
+            window.uploadProgressEvents = 0;
+            window.addEventListener('livewire-upload-progress', () => window.uploadProgressEvents++);
+        JS);
+    }
+
+    private function waitForUploadProgress(Browser $browser): void
+    {
+        $browser->waitUsing(15, 100, fn (): bool => (int) $browser->script('return window.uploadProgressEvents;')[0] > 0);
+    }
+
+    /**
+     * Puts the browser on a slow line or takes it offline. With no arguments, the line is normal again.
+     */
+    private function emulateNetwork(Browser $browser, bool $offline = false, int $uploadThroughput = -1): void
+    {
+        $devTools = new ChromeDevToolsDriver($browser->driver);
+        $devTools->execute('Network.enable');
+        $devTools->execute('Network.emulateNetworkConditions', [
+            'offline' => $offline,
+            'latency' => 0,
+            'downloadThroughput' => -1,
+            'uploadThroughput' => $uploadThroughput,
+        ]);
     }
 }

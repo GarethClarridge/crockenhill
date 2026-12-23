@@ -20,6 +20,7 @@ export const mediaUploadController = (config = {}) => {
         uploadProblem: null,
         currentFileName: null,
         listeners: [],
+        stopWatchingRequests: [],
 
         init() {
             if (! this.componentId && this.$wire?.__instance?.id) {
@@ -27,10 +28,13 @@ export const mediaUploadController = (config = {}) => {
             }
 
             this.registerUploadListeners();
+            this.watchUploadRequests();
         },
 
         destroy() {
             this.removeUploadListeners();
+            this.stopWatchingRequests.forEach((stopWatching) => stopWatching());
+            this.stopWatchingRequests = [];
         },
 
         registerListener(eventName, handler) {
@@ -76,6 +80,38 @@ export const mediaUploadController = (config = {}) => {
             this.uploadInProgress = false;
             this.uploadProblem = 'failed';
             this.setUploadProgressVisibility(false);
+        },
+
+        /**
+         * Livewire asks the server to record each step of an upload, a failure included, and tells the page
+         * nothing until the server has answered. When the connection is lost that request fails as well, so
+         * the page watches the requests themselves.
+         */
+        watchUploadRequests() {
+            this.stopWatchingRequests = ['_startUpload', '_finishUpload', '_uploadErrored'].map((step) => {
+                return this.$wire.$intercept(step, ({ action, onError, onFailure }) => {
+                    if (action.params[0] !== 'mediaFile') {
+                        return;
+                    }
+
+                    if (step === '_uploadErrored') {
+                        this.showUploadFailure();
+                    }
+
+                    onError(() => this.abandonUpload());
+                    onFailure(() => this.abandonUpload());
+                });
+            });
+        },
+
+        abandonUpload() {
+            if (this.uploadCancelled) {
+                return;
+            }
+
+            this.showUploadFailure();
+            // Livewire still holds the file at the head of its queue, where it would keep the next one from starting.
+            this.$wire.$cancelUpload('mediaFile');
         },
 
         registerUploadListeners() {
