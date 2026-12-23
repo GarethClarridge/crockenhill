@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Spatie\Backup\Config\Config;
 use Spatie\Backup\Notifications\Notifiable;
 use Spatie\Backup\Notifications\Notifications\BackupHasFailedNotification;
+use Spatie\Backup\Tasks\Backup\DbDumperFactory;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -83,5 +84,19 @@ class BackupRunCommandTest extends TestCase
         $this->artisan('backup:run', ['--only-db' => true, '--config' => 'backup'])->assertFailed();
 
         Notification::assertSentTo(new Notifiable, BackupHasFailedNotification::class);
+    }
+
+    /**
+     * The app's database user has rights on its own database only. On MySQL 9.7, whose default is to
+     * record GTIDs, mysqldump stops without the second option; no other check here runs that version.
+     */
+    #[Test]
+    public function the_database_dump_needs_no_server_wide_privilege(): void
+    {
+        $command = DbDumperFactory::createFromConnection('mysql')->getDumpCommand('dump.sql', 'credentials.cnf');
+
+        $this->assertStringContainsString(' --single-transaction ', $command);
+        $this->assertStringContainsString(' --no-tablespaces ', $command);
+        $this->assertStringContainsString(' --set-gtid-purged=OFF ', $command);
     }
 }

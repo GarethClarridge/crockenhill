@@ -27,7 +27,17 @@ COPY . .
 RUN composer dump-autoload --optimize --no-dev --no-scripts
 
 # =============================================================================
-# Stage 3: Production Image
+# Stage 3: MySQL client
+# =============================================================================
+# Debian's default-mysql-client is MariaDB's. Its mysqldump writes values for
+# generated columns, which MySQL refuses, so the nightly backup did not restore.
+# This client was tested with MySQL 8.0 and 9.7 servers. The deploy workflow
+# restores a dump made by the built image before every release
+# (scripts/check-image-backup.sh).
+FROM mysql:8.4.13 AS mysql-client
+
+# =============================================================================
+# Stage 4: Production Image
 # =============================================================================
 FROM php:8.5.14-fpm-bookworm
 
@@ -43,7 +53,7 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         curl ca-certificates zip unzip \
-        supervisor nginx ffmpeg default-mysql-client \
+        supervisor nginx ffmpeg libncurses6 \
         python3 python3-pip \
         $PHPIZE_DEPS build-essential python3-dev \
         libcurl4-openssl-dev libfreetype6-dev libicu-dev libjpeg62-turbo-dev \
@@ -71,6 +81,12 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
     && apt-get purge -y --auto-remove $PHPIZE_DEPS build-essential python3-dev \
     # Cleanup
     && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# MySQL's own client: mysqldump for the nightly backup, and mysql, which Artisan
+# uses to load the schema dump into an empty database. libncurses6, installed
+# above, is the one library they need that the base image lacks.
+COPY --from=mysql-client /usr/bin/mysql /usr/bin/mysqldump /usr/local/bin/
+RUN mysql --version && mysqldump --version
 
 # Speech denoiser: the DeepFilterNet CLI, MIT OR Apache-2.0 (audio-only plan §12.3, B21). Upstream release
 # v0.5.6 publishes no checksums or signatures, so each architecture's artifact is pinned by the sha256 taken

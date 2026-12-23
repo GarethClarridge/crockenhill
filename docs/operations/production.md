@@ -103,7 +103,8 @@ that the `ScheduleCheck` health check verifies.
 Push to `master` → `.github/workflows/deploy.yml`. These run side by side: **Guards & PHPStan**,
 **Pint** (parallel, cached), **PHPUnit** (core + dedicated), **Dusk**, and the **candidate build**,
 which pushes the image tagged with the commit SHA. **smoke** then boots that image by digest, and
-checks that it compresses a request that came through Caddy. Only when every one of these has passed
+checks that it compresses a request that came through Caddy. It also has the image back up a
+throwaway database, and restores the result (`scripts/check-image-backup.sh`). Only when every one of these has passed
 does `latest` move to the digest and the **deploy** job start.
 
 The deploy job holds the `production` lock (shared with rollback). Its first step skips the
@@ -140,7 +141,7 @@ for the default. When the known-good release is running, that is the previous on
 failed deploy has left something else running, it is the last known-good one. You can also
 give `previous`, `last-good` or the SHA of a recorded release. A rollback uses the retained
 local image, so it works without the registry. It takes no backup, runs no migration and leaves
-the schema as it is. Database restore is manual.
+the schema as it is. [Database restore](#restoring-the-database) is manual.
 
 Manual Compose commands need the running release's variables:
 
@@ -152,6 +153,44 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 
 Until D7 of the [deployment plan](../plans/DEPLOYMENT-IMPROVEMENTS-2026-12-15.md), release
 outside active media processing, and wait if a job is running.
+
+### Restoring the database
+
+There are two kinds of backup. A release leaves a gzipped SQL file in `backups/` on the host. The
+nightly archive has one inside it: unpack the archive to get the `.sql.gz` file. Both restore the
+same way. Load the file into a new, empty database first. Nothing live changes until step 3.
+
+```bash
+cd /srv/crockenhill
+dc() { docker compose -f docker-compose.prod.yml --env-file .env.production --env-file releases/running.env "$@"; }
+sql() { dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot "$@"' sh "$@"; }
+```
+
+1. `gunzip -c backup.sql.gz > restore.sql`. A **nightly** file made before this fix was released
+   (December 2026) needs the edit below as well.
+2. `sql -e 'CREATE DATABASE restored'`, then `sql restored < restore.sql`. Any error means the restore
+   is incomplete. Check the newest rows and some counts.
+3. To put it live: [hold releases](#holding-releases), `dc stop app`, and take a fresh backup of the
+   live database. Then drop the live database, create it again under the same name, and load
+   `restore.sql` into it. The app user keeps its rights. `dc start app`, and run
+   `artisan migrate --force` if the backup is older than the running release.
+4. `sql -e 'DROP DATABASE restored'`, delete `restore.sql`, and lift the hold.
+
+**Older nightly files.** They were made with MariaDB's `mysqldump`, which writes a value for the
+generated column `church_service_items.active_position`. MySQL refuses it with error 3105 and stops
+there, so most tables are missing. Nothing in the file is lost. Make the column an ordinary one for
+the load:
+
+```bash
+sed -i '/^ *`active_position` .*GENERATED ALWAYS AS/s/ GENERATED ALWAYS AS .* STORED//' restore.sql
+```
+
+After each load of that file, turn the column back, which also recalculates it:
+
+```sql
+ALTER TABLE church_service_items MODIFY active_position int
+  GENERATED ALWAYS AS ((case when (deleted_at is null) then position else NULL end)) STORED;
+```
 
 ### Holding releases
 
