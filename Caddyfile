@@ -1,3 +1,17 @@
+# Handle HTTP separately to ensure ACME challenges work
+:80 {
+    # Respond to ACME challenges (Caddy handles this automatically, but be explicit)
+    handle /.well-known/acme-challenge/* {
+        # Caddy's internal ACME solver handles this
+    }
+
+    # Redirect everything else to HTTPS
+    handle {
+        redir https://{host}{uri} permanent
+    }
+}
+
+# HTTPS site
 crockenhill.org, www.crockenhill.org {
     # Reverse proxy to app container with extended timeouts for media processing
     reverse_proxy app:80 {
@@ -7,10 +21,10 @@ crockenhill.org, www.crockenhill.org {
         }
     }
 
-    # Just above the largest livestream the app accepts (8 GiB). tests/Feature/Config/UploadLimitsTest.php
+    # Just above the largest livestream the app accepts (5 GiB). tests/Feature/Config/UploadLimitsTest.php
     # keeps this in step with nginx, PHP and Livewire.
     request_body {
-        max_size 9GiB
+        max_size 6GiB
     }
 
     # Redirect www to non-www

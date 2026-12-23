@@ -452,19 +452,22 @@ default folder is on the private volume, which has no second copy.
 
 ## 13. Raise the upload limits (#1397)
 
-The pull request that raises them deploys when it merges, and changes nginx, PHP and Livewire by itself.
-Caddy reads its own file on the host, so that one is changed by hand. Do steps 1 to 3 **before** merging.
+The app accepts livestreams up to 5 GB. It was 8 GB until 23 December 2026, but one upload needs about four
+times its size free: nginx, PHP and Livewire each keep a copy while the upload is handled, and the app then
+refuses the file unless twice its size is still free. That is 20 GiB for 5 GB, and the server had 26 GiB.
 
-1. **Check the free disk** with `df -h`, when nothing has been uploaded for a day. It must be more than four
-   times the largest real recording: 32 GiB for an 8 GiB file. Nginx, PHP and Livewire each keep a copy while
-   the upload is handled, and the app then refuses the file unless twice its size is still free. Copies can
-   stay for a day, so a second recording the same day needs more. MySQL and Redis share this disk.
-2. **Compare the Caddyfiles.** Diff the host's file against the repository's. The repository's old version
-   held a `timeouts` block that, by Caddy's documentation, does not load, so the host may be running
-   something else. Keep any difference that matters.
-3. **Check the app's own limit.** `config:show media-processing.types.livestream.max_file_size` must say
-   8589934592.
-4. **Merge**, and let the deploy finish.
+The pull request that raises the limits deploys when it merges, and changes nginx, PHP and Livewire by itself.
+Two things on the host are changed by hand: the app's own limit and the file Caddy reads.
+
+1. **Check the free disk** with `df -h`, when nothing has been uploaded for a day. It must be more than 20 GiB.
+   A copy can stay for a day, so a second recording the same day needs 25 GiB. MySQL and Redis share this disk.
+2. **Compare the Caddyfiles.** On 23 December the host's file differed from the repository's only by the upload
+   limit, once the repository's copy took on the host's `:80` block. Keep any other difference that matters.
+3. **Set the app's own limit before merging**, because it overrides the default in the code:
+   `MEDIA_PROCESSING_LIVESTREAM_MAX_FILE_SIZE=5368709120` in `.env.production`. The deploy starts a new
+   container, which reads it.
+4. **Merge**, let the deploy finish, and check that `config:show media-processing.types.livestream.max_file_size`
+   says 5368709120.
 5. **Validate the new Caddyfile before using it.** Save it on the host as `Caddyfile.new`. Caddy keeps the old settings until it is reloaded, but a
    file that does not load takes the site down at its next restart:
 
