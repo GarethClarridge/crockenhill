@@ -68,6 +68,17 @@ class SecurityHeadersTest extends TestCase
         $this->assertStringContainsString("object-src 'none'", $csp);
     }
 
+    /** The tracker loads from pkg.api.bible (resources/js/scripture-fums.js) and reports to fums.api.bible. */
+    #[Test]
+    public function it_lets_the_bible_passage_view_tracker_load_and_report(): void
+    {
+        $directives = collect(explode('; ', (string) $this->get('/')->headers->get('Content-Security-Policy')))
+            ->mapWithKeys(fn (string $directive): array => [strtok($directive, ' ') => explode(' ', $directive)]);
+
+        $this->assertContains('https://pkg.api.bible', $directives['script-src']);
+        $this->assertContains('https://fums.api.bible', $directives['connect-src']);
+    }
+
     #[Test]
     public function it_includes_upgrade_insecure_requests_on_secure_requests(): void
     {

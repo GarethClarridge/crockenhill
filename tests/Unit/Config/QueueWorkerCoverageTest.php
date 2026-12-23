@@ -41,6 +41,25 @@ class QueueWorkerCoverageTest extends TestCase
     }
 
     /**
+     * A worker that serves any historic queue holds while the historic staging folder is absent
+     * (HistoricStagingQueuePause), so sharing one with the weekly queues would stop those too.
+     */
+    #[Test]
+    public function production_serves_the_historic_queues_with_one_worker_of_their_own(): void
+    {
+        $historicQueues = array_values(app(HistoricProcessingThroughput::class)->configuredQueues());
+        $defaults = (array) config('horizon.defaults');
+
+        $serving = collect((array) config('horizon.environments.production'))
+            ->map(fn (array $overrides, string $supervisor): array => array_merge((array) ($defaults[$supervisor] ?? []), $overrides))
+            ->filter(fn (array $options): bool => array_intersect($options['queue'], $historicQueues) !== []);
+
+        $this->assertCount(1, $serving, 'One idle supervisor is enough on a one-processor server.');
+        $this->assertEqualsCanonicalizing($historicQueues, $serving->first()['queue']);
+        $this->assertSame(1, $serving->first()['maxProcesses']);
+    }
+
+    /**
      * The historic execution profile records each stage's worker width. If
      * compose sized its pools from a different variable than the profile reads,
      * the report would describe a pass that never happened.

@@ -39,18 +39,22 @@ second copy, so still copy the ledger and evidence off the server.
 
 **Removed 2026-07-25:** `app-private`, an earlier volume at the same path, when children's-talk media
 moved to Spaces. The new volume has a different name on purpose, so the old one cannot come back.
-The old volume is not deleted by a deploy — remove the orphan on the host with
-`docker volume rm crockenhill_app-private` once a post-removal deploy is up. It is verified empty
-(see the archived children's-talk storage plan, WP1).
+The old volume was no longer on the host on 23 December 2026.
 
 ## Queues (Horizon)
 
-Workers are managed by Horizon, not raw `queue:work` (adopted June 2026). One supervisor,
-`supervisor-media`, runs 2 processes in production with `balance => false`, giving each worker
-the full queue list in strict priority order:
+Workers are managed by Horizon, not raw `queue:work` (adopted June 2026). `supervisor-media` runs 2
+processes in production with `balance => false`, giving each worker the full queue list in strict
+priority order:
 
 `video-processing, audio-processing, sermon-processing, livestream-processing,
 speaker-identification, default`
+
+`supervisor-historic` runs 1 process for the four `historic-*` queues. The archive is processed on another
+machine, so this worker only has work if an imported recording is repaired on the live site. It holds,
+and logs a warning every five minutes, while the historic staging folder is absent. Until December 2026
+production ran a supervisor for each of the four, and all four sat idle. Never give these queues to
+`supervisor-media`: it would hold as well, and the weekly work with it.
 
 Invariants (enforced in `config/horizon.php` comments — do not "tidy" them away):
 
@@ -71,7 +75,8 @@ crash — it is parked awaiting segment confirmation (admin review inbox, or the
 
 `schedule:work` under supervisord; tasks defined in `bootstrap/app.php`, production-only.
 Highlights: `calendar:sync` (4-hourly), temp-file and unpublished-section-asset cleanup
-(6-hourly), `scripture:refresh-passages` (daily), `health:check` (every 5 min),
+(6-hourly), `scripture:refresh-passages` (daily), `queue:prune-batches` and `queue:prune-failed`
+(daily, keeping 90 days), `health:check` (every 5 min),
 `horizon:snapshot` (every 5 min), and spatie/laravel-backup (`backup:clean` 01:00,
 `backup:run` 01:30, `backup:monitor` 08:00 — to the private `do_spaces_backups` disk).
 Schedule execution is monitored by spatie/laravel-schedule-monitor plus a per-minute heartbeat
@@ -96,10 +101,10 @@ that the `ScheduleCheck` health check verifies.
 ## Deploy and rollback
 
 Push to `master` → `.github/workflows/deploy.yml`. These run side by side: **Guards & PHPStan**,
-**Pint** (parallel, cached), **PHPUnit** (core + dedicated), **Dusk**, and the **candidate
-build**, which pushes the image tagged with the commit SHA. **smoke** then boots that image by
-digest. Only when every one of these has passed does `latest` move to the digest and the
-**deploy** job start.
+**Pint** (parallel, cached), **PHPUnit** (core + dedicated), **Dusk**, and the **candidate build**,
+which pushes the image tagged with the commit SHA. **smoke** then boots that image by digest, and
+checks that it compresses a request that came through Caddy. Only when every one of these has passed
+does `latest` move to the digest and the **deploy** job start.
 
 The deploy job holds the `production` lock (shared with rollback). Its first step skips the
 release unless the commit is still the tip of `master`. This covers builds that finish out of

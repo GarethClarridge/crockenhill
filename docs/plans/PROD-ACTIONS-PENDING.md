@@ -485,6 +485,43 @@ Two things on the host are changed by hand: the app's own limit and the file Cad
 
 ---
 
+## 14. Clear out what has built up on the server
+
+**Status:** not started · **Urgency:** low, but it makes room for large uploads
+
+Found by a read-only audit on 23 December 2026. The server had 26 GB free, and uploads stop below 20 GB.
+Do this when no recording is being processed. Check each size again first.
+
+1. **System journal, 2.8 GB.** Nothing limits it, so it can reach 4 GB. Set a limit, then trim it:
+
+   ```bash
+   mkdir -p /etc/systemd/journald.conf.d
+   printf '[Journal]\nSystemMaxUse=500M\n' > /etc/systemd/journald.conf.d/size.conf
+   systemctl restart systemd-journald && journalctl --vacuum-size=500M
+   ```
+
+2. **Old application logs, 0.9 GB.** In the `app-logs` volume, nothing has written to `laravel.log`,
+   `scheduler.log`, `scheduler.log.1`, `php-errors.log`, `queue-worker.log` or `horizon.log` since
+   21 December. The dated `laravel-YYYY-MM-DD.log` files replaced them, so leave those. Look through
+   `laravel.log` for anything still wanted before deleting it.
+3. **MySQL change logs, 0.7 GB.** They are kept for 30 days, for a database of 33 MB. Seven days is enough
+   beside the nightly backup. Check that last night's backup worked, then run in MySQL:
+
+   ```sql
+   SET PERSIST binlog_expire_logs_seconds = 604800;
+   FLUSH BINARY LOGS;
+   PURGE BINARY LOGS BEFORE NOW() - INTERVAL 7 DAY;
+   ```
+
+4. **An unused volume.** `docker volume rm crockenhill_app-transcripts` (empty, and the site no longer uses it).
+5. **Settings nothing reads.** Remove `CACHE_PREFIX`, `QUEUE_WORKER_MEMORY` and `OPENAI_MODEL` from
+   `.env.production`. Sermon analysis reads `ANALYSIS_MODEL`, which is not set, so it uses the default
+   `gpt-5.6-luna` and not the `gpt-5.6-sol` that `OPENAI_MODEL` names. Set `ANALYSIS_MODEL` if that is not
+   what is wanted. The four `MYSQL_*` lines are not needed either, because Compose sets them from the
+   `DB_*` ones. Leave those until MySQL is next changed (#1388), since removing them changes its container.
+
+---
+
 ## Not on this list
 
 The old Resemblyzer profiles are not re-enrolled: the ECAPA library (item 9) replaced them.

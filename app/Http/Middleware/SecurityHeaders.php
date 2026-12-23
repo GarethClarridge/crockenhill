@@ -82,7 +82,7 @@ class SecurityHeaders
             "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://pkg.api.bible{$localOrigins}",
             "style-src 'self' 'unsafe-inline'{$localOrigins}",
             "img-src 'self' data: https://www.googletagmanager.com{$mediaSource}{$localOrigins}",
-            "connect-src 'self' https://*.google-analytics.com https://api.scripture.api.bible{$mediaSource}{$localOrigins}",
+            "connect-src 'self' https://*.google-analytics.com https://fums.api.bible{$mediaSource}{$localOrigins}",
             "font-src 'self'".($isLocal ? ' data: http://localhost:* http://127.0.0.1:*' : ''),
             "media-src 'self'{$mediaSource}",
             "frame-src 'self' https://www.youtube.com",

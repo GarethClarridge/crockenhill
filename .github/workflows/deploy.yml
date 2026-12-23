@@ -331,6 +331,14 @@ jobs:
                 echo "Positive behaviour policy PDF is missing or invalid."
                 exit 1
               fi
+              # Caddy marks every request as proxied with a Via header, and nginx must still compress it.
+              stylesheet="$(docker exec crockenhill-smoke sh -c 'cd public && ls build/assets/*.css | head -n 1')"
+              if ! curl -fsS -o /dev/null -D /tmp/stylesheet-headers -H 'Accept-Encoding: gzip' -H 'Via: 1.1 Caddy' \
+                "http://127.0.0.1:18080/$stylesheet" \
+                || ! grep -qi '^content-encoding: gzip' /tmp/stylesheet-headers; then
+                echo "Stylesheet $stylesheet was not compressed for a proxied request."
+                exit 1
+              fi
               echo "Smoke check passed."
               exit 0
             fi
