@@ -112,13 +112,7 @@ class UploadRecordingTest extends DuskTestCase
     public function test_a_refused_upload_says_what_happened_and_what_to_do(): void
     {
         $this->browseWithAudioFile(function (Browser $browser, string $uploadPath): void {
-            // Without its signature the upload address answers 401. Livewire treats that and a 413 alike.
-            $browser->script(<<<'JS'
-                const open = XMLHttpRequest.prototype.open;
-                XMLHttpRequest.prototype.open = function (method, url, ...rest) {
-                    return open.call(this, method, url.includes('upload-file') ? url.split('?')[0] : url, ...rest);
-                };
-            JS);
+            $this->refuseUploads($browser);
 
             $browser->attach('#media-file', $uploadPath)
                 ->waitForText('Your recording was not uploaded.', 10)
@@ -129,6 +123,64 @@ class UploadRecordingTest extends DuskTestCase
         });
 
         $this->assertSame(0, MediaProcessingLog::query()->count());
+    }
+
+    public function test_the_picker_stays_closed_until_a_failed_upload_has_left_the_queue(): void
+    {
+        $this->browseWithAudioFile(function (Browser $browser, string $uploadPath): void {
+            $this->refuseUploads($browser);
+            // A slow line: the server has not yet answered the request that records the failure.
+            $browser->script(<<<'JS'
+                const send = window.fetch;
+                window.fetch = async (...request) => {
+                    if (String(request[1]?.body).includes('_uploadErrored')) {
+                        await new Promise((resolve) => { window.answerFailure = resolve; });
+                    }
+
+                    return send(...request);
+                };
+            JS);
+
+            $browser->attach('#media-file', $uploadPath)
+                ->waitForText('Your recording was not uploaded.', 10)
+                ->assertDisabled('#media-file')
+                ->assertDisabled('#mediaType')
+                ->waitUntil('window.answerFailure !== undefined', 5)
+                ->script('window.answerFailure();');
+
+            $browser->waitUntilEnabled('#media-file', 10)
+                ->assertEnabled('#mediaType')
+                ->assertSee('Your recording was not uploaded.');
+        });
+    }
+
+    public function test_a_dropped_file_uploads_like_a_chosen_one_and_clears_the_last_failure(): void
+    {
+        $this->browseWithAudioFile(function (Browser $browser, string $uploadPath): void {
+            $this->refuseUploads($browser);
+
+            $browser->attach('#media-file', $uploadPath)
+                ->waitForText('Your recording was not uploaded.', 10)
+                ->waitUntilEnabled('#media-file', 10);
+
+            // Hold the next upload open, so that it can be seen in progress.
+            $browser->script(<<<'JS'
+                XMLHttpRequest.prototype.send = function () {};
+                const files = new DataTransfer();
+                files.items.add(new File(['audio-data'], 'dropped.mp3', { type: 'audio/mpeg' }));
+                document.querySelector('#media-file').parentElement
+                    .dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: files }));
+            JS);
+
+            $browser->waitFor('@cancel-upload', 10)
+                ->assertSee('Uploading...')
+                ->assertDontSee('Your recording was not uploaded.')
+                ->assertDisabled('#media-file')
+                ->assertDisabled('#mediaType')
+                ->click('@cancel-upload')
+                ->waitUntilMissing('@cancel-upload', 10)
+                ->waitUntilEnabled('#media-file', 10);
+        });
     }
 
     public function test_losing_the_network_during_an_upload_shows_an_error_and_frees_the_picker(): void
@@ -146,7 +198,8 @@ class UploadRecordingTest extends DuskTestCase
                 $browser->waitForText('Your recording was not uploaded.', 10)
                     ->assertSee('Check your internet connection, then choose the file again.')
                     ->assertSee('Drop your file here')
-                    ->assertMissing('@cancel-upload');
+                    ->assertMissing('@cancel-upload')
+                    ->waitUntilEnabled('#media-file', 10);
 
                 $this->emulateNetwork($browser, uploadThroughput: 32 * 1024);
                 $this->countUploadProgressEvents($browser);
@@ -197,7 +250,6 @@ class UploadRecordingTest extends DuskTestCase
     {
         $this->browseWithAudioFile(function (Browser $browser, string $uploadPath): void {
             $this->countUploadProgressEvents($browser);
-            $this->shortenStallLimit($browser, 2000);
             $browser->script(<<<'JS'
                 window.uploadCalledStopped = false;
                 const upload = Alpine.$data(document.querySelector('[x-data^="mediaUploadController"]'));
@@ -208,9 +260,13 @@ class UploadRecordingTest extends DuskTestCase
             try {
                 $browser->attach('#media-file', $uploadPath);
                 $this->waitForUploadProgress($browser);
+                // Only now, so that a slow answer before the first byte does not count as a stall.
+                $this->shortenStallLimit($browser, 2000);
 
                 $browser->pause(6000)
                     ->assertVisible('@cancel-upload')
+                    ->assertDisabled('#media-file')
+                    ->assertDisabled('#mediaType')
                     ->assertDontSeeIn('[data-upload-progress-value]', '100')
                     ->assertScript('window.uploadCalledStopped', false)
                     ->assertScript('Number(document.querySelector("[data-upload-progress-value]").textContent) > 0')
@@ -279,6 +335,19 @@ class UploadRecordingTest extends DuskTestCase
         } finally {
             @unlink($uploadPath);
         }
+    }
+
+    /**
+     * Without its signature the upload address answers 401. Livewire treats that and a 413 alike.
+     */
+    private function refuseUploads(Browser $browser): void
+    {
+        $browser->script(<<<'JS'
+            const open = XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+                return open.call(this, method, url.includes('upload-file') ? url.split('?')[0] : url, ...rest);
+            };
+        JS);
     }
 
     private function countUploadProgressEvents(Browser $browser): void

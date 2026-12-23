@@ -20,6 +20,7 @@ export const mediaUploadController = (config = {}) => {
         uploadInProgress: false,
         uploadProgressValue: 0,
         uploadProblem: null,
+        recordingFailure: false,
         stallLimitMs: STALL_LIMIT_MS,
         arrivalLimitMs: ARRIVAL_LIMIT_MS,
         stallTimer: null,
@@ -78,11 +79,21 @@ export const mediaUploadController = (config = {}) => {
         },
 
         /**
+         * One file at a time. Livewire queues a second one behind the first, and a failed file stays at the
+         * head of that queue until the server has answered. Changing the media type would restart this
+         * controller, which would lose sight of an upload that is still going.
+         */
+        isPickerClosed() {
+            return this.uploadInProgress || this.recordingFailure;
+        },
+
+        /**
          * Shown by the browser alone: Livewire gives no reason for the failure, and nothing has been
          * processed, so there is no processing error to record on the server.
          */
         showUploadFailure() {
             this.stopWatchingForStall();
+            this.recordingFailure = false;
             this.processingTriggered = false;
             this.uploadInProgress = false;
             this.uploadProblem = 'failed';
@@ -130,6 +141,7 @@ export const mediaUploadController = (config = {}) => {
 
                     if (step === '_uploadErrored') {
                         this.showUploadFailure();
+                        this.recordingFailure = true;
                     }
 
                     onError(() => this.abandonUpload());
@@ -265,7 +277,7 @@ export const mediaUploadController = (config = {}) => {
         handleDrop(event) {
             const file = event.dataTransfer?.files?.[0];
 
-            if (! file) {
+            if (! file || this.isPickerClosed()) {
                 return;
             }
 
@@ -274,11 +286,10 @@ export const mediaUploadController = (config = {}) => {
                 return;
             }
 
-            const modifiedDate = new Date(file.lastModified);
-            this.currentFileName = file.name;
-            this.fileModifiedDate = modifiedDate.toISOString().split('T')[0];
-            this.$wire.set('fileModifiedDate', this.fileModifiedDate);
-            this.$wire.upload('mediaFile', file, () => {}, () => {}, (progress) => {});
+            // From here a dropped file is a chosen one: Livewire sends its upload events only for the input.
+            const input = this.$root.querySelector('#media-file');
+            input.files = event.dataTransfer.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
         },
 
     };

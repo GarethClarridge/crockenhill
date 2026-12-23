@@ -73,6 +73,7 @@
                             label="Media type"
                             required
                             wire:model.live="mediaType"
+                            x-bind:disabled="isPickerClosed()"
                             placeholder="Select media type..."
                             :options="[
                                 ['id' => 'audio', 'name' => 'Audio only'],
@@ -227,10 +228,11 @@
                                     accept="{{ $acceptAttribute }}"
                                     aria-describedby="{{ $mediaFile ? 'media-file-selected media-file-ready' : 'media-file-size media-file-formats' }}{{ $errors->has('mediaFile') ? ' media-file-error' : '' }}"
                                     @error('mediaFile') aria-invalid="true" @enderror
+                                    x-bind:disabled="isPickerClosed()"
                                     x-on:change="handleFileInputChange($event)"
                                 />
                                 <input type="hidden" x-model="fileModifiedDate" />
-                                <label for="media-file" class="cursor-pointer inline-block align-middle">
+                                <label for="media-file" class="cursor-pointer inline-block align-middle" x-bind:class="{ 'pointer-events-none opacity-50': isPickerClosed() }">
                                     <span class="mt-4 inline-flex items-center rounded-md bg-cbc-teal px-4 py-2 text-white transition-colors duration-200 hover:bg-cbc-teal-dark focus-within:ring-2 focus-within:ring-cbc-teal focus-within:ring-offset-2">
                                         Choose file
                                     </span>
