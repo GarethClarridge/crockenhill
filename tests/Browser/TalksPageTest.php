@@ -134,4 +134,137 @@ class TalksPageTest extends DuskTestCase
                 ->assertPathIs('/christ/talks/'.$talk->date->format('Y/m').'/'.$talk->slug);
         });
     }
+
+    /**
+     * Everything after the first visit is done from the keyboard, as a visitor without a mouse would.
+     */
+    #[Test]
+    public function a_visitor_searches_filters_and_clears_from_the_keyboard(): void
+    {
+        $plain = ['preacher' => 'Plain Preacher', 'reference' => 'Ruth 1:1', 'content_type' => TalkType::Sermon];
+        Sermon::factory()->create([...$plain, 'title' => 'Dusk Zebra Crossing', 'series' => 'Dusk Animals']);
+        Sermon::factory()->create([...$plain, 'title' => 'Dusk Zebra Finch', 'series' => 'Dusk Birds']);
+        Sermon::factory()->create([...$plain, 'title' => 'Dusk Quokka', 'series' => 'Dusk Animals']);
+
+        $this->browse(function (Browser $browser): void {
+            $archive = 'Explore the sermon archive at Crockenhill Baptist Church. Watch or listen to Bible teaching from our Sunday services, filtered by scripture, preacher, or series.';
+            $about = fn (string $what): string => "Watch or listen to Bible-based sermons {$what} from Crockenhill Baptist Church. Explore recent teaching from our morning and evening services.";
+
+            $browser->logout()->visit('/christ/talks')
+                ->waitForText('Dusk Quokka')
+                ->keys('', '/')
+                ->waitUntil('document.activeElement.id === "sermon-search"')
+                ->type('#sermon-search', 'zebra')
+                ->waitUntilMissingText('Dusk Quokka')
+                ->assertSee('Dusk Zebra Crossing')
+                ->assertSee('Dusk Zebra Finch')
+                ->assertQueryStringHas('q', 'zebra');
+            $this->assertHeadBecomes($browser, 'zebra | Sermons', $about("matching 'zebra'"), '/christ/talks', 'noindex, follow');
+            $this->assertAnnounced($browser, 'Showing 2 sermons');
+
+            $browser->press('Filter sermons')
+                ->waitFor('#sermon-filters')
+                ->pause(400)
+                ->select('[wire\\:model\\.live="seriesFilter"]', 'Dusk Animals')
+                ->waitUntilMissingText('Dusk Zebra Finch')
+                ->assertSee('Dusk Zebra Crossing')
+                ->assertDontSee('Dusk Quokka');
+            $this->assertHeadBecomes($browser, 'zebra | Dusk Animals | Sermons', $about("matching 'zebra' in the 'Dusk Animals' series"), '/christ/talks?series=Dusk Animals', 'noindex, follow');
+
+            $browser->keys('[aria-label="Remove filter: “zebra”"]', '{enter}')
+                ->waitForText('Dusk Quokka')
+                ->assertInputValue('#sermon-search', '')
+                ->assertQueryStringMissing('q');
+            $this->assertSearchBoxHasFocus($browser);
+            $this->assertHeadBecomes($browser, 'Dusk Animals | Sermons', $about("in the 'Dusk Animals' series"), '/christ/talks?series=Dusk Animals');
+
+            $browser->type('#sermon-search', 'aardvark')->waitForText('No sermons match this search and these filters');
+            $this->assertAnnounced($browser, 'No sermons match this search and these filters');
+
+            $browser->keys('#sermon-results button[wire\\:click="clearFilters"]', '{enter}')
+                ->waitForText('Dusk Zebra Finch')
+                ->assertInputValue('#sermon-search', '');
+            $this->assertSearchBoxHasFocus($browser);
+            $this->assertHeadBecomes($browser, 'Sermons', $archive, '/christ/talks');
+            $this->assertAnnounced($browser, 'Showing 3 sermons');
+
+            $browser->type('#sermon-search', 'aardvark')->waitForText('No sermons match this search')
+                ->keys('#sermon-search', '{escape}')
+                ->waitForText('Dusk Zebra Finch')
+                ->assertInputValue('#sermon-search', '')
+                ->assertQueryStringMissing('q');
+            $this->assertSearchBoxHasFocus($browser);
+        });
+    }
+
+    /**
+     * A shared search must open the same way, heading included, once it has been cleared.
+     */
+    #[Test]
+    public function a_shared_search_opens_ready_to_change(): void
+    {
+        $plain = ['preacher' => 'Plain Preacher', 'series' => null, 'reference' => 'Ruth 1:1', 'content_type' => TalkType::Sermon];
+        Sermon::factory()->create([...$plain, 'title' => 'Dusk Zebra Crossing']);
+        Sermon::factory()->create([...$plain, 'title' => 'Dusk Quokka']);
+
+        $this->browse(function (Browser $browser): void {
+            $browser->logout()->visit('/christ/sermons?q=zebra')
+                ->waitForText('Dusk Zebra Crossing')
+                ->assertPathIs('/christ/talks')
+                ->assertDontSee('Dusk Quokka')
+                ->assertInputValue('#sermon-search', 'zebra')
+                ->assertMissing('#sermon-search ~ div kbd')
+                ->assertSeeIn('h1', 'Sermons')
+                ->assertDontSeeIn('h1', 'zebra')
+                ->assertMissing('#sermon-filters')
+                ->click('[aria-label="Clear Search sermons"]')
+                ->waitForText('Dusk Quokka')
+                ->assertQueryStringMissing('q');
+            $this->assertSearchBoxHasFocus($browser);
+        });
+    }
+
+    #[Test]
+    public function the_updating_message_shows_only_while_a_slow_search_is_running(): void
+    {
+        $plain = ['preacher' => 'Plain Preacher', 'series' => null, 'reference' => 'Ruth 1:1', 'content_type' => TalkType::Sermon];
+        Sermon::factory()->create([...$plain, 'title' => 'Dusk Zebra Crossing']);
+        Sermon::factory()->create([...$plain, 'title' => 'Dusk Quokka']);
+
+        $this->browse(function (Browser $browser): void {
+            $browser->logout()->visit('/christ/talks')
+                ->waitForText('Dusk Quokka')
+                ->assertDontSee('Updating sermons…');
+
+            $browser->script(<<<'JS'
+                const send = window.fetch;
+                window.fetch = async (...request) => {
+                    await new Promise((resolve) => setTimeout(resolve, 2000));
+                    return send(...request);
+                };
+                JS);
+
+            $browser->type('#sermon-search', 'zebra')
+                ->waitForText('Updating sermons…')
+                ->assertSee('Dusk Quokka')
+                ->waitUntilMissingText('Dusk Quokka')
+                ->waitUntilMissingText('Updating sermons…')
+                ->assertSee('Dusk Zebra Crossing');
+        });
+    }
+
+    private function assertSearchBoxHasFocus(Browser $browser): void
+    {
+        $this->assertSame('sermon-search', $browser->script('return document.activeElement.id;')[0]);
+    }
+
+    /**
+     * The words a screen reader is given when the results change.
+     */
+    private function assertAnnounced(Browser $browser, string $message): void
+    {
+        $this->assertSame($message, $browser->script(<<<'JS'
+            return document.querySelector('#sermon-results > [aria-live="polite"]').textContent.replace(/\s+/g, ' ').trim();
+            JS)[0]);
+    }
 }
