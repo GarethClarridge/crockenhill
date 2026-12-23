@@ -58,11 +58,12 @@ disagrees. To change a version, change the table and the files together.
 | MySQL server | 8.0 | The live site, GitHub's tests and Sail |
 
 - **Local development is deliberately behind.** PHP stays on 8.4 until the historic import is finished. Code
-  must therefore run on both. GitHub's tests run only on 8.5, where PHPStan is set to refuse syntax that 8.4
-  lacks. Sail's Node only builds assets for local use.
+  must therefore run on both. GitHub's tests run only on 8.5. PHPStan is set to refuse syntax that 8.4 lacks,
+  but it reads only `app/`. Sail's Node only builds assets for local use.
 - `Dockerfile` names an exact patch of every image, and each GitHub Action is fixed to one commit, so a build
-  never picks up a newer one by itself. System packages and some Python ones can still move. Dependabot
-  proposes updates, and a patch needs no change here.
+  does not move to a newer version by itself. System packages, some Python ones and Docker's own build tools
+  still can. Dependabot proposes updates, and a patch needs no change here. It does not offer a new minor or
+  major version of PHP: change that by hand, in the image and the tests together.
 - MySQL, Redis and Caddy in `docker-compose.prod.yml` still follow a tag that moves. Fixing them is part of
   [#1422](https://github.com/GarethClarridge/crockenhill/issues/1422).
 
