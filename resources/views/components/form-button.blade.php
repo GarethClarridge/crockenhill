@@ -28,6 +28,14 @@ $wireClick = $attributes->wire('click')->value();
 $wireSubmit = $attributes->wire('submit')->value();
 $target = $attributes->get('wire:target', $wireClick ?: $wireSubmit);
 
+// Without a target, Livewire disables the button during every request, page refreshes included, and
+// a press on a disabled button is lost. So a button that calls no Livewire action never waits. One
+// that submits a form, or calls $wire from Alpine, has an action we cannot name and waits for any
+// request; give it a wire:target to wait only for its own.
+$callsWireFromAlpine = collect($attributes->getAttributes())
+    ->contains(static fn (mixed $value): bool => is_string($value) && preg_match('/\$wire[\w$.?\[\]\'"]*\(/', $value) === 1);
+$waitsForLivewire = $target || $type !== 'button' || $callsWireFromAlpine;
+
 // Except wire:target to avoid duplication in merge
 $filteredAttributes = $attributes->except(['wire:target']);
 
@@ -37,12 +45,13 @@ if ($slot->isEmpty() && $attributes->has('aria-label') && !$attributes->has('tit
 }
 @endphp
 
-<button {{ $filteredAttributes->merge(['class' => $classes, 'type' => $type]) }} wire:loading.attr="disabled" wire:offline.attr="disabled" aria-disabled="false" wire:loading.attr="aria-disabled" @if($target) wire:target="{{ $target }}" @endif>
+<button {{ $filteredAttributes->merge(['class' => $classes, 'type' => $type]) }} @if($waitsForLivewire) wire:loading.attr="disabled" @endif wire:offline.attr="disabled" aria-disabled="false" @if($target) wire:target="{{ $target }}" @endif>
     @if($icon)
-      <span wire:loading.remove @if($target) wire:target="{{ $target }}" @endif class="contents">
+      <span @if($waitsForLivewire) wire:loading.remove @endif @if($target) wire:target="{{ $target }}" @endif class="contents">
         <x-dynamic-component :component="'heroicon-o-' . $icon" class="w-4 h-4 {{ $slot->isNotEmpty() ? 'mr-2' : '' }}" aria-hidden="true" />
       </span>
     @endif
+    @if($waitsForLivewire)
     <span wire:loading @if($target) wire:target="{{ $target }}" @endif role="status" aria-live="polite" class="{{ ($slot->isNotEmpty() || $loadingLabel) ? 'mr-2' : '' }}">
         <svg class="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
@@ -50,8 +59,9 @@ if ($slot->isEmpty() && $attributes->has('aria-label') && !$attributes->has('tit
         </svg>
         <span class="sr-only">Loading...</span>
     </span>
+    @endif
 
-    @if($loadingLabel)
+    @if($loadingLabel && $waitsForLivewire)
         <span wire:loading @if($target) wire:target="{{ $target }}" @endif>
             {{ $loadingLabel }}
         </span>

@@ -131,7 +131,7 @@
                         placeholder="{{ \App\Support\ServiceTimestamp::format(((float) $item['start_time'] + (float) $item['end_time']) / 2) }}"
                         class="w-32"
                     />
-                    <x-form-button type="submit" variant="outline" size="sm">Split in two</x-form-button>
+                    <x-form-button type="submit" variant="outline" size="sm" wire:target="splitSection({{ $item['section_id'] }})">Split in two</x-form-button>
                 </form>
             @endif
         </div>

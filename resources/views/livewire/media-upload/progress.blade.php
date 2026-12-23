@@ -6,6 +6,7 @@
                     Uploading <span data-upload-file-name>{{ $currentFileName ?? 'file' }}</span>...
                 </h3>
                 <x-form-button
+                    type="button"
                     variant="ghost"
                     size="xs"
                     class="text-red-600 hover:bg-red-50"
