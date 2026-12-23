@@ -49,7 +49,7 @@
                 id="sermon-search"
                 wire:model.live.debounce.400ms="q"
                 label="Search sermons"
-                placeholder="Title, preacher, series or Bible reference"
+                placeholder="Title, preacher, series or passage"
                 icon="magnifying-glass"
                 clearable
                 shortcut="slash"
@@ -151,12 +151,17 @@
     </section>
     @endif
 
-    <div wire:loading.flex.delay.500ms wire:target="selectType, q, bookFilter, chapterFilter, preacherFilter, seriesFilter, removeFilter, clearFilters" class="mx-auto mt-4 max-w-7xl items-center gap-2 px-6 text-sm text-gray-500" role="status">
-        <svg class="h-4 w-4 animate-spin text-cbc-teal" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-        </svg>
-        Updating {{ Str::lower($talkType->pluralLabel()) }}…
+    {{-- Livewire hides only the loading modifiers it knows, so the layout classes go on the element inside. --}}
+    <div class="mx-auto max-w-7xl px-6 text-sm text-gray-500" role="status">
+        <div wire:loading.delay.longer wire:target="selectType, q, bookFilter, chapterFilter, preacherFilter, seriesFilter, removeFilter, clearFilters">
+            <div class="mt-4 flex items-center gap-2">
+                <svg class="h-4 w-4 animate-spin text-cbc-teal" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                Updating {{ Str::lower($talkType->pluralLabel()) }}…
+            </div>
+        </div>
     </div>
 
     <div id="sermon-results" tabindex="-1" wire:loading.class="pointer-events-none opacity-60" wire:target="selectType, q, bookFilter, chapterFilter, preacherFilter, seriesFilter, removeFilter, clearFilters" aria-busy="false" wire:loading.attr="aria-busy">
