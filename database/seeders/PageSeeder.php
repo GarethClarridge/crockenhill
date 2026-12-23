@@ -432,11 +432,9 @@ class PageSeeder extends Seeder
                 'heading' => 'Free Bible',
                 'description' => 'Would you like a free Bible? We\'d love to give you one — no strings attached — for anyone in the Crockenhill or Chelsfield area.',
                 'area' => 'christ',
-                // Body is intentionally blank: this page renders its content through the
-                // bespoke view at resources/views/pages/christ/free-bible.blade.php, which
-                // injects a Livewire form via @section('dynamic_content'). Any body copy
-                // here would appear above that form. If the slug or area is changed in
-                // the admin the view override will silently stop working — keep them in sync.
+                // Body is intentionally blank: PageController renders this row through
+                // resources/views/pages/christ/free-bible.blade.php, which holds the
+                // request form. Any body copy here appears above the form.
                 'body' => '',
                 'admin' => 'no',
                 'created_at' => '2026-04-13 00:00:00',

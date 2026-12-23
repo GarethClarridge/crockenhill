@@ -72,8 +72,7 @@ Do not append another dated handoff below an obsolete one.
 | Historic source acquisition, Email/OpenLP/video manifests, Bundle A/B, hymn evidence, production rounds, releases and retirement | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Other plans may consume admitted sermons/songs later; they do not add import steps or gates |
 | Permanent weekly/historic OoS email normalisation, semantic annotation, deterministic compilation, targeted repair and parser evaluation | Implemented; [archived OoS email parser redesign](../archived-plans/ORDER-OF-SERVICE-EMAIL-PARSER-REDESIGN-2026-08-19.md) records its acceptance | Historic IC3 supplies authoritative ground truth and consumes the parser; it still owns evidence tiers, finalisation policy and every historic round/release |
 | Generic exception capture, release tags and Sentry privacy/noise policy | `SENTRY-ERROR-TRACKING.md` | Optional independent layer; historic D7 accepted rotating logs instead. It reports the architectural plan's final terminal-failure owner rather than defining state transitions |
-| Generic storage durability, queue timing, rotating logs, schema-compatible rollback, runtime versions/startup and permanent processing/UI ownership | `ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md` | Historic plans may impose stricter operation evidence; July/code-quality/design/search retain the narrower ownership listed here |
-| July deferred workflow decisions and duplicate-suite cleanup | Simplification closeout plan | No historic one-shot or bulk-backfill work remains in that plan |
+| Generic storage durability, queue timing, rotating logs, schema-compatible rollback, runtime versions/startup and permanent processing/UI ownership | `ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md` | Historic plans may impose stricter operation evidence; code-quality/design/search retain the narrower ownership listed here |
 | Public metadata keyword search and `/search` | `SITE-SEARCH` | Semantic sermon search later swaps only the sermon-archive ranking branch; site-wide search remains deterministic metadata search |
 | Shared `EmbeddingServiceInterface`, `VectorMath`, embedding config and `themes` table | `SONG-SCRIPTURE-AND-THEME-SEARCH` | Semantic sermon search consumes these contracts and adds only sermon chunks/pivots |
 | Song title cleanup, genuine alternative titles and naming ownership across OpenLP sync | [Song title curation](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) | Search and historic matching consume effective names; historic relinking/publication remain with the historic plans |
@@ -136,8 +135,6 @@ ARCHITECTURE AM1-AM5/AM11 safety ───────────────�
 ARCHITECTURE AM8-AM10 permanent processing ──> waits for historic closeout unless a gate requires it
 ARCHITECTURE AM15 cut planner ──> not scheduled; AM15.0 tests come first
 
-SIMPLIFICATION R14 test fold-ins ──> R15 archive
-
 CODE QUALITY WP2/WP6 ─> WP3 / independent WP4 slices ─> PHPStan level-9 sessions/flip
 ```
 
@@ -191,7 +188,6 @@ changed hashes invalidate dependent checks.
 | M0 | [Architectural maintainability delivery](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | AM3 Delivery 1 landed 12-21, and Delivery 1b (logs that outlast a release) blocks the second historic round. AM2 and AM4b are done and AM12 is partly done; the rest is not started. The immediate safety lane and post-G9 permanent-core lane are explicitly separated. **AM15 (cut planner) planned 2026-11-11** from a code review of how services are split into talks and songs; nothing built, and not scheduled | Record D1-D6; AM3 Delivery 1b, including scheduled output and retention across replacement; AM15.0's plan snapshot (tests only) comes before the rest of AM15 |
 | H1 | [Sentry error tracking](SENTRY-ERROR-TRACKING.md) | Optional; not installed; dependency approval required | If approved, install/configure errors-only capture; sequence caught terminal processing reporting after architecture AM8 |
 | M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2.1/WP6.1 done; other items open; level 8 | WP2's small fail-closed/config/signature fixes plus the computed-call structural guard ([#1427](https://github.com/GarethClarridge/crockenhill/issues/1427)), then WP3, WP4 and WP7 ([#1428](https://github.com/GarethClarridge/crockenhill/issues/1428)) |
-| M2 | [Simplification closeout](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md) | Only R14/R15 remain; R13 settled 12-10; R8/R12 delegated | Fold in the five flat test suites, starting with the two in [#1373](https://github.com/GarethClarridge/crockenhill/issues/1373), then the other three and R15 ([#1426](https://github.com/GarethClarridge/crockenhill/issues/1426)) |
 | Product | [Google Analytics enhancement](GOOGLE-ANALYTICS-ENHANCEMENT-2026-06-19.md) | GA1-GA4 shipped; GA6 manual; GA5 optional | Register dimensions/key events in GA4; decide GA5 separately |
 | Product | [Talks acceptance and production follow-up](TALKS-AND-SHORT-TALK-DETECTION-2026-09-18.md) | PR1–PR4 recorded landed 09-23/24; separate PR3 evaluation/PR5 transferred to historic work. Implementation history archived 11-06. | Verify remaining visual baselines and production actions; reconcile current talk-type/identity candidates and historic detection acceptance. Do not rebuild the feature from its old plan ([#1414](https://github.com/GarethClarridge/crockenhill/issues/1414)) |
 | Product | [Service workbench redesign](SERVICE-WORKBENCH-REDESIGN-2026-07-23.md) | A-D shipped; E coverage incomplete. Review questions now have Dusk tests | Delete the orphan partial; add Dusk coverage for editing the plan, Technical processing details and delete confirmation; visual fixture after design refresh ([#1424](https://github.com/GarethClarridge/crockenhill/issues/1424)) |
@@ -276,7 +272,10 @@ bound to.
   — archived 2026-08-14, superseded by the incremental convergence plan (REV-D1–D4); they remain
   the F/B/HIR finding and FR-D/HIR-D decision evidence record.
 - [July 2026 simplification backlog](../archived-plans/JULY-2026-SIMPLIFICATION-BACKLOG-2026-07-05.md)
-  — archived 2026-08-12; completed parent decision record. The closeout plan is self-contained.
+  — archived 2026-08-12; completed parent decision record.
+- [July 2026 simplification closeout](../archived-plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md)
+  — complete and archived 2026-12-23. The one-off import tools it handed over stay with IC8
+  ([#1434](https://github.com/GarethClarridge/crockenhill/issues/1434)).
 - [R8 data convergence correctness](../archived-plans/R8-DATA-CONVERGENCE-CORRECTNESS-2026-07-29.md)
   and [historic archive import/promotion](../archived-plans/HISTORIC-ARCHIVE-IMPORT-AND-PROMOTION-2026-07-24.md)
   — prior art only; their work-package sequences were superseded by the archived 2026-07/08

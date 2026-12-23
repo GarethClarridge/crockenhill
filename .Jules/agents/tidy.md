@@ -2,11 +2,10 @@
 
 > **⏸️ PAUSED (status refreshed 2026-07-20) — do not run.**
 > If you are running with this mission: stop now, do not open a PR or an issue, and end the run.
-> **Resumption condition:** the remainder plan
-> (`docs/plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md`) reaches R15 closure **and**
-> the operator reassesses whether a general refactoring remit still has a domain — the
-> remainder's R3–R14 and `docs/plans/CODE-QUALITY-REMEDIATION-2026-07-19.md` currently own all
-> planned code-quality work, so Tidy running alongside them would duplicate or collide with it.
+> **Resumption condition:** the operator reassesses whether a general refactoring remit still has
+> a domain. The July simplification closed on 2026-12-23;
+> `docs/plans/CODE-QUALITY-REMEDIATION-2026-07-19.md` owns the planned code-quality work, so Tidy
+> running alongside it would duplicate or collide with it.
 > On resume: weekly cadence (not nightly); the "Worth-it gate" section at the end of this file
 > is binding; check the do-not-invest list in `AGENTS.md` first.
 

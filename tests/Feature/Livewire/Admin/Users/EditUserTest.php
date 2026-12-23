@@ -50,7 +50,8 @@ class EditUserTest extends TestCase
             ->assertStatus(200)
             ->assertSee('Edit User')
             ->assertSet('name', 'Target User')
-            ->assertSet('email', $target->email);
+            ->assertSet('email', $target->email)
+            ->assertSet('isAdmin', false);
     }
 
     #[Test]
@@ -64,7 +65,7 @@ class EditUserTest extends TestCase
             ->set('name', 'New Name')
             ->set('email', 'newemail@example.com')
             ->call('save')
-            ->assertDispatched('notify');
+            ->assertDispatched('notify', type: 'success', message: 'User updated');
 
         $this->assertDatabaseHas('users', [
             'id' => $target->id,
@@ -83,7 +84,8 @@ class EditUserTest extends TestCase
         Log::shouldReceive('warning')
             ->once()
             ->with('User admin status changed via edit form', \Mockery::on(function ($args) use ($target) {
-                return $args['target_user_id'] === $target->id &&
+                return $args['admin_id'] === $this->admin->id &&
+                       $args['target_user_id'] === $target->id &&
                        $args['old_is_admin'] === false &&
                        $args['new_is_admin'] === true;
             }));
@@ -91,9 +93,25 @@ class EditUserTest extends TestCase
         Livewire::test(EditUser::class, ['user' => $target])
             ->set('isAdmin', true)
             ->call('save')
-            ->assertDispatched('notify');
+            ->assertDispatched('notify', type: 'success', message: 'User updated');
 
         $this->assertTrue($target->fresh()->is_admin);
+
+        Log::shouldReceive('warning')
+            ->once()
+            ->with('User admin status changed via edit form', \Mockery::on(function ($args) use ($target) {
+                return $args['admin_id'] === $this->admin->id &&
+                       $args['target_user_id'] === $target->id &&
+                       $args['old_is_admin'] === true &&
+                       $args['new_is_admin'] === false;
+            }));
+
+        Livewire::test(EditUser::class, ['user' => $target->fresh()])
+            ->set('isAdmin', false)
+            ->call('save')
+            ->assertDispatched('notify', type: 'success', message: 'User updated');
+
+        $this->assertFalse($target->fresh()->is_admin);
     }
 
     #[Test]
@@ -126,7 +144,7 @@ class EditUserTest extends TestCase
             ->set('password', 'C0mplex_Passw0rd!')
             ->set('passwordConfirmation', 'C0mplex_Passw0rd!')
             ->call('save')
-            ->assertDispatched('notify')
+            ->assertDispatched('notify', type: 'success', message: 'User updated')
             ->assertSet('changePassword', false)
             ->assertSet('password', '')
             ->assertSet('passwordConfirmation', '');

@@ -20,7 +20,7 @@
 >   plan's **C2 (Confirm action), C4, C5, C6** remain valid and should land before or during
 >   Phase 1 here; its **C3 (inbox count copy) is superseded by Phase 4 of this plan** — do not
 >   implement C3.
-> - **Simplification remainder** ([JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md](../plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md)):
+> - **Simplification remainder** ([JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md)):
 >   R3 makes mechanical changes to the same Livewire components (`EnsureServiceTrackingEnabled`
 >   middleware, trait tidy-ups) — either order works, just rebase carefully. **R9 deletes the
 >   workbench `reclassify()` affordance and the `timeline-alignment-*` partials**; Phase 1 here

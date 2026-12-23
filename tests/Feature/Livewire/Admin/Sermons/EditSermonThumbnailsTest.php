@@ -81,6 +81,7 @@ class EditSermonThumbnailsTest extends TestCase
         $newMetadata = array_merge($this->sermon->thumbnail_metadata->toArray(), [
             'selected_thumbnail_candidate_id' => 'candidate-2',
             'overlay_thumbnail_path' => 'thumbnails/cand-2-overlay.webp',
+            'plain_thumbnail_path' => 'thumbnails/cand-2-plain.webp',
         ]);
 
         $this->mock(ThumbnailGenerationService::class, function ($mock) use ($newMetadata) {
@@ -91,6 +92,7 @@ class EditSermonThumbnailsTest extends TestCase
         });
 
         Livewire::test(EditSermonThumbnails::class, ['sermon' => $this->sermon])
+            ->assertSee('Frame 2')
             ->call('selectThumbnailCandidate', 'candidate-2')
             ->assertDispatched('notify', type: 'success', message: 'Thumbnail updated')
             ->assertSet('selectedThumbnailCandidateId', 'candidate-2');
@@ -98,6 +100,7 @@ class EditSermonThumbnailsTest extends TestCase
         $this->sermon->refresh();
         $this->assertEquals('thumbnails/cand-2-overlay.webp', $this->sermon->thumbnail_file_path);
         $this->assertEquals('candidate-2', $this->sermon->thumbnail_metadata->selectedThumbnailCandidateId);
+        $this->assertSame('thumbnails/cand-2-plain.webp', $this->sermon->thumbnail_metadata->plainThumbnailPath);
     }
 
     #[Test]
@@ -172,5 +175,56 @@ class EditSermonThumbnailsTest extends TestCase
         Livewire::test(EditSermonThumbnails::class, ['sermon' => $this->sermon])
             ->call('regenerateThumbnails')
             ->assertDispatched('notify', type: 'error', message: 'Thumbnail regeneration failed: Regeneration failed');
+    }
+
+    #[Test]
+    public function it_renders_saved_thumbnail_candidates(): void
+    {
+        $this->actingAs($this->admin);
+
+        $this->sermon->update([
+            'video_file_path' => 'sermons/1/video.mp4',
+            'thumbnail_file_path' => 'sermons/thumbnails/candidate-2-overlay.webp',
+            'thumbnail_metadata' => [
+                'selected_thumbnail_candidate_id' => 'candidate-2',
+                'thumbnail_candidates' => [
+                    [
+                        'id' => 'candidate-1',
+                        'timestamp' => 120.0,
+                        'score' => 0.81,
+                        'overlay_path' => 'sermons/thumbnails/candidate-1-overlay.webp',
+                        'plain_path' => 'sermons/thumbnails/candidate-1-plain.webp',
+                    ],
+                    [
+                        'id' => 'candidate-2',
+                        'timestamp' => 240.0,
+                        'score' => 0.93,
+                        'overlay_path' => 'sermons/thumbnails/candidate-2-overlay.webp',
+                        'plain_path' => 'sermons/thumbnails/candidate-2-plain.webp',
+                    ],
+                ],
+            ],
+        ]);
+
+        Livewire::test(EditSermonThumbnails::class, ['sermon' => $this->sermon])
+            ->assertSee('Thumbnail options')
+            ->assertSee('Frame 1')
+            ->assertSee('Frame 2')
+            ->assertSee('The branded main thumbnail and card thumbnail are generated for the selected option.')
+            ->assertSee('Selected');
+    }
+
+    #[Test]
+    public function it_hides_thumbnail_regeneration_when_no_video_is_available(): void
+    {
+        $this->actingAs($this->admin);
+
+        $this->sermon->update([
+            'video_file_path' => null,
+        ]);
+
+        Livewire::test(EditSermonThumbnails::class, ['sermon' => $this->sermon])
+            ->assertDontSee('Regenerate 5 options')
+            ->assertSee('A video file is required before thumbnail options can be generated.');
     }
 }

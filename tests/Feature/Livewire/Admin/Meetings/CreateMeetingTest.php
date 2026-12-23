@@ -149,4 +149,34 @@ class CreateMeetingTest extends TestCase
             ->call('save')
             ->assertHasErrors(['form.endTime' => 'after_or_equal']);
     }
+
+    #[Test]
+    public function admin_can_create_meeting_with_schedule_and_page_link(): void
+    {
+        $this->actingAs($this->admin);
+        $page = Page::factory()->create(['heading' => 'Midweek Bible Study']);
+
+        Livewire::test(CreateMeeting::class)
+            ->set('form.slug', 'midweek-bible-study')
+            ->set('form.type', MeetingType::Adults->value)
+            ->set('form.startTime', '19:30')
+            ->set('form.endTime', '21:00')
+            ->set('form.day', 'Wednesday')
+            ->set('form.location', 'Church Hall')
+            ->set('form.who', 'Adults')
+            ->set('form.pictures', true)
+            ->set('form.leadersPhone', '0123456789')
+            ->set('form.leadersEmail', 'leader@example.com')
+            ->set('form.pageId', $page->id)
+            ->call('save')
+            ->assertRedirect(route('admin.meetings.index'));
+
+        $meeting = Meeting::query()->where('slug', 'midweek-bible-study')->firstOrFail();
+
+        $this->assertSame($page->id, $meeting->page_id);
+        $this->assertSame(MeetingType::Adults, $meeting->type);
+        $this->assertSame('19:30', $meeting->start_time?->format('H:i'));
+        $this->assertSame('21:00', $meeting->end_time?->format('H:i'));
+        $this->assertTrue($meeting->pictures);
+    }
 }

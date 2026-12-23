@@ -3,9 +3,7 @@
 > **▶️ RESUMED 2026-07-20 — weekly cadence (not nightly). The "Worth-it gate" section at the
 > end of this file is binding.**
 > Before choosing work, read `AGENTS.md` § "Autonomous fleet status & the do-not-invest list" —
-> the simplification programme's remaining deletions are sequenced in
-> `docs/plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md` and nothing on that list may
-> receive investment. Two coordination constraints:
+> nothing on its do-not-invest list may receive investment. Two coordination constraints:
 >
 > 1. `docs/plans/DESIGN-SYSTEM-REFRESH-2026-07-20.md` and
 >    `docs/plans/SERVICE-SCREENS-CONSOLIDATION-2026-07-19.md` are approved and will rewrite

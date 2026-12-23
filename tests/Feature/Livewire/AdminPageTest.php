@@ -324,4 +324,47 @@ class AdminPageTest extends TestCase
             ->call('save')
             ->assertHasErrors(['form.slug' => ['unique']]);
     }
+
+    #[Test]
+    public function changing_the_free_bible_pages_heading_keeps_its_address(): void
+    {
+        $this->actingAs($this->admin);
+        $page = $this->freeBiblePage();
+
+        Livewire::test(EditPage::class, ['page' => $page])
+            ->set('form.heading', 'Free Bibles')
+            ->assertSet('form.slug', 'free-bible')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertSame('free-bible', $page->fresh()?->slug);
+    }
+
+    #[Test]
+    public function the_free_bible_page_cannot_be_moved_to_another_address(): void
+    {
+        $this->actingAs($this->admin);
+        $page = $this->freeBiblePage();
+
+        Livewire::test(EditPage::class, ['page' => $page])
+            ->set('form.slug', 'bibles')
+            ->set('form.area', PageArea::Church->value)
+            ->call('save')
+            ->assertHasErrors(['form.slug' => ['in'], 'form.area' => ['in']])
+            ->assertSee('The free Bible form is shown at /christ/free-bible');
+
+        $page->refresh();
+        $this->assertSame('free-bible', $page->slug);
+        $this->assertSame(PageArea::Christ, $page->area);
+    }
+
+    private function freeBiblePage(): Page
+    {
+        return Page::factory()->create([
+            'area' => PageArea::Christ->value,
+            'slug' => 'free-bible',
+            'heading' => 'Free Bible',
+            'description' => 'Ask for a free Bible.',
+        ]);
+    }
 }

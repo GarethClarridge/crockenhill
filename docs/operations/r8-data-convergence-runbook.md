@@ -51,7 +51,7 @@
 > retained as historical decision context, not independent release gates.
 
 This runbook closes R8 items 2.4 and 2.6 in the
-[July 2026 simplification remainder plan](../plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md).
+[July 2026 simplification remainder plan](../archived-plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md).
 It coordinates:
 
 - song catalogue and legacy `play_date` convergence;

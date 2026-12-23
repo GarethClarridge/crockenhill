@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\Feature\Livewire\Admin;
+namespace Tests\Feature\Livewire\Admin\Sermons;
 
 use App\Enums\TalkType;
 use App\Livewire\Admin\Sermons\ListSermons;
@@ -51,23 +51,6 @@ class ListSermonsTest extends TestCase
 
         Livewire::test(ListSermons::class)
             ->assertSeeHtml(route('admin.services.upload-recording'));
-    }
-
-    #[Test]
-    public function it_forbids_non_admins_from_the_sermons_admin_route(): void
-    {
-        $user = User::factory()->create(['is_admin' => false]);
-
-        $this->actingAs($user)
-            ->get(route('admin.sermons.index'))
-            ->assertForbidden();
-    }
-
-    #[Test]
-    public function it_redirects_guests_from_the_sermons_admin_route(): void
-    {
-        $this->get(route('admin.sermons.index'))
-            ->assertRedirect(route('login'));
     }
 
     // -------------------------------------------------------------------------
@@ -242,7 +225,7 @@ class ListSermonsTest extends TestCase
         Sermon::query()->delete();
 
         Livewire::test(ListSermons::class)
-            ->set('last12Months', true) // Default is true, which IS a filter in this logic
+            ->set('last12Months', true)
             ->assertSet('hasFilters', false)
             ->assertSee('No sermons found')
             ->assertDontSee('Clear all filters');

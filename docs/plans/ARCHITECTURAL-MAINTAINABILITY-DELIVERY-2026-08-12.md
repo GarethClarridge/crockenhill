@@ -51,7 +51,9 @@ listed have not started.
 | AM5 | **Both deliveries built 2026-12-23** ([#1410](https://github.com/GarethClarridge/crockenhill/issues/1410)). Every title reaches the main layout raw, through `@push('title', $title)`, and is escaped there once. `App\Seo\DocumentHead` names the one event, `resources/js/document-head.js` is the one updater, and each listing sends its whole head once from `render()`. Site Search will use the same event. |
 | AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
 | AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. The image and CI share PHP 8.5 and Node 26, and `VersionMatrixTest` reports drift from the table in `docs/operations/production.md`. Caddy, MySQL and Redis are pinned by digest in `docker-compose.prod.yml`; still open: [applying that on the server](../operations/production.md#changing-a-pinned-image). |
+| AM14 | **Closed 2026-12-23.** AM14d's two unused packages stay until the owner approves removing them. See [the decisions](#am14-decisions-2026-12-23-1435). |
 | AM15 | **Not started or scheduled.** The pipeline freeze that blocked it was lifted on 2026-12-22 (register G27). AM15.0's snapshot did not land before the last round, so it must come first. `CueSafeExtractionPlan.php` has grown to about 5,500 lines, so recount before starting. |
+| EX-J | **Closed 2026-12-23.** R14 and R15 are done and the July plan is archived, so AM6 and AM14a no longer wait for it. |
 
 ## Outcome
 
@@ -79,7 +81,7 @@ the work it owns, but it does not duplicate executable steps already owned elsew
 | Concern | Sole executable owner | This plan's boundary |
 |---|---|---|
 | Historic source acquisition, staging rehearsal, production rounds, audit reports and retirement | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Track the required steady-state outcome; do not add import gates or delete before historic closeout/IC8 |
-| `ChurchServiceItemSyncService` evidence/decision and the five flat test-suite fold-ins | [July simplification closeout](JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md) R13–R15 | Consume the R13b decision; do not remeasure or extend deletion-scheduled tests here |
+| `ChurchServiceItemSyncService` evidence/decision and the five flat test-suite fold-ins | [July simplification closeout](../archived-plans/JULY-2026-SIMPLIFICATION-REMAINDER-2026-07-19.md) R13–R15 (complete 2026-12-23) | Consume the R13b decision; do not remeasure or extend deletion-scheduled tests here |
 | Generic exception capture, Sentry privacy/noise policy and release-tagged error events | [Sentry plan](SENTRY-ERROR-TRACKING.md) | AM3 owns log transport/rotation; AM8 owns terminal state; Sentry Delivery 2 reports only the final owner |
 | Broad PHPStan/config/dependency/test-notice cleanup | [Code-quality plan](CODE-QUALITY-REMEDIATION-2026-07-19.md) | AM9 coordinates with WP2.5 but does not absorb the wider quality backlog |
 | Brand tokens, shared visual components and visual baselines | [Design-system plan](DESIGN-SYSTEM-REFRESH-2026-07-20.md) | AM5 changes metadata behaviour, not visual design |
@@ -936,6 +938,19 @@ decision when deletion/extraction costs more than the complexity it removes.
 If AM2 does not settle this, either delete unsupported database/Beanstalkd async configuration or
 prove the strict timeout/retry invariant for each. Configuration advertised as supported must have a
 worker and test; otherwise remove the surface.
+
+### AM14 decisions, 2026-12-23 ([#1435](https://github.com/GarethClarridge/crockenhill/issues/1435))
+
+| Item | Outcome |
+|---|---|
+| AM14a sort state | **Done.** Sorting no longer counts as filtering, and clearing filters keeps the order. |
+| AM14a admin shell | **Done.** No view rendered it. The `BladeShellRenderingTest` cases filed under it load a `layouts.admin` page, so they were renamed, not deleted. |
+| AM14a flash messages | **Leave it.** `page.shell`, `auth.shell` and `layouts.admin` still repeat which four flash keys they read, but each already draws them with `<x-session-message>`. Another component saves about 45 lines and adds a level of indirection. Revisit if a fifth key or a fourth layout appears. |
+| AM14b bespoke page | **Done.** The controller gives the free Bible page its view by name; no view is found by file name; the admin cannot move that page. It still needs its `pages` row ([#1398](https://github.com/GarethClarridge/crockenhill/issues/1398)). |
+| AM14c1 namespace move | **Leave it while the historic import is open.** Look again at IC8 ([#1434](https://github.com/GarethClarridge/crockenhill/issues/1434)). |
+| AM14c2 metadata casts | **Leave it.** `set()` and the JSON decoding match across all five, but reading does not: three give an empty object for null or bad JSON, two give null, sermon analysis builds through `fromAiAnalysis()`, and section metadata also compares. A shared base would need a hook for each difference. |
+| AM14d Axios and Alpine | **Left in place: removing a package needs the owner's approval.** Nothing imports `alpinejs` (Livewire brings its own). Only `resources/js/bootstrap.js` imports `axios`, to set `window.axios`, which nothing in the repository reads, so visitors download it for nothing. Removing both is one dependency-only change, then a clean build, Dusk and Playwright. |
+| AM14e queue connections | **Done, by proof rather than deletion.** Removing the `database` and `beanstalkd` entries would bring back the framework's own, with a 90 second `retry_after`. Both now use 7,260 seconds and `QueueRetryAfterInvariantTest` checks every connection. Only Redis has workers. |
 
 ## AM15 — Cut planner: ordered, typed rules over evidence loaded once
 
