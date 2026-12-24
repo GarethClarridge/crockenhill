@@ -178,7 +178,13 @@ value throw instead of silently billing OpenAI — that is the point. Check `.en
 `config/media-processing.php` defaults name a valid value (`openai`), and update any provider
 test that asserted the fallback (`grep -rn "AiServiceProvider" tests`).
 
-### 2.3 Dead config keys (F3.3)
+### 2.3 Dead config keys (F3.3) — **DONE 2026-12-24, except `podcast.enabled` (Q3)**
+
+> **Completion note.** Both calendar blocks are deleted. **The thumbnail `ffmpeg` block is live and
+> stays:** `FrameExtractionService` reads the whole `thumbnail-generation` array, then
+> `ffmpeg.path`, `ffmpeg.threads` and `ffmpeg.timeout`, so the grep below finds nothing and deleting
+> the block would stop every thumbnail. Only its unread `probe_path` went, with the equally unread
+> `processing.memory_limit`.
 
 Delete, then re-verify each with the grep shown:
 
