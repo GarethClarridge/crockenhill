@@ -204,7 +204,11 @@ Delete, then re-verify each with the grep shown:
 degrade to an empty series list; anything else propagates. Keep the `Log::warning`. Do **not**
 sweep the other ~100 broad catches — the media-pipeline ones are deliberate resilience.
 
-### 2.5 Drop `$processingId = 'unknown'` defaults (F2.7)
+### 2.5 Drop `$processingId = 'unknown'` defaults (F2.7) — **DONE 2026-12-24**
+
+> **Completion note.** The default is gone from the interface and all three implementations, not
+> only `AudioTranscriptionService`: callers are typed to the interface. This also completes step 5
+> of AM9 in the architectural maintainability plan.
 
 `app/Services/Media/Audio/AudioTranscriptionService.php` lines 71 and 189: make `$processingId`
 a required `string` parameter. Verified callers all pass it explicitly

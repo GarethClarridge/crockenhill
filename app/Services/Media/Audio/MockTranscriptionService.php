@@ -33,7 +33,7 @@ TRANSCRIPT;
      * @param  string  $processingId  Processing ID for logging
      * @return string The mock transcribed text
      */
-    public function transcribe(string $audioFilePath, string $processingId = 'unknown', ?string $disk = null): string
+    public function transcribe(string $audioFilePath, string $processingId, ?string $disk = null): string
     {
         $startTime = microtime(true);
 

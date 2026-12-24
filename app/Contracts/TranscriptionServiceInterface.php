@@ -16,7 +16,7 @@ interface TranscriptionServiceInterface
      *
      * @throws \Exception When transcription fails
      */
-    public function transcribe(string $audioFilePath, string $processingId = 'unknown', ?string $disk = null): string;
+    public function transcribe(string $audioFilePath, string $processingId, ?string $disk = null): string;
 
     /**
      * Store transcript to file using sermon ID

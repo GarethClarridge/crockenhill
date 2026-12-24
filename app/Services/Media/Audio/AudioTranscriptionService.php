@@ -70,7 +70,7 @@ class AudioTranscriptionService implements TranscriptionServiceInterface
      * @throws TranscriptionException When the error is transient (rate limit, network, etc.)
      * @throws Exception For underlying file or storage failures
      */
-    public function transcribe(string $audioFilePath, string $processingId = 'unknown', ?string $disk = null): string
+    public function transcribe(string $audioFilePath, string $processingId, ?string $disk = null): string
     {
         // Verify API key is configured before proceeding
         $this->ensureApiKeyConfigured();
@@ -188,7 +188,7 @@ class AudioTranscriptionService implements TranscriptionServiceInterface
      * @throws NonRetryableTranscriptionException When the error is deterministic (bad key, oversized file)
      * @throws TranscriptionException When the error is transient (rate limit, network, etc.)
      */
-    private function transcribeFile(string $filePath, string $processingId = 'unknown'): string
+    private function transcribeFile(string $filePath, string $processingId): string
     {
         $apiStartTime = microtime(true);
 
