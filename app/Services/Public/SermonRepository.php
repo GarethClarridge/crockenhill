@@ -336,6 +336,15 @@ class SermonRepository
     }
 
     /**
+     * A name taken from the address, for a cache key. A slug would give a misspelt name the same
+     * key as the real one, and the misspelt name's empty list would then be shown for both.
+     */
+    private function exactKeyPart(?string $name): string
+    {
+        return $name === null ? 'all' : hash('sha256', $name);
+    }
+
+    /**
      * Get distinct Bible books that have associated sermons, optionally filtered by preacher or series.
      *
      * Performance Optimization: Caches the book list for 24 hours using flexible cache.
@@ -347,7 +356,7 @@ class SermonRepository
         $preacherId = (int) $preacherId ?: null;
         $series = filled($series) ? (string) $series : null;
 
-        $cacheKey = 'sermon_scripture_books_'.($preacherId ?? 'all').'_'.($series ? Str::slug($series) : 'all');
+        $cacheKey = 'sermon_scripture_books_'.($preacherId ?? 'all').'_'.$this->exactKeyPart($series);
 
         return Cache::flexible($cacheKey, [300, 86400], function () use ($preacherId, $series): Collection {
             if ($preacherId === null && $series === null) {
@@ -376,7 +385,7 @@ class SermonRepository
         $preacherId = (int) $preacherId ?: null;
         $series = filled($series) ? (string) $series : null;
 
-        $cacheKey = 'sermon_scripture_chapters_'.Str::slug($book).'_'.($preacherId ?? 'all').'_'.($series ? Str::slug($series) : 'all');
+        $cacheKey = 'sermon_scripture_chapters_'.$this->exactKeyPart($book).'_'.($preacherId ?? 'all').'_'.$this->exactKeyPart($series);
 
         return Cache::flexible($cacheKey, [300, 86400], function () use ($book, $preacherId, $series): Collection {
             $query = $this->releasedScriptureFilterQuery()->where('bible_book', $book);
