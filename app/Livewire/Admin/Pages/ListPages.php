@@ -88,6 +88,8 @@ class ListPages extends Component
      */
     public function deleteSelected(): void
     {
+        $this->authorizeAdmin();
+
         if (empty($this->selected)) {
             return;
         }
