@@ -10,7 +10,9 @@
 > 1. [Site Search](SITE-SEARCH-2026-07-20.md) Delivery 1 owns the sermon archive's `q` URL/input,
 >    deterministic keyword fallback and SEO handling.
 > 2. [Song Scripture & Theme Search](SONG-SCRIPTURE-AND-THEME-SEARCH-2026-07-20.md) owns the generic
->    `EmbeddingServiceInterface`, `VectorMath`, embedding config and shared `themes` table.
+>    `EmbeddingServiceInterface`, `VectorMath`, embedding config and shared `themes` table. Its
+>    [Delivery 3](SONG-SCRIPTURE-AND-THEME-SEARCH-2026-07-20.md#delivery-3--generic-embedding-foundation) also
+>    decides whether embeddings come through `laravel/ai`; do not decide it here.
 >
 > The historic import is **not** a launch dependency. Index the current eligible public corpus,
 > then rerun the idempotent backfill/calibration after historic G9 admits more artifacts. This plan

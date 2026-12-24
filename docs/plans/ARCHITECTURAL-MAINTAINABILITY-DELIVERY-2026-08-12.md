@@ -35,8 +35,8 @@
 > production command is authorised by this plan.
 >
 > **No other dependency changes are authorised.** AM14d's removal of Axios and Alpine was approved on
-> 2026-12-23. Installing Sentry remains separately approval-gated by
-> [the Sentry plan](SENTRY-ERROR-TRACKING.md).
+> 2026-12-23. Installing Sentry was approved on 2026-12-24 and belongs to
+> [the Sentry plan](SENTRY-ERROR-TRACKING.md) ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)), not to this one.
 
 ## Progress
 
@@ -414,7 +414,7 @@ retention policy.
 
 ### Ownership correction
 
-This package owns transport, rotation and retention. The Sentry plan remains an optional third
+This package owns transport, rotation and retention. The Sentry plan is a separate third
 observability layer for event capture, privacy scrubbing and alerts. If Sentry is installed later,
 it consumes AM8's final exception owner.
 

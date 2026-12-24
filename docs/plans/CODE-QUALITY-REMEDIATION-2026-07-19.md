@@ -19,8 +19,8 @@
 >
 > **Recommended delivery:** WP2's fail-closed bindings/signature/config fixes plus WP6.2 first;
 > WP3 and approved WP4 slices independently; level-9 sessions next; dependency refreshes in their
-> own maintenance PR, never mixed with behavioural remediation. WP4a still needs explicit
-> dependency-removal approval.
+> own maintenance PR, never mixed with behavioural remediation. WP4a was
+> approved on 24 December 2026; do it after [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508).
 
 > **WP2.1 and WP6.1 are DONE (2026-07-24).** The `#[Computed]` call-syntax bug is fixed and guarded
 > by a regression test that was proven to fail against the old code. See the completion notes in
@@ -38,8 +38,8 @@
 > which completed on 2026-12-23. WP7's former R9-R11 gate is satisfied.
 > Read `AGENTS.md` before starting any work package.
 >
-> **Agents must not, without maintainer input:** (a) start WP4a (`laravel-data` removal) —
-> dependency changes need approval per AGENTS.md; (b) enable `Model::shouldBeStrict()` outside
+> **Agents must not, without maintainer input:** (a) keep the WP8 packages after the trial —
+> dependency changes need approval per AGENTS.md, and only the trial is approved; (b) enable `Model::shouldBeStrict()` outside
 > the WP4b survey procedure; (c) flip PHPStan to level 9 before Q4; (d) delete
 > `config/podcast.php`'s `enabled` key before maintainer answers open question Q3; (e) run any
 > production command or delete any historic/convergence one-shot.
@@ -61,6 +61,7 @@
 | WP5 | **Removed from this plan** — historic readiness G9/WP10 owns one-shot retirement | external | historic G9 |
 | WP6 | Regression nets: query-count assertions (**6.1 DONE 2026-07-24**) + computed-call structural test (F6.1 guard, §5 opportunity) | mechanical | WP2 item 1 |
 | WP7 | PHPStan level-9 ratchet in clustered sessions (F1.1, F1.3 completion) | design | Q4 blocks only final config flip |
+| WP8 | Dead-code detector: one trial, then keep or drop ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517); added 2026-12-24) | trial | [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508)–[#1512](https://github.com/GarethClarridge/crockenhill/issues/1512) |
 
 WP2+WP6 as one PR stack; WP3 and WP4 items independently as answers/approvals arrive; WP7 can
 start after that stack; WP1 is a separate maintenance PR and need not block the quality fixes.
@@ -243,14 +244,17 @@ Acceptance: full-suite notice count reported in the PR (target ≤ a handful of 
 
 ## WP4 — Judgment items (independent; each its own small PR)
 
-### 4a. Drop `spatie/laravel-data` (F2.4) — **needs dependency-change approval first**
+### 4a. Drop `spatie/laravel-data` (F2.4) — **approved 24 December 2026; after [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508)**
 
-Evidence: 8/56 `app/Data/` classes extend `Spatie\LaravelData\Data` (`SermonAnalysis`,
+On 24 December there were nine classes: the eight below and `SongTitleHygieneReport`. [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508) deletes one of
+them. [#1428](https://github.com/GarethClarridge/crockenhill/issues/1428) names a use of `toArray()` that searching for the class name misses.
+
+Evidence (July): 8/56 `app/Data/` classes extend `Spatie\LaravelData\Data` (`SermonAnalysis`,
 `SongTitleMatch`, `LivestreamSegment`, `LivestreamProcessingResult`, `SpeakerMatchResult`,
 `SpeakerEmbeddingResult`, `SongCatalogSyncReport`, `SermonMetadata`); zero `::from()` calls,
 zero validation calls, four validation attributes total. Procedure:
 
-1. For each of the 8: `grep -rn "<Class>" app tests` and check instance usage for inherited
+1. For each class that is left: `grep -rn "<Class>" app tests` and check instance usage for inherited
    behaviour — chiefly `->toArray()` / `->all()` / array-casting. Add a hand-written
    `toArray()` (match current output shape exactly — write a characterisation test per class
    first: instantiate, `toArray()`, assert snapshot) and remove `extends Data`; convert the four
@@ -372,9 +376,25 @@ needed only before the final config flip:
 Level 10 (1,248 errors at trial): **do not attempt**; reassess after level 9 has held for a few
 weeks of normal development.
 
+## WP8 — Dead-code detector trial
+
+Tracked in [#1517](https://github.com/GarethClarridge/crockenhill/issues/1517). The maintainer agreed to one trial on 24 December 2026. Keeping the check is a separate decision.
+
+`shipmonk/dead-code-detector` (1.6.1 that day) is a PHPStan extension that lists methods, constants and
+properties nothing uses. Laravel and Livewire support comes from `amarucci/phpstan-laravel-deadcode` (0.3.0: one
+author, four releases), so read its source before installing it. Neither has been run on this code.
+
+1. Wait for [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508)–[#1512](https://github.com/GarethClarridge/crockenhill/issues/1512), which already list much of what it would find.
+2. Install both as development packages on a branch, outside an import round or re-cut batch. Run them from a
+   separate PHPStan config, so that the normal check does not change during the trial.
+3. Mark each finding as real, a false alarm, or already owned. Skip the one-shot tools that [#1434](https://github.com/GarethClarridge/crockenhill/issues/1434) deletes.
+   Before deleting a method, look for uses in Blade, config, queue payloads and scheduled commands.
+4. Record the counts here. Keep the check only if the false alarms can be excluded by a few general rules, not
+   a baseline: `phpstan-baseline.neon` stays empty. Otherwise remove both packages.
+
 ## Closure
 
-When WP1-WP4 and WP6 are done and WP7 is either done or explicitly parked at the Q4 flip: append a dated
+When WP1-WP4, WP6 and WP8 are done and WP7 is either done or explicitly parked at the Q4 flip: append a dated
 completion note per WP here, update the findings doc's header with "remediated by
 CODE-QUALITY-REMEDIATION-2026-07-19", and archive this plan to `docs/archived-plans/` with a
 pointer header once WP7 lands. WP5 closes by reference to historic G9; it does not keep this plan

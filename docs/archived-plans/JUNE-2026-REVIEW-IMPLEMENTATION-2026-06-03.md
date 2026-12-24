@@ -6,6 +6,12 @@
 > Horizon **staging smoke test**, was carved out into
 > [docs/operations/horizon-staging-smoke-test.md](../operations/horizon-staging-smoke-test.md)
 > so it can be run on staging independently of this plan. Retained as the execution log.
+>
+> **Package verdicts re-checked 2026-12-24.** P5 (`laravel/ai`, now 1.7.0) stays deferred for the existing AI
+> calls; the current reasons, and the one place it will be considered, are in the
+> [song search plan, Delivery 3](../plans/SONG-SCRIPTURE-AND-THEME-SEARCH-2026-07-20.md#delivery-3--generic-embedding-foundation).
+> P6's Telescope, Pennant and permission verdicts stand. Pulse was also turned down (Horizon and Health cover
+> it), and so was Scout (nothing needs it).
 
 Created 2026-06-03. **Refreshed 2026-06-10** after a repo-state audit (own review + Codex review).
 **Re-verified 2026-06-18** — every completed phase's artifacts still hold against the repo (Phase 0
