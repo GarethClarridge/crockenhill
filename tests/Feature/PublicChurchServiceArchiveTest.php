@@ -355,6 +355,23 @@ class PublicChurchServiceArchiveTest extends TestCase
     }
 
     #[Test]
+    public function archive_pages_are_numbered_and_keep_the_chosen_filters(): void
+    {
+        foreach (range(1, 25) as $day) {
+            $this->serviceWithScripture(sprintf('2026-05-%02d', $day), SermonService::Morning, 'Psalm 1:1-6');
+        }
+
+        $page = fn (int $number): string => route('church.services.index', ['year' => 2026, 'page' => $number]);
+
+        $this->get($page(2))
+            ->assertOk()
+            ->assertSeeInOrder(['Previous', 'Page 1', 'Page 2', 'Page 3', 'Next'], false)
+            ->assertSee('href="'.e($page(1)).'"', false)
+            ->assertSee('href="'.e($page(3)).'"', false)
+            ->assertDontSee('Page 4', false);
+    }
+
+    #[Test]
     public function private_childrens_talks_are_omitted_from_public_service_history(): void
     {
         config(['church.talks.public_types' => ['sermon']]);
