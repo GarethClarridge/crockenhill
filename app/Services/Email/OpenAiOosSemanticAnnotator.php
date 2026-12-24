@@ -9,6 +9,8 @@ use App\Data\OosEmailSourceDocument;
 use App\Data\OosSemanticAnnotationResult;
 use App\Exceptions\OosSemanticResponseTruncatedException;
 use App\Support\OpenAiChatPayload;
+use App\Support\OpenAiFlexFallback;
+use App\Support\OpenAiTieredResponse;
 use App\Support\OpenAiTransientFailure;
 use App\Support\OpenAiUsageLogger;
 use OpenAI\Contracts\ClientContract;
@@ -18,6 +20,8 @@ use Throwable;
 
 class OpenAiOosSemanticAnnotator implements OosSemanticAnnotator
 {
+    private const Operation = 'oos_semantic_annotation';
+
     public function __construct(
         private readonly ClientContract $client,
         private readonly OosSemanticAnnotationSchema $schema,
@@ -53,28 +57,32 @@ class OpenAiOosSemanticAnnotator implements OosSemanticAnnotator
         $model = (string) config('service-tracking.email_parsing.semantic.model', 'gpt-5.6-terra');
         $effort = (string) config('service-tracking.email_parsing.semantic.reasoning_effort', 'low');
         $startedAt = microtime(true);
-        $response = $this->client->chat()->create(OpenAiChatPayload::forModel([
-            'model' => $model,
-            'messages' => [
-                ['role' => 'system', 'content' => $this->prompt->text()],
-                ['role' => 'user', 'content' => $this->userPrompt($source)],
-            ],
-            'service_tier' => config('openai.service_tier'),
-            'response_format' => [
-                'type' => 'json_schema',
-                'json_schema' => [
-                    'name' => 'oos_semantic_annotations',
-                    'strict' => true,
-                    'schema' => $this->schema->build($source),
+        $tiered = OpenAiFlexFallback::send(
+            OpenAiChatPayload::forModel([
+                'model' => $model,
+                'messages' => [
+                    ['role' => 'system', 'content' => $this->prompt->text()],
+                    ['role' => 'user', 'content' => $this->userPrompt($source)],
                 ],
-            ],
-            'temperature' => 0.1,
-            'max_completion_tokens' => (int) config('service-tracking.email_parsing.semantic.max_completion_tokens', 12000),
-        ], reasoningEffort: $effort));
+                'service_tier' => config('openai.service_tier'),
+                'response_format' => [
+                    'type' => 'json_schema',
+                    'json_schema' => [
+                        'name' => 'oos_semantic_annotations',
+                        'strict' => true,
+                        'schema' => $this->schema->build($source),
+                    ],
+                ],
+                'temperature' => 0.1,
+                'max_completion_tokens' => (int) config('service-tracking.email_parsing.semantic.max_completion_tokens', 12000),
+            ], reasoningEffort: $effort),
+            fn (array $payload): CreateResponse => $this->client->chat()->create($payload),
+            self::Operation,
+        );
 
-        OpenAiUsageLogger::log($response, 'oos_semantic_annotation', $model, requestedReasoningEffort: $effort);
+        OpenAiUsageLogger::log($tiered->response, self::Operation, $model, requestedReasoningEffort: $effort, serviceTier: $tiered->serviceTier);
 
-        return $this->decode($source, $response, $attempt, $startedAt);
+        return $this->decode($source, $tiered, $attempt, $startedAt);
     }
 
     private function userPrompt(OosEmailSourceDocument $source): string
@@ -85,8 +93,10 @@ class OpenAiOosSemanticAnnotator implements OosSemanticAnnotator
             ."Source lines:\n{$source->semanticPromptBody()}";
     }
 
-    private function decode(OosEmailSourceDocument $source, CreateResponse $response, int $attempt, float $startedAt): OosSemanticAnnotationResult
+    /** @param OpenAiTieredResponse<CreateResponse> $tiered */
+    private function decode(OosEmailSourceDocument $source, OpenAiTieredResponse $tiered, int $attempt, float $startedAt): OosSemanticAnnotationResult
     {
+        $response = $tiered->response;
         $content = $response->choices[0]->message->content ?? null;
 
         if (($response->choices[0]->finishReason ?? null) === 'length') {
@@ -108,6 +118,7 @@ class OpenAiOosSemanticAnnotator implements OosSemanticAnnotator
         return $this->decoder->decode($source, $payload, [
             'attempt' => $attempt,
             'returned_model' => $response->model,
+            'service_tier' => $tiered->serviceTier,
             'latency_ms' => (int) round((microtime(true) - $startedAt) * 1000),
             'usage' => $usage === null ? null : [
                 'input_tokens' => $usage->promptTokens,
