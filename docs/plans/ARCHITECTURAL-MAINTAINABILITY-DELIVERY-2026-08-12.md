@@ -1309,6 +1309,17 @@ talk or reading in a dead feed is never decoded for its own check, only a sermon
 **Acceptance:** the ownership note is in code beside the chain; the reader check has a result for
 each reader.
 
+**Done 24 December 2026.** The ownership note, with the two planner rules that act like detection corrections, is on
+`ProcessingPipelineBuilder::buildLivestreamChainJobs()`. On this machine 461 of the 496 runs with sections agree with their banked
+structure on count and bounds, 17 have moved rows, 3 have a different number of rows and 15 banked no structure. The readers:
+
+| Reader | After rows have moved |
+|---|---|
+| `SectionStructureFlagRederiver` | Copes. It compares count and bounds (0.5 s), and where they differ it works from the rows and withholds the chapter-marker flag. It does not compare types: a section retyped without moving would be judged as its old type. No such row exists here ([#1521](https://github.com/GarethClarridge/crockenhill/issues/1521)) |
+| `LivestreamChurchServiceProjectionService` | Copes. It copies the summary, notices and chapter markers and compares nothing with the rows. The markers keep detection's times |
+| `BankedRunInputs` | Copes. It only reads. `MusicRuleReplay` compares the structure with itself; `SoundStageFlagRecompute` hands its findings to `SoundStageFlagWriter`, which refuses a row whose bounds differ by more than 1 s |
+| `RedetectHistoricServiceStructure` | Copes. It reads whether the structure names a sermon or says there is none, and no bounds |
+
 ### Operator-set song ends (AM-D6)
 
 Today the operator's end replaces the time and keeps the planner's fade length and voice removal.
