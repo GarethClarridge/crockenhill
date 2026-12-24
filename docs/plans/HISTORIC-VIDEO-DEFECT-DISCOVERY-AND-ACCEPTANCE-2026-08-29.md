@@ -3149,8 +3149,8 @@ in the [record](../archived-plans/HISTORIC-VIDEO-EXECUTION-RECORD-THROUGH-2026-1
   changes no cut; its acceptance is the round's recorded cuts replayed unchanged.
 - [ ] Run the services recorded from 2026-08-30 through the production weekly path at take-over (R16, §4.1f W17; a few run earlier under R24), measuring time,
   CPU and cost, with all questions answerable and outputs accepted under the audit procedure.
-- [ ] Preserve originals for the backlog from 2026-08-30 onward and process oldest first after take-over. **Located 12-24:** they are on
-  the church laptop and a USB drive, and are to be copied to Sonnics (§4.9 part 6, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)).
+- [ ] Preserve originals for the backlog from 2026-08-30 onward and process oldest first after take-over. **12-24:** those found are
+  on Sonnics in `ChurchPC-Dec2026/`; five mornings, one evening and everything after 29 November are not (§4.9 part 6, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)).
 - [ ] Accept a service recorded in more than one part ([#1473](https://github.com/GarethClarridge/crockenhill/issues/1473)). The upload page takes one file; only the historic importer joins
   clips. Read from code on 12-23, not tried. 43 archive mornings were split like this.
 - [ ] Extend the source-reviewed evaluation set beyond deterministic cut fixtures to structure and
@@ -3453,7 +3453,7 @@ its finished file before cutting. Per-run detail is in
   1132 before the other five.
 - [ ] Group F: check the right to publish it before release. Part of it shows a choir in another building, with subtitles, so it may be
   someone else's film. The email plan for that evening may say.
-- [ ] Check free space first. On 12-24: Sonnics 99 GiB (about 50 GiB of it is for the new recordings), this Mac 28 GiB, Staging 176 GiB.
+- [ ] Check free space first. On 12-24: Sonnics 69 GiB (after the new recordings were copied), this Mac 28 GiB, Staging 176 GiB.
 - [ ] Trial of six, heard by the operator: 1132, 1187, 1185, 1332, 1049 and 1308.
 - [ ] Price the whole batch from the trial. Known so far: about $0.10 a service for structure draws. The K16 votes
   (about 90 sermons) and other calls are not priced.
@@ -3515,17 +3515,41 @@ or listening. **Verdict: close to ready for the trial of six, not for the whole 
 
 **Proposed order. Only G28, R23 and R24 (step 3) are decided:**
 
-1. **Next.** Copy the originals from 2026-08-30 to a new folder on Sonnics, not into `Services/`. They are on the church laptop and a USB
-   drive (operator, 12-24). Copy both, short clips and apparent duplicates included, then check the copies and list which services are
-   complete. Nothing is deleted from the laptop or USB drive until then.
-2. Land AM15.0 and AM15.1. Any `app/` change gives `CodeRevision` a new value and voids evidence bound to the old one, so
-   finish code changes before the batch.
-3. Run a few unseen services with nothing published, and listen. **Agreed 12-24 (R24).** Choose them before hearing any, and get the
-   operator's yes to the list before processing.
+1. **Copied and checked 12-24.** The recordings are in `/Volumes/Sonnics/ChurchPC-Dec2026/` ("New recordings", below). Still missing: some
+   services the operator is not sure exist. Delete nothing from the laptop or USB drive until someone has looked there.
+2. **Next, in its own session.** Land AM15.0 and AM15.1 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)). Any `app/` change gives
+   `CodeRevision` a new value and voids evidence bound to the old one, so finish code changes before the batch.
+3. Run a few unseen services with nothing published, and listen. **Agreed 12-24 (R24).** The five proposed are below. The operator has not
+   yet said yes to the list or to starting. Run them after step 2, so they also test the tidied planner.
 4. Listen to a sample of songs, and build the check on finished cuts.
 5. Build and prove the carry-over of hand decisions on 1132, then the trial of six, then the price, then the batch.
 6. Do the rest of AM15 after the batch, before weekly restarts (AM-D5, not answered).
 7. Time one whole service on production before weekly restarts.
+
+**New recordings (checked 12-24).** 32 GB, one folder a date, with the OpenLP service files. All 24 recordings over 100 MB were read to the
+end with no errors. Lengths and sound levels were measured; nobody has listened to them.
+
+| | Services |
+|---|---|
+| Whole mornings (6) | 27 Sep, 11 Oct, 1 Nov (720p), 8 Nov, 15 Nov, 22 Nov |
+| Part mornings (3) | 13 Sep (starts 10:57), 25 Oct (starts 10:49), 29 Nov (two files, four to five minutes missing between them; the first was never closed properly but reads) |
+| Evenings with sound (13), 20 to 35 minutes | 23 and 30 Aug, 13 and 27 Sep, 4, 11, 18 and 25 Oct, 1, 8, 15 (two files), 22 and 29 Nov |
+| Evening with no sound | 6 Sep: silent throughout |
+| Not in the folder | Mornings of 30 Aug, 6 Sep, 20 Sep, 4 Oct and 18 Oct; 20 Sep evening; everything after 29 Nov |
+
+23 August evening has no service record in the local database, so the historic import seems to have missed it.
+
+**Proposed for the trial, chosen unheard:** mornings 11 Oct (ordinary), 8 Nov (Remembrance; silent start and a 30-second silence) and
+15 Nov (two slide presentations); evenings 18 Oct (ordinary) and 22 Nov (three-minute silence near the start). That is about 22 items to hear.
+The rest stay unheard for the take-over check (R16).
+
+- **What it can show.** If 1 item in 10 were faulty, 22 items have about a 90% chance of including one; at 1 in 30, about even. It finds common faults, not rare ones.
+- **Time.** 2 to 3½ hours one after another, from the recorded stage times. An estimated 1½ hours if queued together with two cuts at a time, the most
+  this Mac has done reliably (runbook, host ffmpeg row). `HISTORIC_MEDIA_WORKERS_FFMPEG` is 1 now. It can run overnight, with the Mac awake and both drives
+  attached. No tests or commits while it runs.
+- **Cost.** About $0.10 a service for structure draws; the other calls are not priced.
+- **Before starting.** Prove nothing can be published. `SERMON_STORAGE_DISK` is `historic_staging` here, which turns off
+  `WeeklyPublicationGate`, so check what state a sermon is created in. The trial therefore tests the cuts, not the weekly publishing step.
 
 **7. Songs and earlier answers (12-23).** An audio model heard 164 song starts and ends, then every finished edge that could be
 measured was compared with the operator's saved answers and with the recording. Nothing was cut.

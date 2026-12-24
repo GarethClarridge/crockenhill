@@ -700,8 +700,8 @@ read its "applied" and "held" lines.
    playback and access, and explicitly hold every unreleased remainder, including outputs whose
    review is still open. Record evidence and outstanding exceptions.
    *Done when* every round is applied and audited and every era is released or held.
-7. [ ] **Prove weekly take-over** ([#1409](https://github.com/GarethClarridge/crockenhill/issues/1409)). Preserve originals from 30 August 2026 onward (on the church laptop and
-   a USB drive, to be copied to Sonnics, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468); a few are tried first, R24). Resolve
+7. [ ] **Prove weekly take-over** ([#1409](https://github.com/GarethClarridge/crockenhill/issues/1409)). Preserve originals from 30 August 2026 onward (those found are
+   on Sonnics, with some services missing, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468); a few are tried first, R24). Resolve
    production actions 1–4, 9 and 10 in their stated order, including wrong recordings before
    voice enrolment and shadow validation before enforcement. Verify actual provider, model
    migration and worker capacity (video §4.2, R21). **Check memory on the production server:**

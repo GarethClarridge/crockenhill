@@ -28,7 +28,7 @@ Weekly processing remains paused. No further whole-video pass.
 **Edge faults and better sources, 22 December.** [Video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22)
 owns the one re-cut batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)): fixes live, new source files ready for 55 services, nothing
 re-processed. The trial of six waits for the operator's go. Part 6 holds the 23 December readiness review and its order.
-**Next, 24 December:** copy the recordings made since 30 August to Sonnics, then try a few with nothing published (R24).
+**Next, 24 December:** the recordings made since 30 August are on Sonnics and checked. Do AM15.0 and AM15.1 (#1471), then try five of them with nothing published (R24; the list waits for the operator's yes).
 
 **Post-round service review (2026-12-09).** The [service review backlog plan](SERVICE-REVIEW-BACKLOG-2026-12-09.md) owns the weekly pipeline and workbench changes to bring the local backlog of 1,948 attention entries below 100 outstanding human decisions. Its follow-on, [remove the old item sync](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md), routes livestream runs and admin saves through the evidence projector so that no new item is written without evidence.
 
