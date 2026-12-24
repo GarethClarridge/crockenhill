@@ -1,6 +1,7 @@
 # Song familiarity rating
 
-> **Status (2026-08-12): approved direction, not started.** To avoid leaving one case unassigned,
+> **Status (2026-12-24): Delivery 1 is built (#1371), with the lowest tier labelled “No recorded
+> use” instead of “Unfamiliar”. Delivery 2 is not started.** To avoid leaving one case unassigned,
 > this plan uses a non-blocking default: a song used exactly once in five years is **Occasional**
 > unless the maintainer overrides it before implementation. This keeps all tiers exhaustive and
 > keeps Unfamiliar truthful (“no recorded use in five years”). The first delivery is useful without

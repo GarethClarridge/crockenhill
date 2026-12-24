@@ -68,6 +68,13 @@ return [
         ],
     ],
 
+    // How the admin song pages rate a song from its recorded uses. See App\Enums\SongFamiliarity.
+    'familiarity' => [
+        'familiar_min_occurrences' => 4,
+        'familiar_within_years' => 2,
+        'known_within_years' => 5,
+    ],
+
     'songs' => [
         'sqlite_path' => env('OPENLP_SONGS_DB_PATH'),
     ],
