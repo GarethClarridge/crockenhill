@@ -1,15 +1,10 @@
 # Service workbench redesign — closeout plan
 
-> **Status (2026-08-12): feature delivered; three closeout slices remain.** The information
+> **Status (2026-12-24): feature delivered; the visual baselines remain.** The information
 > architecture and backend status contract shipped in `98dd4cab5` and `473ba42c9`. Do not reopen
-> that implementation as a redesign project. Finish the orphan cleanup and behavioural coverage
-> now; defer only the visual fixture until the design-system refresh has stabilised the shared
-> admin shell.
->
-> **Do not confuse this plan's orphan partial with AM14a's.**
-> [Architectural maintainability](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) AM14a
-> deleted `resources/views/components/admin/shell.blade.php` on 2026-12-23; nothing rendered it. That is a **different** file from the orphan partial in this plan's cleanup slice. Each
-> plan deletes its own; neither slice should widen to cover the other.
+> that implementation as a redesign project. The orphan partial is deleted and the main actions have
+> browser tests ([#1424](https://github.com/GarethClarridge/crockenhill/issues/1424)). Defer only the
+> visual fixture until the design-system refresh has stabilised the shared admin shell.
 
 ## Delivered contract
 
@@ -32,46 +27,31 @@ New feature assertions belong in `tests/Feature/Livewire/Admin/ChurchServices/`.
 legacy flat `tests/Feature/Livewire/AdminChurchServiceTest.php`; the simplification closeout plan
 owns folding that suite into the namespaced tests.
 
-## Remaining delivery 1 — delete the orphaned header partial
+## Delivery 1 — delete the orphaned header partial
 
-**Independent and ready now.**
-
-Delete:
-
-`resources/views/livewire/admin/church-services/partials/processing-run-header.blade.php`
-
-It has no Blade include, PHP reference, or test reference; its delete-upload control was replaced by
-the authorised action under Technical processing details. Before deletion, repeat the repository
-reference search and verify the existing workbench rendering tests remain green.
-
-This is a cleanup-only change. Do not move or restyle the replacement action.
+**Done 2026-12-24.** `processing-run-header.blade.php` had no Blade include, PHP reference or test
+reference. The delete button under Technical processing details had already replaced it.
 
 ## Remaining delivery 2 — prove browser behaviour
 
-**Independent and ready now; do not wait for the design refresh.**
+**Done 2026-12-24, except one keyboard check.** `tests/Browser/ChurchServiceWorkbenchTest.php`
+covers, with factory data and fixed dates:
 
-Add focused Dusk coverage for behaviour that PHP rendering tests cannot prove:
+- editing the plan, saving it and returning to the read view;
+- reaching, opening and closing Technical processing details by keyboard;
+- confirming an upload's deletion, which leaves another service's upload alone, and cancelling one.
 
-- toggle Edit plan, make a deterministic edit, save, and return to the unified read view;
-- open an actionable review row and operate its supported action by keyboard;
-- open Technical processing details by keyboard;
-- exercise the authorised delete confirmation without deleting unrelated fixture data;
-- cover merge or publication only where the fixture can make that action deterministic and
-  independently reversible.
+Answering review questions is covered by the other `ChurchService*` browser tests, mostly by clicking.
+Not covered: opening a review row and using its action by keyboard alone. Merge and publication stay
+optional, and only where a fixture can make them deterministic and reversible.
 
-Use a purpose-built deterministic database fixture. Do not depend on imported production-shaped
-archive data, random UUID copy, current dates, or asynchronous external services. Keep browser
-assertions behavioural; appearance belongs to Playwright.
-
-If the full interaction sequence is too broad for one robust test, ship small tests in this value
-order: edit/save, actionable row, technical details, destructive confirmation, then optional merge
-or publication. Each merged test is useful on its own.
+Keep browser assertions behavioural; appearance belongs to Playwright.
 
 ## Remaining delivery 3 — lock the visual result
 
 **Depends on design-system refresh Phases 2–5.** The dependency avoids approving a baseline that is
 immediately invalidated by the planned admin-shell, component, typography, and screenshot-runner
-changes. It does not block Deliveries 1 or 2.
+changes.
 
 After those phases land:
 
@@ -108,8 +88,9 @@ Primary homes:
 
 This plan closes when:
 
-1. the orphan partial is deleted;
-2. the highest-value workbench interactions have deterministic Dusk coverage;
+1. the orphan partial is deleted (done);
+2. the highest-value workbench interactions have deterministic Dusk coverage (done, except the
+   review-row keyboard check above);
 3. the post-refresh desktop/mobile Playwright baselines are approved; and
 4. the relevant focused tests, PHPStan, Pint, full parallel suite, and Dusk suite pass.
 
