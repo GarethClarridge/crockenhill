@@ -145,7 +145,10 @@ which pushes the image tagged with the commit SHA. **smoke** then boots that ima
 checks that it compresses a request that came through Caddy, sends `X-Content-Type-Options` once and does
 not name its PHP version. It also has the image back up a
 throwaway database, and restores the result (`scripts/check-image-backup.sh`). Only when every one of these has passed
-does `latest` move to the digest and the **deploy** job start.
+does `latest` move to the digest and the **newest-commit** check run.
+
+That check skips the **deploy** job if `master` has moved on. It runs before the `production` lock, because
+GitHub keeps only one run waiting there: an outdated run that joined could cancel the newest one.
 
 The deploy job holds the `production` lock (shared with rollback). Its first step skips the
 release unless the commit is still the tip of `master`. This covers builds that finish out of

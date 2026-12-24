@@ -120,6 +120,21 @@
                 @if ($services->previousPageUrl())
                     <x-button :link="$services->previousPageUrl()" variant="outline" size="md">Previous</x-button>
                 @endif
+                <div class="hidden flex-wrap items-center justify-center gap-1 md:flex">
+                    @foreach ($services->onEachSide(1)->linkCollection()->slice(1, -1) as $page)
+                        @if ($page['url'] === null)
+                            <span class="text-gray-700">{{ $page['label'] }}</span>
+                        @else
+                            <x-button
+                                :link="$page['url']"
+                                :variant="$page['active'] ? 'feature' : 'outline'"
+                                size="md"
+                                :aria-label="'Page '.$page['label']"
+                                :aria-current="$page['active'] ? 'page' : null"
+                            >{{ $page['label'] }}</x-button>
+                        @endif
+                    @endforeach
+                </div>
                 @if ($services->nextPageUrl())
                     <x-button :link="$services->nextPageUrl()" variant="outline" size="md">Next</x-button>
                 @endif

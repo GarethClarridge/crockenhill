@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\Sermon;
+use App\Services\Scripture\SermonScriptureFilterIndexService;
 use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -103,5 +104,67 @@ class SermonBrowseSeoTest extends TestCase
         yield 'nested list' => ['q[a][b]=grace'];
         yield 'empty' => ['q='];
         yield 'very long' => ['q='.str_repeat('a+', 500)];
+    }
+
+    /**
+     * The search box has its own cases above: it tidies odd words instead of ignoring them.
+     */
+    #[DataProvider('unusableFilters')]
+    public function test_a_filter_that_cannot_be_used_is_ignored_and_the_others_still_work(string $unusable, string $usable): void
+    {
+        $this->indexedSermon(['title' => 'Kept Sermon', 'series' => 'Romans', 'reference' => 'John 3:16']);
+        $this->indexedSermon(['title' => 'Other Sermon', 'series' => 'Acts', 'reference' => 'Acts 2:1']);
+
+        $expected = $this->get('/christ/talks?'.$usable)->assertOk();
+        $response = $this->get('/christ/talks?'.$usable.'&'.$unusable)->assertOk();
+
+        $response->assertSee('Kept Sermon')->assertDontSee('Other Sermon');
+        $this->assertSame($expected->viewData('heading'), $response->viewData('heading'));
+        $this->assertSame(
+            $this->documentHead((string) $expected->getContent()),
+            $this->documentHead((string) $response->getContent()),
+        );
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function unusableFilters(): iterable
+    {
+        $usableBeside = [
+            'type' => 'series=Romans',
+            'book' => 'series=Romans',
+            'chapter' => 'book=John',
+            'preacher' => 'series=Romans',
+            'series' => 'book=John',
+            'page' => 'series=Romans',
+        ];
+
+        foreach ($usableBeside as $filter => $usable) {
+            yield "{$filter}: emoji" => ["{$filter}=%F0%9F%99%8F", $usable];
+            yield "{$filter}: emoji among letters" => ["{$filter}=Romans%F0%9F%99%8F", $usable];
+            yield "{$filter}: broken text" => ["{$filter}=%FF", $usable];
+            yield "{$filter}: letters cut short" => ["{$filter}=Roman%C3", $usable];
+            yield "{$filter}: list" => ["{$filter}[]=x", $usable];
+            yield "{$filter}: nested list" => ["{$filter}[a][b]=x", $usable];
+        }
+    }
+
+    public function test_a_series_with_accents_and_punctuation_still_filters(): void
+    {
+        $series = 'Señor & “Café”: God’s people – who, what? 100%';
+        $this->indexedSermon(['title' => 'Kept Sermon', 'series' => $series]);
+        $this->indexedSermon(['title' => 'Other Sermon', 'series' => 'Acts']);
+
+        $response = $this->get('/christ/talks?'.http_build_query(['series' => $series]))->assertOk();
+
+        $response->assertSee('Kept Sermon')->assertDontSee('Other Sermon');
+        $this->assertSame($series.' | Sermons', $response->viewData('heading'));
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function indexedSermon(array $attributes): void
+    {
+        app(SermonScriptureFilterIndexService::class)->syncForSermon(Sermon::factory()->create($attributes));
     }
 }

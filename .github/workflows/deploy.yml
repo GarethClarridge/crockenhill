@@ -400,9 +400,55 @@ jobs:
           DIGEST: ${{ needs.build.outputs.image_digest }}
         run: docker buildx imagetools create --tag "${REPO}:latest" "${REPO}@${DIGEST}"
 
+  # GitHub keeps one run waiting for the `production` lock, and cancels it when
+  # another joins. An outdated commit must therefore drop out here, before the
+  # deploy job joins, or it can cancel the newest commit's release. Waiting for
+  # the gates puts this check seconds before the join. A newer commit still has
+  # its own gates to pass, so it joins later.
+  newest-commit:
+    name: Check for a newer commit
+    needs: [static-analysis, pint, phpunit, dusk, build, smoke]
+    runs-on: ubuntu-latest
+    outputs:
+      current: ${{ steps.candidate.outputs.current }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Confirm the candidate is the master tip
+        id: candidate
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ "$GITHUB_REF" != "refs/heads/master" ]; then
+            echo "::error::Deploys run only from master, not ${GITHUB_REF}."
+            exit 1
+          fi
+
+          tip="$(git ls-remote --exit-code origin refs/heads/master | cut -f1)"
+
+          if ! [[ "$tip" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not read the master tip; refusing to deploy."
+            exit 1
+          fi
+
+          if [ "$tip" != "$CANDIDATE_SHA" ]; then
+            echo "::notice::Superseded: master is now ${tip}, so ${CANDIDATE_SHA} is not deployed."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "- Deploy skipped: superseded by ${tip}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "current=true" >> "$GITHUB_OUTPUT"
+
   deploy:
     name: Deploy
-    needs: [static-analysis, pint, phpunit, dusk, build, smoke]
+    needs: [static-analysis, pint, phpunit, dusk, build, smoke, newest-commit]
+    # A skipped job never joins the lock below. This condition has no status
+    # function, so GitHub still requires every job in `needs` to succeed.
+    if: needs.newest-commit.outputs.current == 'true'
     runs-on: ubuntu-latest
     environment: production
     # Shared with rollback.yml: one production change at a time.
@@ -416,9 +462,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # D1: inside the production lock and before any remote write. Builds can
-      # finish out of order and an old run can be re-run; only the commit at the
-      # tip of master may reach the host. A deliberate return to an older
+      # D1: inside the production lock and before any remote write. A newer commit
+      # can arrive while this one waits for the lock, and an old run can be
+      # re-run; only the commit at the tip of master may reach the host. A deliberate return to an older
       # release is the Rollback workflow's job.
       - name: Confirm the candidate is the master tip
         id: candidate

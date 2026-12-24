@@ -21,6 +21,9 @@ final readonly class SearchTerms
 
     public const int MAX_TERMS = 5;
 
+    /** Emoji and the like, which a utf8mb3 column cannot hold or be compared with. */
+    private const string BEYOND_UTF8MB3 = '/[\x{10000}-\x{10FFFF}]/u';
+
     /**
      * @param  list<string>  $terms
      */
@@ -54,6 +57,23 @@ final readonly class SearchTerms
         return is_string($input) ? mb_substr(mb_scrub($input, 'UTF-8'), 0, self::MAX_LENGTH) : '';
     }
 
+    /**
+     * The value of a filter that must match a whole column, or null when it is not one value a
+     * utf8mb3 column could hold: a list, broken text or an emoji. Nothing is repaired, because a
+     * changed value would be a different filter.
+     */
+    public static function exactValue(mixed $input): ?string
+    {
+        if (! is_string($input) && ! is_int($input)) {
+            return null;
+        }
+
+        $value = (string) $input;
+
+        // Broken text makes this false rather than 0.
+        return preg_match(self::BEYOND_UTF8MB3, $value) === 0 ? $value : null;
+    }
+
     public function isEmpty(): bool
     {
         return $this->terms === [];
@@ -78,7 +98,7 @@ final readonly class SearchTerms
         return array_map(function (string $term): string {
             $pattern = str_replace(["'", '‘', '’'], '_', $this->escapeLike($term));
 
-            return '%'.preg_replace('/[\x{10000}-\x{10FFFF}]/u', "\u{FFFD}", $pattern).'%';
+            return '%'.preg_replace(self::BEYOND_UTF8MB3, "\u{FFFD}", $pattern).'%';
         }, $this->terms);
     }
 }
