@@ -12,7 +12,6 @@ export const mediaUploadController = (config = {}) => {
         fileModifiedDate: null,
         componentId: config.componentId ?? null,
         maxFileSizeBytes: Number(config.maxFileSizeBytes ?? 0),
-        maxFileSizeLabel: config.maxFileSizeLabel ?? 'N/A',
         lastProgressUpdate: 0,
         progressThrottleMs: PROGRESS_THROTTLE_MS,
         processingTriggered: false,
@@ -237,17 +236,28 @@ export const mediaUploadController = (config = {}) => {
             });
         },
 
+        /**
+         * Livewire starts sending as soon as its own `change` listener on the input runs, so this one sits on
+         * an element around the input and runs first, in the capture phase. Stopping the event there means
+         * that Livewire never learns of the file. Dropped files come this way too.
+         */
+        refuseOversizedFile(event) {
+            const file = event.target.files?.[0];
+
+            if (! file || this.maxFileSizeBytes <= 0 || file.size <= this.maxFileSizeBytes) {
+                return;
+            }
+
+            event.stopPropagation();
+            event.target.value = '';
+            this.currentFileName = file.name;
+            this.uploadProblem = 'oversized';
+        },
+
         handleFileInputChange(event) {
             const file = event.target?.files?.[0];
 
             if (! file) {
-                return;
-            }
-
-            if (this.maxFileSizeBytes > 0 && file.size > this.maxFileSizeBytes) {
-                window.alert(`File too large! Max ${this.maxFileSizeLabel} allowed.`);
-                event.target.value = '';
-
                 return;
             }
 
@@ -278,11 +288,6 @@ export const mediaUploadController = (config = {}) => {
             const file = event.dataTransfer?.files?.[0];
 
             if (! file || this.isPickerClosed()) {
-                return;
-            }
-
-            if (this.maxFileSizeBytes > 0 && file.size > this.maxFileSizeBytes) {
-                window.alert(`File too large! Max ${this.maxFileSizeLabel} allowed.`);
                 return;
             }
 

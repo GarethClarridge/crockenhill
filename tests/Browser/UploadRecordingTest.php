@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Browser;
 
+use App\Enums\MediaType;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
+use App\Services\Processing\MediaValidationService;
 use Facebook\WebDriver\Chrome\ChromeDevToolsDriver;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Laravel\Dusk\Browser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\DuskTestCase;
 
 class UploadRecordingTest extends DuskTestCase
@@ -282,6 +285,83 @@ class UploadRecordingTest extends DuskTestCase
         }, megabytes: 10);
     }
 
+    #[DataProvider('waysToGiveAFile')]
+    public function test_a_file_over_the_limit_is_refused_before_any_of_it_is_sent(string $way): void
+    {
+        $this->browseWithAudioFile(function (Browser $browser, string $uploadPath) use ($way): void {
+            $this->recordUploadRequests($browser);
+            $this->reportEveryFileAs($browser, $this->limitInBytes(MediaType::Audio) + 1);
+
+            // Twice, because the input must be empty again for the same file to be noticed.
+            foreach ([1, 2] as $attempt) {
+                $this->giveFile($browser, $way, $uploadPath);
+
+                $browser->waitForText('Your recording is too big.', 5)
+                    ->assertSeeIn('[data-oversized-file]', basename($uploadPath))
+                    ->assertSeeIn('[role="alert"]:has([data-oversized-file])', '100.00 MB')
+                    ->pause(1500);
+
+                $this->assertSame([], $browser->script('return window.uploadRequests;')[0], "Attempt {$attempt} sent something.");
+
+                $browser->assertMissing('@cancel-upload')
+                    ->assertDontSee('Uploading...')
+                    ->assertSee('Drop your file here')
+                    ->assertInputValue('#media-file', '')
+                    ->assertEnabled('#media-file')
+                    ->assertEnabled('#mediaType');
+            }
+
+            $this->reportEveryFileAs($browser, $this->limitInBytes(MediaType::Audio));
+            $this->giveFile($browser, $way, $uploadPath);
+
+            $browser->waitFor('@cancel-upload', 10)
+                ->waitUntil('window.uploadRequests.includes("file")', 10)
+                ->assertDontSee('Your recording is too big.')
+                ->click('@cancel-upload')
+                ->waitUntilMissing('@cancel-upload', 10);
+        });
+
+        $this->assertSame(0, MediaProcessingLog::query()->count());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function waysToGiveAFile(): array
+    {
+        return ['chosen' => ['chosen'], 'dropped' => ['dropped']];
+    }
+
+    public function test_the_size_limit_follows_the_media_type(): void
+    {
+        $this->browseWithAudioFile(function (Browser $browser, string $uploadPath): void {
+            $this->recordUploadRequests($browser);
+            $this->reportEveryFileAs($browser, $this->limitInBytes(MediaType::Audio) + 1);
+
+            $browser->attach('#media-file', $uploadPath)
+                ->waitForText('Your recording is too big.', 5)
+                ->select('#mediaType', 'video')
+                ->waitForText('Maximum file size: 1.00 GB', 10)
+                ->assertDontSee('Your recording is too big.')
+                ->attach('#media-file', $uploadPath)
+                ->waitFor('@cancel-upload', 10)
+                ->waitUntil('window.uploadRequests.includes("file")', 10)
+                ->click('@cancel-upload')
+                ->waitUntilMissing('@cancel-upload', 10)
+                ->select('#mediaType', 'audio')
+                ->waitForText('Maximum file size: 100.00 MB', 10)
+                ->script('window.uploadRequests = [];');
+
+            $browser->attach('#media-file', $uploadPath)
+                ->waitForText('Your recording is too big.', 5)
+                ->assertSeeIn('[role="alert"]:has([data-oversized-file])', '100.00 MB')
+                ->pause(1500)
+                ->assertMissing('@cancel-upload');
+
+            $this->assertSame([], $browser->script('return window.uploadRequests;')[0]);
+        });
+    }
+
     public function test_terminal_runs_hide_the_picker_but_a_validation_failure_keeps_it_available(): void
     {
         $admin = User::factory()->crockenhillAdmin()->create();
@@ -335,6 +415,56 @@ class UploadRecordingTest extends DuskTestCase
         } finally {
             @unlink($uploadPath);
         }
+    }
+
+    private function limitInBytes(MediaType $type): int
+    {
+        return app(MediaValidationService::class)->maxFileSizeBytes($type);
+    }
+
+    /**
+     * Makes the page see every file at this size, so that no test has to write a huge one.
+     */
+    private function reportEveryFileAs(Browser $browser, int $bytes): void
+    {
+        $browser->script("Object.defineProperty(File.prototype, 'size', { configurable: true, get: () => {$bytes} });");
+    }
+
+    /**
+     * Lists what the page sends for an upload: "start" asks for an address, and "file" is the recording,
+     * which is held back so that it can be seen in progress.
+     */
+    private function recordUploadRequests(Browser $browser): void
+    {
+        $browser->script(<<<'JS'
+            window.uploadRequests = [];
+            const send = window.fetch;
+            window.fetch = (...request) => {
+                if (String(request[1]?.body).includes('_startUpload')) {
+                    window.uploadRequests.push('start');
+                }
+
+                return send(...request);
+            };
+            XMLHttpRequest.prototype.send = () => window.uploadRequests.push('file');
+        JS);
+    }
+
+    private function giveFile(Browser $browser, string $way, string $path): void
+    {
+        if ($way === 'chosen') {
+            $browser->attach('#media-file', $path);
+
+            return;
+        }
+
+        $name = basename($path);
+        $browser->script(<<<JS
+            const files = new DataTransfer();
+            files.items.add(new File(['audio-data'], '{$name}', { type: 'audio/mpeg' }));
+            document.querySelector('#media-file').parentElement
+                .dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: files }));
+        JS);
     }
 
     /**
