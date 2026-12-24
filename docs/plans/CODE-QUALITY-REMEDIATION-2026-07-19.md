@@ -215,7 +215,7 @@ a required `string` parameter. Verified callers all pass it explicitly
 (`MatchSongsFromTranscript:488`, `TranscribeSpeechSegments:214`, `TranscribeAudio:74`) — re-grep
 `-e "transcribe("` before editing. Update any test that relied on the default.
 
-### 2.6 `Sermon::$fillable` stale comments (F2.2)
+### 2.6 `Sermon::$fillable` stale comments (F2.2) — **DONE 2026-12-24**
 
 `app/Models/Sermon.php` lines ~118–154: delete the historical comments of the form
 `// Renamed from 'filename' for consistency` and similar migration narration. Keep any comment
