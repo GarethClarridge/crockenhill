@@ -9,13 +9,11 @@ use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\ServiceSection;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Sermon\SermonExtractionPlanResolver;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Where the next cut of a sermon's, talk's or song's output would put its start and end, and whether
  * each operator edge ({@see OutputEdgeAnswers}) is placed or refused: the plan the cut would
- * follow, resolved read only. Planning recomposes the sermon and writes it on the run, so it runs
- * in a transaction that is rolled back. Nothing is cut, queued or recorded.
+ * follow. Planning writes nothing, so nothing is cut, queued or recorded.
  */
 class OutputEdgeCheck
 {
@@ -50,14 +48,10 @@ class OutputEdgeCheck
             return ['segments' => $planned['segments'], 'audit' => $planned['metadata']['cue_edge_widening'] ?? [], 'reason' => is_string($reason) ? $reason : null];
         };
 
-        DB::beginTransaction();
-
         try {
             $result = $context === null ? $plan() : $this->contexts->within($context, $plan);
         } catch (OutputEdgeTimingsMissing) {
             $result = null;
-        } finally {
-            DB::rollBack();
         }
 
         $edges = [];

@@ -133,8 +133,7 @@ abstract class RuledEndingsTestCase extends TestCase
     /** @return array<string, mixed> */
     protected function planForRuling(MediaProcessingLog $log, ?int $sectionId): array
     {
-        // Sermon composition writes metadata and section review flags. Roll those writes back
-        // before another output is planned, while retaining the expensive fixture rebuild.
+        // Planning writes nothing; should a change to it ever write, one output's plan must not alter the next.
         $connection = $log->getConnection();
         $connection->beginTransaction();
         try {

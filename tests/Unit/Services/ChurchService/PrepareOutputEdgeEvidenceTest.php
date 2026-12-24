@@ -279,7 +279,7 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         $deadFeed = Mockery::mock(DeadFeedExcision::class);
         $deadFeed->shouldReceive('prepare')->once();
         $resolver = Mockery::mock(SermonExtractionPlanResolver::class)->makePartial();
-        $resolver->shouldReceive('compose')->andReturn(['selected_section_ids' => []]);
+        $resolver->shouldReceive('persistComposition')->andReturn(['selected_section_ids' => []]);
         $introductionCheck = Mockery::mock(SermonSongIntroductionCheck::class);
         $introductionCheck->shouldReceive('prepare')->andReturn([]);
         $introductionCheck->shouldReceive('innerParts')->andReturn([]);
@@ -313,7 +313,7 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
     private function captureSpans(MediaProcessingLog $run, SermonExtractionPlanResolver $resolver, array $composition, CueSafeExtractionPlan $cutPlans, DeadFeedExcision $deadFeed): array
     {
         $preparedResolver = $resolver instanceof MockInterface ? $resolver : Mockery::mock($resolver)->makePartial();
-        $preparedResolver->shouldReceive('compose')->once()->with($run)->andReturn($composition);
+        $preparedResolver->shouldReceive('persistComposition')->once()->with($run)->andReturn($composition);
         $introductionCheck = Mockery::mock(SermonSongIntroductionCheck::class);
         $introductionCheck->shouldReceive('prepare')->andReturn([]);
         $introductionCheck->shouldReceive('innerParts')->andReturn([]);

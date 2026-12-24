@@ -40,7 +40,7 @@ class PrepareOutputEdgeEvidence
     public function prepare(MediaProcessingLog $run): array
     {
         $this->deadFeedExcision->prepare($run, $this->storage);
-        $composition = $this->resolver->compose($run);
+        $composition = $this->resolver->persistComposition($run);
         $spans = [];
         foreach ($run->serviceSections()->orderBy('start_time')->get() as $section) {
             if (in_array($section->id, $composition['selected_section_ids'], true)
@@ -171,7 +171,7 @@ class PrepareOutputEdgeEvidence
         // Asked of the cuts the decoded words place, so only once they are decoded.
         $summary['sentence_check'] = $this->sentenceCheck->prepare($run, $composition['selected_section_ids'], $composition['introduction'] ?? null);
         $run->refresh();
-        $this->resolver->compose($run);
+        $this->resolver->persistComposition($run);
         $summary['join_check'] = $this->recordJoinCheck($run);
 
         return $summary;
@@ -227,7 +227,7 @@ class PrepareOutputEdgeEvidence
         $joins = app(JoinSpeechEvidence::class);
 
         try {
-            $plan = $this->resolver->resolve($run, persist: false);
+            $plan = $this->resolver->resolve($run);
             $segments = JoinSpeechEvidence::withSplitsRestored($plan['segments'], $plan['metadata']['cue_edge_widening'] ?? []);
             $unmeasured = array_any(JoinSpeechEvidence::joins($segments), static fn (array $join): bool => $join['touching']
                 && $joins->recordedJoinAt($run, $join['end']) === null);

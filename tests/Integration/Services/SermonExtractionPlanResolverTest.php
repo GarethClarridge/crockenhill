@@ -22,7 +22,9 @@ use App\Services\ChurchService\Structure\TranscriptCueBoundaries;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use App\Support\SermonAutoExtractionPolicy;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use Mockery\MockInterface;
@@ -44,6 +46,25 @@ class SermonExtractionPlanResolverTest extends TestCase
         parent::setUp();
 
         $this->resolver = app(SermonExtractionPlanResolver::class);
+    }
+
+    #[Test]
+    public function planning_a_sermons_cut_writes_nothing(): void
+    {
+        $log = $this->logWithSermon(100, 200);
+        $writes = [];
+        DB::listen(static function (QueryExecuted $query) use (&$writes): void {
+            if (preg_match('/^\s*(insert|update|delete|replace)\b/i', $query->sql) === 1) {
+                $writes[] = $query->sql;
+            }
+        });
+
+        $plan = $this->resolver->resolve($log->fresh());
+        $this->resolver->hasAutoExtractableSermonSection($log->fresh());
+
+        $this->assertNotSame([], $plan['segments']);
+        $this->assertSame([], $writes);
+        $this->assertArrayNotHasKey('sermon_composition', $log->fresh()->processing_metadata->raw ?? []);
     }
 
     #[Test]
@@ -713,7 +734,7 @@ class SermonExtractionPlanResolverTest extends TestCase
         Storage::fake('local');
         [$log] = $this->reviewedReadingSelection();
         $legacy = $this->makeLegacyReview($log);
-        $this->assertSame('operator_review', $this->resolver->compose($log->fresh())['selection_source']);
+        $this->assertSame('operator_review', $this->resolver->persistComposition($log->fresh())['selection_source']);
         $upgraded = $log->fresh()->processing_metadata->raw['sermon_composition_review'];
         $this->assertSame(2, $upgraded['identity_version'] ?? null);
         $this->assertSame($legacy, array_intersect_key($upgraded, $legacy));
@@ -850,6 +871,7 @@ class SermonExtractionPlanResolverTest extends TestCase
         $selection = array_map(static fn (ServiceSection $part): int => $part->id, $parts);
         $this->resolver->reviewComposition($log, $selection, $this->resolver->compose($log)['input_identity'], 1);
         $this->makeLegacyReview($log);
+        $this->resolver->bankLegacyReview($log->fresh());
         $before = $this->resolver->resolve($log->fresh());
         $this->assertCount(3, $before['segments']);
 
@@ -883,6 +905,7 @@ class SermonExtractionPlanResolverTest extends TestCase
         $selection = [$reading->id, $sermon->id];
         $this->resolver->reviewComposition($log, $selection, $this->resolver->compose($log)['input_identity'], 1);
         $this->makeLegacyReview($log);
+        $this->resolver->bankLegacyReview($log->fresh());
         $before = $this->resolver->resolve($log->fresh());
 
         $replacements = $this->replaceSectionIds($log);
@@ -965,7 +988,7 @@ class SermonExtractionPlanResolverTest extends TestCase
         $this->resolver->reviewComposition($log, [$reading->id, $sermon->id], $composition['input_identity'], 1);
         if ($legacy) {
             $oldReview = $this->makeLegacyReview($log);
-            $this->resolver->compose($log->fresh());
+            $this->resolver->bankLegacyReview($log->fresh());
             $this->assertSame($oldReview['answered_risks'], $log->fresh()->processing_metadata->raw['sermon_composition_review']['answered_risks']);
         }
 
@@ -1425,7 +1448,7 @@ class SermonExtractionPlanResolverTest extends TestCase
         $sermon = $log->serviceSections()->sole();
         $sermon->update(['metadata' => ['confidence_level' => 'high', 'sermon_reference' => 'Matthew 5:13-16']]);
         $reading = $this->reading($log, 1, 1683.99, 1818.86, reference: 'Matthew 5:13-16; John 8:12-18');
-        $this->resolver->compose($log);
+        $this->resolver->persistComposition($log);
         $log->writeProcessingMetadata(static function (array $metadata) use ($sermon): array {
             $metadata['sermon_composition'] = [...$metadata['sermon_composition'], 'selected_section_ids' => [$sermon->id], 'bible_section_id' => null];
 
