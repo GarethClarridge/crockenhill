@@ -222,7 +222,11 @@ a required `string` parameter. Verified callers all pass it explicitly
 stating a *current* constraint (e.g. the integer-bounding security comment in
 `validationRules()` stays).
 
-### 2.7 `GoogleCalendarSyncService` ignore identifiers (F1.3, minimal form)
+### 2.7 `GoogleCalendarSyncService` ignore identifiers (F1.3, minimal form) — **DONE 2026-12-24**
+
+> **Completion note.** All 12 were still needed: 11 `property.notFound`, one `if.alwaysTrue`. They
+> use `@phpstan-ignore <identifier> (<reason>)`, not the `-next-line` form below: PHPStan treats an
+> identifier after `@phpstan-ignore-next-line` as a comment and still hides every error there.
 
 `app/Services/Calendar/GoogleCalendarSyncService.php` has 12 bare
 `/** @phpstan-ignore-next-line */` comments (lines ~57–191). For each, run phpstan without the
