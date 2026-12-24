@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\WithCachedConfig;
 use Illuminate\Foundation\Testing\WithCachedEvents;
 use Illuminate\Foundation\Testing\WithCachedRoutes;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 
 abstract class TestCase extends BaseTestCase
@@ -30,6 +31,8 @@ abstract class TestCase extends BaseTestCase
     private const TEST_OPENAI_BASE_URI = 'http://127.0.0.1:1/v1';
 
     private static bool $viewCacheCleared = false;
+
+    private static bool $publicDiskCreated = false;
 
     /**
      * Never true in a test class: Laravel seeds only when that class is the first to touch a
@@ -67,6 +70,15 @@ abstract class TestCase extends BaseTestCase
         if (! self::$viewCacheCleared) {
             $this->artisan('view:clear');
             self::$viewCacheCleared = true;
+        }
+
+        // A fresh checkout has no public disk folder, which the app reads as a
+        // detached media volume (TalkSpeakerService) even when a test fakes the
+        // disk. Production's image creates it. Forced, so parallel workers
+        // creating it together do not fail.
+        if (! self::$publicDiskCreated) {
+            File::makeDirectory(storage_path('app/public'), 0755, true, true);
+            self::$publicDiskCreated = true;
         }
 
         $this->app->forgetInstance(SermonRepository::class);

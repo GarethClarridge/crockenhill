@@ -40,6 +40,8 @@ The deployment duration includes preparation and checks. Actual visitor downtime
 **Built 2026-12-17.** The deploy job's first step compares `github.sha` with `git ls-remote` on
 the `master` tip, inside the shared `production` lock. A superseded commit skips every remote
 step. A lookup error, or a run from any other ref, fails the job. The rehearsal is owed.
+Since 2026-12-24 the same check also runs before the lock, so an outdated run no longer joins the queue
+and cancels the newest one ([#1454](https://github.com/GarethClarridge/crockenhill/issues/1454)).
 
 - [x] Inside the shared production lock, before any remote writes, compare the candidate
   SHA with the current remote master tip. Skip superseded pushes, fail on lookup errors

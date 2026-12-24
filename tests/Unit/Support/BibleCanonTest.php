@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Support;
 
 use App\Support\BibleCanon;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use TechWilk\BibleVerseParser\BiblePassageParser;
 use Tests\TestCase;
@@ -104,6 +105,25 @@ class BibleCanonTest extends TestCase
 
         $this->assertNull($filters['book']);
         $this->assertNull($filters['series']);
+    }
+
+    #[Test]
+    #[DataProvider('unusableArchiveFilters')]
+    public function it_leaves_out_archive_filters_that_cannot_be_used(mixed $unusable): void
+    {
+        $this->assertSame(
+            ['book' => null, 'chapter' => null, 'preacherId' => null, 'series' => null],
+            $this->bibleCanon->normalizeArchiveFilters($unusable, $unusable, $unusable, $unusable),
+        );
+        $this->assertNull($this->bibleCanon->normalizeArchiveFilters('John', $unusable, null, null)['chapter']);
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function unusableArchiveFilters(): iterable
+    {
+        yield 'emoji' => ['🙏'];
+        yield 'broken text' => ["\xFF"];
+        yield 'list' => [['3']];
     }
 
     #[Test]
