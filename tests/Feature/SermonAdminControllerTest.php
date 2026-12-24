@@ -89,12 +89,8 @@ class SermonAdminControllerTest extends TestCase
     }
 
     #[Test]
-    public function legacy_upload_url_redirects_to_the_services_upload_recording_page(): void
+    public function the_upload_recording_page_opens_for_an_admin(): void
     {
-        $this->actingAs($this->admin)
-            ->get('/admin/sermon-upload')
-            ->assertRedirect('/admin/services/upload-recording');
-
         $this->actingAs($this->admin)
             ->get(route('admin.services.upload-recording'))
             ->assertStatus(200)

@@ -134,20 +134,18 @@ class SermonSeeder extends Seeder
 
     private function seedSermonWithReading(?Preacher $preacher): void
     {
-        // Only create the processing context if it doesn't already exist.
-        $processingLog = MediaProcessingLog::where('processing_id', 'seed-prodigal-son-processing')->first();
-
-        if (! $processingLog) {
-            $processingLog = MediaProcessingLog::create([
-                'processing_id' => 'seed-prodigal-son-processing',
+        // No recording is supplied with the sample data, so the run must not claim to have made one.
+        $processingLog = MediaProcessingLog::updateOrCreate(
+            ['processing_id' => 'seed-prodigal-son-processing'],
+            [
                 'processing_type' => MediaType::Livestream,
                 'original_filename' => '2024-11-24-morning-service.mp4',
-                'status' => ProcessingStatus::Completed,
-                'current_step' => 'completed',
-                'sermon_id' => null,
-                'audio_file_path' => 'sermons/seed/2024-11-24.mp3',
-            ]);
-        }
+                'status' => ProcessingStatus::Failed,
+                'current_step' => 'extracting_sermon',
+                'error_message' => 'Sample data: no recording is supplied for this service.',
+                'audio_file_path' => null,
+            ]
+        );
 
         $sermon = Sermon::updateOrCreate(
             ['slug' => 'the-prodigal-son'],

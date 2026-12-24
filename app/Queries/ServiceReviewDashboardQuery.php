@@ -292,39 +292,6 @@ class ServiceReviewDashboardQuery
     }
 
     /**
-     * Pending sections scoped to a service via ChurchServiceRunMatcher's
-     * three match paths (contract C2), so batch approval covers exactly the
-     * sections the workbench counts — including repaired runs matched only
-     * through fallback processing ids.
-     *
-     * @return EloquentCollection<int, ServiceSection>
-     */
-    public function pendingPublicationSectionsForService(ChurchService $service): EloquentCollection
-    {
-        $fallbackProcessingIds = $this->runMatcher->fallbackProcessingIdsForService($service);
-
-        return ServiceSection::query()
-            ->with([
-                'processingLog:id,processing_id,extracted_date,extracted_service,processing_metadata,church_service_id',
-                'processingLog.churchService:id,date,service,needs_review',
-                'churchServiceItem:id,church_service_id,title,song_id,type',
-                'churchServiceItem.churchService:id,date,service,needs_review',
-            ])
-            ->where('publication_status', ServiceSectionPublicationStatus::PendingApproval->value)
-            ->whereDoesntHave('processingLog', fn (Builder $query): Builder => $query->whereNotNull('superseded_at'))
-            ->where(function (Builder $query) use ($service, $fallbackProcessingIds): void {
-                $query->whereIn('media_processing_log_id', MediaProcessingLog::query()
-                    ->select('id')
-                    ->notSuperseded()
-                    ->tap(fn ($query) => $this->runMatcher->applyMatchClauses($query, $service, $fallbackProcessingIds)))
-                    ->orWhereHas('churchServiceItem', fn (Builder $query): Builder => $query->where('church_service_id', $service->id));
-            })
-            ->orderBy('section_order')
-            ->orderBy('id')
-            ->get();
-    }
-
-    /**
      * Review-candidate sections scoped to a service via the same run/item
      * matching paths used by the workbench and batch publication actions.
      *

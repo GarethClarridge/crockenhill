@@ -11,14 +11,18 @@ use App\Data\OosSemanticAnnotationResult;
 use App\Data\OosSemanticFinding;
 use App\Exceptions\OosSemanticResponseTruncatedException;
 use App\Support\OpenAiChatPayload;
+use App\Support\OpenAiFlexFallback;
 use App\Support\OpenAiTransientFailure;
 use App\Support\OpenAiUsageLogger;
 use OpenAI\Contracts\ClientContract;
+use OpenAI\Responses\Chat\CreateResponse;
 use RuntimeException;
 use Throwable;
 
 class OpenAiOosSemanticRepairer implements OosSemanticRepairer
 {
+    private const Operation = 'oos_semantic_annotation_repair';
+
     public function __construct(
         private readonly ClientContract $client,
         private readonly OosSemanticAnnotationSchema $schema,
@@ -67,32 +71,37 @@ class OpenAiOosSemanticRepairer implements OosSemanticRepairer
         $model = (string) config('service-tracking.email_parsing.semantic.model', 'gpt-5.6-terra');
         $effort = (string) config('service-tracking.email_parsing.semantic.reasoning_effort', 'low');
         $startedAt = microtime(true);
-        $response = $this->client->chat()->create(OpenAiChatPayload::forModel([
-            'model' => $model,
-            'messages' => [
-                [
-                    'role' => 'system',
-                    'content' => 'Repair only the supplied line annotations. Return every named line key and no other key. Preserve fields that do not need the permitted local correction.',
+        $tiered = OpenAiFlexFallback::send(
+            OpenAiChatPayload::forModel([
+                'model' => $model,
+                'messages' => [
+                    [
+                        'role' => 'system',
+                        'content' => 'Repair only the supplied line annotations. Return every named line key and no other key. Preserve fields that do not need the permitted local correction.',
+                    ],
+                    [
+                        'role' => 'user',
+                        'content' => $this->userPrompt($source, $annotations, $findings, $lineIds),
+                    ],
                 ],
-                [
-                    'role' => 'user',
-                    'content' => $this->userPrompt($source, $annotations, $findings, $lineIds),
+                'service_tier' => config('openai.service_tier'),
+                'response_format' => [
+                    'type' => 'json_schema',
+                    'json_schema' => [
+                        'name' => 'oos_semantic_annotation_patch',
+                        'strict' => true,
+                        'schema' => $this->patchSchema($source, $lineIds),
+                    ],
                 ],
-            ],
-            'service_tier' => config('openai.service_tier'),
-            'response_format' => [
-                'type' => 'json_schema',
-                'json_schema' => [
-                    'name' => 'oos_semantic_annotation_patch',
-                    'strict' => true,
-                    'schema' => $this->patchSchema($source, $lineIds),
-                ],
-            ],
-            'temperature' => 0.1,
-            'max_completion_tokens' => (int) config('service-tracking.email_parsing.semantic.repair_max_completion_tokens', 3000),
-        ], reasoningEffort: $effort));
+                'temperature' => 0.1,
+                'max_completion_tokens' => (int) config('service-tracking.email_parsing.semantic.repair_max_completion_tokens', 3000),
+            ], reasoningEffort: $effort),
+            fn (array $payload): CreateResponse => $this->client->chat()->create($payload),
+            self::Operation,
+        );
+        $response = $tiered->response;
 
-        OpenAiUsageLogger::log($response, 'oos_semantic_annotation_repair', $model, requestedReasoningEffort: $effort);
+        OpenAiUsageLogger::log($response, self::Operation, $model, requestedReasoningEffort: $effort, serviceTier: $tiered->serviceTier);
         $content = $response->choices[0]->message->content ?? null;
 
         if (($response->choices[0]->finishReason ?? null) === 'length') {
@@ -137,6 +146,7 @@ class OpenAiOosSemanticRepairer implements OosSemanticRepairer
         return new OosSemanticAnnotationPatch($replacements, [
             'attempt' => $attempt,
             'returned_model' => $response->model,
+            'service_tier' => $tiered->serviceTier,
             'latency_ms' => (int) round((microtime(true) - $startedAt) * 1000),
             'usage' => $usage === null ? null : [
                 'input_tokens' => $usage->promptTokens,

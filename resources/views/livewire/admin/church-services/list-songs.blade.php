@@ -9,7 +9,7 @@
     </x-slot:actions>
 
     <x-slot:filters>
-        <x-admin.filter-bar loading-target="search, serviceFilter, dateFrom, dateTo, resetFilters">
+        <x-admin.filter-bar loading-target="search, serviceFilter, familiarityFilter, dateFrom, dateTo, resetFilters">
             <x-input
                 placeholder="Search title, canonical key, author, alternate title, CCLI..."
                 wire:model.live.debounce="search"
@@ -22,6 +22,12 @@
                 placeholder="Service"
                 wire:model.live="serviceFilter"
                 :options="collect($services)->map(fn($service) => ['id' => $service->value, 'name' => $service->label()])->toArray()"
+                class="w-44" />
+
+            <x-select
+                placeholder="Familiarity"
+                wire:model.live="familiarityFilter"
+                :options="collect($familiarities)->map(fn($familiarity) => ['id' => $familiarity->value, 'name' => $familiarity->label()])->toArray()"
                 class="w-44" />
 
             <div class="flex items-center gap-2">
@@ -73,9 +79,11 @@
         </thead>
         <tbody class="divide-y divide-gray-200 bg-white">
             @forelse($songs as $song)
+                @php $songFamiliarity = \App\Enums\SongFamiliarity::fromCounts((int) $song->recent_uses, (int) $song->known_uses); @endphp
                 <tr class="hover:bg-gray-50">
                     <td class="px-4 py-3">
                         <a href="{{ route('admin.services.songs.show', $song) }}" wire:navigate class="font-medium hover:text-cbc-teal">{{ $song->title }}</a>
+                        <x-badge :variant="$songFamiliarity->badgeVariant()" :title="$songFamiliarity->description()" class="ml-1 whitespace-nowrap">{{ $songFamiliarity->label() }}</x-badge>
                         @if($song->alternate_title)
                             <p class="text-xs text-gray-500">Alt: {{ $song->alternate_title }}</p>
                         @endif

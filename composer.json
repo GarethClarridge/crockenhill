@@ -44,7 +44,6 @@
         "larastan/larastan": "^3.13.1",
         "laravel/boost": "^2.1",
         "laravel/dusk": "^8.3",
-        "laravel/pail": "^1.2",
         "laravel/pint": "^1.23",
         "laravel/sail": "^1.43",
         "mockery/mockery": "^1.6",

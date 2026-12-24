@@ -30,6 +30,7 @@ use App\Enums\ServiceSectionPublicationStatus;
 use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\StoreSermonVideo;
 use App\Services\HistoricMedia\ConcatenatedSourceRestage;
+use App\Services\HistoricMedia\HistoricProcessingMetadataSerializer;
 use App\Services\HistoricMedia\HistoricReviewSourceReclaimer;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\HistoricMedia\HistoricStagingGuard;
@@ -1174,6 +1175,18 @@ class MediaProcessingLog extends Model
         return is_array($context) ? HistoricStagingContext::fromArray($context) : null;
     }
 
+    /**
+     * Whether this run was imported from a historic bundle rather than processed here.
+     *
+     * Both belong to an import operation, but a bundle leaves the staging context behind
+     * ({@see HistoricProcessingMetadataSerializer}). An imported run's files stay in quarantine
+     * until its signed release publishes them.
+     */
+    public function isImportedFromHistoricBundle(): bool
+    {
+        return $this->historic_import_operation_id !== null && $this->historicStagingContext() === null;
+    }
+
     public function isDegradedCompletion(): bool
     {
         return $this->is_degraded_completion;
@@ -2078,6 +2091,16 @@ class MediaProcessingLog extends Model
         $sermonId = data_get($this->processing_metadata?->toArray() ?? [], 'sermon_adopted.sermon_id');
 
         return is_int($sermonId) ? Sermon::query()->find($sermonId) : null;
+    }
+
+    /**
+     * Whether this run ends without a sermon of its own: its service held none, or it adopted the
+     * one a better recording holds.
+     */
+    public function makesNoSermonOfItsOwn(): bool
+    {
+        return $this->assertedSermonAbsence() instanceof ServiceSermonAbsence
+            || ($this->sermon_id === null && $this->adoptedSermon() instanceof Sermon);
     }
 
     /**

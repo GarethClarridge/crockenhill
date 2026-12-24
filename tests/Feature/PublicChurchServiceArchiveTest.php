@@ -63,6 +63,16 @@ class PublicChurchServiceArchiveTest extends TestCase
     }
 
     #[Test]
+    public function a_page_number_no_list_could_reach_opens_the_first_page(): void
+    {
+        [$service] = $this->processedService();
+
+        $this->get(route('church.services.index', ['page' => PHP_INT_MAX]))
+            ->assertOk()
+            ->assertSee($this->showUrl($service));
+    }
+
+    #[Test]
     public function unverified_users_must_verify_before_viewing_services(): void
     {
         [$service] = $this->processedService();

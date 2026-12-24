@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Data\SermonCreationOptions;
+use App\Data\ServiceSermonAbsence;
 use App\Enums\ProcessingStep;
 use App\Models\HistoricImportNestedJob;
 use App\Models\MediaProcessingLog;
@@ -54,7 +55,7 @@ class SubmitToProcessing implements ShouldQueue
                 'audio_path' => $this->processingLog->audio_file_path,
             ]);
 
-            if ($this->concludeWithAdoptedSermon()) {
+            if ($this->concludeWithoutSermon() || $this->concludeWithAdoptedSermon()) {
                 return;
             }
 
@@ -239,6 +240,26 @@ class SubmitToProcessing implements ShouldQueue
     }
 
     /**
+     * A run of a service with no sermon never comes here from extraction, but a retry can bring it:
+     * a cleanup that refused to run leaves its run at this step. It ends as extraction ends it.
+     */
+    private function concludeWithoutSermon(): bool
+    {
+        if (! $this->processingLog->assertedSermonAbsence() instanceof ServiceSermonAbsence) {
+            return false;
+        }
+
+        Log::info('Sermon creation skipped: the detected structure asserts this service held no sermon', [
+            'processing_id' => $this->processingLog->processing_id,
+        ]);
+
+        $this->chained = [];
+        app(ProcessingRunOrchestrator::class)->concludeWithoutOwnSermon($this->processingLog);
+
+        return true;
+    }
+
+    /**
      * A run resumed here after its cut (894) meets the better recording's sermon at creation
      * rather than extraction: it adopts that sermon as {@see ExtractSermon} would, instead of
      * failing on its custody, and its cut is left for cleanup.
@@ -262,7 +283,7 @@ class SubmitToProcessing implements ShouldQueue
         ]);
 
         $this->chained = [];
-        app(ProcessingRunOrchestrator::class)->concludeWithAdoptedSermon($this->processingLog);
+        app(ProcessingRunOrchestrator::class)->concludeWithoutOwnSermon($this->processingLog);
 
         return true;
     }

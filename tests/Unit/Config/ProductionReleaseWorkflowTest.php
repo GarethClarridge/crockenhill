@@ -193,8 +193,39 @@ class ProductionReleaseWorkflowTest extends TestCase
         $this->assertSame('candidate', $deploy['steps'][1]['id'] ?? null);
     }
 
+    /**
+     * Pull requests merged together once moved `latest` back to an older commit three times (issue 1498).
+     * The queue keeps a newer commit from tagging between this one's check and its tag.
+     */
+    #[Test]
+    public function an_outdated_commit_cannot_move_latest(): void
+    {
+        $promote = $this->workflow('deploy')['jobs']['promote-latest'];
+
+        // First check: an outdated commit never joins the queue, where it could cancel the newest one.
+        $this->assertContains('newest-commit', $promote['needs']);
+        $this->assertSame("needs.newest-commit.outputs.current == 'true'", $promote['if'] ?? null);
+        $this->assertSame(['group' => 'latest-tag', 'cancel-in-progress' => false], $promote['concurrency'] ?? null);
+
+        // Second check: inside the queue, for a newer commit that arrived meanwhile or a re-run of an old job.
+        $steps = array_column($promote['steps'], null, 'name');
+        $check = $steps['Confirm the candidate is the master tip'] ?? [];
+        $tag = $steps['Point latest at the tested digest'];
+        $names = array_keys($steps);
+
+        $this->assertSame('candidate', $check['id'] ?? null);
+        $this->assertSame("steps.candidate.outputs.current == 'true'", $tag['if'] ?? null);
+        $this->assertLessThan(array_search($tag['name'], $names, true), array_search($check['name'], $names, true));
+
+        // Reading the tip needs the checkout, and nothing else in the workflow may move the tag.
+        $this->assertStringStartsWith('actions/checkout@', $promote['steps'][0]['uses'] ?? '');
+        $this->assertSame('read', $promote['permissions']['contents'] ?? null);
+        $this->assertSame(1, substr_count((string) file_get_contents($this->path('.github/workflows/deploy.yml')), ':latest"'));
+    }
+
     #[Test]
     #[TestWith(['newest-commit'])]
+    #[TestWith(['promote-latest'])]
     #[TestWith(['deploy'])]
     public function each_check_lets_only_the_newest_master_commit_through(string $job): void
     {

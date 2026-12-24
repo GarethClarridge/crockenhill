@@ -27,7 +27,6 @@
       <url>{{ $metadata['image'] }}</url>
     </image>
     <itunes:image href="{{ $metadata['image'] }}" />
-    <itunes:new-feed-url>{{ $metadata['feed_url'] }}</itunes:new-feed-url>
     <language>{{ $metadata['language'] }}</language>
     <pubDate>{{ now()->toRfc2822String() }}</pubDate>
     <podcast:locked>no</podcast:locked>

@@ -69,29 +69,6 @@ class PageListCacheTest extends TestCase
                 'Cached page collection must not carry a loaded media relation.',
             );
         }
-    }
 
-    #[Test]
-    public function get_links_for_area_slugs_does_not_eager_load_media_into_cache(): void
-    {
-        $page = Page::factory()->create([
-            'area' => PageArea::Community,
-            'admin' => 'no',
-        ]);
-
-        $links = $this->repository->getLinksForAreaSlugs(
-            PageArea::Community,
-            [$page->slug],
-            'page_links_test_'.$page->id,
-        );
-
-        $this->assertNotEmpty($links);
-        foreach ($links as $candidate) {
-            $this->assertArrayNotHasKey(
-                'media',
-                $candidate->getRelations(),
-                'Cached page collection must not carry a loaded media relation.',
-            );
-        }
     }
 }

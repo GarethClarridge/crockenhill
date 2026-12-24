@@ -119,39 +119,6 @@ class ScriptureReferenceResolver
     }
 
     /**
-     * Whether any reading named on one side agrees with any named on the other.
-     *
-     * A source rarely records its reference in a single field. OpenLP writes the
-     * canonical reference to the item title and a copyright-laden header to
-     * source_title — "Luke 15:1-32 New International Version (Anglicised),
-     * Copyright line" — and only one of the two parses at all. Trying every
-     * pairing lets whichever field carries a reference speak for the item.
-     *
-     * @param  list<string|null>  $left
-     * @param  list<string|null>  $right
-     */
-    public function anyReferencesAgree(array $left, array $right): bool
-    {
-        foreach ($left as $leftReference) {
-            if (! is_string($leftReference) || trim($leftReference) === '') {
-                continue;
-            }
-
-            foreach ($right as $rightReference) {
-                if (! is_string($rightReference) || trim($rightReference) === '') {
-                    continue;
-                }
-
-                if ($this->referencesAgree($leftReference, $rightReference)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * Whether every passage of the inner reference lies wholly inside one passage of the outer.
      *
      * A reading often carries more than the sermon expounds ("Jonah 1:17, 2:1-10" read, "Jonah
@@ -491,6 +458,7 @@ class ScriptureReferenceResolver
         } catch (\Throwable) {
             return [];
         }
+
     }
 
     /**

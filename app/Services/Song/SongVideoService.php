@@ -14,10 +14,8 @@ use App\Models\SongVideo;
 use App\Services\ChurchService\Structure\SongMusicalIntroduction;
 use App\Services\HistoricMedia\HistoricStagingUrlGuard;
 use App\Support\MediaAssetPath;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 /**
  * Service for managing the lifecycle of song video recordings.
@@ -108,37 +106,7 @@ class SongVideoService
         if ($sectionId !== null) {
             $this->resetLinkedSectionForReExtraction($sectionId);
         }
-    }
 
-    /**
-     * Create a new song video from a manual file upload.
-     *
-     * @param  Song  $song  The song the video belongs to
-     * @param  UploadedFile  $file  The uploaded video file
-     * @return SongVideo The newly created video record
-     */
-    public function createFromUpload(Song $song, UploadedFile $file): SongVideo
-    {
-        $storagePath = 'sermons/songs/'.$song->id.'/'.Str::ulid()->toBase32().'.mp4';
-
-        $disk = $this->storageDisk();
-        $stored = Storage::disk($disk)->putFileAs(
-            dirname($storagePath),
-            $file,
-            basename($storagePath),
-            ['visibility' => 'private'],
-        );
-
-        if ($stored === false) {
-            throw new \RuntimeException('Unable to store private song video');
-        }
-
-        return SongVideo::query()->create([
-            'song_id' => $song->id,
-            'video_file_path' => $storagePath,
-            'asset_disk' => $disk,
-            'is_featured' => false,
-        ]);
     }
 
     /**

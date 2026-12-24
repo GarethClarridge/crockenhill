@@ -93,6 +93,11 @@
             </x-card>
 
             <x-card heading="Recent usage">
+                <div class="mb-4 flex flex-wrap items-center gap-2">
+                    <x-badge :variant="$familiarity->badgeVariant()">{{ $familiarity->label() }}</x-badge>
+                    <p class="text-sm text-gray-600">{{ $familiarity->description() }}</p>
+                </div>
+
                 @if($usageByYear !== [])
                     <p class="text-sm text-gray-500">Usage by Year</p>
                     <div

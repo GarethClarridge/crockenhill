@@ -90,23 +90,6 @@ class SaveSermonDetails
         $this->afterReferenceSave($sermon, $referenceChanged, $newReference);
     }
 
-    /** Apply a hand-ruled reference and disclosure without re-ruling the rest of the editor form. */
-    public function correctReference(Sermon $sermon, ?string $reference, bool $partialRecording): void
-    {
-        $changed = $sermon->reference !== $reference;
-        $sermon->update([
-            ...$this->referenceUpdates($sermon, $reference, $partialRecording),
-            'reference_provenance' => SermonReferenceProvenance::Curated,
-        ]);
-        Log::warning('Sermon reference corrected by admin', $this->sanitizeArrayForLog([
-            'admin_id' => auth()->id(),
-            'sermon_id' => $sermon->id,
-            'reference' => $sermon->reference,
-            'partial_recording' => $sermon->partial_recording,
-        ]));
-        $this->afterReferenceSave($sermon, $changed, $reference);
-    }
-
     /** @return array{reference: ?string, reference_provenance: ?SermonReferenceProvenance, scripture_passage_id: ?int, partial_recording: bool, recording_metadata?: array<string, mixed>} */
     private function referenceUpdates(Sermon $sermon, ?string $reference, bool $partialRecording): array
     {
@@ -156,5 +139,6 @@ class SaveSermonDetails
         if ($referenceChanged && $run instanceof MediaProcessingLog) {
             ($this->flagPublishedReferenceContradiction)($run);
         }
+
     }
 }

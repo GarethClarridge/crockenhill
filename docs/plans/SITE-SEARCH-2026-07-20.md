@@ -1,9 +1,9 @@
 # Site search — keyword discovery
 
-> **Status (2026-12-23): Delivery 1 is built**
+> **Status (2026-12-24): Both deliveries are built. Delivery 1 was first**
 > ([#1411](https://github.com/GarethClarridge/crockenhill/issues/1411)). Delivery 2
-> ([#1412](https://github.com/GarethClarridge/crockenhill/issues/1412)) has not started: deliver the
-> site-wide page and its navigation entry together as one complete feature. No Scout, external search
+> ([#1412](https://github.com/GarethClarridge/crockenhill/issues/1412)) was built on 2026-12-24: the
+> site-wide page and its navigation entry, together. No Scout, external search
 > engine, AI call, transcript search, or new dependency is required.
 >
 > **Path change (noted 2026-12-22):** the sermon archive moved to `/christ/talks` in September 2026, and
