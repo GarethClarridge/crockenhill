@@ -50,6 +50,8 @@ class CreatePreacher extends Component
      */
     public function save(): void
     {
+        $this->authorizeAdmin();
+
         $validated = $this->validate();
 
         $this->adminSave(

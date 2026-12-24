@@ -57,6 +57,8 @@ class CreateUser extends Component
      */
     public function save(): void
     {
+        $this->authorizeAdmin();
+
         $validated = $this->validate();
 
         $sendVerification = $this->sendVerification;
