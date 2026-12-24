@@ -3422,21 +3422,23 @@ The ruling check is clean (1,605). The full suite has since passed with all thre
 | A. First half missing: the run used only the sermon clip | 43 mornings | 40 are camera clips the importer joins itself; 3 (1066, 1372, 1011) are one converted file each |
 | B. YouTube's copy skips words inside the sermon | 10 | One mended file each: the camera's recording over the skips, YouTube's for the songs |
 | B. 1332, 14 March 2021 | 1 | The local 1080p recording |
+| F. Never imported: Carols by Candlelight, 20 December 2020 (G29, added 12-24) | 1 evening | The only copy found, 720p. It has no old run, so there is nothing to retire or carry over |
 
 - **Group B's losses.** 118 skips, 226 s in all, inside finished sermons and talks: 1185 57.7 s, 1203 45.5, 1129 32.4,
   1164 28.4, 1133 24.6, 18430 22.2, 1167 7.2, 1135 5.1, 1118 1.7, 1100 1.4. YouTube closes up a dropped stream, so
   words vanish with no silence to show it.
-- **Files.** 160 files, 60.2 GB, at `/Volumes/Staging/HistoricWork/better-sources-20261222/Services/`. That folder may hold
+- **Files.** 161 files, 60.7 GB, at `/Volumes/Staging/HistoricWork/better-sources-20261222/Services/`. That folder may hold
   only listed recordings. The draft manifest is `storage/scratch/better-sources-20261222/manifest-draft.json`, rule
-  `better-sources-g26-20261222`, **not in force**; never edit the frozen manifest in place.
+  `better-sources-g26-20261222` (`better-sources-g29-20261224` for group F), 55 services, **not in force**; never edit the frozen manifest in place.
 - **Checks passed.** Copies match by SHA-256. All 40 joins keep every packet, with sound in place. The 13 built files
   keep sound in place, picture and sound agree to a frame, and in the ten mended ones the words at the longest skips are back.
-  The importer's own dry run has not been done; it needs the operator's go.
+  The importer's own dry run has not been done; it needs the operator's go. Group F's copy matches by SHA-256 and decodes to the end
+  without errors; the other 54 entries did not change when it was added.
 - **Left out.** 1142's 10:05 clip (practice), 1172's 12:11 clip (after the service) and 1372's two greeting videos
   (order unknown). 1055 has a separate ten-minute opening clip; it is outside the 43 and not built.
 - **Hand-set times.** The seven on these services carry over (`hand-set-times-carried.json`).
 
-**4. The batch.** Groups A and B are new runs. Group C is about 95 runs re-cut from the same source with the fixes,
+**4. The batch.** Groups A, B and F are new runs. Group C is about 95 runs re-cut from the same source with the fixes,
 hand-set times, K24, K25 and noise removal turned off where it silenced words (952, 1229). Separately, 33 recordings
 would change content, not only edges. Two of them (1183, 18431) are in group A; compare each of the rest with
 its finished file before cutting. Per-run detail is in
@@ -3449,6 +3451,8 @@ its finished file before cutting. Per-run detail is in
   `historic-import:retire-run` deletes the old sermon record, and nothing carries over by itself. On 12-23 the 54 runs held
   20 structure answers (18 runs), 20 hand-set preachers, 18 sections with content holds and 1 operator edge. Prove this on
   1132 before the other five.
+- [ ] Group F: check the right to publish it before release. Part of it shows a choir in another building, with subtitles, so it may be
+  someone else's film. The email plan for that evening may say.
 - [ ] Check free space first. On 12-24: Sonnics 99 GiB (about 50 GiB of it is for the new recordings), this Mac 28 GiB, Staging 176 GiB.
 - [ ] Trial of six, heard by the operator: 1132, 1187, 1185, 1332, 1049 and 1308.
 - [ ] Price the whole batch from the trial. Known so far: about $0.10 a service for structure draws. The K16 votes
@@ -3486,7 +3490,7 @@ documents use the old names. Every file kept its place inside, size and date, an
 |---|---|---|
 | `_Rejected` | `_OtherServiceRecordings` | 510 files: the other clips of over 100 services, from the 31 July sort |
 | `Services Quarantine` | `_OtherServiceRecordings-2026-08-26` | 11 recordings that overlap another of the same service |
-| `_Duplicates` | `_LowerQualityCopies-plus-8-others` | 162 files, none byte-identical to one in `Services/`: 154 the same length as a copy there (146 at lower resolution), and 8 that are something else, listed in its note |
+| `_Duplicates` | `_LowerQualityCopies-plus-8-others` | 162 files, none byte-identical to one in `Services/`: 154 the same length as a copy there (146 at lower resolution), and 8 that differ, each explained in its note. One was the only copy of a service (group F) |
 
 Do not move clips from them into `Services/`: the importer refuses a root holding unlisted recordings.
 

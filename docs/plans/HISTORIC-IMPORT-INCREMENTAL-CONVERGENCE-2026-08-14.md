@@ -172,7 +172,7 @@ the window closed passed on 22 December (item 4 below).
    lessons from the opening checks, private media staging and cached approval freeze.
    Require a separate rehearsal and approval for the proposed membership before applying.
    Leave out services waiting for a new run or re-cut in [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22), or they
-   would be applied twice. None of the 54 with new sources is among the six already published.
+   would be applied twice. None of the 55 with new sources is among the six already published.
 4. **Close observation and lift the deployment hold. Done 22 December.** The window ended at
    22:37:10 UTC and the checks passed at 22:40: 34/34 routes, feeds and sitemap, 36/36 delivery and
    privacy, 18/18 playback, release journal and editing guard. All six sermons are still published.

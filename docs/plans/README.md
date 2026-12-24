@@ -26,7 +26,7 @@ The observation passed on 22 December and the deployment hold is lifted.
 Weekly processing remains paused. No further whole-video pass.
 
 **Edge faults and better sources, 22 December.** [Video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22)
-owns the one re-cut batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)): fixes live, new source files built for 54 services, nothing
+owns the one re-cut batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)): fixes live, new source files ready for 55 services, nothing
 re-processed. The trial of six waits for the operator's go. Part 6 holds the 23 December readiness review and its order.
 **Next, 24 December:** copy the recordings made since 30 August to Sonnics, then try a few with nothing published (R24).
 
