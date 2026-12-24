@@ -4,6 +4,7 @@
   $isChristSection = request()->is('christ') || request()->is('christ/*');
   $isChurchSection = request()->is('church') || request()->is('church/*');
   $isCommunitySection = request()->is('community') || request()->is('community/*');
+  $isSearch = request()->routeIs('search');
 @endphp
 
 <div
@@ -61,7 +62,7 @@
   >
     <ul class="mx-auto flex h-full items-stretch fill-white font-display text-l">
       <li class="flex">
-        <a class="flex h-full items-center justify-center gap-2 border-b-4 px-8 fill-current transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark {{ $isChristSection ? 'border-white text-white font-semibold' : 'border-transparent text-white/90 hover:border-white/40 hover:text-white' }}"
+        <a class="flex h-full items-center justify-center gap-2 border-b-4 px-6 fill-current xl:px-8 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark {{ $isChristSection ? 'border-white text-white font-semibold' : 'border-transparent text-white/90 hover:border-white/40 hover:text-white' }}"
            href="/christ" wire:navigate @if($isChristSection) aria-current="page" @endif>
           <x-icon-cross class="h-5 w-5 shrink-0" aria-hidden="true" />
           <span>Christ</span>
@@ -69,7 +70,7 @@
       </li>
 
       <li class="flex">
-        <a class="flex h-full items-center justify-center gap-2 border-b-4 px-8 fill-current transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark {{ $isChurchSection ? 'border-white text-white font-semibold' : 'border-transparent text-white/90 hover:border-white/40 hover:text-white' }}"
+        <a class="flex h-full items-center justify-center gap-2 border-b-4 px-6 fill-current xl:px-8 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark {{ $isChurchSection ? 'border-white text-white font-semibold' : 'border-transparent text-white/90 hover:border-white/40 hover:text-white' }}"
            href="/church" wire:navigate @if($isChurchSection) aria-current="page" @endif>
           <x-icon-church class="h-5 w-5 shrink-0" aria-hidden="true" />
           <span>Church</span>
@@ -77,10 +78,19 @@
       </li>
 
       <li class="flex">
-        <a class="flex h-full items-center justify-center gap-2 border-b-4 px-8 fill-current transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark {{ $isCommunitySection ? 'border-white text-white font-semibold' : 'border-transparent text-white/90 hover:border-white/40 hover:text-white' }}"
+        <a class="flex h-full items-center justify-center gap-2 border-b-4 px-6 fill-current xl:px-8 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark {{ $isCommunitySection ? 'border-white text-white font-semibold' : 'border-transparent text-white/90 hover:border-white/40 hover:text-white' }}"
            href="/community" wire:navigate @if($isCommunitySection) aria-current="page" @endif>
           <x-heroicon-s-user-group class="h-5 w-5 shrink-0" aria-hidden="true" />
           <span>Community</span>
+        </a>
+      </li>
+
+      {{-- The word needs more room than narrower screens have beside the three sections. --}}
+      <li class="flex">
+        <a class="flex h-full items-center justify-center gap-2 border-b-4 px-4 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark {{ $isSearch ? 'border-white text-white font-semibold' : 'border-transparent text-white/90 hover:border-white/40 hover:text-white' }}"
+           href="/search" title="Search" wire:navigate @if($isSearch) aria-current="page" @endif>
+          <x-heroicon-s-magnifying-glass class="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span class="sr-only 2xl:not-sr-only">Search</span>
         </a>
       </li>
     </ul>
@@ -119,6 +129,16 @@
     x-cloak
   >
     <ul class="mt-3 grid grid-cols-1 gap-10 text-center md:grid-cols-3 md:gap-8">
+
+    <li class="md:col-span-3">
+      <div class="flex justify-center">
+        <a class="inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-3 font-display text-lg font-normal no-underline transition-colors duration-150 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-cbc-teal-dark {{ $isSearch ? 'text-white font-semibold' : 'text-white/80' }}"
+           href="/search" wire:navigate @if($isSearch) aria-current="page" @endif>
+          <x-heroicon-s-magnifying-glass class="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span>Search</span>
+        </a>
+      </div>
+    </li>
 
     <li>
       <div class="flex justify-center border-b border-white/15 pb-4">

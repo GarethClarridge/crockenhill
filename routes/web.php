@@ -14,6 +14,7 @@ use App\Http\Controllers\PageController;
 use App\Http\Controllers\PodcastFeedController;
 use App\Http\Controllers\PublicChurchServiceController;
 use App\Http\Controllers\PublicSongListController;
+use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SermonAssetController;
 use App\Http\Controllers\SermonController;
 use App\Http\Controllers\SitemapController;
@@ -63,6 +64,8 @@ use Symfony\Component\HttpFoundation\Response;
 */
 
 Route::get('/', [LandingPageController::class, 'home'])->name('home');
+
+Route::get('/search', SearchController::class)->name('search');
 
 // Special pages route
 Route::view('/christmas', 'full-width-pages.christmas')->name('pages.christmas');

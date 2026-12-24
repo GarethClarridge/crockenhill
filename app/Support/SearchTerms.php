@@ -96,4 +96,26 @@ final readonly class SearchTerms
             $this->terms,
         );
     }
+
+    /**
+     * Whether every word is in this text, for lists already in memory. The same rules as
+     * likePatterns(): capitals and the kind of apostrophe make no difference.
+     */
+    public function matches(string $text): bool
+    {
+        $text = self::comparable($text);
+
+        foreach ($this->terms as $term) {
+            if (! str_contains($text, self::comparable($term))) {
+                return false;
+            }
+        }
+
+        return ! $this->isEmpty();
+    }
+
+    private static function comparable(string $text): string
+    {
+        return mb_strtolower(str_replace(['‘', '’'], "'", $text));
+    }
 }
