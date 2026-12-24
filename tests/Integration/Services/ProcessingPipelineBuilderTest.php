@@ -287,7 +287,7 @@ class ProcessingPipelineBuilderTest extends TestCase
         foreach ([
             'initial' => $this->builder->buildLivestreamChainJobs($log),
             'post-review' => $this->builder->buildLivestreamPostReviewChainJobs($log),
-            'adopted' => $this->builder->buildAdoptedSermonServiceChainJobs($log),
+            'without its own sermon' => $this->builder->buildServiceWithoutOwnSermonChainJobs($log),
         ] as $chain => $jobs) {
             $classes = array_map(static fn (object $job): string => $job::class, $jobs);
 

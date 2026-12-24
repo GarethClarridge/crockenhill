@@ -2081,6 +2081,16 @@ class MediaProcessingLog extends Model
     }
 
     /**
+     * Whether this run ends without a sermon of its own: its service held none, or it adopted the
+     * one a better recording holds.
+     */
+    public function makesNoSermonOfItsOwn(): bool
+    {
+        return $this->assertedSermonAbsence() instanceof ServiceSermonAbsence
+            || ($this->sermon_id === null && $this->adoptedSermon() instanceof Sermon);
+    }
+
+    /**
      * Whether this run holds the sermon a fuller recording of its service adopted
      * ({@see BetterSermonRecording}): it gave up the service's structure, not its sermon, so
      * superseding it leaves that sermon to be released and re-cut. A run retired through the

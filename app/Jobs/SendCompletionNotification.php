@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Data\ServiceSermonAbsence;
 use App\Enums\SermonPublicationState;
+use App\Enums\ServiceSectionPublicationStatus;
+use App\Models\ChurchService;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Services\Processing\MediaProcessingRunTransitionService;
@@ -99,6 +102,14 @@ class SendCompletionNotification implements ShouldQueue
             // Update processing log to indicate notification started
             $processingRunTransitions->updateStep($this->processingLog, 'sending_notification');
 
+            $absence = $this->processingLog->assertedSermonAbsence();
+            if ($absence instanceof ServiceSermonAbsence) {
+                $this->sendServiceWithoutSermonNotification($absence, $adminEmail);
+                $processingRunTransitions->updateStep($this->processingLog, 'notification_sent');
+
+                return;
+            }
+
             // Get the sermon record if it was created
             $sermon = null;
             if ($this->processingLog->sermon_id) {
@@ -143,6 +154,39 @@ class SendCompletionNotification implements ShouldQueue
                 'processing_id' => $this->processingLog->processing_id,
             ]);
         }
+    }
+
+    /**
+     * Tell the administrator that a service with no sermon has finished, and what it leaves to review.
+     */
+    private function sendServiceWithoutSermonNotification(ServiceSermonAbsence $absence, string $adminEmail): void
+    {
+        $service = $this->processingLog->churchService;
+        $awaitingApproval = $this->processingLog->serviceSections()
+            ->where('publication_status', ServiceSectionPublicationStatus::PendingApproval)
+            ->count();
+
+        $lines = [
+            'Automated processing of a service with no sermon has completed.',
+            '',
+            'What happened instead: '.$absence->explanation,
+            'Original File: '.$this->processingLog->original_filename,
+        ];
+
+        if ($this->processingLog->assertsUnconfirmedSermonAbsence()) {
+            $lines[] = 'Nobody has confirmed yet that this service had no sermon, so its recording is kept.';
+        }
+
+        if ($awaitingApproval > 0) {
+            $lines[] = 'Songs and talks waiting for approval: '.$awaitingApproval;
+        }
+
+        if ($service instanceof ChurchService) {
+            $lines[] = 'Service: '.$service->date->format('F j, Y').', '.$service->service->label();
+            $lines[] = 'Admin Panel: '.route('admin.services.show', $service);
+        }
+
+        $this->sendRawEmail($adminEmail, 'Service Processing Completed - No Sermon', implode("\n", $lines));
     }
 
     /**
@@ -284,8 +328,11 @@ class SendCompletionNotification implements ShouldQueue
           ? "Sermon Processing Completed with Issues - {$data['sermon']['title']}"
           : "Sermon Processing Completed - {$data['sermon']['title']}";
 
-        $message = $this->buildEmailMessage($data);
+        $this->sendRawEmail($adminEmail, $subject, $this->buildEmailMessage($data));
+    }
 
+    private function sendRawEmail(string $adminEmail, string $subject, string $message): void
+    {
         Log::info('Email notification content', [
             'to' => $adminEmail,
             'subject' => $subject,

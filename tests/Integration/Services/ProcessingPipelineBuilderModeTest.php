@@ -95,7 +95,7 @@ class ProcessingPipelineBuilderModeTest extends TestCase
                     $this->assertSame(TranscribeOutputEdges::class, $classes[$index + 1]);
                 }
             }
-            foreach ([$builder->buildAudioPipeline($log), $builder->buildDirectVideoPipeline($log), $builder->buildSermonlessServiceChainJobs($log), $builder->buildAdoptedSermonServiceChainJobs($log), $builder->buildLivestreamTranscriptionOnlyChainJobs($log)] as $jobs) {
+            foreach ([$builder->buildAudioPipeline($log), $builder->buildDirectVideoPipeline($log), $builder->buildServiceWithoutOwnSermonChainJobs($log), $builder->buildLivestreamTranscriptionOnlyChainJobs($log)] as $jobs) {
                 $this->assertNotContains(ProposeSectionTalkTypes::class, array_map(get_class(...), $jobs));
             }
         }

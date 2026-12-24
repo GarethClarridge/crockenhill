@@ -12,6 +12,7 @@ use App\Enums\TalkType;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\SendCompletionNotification;
 use App\Jobs\StoreSermonVideo;
 use App\Jobs\SubmitToProcessing;
 use App\Models\ChurchService;
@@ -187,7 +188,7 @@ class SubmitToProcessingTest extends TestCase
         $this->assertFalse($log->isFailed());
         $this->assertSame($held->id, $log->processing_metadata?->toArray()['sermon_adopted']['sermon_id'] ?? null);
         Queue::assertNotPushed(StoreSermonVideo::class);
-        Bus::assertChained([PrepareSectionPublicationCandidates::class, PromoteHistoricAssets::class, CleanupTemporaryFiles::class]);
+        Bus::assertChained([PrepareSectionPublicationCandidates::class, SendCompletionNotification::class, PromoteHistoricAssets::class, CleanupTemporaryFiles::class]);
     }
 
     #[Test]
