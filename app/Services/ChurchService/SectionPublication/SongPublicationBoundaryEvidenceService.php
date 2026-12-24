@@ -801,9 +801,9 @@ final class SongPublicationBoundaryEvidenceService
             ];
         }
 
-        // A spoken introduction may be in the song clip or out of it (ruled 2026-10-10), at any
-        // length: of twelve held clips sampled across 24–230 s of opening, none held anything that
-        // should not be there. Late gaps were an introduction then song the transcript missed.
+        // Speech that opens a clip never holds it (ruled 2026-10-10): of twelve held clips sampled across
+        // 24–230 s of opening, none held anything that should not be there. Since 2026-12-24 a new cut starts
+        // at the music, so this is a clip cut before then, or a sentence that runs on over the introduction.
         return [
             'risk' => false,
             'evidence' => [

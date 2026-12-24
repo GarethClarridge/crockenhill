@@ -278,7 +278,7 @@ class OutputEdgeWordTimings
      * @param  list<T>  $tokens
      * @return list<T>
      */
-    private static function withoutSoundDescriptions(array $tokens): array
+    public static function withoutSoundDescriptions(array $tokens): array
     {
         $kept = [];
         $open = null;

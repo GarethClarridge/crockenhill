@@ -23,9 +23,11 @@ use App\Services\ChurchService\SermonSongIntroductionCheck;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongEndStems;
 use App\Services\ChurchService\SongMusicEdges;
+use App\Services\ChurchService\SongStartGap;
 use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\ChurchService\SpokenEdgeSentenceCheck;
 use App\Services\ChurchService\Structure\SermonContinuationScreen;
+use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Audio\ServiceAudioWindowExtractor;
 use App\Services\Media\Audio\SustainedNotes;
@@ -46,6 +48,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Tests\Support\AudioTimelineFixture;
 
 class PrepareOutputEdgeEvidenceTest extends TestCase
 {
@@ -258,6 +261,7 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         self::assertNotNull($planned, 'The plan reviewed the cut at 100.0, where a linking announcement opens the song.');
         $cutPlans = Mockery::mock(CueSafeExtractionPlan::class);
         $cutPlans->shouldReceive('spokenEndsBesideSongs', 'songEndSpeechEdges')->andReturn([]);
+        $cutPlans->shouldReceive('audioTimeline')->andReturn(AudioTimeline::fromArray(json_decode(AudioTimelineFixture::json([[0, 135, 0.01, 0.9], [135, 1000, 0.8, 0.02]], 1000.0), true)));
         $cutPlans->shouldReceive('forSpans')->andReturn(['segments' => [['start_time' => 130.0, 'end_time' => 400.0]],
             'cue_edge_widening' => [['span_index' => 0, 'edge' => 'start', 'original_time' => 100.0, 'time' => 130.0,
                 'reason' => 'song_start_dependent', 'dependent_opening' => ['window' => $planned]],
@@ -296,6 +300,9 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         self::assertContains($planned, $asked, 'Preparation must decode the window the plan requests for the dependent opening.');
         foreach (app(SongEndSpeechOnset::class)->windows(412.0, 1000.0) as $window) {
             self::assertContains($window, $asked, 'An end moved to its last note is decoded there, for talking over it (E33).');
+        }
+        foreach (app(SongStartGap::class)->windows(130.0, 1000.0) as $window) {
+            self::assertContains($window, $asked, 'A start beside talking is decoded where it is planned, so the song opens after the last word.');
         }
     }
 

@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
-use App\Services\ChurchService\Structure\MovedIntroductionTranscript;
-use App\Services\ChurchService\Structure\SongMusicalIntroduction;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\SustainedNotesTrack;
 
@@ -33,6 +31,11 @@ final class SongMusicEdges
     public const string START_INTRODUCTION = 'song_start_music_introduction';
 
     public const string START_BEFORE_ANY_MUSIC = 'song_start_before_any_music';
+
+    public const string START_AFTER_TALKING = 'song_start_after_talking';
+
+    /** The start was on the music already, but partway through the last word before it ({@see SongStartGap}). */
+    public const string START_AFTER_LAST_WORD = 'song_start_after_last_word';
 
     /** What a song keeps after its last note, and the length its sound fades over. */
     public const float TAIL = 0.3;
@@ -63,6 +66,9 @@ final class SongMusicEdges
 
     private const float KEPT_WAIT = 5.0;
 
+    /** Talking before the music goes however short it is, down to where the cut is as good as on the music. */
+    private const float KEPT_TALKING = 1.0;
+
     /**
      * What a move takes in must be music, and what it leaves out must not be. Over 997 songs, sound taken in
      * rightly was held notes for 52% of its length or more and wrongly for 16% or less (one bang before 3734);
@@ -71,6 +77,12 @@ final class SongMusicEdges
     private const float LEAST_MUSIC_TAKEN_IN = 0.34;
 
     private const float MOST_MUSIC_LEFT_OUT = 0.22;
+
+    /**
+     * Talking before the music can open on the last notes of the song before it (2332, 0.38), but not be spoken over
+     * music throughout (3516, 0.75). None of the other songs that open on talking read above 0.17.
+     */
+    private const float MOST_MUSIC_UNDER_TALKING = 0.45;
 
     /** Music that plays on for longer than this is not this song's outro. */
     private const float LONGEST_OUTRO = 30.0;
@@ -81,7 +93,16 @@ final class SongMusicEdges
     /** How many windows either way the music is looked for. */
     private const int REACH = 12;
 
-    /** Whisper's filler over sound it cannot hear is not a spoken introduction. */
+    /**
+     * How long is listened to after a first note, to tell music from a voice. Over 3 s, 280 of 281 real starts were
+     * held notes for more than {@see LEAST_MUSIC_TAKEN_IN} of it, and 5 of 117 moments in someone's voice.
+     */
+    private const float MUSIC_CARRIES_ON = 3.0;
+
+    /** A window of talking that reads as no music at all can hold this much of the music's start, at its very end. */
+    private const float MUSIC_UNDER_LAST_WORDS = 1.0;
+
+    /** Whisper's filler over sound it cannot hear is nobody talking. */
     private const array FILLER = ['thank you.', 'thank you', 'you', '.', 'amen.', 'amen', ''];
 
     /**
@@ -117,8 +138,16 @@ final class SongMusicEdges
             return null;
         }
 
-        return $this->takingInMusic($notes, $cut, $this->introductionBefore($timeline, $notes, $cut, $at, $floor, $cues))
-            ?? $this->leavingOutNoMusic($notes, $cut, $this->firstMusicAfter($timeline, $notes, $cut, $at, $cues));
+        $talk = $this->lastTalkingBeforeTheSong($timeline, $notes, $cut, $at, $floor);
+        $after = $this->firstMusicAfter($timeline, $notes, $cut, $at, $talk, $cues);
+
+        // Music with talking after it was the end of the song before, so there is no more of it to take in or keep.
+        if ($after !== null && $talk > $at && $this->isMusicBeforeTalking($timeline, $at)) {
+            return $after;
+        }
+
+        return $this->takingInMusic($notes, $cut, $this->introductionBefore($timeline, $notes, $cut, $at, $floor))
+            ?? $this->leavingOutNoMusic($notes, $cut, $after);
     }
 
     /**
@@ -193,14 +222,12 @@ final class SongMusicEdges
     }
 
     /**
-     * A start inside a spoken line moves to its end, as {@see SongMusicalIntroduction}'s does: a song
-     * never opens mid-sentence (1374, whose leader talks over the introduction, keeps its start).
+     * The whole introduction, whoever talks over it (D6).
      *
      * @param  \Closure(): ?SustainedNotesTrack  $notes
-     * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return array{time: float, reason: string}|null
      */
-    private function introductionBefore(AudioTimeline $timeline, \Closure $notes, float $cut, int $at, float $floor, array $cues): ?array
+    private function introductionBefore(AudioTimeline $timeline, \Closure $notes, float $cut, int $at, float $floor): ?array
     {
         $first = $this->holdsMusic($timeline, $at) ? $at : $at + 1;
 
@@ -209,7 +236,7 @@ final class SongMusicEdges
         }
 
         while ($first > 0 && $at - $first <= self::REACH && $this->holdsMusic($timeline, $first - 1)
-            && $timeline->windows[$first - 1]['speech'] < AudioTimeline::SPEECH_CUTOFF && $timeline->windows[$first - 1]['start'] >= $floor) {
+            && $timeline->windows[$first - 1]['start'] >= $floor) {
             $first--;
         }
         $window = $timeline->windows[$first];
@@ -218,45 +245,108 @@ final class SongMusicEdges
         if ($cut - ($window['start'] - $timeline->windowSeconds) < self::MISSED_INTRODUCTION) {
             return null;
         }
-        $begins = $notes()?->musicStartsBefore($window['end'] - 0.5, max($floor, $window['start'] - $timeline->windowSeconds));
+        $begins = null;
+        for ($index = $first; $begins === null && $index <= max($at, $first); $index++) {
+            $begins = $this->firstNote($notes, $timeline->windows[$index], max($floor, $window['start'] - $timeline->windowSeconds));
+        }
 
         if ($begins === null || ($floor > 0.0 && $begins - $floor < self::BETWEEN_SONGS)) {
             return null;
         }
-        $time = app(MovedIntroductionTranscript::class)->outsideSpeech(max(0.0, $begins - self::LEAD), $cues);
+        $time = max(0.0, $begins - self::LEAD);
 
         return $cut - $time < self::MISSED_INTRODUCTION ? null : ['time' => $time, 'reason' => self::START_INTRODUCTION];
     }
 
     /**
+     * The last window of talking alone before the song's own music: talking and music do not overlap at a song's start
+     * (operator, 24 December), so a note heard before it was in someone's voice (2895) or ended the song before (2888).
+     *
+     * @param  \Closure(): ?SustainedNotesTrack  $notes
+     */
+    private function lastTalkingBeforeTheSong(AudioTimeline $timeline, \Closure $notes, float $cut, int $at, float $floor): ?int
+    {
+        // Music at the cut is this song's own, unless another song has only just finished.
+        if ($this->isMusicBeforeTalking($timeline, $at) && ($floor === 0.0 || $cut - $floor > self::BETWEEN_SONGS)) {
+            return null;
+        }
+        $last = null;
+        $settled = 0;
+
+        for ($index = $at; isset($timeline->windows[$index]) && $index - $at <= self::REACH && $settled < 2; $index++) {
+            $window = $timeline->windows[$index];
+
+            if ($window['speech'] >= self::TALKING) {
+                $last = $window['music'] < self::NO_MUSIC || $this->musicBetween($notes, $window['start'], $window['end']) < self::LEAST_MUSIC_TAKEN_IN ? $index : $last;
+            } elseif ($index > $at && max($window['singing'], $window['choir'] ?? 1.0) >= self::NO_SINGING_YET) {
+                break;
+            } elseif ($index > $at && $this->holdsMusic($timeline, $index)) {
+                $settled++;
+            }
+        }
+
+        return $last;
+    }
+
+    /**
+     * The song starts at its music, without the talking before it (E9 as amended 24 December).
+     *
      * @param  \Closure(): ?SustainedNotesTrack  $notes
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return array{time: float, reason: string}|null
      */
-    private function firstMusicAfter(AudioTimeline $timeline, \Closure $notes, float $cut, int $at, array $cues): ?array
+    private function firstMusicAfter(AudioTimeline $timeline, \Closure $notes, float $cut, int $at, ?int $talk, array $cues): ?array
     {
-        $first = $at;
-
-        while (isset($timeline->windows[$first]) && $first - $at <= self::REACH && ! $this->holdsMusic($timeline, $first)
-            && max($timeline->windows[$first]['singing'], $timeline->windows[$first]['choir'] ?? 1.0) < self::NO_SINGING_YET) {
-            $first++;
-        }
-
-        if ($first === $at || ! $this->holdsMusic($timeline, $first)) {
+        // Music at the cut with no talking after it is the song's opening, however softly it begins.
+        if ($talk === null && $this->isMusicBeforeTalking($timeline, $at)) {
             return null;
         }
-        $window = $timeline->windows[$first];
-        $begins = $notes()?->musicStartsBefore($window['end'] - 0.5, max($cut, $window['start'] - $timeline->windowSeconds));
+        $begins = null;
+        $earliest = $talk === null ? $cut : max($cut, $timeline->windows[$talk]['music'] < self::NO_MUSIC
+            ? $timeline->windows[$talk]['end'] - self::MUSIC_UNDER_LAST_WORDS : $timeline->windows[$talk]['start']);
 
-        if ($begins === null || $begins - self::LEAD - $cut < self::KEPT_WAIT) {
-            return null;
+        for ($index = $talk ?? $at; $begins === null && isset($timeline->windows[$index]) && $index - $at <= self::REACH + 1; $index++) {
+            $window = $timeline->windows[$index];
+
+            if ($this->holdsMusic($timeline, $index)) {
+                $begins = $this->firstNote($notes, $window, $earliest);
+            }
+
+            // Singing with no note held in it (4230): the song has begun, and its notes cannot say where.
+            if ($window['speech'] < self::TALKING && max($window['singing'], $window['choir'] ?? 1.0) >= self::NO_SINGING_YET
+                && ($begins === null || $begins > $window['end'])) {
+                return null;
+            }
         }
 
-        // A spoken introduction may stay (E9): only a wait with nothing said in it goes.
+        if ($begins === null) {
+            return null;
+        }
         $said = array_any($cues, static fn (array $cue): bool => $cue['start'] < $begins && $cue['end'] > $cut + self::TAIL
             && ! in_array(mb_strtolower(trim($cue['text'])), self::FILLER, true));
 
-        return $said ? null : ['time' => $begins - self::LEAD, 'reason' => self::START_BEFORE_ANY_MUSIC];
+        return $begins - self::LEAD - $cut < ($said ? self::KEPT_TALKING : self::KEPT_WAIT) ? null
+            : ['time' => $begins - self::LEAD, 'reason' => $said ? self::START_AFTER_TALKING : self::START_BEFORE_ANY_MUSIC];
+    }
+
+    /**
+     * Where a window's music began, unless what was heard there is a moment's note in a voice (1374).
+     * A window can read as music before its first note, so that is looked for just past it too.
+     *
+     * @param  \Closure(): ?SustainedNotesTrack  $notes
+     * @param  array{end: float}  $window
+     */
+    private function firstNote(\Closure $notes, array $window, float $earliest): ?float
+    {
+        foreach ([$window['end'] - 0.5, $window['end'] + 2.0] as $from) {
+            $begins = $notes()?->musicStartsBefore($from, $earliest);
+
+            if ($begins !== null && $this->musicBetween($notes, $begins, $begins + self::MUSIC_CARRIES_ON) >= self::LEAST_MUSIC_TAKEN_IN) {
+                return $begins;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -276,7 +366,9 @@ final class SongMusicEdges
      */
     private function leavingOutNoMusic(\Closure $notes, float $cut, ?array $move): ?array
     {
-        return $move !== null && $this->musicBetween($notes, $cut, $move['time']) <= self::MOST_MUSIC_LEFT_OUT ? $move : null;
+        $most = ($move['reason'] ?? null) === self::START_AFTER_TALKING ? self::MOST_MUSIC_UNDER_TALKING : self::MOST_MUSIC_LEFT_OUT;
+
+        return $move !== null && $this->musicBetween($notes, $cut, $move['time']) <= $most ? $move : null;
     }
 
     /** @param  \Closure(): ?SustainedNotesTrack  $notes */
@@ -288,6 +380,12 @@ final class SongMusicEdges
     private function holdsMusic(AudioTimeline $timeline, int $window): bool
     {
         return ($timeline->windows[$window]['music'] ?? 0.0) >= AudioTimeline::MUSIC_CUTOFF;
+    }
+
+    /** Whether a window holds music and nobody is plainly talking in it. */
+    private function isMusicBeforeTalking(AudioTimeline $timeline, int $window): bool
+    {
+        return $this->holdsMusic($timeline, $window) && $timeline->windows[$window]['speech'] < self::TALKING;
     }
 
     private function isMusicAlone(AudioTimeline $timeline, int $window): bool

@@ -1013,7 +1013,7 @@ class DetectorCatalogue
                 severity: DetectorSeverity::ContentLost,
                 unit: DetectorUnit::Section,
                 summary: 'Speech precedes the singing inside the clip, so the cut opens on a spoken introduction rather than on the song.',
-                decision: 'Ruled 2026-10-10: a spoken introduction may be in the song clip or out of it, at any length. Of twelve held clips sampled across 24–230 s of opening (seed 20261010), none held anything that should not be in the clip: five were introductions, two the song itself, five an introduction of 10–50 s then song the transcript gap fell inside (runs 1317, 1218, 1345 among them). Spoken tails stay with song-boundary-trailing-content.',
+                decision: 'Ruled 2026-10-10: a spoken introduction may be in the song clip or out of it, at any length. Of twelve held clips sampled across 24–230 s of opening (seed 20261010), none held anything that should not be in the clip: five were introductions, two the song itself, five an introduction of 10–50 s then song the transcript gap fell inside (runs 1317, 1218, 1345 among them). Since 2026-12-24 the clip starts at the music (E9, `SongMusicEdges` and `SongStartGap`), after the last word spoken before it. Spoken tails stay with song-boundary-trailing-content.',
             ),
             new DetectorEntry(
                 id: 'song-boundary-trailing-content',

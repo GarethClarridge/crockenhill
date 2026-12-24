@@ -3457,6 +3457,14 @@ its finished file before cutting. Per-run detail is in
   judge the 17 faults that had no plan or an unknown ending (`line_up.py`).
 - [ ] Group D (part 7): ship the music-edge rule, prepare edge evidence again for the batch's runs (it measures held notes and decodes
   the moved ends), then re-cut. No time is set by hand. Ten of the 34 songs also lack word timings, which the same step makes.
+- [ ] Group E (part 7): re-cut the songs whose start moves to the music. **Added 12-24; the operator said not now.** 434 songs on 203
+  recordings; the other affected songs are on nine group B recordings and get the new start from their new runs. Songs only: the sermon is not re-cut.
+  1. Run after the code is final, and with group D, so no song is cut twice. Count the songs again first: 991 of the 1,138 clips were measured.
+  2. Prepare edge evidence for each run (`historic-import:prepare-output-edges`). The new rule needs two decodes at each start just after talking;
+     without them a song starts on its first clear note, which can be up to a second late.
+  3. Check free space and that each source is still there: `sections:recut <processing ids> --dry-run`.
+  4. Re-cut a few runs, time them, and compare their starts with the ones heard on 12-24. Then price and run the rest with `sections:recut`.
+  5. Compare every new clip with the one it replaces: only the start should have moved, except on group D's songs.
 - [ ] The rest of the batch, then compare every output with the finished file it replaces.
 - [ ] **Two sermons already on production are in the batch (G28).** Their public audio is byte-identical to the audited files.
   - Run 1157, 16 June 2024, production sermon 767: starts partway through “2 Chronicles”. The operator agreed a start of 2.55 s.
@@ -3539,6 +3547,15 @@ measured was compared with the operator's saved answers and with the recording. 
   hum, now open on their music (both approved in the fourth round, with the ends of 4686 and 4786). 3451 had been counted as ruled when the approved points were 4180 and 4184, not the rule's 4174.8.
 - The one approved edge it leaves is 165124, which keeps 5.8 s of quiet after the song.
 - **Not covered:** 958, 4652 and 3639 run straight into another song, so music alone cannot say where one ends; the boundary between the songs must be put right.
+- **Songs now start at their music (operator, 12-24, replacing E9 for song clips).** No spoken introduction. Talking and music do not overlap at
+  a start (operator, on hearing 16; the same in about 600 starts decoded twice), so a clip opens between them. `SongMusicEdges` finds the first
+  note after the last window of talking alone, which passes over notes in a speaker's voice and the end of a song just before this one;
+  `SongStartGap` then opens up to 1.3 s before that note, but never before the last word has finished, from two decodes there. Preparation banks those
+  decodes; without them the start stays on the note.
+- **What it changes:** 443 of 991 measured songs start later, by a median of 8 s; 437 of them leave out talking. 14 of these opened on the
+  end of the song before. The first count given to the operator was about 360. Older rulings that approved a start with its spoken introduction no
+  longer apply to starts. Of the 16 heard, 11 were right, three opened up to a second late and two too early; the rule above corrects those five.
+  Nine more starts, those five among them, were all heard as right (12-24). **Nothing has been re-cut yet: that is group E in part 4.**
 - **Not proved.** The end test needs loud sound for 2 s after the cut, and the noise sweep looks only for 5 s or more, so smaller faults can slip through.
 
 These are group D in `BATCH-PLAN.md`: 34 songs and 3 other edges, whose times are the rule's test, not settings. Evidence for

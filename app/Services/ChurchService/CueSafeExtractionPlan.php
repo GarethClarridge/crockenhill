@@ -2072,6 +2072,8 @@ class CueSafeExtractionPlan
      * A song's start and end where its music starts and ends, when the cut the other rules placed
      * clearly misses it ({@see SongMusicEdges}). An end moved onto talking over its last notes stops
      * before the first word overlapping decodes agree on (E33); without them it stays at the last note.
+     * A start after talking opens in the gap between the last word and the first note
+     * ({@see SongStartGap}; E9 as amended 24 December).
      *
      * An ending the separated voice and instruments placed (E29), an edge already refused for review
      * and an opening moved past the item before it are left alone. `song_music_edge` keeps the cut it
@@ -2108,7 +2110,11 @@ class CueSafeExtractionPlan
                 }
                 $placed = (float) $spans[$index][$edge.'_time'];
                 if ($edge === 'start') {
-                    $music = $rule->start($timeline, $notes, $placed, array_values(array_filter($others, static fn (array $song): bool => $song['start'] < $placed)), $cues);
+                    $before = array_values(array_filter($others, static fn (array $song): bool => $song['start'] < $placed));
+                    $music = $rule->start($timeline, $notes, $placed, $before, $cues);
+                    $first = $music['time'] ?? $placed;
+                    $opens = app(SongStartGap::class)->start($log, $timeline, $first, ($music['reason'] ?? null) === SongMusicEdges::START_AFTER_TALKING ? $placed : $first);
+                    $music ??= $opens - $placed > self::CUE_BOUNDARY_TOLERANCE ? ['time' => $placed, 'reason' => SongMusicEdges::START_AFTER_LAST_WORD] : null;
                 } else {
                     $after = array_filter(array_column($others, 'start'), static fn (float $start): bool => $start >= $placed - self::SONG_END_REACH);
                     $music = $rule->end($timeline, $notes, $placed, $after === [] ? null : min($after));
@@ -2116,7 +2122,7 @@ class CueSafeExtractionPlan
                 if ($music === null) {
                     continue;
                 }
-                $time = $edge === 'start' ? $music['time'] : $this->beforeTalkingOverTheLastNotes($log, $timeline, $music['time']);
+                $time = $edge === 'start' ? $opens : $this->beforeTalkingOverTheLastNotes($log, $timeline, $music['time']);
                 if (($edge === 'start' ? $time >= $spans[$index]['end_time'] : $time <= $spans[$index]['start_time'])
                     || ($music['reason'] === SongMusicEdges::END_PLAYS_ON && $time <= $placed)) {
                     continue;

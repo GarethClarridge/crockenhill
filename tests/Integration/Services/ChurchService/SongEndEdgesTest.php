@@ -20,6 +20,7 @@ use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongEndSpokenWords;
 use App\Services\ChurchService\SongEndStems;
 use App\Services\ChurchService\SongMusicEdges;
+use App\Services\ChurchService\SongStartGap;
 use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\ServiceArtifactStorage;
@@ -119,6 +120,41 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
 
         $this->assertEqualsWithDelta(3403.8, $plan['segments'][0]['start_time'], 0.15);
+    }
+
+    /** Operator, 24 December: songs start at the music, without the talking before it. */
+    #[Test]
+    public function a_song_starts_at_its_music_when_the_talking_before_it_has_finished(): void
+    {
+        $section = $this->songAnnouncedUntil(3404.0);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section);
+
+        $this->assertEqualsWithDelta(3405.8, $plan['segments'][0]['start_time'], 0.15, 'On the first clear note until the words are decoded.');
+        $edge = $this->startEdge($plan);
+        $this->assertSame(SongMusicEdges::START_AFTER_TALKING, $edge['reason']);
+        $this->bankStart($section, $edge['song_music_edge']['music_time'], $this->spokenWords(3402.0, ["Let's", 'stand', 'and', 'sing.']));
+
+        $opens = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+        $this->assertEqualsWithDelta(3404.5, $opens['segments'][0]['start_time'], 0.15, 'After the last word, with room for a soft first note.');
+        $this->assertSame($edge['song_music_edge']['music_time'], $this->startEdge($opens)['song_music_edge']['music_time'], 'The decode stays where it was prepared.');
+    }
+
+    /** 2566: a start already on the music opened on the end of "love for us". */
+    #[Test]
+    public function a_start_already_on_the_music_waits_for_the_last_word(): void
+    {
+        $section = $this->song(3410.0, 3640.0, [['start' => 3411.0, 'end' => 3415.0, 'text' => 'Come behold the wondrous mystery']],
+            [[3300.0, 3640.0, self::LOUD], [3640.0, 3700.0, self::SILENT]], timeline: [[3300, 3405, 0.01, 0.9], [3405, 3415, 0.6, 0.35], [3415, 3640, 0.8, 0.02, 0.1]]);
+        $this->bankNotes($section, [[3408.0, 3640.0]]);
+        $placed = app(CueSafeExtractionPlan::class)->forSection($section)['segments'][0]['start_time'];
+        $this->bankStart($section, $placed, [['start' => $placed - 0.6, 'end' => $placed - 0.2, 'word' => ' for'], ['start' => $placed - 0.2, 'end' => $placed + 0.2, 'word' => ' us.']]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $this->assertEqualsWithDelta($placed + 0.2, $plan['segments'][0]['start_time'], 0.01);
+        $this->assertSame(SongMusicEdges::START_AFTER_LAST_WORD, $this->startEdge($plan)['reason']);
+        $this->assertSame($placed, $this->startEdge($plan)['song_music_edge']['music_time'], 'The decode stays where it was prepared.');
     }
 
     /** WP19 R3, 1073/267202 shape: decay to zero precedes the 3774.13 breath. */
@@ -307,6 +343,38 @@ class SongEndEdgesTest extends TestCase
         $this->bank($section, 3620.0, $this->spokenWords(3620.2, ['Please', 'remain', 'standing']));
 
         return $section;
+    }
+
+    /** A song whose music starts at 3406 after an announcement. */
+    private function songAnnouncedUntil(float $until): ServiceSection
+    {
+        $section = $this->song(3395.0, 3640.0, [['start' => 3395.0, 'end' => $until, 'text' => "We are going to sing again. Let's stand and sing."], ['start' => 3420.0, 'end' => 3425.0, 'text' => 'Come behold the wondrous mystery']],
+            [[3300.0, 3640.0, self::LOUD], [3640.0, 3700.0, self::SILENT]], timeline: [[3300, 3405, 0.01, 0.9], [3405, 3410, 0.6, 0.45], [3410, 3640, 0.8, 0.02, 0.1]]);
+        $this->bankNotes($section, [[3406.0, 3640.0]]);
+        $this->bank($section, 3395.0, $this->spokenWords(3395.3, ['We', 'are', 'going', 'to', 'sing', 'again.']));
+
+        return $section->fresh();
+    }
+
+    /** @param  list<array{start: float, end: float, word: string}>  $words */
+    private function bankStart(ServiceSection $section, float $music, array $words): void
+    {
+        $log = $section->processingLog->fresh();
+        $evidence = app(OutputEdgeWordTimings::class);
+        foreach (app(SongStartGap::class)->windows($music, $log->duration) as $window) {
+            $heard = array_map(static fn (array $word): array => $word + ['aligned_end' => $word['end']],
+                array_values(array_filter($words, static fn (array $word): bool => $word['start'] >= $window['start'] && $word['end'] <= $window['end'])));
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($evidence->identity($log, $window)), [
+                'identity' => $evidence->identity($log, $window), 'words' => $heard, 'compute_seconds' => 1.0,
+            ]);
+        }
+        $section->unsetRelation('processingLog');
+    }
+
+    /** @return array<string, mixed> */
+    private function startEdge(array $plan): array
+    {
+        return collect($plan['cue_edge_widening'])->last(static fn (array $entry): bool => $entry['edge'] === 'start');
     }
 
     /** @param  list<array{0: float, 1: float}>  $music  When notes are held; their readings change, as music's do and hum's do not */

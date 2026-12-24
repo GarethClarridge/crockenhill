@@ -12,6 +12,7 @@ use App\Models\Song;
 use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\SermonExtractionPlanResolver;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -118,9 +119,7 @@ class PrepareOutputEdgeEvidence
             $run->refresh();
         }
         foreach ($songs as $section) {
-            $songId = $section->resolvedSongId();
-            $plan = $this->cutPlans->forSpans($run, [['start_time' => (float) $section->start_time, 'end_time' => (float) $section->end_time]], songEnds: true,
-                songLyrics: $songId === null ? null : Song::query()->whereKey($songId)->value('lyrics_plain'));
+            $plan = $this->songPlan($run, $section);
             foreach ($dependent->plannedWindows($plan['cue_edge_widening']) as $window) {
                 $windows[$evidence->kind($evidence->identity($run, $window))] = $window;
             }
@@ -147,6 +146,12 @@ class PrepareOutputEdgeEvidence
             $summary['dependent_openings'] = $this->prepare->prepareWindows($run, $windows);
             $run->refresh();
         }
+        // Where each song's music starts just after talking, decoded so the song opens after the last word.
+        $startWindows = $this->songStartWindows($run, $songs);
+        if ($startWindows !== []) {
+            $summary['song_starts'] = $this->prepare->prepareWindows($run, $startWindows);
+            $run->refresh();
+        }
         if ($fadeCutWindows !== []) {
             $summary['song_fade_cuts'] = $this->prepare->prepareWindows($run, $fadeCutWindows);
             $run->refresh();
@@ -170,6 +175,45 @@ class PrepareOutputEdgeEvidence
         $summary['join_check'] = $this->recordJoinCheck($run);
 
         return $summary;
+    }
+
+    /** @return array<string, mixed> */
+    private function songPlan(MediaProcessingLog $run, ServiceSection $section): array
+    {
+        $songId = $section->resolvedSongId();
+
+        return $this->cutPlans->forSpans($run, [['start_time' => (float) $section->start_time, 'end_time' => (float) $section->end_time]], songEnds: true,
+            songLyrics: $songId === null ? null : Song::query()->whereKey($songId)->value('lyrics_plain'));
+    }
+
+    /**
+     * The decodes {@see SongStartGap} reads, planned once the dependent openings are banked, which can move a start.
+     *
+     * @param  Collection<int, ServiceSection>  $songs
+     * @return array<string, array{start: float, end: float, window_rule: string, word_timing: string}>
+     */
+    private function songStartWindows(MediaProcessingLog $run, Collection $songs): array
+    {
+        $timeline = $this->cutPlans->audioTimeline($run);
+        $gap = app(SongStartGap::class);
+        $evidence = app(OutputEdgeWordTimings::class);
+        $windows = [];
+
+        if ($timeline === null) {
+            return [];
+        }
+
+        foreach ($songs as $section) {
+            $plan = $this->songPlan($run, $section);
+            $moved = array_find($plan['cue_edge_widening'], static fn (array $entry): bool => $entry['edge'] === 'start' && isset($entry['song_music_edge']));
+            $start = (float) ($moved['song_music_edge']['music_time'] ?? $plan['segments'][0]['start_time']);
+
+            foreach ($gap->isBesideTalking($timeline, $start) ? $gap->windows($start, $run->duration) : [] as $window) {
+                $windows[$evidence->kind($evidence->identity($run, $window))] = $window;
+            }
+        }
+
+        return $windows;
     }
 
     /**
