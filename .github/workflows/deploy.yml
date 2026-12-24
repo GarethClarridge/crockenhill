@@ -378,12 +378,22 @@ jobs:
 
   promote-latest:
     name: Tag latest
-    needs: [static-analysis, pint, phpunit, dusk, build, smoke]
+    needs: [static-analysis, pint, phpunit, dusk, build, smoke, newest-commit]
+    # As in the deploy job, an outdated commit never joins the lock below.
+    if: needs.newest-commit.outputs.current == 'true'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       packages: write
+    # One at a time, so a newer commit cannot tag between this one's check and its
+    # tag. Not the `production` lock, which a release can hold for hours.
+    concurrency:
+      group: latest-tag
+      cancel-in-progress: false
 
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -394,7 +404,38 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Inside the lock: a newer commit can arrive while this one waits, and an old
+      # job can be re-run with the first check's answer from its original run.
+      - name: Confirm the candidate is the master tip
+        id: candidate
+        env:
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ "$GITHUB_REF" != "refs/heads/master" ]; then
+            echo "::error::\`latest\` moves only from master, not ${GITHUB_REF}."
+            exit 1
+          fi
+
+          tip="$(git ls-remote --exit-code origin refs/heads/master | cut -f1)"
+
+          if ! [[ "$tip" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not read the master tip; refusing to move \`latest\`."
+            exit 1
+          fi
+
+          if [ "$tip" != "$CANDIDATE_SHA" ]; then
+            echo "::notice::Superseded: master is now ${tip}, so \`latest\` does not move to ${CANDIDATE_SHA}."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "- Tag skipped: superseded by ${tip}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "current=true" >> "$GITHUB_OUTPUT"
+
       - name: Point latest at the tested digest
+        if: steps.candidate.outputs.current == 'true'
         env:
           REPO: ${{ needs.build.outputs.image_repo }}
           DIGEST: ${{ needs.build.outputs.image_digest }}
@@ -402,7 +443,8 @@ jobs:
 
   # GitHub keeps one run waiting for the `production` lock, and cancels it when
   # another joins. An outdated commit must therefore drop out here, before the
-  # deploy job joins, or it can cancel the newest commit's release. Waiting for
+  # deploy job joins, or it can cancel the newest commit's release. The same goes
+  # for the `latest-tag` lock and the "Tag latest" job. Waiting for
   # the gates puts this check seconds before the join. A newer commit still has
   # its own gates to pass, so it joins later.
   newest-commit:
@@ -437,7 +479,7 @@ jobs:
           if [ "$tip" != "$CANDIDATE_SHA" ]; then
             echo "::notice::Superseded: master is now ${tip}, so ${CANDIDATE_SHA} is not deployed."
             echo "current=false" >> "$GITHUB_OUTPUT"
-            echo "- Deploy skipped: superseded by ${tip}" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Tag and deploy skipped: superseded by ${tip}" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
