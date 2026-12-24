@@ -58,7 +58,7 @@ enum SongFamiliarity: string
         return match ($this) {
             self::Familiar => 'success',
             self::Occasional => 'amber',
-            self::NoRecordedUse => 'danger',
+            self::NoRecordedUse => 'default',
         };
     }
 

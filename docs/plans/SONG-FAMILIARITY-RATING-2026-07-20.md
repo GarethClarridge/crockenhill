@@ -72,7 +72,7 @@ truthfully claim a morning/evening service identity.
 Centralise the behaviour rather than repeating correlated subqueries or threshold maths:
 
 - `App\Enums\SongFamiliarity`: string-backed `Familiar`, `Occasional`, `Unfamiliar`; owns label,
-  existing badge variant (`success`, `amber`, `danger`), description, and `fromCounts()`.
+  existing badge variant (`success`, `amber`, `default`), description, and `fromCounts()`.
 - a focused query service built on injected `SongUsageQuery`: adds the two bounded distinct-count
   subqueries to a `Song` builder and supplies the equivalent predicates for list filtering.
 

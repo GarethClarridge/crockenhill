@@ -65,6 +65,12 @@ class SongFamiliarityTest extends TestCase
     }
 
     #[Test]
+    public function no_recorded_use_is_not_shown_as_a_warning(): void
+    {
+        $this->assertSame('default', SongFamiliarity::NoRecordedUse->badgeVariant());
+    }
+
+    #[Test]
     public function a_song_repeated_in_one_service_counts_once(): void
     {
         $song = Song::factory()->create();
