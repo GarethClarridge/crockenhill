@@ -16,6 +16,7 @@ use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
@@ -299,7 +300,7 @@ class WordTimedOutputEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 10.0, 'end_time' => 5000.0]]);
 
         $this->assertLessThanOrEqual(9.5, $plan['segments'][0]['start_time']);
-        $this->assertSame(CueSafeExtractionPlan::AMBIGUOUS_CUE_ANCHOR, $plan['cue_edge_widening'][0]['reason']);
+        $this->assertSame(EdgeReason::AmbiguousCueAnchor->value, $plan['cue_edge_widening'][0]['reason']);
         $this->assertSame([['span_index' => 0, 'edge' => 'start', 'original_time' => 10.0]], CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
     }
 
@@ -1393,7 +1394,7 @@ class WordTimedOutputEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($talk->fresh());
 
         $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
-        $trimmed = array_values(array_filter($plan['cue_edge_widening'], static fn (array $entry): bool => $entry['reason'] === CueSafeExtractionPlan::TALK_LEADING_QUIET));
+        $trimmed = array_values(array_filter($plan['cue_edge_widening'], static fn (array $entry): bool => $entry['reason'] === EdgeReason::TalkLeadingQuiet->value));
         $this->assertCount($expected === 2600.0 ? 1 : 0, $trimmed);
     }
 

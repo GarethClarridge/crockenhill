@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\Media\Audio\ServiceArtifactStorage;
@@ -75,7 +76,7 @@ class ExportUnresolvedEdgeExcerptsCommand extends Command
 
                 foreach (CueSafeExtractionPlan::unresolvedEdges($planned['cue_edge_widening']) as $edge) {
                     $audit = collect($planned['cue_edge_widening'])->first(static fn (array $entry): bool => $entry['span_index'] === $edge['span_index'] && $entry['edge'] === $edge['edge']
-                        && in_array($entry['reason'] ?? null, [CueSafeExtractionPlan::AMBIGUOUS_CUE_ANCHOR, CueSafeExtractionPlan::SONG_END_UNRESOLVED, CueSafeExtractionPlan::SPOKEN_END_UNRESOLVED, CueSafeExtractionPlan::SPOKEN_START_UNRESOLVED], true));
+                        && EdgeReason::of($entry)?->isUnresolved() === true);
                     $entries[] = $this->decision($log, $label, $edge['edge'], (float) ($audit['time'] ?? $edge['original_time']), (array) $audit, $evidence->cues($log));
                 }
             }

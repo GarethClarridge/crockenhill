@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Services\ChurchService;
 
 use App\Services\ChurchService\CueSafeExtractionPlan;
-use App\Services\ChurchService\SongEndSpeechOnset;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -19,7 +19,7 @@ class SongEndCutBeforeTheMoveTest extends TestCase
     /** @return array<string, array{string}> */
     public static function movesPastTheCut(): array
     {
-        return ['agreed speech onset' => [SongEndSpeechOnset::REASON], 'voice-track talking' => [CueSafeExtractionPlan::SONG_END_VOICE_TRACK_TALKING]];
+        return ['agreed speech onset' => [EdgeReason::SongEndAgreedSpeechOnset->value], 'voice-track talking' => [EdgeReason::SongEndVoiceTrackTalking->value]];
     }
 
     #[Test]
@@ -55,7 +55,7 @@ class SongEndCutBeforeTheMoveTest extends TestCase
     #[Test]
     public function a_song_end_where_the_sound_died_away_after_a_move_past_the_cut_reads_as_the_first_cut(): void
     {
-        $entry = ['edge' => 'end', 'time' => 1002.0, 'reason' => SongEndSpeechOnset::REASON, 'replaced' => ['time' => 1000.0, 'reason' => 'song_end_speech'],
+        $entry = ['edge' => 'end', 'time' => 1002.0, 'reason' => EdgeReason::SongEndAgreedSpeechOnset->value, 'replaced' => ['time' => 1000.0, 'reason' => 'song_end_speech'],
             'sound_died_away' => ['audible_until' => 1001.4, 'replaced_time' => 1004.3, 'replaced_fade_out' => 1.5]];
 
         $this->assertSame(1000.0, CueSafeExtractionPlan::cutBeforeTheMove($entry)['time']);
@@ -64,7 +64,7 @@ class SongEndCutBeforeTheMoveTest extends TestCase
     #[Test]
     public function a_song_end_no_rule_moved_is_its_own_cut(): void
     {
-        $entry = ['edge' => 'end', 'time' => 1000.0, 'reason' => CueSafeExtractionPlan::SONG_END_FADE];
+        $entry = ['edge' => 'end', 'time' => 1000.0, 'reason' => EdgeReason::SongEndFade->value];
 
         $this->assertSame($entry, CueSafeExtractionPlan::cutBeforeTheMove($entry));
     }

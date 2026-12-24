@@ -33,8 +33,6 @@ class SongEndSpeechOnset
     /** The local aligned server's word timing; the configured provider decides what windows carry ({@see self::windows()}). */
     public const WORD_TIMING = 'dtw';
 
-    public const REASON = 'song_end_agreed_speech_onset';
-
     /** The windows' starts, from the cut: two-window agreement covers the cut − 6 s to + 6 s. */
     private const SLIDES = [-9.0, -7.0, -5.0, -3.0];
 

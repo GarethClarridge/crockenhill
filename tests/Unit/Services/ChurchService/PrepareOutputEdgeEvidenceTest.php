@@ -15,6 +15,7 @@ use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DeadFeedExcision;
 use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeDecodeWindow;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeEvidence;
@@ -23,9 +24,7 @@ use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongEndStems;
-use App\Services\ChurchService\SongMusicEdges;
 use App\Services\ChurchService\SongStartGap;
-use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\ChurchService\SpokenEdgeSentenceCheck;
 use App\Services\ChurchService\Structure\SermonContinuationScreen;
 use App\Services\Media\Audio\AudioTimeline;
@@ -79,7 +78,7 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
     {
         $reader = (new \ReflectionClass(PrepareOutputEdgeEvidence::class))->newInstanceWithoutConstructor();
         $method = new \ReflectionMethod($reader, 'songEndCuts');
-        $entry = ['edge' => 'end', 'reason' => SongTailSpeechOnset::REASON,
+        $entry = ['edge' => 'end', 'reason' => EdgeReason::SongEndTailSpeechOnset->value,
             'time' => 3775.26, 'original_time' => 3779.0,
             'replaced' => ['time' => 3772.51, 'reason' => 'song_end_silence']];
 
@@ -266,7 +265,7 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         $cutPlans->shouldReceive('forSpans')->andReturn(['segments' => [['start_time' => 130.0, 'end_time' => 400.0]],
             'cue_edge_widening' => [['span_index' => 0, 'edge' => 'start', 'original_time' => 100.0, 'time' => 130.0,
                 'reason' => 'song_start_dependent', 'dependent_opening' => ['window' => $planned]],
-                ['span_index' => 0, 'edge' => 'end', 'original_time' => 400.0, 'time' => 411.7, 'reason' => SongMusicEdges::END_PLAYS_ON,
+                ['span_index' => 0, 'edge' => 'end', 'original_time' => 400.0, 'time' => 411.7, 'reason' => EdgeReason::SongEndMusicPlaysOn->value,
                     'song_music_edge' => ['placed_time' => 398.0, 'placed_reason' => 'word_pause', 'placed_fade_out' => null, 'music_time' => 412.0]]]]);
         $notes = Mockery::mock(SustainedNotes::class);
         $notes->shouldReceive('prepare')->once()->andReturn(['measured' => true, 'compute_seconds' => 1.0]);

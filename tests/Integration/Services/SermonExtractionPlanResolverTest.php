@@ -16,6 +16,7 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DeadFeedExcision;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\TranscriptCueBoundaries;
@@ -3544,7 +3545,7 @@ class SermonExtractionPlanResolverTest extends TestCase
         $plan = $this->resolver->resolve($log->fresh());
 
         $this->assertSame([['start_time' => 2123.0, 'end_time' => 3731.4]], $plan['segments']);
-        $this->assertSame(CueSafeExtractionPlan::OPERATOR_SET_EDGE, collect($plan['metadata']['cue_edge_widening'])->firstWhere('edge', 'end')['reason']);
+        $this->assertSame(EdgeReason::OperatorSetEdge->value, collect($plan['metadata']['cue_edge_widening'])->firstWhere('edge', 'end')['reason']);
         $this->assertTrue(HoldSectionForContentReview::isHeld($sermon->fresh()->metadata->reviewFlags), 'setting an edge releases no hold');
     }
 

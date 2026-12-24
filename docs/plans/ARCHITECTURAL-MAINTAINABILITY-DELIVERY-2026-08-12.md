@@ -1189,6 +1189,12 @@ song before a dip. That is how it was, and `recordedCues()` and `onRecordedTrans
 **Acceptance:** snapshot unchanged, byte for byte in the stored arrays; Dusk for the service review
 screens, since they read these entries.
 
+**Done 24 December 2026.** `EdgeReason` holds every reason and the questions asked of one;
+`EdgeDecision` builds an entry and amends one. A rule still hands its choice to the next rule as an
+array until it becomes an entry, with the reason's stored value in it. One set differs from the plan:
+the music rule leaves alone only two of the four unresolved reasons, so it still names those two.
+Dusk found a browser test that relied on the write AM15.1 removed; it now records the composition itself.
+
 ### AM15.4 — Four edge planners, each an ordered list of rules
 
 **Size: L. The largest review surface; done one rule family per commit.**

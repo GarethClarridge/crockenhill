@@ -9,6 +9,7 @@ use App\Jobs\TranscribeOutputEdges;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\SermonExtractionPlanResolver;
@@ -302,14 +303,14 @@ class PrepareOutputEdgeEvidence
                 $entry = ['time' => $entry['song_music_edge']['placed_time'], 'reason' => $entry['song_music_edge']['placed_reason']] + $entry;
                 unset($entry['song_music_edge']);
             }
-            if (($entry['reason'] ?? null) === SongTailSpeechOnset::REASON) {
+            if (($entry['reason'] ?? null) === EdgeReason::SongEndTailSpeechOnset->value) {
                 $cuts[] = ['cut' => (float) ($entry['replaced']['time'] ?? $entry['original_time']),
                     'tail_end' => (float) $entry['original_time'], 'faded' => true];
 
                 continue;
             }
             $decision = CueSafeExtractionPlan::cutBeforeTheMove($entry);
-            $cuts[] = in_array($decision['reason'] ?? null, ['song_end_speech', CueSafeExtractionPlan::SONG_END_FADE], true)
+            $cuts[] = EdgeReason::of($decision)?->fadesIntoSpeech() === true
                 ? ['cut' => (float) $decision['time'], 'faded' => true]
                 : ['cut' => (float) $decision['time'], 'tail_end' => (float) $entry['original_time']];
         }

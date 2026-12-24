@@ -12,6 +12,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DeadFeedExcision;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
@@ -185,7 +186,7 @@ class TranscribeOutputEdgesTest extends TestCase
         $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock) use ($tail, $lyrics): void {
             $mock->shouldReceive('songEndSpeechEdges')->andReturn([]);
             $mock->shouldReceive('forSpans')->once()->withArgs(static fn (...$arguments): bool => in_array($lyrics, $arguments, true))->andReturn(['segments' => [['start_time' => 90.0, 'end_time' => 203.4]],
-                'cue_edge_widening' => [['span_index' => 0, 'edge' => 'end', 'time' => 203.4, 'reason' => $tail ? SongTailSpeechOnset::REASON : 'song_end_speech',
+                'cue_edge_widening' => [['span_index' => 0, 'edge' => 'end', 'time' => 203.4, 'reason' => $tail ? EdgeReason::SongEndTailSpeechOnset->value : 'song_end_speech',
                     'original_time' => 200.0, 'replaced' => ['time' => 203.4, 'reason' => 'song_end_silence']]]]);
         });
         $banked = [];

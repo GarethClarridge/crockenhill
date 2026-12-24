@@ -13,6 +13,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PublicationPlanValidator;
@@ -74,7 +75,7 @@ class SongEndEdgesTest extends TestCase
 
         $this->assertEqualsWithDelta(3632.7, $plan['segments'][0]['end_time'], 0.15);
         $edge = $this->endEdge($plan);
-        $this->assertSame(SongMusicEdges::END_PLAYS_ON, $edge['reason']);
+        $this->assertSame(EdgeReason::SongEndMusicPlaysOn->value, $edge['reason']);
         $this->assertSame($placed, $edge['song_music_edge']['placed_time']);
         $this->assertSame($placed, CueSafeExtractionPlan::cutBeforeTheMove($edge)['time'], 'The evidence stays where it was prepared.');
         $this->assertSame(SongMusicEdges::TAIL, $plan['audio_fade_out']);
@@ -107,7 +108,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
 
         $this->assertEqualsWithDelta(3613.3, $plan['segments'][0]['end_time'], 0.15);
-        $this->assertSame(SongMusicEdges::END_NO_MUSIC_LEFT, $this->endEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongEndNoMusicLeft->value, $this->endEdge($plan)['reason']);
     }
 
     /** Heard 23 December (1785): a short introduction before the first sung words was left out. */
@@ -121,7 +122,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
 
         $this->assertEqualsWithDelta(3403.8, $plan['segments'][0]['start_time'], 0.15);
-        $this->assertSame(SongMusicEdges::START_INTRODUCTION, $this->startEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongStartMusicIntroduction->value, $this->startEdge($plan)['reason']);
     }
 
     #[Test]
@@ -134,7 +135,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
 
         $this->assertEqualsWithDelta(3410.8, $plan['segments'][0]['start_time'], 0.15);
-        $this->assertSame(SongMusicEdges::START_BEFORE_ANY_MUSIC, $this->startEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongStartBeforeAnyMusic->value, $this->startEdge($plan)['reason']);
     }
 
     /** Operator, 24 December: songs start at the music, without the talking before it. */
@@ -147,7 +148,7 @@ class SongEndEdgesTest extends TestCase
 
         $this->assertEqualsWithDelta(3405.8, $plan['segments'][0]['start_time'], 0.15, 'On the first clear note until the words are decoded.');
         $edge = $this->startEdge($plan);
-        $this->assertSame(SongMusicEdges::START_AFTER_TALKING, $edge['reason']);
+        $this->assertSame(EdgeReason::SongStartAfterTalking->value, $edge['reason']);
         $this->bankStart($section, $edge['song_music_edge']['music_time'], $this->spokenWords(3402.0, ["Let's", 'stand', 'and', 'sing.']));
 
         $opens = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
@@ -168,7 +169,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
 
         $this->assertEqualsWithDelta($placed + 0.2, $plan['segments'][0]['start_time'], 0.01);
-        $this->assertSame(SongMusicEdges::START_AFTER_LAST_WORD, $this->startEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongStartAfterLastWord->value, $this->startEdge($plan)['reason']);
         $this->assertSame($placed, $this->startEdge($plan)['song_music_edge']['music_time'], 'The decode stays where it was prepared.');
     }
 
@@ -179,7 +180,7 @@ class SongEndEdgesTest extends TestCase
         $section = $this->tailBeforeBreath();
         $before = app(CueSafeExtractionPlan::class)->forSection($section);
         $edge = $this->endEdge($before);
-        $this->assertSame(SongTailSpeechOnset::REASON, $edge['reason']);
+        $this->assertSame(EdgeReason::SongEndTailSpeechOnset->value, $edge['reason']);
         $cut = $edge['replaced']['time'];
         $this->bankStems($section, $cut,
             voice: [[-100, 3772.51 - $cut, -24.0], [3772.51 - $cut, 3774.13 - $cut, -98.0], [3774.13 - $cut, 3774.7 - $cut, -48.0],
@@ -312,7 +313,7 @@ class SongEndEdgesTest extends TestCase
     {
         $section = $this->tailBeforeBreath(speechBeforeCut: true);
         $before = app(CueSafeExtractionPlan::class)->forSection($section);
-        $this->assertNotSame(SongTailSpeechOnset::REASON, $this->endEdge($before)['reason']);
+        $this->assertNotSame(EdgeReason::SongEndTailSpeechOnset->value, $this->endEdge($before)['reason']);
         $this->bankStems($section, $before['segments'][0]['end_time'],
             voice: [[-100, 3772.51 - $before['segments'][0]['end_time'], -24.0],
                 [3772.51 - $before['segments'][0]['end_time'], 100, -98.0]],
@@ -927,7 +928,7 @@ class SongEndEdgesTest extends TestCase
 
         $this->assertGreaterThanOrEqual(4145.64, $plan['segments'][0]['end_time']);
         $this->assertLessThanOrEqual(4146.6, $plan['segments'][0]['end_time']);
-        $this->assertSame(CueSafeExtractionPlan::SONG_END_FADE, $this->endEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongEndFade->value, $this->endEdge($plan)['reason']);
         $this->assertSame([], CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']), 'a fade makes the edge deliberate: nothing to ask');
         $this->assertEqualsWithDelta(1.5, $plan['audio_fade_out'], 0.001, 'the gap is shorter than the minimum fade');
     }
@@ -967,7 +968,7 @@ class SongEndEdgesTest extends TestCase
         $this->assertGreaterThan(4145.64 + 0.05, $songCut);
         $this->assertEqualsWithDelta($songCut, $plan['segments'][0]['start_time'], 0.001);
         $start = collect($plan['cue_edge_widening'])->first(static fn (array $entry): bool => $entry['edge'] === 'start');
-        $this->assertSame(['section_id' => $song->id, 'reason' => CueSafeExtractionPlan::SONG_END_FADE],
+        $this->assertSame(['section_id' => $song->id, 'reason' => EdgeReason::SongEndFade->value],
             array_intersect_key($start['after_song_sound'], ['section_id' => true, 'reason' => true]));
     }
 
@@ -1102,7 +1103,7 @@ class SongEndEdgesTest extends TestCase
 
         $this->assertLessThanOrEqual(1584.13, $plan['segments'][0]['end_time']);
         $this->assertGreaterThanOrEqual(1577.09, $plan['segments'][0]['end_time']);
-        $this->assertSame(CueSafeExtractionPlan::SONG_END_FADE, $this->endEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongEndFade->value, $this->endEdge($plan)['reason']);
         $fade = $plan['audio_fade_out'];
         $this->assertGreaterThanOrEqual(1.5, $fade);
         $this->assertLessThanOrEqual(4.0, $fade);
@@ -1415,7 +1416,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
         $this->assertEqualsWithDelta(331.06, $plan['segments'][0]['end_time'], 0.001);
-        $this->assertSame(CueSafeExtractionPlan::SONG_END_SPEECH_OVER_MUSIC, $this->endEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongEndSpeechOverMusic->value, $this->endEdge($plan)['reason']);
         // The fade spans the gap from the last sung sound ("God." to 329.91), at least 1.5 s.
         $this->assertEqualsWithDelta(1.5, $plan['audio_fade_out'], 0.001);
     }
@@ -1440,7 +1441,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
         $this->assertEqualsWithDelta(995.8 - 1.5, $plan['segments'][0]['end_time'], 0.001);
-        $this->assertSame(SongTailSpeechOnset::REASON, $this->endEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongEndTailSpeechOnset->value, $this->endEdge($plan)['reason']);
         $this->assertEqualsWithDelta(1.5, $plan['audio_fade_out'], 0.001);
     }
 
@@ -1459,7 +1460,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
         $end = $plan['segments'][0]['end_time'];
-        $this->assertSame(SongTailSpeechOnset::REASON, $this->endEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongEndTailSpeechOnset->value, $this->endEdge($plan)['reason']);
         $this->assertGreaterThanOrEqual(498.27, $end, 'The cut must keep the last sung word.');
         $this->assertLessThan(498.81, $end, 'The song must not take in the "Please" that follows the lyric.');
         $this->assertGreaterThanOrEqual(498.27, $end - $plan['audio_fade_out'], 'The fade must start after the last sung word.');
@@ -1504,7 +1505,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
         $end = $plan['segments'][0]['end_time'];
-        $this->assertSame(SongTailSpeechOnset::REASON, $this->endEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongEndTailSpeechOnset->value, $this->endEdge($plan)['reason']);
         $this->assertGreaterThanOrEqual(304.302, $end, 'The cut must keep the last sung word.');
         $this->assertLessThan(304.862, $end);
         $this->assertGreaterThanOrEqual(304.302, $end - $plan['audio_fade_out'], 'The fade must start after the last sung word.');
@@ -1528,7 +1529,7 @@ class SongEndEdgesTest extends TestCase
 
         $end = $plan['segments'][0]['end_time'];
         $edge = $this->endEdge($plan);
-        $this->assertSame(SongTailSpeechOnset::REASON, $edge['reason']);
+        $this->assertSame(EdgeReason::SongEndTailSpeechOnset->value, $edge['reason']);
         $this->assertGreaterThan(456.86, $end, 'The song keeps its last sung line.');
         $this->assertLessThan(458.44, $end, 'The song must not take in the start of "Please remain standing."');
         $this->assertEqualsWithDelta(458.437 - SongEndSpeechOnset::LEAD, $end, 0.001);
@@ -1598,7 +1599,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
         $edge = $this->endEdge($plan);
-        $this->assertSame(SongTailSpeechOnset::REASON, $edge['reason']);
+        $this->assertSame(EdgeReason::SongEndTailSpeechOnset->value, $edge['reason']);
         $this->assertEqualsWithDelta(4122.82 - SongEndSpeechOnset::LEAD, $edge['split_line']['time'], 0.001, 'The line rule moves the cut before "O come,".');
         $this->assertEqualsWithDelta(4125.205, $plan['segments'][0]['end_time'], 0.001, 'The last sung "us" is kept.');
         $this->assertSame('us', $edge['last_lyric']['word']);
@@ -1676,7 +1677,7 @@ class SongEndEdgesTest extends TestCase
 
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
-        $this->assertSame(SongTailSpeechOnset::REASON, $this->endEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongEndTailSpeechOnset->value, $this->endEdge($plan)['reason']);
         $this->assertEqualsWithDelta(497.41, $plan['segments'][0]['end_time'], 0.001);
         $this->assertEqualsWithDelta(1.5, $plan['audio_fade_out'], 0.001);
         $this->assertArrayNotHasKey('last_lyric', $this->endEdge($plan));
@@ -1696,7 +1697,7 @@ class SongEndEdgesTest extends TestCase
 
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
-        $this->assertNotSame(SongTailSpeechOnset::REASON, $this->endEdge($plan)['reason'] ?? null);
+        $this->assertNotSame(EdgeReason::SongEndTailSpeechOnset->value, $this->endEdge($plan)['reason'] ?? null);
     }
 
     /**
@@ -1763,7 +1764,7 @@ class SongEndEdgesTest extends TestCase
 
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
-        $this->assertSame(SongTailSpeechOnset::REASON, $this->endEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongEndTailSpeechOnset->value, $this->endEdge($plan)['reason']);
         $this->assertEqualsWithDelta(4744.64, $this->endEdge($plan)['replaced']['time'], 0.05);
         $this->assertEqualsWithDelta(4747.14, $plan['segments'][0]['end_time'], 0.001);
         $this->assertGreaterThanOrEqual(4744.95, $plan['segments'][0]['end_time'] - $plan['audio_fade_out'], 'The fade must start after the last sung word.');
@@ -1847,7 +1848,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
         $this->assertEqualsWithDelta($cut + 1.0, $plan['segments'][0]['end_time'], 0.001);
-        $this->assertSame(SongEndSpeechOnset::REASON, $this->endEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongEndAgreedSpeechOnset->value, $this->endEdge($plan)['reason']);
         $this->assertSame('song_end_speech', $this->endEdge($plan)['replaced']['reason']);
         $this->assertEqualsWithDelta(4.0, $plan['audio_fade_out'], 0.001);
     }
@@ -1940,7 +1941,7 @@ class SongEndEdgesTest extends TestCase
         $this->assertSame($cut + $offset, $answered['segments'][0]['end_time']);
         $this->assertSame($planned['audio_fade_out'], $answered['audio_fade_out']);
         $this->assertSame($planned['audio_voice_removal'], $answered['audio_voice_removal']);
-        $this->assertSame(CueSafeExtractionPlan::OPERATOR_SET_EDGE, $this->endEdge($answered)['reason']);
+        $this->assertSame(EdgeReason::OperatorSetEdge->value, $this->endEdge($answered)['reason']);
     }
 
     #[Test]
@@ -1994,7 +1995,7 @@ class SongEndEdgesTest extends TestCase
         $this->assertEqualsWithDelta(3.8, $plan['audio_fade_out'], 0.001);
         $this->assertEqualsWithDelta($cut + 0.2, $plan['audio_voice_removal']['from'], 0.001);
         $this->assertSame($cut - 8.0, $plan['audio_voice_removal']['instruments_start']);
-        $this->assertSame(SongEndSpeechOnset::REASON, $this->endEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongEndAgreedSpeechOnset->value, $this->endEdge($plan)['reason']);
     }
 
     /** @return array{ServiceSection, float} */
@@ -2061,7 +2062,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
         $edge = $this->endEdge($plan);
-        $this->assertSame(SongEndSpeechOnset::REASON, $edge['reason']);
+        $this->assertSame(EdgeReason::SongEndAgreedSpeechOnset->value, $edge['reason']);
         $this->assertSame('Do you please sit down?', $edge['split_line']['line'] ?? null, json_encode($edge, JSON_THROW_ON_ERROR));
         $this->assertEqualsWithDelta(1320.4 - SongEndSpeechOnset::LEAD, $plan['segments'][0]['end_time'], 0.001);
         $this->assertEqualsWithDelta(1.5, $plan['audio_fade_out'], 0.001);
@@ -2222,7 +2223,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
         $this->assertEqualsWithDelta($cut + 4.3, $plan['segments'][0]['end_time'], 0.001);
-        $this->assertSame(CueSafeExtractionPlan::SONG_END_VOICE_TRACK_TALKING, $this->endEdge($plan)['reason']);
+        $this->assertSame(EdgeReason::SongEndVoiceTrackTalking->value, $this->endEdge($plan)['reason']);
         $this->assertSame('song_end_speech', $this->endEdge($plan)['replaced']['reason']);
         $this->assertSame(SongEndOutro::SILENCE, $this->endEdge($plan)['song_end_outro']);
         $this->assertEqualsWithDelta(0.1, $plan['audio_fade_out'], 0.001);
@@ -2262,7 +2263,7 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
 
         $this->assertEqualsWithDelta($cut, $plan['segments'][0]['end_time'], 0.001);
-        $this->assertNotSame(CueSafeExtractionPlan::SONG_END_VOICE_TRACK_TALKING, $this->endEdge($plan)['reason']);
+        $this->assertNotSame(EdgeReason::SongEndVoiceTrackTalking->value, $this->endEdge($plan)['reason']);
     }
 
     /**

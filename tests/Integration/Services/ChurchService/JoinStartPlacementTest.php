@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration\Services\ChurchService;
 
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\Media\Audio\EdgeWindowWords;
 use App\Services\Media\Audio\ServiceArtifactStorage;
@@ -29,7 +30,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
 
         $this->assertGreaterThanOrEqual(2356.5, $start['time'], json_encode($start, JSON_THROW_ON_ERROR));
         $this->assertLessThan(2357.1, $start['time'], 'before "It\'s customary", not on its onset');
-        $this->assertSame(CueSafeExtractionPlan::SPOKEN_START_SENTENCE, $start['reason']);
+        $this->assertSame(EdgeReason::SpokenStartSentence->value, $start['reason']);
         $this->assertSame('sentence_stop', $start['sentence_start']);
     }
 
@@ -44,7 +45,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $plan = $this->planWithLeadIn('af851a4b');
         $entries = $this->startEntries($plan);
 
-        $this->assertSame([CueSafeExtractionPlan::SPOKEN_START_UNRESOLVED], array_values(array_unique(array_column($entries, 'reason'))), json_encode($entries, JSON_THROW_ON_ERROR));
+        $this->assertSame([EdgeReason::SpokenStartUnresolved->value], array_values(array_unique(array_column($entries, 'reason'))), json_encode($entries, JSON_THROW_ON_ERROR));
         $this->assertGreaterThanOrEqual(1995.7, $plan['segments'][1]['start_time']);
     }
 
@@ -93,7 +94,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $plan = $this->planWithLeadIn('68c88f92');
         $entries = $this->startEntries($plan);
 
-        $this->assertSame([CueSafeExtractionPlan::SPOKEN_START_FIRST_WORD], array_values(array_unique(array_column($entries, 'reason'))), json_encode($entries, JSON_THROW_ON_ERROR));
+        $this->assertSame([EdgeReason::SpokenStartFirstWord->value], array_values(array_unique(array_column($entries, 'reason'))), json_encode($entries, JSON_THROW_ON_ERROR));
         $this->assertEqualsWithDelta(2200.39, $plan['segments'][1]['start_time'], 0.1);
         $this->assertSame([], CueSafeExtractionPlan::unresolvedEdges($plan['metadata']['cue_edge_widening']));
     }
@@ -336,7 +337,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     private function startEntries(array $plan): array
     {
         return array_values(array_filter($plan['metadata']['cue_edge_widening'],
-            static fn (array $entry): bool => $entry['edge'] === 'start' && in_array($entry['reason'] ?? null, [CueSafeExtractionPlan::SPOKEN_START_SENTENCE, CueSafeExtractionPlan::SPOKEN_START_UNRESOLVED, CueSafeExtractionPlan::SPOKEN_START_FIRST_WORD], true)));
+            static fn (array $entry): bool => $entry['edge'] === 'start' && in_array($entry['reason'] ?? null, [EdgeReason::SpokenStartSentence->value, EdgeReason::SpokenStartUnresolved->value, EdgeReason::SpokenStartFirstWord->value], true)));
     }
 
     /** @return array<string, mixed> */

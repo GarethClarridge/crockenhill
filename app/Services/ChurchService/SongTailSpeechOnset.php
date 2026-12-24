@@ -29,8 +29,6 @@ class SongTailSpeechOnset
 {
     public const RULE = 'song-tail-slide-12-step-3-v1';
 
-    public const REASON = 'song_end_tail_speech_onset';
-
     /** The sliding windows' starts, from the song's end. */
     private const SLIDES = [-22.0, -19.0, -16.0, -13.0, -10.0, -7.0, -4.0];
 

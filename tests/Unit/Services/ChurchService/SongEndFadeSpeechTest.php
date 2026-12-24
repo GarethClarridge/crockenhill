@@ -7,6 +7,7 @@ namespace Tests\Unit\Services\ChurchService;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SoundLevels;
 use App\Services\ChurchService\OutputEdgeWordTimings;
@@ -14,7 +15,6 @@ use App\Services\ChurchService\SongEndOutro;
 use App\Services\ChurchService\SongEndSpokenWords;
 use App\Services\ChurchService\SongEndStems;
 use App\Services\ChurchService\SongTailLastLyric;
-use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\Media\Audio\AudioTimeline;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -55,7 +55,7 @@ class SongEndFadeSpeechTest extends TestCase
         $lyrics = $this->mock(SongTailLastLyric::class);
         $lyrics->shouldReceive('singsBetween')->andReturn($case === 'sung');
         $lyrics->shouldReceive('protect')->andReturnNull();
-        $decision = ['time' => 424.0, 'reason' => SongTailSpeechOnset::REASON, 'fade_out' => 1.5,
+        $decision = ['time' => 424.0, 'reason' => EdgeReason::SongEndTailSpeechOnset->value, 'fade_out' => 1.5,
             'split_line' => ['time' => 424.0], 'replaced' => ['time' => 424.71]];
         if ($case === 'quiet_speech' || $case === 'earlier_singing') {
             $decision['speech_onset'] = $case === 'quiet_speech' ? 421.2 : 420.0;

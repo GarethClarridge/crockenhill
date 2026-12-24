@@ -7,6 +7,7 @@ namespace Tests\Integration\Services\ChurchService;
 use App\Data\ChurchServiceTranscript;
 use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -70,7 +71,7 @@ class EdgeAnswerBindingTest extends TestCase
         app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => self::WORDS]);
         $plan = $this->plans()->forSpans($log->fresh(), self::OUTPUT, songEnds: true);
         $entry = $plan['cue_edge_widening'][0];
-        $this->assertSame(CueSafeExtractionPlan::AMBIGUOUS_CUE_ANCHOR, $entry['reason']);
+        $this->assertSame(EdgeReason::AmbiguousCueAnchor->value, $entry['reason']);
         $this->assertEqualsWithDelta(14.7, $entry['time'], 0.001);
         $this->assertTrue($entry['dead_feed']['digital_zero']);
         $log->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata,
@@ -81,7 +82,7 @@ class EdgeAnswerBindingTest extends TestCase
         $answered = $this->plans()->forSpans($log->fresh(), self::OUTPUT, songEnds: true);
 
         $this->assertSame(14.0, $answered['segments'][0]['start_time']);
-        $this->assertSame(CueSafeExtractionPlan::OPERATOR_ANSWERED_EDGE, $answered['cue_edge_widening'][0]['reason']);
+        $this->assertSame(EdgeReason::OperatorAnsweredEdge->value, $answered['cue_edge_widening'][0]['reason']);
         $this->assertSame([], CueSafeExtractionPlan::unresolvedEdges($answered['cue_edge_widening']));
     }
 
@@ -165,7 +166,7 @@ class EdgeAnswerBindingTest extends TestCase
     private function answer(MediaProcessingLog $log, array $spans, float $time): array
     {
         $entry = collect($this->plans()->forSpans($log->fresh(), $spans)['cue_edge_widening'])
-            ->firstWhere('reason', CueSafeExtractionPlan::AMBIGUOUS_CUE_ANCHOR);
+            ->firstWhere('reason', EdgeReason::AmbiguousCueAnchor->value);
         $this->assertIsArray($entry);
         $log->writeProcessingMetadata(static function (array $metadata) use ($entry, $time): array {
             $metadata[CueSafeExtractionPlan::EDGE_ANSWERS_KEY][] = ['key' => CueSafeExtractionPlan::edgeAnswerKey($entry), 'edge' => $entry['edge'],

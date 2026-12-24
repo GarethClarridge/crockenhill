@@ -10,6 +10,7 @@ use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\AudioSpanPair;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\JoinSpeechEvidence;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -44,7 +45,7 @@ class JoinSplitPlanTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
 
         $this->assertSame([['start_time' => 50.0, 'end_time' => 98.2], ['start_time' => 119.5, 'end_time' => 150.0]], $plan['segments']);
-        $this->assertSame([CueSafeExtractionPlan::SPLIT_JOIN_EDGE, CueSafeExtractionPlan::SPLIT_JOIN_EDGE], array_column($plan['cue_edge_widening'], 'reason'));
+        $this->assertSame([EdgeReason::SplitJoinEdge->value, EdgeReason::SplitJoinEdge->value], array_column($plan['cue_edge_widening'], 'reason'));
     }
 
     #[Test]

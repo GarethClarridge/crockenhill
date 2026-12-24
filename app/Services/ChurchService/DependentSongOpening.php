@@ -7,14 +7,12 @@ namespace App\Services\ChurchService;
 use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\ServiceSection;
 use App\Models\Song;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 
 /** Follow-on evidence for the linking announcements left at song starts (10-29 study). */
 class DependentSongOpening
 {
-    /** The audit reason {@see CueSafeExtractionPlan::forSpans()} records a review under. */
-    public const AUDIT_REASON = 'song_start_dependent';
-
     private const LINKING = ['and', 'but', 'or', 'because', 'then'];
 
     /**
@@ -108,7 +106,7 @@ class DependentSongOpening
     {
         $windows = [];
         foreach ($audit as $entry) {
-            $window = ($entry['reason'] ?? null) === self::AUDIT_REASON ? ($entry['dependent_opening']['window'] ?? null) : null;
+            $window = EdgeReason::of($entry) === EdgeReason::SongStartDependent ? ($entry['dependent_opening']['window'] ?? null) : null;
             if (is_array($window) && isset($window['start'], $window['end'], $window['window_rule'])) {
                 $windows[] = ['start' => (float) $window['start'], 'end' => (float) $window['end'], 'window_rule' => (string) $window['window_rule']];
             }

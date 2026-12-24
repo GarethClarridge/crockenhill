@@ -13,6 +13,8 @@ use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
+use App\Services\ChurchService\OutputEdges\EdgeDecision;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SoundLevels;
 use App\Services\ChurchService\Structure\DeadFeedInsideSection;
@@ -72,12 +74,6 @@ class CueSafeExtractionPlan
 
     /** Words of the cue's opening or closing run that must be heard in order to anchor the cut. */
     private const ANCHOR_RUN = 3;
-
-    /**
-     * The audit reason for an edge on a cue boundary whose opening or closing run is heard more
-     * than once within reach: the words cannot say which occurrence the cue starts or ends with.
-     */
-    public const AMBIGUOUS_CUE_ANCHOR = 'ambiguous_cue_anchor';
 
     /**
      * How far past a song's end its outro may run before the rule gives up and the word pause
@@ -246,74 +242,6 @@ class CueSafeExtractionPlan
      */
     private const OBSERVED_PAUSE = 0.5;
 
-    /**
-     * The audit reason for a song end with nothing to say where speech after it starts: no heard
-     * word, cue or classifier window before the reach. Whether the cut is right is a question, so
-     * a consumer must not execute the plan unasked.
-     */
-    public const SONG_END_UNRESOLVED = 'song_end_onset_unresolved';
-
-    /**
-     * The audit reason for a song end at speech whose onset the evidence cannot establish (canary
-     * 12, B1): its opening words are not heard, or only the cue or the classifier says where the
-     * speech starts. Canary 13 refused 23 of 92 song ends this way. Its sound fades out instead
-     * (operator, 2026-10-07): any unidentified words at the cut fade with the song, which sounds
-     * deliberate, so the cut is no longer a question.
-     */
-    public const SONG_END_FADE = 'song_end_fade';
-
-    /**
-     * The audit reason for a song end where speech starts over its last music: the end is the
-     * speech's first transcript line, and the music under it fades ({@see self::songEnd()}).
-     */
-    public const SONG_END_SPEECH_OVER_MUSIC = 'song_end_speech_over_music';
-
-    /**
-     * The audit reason for a song faded into speech no decodes agree on, whose outro the separated
-     * voice track finds dying away before the talking ({@see SongEndOutro::endingFromTheVoiceTrack()}).
-     * Like {@see SongEndSpeechOnset::REASON}, it keeps the cut it replaced.
-     */
-    public const SONG_END_VOICE_TRACK_TALKING = 'song_end_voice_track_talking';
-
-    /** The reasons that move a song's end past a cut while the next item keeps that cut ({@see self::cutBeforeTheMove()}). */
-    private const SONG_END_PAST_THE_CUT = [SongEndSpeechOnset::REASON, self::SONG_END_VOICE_TRACK_TALKING];
-
-    /**
-     * The audit reason for a cut widened over speech recovery left without words (F11): it goes
-     * into both outputs bordering it (operator, 2026-10-06), since no edge rule can place it.
-     */
-    public const UNRESOLVED_INTERVAL = 'unresolved_interval_in_both';
-
-    /**
-     * The audit reason for a sermon end beside a song whose last spoken line leaves its thought
-     * unfinished, where nothing shows the next line is speech: whether to cut there is asked.
-     */
-    public const SPOKEN_END_UNRESOLVED = 'spoken_end_thought_unresolved';
-
-    /** The audit reason for a spoken start moved back to the first word of its sentence (J2). */
-    public const SPOKEN_START_SENTENCE = 'spoken_start_sentence';
-
-    /**
-     * The audit reason for a spoken start that is not at the start of a sentence, with none to be
-     * found within reach, or only inside music: where to start is asked (J2).
-     */
-    public const SPOKEN_START_UNRESOLVED = 'spoken_start_sentence_unresolved';
-
-    /** The audit reason for a spoken start moved on to its first heard word, past silence or a smeared lead-in (J3). */
-    public const SPOKEN_START_FIRST_WORD = 'spoken_start_first_word';
-
-    /** A talk's start moved over a long opening silence ({@see LeadingQuietAssessment}). */
-    public const TALK_LEADING_QUIET = 'talk_leading_quiet';
-
-    /** A start taken off a first word the decoder timed at its window's start, over the sound of the item before. */
-    public const SPOKEN_START_OFF_WINDOW_START = 'spoken_start_off_window_start';
-
-    /** A start moved on past the last note of a song it opened on. */
-    public const SPOKEN_START_AFTER_LAST_NOTE = 'spoken_start_after_last_note';
-
-    /** A start put back at the recording's opening, whose first sentence it had been moved into. */
-    public const RECORDING_JOINS_SENTENCE = 'recording_joins_sentence';
-
     /** A start in a pause this long, with the sentence's first word after it, is at a sentence start: speakers do not pause so within one. */
     private const SENTENCE_START_LONG_PAUSE = 3.0;
 
@@ -332,9 +260,6 @@ class CueSafeExtractionPlan
     /** How far before the denoised stretch's first speech a split join's start may be cut. */
     private const SPLIT_START_MARGIN = 1.0;
 
-    /** The audit reason of an edge of a split join ({@see self::splitJoinEdge()}). */
-    public const SPLIT_JOIN_EDGE = 'split_join_edge';
-
     /** A word decoded over this long is smeared wherever it falls (68c88f92's "do", 17 s); no word is said so slowly. */
     private const SMEARED_ANYWHERE = 3.0;
 
@@ -352,15 +277,6 @@ class CueSafeExtractionPlan
 
     /** Where an operator's answers to refused edges are kept on the run. */
     public const EDGE_ANSWERS_KEY = 'unresolved_edge_answers';
-
-    /** The audit reason for a refused edge an operator has answered; its old reason is kept. */
-    public const OPERATOR_ANSWERED_EDGE = 'operator_answered_edge';
-
-    /** The audit reason for an output edge the operator set by ear ({@see OutputEdgeAnswers}); the planner's own is kept. */
-    public const OPERATOR_SET_EDGE = 'operator_set_edge';
-
-    /** The audit reason for an operator's edge the plan cannot apply: the planner's edge stands, and the plan is invalid. */
-    public const OPERATOR_EDGE_REFUSED = 'operator_edge_refused';
 
     /** Seconds within which a section's bound borders an unresolved interval. */
     private const INTERVAL_REACH = 0.5;
@@ -460,17 +376,15 @@ class CueSafeExtractionPlan
         $first = $segments[0] ?? null;
         $levels = $first === null ? null : $evidence->levels();
         if ($first === null || $levels === null || array_any($audit, static fn (array $entry): bool => $entry['edge'] === 'start'
-            && $entry['span_index'] === 0 && in_array($entry['reason'], [self::OPERATOR_SET_EDGE, self::OPERATOR_ANSWERED_EDGE], true))) {
+            && $entry['span_index'] === 0 && EdgeReason::of($entry)?->isTheOperators() === true)) {
             return ['segments' => $segments, 'cue_edge_widening' => $audit];
         }
         $quiet = app(LeadingQuietAssessment::class)->assess($levels->samples, $first['start_time'], $first['end_time'], $evidence->recordedCues());
         if ($quiet['new_start'] === null) {
             return ['segments' => $segments, 'cue_edge_widening' => $audit];
         }
-        $audit[] = ['span_index' => 0, 'edge' => 'start', 'original_time' => $first['start_time'], 'time' => $quiet['new_start'],
-            'seconds_added' => $quiet['new_start'] - $first['start_time'], 'seconds_moved' => $quiet['new_start'] - $first['start_time'],
-            'window' => null, 'cue' => null, 'cues' => [], 'chosen_pause' => null, 'word_before' => null, 'word_after' => null,
-            'reason' => self::TALK_LEADING_QUIET, 'leading_quiet' => $quiet, 'text_disagreement' => false];
+        $audit[] = EdgeDecision::placed(0, 'start', $first['start_time'], $quiet['new_start'], EdgeReason::TalkLeadingQuiet,
+            [...EdgeDecision::NO_WORDS, 'leading_quiet' => $quiet])->toArray();
 
         return ['segments' => [['start_time' => $quiet['new_start'], 'end_time' => $first['end_time']], ...array_slice($segments, 1)], 'cue_edge_widening' => $audit];
     }
@@ -580,11 +494,9 @@ class CueSafeExtractionPlan
                 $time = $original;
                 if ($atSplitJoin && ($placed = $this->splitJoinEdge($evidence, $original, $edge)) !== null) {
                     $span[$key] = $placed['time'];
-                    $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $original, 'time' => $placed['time'],
-                        'seconds_added' => abs($placed['time'] - $original), 'seconds_moved' => $placed['time'] - $original,
-                        'window' => null, 'cue' => null, 'cues' => [], 'chosen_pause' => $placed['chosen_pause'],
-                        'word_before' => $placed['word_before'], 'word_after' => $placed['word_after'], 'reason' => self::SPLIT_JOIN_EDGE,
-                        'sentence_check' => null, 'text_disagreement' => false, 'moved_beside_song_from' => null, 'song_introduction' => null];
+                    $audit[] = EdgeDecision::placed($index, $edge, $original, $placed['time'], EdgeReason::SplitJoinEdge, [...EdgeDecision::NO_WORDS,
+                        'chosen_pause' => $placed['chosen_pause'], 'word_before' => $placed['word_before'], 'word_after' => $placed['word_after'],
+                        'sentence_check' => null, 'moved_beside_song_from' => null, 'song_introduction' => null])->toArray();
 
                     continue;
                 }
@@ -594,11 +506,8 @@ class CueSafeExtractionPlan
                         start: max((float) $sectionSpans[$index]['start_time'], (float) $span['start_time']), lyrics: $songLyrics);
                     if ($decision !== null) {
                         $span[$key] = $decision['time'];
-                        $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $original,
-                            'time' => $decision['time'], 'seconds_added' => abs($decision['time'] - $original),
-                            'seconds_moved' => $decision['time'] - $original, 'window' => $window,
-                            'cue' => $window['cues'][0] ?? null, 'cues' => $window['cues'] ?? [],
-                            ...$decision, 'text_disagreement' => false];
+                        $audit[] = EdgeDecision::placed($index, $edge, $original, $decision['time'], EdgeReason::from($decision['reason']),
+                            ['window' => $window, 'cue' => $window['cues'][0] ?? null, 'cues' => $window['cues'] ?? [], ...$decision])->toArray();
 
                         continue;
                     }
@@ -640,24 +549,24 @@ class CueSafeExtractionPlan
                         if ($besideSong) {
                             $decision = $this->withTail($decision);
                         }
-                        $reason = isset($decision['candidate_anchors']) ? self::AMBIGUOUS_CUE_ANCHOR
-                            : ($sentenceStartMoved ? 'song_start_sentence' : 'word_pause');
+                        $reason = isset($decision['candidate_anchors']) ? EdgeReason::AmbiguousCueAnchor
+                            : ($sentenceStartMoved ? EdgeReason::SongStartSentence : EdgeReason::WordPause);
                         $sentenceCheck = null;
-                        if ($reason === 'word_pause') {
+                        if ($reason === EdgeReason::WordPause) {
                             [$decision, $sentenceCheck] = $this->sentenceChecked($evidence, $cues, $words, $window, $original, $edge, $decision);
-                            $reason = $sentenceCheck['moved'] ?? false ? 'sentence_check' : $reason;
+                            $reason = $sentenceCheck['moved'] ?? false ? EdgeReason::SentenceCheck : $reason;
                         }
                         // After the sentence check, whose banked answers are bound to the cut it was asked about.
                         if ($edge === 'start' && ! $songEnds) {
                             $decision = $this->afterClosingAmen($decision, $words);
-                            if ($reason === 'word_pause' && ! ($sentenceCheck['asked'] ?? false)) {
+                            if ($reason === EdgeReason::WordPause && ! ($sentenceCheck['asked'] ?? false)) {
                                 $decision = $this->afterDroppedSentence($evidence, $cues, $original, $decision);
                             }
-                            if ($reason === 'word_pause') {
+                            if ($reason === EdgeReason::WordPause) {
                                 $decision = $this->afterDroppedWordBeforeSpeech($evidence, $decision);
                             }
                         }
-                        if ($edge === 'end' && ! $songEnds && ! $besideSong && $reason === 'word_pause' && ! ($sentenceCheck['asked'] ?? false)) {
+                        if ($edge === 'end' && ! $songEnds && ! $besideSong && $reason === EdgeReason::WordPause && ! ($sentenceCheck['asked'] ?? false)) {
                             $decision = $this->onToSentenceStop($evidence, $cues, $words, $original, $decision);
                         }
                         if ($edge === 'end') {
@@ -669,19 +578,16 @@ class CueSafeExtractionPlan
                             }
                             $decision = $this->beforeNextWordSound($decision, $endLevels);
                             $decision = $songEnds ? $decision : $this->afterLastWordSounds($this->beforeWordInsideTheLast($decision, $endLevels), $endLevels);
-                            $reason = ($decision['end_by_sound']['continuous_sound'] ?? false) ? self::SPOKEN_END_UNRESOLVED : $reason;
-                            if (! $songEnds && ! $besideSong && $reason === 'word_pause' && $this->stopsInsideASentence($decision, $original)) {
-                                $reason = self::SPOKEN_END_UNRESOLVED;
+                            $reason = ($decision['end_by_sound']['continuous_sound'] ?? false) ? EdgeReason::SpokenEndUnresolved : $reason;
+                            if (! $songEnds && ! $besideSong && $reason === EdgeReason::WordPause && $this->stopsInsideASentence($decision, $original)) {
+                                $reason = EdgeReason::SpokenEndUnresolved;
                             }
                         }
                         $span[$key] = $decision['time'];
-                        $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $movedFrom ?? $original,
-                            'time' => $decision['time'], 'seconds_added' => abs($decision['time'] - ($movedFrom ?? $original)),
-                            'seconds_moved' => $decision['time'] - ($movedFrom ?? $original), 'window' => $window,
-                            'cue' => $window['cues'][0], 'cues' => $window['cues'],
-                            ...$decision, 'reason' => $thoughtComplete ? $reason : self::SPOKEN_END_UNRESOLVED, 'sentence_check' => $sentenceCheck,
-                            'text_disagreement' => $this->disagrees($words, $window['cues']),
-                            'moved_beside_song_from' => $movedFrom, 'song_introduction' => $songIntroduction];
+                        $audit[] = EdgeDecision::placed($index, $edge, $movedFrom ?? $original, $decision['time'], $thoughtComplete ? $reason : EdgeReason::SpokenEndUnresolved,
+                            ['window' => $window, 'cue' => $window['cues'][0], 'cues' => $window['cues'], ...$decision, 'sentence_check' => $sentenceCheck,
+                                'text_disagreement' => $this->disagrees($words, $window['cues']),
+                                'moved_beside_song_from' => $movedFrom, 'song_introduction' => $songIntroduction])->toArray();
 
                         continue;
                     }
@@ -707,11 +613,9 @@ class CueSafeExtractionPlan
                 $span[$key] = $time;
                 if ($time !== $original || $window !== null || $movedFrom !== null || ! $thoughtComplete) {
                     $included = array_values(array_filter($cues, static fn (array $cue): bool => $cue['start'] < max($time, $original) && $cue['end'] > min($time, $original)));
-                    $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $movedFrom ?? $original,
-                        'time' => $time, 'seconds_added' => abs($time - ($movedFrom ?? $original)), 'seconds_moved' => $time - ($movedFrom ?? $original),
-                        'cue' => $included[0] ?? ($window['cues'][0] ?? null), 'cues' => $included,
-                        'window' => $window, 'chosen_pause' => null, 'word_before' => null, 'word_after' => null, ...$lineDecision,
-                        'reason' => $thoughtComplete ? 'no_words_whole_cue' : self::SPOKEN_END_UNRESOLVED, 'text_disagreement' => false, 'moved_beside_song_from' => $movedFrom, 'song_introduction' => $songIntroduction];
+                    $audit[] = EdgeDecision::placed($index, $edge, $movedFrom ?? $original, $time, $thoughtComplete ? EdgeReason::NoWordsWholeCue : EdgeReason::SpokenEndUnresolved,
+                        [...EdgeDecision::NO_WORDS, 'cue' => $included[0] ?? ($window['cues'][0] ?? null), 'cues' => $included, 'window' => $window,
+                            ...$lineDecision, 'moved_beside_song_from' => $movedFrom, 'song_introduction' => $songIntroduction])->toArray();
                 }
             }
         }
@@ -733,9 +637,7 @@ class CueSafeExtractionPlan
                 if ($dependent['window'] === null) {
                     continue;
                 }
-                $entry = ['span_index' => $index, 'edge' => 'start', 'original_time' => $cut, 'time' => $cut,
-                    'seconds_added' => 0.0, 'seconds_moved' => 0.0, 'reason' => DependentSongOpening::AUDIT_REASON,
-                    'text_disagreement' => false, 'dependent_opening' => $dependent];
+                $entry = EdgeDecision::placed($index, 'start', $cut, $cut, EdgeReason::SongStartDependent, ['dependent_opening' => $dependent])->toArray();
                 if ($dependent['time'] > $cut) {
                     $decision = $this->afterDroppedWordSounds(['time' => $dependent['time'],
                         'chosen_pause' => ['start' => $dependent['time'], 'end' => min((float) $span['end_time'], $dependent['word_after']['start'] ?? $dependent['window']['end'])],
@@ -758,9 +660,7 @@ class CueSafeExtractionPlan
         $spans = $this->withOperatorEdges($evidence, $sectionSpans, $spans, $audit, $edgeAnswers);
         foreach ($spans as $index => &$span) {
             if ($evidence->duration !== null && SermonExtractionPlanResolver::endWithinRecording($span['end_time'], $evidence->duration) !== $span['end_time']) {
-                $audit[] = ['span_index' => $index, 'edge' => 'end', 'original_time' => $span['end_time'],
-                    'time' => (float) $evidence->duration, 'seconds_added' => $span['end_time'] - $evidence->duration,
-                    'seconds_moved' => $evidence->duration - $span['end_time'], 'reason' => 'source_end', 'text_disagreement' => false];
+                $audit[] = EdgeDecision::placed($index, 'end', $span['end_time'], (float) $evidence->duration, EdgeReason::SourceEnd)->toArray();
                 $span['end_time'] = (float) $evidence->duration;
             }
         }
@@ -1629,17 +1529,10 @@ class CueSafeExtractionPlan
 
             $placed = $span['start_time'];
             $spans[$index] = [...$span, 'start_time' => $time];
-            $entry = array_key_first(array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === 'start'));
-            $window = $evidence->timingWindow($cues, (float) $song->end_time);
-            $moved = ['time' => $time, 'seconds_moved' => $time - $original, 'seconds_added' => abs($time - $original),
-                'after_song_sound' => ['section_id' => $song->id, 'reason' => $decision['reason'], 'placed_time' => $placed,
-                    ...($smeared !== null && $smeared['time'] > (float) $decision['time'] ? ['song_cut' => (float) $decision['time'], 'smeared_opening' => $smeared] : [])]];
-            if ($entry === null) {
-                $audit[] = ['span_index' => $index, 'edge' => 'start', 'original_time' => $original, 'window' => $window, 'cue' => null, 'cues' => [],
-                    'chosen_pause' => null, 'word_before' => null, 'word_after' => null, 'reason' => 'after_song_sound', 'text_disagreement' => false, ...$moved];
-            } else {
-                $audit[$entry] = [...$audit[$entry], ...$moved];
-            }
+            $audit = EdgeDecision::amend($audit, $index, 'start', $original, $time, EdgeReason::AfterSongSound,
+                ['after_song_sound' => ['section_id' => $song->id, 'reason' => $decision['reason'], 'placed_time' => $placed,
+                    ...($smeared !== null && $smeared['time'] > (float) $decision['time'] ? ['song_cut' => (float) $decision['time'], 'smeared_opening' => $smeared] : [])]],
+                keepsReason: true, whenNew: ['window' => $evidence->timingWindow($cues, (float) $song->end_time)]);
         }
 
         return $spans;
@@ -1680,9 +1573,8 @@ class CueSafeExtractionPlan
                 continue;
             }
             $original = (float) ($sectionSpans[$index]['start_time'] ?? $time);
-            $audit[] = ['span_index' => $index, 'edge' => 'start', 'original_time' => $original, 'time' => $quiet['start'],
-                'seconds_added' => abs($quiet['start'] - $original), 'seconds_moved' => $quiet['start'] - $original, 'window' => null, 'cue' => null, 'cues' => [],
-                'chosen_pause' => $quiet, 'word_before' => null, 'word_after' => null, 'reason' => self::SPOKEN_START_AFTER_LAST_NOTE, 'placed_before' => $time, 'text_disagreement' => false];
+            $audit[] = EdgeDecision::placed($index, 'start', $original, $quiet['start'], EdgeReason::SpokenStartAfterLastNote,
+                [...EdgeDecision::NO_WORDS, 'chosen_pause' => $quiet, 'placed_before' => $time])->toArray();
             $spans[$index] = [...$span, 'start_time' => $quiet['start']];
         }
 
@@ -1717,12 +1609,12 @@ class CueSafeExtractionPlan
             $decision = self::cutBeforeTheMove($decision);
         }
 
-        if (! in_array($decision['reason'] ?? null, ['song_end_silence', 'song_end_speech', self::SONG_END_FADE, self::SONG_END_SPEECH_OVER_MUSIC], true)) {
+        if ($decision === null || EdgeReason::of($decision)?->placesTheNextItem() !== true) {
             return null;
         }
 
         // Only a fade leaves the speech's onset unestablished: silence or a heard onset already places it.
-        $smeared = $decision['reason'] === self::SONG_END_FADE ? $this->smearedOpening($evidence, $decision['speech_cue'] ?? null) : null;
+        $smeared = EdgeReason::of($decision) === EdgeReason::SongEndFade ? $this->smearedOpening($evidence, $decision['speech_cue'] ?? null) : null;
 
         return ['song' => $song, 'decision' => $decision, 'smeared' => $smeared, 'time' => max((float) $decision['time'], $smeared['time'] ?? 0.0)];
     }
@@ -1823,17 +1715,8 @@ class CueSafeExtractionPlan
                 }
 
                 $spans[$index][$key] = $time;
-                $entry = array_key_first(array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === $edge));
-                $original = $entry === null ? (float) $sectionSpans[$index][$key] : (float) $audit[$entry]['original_time'];
-                $moved = ['time' => $time, 'seconds_moved' => $time - $original, 'seconds_added' => abs($time - $original),
-                    'dead_feed' => ['placed_time' => $placed, 'time' => $time, ...($songStartsOnly ? ['digital_zero' => true] : [])]];
-                if ($entry === null) {
-                    $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $original, 'window' => null, 'cue' => null, 'cues' => [],
-                        'chosen_pause' => null, 'word_before' => null, 'word_after' => null,
-                        'reason' => $songStartsOnly ? 'song_start_digital_silence' : 'dead_feed', 'text_disagreement' => false, ...$moved];
-                } else {
-                    $audit[$entry] = [...$audit[$entry], ...$moved];
-                }
+                $audit = EdgeDecision::amend($audit, $index, $edge, (float) $sectionSpans[$index][$key], $time, $songStartsOnly ? EdgeReason::SongStartDigitalSilence : EdgeReason::DeadFeed,
+                    ['dead_feed' => ['placed_time' => $placed, 'time' => $time, ...($songStartsOnly ? ['digital_zero' => true] : [])]], keepsReason: true);
             }
         }
 
@@ -1899,35 +1782,27 @@ class CueSafeExtractionPlan
             $previousEnd = $previousPlan['segments'] === [] ? null : end($previousPlan['segments'])['end_time'];
             // A song ended at the dip may end earlier where its sound died away before it; the dip still places the start.
             $endsAtDip = $previousEnd !== null && array_any($previousPlan['cue_edge_widening'], static fn (array $entry): bool => $entry['edge'] === 'end'
-                && $entry['reason'] === 'song_change_dip' && abs((float) self::cutBeforeTheMove($entry)['time'] - $dip['time']) <= self::CUE_BOUNDARY_TOLERANCE);
+                && EdgeReason::of($entry) === EdgeReason::SongChangeDip && abs((float) self::cutBeforeTheMove($entry)['time'] - $dip['time']) <= self::CUE_BOUNDARY_TOLERANCE);
             // A song ending at speech over its last music, before the dip, leaves the dip as where the
             // next song's introduction starts: 1272's "Bless you." (heard 10-30) and §3404 at 885.5 (10-21).
             // Speech the song ends at otherwise keeps the next song's own start (977 §1005).
             $endsAtSpeechBeforeDip = $previousEnd !== null && $previousEnd <= $dip['time'] + self::CUE_BOUNDARY_TOLERANCE
                 && array_any($previousPlan['cue_edge_widening'], static fn (array $entry): bool => $entry['edge'] === 'end'
-                    && $entry['reason'] === self::SONG_END_SPEECH_OVER_MUSIC);
+                    && EdgeReason::of($entry) === EdgeReason::SongEndSpeechOverMusic);
             if (! $endsAtDip && ! $endsAtSpeechBeforeDip) {
                 return $spans;
             }
         }
 
-        $entry = array_key_first(array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === $edge));
-        $original = $entry === null ? (float) $sectionSpans[$index][$edge.'_time'] : (float) $audit[$entry]['original_time'];
-        $moved = ['time' => $dip['time'], 'reason' => 'song_change_dip', 'fade_out' => null, 'song_change_dip' => ['placed_time' => $placed, ...$dip]];
+        $moved = ['time' => $dip['time'], 'reason' => EdgeReason::SongChangeDip->value, 'fade_out' => null, 'song_change_dip' => ['placed_time' => $placed, ...$dip]];
         if (! $start) {
             $moved = $this->afterTheSoundDiesAway($evidence, $end, $moved, [$placed]);
         }
         $time = (float) $moved['time'];
-        $moved = [...$moved, 'seconds_moved' => $time - $original, 'seconds_added' => abs($time - $original)];
         $spans[$index] = $start
             ? ['start_time' => $time, 'end_time' => $span['end_time']]
             : ['start_time' => $span['start_time'], 'end_time' => $time];
-        if ($entry === null) {
-            $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $original, 'window' => null, 'cue' => null, 'cues' => [],
-                'chosen_pause' => null, 'word_before' => null, 'word_after' => null, 'text_disagreement' => false, ...$moved];
-        } else {
-            $audit[$entry] = [...$audit[$entry], ...$moved];
-        }
+        $audit = EdgeDecision::amend($audit, $index, $edge, (float) $sectionSpans[$index][$edge.'_time'], $time, EdgeReason::SongChangeDip, $moved);
 
         return $spans;
     }
@@ -1968,8 +1843,8 @@ class CueSafeExtractionPlan
 
             foreach (['start', 'end'] as $edge) {
                 $entries = array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === $edge);
-                if (array_any($entries, static fn (array $entry): bool => isset($entry['voice_removal']) || ($entry['reason'] ?? null) === DependentSongOpening::AUDIT_REASON && $entry['seconds_moved'] > 0.0
-                    || in_array($entry['reason'] ?? null, [self::AMBIGUOUS_CUE_ANCHOR, self::SONG_END_UNRESOLVED], true))) {
+                if (array_any($entries, static fn (array $entry): bool => isset($entry['voice_removal']) || EdgeReason::of($entry) === EdgeReason::SongStartDependent && $entry['seconds_moved'] > 0.0
+                    || in_array(EdgeReason::of($entry), [EdgeReason::AmbiguousCueAnchor, EdgeReason::SongEndUnresolved], true))) {
                     continue;
                 }
                 $placed = (float) $spans[$index][$edge.'_time'];
@@ -1977,8 +1852,8 @@ class CueSafeExtractionPlan
                     $before = array_values(array_filter($others, static fn (array $song): bool => $song['start'] < $placed));
                     $music = $rule->start($timeline, $notes, $placed, $before, $cues);
                     $first = $music['time'] ?? $placed;
-                    $opens = app(SongStartGap::class)->start($evidence, $timeline, $first, ($music['reason'] ?? null) === SongMusicEdges::START_AFTER_TALKING ? $placed : $first);
-                    $music ??= $opens - $placed > self::CUE_BOUNDARY_TOLERANCE ? ['time' => $placed, 'reason' => SongMusicEdges::START_AFTER_LAST_WORD] : null;
+                    $opens = app(SongStartGap::class)->start($evidence, $timeline, $first, ($music['reason'] ?? null) === EdgeReason::SongStartAfterTalking ? $placed : $first);
+                    $music ??= $opens - $placed > self::CUE_BOUNDARY_TOLERANCE ? ['time' => $placed, 'reason' => EdgeReason::SongStartAfterLastWord] : null;
                 } else {
                     $after = array_filter(array_column($others, 'start'), static fn (float $start): bool => $start >= $placed - self::SONG_END_REACH);
                     $music = $rule->end($timeline, $notes, $placed, $after === [] ? null : min($after));
@@ -1988,24 +1863,17 @@ class CueSafeExtractionPlan
                 }
                 $time = $edge === 'start' ? $opens : $this->beforeTalkingOverTheLastNotes($evidence, $timeline, $music['time']);
                 if (($edge === 'start' ? $time >= $spans[$index]['end_time'] : $time <= $spans[$index]['start_time'])
-                    || ($music['reason'] === SongMusicEdges::END_PLAYS_ON && $time <= $placed)) {
+                    || ($music['reason'] === EdgeReason::SongEndMusicPlaysOn && $time <= $placed)) {
                     continue;
                 }
                 $spans[$index] = $edge === 'start'
                     ? ['start_time' => $time, 'end_time' => $spans[$index]['end_time']]
                     : ['start_time' => $spans[$index]['start_time'], 'end_time' => $time];
-                $key = array_key_first($entries);
-                $original = $key === null ? (float) $sectionSpans[$index][$edge.'_time'] : (float) $audit[$key]['original_time'];
-                $moved = ['time' => $time, 'reason' => $music['reason'], 'seconds_moved' => $time - $original, 'seconds_added' => abs($time - $original),
-                    'song_music_edge' => ['placed_time' => $placed, 'placed_reason' => $audit[$key]['reason'] ?? null,
-                        'placed_fade_out' => $audit[$key]['fade_out'] ?? null, 'music_time' => $music['time']],
-                    ...($edge === 'end' ? ['fade_out' => SongMusicEdges::TAIL] : [])];
-                if ($key === null) {
-                    $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $original, 'window' => null, 'cue' => null, 'cues' => [],
-                        'chosen_pause' => null, 'word_before' => null, 'word_after' => null, 'text_disagreement' => false, ...$moved];
-                } else {
-                    $audit[$key] = [...$audit[$key], ...$moved];
-                }
+                $entry = array_first($entries);
+                $audit = EdgeDecision::amend($audit, $index, $edge, (float) $sectionSpans[$index][$edge.'_time'], $time, $music['reason'],
+                    ['song_music_edge' => ['placed_time' => $placed, 'placed_reason' => $entry['reason'] ?? null,
+                        'placed_fade_out' => $entry['fade_out'] ?? null, 'music_time' => $music['time']],
+                        ...($edge === 'end' ? ['fade_out' => SongMusicEdges::TAIL] : [])]);
             }
         }
 
@@ -2089,7 +1957,7 @@ class CueSafeExtractionPlan
                 continue;
             }
             $spans[$index] = [...$span, 'start_time' => (float) $decision['time']];
-            $entry = [...$entry, ...$decision, 'reason' => 'sentence_check', 'sentence_check' => $check,
+            $entry = [...$entry, ...$decision, 'reason' => EdgeReason::SentenceCheck->value, 'sentence_check' => $check,
                 'seconds_moved' => $decision['time'] - $entry['original_time'], 'seconds_added' => abs($decision['time'] - $entry['original_time'])];
         }
         unset($entry);
@@ -2644,7 +2512,7 @@ class CueSafeExtractionPlan
      */
     private function withAnswerIdentity(OutputEdgeEvidence $evidence, array $sectionSpans, bool $songEnds, bool $sermonEnd, array $cues, ?SoundLevels $levels, ?AudioTimeline $timeline, array $audit): array
     {
-        $refused = static fn (array $entry): bool => in_array($entry['reason'] ?? null, [self::AMBIGUOUS_CUE_ANCHOR, self::SONG_END_UNRESOLVED, self::SPOKEN_END_UNRESOLVED, self::SPOKEN_START_UNRESOLVED], true);
+        $refused = static fn (array $entry): bool => EdgeReason::of($entry)?->isUnresolved() === true;
 
         if (! array_any($audit, $refused)) {
             return $audit;
@@ -2712,7 +2580,7 @@ class CueSafeExtractionPlan
         }
 
         foreach ($audit as &$entry) {
-            if (! in_array($entry['reason'] ?? null, [self::AMBIGUOUS_CUE_ANCHOR, self::SONG_END_UNRESOLVED, self::SPOKEN_END_UNRESOLVED, self::SPOKEN_START_UNRESOLVED], true)) {
+            if (EdgeReason::of($entry)?->isUnresolved() !== true) {
                 continue;
             }
 
@@ -2728,7 +2596,7 @@ class CueSafeExtractionPlan
             $spans[(int) $entry['span_index']] = $entry['edge'] === 'start'
                 ? ['start_time' => $time, 'end_time' => $span['end_time']]
                 : ['start_time' => $span['start_time'], 'end_time' => $time];
-            $entry = [...$entry, 'unresolved_reason' => $entry['reason'], 'reason' => self::OPERATOR_ANSWERED_EDGE, 'proposed_time' => $entry['time'], 'time' => $time, 'answer' => $answer];
+            $entry = [...$entry, 'unresolved_reason' => $entry['reason'], 'reason' => EdgeReason::OperatorAnsweredEdge->value, 'proposed_time' => $entry['time'], 'time' => $time, 'answer' => $answer];
         }
         unset($entry);
 
@@ -2783,10 +2651,8 @@ class CueSafeExtractionPlan
 
                 foreach (['start' => [$spans[$index]['start_time'], $widened['start_time']], 'end' => [$spans[$index]['end_time'], $widened['end_time']]] as $edge => [$was, $time]) {
                     if (abs($time - $was) >= 0.001) {
-                        $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $was, 'time' => $time,
-                            'seconds_added' => abs($time - $was), 'seconds_moved' => $time - $was,
-                            'reason' => self::UNRESOLVED_INTERVAL, 'interval' => [$from, $to], 'section_id' => $interval['section_id'],
-                            'recovery' => $recovery, 'text_disagreement' => false];
+                        $audit[] = EdgeDecision::placed($index, $edge, $was, $time, EdgeReason::UnresolvedInterval,
+                            ['interval' => [$from, $to], 'section_id' => $interval['section_id'], 'recovery' => $recovery])->toArray();
                     }
                 }
 
@@ -2836,33 +2702,23 @@ class CueSafeExtractionPlan
             $refusal = $this->operatorEdgeRefusal($evidence, $spans[$index], $edge, $planned, $time, $ownerIsSong && $edge === 'start'
                 ? $others->filter(static fn (ServiceSection $section): bool => in_array($section->section_type, SongMusicalIntroduction::STOPS_AT, true))
                 : $others);
-            $entryKey = array_key_first(array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index
-                && $entry['edge'] === $edge && ($entry['reason'] ?? null) !== self::UNRESOLVED_INTERVAL));
+            $entryKey = EdgeDecision::indexIn($audit, $index, $edge);
             if ($refusal === null && $ownerIsSong && $edge === 'end' && $entryKey !== null) {
                 $refusal = $this->operatorSongEndRefusal($evidence, $time, $audit[$entryKey]);
             }
             $original = $entryKey === null ? (float) ($sectionSpans[$index][$key] ?? $planned) : (float) $audit[$entryKey]['original_time'];
 
             if ($refusal !== null) {
-                $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $original, 'time' => $planned,
-                    'seconds_added' => 0.0, 'seconds_moved' => 0.0, 'window' => null, 'cue' => null, 'cues' => [],
-                    'chosen_pause' => null, 'word_before' => null, 'word_after' => null, 'reason' => self::OPERATOR_EDGE_REFUSED,
-                    'refusal' => $refusal, 'operator_edge' => $record, 'text_disagreement' => false];
+                $audit[] = EdgeDecision::placed($index, $edge, $original, $planned, EdgeReason::OperatorEdgeRefused,
+                    [...EdgeDecision::NO_WORDS, 'seconds_added' => 0.0, 'seconds_moved' => 0.0, 'refusal' => $refusal, 'operator_edge' => $record])->toArray();
 
                 continue;
             }
 
             $spans[$index] = $edge === 'start' ? ['start_time' => $time, 'end_time' => $spans[$index]['end_time']]
                 : ['start_time' => $spans[$index]['start_time'], 'end_time' => $time];
-            $moved = ['time' => $time, 'seconds_moved' => $time - $original, 'seconds_added' => abs($time - $original),
-                'planned_time' => $planned, 'reason' => self::OPERATOR_SET_EDGE, 'operator_edge' => $record];
-
-            if ($entryKey === null) {
-                $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $original, 'window' => null, 'cue' => null, 'cues' => [],
-                    'chosen_pause' => null, 'word_before' => null, 'word_after' => null, 'planned_reason' => null, 'text_disagreement' => false, ...$moved];
-            } else {
-                $audit[$entryKey] = [...$audit[$entryKey], 'planned_reason' => $audit[$entryKey]['reason'] ?? null, ...$moved];
-            }
+            $audit = EdgeDecision::amend($audit, $index, $edge, $original, $time, EdgeReason::OperatorSetEdge,
+                ['planned_reason' => $entryKey === null ? null : $audit[$entryKey]['reason'] ?? null, 'planned_time' => $planned, 'operator_edge' => $record]);
         }
 
         return $spans;
@@ -2941,7 +2797,7 @@ class CueSafeExtractionPlan
         return array_values(array_map(
             static fn (array $entry): array => ['span_index' => (int) $entry['span_index'], 'edge' => (string) $entry['edge'],
                 'refusal' => (string) ($entry['refusal'] ?? ''), 'section_id' => is_int($entry['operator_edge']['section_id'] ?? null) ? $entry['operator_edge']['section_id'] : null],
-            array_filter($audit, static fn (array $entry): bool => ($entry['reason'] ?? null) === self::OPERATOR_EDGE_REFUSED),
+            array_filter($audit, static fn (array $entry): bool => EdgeReason::of($entry) === EdgeReason::OperatorEdgeRefused),
         ));
     }
 
@@ -3186,7 +3042,7 @@ class CueSafeExtractionPlan
         $time = (float) $spans[0]['start_time'];
         $entry = array_find(array_reverse($audit), static fn (array $entry): bool => $entry['edge'] === 'start' && $entry['span_index'] === 0);
         $before = $entry['word_before'] ?? null;
-        if ($original > self::RECORDING_OPENING || $time <= $original || $entry === null || $entry['reason'] !== 'word_pause' || $before === null) {
+        if ($original > self::RECORDING_OPENING || $time <= $original || $entry === null || EdgeReason::of($entry) !== EdgeReason::WordPause || $before === null) {
             return $spans;
         }
         $text = implode(' ', array_column(array_filter($cues, static fn (array $cue): bool => $cue['start'] < $time + 1.0 && $cue['end'] > $time - 1.0), 'text'));
@@ -3200,7 +3056,7 @@ class CueSafeExtractionPlan
             return $spans;
         }
         $audit[] = [...$entry, 'time' => $original, 'seconds_added' => 0.0, 'seconds_moved' => 0.0, 'chosen_pause' => null, 'word_before' => null, 'word_after' => null,
-            'reason' => self::RECORDING_JOINS_SENTENCE, 'placed_before' => $time];
+            'reason' => EdgeReason::RecordingJoinsSentence->value, 'placed_before' => $time];
         $spans[0] = ['start_time' => $original, 'end_time' => $spans[0]['end_time']];
 
         return $spans;
@@ -3306,17 +3162,16 @@ class CueSafeExtractionPlan
             if ($placed >= $spans[$index]['end_time']) {
                 continue;
             }
-            $audit[] = ['span_index' => $index, 'edge' => 'start', 'original_time' => $original, 'time' => $placed,
-                'seconds_added' => abs($placed - $original), 'seconds_moved' => $placed - $original,
-                'reason' => match ($result['kind']) {
-                    'first_word' => self::SPOKEN_START_FIRST_WORD,
-                    'moved' => self::SPOKEN_START_SENTENCE,
-                    default => self::SPOKEN_START_UNRESOLVED,
-                },
+            $reason = match ($result['kind']) {
+                'first_word' => EdgeReason::SpokenStartFirstWord,
+                'moved' => EdgeReason::SpokenStartSentence,
+                default => EdgeReason::SpokenStartUnresolved,
+            };
+            $audit[] = EdgeDecision::placed($index, 'start', $original, $placed, $reason, [
                 'placed_before' => $time, 'window' => $window, 'cue' => null, 'cues' => [],
                 'chosen_pause' => $result['word_before'] === null ? null : ['start' => $result['word_before']['end'], 'end' => $result['word_after']['start'] ?? $placed],
                 'word_before' => $result['word_before'], 'word_after' => $result['word_after'],
-                'sentence_start' => $result['rule'] ?? null, 'into_music' => $result['into_music'] ?? false, 'text_disagreement' => false];
+                'sentence_start' => $result['rule'] ?? null, 'into_music' => $result['into_music'] ?? false])->toArray();
             if ($moved) {
                 $spans[$index]['start_time'] = $placed;
             }
@@ -3338,7 +3193,7 @@ class CueSafeExtractionPlan
     private function offWindowStart(OutputEdgeEvidence $evidence, array $audit, int $index, array $words, float $time, float $original): ?array
     {
         $entry = array_find(array_reverse($audit), static fn (array $entry): bool => $entry['edge'] === 'start' && $entry['span_index'] === $index);
-        if ($entry === null || $entry['reason'] !== 'word_pause' || $entry['word_before'] !== null || $entry['word_after'] === null
+        if ($entry === null || EdgeReason::of($entry) !== EdgeReason::WordPause || $entry['word_before'] !== null || $entry['word_after'] === null
             || abs((float) $entry['word_after']['start'] - $time) > 0.001 || $time >= $original - self::FIRST_WORD_QUIET_REACH
             || (float) $entry['word_after']['start'] - (float) $entry['window']['start'] > self::WINDOW_FIRST_WORD
             || array_any($words, static fn (array $word): bool => $word['start'] >= $time - self::SENTENCE_START_SLACK && $word['start'] < $original - self::FIRST_WORD_QUIET_REACH)) {
@@ -3353,7 +3208,7 @@ class CueSafeExtractionPlan
         $placed = $levels->quietestBetween($original - self::FIRST_WORD_QUIET_REACH, $until) ?? $original;
 
         return [...$entry, 'time' => $placed, 'seconds_added' => abs($placed - $original), 'seconds_moved' => $placed - $original,
-            'reason' => self::SPOKEN_START_OFF_WINDOW_START, 'placed_before' => $time];
+            'reason' => EdgeReason::SpokenStartOffWindowStart->value, 'placed_before' => $time];
     }
 
     /**
@@ -3410,7 +3265,7 @@ class CueSafeExtractionPlan
             }
         }
         foreach ($audit as $entry) {
-            if ($entry['edge'] !== 'start' || $entry['reason'] !== 'word_pause' || count($entry['cues']) !== 1) {
+            if ($entry['edge'] !== 'start' || EdgeReason::of($entry) !== EdgeReason::WordPause || count($entry['cues']) !== 1) {
                 continue;
             }
             $index = (int) $entry['span_index'];
@@ -3438,7 +3293,7 @@ class CueSafeExtractionPlan
             }
             $spans[$index] = [...$span, 'start_time' => $start];
             $audit[] = [...$entry, 'placed_before' => $cut, 'time' => $start, 'seconds_added' => abs($start - $original),
-                'seconds_moved' => $start - $original, 'reason' => 'spoken_start_audible_cue'];
+                'seconds_moved' => $start - $original, 'reason' => EdgeReason::SpokenStartAudibleCue->value];
         }
 
         return $spans;
@@ -3874,7 +3729,7 @@ class CueSafeExtractionPlan
     /**
      * The edges a plan could not place: an ambiguous cue anchor, whose cut keeps every occurrence
      * the cue might start or end with, so nothing of the cue is dropped, and a song end whose
-     * speech onset is not established ({@see self::SONG_END_UNRESOLVED}). Whether the cut is right
+     * speech onset is not established ({@see EdgeReason::SongEndUnresolved}). Whether the cut is right
      * is a question; a consumer must not execute the plan unasked.
      *
      * @param  list<array<string, mixed>>  $audit  a plan's `cue_edge_widening`
@@ -3884,7 +3739,7 @@ class CueSafeExtractionPlan
     {
         return array_values(array_map(
             static fn (array $entry): array => ['span_index' => (int) $entry['span_index'], 'edge' => (string) $entry['edge'], 'original_time' => (float) $entry['original_time']],
-            array_filter($audit, static fn (array $entry): bool => in_array($entry['reason'] ?? null, [self::AMBIGUOUS_CUE_ANCHOR, self::SONG_END_UNRESOLVED, self::SPOKEN_END_UNRESOLVED, self::SPOKEN_START_UNRESOLVED], true)),
+            array_filter($audit, static fn (array $entry): bool => EdgeReason::of($entry)?->isUnresolved() === true),
         ));
     }
 
@@ -3976,14 +3831,13 @@ class CueSafeExtractionPlan
         $decision = $this->withVoiceLeftAtEnd($evidence, $end, $start, $lyrics, $timeline, $decision, $stems);
         $outro = app(SongEndOutro::class);
         $direction = $decision !== null && $lyrics !== null && $outro->hasDirection($cues, $decision['time']);
-        $longPause = ($decision['reason'] ?? null) === self::SONG_END_FADE && isset($decision['chosen_pause']['start'])
+        $longPause = EdgeReason::of($decision) === EdgeReason::SongEndFade && isset($decision['chosen_pause']['start'])
             && $decision['time'] - $decision['chosen_pause']['start'] >= SongEndOutro::WORDLESS_PAUSE;
-        if (($direction || $longPause) && $stems === null && in_array($decision['reason'], [self::SONG_END_FADE, 'song_end_speech'], true)) {
+        if (($direction || $longPause) && $stems === null && EdgeReason::of($decision)?->fadesIntoSpeech() === true) {
             $stems = $evidence->stems($decision['time']);
         }
         if ($decision === null || $stems === null || (! $direction && (($decision['fade_out'] ?? 0.0) <= 0.1 + 1e-6 || isset($decision['voice_removal'])))
-            || ! in_array($decision['reason'], [self::SONG_END_FADE, 'song_end_speech', self::SONG_END_SPEECH_OVER_MUSIC,
-                SongEndSpeechOnset::REASON, self::SONG_END_VOICE_TRACK_TALKING, SongTailSpeechOnset::REASON], true)) {
+            || EdgeReason::of($decision)?->endsAtSpeech() !== true) {
             return $decision === null ? null : $this->afterTheSoundDiesAway($evidence, $end, $decision);
         }
 
@@ -4081,7 +3935,7 @@ class CueSafeExtractionPlan
         }
 
         return [...($ending ?? []), 'time' => $lyric['time'] ?? $cut, 'chosen_pause' => null, 'word_before' => null, 'word_after' => null,
-            'reason' => SongTailSpeechOnset::REASON, 'speech_cue' => $decision['speech_cue'] ?? null,
+            'reason' => EdgeReason::SongEndTailSpeechOnset->value, 'speech_cue' => $decision['speech_cue'] ?? null,
             'replaced' => $decision === null ? null : ['time' => $decision['time'], 'reason' => $decision['reason']],
             'fade_out' => $lyric['fade_out'] ?? $fade, 'speech_onset' => $located['speech_onset'],
             ...($split === null ? [] : ['split_line' => $split]),
@@ -4130,8 +3984,8 @@ class CueSafeExtractionPlan
     private function withVoiceLeftAtEnd(OutputEdgeEvidence $evidence, float $end, float $start, ?string $lyrics, ?AudioTimeline $timeline, ?array $decision, ?array $tailStems): ?array
     {
         $reason = $decision['reason'] ?? null;
-        $splitTail = $reason === SongTailSpeechOnset::REASON && isset($decision['split_line']);
-        $silence = $reason === 'song_end_silence' && ! isset($decision['split_line']);
+        $splitTail = $reason === EdgeReason::SongEndTailSpeechOnset->value && isset($decision['split_line']);
+        $silence = $reason === EdgeReason::SongEndSilence->value && ! isset($decision['split_line']);
         if (! isset($decision['time']) || (! $silence && ! $splitTail) || isset($decision['voice_removal'])) {
             return $decision;
         }
@@ -4185,7 +4039,7 @@ class CueSafeExtractionPlan
             $entry['time'] = $entry['fade_speech']['time'];
         }
 
-        return in_array($entry['reason'] ?? null, self::SONG_END_PAST_THE_CUT, true) ? [...$entry, ...$entry['replaced']] : $entry;
+        return EdgeReason::of($entry)?->endsPastTheCut() === true ? [...$entry, ...$entry['replaced']] : $entry;
     }
 
     /**
@@ -4212,7 +4066,7 @@ class CueSafeExtractionPlan
      */
     private function beforeAgreedSpeech(OutputEdgeEvidence $evidence, ?array $decision, ?AudioTimeline $timeline, ?string $lyrics, array $cues, ?array &$stems = null): ?array
     {
-        if (! in_array($decision['reason'] ?? null, ['song_end_speech', self::SONG_END_FADE], true) || ! isset($decision['last_sound'])) {
+        if (EdgeReason::of($decision)?->fadesIntoSpeech() !== true || ! isset($decision['last_sound'])) {
             return $decision;
         }
 
@@ -4221,7 +4075,7 @@ class CueSafeExtractionPlan
         if ($onset === null) {
             return $this->beforeVoiceTrackTalking($evidence, $decision, $timeline, $lyrics, $cues, $stems);
         }
-        $replaced = ['reason' => SongEndSpeechOnset::REASON, 'replaced' => ['time' => $decision['time'], 'reason' => $decision['reason']], 'speech_onset' => $onset];
+        $replaced = ['reason' => EdgeReason::SongEndAgreedSpeechOnset->value, 'replaced' => ['time' => $decision['time'], 'reason' => $decision['reason']], 'speech_onset' => $onset];
         $stems = $evidence->stems($decision['time']);
         $ending = $stems === null ? null : app(SongEndOutro::class)->ending($stems, $onset, $decision['time'],
             app(SongEndSpokenWords::class)->evidence($evidence, $lyrics, $cues, $decision['speech_cue']['text'] ?? null, $timeline));
@@ -4251,7 +4105,7 @@ class CueSafeExtractionPlan
         $ending = $stems === null ? null : app(SongEndOutro::class)->endingFromTheVoiceTrack($stems, $decision['time'],
             app(SongEndSpokenWords::class)->evidence($evidence, $lyrics, $cues, $decision['speech_cue']['text'] ?? null, $timeline));
 
-        return $ending === null ? $decision : [...$decision, ...$ending, 'reason' => self::SONG_END_VOICE_TRACK_TALKING,
+        return $ending === null ? $decision : [...$decision, ...$ending, 'reason' => EdgeReason::SongEndVoiceTrackTalking->value,
             'replaced' => ['time' => $decision['time'], 'reason' => $decision['reason']]];
     }
 
@@ -4282,7 +4136,7 @@ class CueSafeExtractionPlan
         }
 
         return ['time' => $line['start'], 'chosen_pause' => null, 'word_before' => null, 'word_after' => null,
-            'reason' => self::SONG_END_SPEECH_OVER_MUSIC, 'speech_cue' => $line, 'fade_out' => $this->fadeOut($line['start'], $lastSound)];
+            'reason' => EdgeReason::SongEndSpeechOverMusic->value, 'speech_cue' => $line, 'fade_out' => $this->fadeOut($line['start'], $lastSound)];
     }
 
     /**
@@ -4323,7 +4177,7 @@ class CueSafeExtractionPlan
      * where the singing stops for good ({@see self::singingStops()}), smeared words are not sound,
      * and the onset is a heard word: the opening words of the speech's cue, or the first plausible
      * word the classifier hears as speech. An onset is established when the gap before it is
-     * observed. Otherwise the edge is unresolved ({@see self::SONG_END_UNRESOLVED}), never moved
+     * observed. Otherwise the edge is unresolved ({@see EdgeReason::SongEndUnresolved}), never moved
      * to a larger pause inside the speech: the largest pause near the old edge sat after "…to you"
      * ten seconds into 1311 §4875's speech, and before 1250 §3131's last sung line. Speech with no
      * words decoded at all keeps the whole-cue rule.
@@ -4405,7 +4259,7 @@ class CueSafeExtractionPlan
 
         if ($silence !== null) {
             return ['time' => $silence, 'chosen_pause' => null, 'word_before' => null, 'word_after' => null,
-                'reason' => 'song_end_silence', 'speech_cue' => $speech];
+                'reason' => EdgeReason::SongEndSilence->value, 'speech_cue' => $speech];
         }
 
         foreach ($onsets as $onset) {
@@ -4416,7 +4270,7 @@ class CueSafeExtractionPlan
 
                 return ['time' => $time, 'chosen_pause' => $pause,
                     'word_before' => $onset['word_before'], 'word_after' => $this->plain($onset['word']),
-                    'reason' => 'song_end_speech', 'speech_cue' => $speech, 'fade_out' => $this->fadeOut($time, $lastSound), 'last_sound' => $lastSound];
+                    'reason' => EdgeReason::SongEndSpeech->value, 'speech_cue' => $speech, 'fade_out' => $this->fadeOut($time, $lastSound), 'last_sound' => $lastSound];
             }
         }
 
@@ -4471,7 +4325,7 @@ class CueSafeExtractionPlan
         $unidentified = abs($until - ($end + self::SONG_END_REACH)) < 0.001;
 
         return ['time' => $time, 'chosen_pause' => $gap, 'word_before' => null, 'word_after' => null,
-            'reason' => $unidentified ? self::SONG_END_UNRESOLVED : self::SONG_END_FADE, 'speech_cue' => $speech, 'onset_bound' => $until,
+            'reason' => ($unidentified ? EdgeReason::SongEndUnresolved : EdgeReason::SongEndFade)->value, 'speech_cue' => $speech, 'onset_bound' => $until,
             ...($unidentified ? [] : ['fade_out' => $this->fadeOut($time, $lastSound), 'last_sound' => $lastSound])];
     }
 

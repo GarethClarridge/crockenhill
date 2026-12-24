@@ -7,6 +7,7 @@ namespace App\Services\ChurchService;
 use App\Enums\ServiceSectionType;
 use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 
@@ -60,8 +61,8 @@ class OutputEdgeCheck
 
         foreach (['start', 'end'] as $edge) {
             $entries = collect($audit)->filter(static fn (array $entry): bool => $entry['edge'] === $edge && isset($entry['operator_edge']));
-            $placed = $entries->firstWhere('reason', CueSafeExtractionPlan::OPERATOR_SET_EDGE);
-            $refused = $entries->firstWhere('reason', CueSafeExtractionPlan::OPERATOR_EDGE_REFUSED);
+            $placed = $entries->firstWhere('reason', EdgeReason::OperatorSetEdge->value);
+            $refused = $entries->firstWhere('reason', EdgeReason::OperatorEdgeRefused->value);
             $segments = $result['segments'] ?? [];
             $cut = $segments === [] ? null : (float) ($edge === 'start' ? $segments[0]['start_time'] : $segments[array_key_last($segments)]['end_time']);
             $edges[$edge] = [
