@@ -455,7 +455,7 @@ Docker at all:
    `scripts/release.sh` before the swap, and keep a bounded number of those files.
 4. *Done when* a log line from each producer can still be read after a release and after a rollback.
 
-**Built 2026-12-23 on branch `claude/1406-b-import-safeguards` (#1406), not yet merged.** Steps 2 and 3.
+**Built 2026-12-23 (#1406), merged and live the same day (#1439).** Steps 2 and 3.
 Of step 1, only the log channels are tested, not a scheduled or an `exec` command's own line:
 `LOG_STACK=errorlog,daily` with 30 days of files, and the last five outgoing containers' logs in
 `releases/logs/` on the host. The files have no size limit. Step 4 needs a production release and a

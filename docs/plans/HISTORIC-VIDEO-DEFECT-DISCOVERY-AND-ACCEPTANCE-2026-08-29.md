@@ -3147,10 +3147,10 @@ in the [record](../archived-plans/HISTORIC-VIDEO-EXECUTION-RECORD-THROUGH-2026-1
 - [ ] Land architecture AM15 (cut planner) between the last round's close and the take-over check
   below, if AM-D5 is answered that way, so the check runs on the planner weekly will use. AM15
   changes no cut; its acceptance is the round's recorded cuts replayed unchanged.
-- [ ] Run the services recorded from 2026-08-30 through the production weekly path at take-over (R16, §4.1f W17), measuring time,
+- [ ] Run the services recorded from 2026-08-30 through the production weekly path at take-over (R16, §4.1f W17; a few run earlier under R24), measuring time,
   CPU and cost, with all questions answerable and outputs accepted under the audit procedure.
-- [ ] Preserve originals for the backlog from 2026-08-30 onward and process oldest first after take-over. **Not found on 12-23:**
-  a Spotlight search of this Mac, Sonnics and Staging gave no recording of a service after 2026-08-23 ([#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)).
+- [ ] Preserve originals for the backlog from 2026-08-30 onward and process oldest first after take-over. **Located 12-24:** they are on
+  the church laptop and a USB drive, and are to be copied to Sonnics (§4.9 part 6, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)).
 - [ ] Accept a service recorded in more than one part ([#1473](https://github.com/GarethClarridge/crockenhill/issues/1473)). The upload page takes one file; only the historic importer joins
   clips. Read from code on 12-23, not tried. 43 archive mornings were split like this.
 - [ ] Extend the source-reviewed evaluation set beyond deterministic cut fixtures to structure and
@@ -3449,7 +3449,7 @@ its finished file before cutting. Per-run detail is in
   `historic-import:retire-run` deletes the old sermon record, and nothing carries over by itself. On 12-23 the 54 runs held
   20 structure answers (18 runs), 20 hand-set preachers, 18 sections with content holds and 1 operator edge. Prove this on
   1132 before the other five.
-- [ ] Check free space first. On 12-23: Sonnics 4.3 GiB, this Mac 23 GiB, Staging 176 GiB.
+- [ ] Check free space first. On 12-24: Sonnics 99 GiB (about 50 GiB of it is for the new recordings), this Mac 28 GiB, Staging 176 GiB.
 - [ ] Trial of six, heard by the operator: 1132, 1187, 1185, 1332, 1049 and 1308.
 - [ ] Price the whole batch from the trial. Known so far: about $0.10 a service for structure draws. The K16 votes
   (about 90 sermons) and other calls are not priced.
@@ -3479,15 +3479,21 @@ during the songs of the ten mended services cannot be seen either.
 **Custody.** Both scratch folders and a bundle of the three local commits are copied to
 `/Volumes/Staging/crockenhill-edge-listening-backup-20261222/`. No recording on Sonnics was deleted or changed.
 
-**Two Sonnics folders were renamed on 12-22 (operator), because the old names hid real recordings.** Older documents
-use the old names. Every file kept its place inside, size and date, and each folder has a `READ ME FIRST.txt`.
+**Three Sonnics folders were renamed (operator; two on 12-22, `_Duplicates` on 12-24), because the old names misdescribed them.** Older
+documents use the old names. Every file kept its place inside, size and date, and each folder has a `READ ME FIRST.txt`.
 
 | Old name | New name | Holds |
 |---|---|---|
 | `_Rejected` | `_OtherServiceRecordings` | 510 files: the other clips of over 100 services, from the 31 July sort |
 | `Services Quarantine` | `_OtherServiceRecordings-2026-08-26` | 11 recordings that overlap another of the same service |
+| `_Duplicates` | `_LowerQualityCopies-plus-8-others` | 162 files, none byte-identical to one in `Services/`: 154 the same length as a copy there (146 at lower resolution), and 8 that are something else, listed in its note |
 
 Do not move clips from them into `Services/`: the importer refuses a root holding unlisted recordings.
+
+**Space cleared on Sonnics, 12-24 (operator approved).** 426 files (88 GiB) were deleted after a full SHA-256 comparison with the copy kept.
+The old `HistoricWork/staging` and `HistoricWork/calibration-corpus` files (58 GiB) are now only on Staging; the other 30 GiB are second
+copies of recordings still on Sonnics. The log is `storage/scratch/sonnics-space-20261224/deleted.jsonl`. Keep
+`HistoricWork/reclaimed-20260826`: it holds the 2003–13 audio, and most of it has only one other local copy that was found.
 
 **6. Readiness review (12-23).** Read-only: plans, code, the local database and the December audit files. No tests, dry run
 or listening. **Verdict: close to ready for the trial of six, not for the whole batch.**
@@ -3503,13 +3509,15 @@ or listening. **Verdict: close to ready for the trial of six, not for the whole 
 | Production has not run today's pipeline on a whole service, or timed one. | Its 18 completed whole services are all older; the last was on 1 March 2026. One CPU and 1,968 MiB; the voice library is empty ([#1456](https://github.com/GarethClarridge/crockenhill/issues/1456)); email is refused ([#1437](https://github.com/GarethClarridge/crockenhill/issues/1437)) | [#1409](https://github.com/GarethClarridge/crockenhill/issues/1409) |
 | 223 of the 456 current historic runs are stopped or have a flagged section. | 57 failed. Many flags clear by machine, so this is not a count of questions | §4.8, [#1407](https://github.com/GarethClarridge/crockenhill/issues/1407) |
 
-**Proposed order. Only G28 and R23 are decided:**
+**Proposed order. Only G28, R23 and R24 (step 3) are decided:**
 
-1. Find the originals from 2026-08-30 and copy them somewhere safe.
+1. **Next.** Copy the originals from 2026-08-30 to a new folder on Sonnics, not into `Services/`. They are on the church laptop and a USB
+   drive (operator, 12-24). Copy both, short clips and apparent duplicates included, then check the copies and list which services are
+   complete. Nothing is deleted from the laptop or USB drive until then.
 2. Land AM15.0 and AM15.1. Any `app/` change gives `CodeRevision` a new value and voids evidence bound to the old one, so
    finish code changes before the batch.
-3. Run a few unseen services with nothing published, and listen. **This needs the operator to change R16,** which puts that
-   trial after the round. Asked on 12-23, not answered.
+3. Run a few unseen services with nothing published, and listen. **Agreed 12-24 (R24).** Choose them before hearing any, and get the
+   operator's yes to the list before processing.
 4. Listen to a sample of songs, and build the check on finished cuts.
 5. Build and prove the carry-over of hand decisions on 1132, then the trial of six, then the price, then the batch.
 6. Do the rest of AM15 after the batch, before weekly restarts (AM-D5, not answered).
