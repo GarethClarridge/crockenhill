@@ -13,30 +13,27 @@ use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SoundLevels;
 use App\Services\ChurchService\Structure\DeadFeedInsideSection;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Services\ChurchService\Structure\SongMusicalIntroduction;
-use App\Services\ChurchService\Structure\SongSpeechEdges;
 use App\Services\ChurchService\Structure\UntranscribedSpeechBeforeSection;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\LeadingQuietAssessment;
 use App\Services\Media\Audio\RmsAnalysisService;
-use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Media\Audio\SustainedNotesTrack;
 use App\Services\Media\Audio\UntranscribedSpeechRecovery;
-use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Sermon\SermonExtractionPlanResolver;
-use App\Support\ServiceArtifactDisk;
 use App\Support\ServiceTimestamp;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /** Put output edges in measured word pauses; no-word windows retain whole-cue widening. */
 class CueSafeExtractionPlan
 {
     /** Seconds within which an output edge counts as sitting on a cue's boundary. */
-    private const CUE_BOUNDARY_TOLERANCE = 0.05;
+    public const CUE_BOUNDARY_TOLERANCE = 0.05;
 
     /** How near the cut a wide-decode word must end to say the sentence already stops there. */
     private const SENTENCE_STOP_AT_CUT = 0.6;
@@ -103,12 +100,6 @@ class CueSafeExtractionPlan
     /** A cue mostly below the run's threshold is whisper hearing words in silence (1028's "Thank you."). */
     private const SILENT_CUE_SHARE = 0.8;
 
-    /** Seconds below the threshold that count as the silence a song ends at. */
-    private const SONG_END_SILENCE_SECONDS = 1.0;
-
-    /** Seconds of the silence kept after the last sound, so the fade is not clipped. */
-    private const SONG_END_SILENCE_TAIL = 0.3;
-
     /**
      * Seconds a spoken end keeps after its last word's decoded end. Decoded word ends run early:
      * 21 of the full pass's 22 endings ruled "word clipped" cut within 0.1 s of it, while no
@@ -123,13 +114,6 @@ class CueSafeExtractionPlan
      * preachers amen").
      */
     private const SAME_WORD_GAP = 0.1;
-
-    /**
-     * Seconds below the levels threshold that make the same text two words: the congregation's Amen
-     * answers the preacher's after a quiet (1202: 0.38 s, 1133: 0.72 s; both ruled right ending
-     * before it), while one Amen heard by two decodes has none (1070).
-     */
-    private const SAME_WORD_QUIET = 0.1;
 
     /** Seconds without decoded words that can end an unpunctuated song announcement. */
     private const SONG_START_SENTENCE_PAUSE = 1.0;
@@ -252,20 +236,6 @@ class CueSafeExtractionPlan
     /** A decode window margin before a word at least this long shows nothing was said there. */
     private const OBSERVED_GAP = 0.1;
 
-    /**
-     * An end on the next word's decoded onset moves into a quiet this many decibels under the sound
-     * beside the cut: a decode dates a word from its first clear sound, so its onset is already
-     * heard there (1288, 928, 1340, 1303; operator 10-29). Ends whose words run together dip
-     * 12.6 dB or less and have no quiet to end in; the four heard ones dip 21.7 dB or more.
-     */
-    private const ONSET_DIP_DECIBELS = 20.0;
-
-    /** How far before such an end its quiet is looked for. */
-    private const ONSET_DIP_REACH = 0.25;
-
-    /** Decibels over the speech threshold at which the next word's sound counts as up at the cut. */
-    private const ONSET_HEARD_ABOVE = 10.0;
-
     /** How far past a kept word the next word's rising sound is looked for when an end is placed by sound (J1). */
     private const NEXT_WORD_REACH = 3.0;
 
@@ -275,9 +245,6 @@ class CueSafeExtractionPlan
      * to 0.02 s before "In", 1108's "you" to 0.44 s before "Aled").
      */
     private const OBSERVED_PAUSE = 0.5;
-
-    /** The shortest quiet an unresolved song end may sit in: a pause between phrases. */
-    private const SONG_END_QUIET_SECONDS = 0.25;
 
     /**
      * The audit reason for a song end with nothing to say where speech after it starts: no heard
@@ -404,14 +371,6 @@ class CueSafeExtractionPlan
      */
     private const DEAD_FEED_SECONDS = 2.0;
 
-    /**
-     * How long live audio that reaches the run's threshold must last to count as sound. A quiet word
-     * and a noise in a dead feed cannot be told apart by level: 1025's clipped last word (0.51 s,
-     * peak −46 dB, 4 frames above a −51 dB threshold) matches the noises in 1023's dead stretch
-     * (0.4 s, peak −45 dB, 1 frame above −49 dB), so both are kept and no word is lost (2026-10-15).
-     */
-    private const HEARD_SECONDS = 0.1;
-
     /** The shortest dead run an end moves back to: a single dropped frame is not where the feed died. */
     private const DEAD_FEED_RUN_SECONDS = 0.5;
 
@@ -458,9 +417,10 @@ class CueSafeExtractionPlan
      *
      * @return array{segments: list<array{start_time: float, end_time: float}>, audio_segments?: list<array{start_time: float, end_time: float}>|null, cue_edge_widening: list<array<string, mixed>>, audio_fade_out: float|null, audio_voice_removal?: array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null, dead_feed_excisions?: list<array<string, mixed>>, dead_feed_input_identity?: string}
      */
-    public function forSection(ServiceSection $section, ?ChurchServiceTranscript $transcript = null): array
+    public function forSection(ServiceSection $section, ?ChurchServiceTranscript $transcript = null, ?OutputEdgeEvidence $evidence = null): array
     {
-        $sections = app(TalkReadingPairing::class)->sectionsCut($section);
+        $evidence ??= OutputEdgeEvidence::of($section->processingLog, $transcript);
+        $sections = app(TalkReadingPairing::class)->sectionsCut($section, $evidence->sections(...));
         $spans = [];
 
         foreach ($sections as $index => $part) {
@@ -469,22 +429,21 @@ class CueSafeExtractionPlan
         }
 
         $plan = $this->forSpans(
-            $section->processingLog,
+            $evidence,
             $spans,
             songEnds: $section->section_type === ServiceSectionType::Song,
             edgeAnswers: in_array($section->section_type, [ServiceSectionType::ShortTalk, ServiceSectionType::Song], true) ? OutputEdgeAnswers::of($section, $sections) : null,
-            transcript: $transcript,
-            songLyrics: $section->section_type === ServiceSectionType::Song ? $this->lyricsOf($section) : null,
+            songLyrics: $section->section_type === ServiceSectionType::Song ? $evidence->lyricsOf($section) : null,
         );
         if (! in_array($section->section_type, [ServiceSectionType::Sermon, ServiceSectionType::ShortTalk], true)) {
             return $plan;
         }
         if ($section->section_type === ServiceSectionType::ShortTalk) {
-            $plan = [...$plan, ...$this->startingAtTheVoice($section->processingLog, $plan['segments'], $plan['cue_edge_widening'])];
+            $plan = [...$plan, ...$this->startingAtTheVoice($evidence, $plan['segments'], $plan['cue_edge_widening'])];
         }
-        $excision = app(DeadFeedExcision::class)->apply($section->processingLog, $sections, $plan['segments']);
+        $excision = app(DeadFeedExcision::class)->excise($evidence->deadFeed(), $sections, $plan['segments']);
 
-        return [...$plan, ...$excision, 'dead_feed_input_identity' => app(DeadFeedExcision::class)->inputIdentity($section->processingLog)];
+        return [...$plan, ...$excision, 'dead_feed_input_identity' => $evidence->deadFeedInputIdentity()];
     }
 
     /**
@@ -496,15 +455,15 @@ class CueSafeExtractionPlan
      * @param  list<array<string, mixed>>  $audit
      * @return array{segments: list<array{start_time: float, end_time: float}>, cue_edge_widening: list<array<string, mixed>>}
      */
-    private function startingAtTheVoice(MediaProcessingLog $log, array $segments, array $audit): array
+    private function startingAtTheVoice(OutputEdgeEvidence $evidence, array $segments, array $audit): array
     {
         $first = $segments[0] ?? null;
-        $levels = $first === null ? null : $this->levels($log);
+        $levels = $first === null ? null : $evidence->levels();
         if ($first === null || $levels === null || array_any($audit, static fn (array $entry): bool => $entry['edge'] === 'start'
             && $entry['span_index'] === 0 && in_array($entry['reason'], [self::OPERATOR_SET_EDGE, self::OPERATOR_ANSWERED_EDGE], true))) {
             return ['segments' => $segments, 'cue_edge_widening' => $audit];
         }
-        $quiet = app(LeadingQuietAssessment::class)->assess($levels['samples'], $first['start_time'], $first['end_time'], app(OutputEdgeWordTimings::class)->cues($log));
+        $quiet = app(LeadingQuietAssessment::class)->assess($levels->samples, $first['start_time'], $first['end_time'], $evidence->recordedCues());
         if ($quiet['new_start'] === null) {
             return ['segments' => $segments, 'cue_edge_widening' => $audit];
         }
@@ -523,12 +482,13 @@ class CueSafeExtractionPlan
      * @param  list<array{start_time: float, end_time: float}>  $spans
      * @return list<float>
      */
-    public function songEndSpeechEdges(MediaProcessingLog $log, array $spans, ?ChurchServiceTranscript $transcript = null): array
+    public function songEndSpeechEdges(MediaProcessingLog|OutputEdgeEvidence $run, array $spans, ?ChurchServiceTranscript $transcript = null): array
     {
-        $cues = $transcript->cues ?? app(OutputEdgeWordTimings::class)->cues($log);
-        $levels = $this->levels($log);
-        $timeline = $this->timeline($log);
-        $starts = $this->songStarts($log);
+        $evidence = OutputEdgeEvidence::of($run, $transcript);
+        $cues = $evidence->cues();
+        $levels = $evidence->levels();
+        $timeline = $evidence->timeline();
+        $starts = $this->songStarts($evidence);
         $edges = [];
 
         foreach ($spans as $span) {
@@ -552,26 +512,26 @@ class CueSafeExtractionPlan
      * @param  string|null  $songLyrics  The song's own lyrics, which protect its last sung word from the tail cut ({@see SongTailLastLyric})
      * @return array{segments: list<array{start_time: float, end_time: float}>, audio_segments: list<array{start_time: float, end_time: float}>|null, cue_edge_widening: list<array<string, mixed>>, audio_fade_out: float|null, audio_voice_removal?: array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null, ended_before: list<array{start_time: float, end_time: float}>} `audio_segments`: a video run's MP3 spans where J4 splits a join the video keeps whole (J4b), else null; `ended_before`: the trailing parts a K16 end falls before, left out of the output; `audio_voice_removal`: where the song's voice gives way to its separated instruments (E29)
      */
-    public function forSpans(MediaProcessingLog $log, array $spans, bool $songEnds = false, bool $sermonEnd = false, ?OutputEdgeAnswers $edgeAnswers = null, ?ChurchServiceTranscript $transcript = null, ?string $songLyrics = null, ?bool $splitJoins = null): array
+    public function forSpans(MediaProcessingLog|OutputEdgeEvidence $run, array $spans, bool $songEnds = false, bool $sermonEnd = false, ?OutputEdgeAnswers $edgeAnswers = null, ?ChurchServiceTranscript $transcript = null, ?string $songLyrics = null, ?bool $splitJoins = null): array
     {
-        $evidence = app(OutputEdgeWordTimings::class);
-        $cues = $transcript->cues ?? $evidence->cues($log);
-        $levels = $songEnds ? $this->levels($log) : null;
-        $timeline = $songEnds || $sermonEnd ? $this->timeline($log) : null;
+        $evidence = OutputEdgeEvidence::of($run, $transcript);
+        $cues = $evidence->cues();
+        $levels = $songEnds ? $evidence->levels() : null;
+        $timeline = $songEnds || $sermonEnd ? $evidence->timeline() : null;
         // K16: a sermon followed by a song ends where the banked introduction answer says.
         $introduction = $sermonEnd ? app(SermonSongIntroductionCheck::class) : null;
-        $introductionJoin = $introduction?->join($log, $spans);
+        $introductionJoin = $introduction?->join($evidence, $spans);
         // The output as composed: the K16 question and the operator's answers are about it.
         $composedSpans = $spans;
-        $introductionAnswer = $introductionJoin === null ? null : $introduction->read($log, $composedSpans);
-        $keptLine = $introductionAnswer === null ? null : $this->whereKeptLineWasHeard($log, $cues, $this->atKeptCue($cues, $introductionAnswer), $introductionJoin['end']);
+        $introductionAnswer = $introductionJoin === null ? null : $introduction->read($evidence, $composedSpans);
+        $keptLine = $introductionAnswer === null ? null : $this->whereKeptLineWasHeard($evidence, $cues, $this->atKeptCue($cues, $introductionAnswer), $introductionJoin['end']);
         // An earlier part with a song before the next part ends on its own last line the same way.
         $innerKeptLines = [];
-        foreach ($introduction === null ? [] : $introduction->innerParts($log, $composedSpans) as $part) {
-            $innerJoin = app(SermonSongIntroductionCheck::class)->join($log, $composedSpans, $part);
-            $innerAnswer = app(SermonSongIntroductionCheck::class)->read($log, $composedSpans, $part);
+        foreach ($introduction === null ? [] : $introduction->innerParts($evidence, $composedSpans) as $part) {
+            $innerJoin = app(SermonSongIntroductionCheck::class)->join($evidence, $composedSpans, $part);
+            $innerAnswer = app(SermonSongIntroductionCheck::class)->read($evidence, $composedSpans, $part);
             $innerKeptLines[$part] = $innerJoin === null || $innerAnswer === null ? null
-                : $this->whereKeptLineWasHeard($log, $cues, $this->atKeptCue($cues, $innerAnswer), $innerJoin['end']);
+                : $this->whereKeptLineWasHeard($evidence, $cues, $this->atKeptCue($cues, $innerAnswer), $innerJoin['end']);
         }
         // 962: the answer ends the sermon at its own last line, before a part of its own that follows
         // (the Lord's Prayer); the video ends there, so a part the end falls before is not in it.
@@ -583,7 +543,7 @@ class CueSafeExtractionPlan
         $last = array_key_last($spans);
         $sectionSpans = $spans;
         // J4: on audio only, a join with more than 6 s of no voice is cut out, not played through.
-        $audioOnly = ! $songEnds && ($splitJoins ?? ! app(RequiredMediaOutputs::class)->requiresMainVideo($log));
+        $audioOnly = ! $songEnds && ($splitJoins ?? ! $evidence->requiresMainVideo());
         $audit = [];
         /** @var list<array{start: float, end: float, word: string}>|null $heardWords */
         $heardWords = null;
@@ -596,7 +556,7 @@ class CueSafeExtractionPlan
                 $neighbour = $edge === 'end' ? ($sectionSpans[$index + 1]['start_time'] ?? null) : ($sectionSpans[$index - 1]['end_time'] ?? null);
                 $atSplitJoin = false;
                 if ($neighbour !== null && abs($neighbour - $original) < 0.001) {
-                    $atSplitJoin = $this->splitsAt($log, $original, $audioOnly);
+                    $atSplitJoin = $this->splitsAt($evidence, $original, $audioOnly);
                     if (! $atSplitJoin) {
                         continue;
                     }
@@ -611,14 +571,14 @@ class CueSafeExtractionPlan
                     // Never asked is evidence not yet gathered, as undecoded words are: the edge
                     // step asks before it decodes. Asked with no line named leaves it to the operator.
                     $songIntroduction = ($innerPart ? $innerKeptLines[$index] : $keptLine)
-                        ?? throw new OutputEdgeTimingsMissing(sprintf('edge_word_timings_missing: run %s has no answer on where its sermon ends beside the song (K16)', $log->processing_id));
+                        ?? throw new OutputEdgeTimingsMissing(sprintf('edge_word_timings_missing: run %s has no answer on where its sermon ends beside the song (K16)', $evidence->processingId));
                     $thoughtComplete = ($songIntroduction['end'] ?? null) !== null;
                     if ($thoughtComplete && abs($songIntroduction['end'] - $original) > 0.001) {
                         [$movedFrom, $original] = [$original, $songIntroduction['end']];
                     }
                 }
                 $time = $original;
-                if ($atSplitJoin && ($placed = $this->splitJoinEdge($log, $original, $edge)) !== null) {
+                if ($atSplitJoin && ($placed = $this->splitJoinEdge($evidence, $original, $edge)) !== null) {
                     $span[$key] = $placed['time'];
                     $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $original, 'time' => $placed['time'],
                         'seconds_added' => abs($placed['time'] - $original), 'seconds_moved' => $placed['time'] - $original,
@@ -628,9 +588,9 @@ class CueSafeExtractionPlan
 
                     continue;
                 }
-                $window = $evidence->timingWindow($cues, $original, $log->duration);
+                $window = $evidence->timingWindow($cues, $original);
                 if ($songEnds && $edge === 'end') {
-                    $decision = $this->songEnd($log, $cues, $window, $original, $levels, $timeline,
+                    $decision = $this->songEnd($evidence, $cues, $window, $original, $levels, $timeline,
                         start: max((float) $sectionSpans[$index]['start_time'], (float) $span['start_time']), lyrics: $songLyrics);
                     if ($decision !== null) {
                         $span[$key] = $decision['time'];
@@ -644,13 +604,13 @@ class CueSafeExtractionPlan
                     }
                 }
                 if ($window !== null) {
-                    $payload = $evidence->read($log, $window);
+                    $payload = $evidence->decode($window);
                     // A spoken edge is placed among speech: the decoder's "*music*" is no word of it (canary 163).
                     $words = $songEnds ? $payload['words'] : $payload['spoken_words'];
                     // J4: a phrase the decoder smeared over the dead air must not read as speech inside it (run 241).
                     $words = $atSplitJoin ? self::withoutSmear($words, $payload['tokens'] ?? $words) : $words;
                     if ($words !== []) {
-                        $decision = $this->placedEdge($log, $words, $window, $cues, $original, $edge, $songEnds,
+                        $decision = $this->placedEdge($evidence, $words, $window, $cues, $original, $edge, $songEnds,
                             closingLine: $besideSong ? ($songIntroduction['line'] ?? null) : null,
                             untied: $besideSong && ($songIntroduction['ties_to_sermon'] ?? null) === false);
                         $sentenceStartMoved = false;
@@ -659,12 +619,12 @@ class CueSafeExtractionPlan
                             if ($afterSentence['time'] >= $span['end_time']) {
                                 $afterSentence = $decision;
                             }
-                            $sentenceWindow = $evidence->window($cues, $original, $log->duration, $log);
+                            $sentenceWindow = $evidence->wideWindow($cues, $original);
                             if ($sentenceWindow !== null && isset($sentenceWindow['window_rule'])) {
                                 // A line that cannot have been said where it is timed is no sign that a
                                 // sentence runs on past the decode (1005 §1240, an intro's invented 30 s line).
                                 $said = array_values(array_filter($cues, static fn (array $cue): bool => ! TranscriptCueEvidence::isTimingSuspect($cue, $timeline)));
-                                $sentenceWords = $this->sentenceEvidenceAtTiming($words, $evidence->read($log, $sentenceWindow)['words'], $sentenceWindow, $said);
+                                $sentenceWords = $this->sentenceEvidenceAtTiming($words, $evidence->decode($sentenceWindow)['words'], $sentenceWindow, $said);
                                 $wideSentence = $this->afterSongOpeningSentence($sentenceWords, $sentenceWindow, $said, $afterSentence, textEvidence: true);
                                 // Unknown wide text never retimes an existing cut. A confirmed stop can.
                                 if ($wideSentence['time'] > $afterSentence['time']) {
@@ -672,7 +632,7 @@ class CueSafeExtractionPlan
                                 }
                             }
                             if ($afterSentence['time'] > $decision['time'] && $afterSentence['time'] < $span['end_time']) {
-                                $decision = $this->afterDroppedWordSounds($afterSentence, $this->levels($log));
+                                $decision = $this->afterDroppedWordSounds($afterSentence, $evidence->levels());
                                 $sentenceStartMoved = true;
                             }
                         }
@@ -684,25 +644,25 @@ class CueSafeExtractionPlan
                             : ($sentenceStartMoved ? 'song_start_sentence' : 'word_pause');
                         $sentenceCheck = null;
                         if ($reason === 'word_pause') {
-                            [$decision, $sentenceCheck] = $this->sentenceChecked($log, $cues, $words, $window, $original, $edge, $decision);
+                            [$decision, $sentenceCheck] = $this->sentenceChecked($evidence, $cues, $words, $window, $original, $edge, $decision);
                             $reason = $sentenceCheck['moved'] ?? false ? 'sentence_check' : $reason;
                         }
                         // After the sentence check, whose banked answers are bound to the cut it was asked about.
                         if ($edge === 'start' && ! $songEnds) {
                             $decision = $this->afterClosingAmen($decision, $words);
                             if ($reason === 'word_pause' && ! ($sentenceCheck['asked'] ?? false)) {
-                                $decision = $this->afterDroppedSentence($log, $cues, $original, $decision);
+                                $decision = $this->afterDroppedSentence($evidence, $cues, $original, $decision);
                             }
                             if ($reason === 'word_pause') {
-                                $decision = $this->afterDroppedWordBeforeSpeech($log, $decision);
+                                $decision = $this->afterDroppedWordBeforeSpeech($evidence, $decision);
                             }
                         }
                         if ($edge === 'end' && ! $songEnds && ! $besideSong && $reason === 'word_pause' && ! ($sentenceCheck['asked'] ?? false)) {
-                            $decision = $this->onToSentenceStop($log, $cues, $words, $original, $decision);
+                            $decision = $this->onToSentenceStop($evidence, $cues, $words, $original, $decision);
                         }
                         if ($edge === 'end') {
-                            $heardWords ??= $evidence->heardWords($log, spokenOnly: ! $songEnds);
-                            $endLevels = $levels ?? $this->levels($log);
+                            $heardWords ??= $evidence->heardWords(spokenOnly: ! $songEnds);
+                            $endLevels = $levels ?? $evidence->levels();
                             $decision = $this->beforeWordHeardElsewhere($this->withSpokenEndTail($decision), $heardWords, $endLevels);
                             if ($besideSong && $thoughtComplete) {
                                 $decision = $this->beforeNextLine($decision, $cues, $songIntroduction, $this->withWindow($words, $window), $endLevels);
@@ -741,7 +701,7 @@ class CueSafeExtractionPlan
                 } while ($before !== $time);
                 $lineDecision = $besideSong && $thoughtComplete ? $this->beforeNextLine(['time' => $time], $cues, $songIntroduction) : ['time' => $time];
                 if ($edge === 'end' && ! $songEnds && ! $besideSong) {
-                    $lineDecision = $this->afterItsLineSounds($cues, $lineDecision['time'], $this->levels($log));
+                    $lineDecision = $this->afterItsLineSounds($cues, $lineDecision['time'], $evidence->levels());
                 }
                 $time = $lineDecision['time'];
                 $span[$key] = $time;
@@ -757,19 +717,19 @@ class CueSafeExtractionPlan
         }
         unset($span);
         if (! $songEnds) {
-            $spans = $this->afterSongSound($log, $cues, $sectionSpans, $spans, $audit);
-            $spans = $this->keepingTheSentenceTheRecordingJoins($log, $cues, $sectionSpans, $spans, $audit);
-            $spans = $this->withSentenceStarts($log, $cues, $sectionSpans, $spans, $audit);
-            $spans = $this->withAudibleCueOpenings($log, $evidence, $cues, $spans, $audit);
-            $spans = $this->pastTheSongsLastNote($log, $cues, $sectionSpans, $spans, $audit);
+            $spans = $this->afterSongSound($evidence, $cues, $sectionSpans, $spans, $audit);
+            $spans = $this->keepingTheSentenceTheRecordingJoins($evidence, $cues, $sectionSpans, $spans, $audit);
+            $spans = $this->withSentenceStarts($evidence, $cues, $sectionSpans, $spans, $audit);
+            $spans = $this->withAudibleCueOpenings($evidence, $cues, $spans, $audit);
+            $spans = $this->pastTheSongsLastNote($evidence, $cues, $sectionSpans, $spans, $audit);
         }
-        $spans = $this->outOfDeadFeed($log, $sectionSpans, $spans, $audit, songStartsOnly: $songEnds, levels: $levels, cues: $cues);
+        $spans = $this->outOfDeadFeed($evidence, $sectionSpans, $spans, $audit, songStartsOnly: $songEnds, levels: $levels, cues: $cues);
         if ($songEnds) {
-            $spans = $this->atSongChangeDip($log, $cues, $sectionSpans, $spans, $audit, $levels);
-            $spans = $this->atSongChangeDip($log, $cues, $sectionSpans, $spans, $audit, $levels, start: true);
+            $spans = $this->atSongChangeDip($evidence, $cues, $sectionSpans, $spans, $audit, $levels);
+            $spans = $this->atSongChangeDip($evidence, $cues, $sectionSpans, $spans, $audit, $levels, start: true);
             foreach ($spans as $index => &$span) {
                 $cut = (float) $span['start_time'];
-                $dependent = app(DependentSongOpening::class)->review($log, $cues, $cut, (float) $span['end_time'], (float) $sectionSpans[$index]['start_time']);
+                $dependent = app(DependentSongOpening::class)->review($evidence, $cues, $cut, (float) $span['end_time'], (float) $sectionSpans[$index]['start_time']);
                 if ($dependent['window'] === null) {
                     continue;
                 }
@@ -788,20 +748,20 @@ class CueSafeExtractionPlan
                 $audit[] = $entry;
             }
             unset($span);
-            $spans = $this->atTheSongsMusic($log, $cues, $sectionSpans, $spans, $audit, $timeline);
+            $spans = $this->atTheSongsMusic($evidence, $cues, $sectionSpans, $spans, $audit, $timeline);
         } else {
-            $spans = $this->withDeadFeedOpeningCheck($log, $cues, $spans, $audit);
+            $spans = $this->withDeadFeedOpeningCheck($evidence, $cues, $spans, $audit);
         }
-        $audit = $this->withAnswerIdentity($log, $composedSpans, $songEnds, $sermonEnd, $cues, $levels, $timeline, $audit);
-        $spans = $this->withAnsweredEdges($log, $spans, $audit);
-        $spans = $songEnds ? $spans : $this->withUnresolvedIntervals($log, $sectionSpans, $spans, $audit);
-        $spans = $this->withOperatorEdges($log, $sectionSpans, $spans, $audit, $edgeAnswers);
+        $audit = $this->withAnswerIdentity($evidence, $composedSpans, $songEnds, $sermonEnd, $cues, $levels, $timeline, $audit);
+        $spans = $this->withAnsweredEdges($evidence, $spans, $audit);
+        $spans = $songEnds ? $spans : $this->withUnresolvedIntervals($evidence, $sectionSpans, $spans, $audit);
+        $spans = $this->withOperatorEdges($evidence, $sectionSpans, $spans, $audit, $edgeAnswers);
         foreach ($spans as $index => &$span) {
-            if ($log->duration !== null && SermonExtractionPlanResolver::endWithinRecording($span['end_time'], $log->duration) !== $span['end_time']) {
+            if ($evidence->duration !== null && SermonExtractionPlanResolver::endWithinRecording($span['end_time'], $evidence->duration) !== $span['end_time']) {
                 $audit[] = ['span_index' => $index, 'edge' => 'end', 'original_time' => $span['end_time'],
-                    'time' => (float) $log->duration, 'seconds_added' => $span['end_time'] - $log->duration,
-                    'seconds_moved' => $log->duration - $span['end_time'], 'reason' => 'source_end', 'text_disagreement' => false];
-                $span['end_time'] = (float) $log->duration;
+                    'time' => (float) $evidence->duration, 'seconds_added' => $span['end_time'] - $evidence->duration,
+                    'seconds_moved' => $evidence->duration - $span['end_time'], 'reason' => 'source_end', 'text_disagreement' => false];
+                $span['end_time'] = (float) $evidence->duration;
             }
         }
         unset($span);
@@ -827,9 +787,9 @@ class CueSafeExtractionPlan
             'audio_segments' => null];
 
         // J4b: a video keeps its touching parts whole, but its MP3 is split where J4 would split an audio-only run.
-        if ($splitJoins === null && ! $songEnds && ! $audioOnly && $this->anyJoinSplits($log, $sectionSpans)) {
-            $plan['audio_segments'] = $this->audioSegmentsFor($log, $plan['segments'], fn (): array => $this->forSpans(
-                $log, $composedSpans, sermonEnd: $sermonEnd, edgeAnswers: $edgeAnswers, transcript: $transcript, songLyrics: $songLyrics, splitJoins: true,
+        if ($splitJoins === null && ! $songEnds && ! $audioOnly && $this->anyJoinSplits($evidence, $sectionSpans)) {
+            $plan['audio_segments'] = $this->audioSegmentsFor($evidence, $plan['segments'], fn (): array => $this->forSpans(
+                $evidence, $composedSpans, sermonEnd: $sermonEnd, edgeAnswers: $edgeAnswers, songLyrics: $songLyrics, splitJoins: true,
             )['segments']);
         }
 
@@ -844,7 +804,7 @@ class CueSafeExtractionPlan
      * @param  \Closure(): list<array{start_time: float, end_time: float}>  $split
      * @return list<array{start_time: float, end_time: float}>|null
      */
-    private function audioSegmentsFor(MediaProcessingLog $log, array $video, \Closure $split): ?array
+    private function audioSegmentsFor(OutputEdgeEvidence $evidence, array $video, \Closure $split): ?array
     {
         try {
             $audio = AudioSpanPair::guarded($video, $split());
@@ -858,11 +818,11 @@ class CueSafeExtractionPlan
     /**
      * @param  list<array{start_time: float, end_time: float}>  $spans
      */
-    private function anyJoinSplits(MediaProcessingLog $log, array $spans): bool
+    private function anyJoinSplits(OutputEdgeEvidence $evidence, array $spans): bool
     {
         foreach ($spans as $index => $span) {
             $next = $spans[$index + 1]['start_time'] ?? null;
-            if ($next !== null && abs((float) $next - (float) $span['end_time']) < 0.001 && $this->splitsAt($log, (float) $span['end_time'], true)) {
+            if ($next !== null && abs((float) $next - (float) $span['end_time']) < 0.001 && $this->splitsAt($evidence, (float) $span['end_time'], true)) {
                 return true;
             }
         }
@@ -878,15 +838,15 @@ class CueSafeExtractionPlan
      *
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null}|null
      */
-    private function splitJoinEdge(MediaProcessingLog $log, float $cut, string $edge): ?array
+    private function splitJoinEdge(OutputEdgeEvidence $evidence, float $cut, string $edge): ?array
     {
-        $banked = app(JoinSpeechEvidence::class)->wordsAround($log, $cut);
+        $banked = $evidence->wordsAroundJoin($cut);
         if ($banked === null || $banked === []) {
             return null;
         }
-        $join = app(JoinSpeechEvidence::class)->recordedJoinAt($log, $cut);
+        $join = $evidence->recordedJoinAt($cut);
 
-        return $this->splitEdgeFrom($banked, app(JoinSpeechEvidence::class)->window($cut, $log->duration), $join, $cut, $edge);
+        return $this->splitEdgeFrom($banked, $evidence->joinWindow($cut), $join, $cut, $edge);
     }
 
     /**
@@ -926,9 +886,9 @@ class CueSafeExtractionPlan
      * Whether the touching join at a cut is split (J4): the join check's banked measure says it keeps more
      * than 6 s with no voice, and the run's output is audio only.
      */
-    private function splitsAt(MediaProcessingLog $log, float $cut, bool $audioOnly): bool
+    private function splitsAt(OutputEdgeEvidence $evidence, float $cut, bool $audioOnly): bool
     {
-        return $audioOnly && JoinSplit::splits(app(JoinSpeechEvidence::class)->recordedJoinAt($log, $cut), audioOnly: true);
+        return $audioOnly && JoinSplit::splits($evidence->recordedJoinAt($cut), audioOnly: true);
     }
 
     /**
@@ -938,24 +898,25 @@ class CueSafeExtractionPlan
      * @param  list<array{start_time: float, end_time: float}>  $spans  The sermon output's spans
      * @return list<float>
      */
-    public function spokenEndsBesideSongs(MediaProcessingLog $log, array $spans): array
+    public function spokenEndsBesideSongs(MediaProcessingLog|OutputEdgeEvidence $run, array $spans): array
     {
+        $evidence = OutputEdgeEvidence::of($run);
         if ($spans === []) {
             return [];
         }
 
         $introduction = app(SermonSongIntroductionCheck::class);
         $edges = [];
-        foreach ([null, ...$introduction->innerParts($log, $spans)] as $part) {
+        foreach ([null, ...$introduction->innerParts($evidence, $spans)] as $part) {
             $end = (float) $spans[$part ?? array_key_last($spans)]['end_time'];
-            $answer = $introduction->read($log, $spans, $part);
+            $answer = $introduction->read($evidence, $spans, $part);
             if (($answer['end'] ?? null) !== null && abs($answer['end'] - $end) > 0.001) {
                 $edges[] = $answer['end'];
             }
-            $join = $answer === null ? null : $introduction->join($log, $spans, $part);
+            $join = $answer === null ? null : $introduction->join($evidence, $spans, $part);
             if ($join !== null) {
-                $cues = app(OutputEdgeWordTimings::class)->cues($log);
-                foreach ($this->unheardKeptLineCopies($log, $cues, $this->atKeptCue($cues, $answer), $join['end']) as $copy) {
+                $cues = $evidence->recordedCues();
+                foreach ($this->unheardKeptLineCopies($evidence, $cues, $this->atKeptCue($cues, $answer), $join['end']) as $copy) {
                     $edges[] = $copy['end'];
                 }
             }
@@ -1005,16 +966,16 @@ class CueSafeExtractionPlan
      * @param  array{end: float|null, ties_to_sermon: bool|null, line: string|null}  $introduction
      * @return array{end: float|null, ties_to_sermon: bool|null, line: string|null, unheard_at?: float|null}
      */
-    private function whereKeptLineWasHeard(MediaProcessingLog $log, array $cues, array $introduction, float $until): array
+    private function whereKeptLineWasHeard(OutputEdgeEvidence $evidence, array $cues, array $introduction, float $until): array
     {
-        $copies = $this->unheardKeptLineCopies($log, $cues, $introduction, $until);
+        $copies = $this->unheardKeptLineCopies($evidence, $cues, $introduction, $until);
         if ($copies === []) {
             return $introduction;
         }
 
         $tokens = TranscriptCueEvidence::tokens((string) $introduction['line']);
         foreach ($copies as $copy) {
-            if ($this->lastWordHeardAt($log, $cues, $copy['end'], (string) end($tokens))) {
+            if ($this->lastWordHeardAt($evidence, $cues, $copy['end'], (string) end($tokens))) {
                 return [...$introduction, 'end' => $copy['end'], 'unheard_at' => $introduction['end']];
             }
         }
@@ -1030,7 +991,7 @@ class CueSafeExtractionPlan
      * @param  array{end: float|null, ties_to_sermon: bool|null, line: string|null}  $introduction
      * @return list<array{start: float, end: float, text: string}>
      */
-    private function unheardKeptLineCopies(MediaProcessingLog $log, array $cues, array $introduction, float $until): array
+    private function unheardKeptLineCopies(OutputEdgeEvidence $evidence, array $cues, array $introduction, float $until): array
     {
         $tokens = $introduction['line'] === null ? [] : TranscriptCueEvidence::tokens($introduction['line']);
         if ($introduction['end'] === null || $tokens === []) {
@@ -1043,28 +1004,29 @@ class CueSafeExtractionPlan
             return [];
         }
         try {
-            return $this->lastWordHeardAt($log, $cues, $end, end($tokens)) ? [] : $copies;
+            return $this->lastWordHeardAt($evidence, $cues, $end, end($tokens)) ? [] : $copies;
         } catch (OutputEdgeTimingsMissing) {
             return [];
         }
     }
 
     /** @param  list<array{start: float, end: float, text: string}>  $cues */
-    private function lastWordHeardAt(MediaProcessingLog $log, array $cues, float $end, string $token): bool
+    private function lastWordHeardAt(OutputEdgeEvidence $evidence, array $cues, float $end, string $token): bool
     {
-        $evidence = app(OutputEdgeWordTimings::class);
-        $window = $evidence->timingWindow($cues, $end, $log->duration);
+        $window = $evidence->timingWindow($cues, $end);
         if ($window === null) {
             return true;
         }
 
-        return in_array($token, TranscriptCueEvidence::tokens(implode(' ', array_column($evidence->read($log, $window)['words'], 'word'))), true);
+        return in_array($token, TranscriptCueEvidence::tokens(implode(' ', array_column($evidence->decode($window)['words'], 'word'))), true);
     }
 
     /** The run's classifier timeline, or null when it has none or it cannot be read. */
-    public function audioTimeline(MediaProcessingLog $log): ?AudioTimeline
+    public function audioTimeline(MediaProcessingLog|OutputEdgeEvidence $run): ?AudioTimeline
     {
-        return $this->timeline($log);
+        $evidence = OutputEdgeEvidence::of($run);
+
+        return $evidence->timeline();
     }
 
     /**
@@ -1072,9 +1034,9 @@ class CueSafeExtractionPlan
      *
      * @return list<array{start: float, song: bool}>
      */
-    private function songStarts(MediaProcessingLog $log): array
+    private function songStarts(OutputEdgeEvidence $evidence): array
     {
-        return array_values($log->serviceSections()->orderBy('start_time')->orderBy('id')->get(['section_type', 'start_time'])
+        return array_values($evidence->sections()
             ->map(static fn (ServiceSection $section): array => ['start' => (float) $section->start_time, 'song' => $section->section_type === ServiceSectionType::Song])
             ->all());
     }
@@ -1112,7 +1074,7 @@ class CueSafeExtractionPlan
             return $decision;
         }
 
-        return [...$decision, 'time' => $pause['start'] + min(self::SONG_END_SILENCE_TAIL, ($pause['end'] - $pause['start']) / 2)];
+        return [...$decision, 'time' => $pause['start'] + min(SoundLevels::SONG_END_SILENCE_TAIL, ($pause['end'] - $pause['start']) / 2)];
     }
 
     /**
@@ -1122,34 +1084,31 @@ class CueSafeExtractionPlan
      * never past the next decoded word; a quiet word end, or sound that runs on, leaves it where it is.
      *
      * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null}  $decision
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}|null  $levels
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null}
      */
-    private function afterDroppedWordSounds(array $decision, ?array $levels): array
+    private function afterDroppedWordSounds(array $decision, ?SoundLevels $levels): array
     {
-        return [...$decision, 'time' => $this->soundStopsAfter($levels, $decision['time'], $decision['chosen_pause']['end'], self::SONG_END_QUIET_SECONDS)];
+        return [...$decision, 'time' => $this->soundStopsAfter($levels, $decision['time'], $decision['chosen_pause']['end'], SoundLevels::SONG_END_QUIET_SECONDS)];
     }
 
     /**
      * Where the sound up at a word's decoded end first stops for $quietSeconds, within {@see self::DROPPED_WORD_REACH}
      * and before $until; the decoded end itself where it is already quiet there, or no such quiet is found.
-     *
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}|null  $levels
      */
-    private function soundStopsAfter(?array $levels, float $end, float $until, float $quietSeconds): float
+    private function soundStopsAfter(?SoundLevels $levels, float $end, float $until, float $quietSeconds): float
     {
         $nearest = null;
-        foreach ($levels['samples'] ?? [] as $sample) {
+        foreach ($levels->samples ?? [] as $sample) {
             if ($nearest === null || abs($sample['time'] - $end) < abs($nearest['time'] - $end)) {
                 $nearest = $sample;
             }
         }
 
-        if ($levels === null || $nearest === null || $nearest['rms'] < $levels['threshold']) {
+        if ($levels === null || $nearest === null || $nearest['rms'] < $levels->threshold) {
             return $end;
         }
 
-        return $this->firstQuiet($levels, $end, min($until, $end + self::DROPPED_WORD_REACH), $quietSeconds)['start'] ?? $end;
+        return $levels->firstQuiet($end, min($until, $end + self::DROPPED_WORD_REACH), $quietSeconds)['start'] ?? $end;
     }
 
     /**
@@ -1162,7 +1121,7 @@ class CueSafeExtractionPlan
      * @param  array<string, mixed>  $decision
      * @return array<string, mixed>
      */
-    private function afterDroppedWordBeforeSpeech(MediaProcessingLog $log, array $decision): array
+    private function afterDroppedWordBeforeSpeech(OutputEdgeEvidence $evidence, array $decision): array
     {
         $word = $decision['word_before'] ?? null;
         $pause = $decision['chosen_pause'] ?? null;
@@ -1172,7 +1131,7 @@ class CueSafeExtractionPlan
             return $decision;
         }
 
-        $waited = $this->soundStopsAfter($this->levels($log), $time, (float) $pause['end'], self::DROPPED_WORD_QUIET);
+        $waited = $this->soundStopsAfter($evidence->levels(), $time, (float) $pause['end'], self::DROPPED_WORD_QUIET);
 
         return $waited === $time ? $decision : [...$decision, 'time' => $waited, 'waited_from' => $time];
     }
@@ -1208,10 +1167,9 @@ class CueSafeExtractionPlan
      * before the quiet is not the last word: the end goes to the gap before it (register E32, no repeated Amen).
      *
      * @param  array<string, mixed>  $decision
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}|null  $levels
      * @return array<string, mixed>
      */
-    private function afterLastWordSounds(array $decision, ?array $levels): array
+    private function afterLastWordSounds(array $decision, ?SoundLevels $levels): array
     {
         $word = $decision['word_before'] ?? null;
         if ($levels === null || ! is_array($word)) {
@@ -1220,15 +1178,15 @@ class CueSafeExtractionPlan
         $time = (float) $decision['time'];
         // The word's sound is read up to the cut, never past it: what starts at the cut is the next word. 1371's cut sat in the quiet
         // before "Let's sing", the decode having stretched "fear." over it.
-        $before = array_column($this->samplesBetween($levels, $time - 0.101, $time - self::LEVEL_FRAME), 'rms');
-        $recent = array_column($this->samplesBetween($levels, $time - self::LAST_WORD_LEVEL_SECONDS, $time - self::LEVEL_FRAME), 'rms');
+        $before = array_column($levels->between($time - 0.101, $time - self::LEVEL_FRAME), 'rms');
+        $recent = array_column($levels->between($time - self::LAST_WORD_LEVEL_SECONDS, $time - self::LEVEL_FRAME), 'rms');
         $at = $before === [] ? null : max($before);
-        if ($at === null || $recent === [] || $at < $levels['threshold'] || $at < max($recent) - self::LAST_WORD_FADED) {
+        if ($at === null || $recent === [] || $at < $levels->threshold || $at < max($recent) - self::LAST_WORD_FADED) {
             return $decision;
         }
         // Nor what rises out of a dip just before it: 1287's cut sat 0.03 s inside "So", which another decode had timed late.
         $dip = null;
-        foreach ($this->samplesBetween($levels, $time - self::DROPPED_WORD_QUIET, $time - self::LEVEL_FRAME) as $sample) {
+        foreach ($levels->between($time - self::DROPPED_WORD_QUIET, $time - self::LEVEL_FRAME) as $sample) {
             if ($dip !== null && $sample['rms'] >= $dip + self::ANOTHER_VOICE_RISE) {
                 return $decision;
             }
@@ -1239,13 +1197,13 @@ class CueSafeExtractionPlan
         $atNext = ($next !== null && $next <= $time + self::OBSERVED_GAP) || isset($decision['next_word_heard_at']) || isset($decision['next_line_bound']);
         // A bound put inside the last word (1004's next line, 0.16 s before its decoded end) leaves the rest of it to follow.
         $reach = $atNext ? max($time, (float) $word['end']) + self::LAST_WORD_REACH : min($time + self::LAST_WORD_REACH, $next ?? INF);
-        $quiet = $this->firstQuiet($levels, $time, $reach + self::DROPPED_WORD_QUIET, self::DROPPED_WORD_QUIET);
+        $quiet = $levels->firstQuiet($time, $reach + self::DROPPED_WORD_QUIET, self::DROPPED_WORD_QUIET);
         $quiet = $quiet !== null && $quiet['start'] <= $reach + 0.001 ? $quiet : null;
 
         // Another voice, as loud as the word was, coming in before the sound stops: the end goes to the gap before it, or stays
         // when the cut is already in it.
         $lowest = ['time' => $time, 'rms' => $before[array_key_last($before)]];
-        foreach ($this->samplesBetween($levels, $time + 0.001, $quiet['start'] ?? $reach) as $sample) {
+        foreach ($levels->between($time + 0.001, $quiet['start'] ?? $reach) as $sample) {
             if ($sample['rms'] < $lowest['rms']) {
                 $lowest = $sample;
             } elseif ($sample['rms'] >= $at && $sample['rms'] >= $lowest['rms'] + self::ANOTHER_VOICE_RISE) {
@@ -1267,18 +1225,17 @@ class CueSafeExtractionPlan
      * The end goes to the quiet inside that word, when the levels show one after the time it takes to say.
      *
      * @param  array<string, mixed>  $decision
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}|null  $levels
      * @return array<string, mixed>
      */
-    private function beforeWordInsideTheLast(array $decision, ?array $levels): array
+    private function beforeWordInsideTheLast(array $decision, ?SoundLevels $levels): array
     {
         $word = $decision['word_before'] ?? null;
         $time = (float) $decision['time'];
         if ($levels === null || ! is_array($word) || ! is_array($decision['word_after'] ?? null) || $word['end'] - $word['start'] <= self::LONGEST_SPOKEN_WORD
-            || abs($time - (float) $word['end']) > 0.001 || (float) $decision['word_after']['start'] > $time + 0.001 || ($this->loudestNear($levels, $time) ?? -INF) < $levels['threshold'] + self::ONSET_HEARD_ABOVE) {
+            || abs($time - (float) $word['end']) > 0.001 || (float) $decision['word_after']['start'] > $time + 0.001 || ($levels->loudestNear($time) ?? -INF) < $levels->threshold + SoundLevels::ONSET_HEARD_ABOVE) {
             return $decision;
         }
-        $quiet = $this->firstQuiet($levels, (float) $word['start'] + self::SMEARED_WORD_SECONDS, $time, self::DROPPED_WORD_QUIET);
+        $quiet = $levels->firstQuiet((float) $word['start'] + self::SMEARED_WORD_SECONDS, $time, self::DROPPED_WORD_QUIET);
 
         return $quiet === null ? $decision : [...$decision, 'time' => $quiet['start'] + min(self::LAST_WORD_LINGER, ($quiet['end'] - $quiet['start']) / 2), 'before_word_inside_last' => ['placed_time' => $time]];
     }
@@ -1288,10 +1245,9 @@ class CueSafeExtractionPlan
      * placed by words does (1049's reading ended inside "reconciliation", its line's end 0.2 s before the word stopped).
      *
      * @param  list<array{start: float, end: float, text: string}>  $cues
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}|null  $levels
      * @return array{time: float, after_last_word_sound?: array<string, mixed>}
      */
-    private function afterItsLineSounds(array $cues, float $time, ?array $levels): array
+    private function afterItsLineSounds(array $cues, float $time, ?SoundLevels $levels): array
     {
         $time = $this->withTailAfterItsLine($cues, $time, $levels);
         $followed = $this->afterLastWordSounds(['time' => $time, 'word_before' => ['end' => $time]], $levels);
@@ -1304,9 +1260,8 @@ class CueSafeExtractionPlan
      * at most half the pause before the next line; register E8).
      *
      * @param  list<array{start: float, end: float, text: string}>  $cues
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}|null  $levels
      */
-    private function withTailAfterItsLine(array $cues, float $time, ?array $levels): float
+    private function withTailAfterItsLine(array $cues, float $time, ?SoundLevels $levels): float
     {
         $lines = array_filter($cues, static fn (array $cue): bool => TranscriptCueEvidence::hasWords($cue));
         $ends = array_column(array_filter($lines, static fn (array $cue): bool => $cue['end'] <= $time + 0.001), 'end');
@@ -1318,11 +1273,11 @@ class CueSafeExtractionPlan
         $end = max($time, max($ends) + min(self::SPOKEN_END_TAIL, max(0.0, ($next - max($ends)) / 2)));
 
         // Sound up again at the end of the tail is the next voice (1214's second "Amen."): the end is the quietest point before it.
-        if ($levels === null || $end <= $time || ($this->loudestNear($levels, $end) ?? -INF) < $levels['threshold']) {
+        if ($levels === null || $end <= $time || ($levels->loudestNear($end) ?? -INF) < $levels->threshold) {
             return $end;
         }
 
-        return $this->quietestBetween($levels, $time, $end) ?? $end;
+        return $levels->quietestBetween($time, $end) ?? $end;
     }
 
     /**
@@ -1333,10 +1288,9 @@ class CueSafeExtractionPlan
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @param  array{end: float|null, ties_to_sermon: bool|null, line: string|null}  $introduction
      * @param  list<array{start: float, end: float, word: string, window_start: float}>  $words
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}|null  $levels
      * @return array<string, mixed>
      */
-    private function beforeNextLine(array $decision, array $cues, array $introduction, array $words = [], ?array $levels = null): array
+    private function beforeNextLine(array $decision, array $cues, array $introduction, array $words = [], ?SoundLevels $levels = null): array
     {
         foreach ($cues as $index => $cue) {
             if (abs($cue['end'] - $introduction['end']) > 0.001 || trim($cue['text']) !== $introduction['line']) {
@@ -1409,10 +1363,9 @@ class CueSafeExtractionPlan
      * @param  array{start: float, end: float, text: string}  $closing  The kept line's last cue
      * @param  array{start: float, end: float, text: string}  $next  The cue after it
      * @param  list<array{start: float, end: float, word: string}>  $heard
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}|null  $levels
      * @return array<string, mixed>
      */
-    private function placedBySound(array $bounded, array $placed, array $closing, array $next, array $heard, ?float $heardNext, ?array $levels): array
+    private function placedBySound(array $bounded, array $placed, array $closing, array $next, array $heard, ?float $heardNext, ?SoundLevels $levels): array
     {
         /** @var array{start: float, end: float, word: string}|null $word */
         $word = $placed['word_before'] ?? null;
@@ -1448,15 +1401,15 @@ class CueSafeExtractionPlan
         // A tail that carries the cut on past the next cue's start into sound that is up has run into the next
         // line's first word (b801cb72: "you." ends 1763.36, "Let's" is up from 1763.4, the tail ended 1763.66).
         // Its cue's start, after the kept word, is the nearer bound.
-        if ($levels !== null && ! $raised && $time > $next['start'] + 0.001 && $next['start'] >= $floor - 0.001 && $this->soundIsUp($levels, $time)) {
+        if ($levels !== null && ! $raised && $time > $next['start'] + 0.001 && $next['start'] >= $floor - 0.001 && $levels->soundIsUp($time)) {
             $time = (float) $next['start'];
         }
 
         if ($levels !== null) {
             $onsetInSound = array_any($heard, fn (array $candidate): bool => $candidate['start'] > (float) $word['start'] + 0.001 && $candidate['start'] >= $floor - 0.001 - self::CLIPPED_WORD_MARGIN
-                && $candidate['start'] <= $time + 0.01 && TranscriptCueEvidence::tokens($candidate['word']) !== [] && self::soundRunsOnInto($levels, $floor, (float) $candidate['start']));
+                && $candidate['start'] <= $time + 0.01 && TranscriptCueEvidence::tokens($candidate['word']) !== [] && $levels->soundRunsOnInto($floor, (float) $candidate['start']));
             if ($raised || $onsetInSound) {
-                $ceiling = $this->firstLaterThan($floor, [$heardNext, $this->decodedStartAfter($word, $heard, $levels, $floor), $this->nextWordSoundStart($levels, $floor, $floor + self::NEXT_WORD_REACH) ?? (float) $next['start']]);
+                $ceiling = $this->firstLaterThan($floor, [$heardNext, $this->decodedStartAfter($word, $heard, $levels, $floor), $levels->nextWordSoundStart($floor, $floor + self::NEXT_WORD_REACH) ?? (float) $next['start']]);
                 [$time, $moved, $continuous] = $this->intoTheQuiet($levels, $floor, $time, $ceiling);
                 $audit['moved_into_quiet'] = $moved ? $time : null;
                 $audit['continuous_sound'] = $continuous && $raised;
@@ -1468,50 +1421,6 @@ class CueSafeExtractionPlan
         }
 
         return [...$bounded, 'time' => $time, 'next_line_starts_at' => (float) $next['start'], 'next_line_bound' => $time, 'end_by_sound' => $audit];
-    }
-
-    /** @param  array{threshold: float, samples: list<array{time: float, rms: float}>}  $levels */
-    private function levelAt(array $levels, float $time): ?float
-    {
-        $near = $this->samplesBetween($levels, $time - 0.1, $time + 0.1);
-        usort($near, static fn (array $a, array $b): int => abs($a['time'] - $time) <=> abs($b['time'] - $time));
-
-        return $near[0]['rms'] ?? null;
-    }
-
-    /** @param  array{threshold: float, samples: list<array{time: float, rms: float}>}  $levels */
-    private function quietestBetween(array $levels, float $from, float $to): ?float
-    {
-        $quietest = null;
-        foreach ($this->samplesBetween($levels, $from, $to) as $sample) {
-            $quietest = $quietest === null || $sample['rms'] < $quietest['rms'] ? $sample : $quietest;
-        }
-
-        return $quietest['time'] ?? null;
-    }
-
-    /**
-     * The loudest level within 0.05 s of a time: one level alone can fall between two sounds of the same word.
-     *
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}  $levels
-     */
-    private function loudestNear(array $levels, float $time): ?float
-    {
-        $near = array_column($this->samplesBetween($levels, $time - self::CUE_BOUNDARY_TOLERANCE, $time + self::CUE_BOUNDARY_TOLERANCE), 'rms');
-
-        return $near === [] ? null : max($near);
-    }
-
-    /**
-     * Whether the sound is up at a time: the nearest level, within 0.1 s, is clear of the speech threshold.
-     *
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}  $levels
-     */
-    private function soundIsUp(array $levels, float $time): bool
-    {
-        $nearest = $this->levelAt($levels, $time);
-
-        return $nearest !== null && is_finite($nearest) && $nearest >= $levels['threshold'] + self::ONSET_HEARD_ABOVE;
     }
 
     /**
@@ -1533,13 +1442,12 @@ class CueSafeExtractionPlan
      *
      * @param  array{start: float, end: float, word: string}  $word
      * @param  list<array{start: float, end: float, word: string}>  $heard
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}|null  $levels
      */
-    private function decodedStartAfter(array $word, array $heard, ?array $levels, float $floor): ?float
+    private function decodedStartAfter(array $word, array $heard, ?SoundLevels $levels, float $floor): ?float
     {
         foreach ($heard as $candidate) {
             if ($candidate['start'] > (float) $word['start'] + 0.001 && $candidate['start'] >= $floor - 0.001 && TranscriptCueEvidence::tokens($candidate['word']) !== []) {
-                if ($levels !== null && self::soundRunsOnInto($levels, $floor, (float) $candidate['start'])) {
+                if ($levels !== null && $levels->soundRunsOnInto($floor, (float) $candidate['start'])) {
                     continue;
                 }
 
@@ -1552,23 +1460,22 @@ class CueSafeExtractionPlan
 
     /**
      * A cut with the sound still up at it moves on into the first quiet before the next word: a level
-     * at least {@see self::ONSET_DIP_DECIBELS} under the loudest just before the cut. None found is
+     * at least {@see SoundLevels::ONSET_DIP_DECIBELS} under the loudest just before the cut. None found is
      * continuous sound, which the caller reports.
      *
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}  $levels
      * @return array{0: float, 1: bool, 2: bool} The cut, whether it moved, and whether the sound is continuous
      */
-    private function intoTheQuiet(array $levels, float $floor, float $time, float $ceiling): array
+    private function intoTheQuiet(SoundLevels $levels, float $floor, float $time, float $ceiling): array
     {
         $rms = static fn (array $sample): float => is_finite($sample['rms']) ? $sample['rms'] : -999.0;
-        $nearest = array_reduce($this->samplesBetween($levels, $time - 0.1, $time + 0.1), static fn (?array $carry, array $sample): array => $carry === null || abs($sample['time'] - $time) < abs($carry['time'] - $time) ? $sample : $carry);
-        if ($nearest === null || $rms($nearest) < $levels['threshold'] + self::ONSET_HEARD_ABOVE) {
+        $nearest = array_reduce($levels->between($time - 0.1, $time + 0.1), static fn (?array $carry, array $sample): array => $carry === null || abs($sample['time'] - $time) < abs($carry['time'] - $time) ? $sample : $carry);
+        if ($nearest === null || $rms($nearest) < $levels->threshold + SoundLevels::ONSET_HEARD_ABOVE) {
             return [$time, false, false];
         }
 
-        $recent = array_map($rms, $this->samplesBetween($levels, max($floor, $time - self::ONSET_DIP_REACH), $time));
+        $recent = array_map($rms, $levels->between(max($floor, $time - SoundLevels::ONSET_DIP_REACH), $time));
         $loudest = $recent === [] ? $rms($nearest) : max($recent);
-        $quiet = array_values(array_filter($this->samplesBetween($levels, $time, is_finite($ceiling) ? $ceiling : $time + self::NEXT_WORD_REACH), static fn (array $sample): bool => $rms($sample) <= $loudest - self::ONSET_DIP_DECIBELS));
+        $quiet = array_values(array_filter($levels->between($time, is_finite($ceiling) ? $ceiling : $time + self::NEXT_WORD_REACH), static fn (array $sample): bool => $rms($sample) <= $loudest - SoundLevels::ONSET_DIP_DECIBELS));
 
         return $quiet === [] ? [$time, false, true] : [(float) $quiet[0]['time'], true, false];
     }
@@ -1602,60 +1509,19 @@ class CueSafeExtractionPlan
     }
 
     /**
-     * Whether sound is up at a time and nothing between the kept word's end and it was quiet: speech
-     * running on from one word into the next.
-     *
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}  $levels
-     */
-    private static function soundRunsOnInto(array $levels, float $floor, float $time): bool
-    {
-        $rms = static fn (array $sample): float => is_finite($sample['rms']) ? $sample['rms'] : -999.0;
-        $at = array_reduce(array_filter($levels['samples'], static fn (array $sample): bool => abs($sample['time'] - $time) <= 0.1),
-            static fn (?array $carry, array $sample): array => $carry === null || abs($sample['time'] - $time) < abs($carry['time'] - $time) ? $sample : $carry);
-        if ($at === null || $rms($at) < $levels['threshold'] + self::ONSET_HEARD_ABOVE) {
-            return false;
-        }
-        $beside = array_map($rms, array_values(array_filter($levels['samples'], static fn (array $sample): bool => $sample['time'] >= $floor - self::ONSET_DIP_REACH && $sample['time'] <= $time)));
-
-        return $beside === [] || max($beside) - min($beside) < self::ONSET_DIP_DECIBELS;
-    }
-
-    /**
-     * The first sample after $from whose sound is up at least {@see self::ONSET_DIP_DECIBELS} over the
-     * quietest sample since, and clear of the speech threshold: the next word's sound rising out of
-     * the pause. Null when no word rises in the stretch.
-     *
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}  $levels
-     */
-    private function nextWordSoundStart(array $levels, float $from, float $to): ?float
-    {
-        $quietest = INF;
-        foreach ($this->samplesBetween($levels, $from, $to) as $sample) {
-            $rms = is_finite($sample['rms']) ? $sample['rms'] : -999.0;
-            if ($quietest !== INF && $rms >= $levels['threshold'] + self::ONSET_HEARD_ABOVE && $rms - $quietest >= self::ONSET_DIP_DECIBELS) {
-                return (float) $sample['time'];
-            }
-            $quietest = min($quietest, $rms);
-        }
-
-        return null;
-    }
-
-    /**
      * A spoken end's tail stops where another decode of the recording heard the next word begin: the
      * pause one window's decode shows can be a dropout that lost the words. 1108's sermon ended
      * inside "Let" of "Let's stand to sing." (4119.76): its window's decode heard nothing after
      * "true." (4119.46), while the decodes either side heard "Let" at 4119.58 (operator listening,
      * 2026-10-18). Never before the last kept word's decoded end; smeared words time nothing. Another
      * decode's copy of the last kept word, with no quiet between them, is that word: its end carries the
-     * tail on, and it is never the next word (1070, {@see self::SAME_WORD_GAP}, {@see self::SAME_WORD_QUIET}).
+     * tail on, and it is never the next word (1070, {@see self::SAME_WORD_GAP}, {@see SoundLevels::SAME_WORD_QUIET}).
      *
      * @param  array<string, mixed>  $decision
      * @param  list<array{start: float, end: float, word: string}>  $heardWords
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}|null  $levels
      * @return array<string, mixed>
      */
-    private function beforeWordHeardElsewhere(array $decision, array $heardWords, ?array $levels): array
+    private function beforeWordHeardElsewhere(array $decision, array $heardWords, ?SoundLevels $levels): array
     {
         $word = $decision['word_before'] ?? null;
         if (! is_array($word)) {
@@ -1666,7 +1532,7 @@ class CueSafeExtractionPlan
         $copies = $levels === null ? [] : array_filter($heardWords, fn (array $heard): bool => $heard['end'] - $heard['start'] <= self::ANCHOR_REACH
             && $heard['start'] > (float) $word['start'] + 0.001
             && $heard['start'] <= (float) $word['end'] + self::SAME_WORD_GAP && $text($heard) !== '' && $text($heard) === $text($word)
-            && ! $this->quietBetween($levels, (float) $word['start'], (float) $heard['end']));
+            && ! $levels->quietBetween((float) $word['start'], (float) $heard['end']));
         if ($copies !== []) {
             $word = [...$word, 'end' => max((float) $word['end'], ...array_column($copies, 'end'))];
             $decision = [...$decision, 'word_before' => $word, 'last_word_heard_again_until' => $word['end']];
@@ -1689,17 +1555,16 @@ class CueSafeExtractionPlan
      * An end placed on the next word's decoded onset (another decode's next word, the next line's
      * heard first word, or the far side of its pause) ends in the quiet before that word's sound,
      * when the levels show one: the sound already up at the cut, and a point within
-     * {@see self::ONSET_DIP_REACH} before it at least {@see self::ONSET_DIP_DECIBELS} under the
+     * {@see SoundLevels::ONSET_DIP_REACH} before it at least {@see SoundLevels::ONSET_DIP_DECIBELS} under the
      * loudest there. 1288's sermon ended on the decoded start of "So let's sing…" (3755.31) with
      * "So" sounding from 3755.26; it ends in the quiet at 3755.19, after the congregation's Amen
      * (operator 10-29: "It's not the second Amen that's the problem"; heard with 928, 1340 and 1303,
      * "significantly better"). Never before the last kept word's decoded end.
      *
      * @param  array<string, mixed>  $decision
-     * @param  array{threshold: float, samples: list<array{time: float, rms: float}>}|null  $levels
      * @return array<string, mixed>
      */
-    private function beforeNextWordSound(array $decision, ?array $levels): array
+    private function beforeNextWordSound(array $decision, ?SoundLevels $levels): array
     {
         $time = (float) $decision['time'];
         $onOnset = static fn (string $key): bool => isset($decision[$key]) && abs((float) $decision[$key] - $time) <= 0.001;
@@ -1712,15 +1577,15 @@ class CueSafeExtractionPlan
         }
 
         $lastWord = $decision['word_before'] ?? null;
-        $from = max($time - self::ONSET_DIP_REACH, is_array($lastWord) ? (float) $lastWord['end'] : -INF);
-        $beside = array_values(array_filter($levels['samples'], static fn (array $sample): bool => $sample['time'] >= $from - 0.001 && $sample['time'] <= $time + 0.001));
+        $from = max($time - SoundLevels::ONSET_DIP_REACH, is_array($lastWord) ? (float) $lastWord['end'] : -INF);
+        $beside = array_values(array_filter($levels->samples, static fn (array $sample): bool => $sample['time'] >= $from - 0.001 && $sample['time'] <= $time + 0.001));
         $rms = static fn (array $sample): float => is_finite($sample['rms']) ? $sample['rms'] : -999.0;
-        if ($beside === [] || $rms(end($beside)) < $levels['threshold'] + self::ONSET_HEARD_ABOVE) {
+        if ($beside === [] || $rms(end($beside)) < $levels->threshold + SoundLevels::ONSET_HEARD_ABOVE) {
             return $decision;
         }
 
         $quietest = array_reduce($beside, static fn (array $carry, array $sample): array => $rms($sample) < $rms($carry) ? $sample : $carry, $beside[0]);
-        if (max(array_map($rms, $beside)) - $rms($quietest) < self::ONSET_DIP_DECIBELS) {
+        if (max(array_map($rms, $beside)) - $rms($quietest) < SoundLevels::ONSET_DIP_DECIBELS) {
             return $decision;
         }
 
@@ -1744,11 +1609,11 @@ class CueSafeExtractionPlan
      * @param  list<array<string, mixed>>  $audit
      * @return list<array{start_time: float, end_time: float}>
      */
-    private function afterSongSound(MediaProcessingLog $log, array $cues, array $sectionSpans, array $spans, array &$audit): array
+    private function afterSongSound(OutputEdgeEvidence $evidence, array $cues, array $sectionSpans, array $spans, array &$audit): array
     {
         foreach ($sectionSpans as $index => $sectionSpan) {
             $original = (float) $sectionSpan['start_time'];
-            $cut = $this->songCutBefore($log, $cues, $original);
+            $cut = $this->songCutBefore($evidence, $cues, $original);
 
             if ($cut === null) {
                 continue;
@@ -1765,7 +1630,7 @@ class CueSafeExtractionPlan
             $placed = $span['start_time'];
             $spans[$index] = [...$span, 'start_time' => $time];
             $entry = array_key_first(array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === 'start'));
-            $window = app(OutputEdgeWordTimings::class)->timingWindow($cues, (float) $song->end_time, $log->duration);
+            $window = $evidence->timingWindow($cues, (float) $song->end_time);
             $moved = ['time' => $time, 'seconds_moved' => $time - $original, 'seconds_added' => abs($time - $original),
                 'after_song_sound' => ['section_id' => $song->id, 'reason' => $decision['reason'], 'placed_time' => $placed,
                     ...($smeared !== null && $smeared['time'] > (float) $decision['time'] ? ['song_cut' => (float) $decision['time'], 'smeared_opening' => $smeared] : [])]];
@@ -1794,20 +1659,20 @@ class CueSafeExtractionPlan
      * @param  list<array<string, mixed>>  $audit
      * @return list<array{start_time: float, end_time: float}>
      */
-    private function pastTheSongsLastNote(MediaProcessingLog $log, array $cues, array $sectionSpans, array $spans, array &$audit): array
+    private function pastTheSongsLastNote(OutputEdgeEvidence $evidence, array $cues, array $sectionSpans, array $spans, array &$audit): array
     {
-        $levels = $this->levels($log);
-        $timeline = $levels === null ? null : $this->timeline($log);
+        $levels = $evidence->levels();
+        $timeline = $levels === null ? null : $evidence->timeline();
         if ($levels === null || $timeline === null) {
             return $spans;
         }
         foreach ($spans as $index => $span) {
             $time = (float) $span['start_time'];
-            $upAtStart = array_any($this->samplesBetween($levels, $time - self::CUE_BOUNDARY_TOLERANCE, $time + self::LAST_WORD_REACH), static fn (array $sample): bool => $sample['rms'] >= $levels['threshold']);
+            $upAtStart = array_any($levels->between($time - self::CUE_BOUNDARY_TOLERANCE, $time + self::LAST_WORD_REACH), static fn (array $sample): bool => $sample['rms'] >= $levels->threshold);
             if (! $upAtStart || ($index > 0 && $time - $spans[$index - 1]['end_time'] < self::CUE_BOUNDARY_TOLERANCE)) {
                 continue;
             }
-            $quiet = $this->firstQuiet($levels, $time, $time + self::SONG_TAIL_REACH, self::AMEN_QUIET_SECONDS);
+            $quiet = $levels->firstQuiet($time, $time + self::SONG_TAIL_REACH, self::AMEN_QUIET_SECONDS);
             if ($quiet === null || $quiet['start'] <= $time || $quiet['start'] >= $span['end_time'] || $timeline->musicShare($time, $quiet['start']) < self::SONG_TAIL_MUSIC) {
                 continue;
             }
@@ -1833,20 +1698,20 @@ class CueSafeExtractionPlan
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return array{song: ServiceSection, decision: array<string, mixed>, smeared: array<string, mixed>|null, time: float}|null
      */
-    private function songCutBefore(MediaProcessingLog $log, array $cues, float $original): ?array
+    private function songCutBefore(OutputEdgeEvidence $evidence, array $cues, float $original): ?array
     {
-        $song = $log->serviceSections()->where('section_type', ServiceSectionType::Song->value)
-            ->whereBetween('end_time', [$original - self::SONG_BEFORE_REACH, $original + self::CUE_BOUNDARY_TOLERANCE])
-            ->where('start_time', '<', $original)->orderByDesc('end_time')->first();
+        $song = $evidence->songSections()->filter(static fn (ServiceSection $song): bool => (float) $song->start_time < $original
+            && (float) $song->end_time >= $original - self::SONG_BEFORE_REACH && (float) $song->end_time <= $original + self::CUE_BOUNDARY_TOLERANCE)
+            ->sortByDesc(static fn (ServiceSection $song): float => (float) $song->end_time)->first();
 
         if ($song === null) {
             return null;
         }
 
         $songEnd = (float) $song->end_time;
-        $window = app(OutputEdgeWordTimings::class)->timingWindow($cues, $songEnd, $log->duration);
+        $window = $evidence->timingWindow($cues, $songEnd);
         // The gap after a song cut may contain noise that belongs to neither output.
-        $decision = $this->songEnd($log, $cues, $window, $songEnd, $this->levels($log), $this->timeline($log), requireSustainedReturn: false,
+        $decision = $this->songEnd($evidence, $cues, $window, $songEnd, $evidence->levels(), $evidence->timeline(), requireSustainedReturn: false,
             start: (float) $song->start_time);
         if ($decision !== null) {
             $decision = self::cutBeforeTheMove($decision);
@@ -1857,7 +1722,7 @@ class CueSafeExtractionPlan
         }
 
         // Only a fade leaves the speech's onset unestablished: silence or a heard onset already places it.
-        $smeared = $decision['reason'] === self::SONG_END_FADE ? $this->smearedOpening($log, $decision['speech_cue'] ?? null) : null;
+        $smeared = $decision['reason'] === self::SONG_END_FADE ? $this->smearedOpening($evidence, $decision['speech_cue'] ?? null) : null;
 
         return ['song' => $song, 'decision' => $decision, 'smeared' => $smeared, 'time' => max((float) $decision['time'], $smeared['time'] ?? 0.0)];
     }
@@ -1873,7 +1738,7 @@ class CueSafeExtractionPlan
      * @param  array{start: float, end: float, text: string}|null  $speech
      * @return array{time: float, heard: string, smeared: int}|null
      */
-    private function smearedOpening(MediaProcessingLog $log, ?array $speech): ?array
+    private function smearedOpening(OutputEdgeEvidence $evidence, ?array $speech): ?array
     {
         if ($speech === null) {
             return null;
@@ -1881,7 +1746,7 @@ class CueSafeExtractionPlan
 
         $tokens = TranscriptCueEvidence::tokens($speech['text']);
         $words = $this->merged(array_map(static fn (array $word): array => [...$word, 'window_start' => $word['start']], array_values(array_filter(
-            app(OutputEdgeWordTimings::class)->heardWords($log),
+            $evidence->heardWords(),
             static fn (array $word): bool => $word['end'] >= $speech['start'] - self::SONG_END_LEAD && $word['start'] <= $speech['end'],
         ))));
         $at = 0;
@@ -1928,13 +1793,12 @@ class CueSafeExtractionPlan
      * @param  list<array{start_time: float, end_time: float}>  $sectionSpans  The spans as detection gave them
      * @param  list<array{start_time: float, end_time: float}>  $spans  The spans as placed
      * @param  list<array<string, mixed>>  $audit
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}|null  $levels
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return list<array{start_time: float, end_time: float}>
      */
-    private function outOfDeadFeed(MediaProcessingLog $log, array $sectionSpans, array $spans, array &$audit, bool $songStartsOnly = false, ?array $levels = null, array $cues = []): array
+    private function outOfDeadFeed(OutputEdgeEvidence $evidence, array $sectionSpans, array $spans, array &$audit, bool $songStartsOnly = false, ?SoundLevels $levels = null, array $cues = []): array
     {
-        $levels ??= $this->levels($log);
+        $levels ??= $evidence->levels();
 
         if ($levels === null) {
             return $spans;
@@ -1986,10 +1850,9 @@ class CueSafeExtractionPlan
      * @param  list<array{start_time: float, end_time: float}>  $sectionSpans
      * @param  list<array{start_time: float, end_time: float}>  $spans
      * @param  list<array<string, mixed>>  $audit
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}|null  $levels
      * @return list<array{start_time: float, end_time: float}>
      */
-    private function atSongChangeDip(MediaProcessingLog $log, array $cues, array $sectionSpans, array $spans, array &$audit, ?array $levels, bool $start = false): array
+    private function atSongChangeDip(OutputEdgeEvidence $evidence, array $cues, array $sectionSpans, array $spans, array &$audit, ?SoundLevels $levels, bool $start = false): array
     {
         if ($levels === null || $spans === []) {
             return $spans;
@@ -1998,8 +1861,9 @@ class CueSafeExtractionPlan
         $songStart = (float) $sectionSpans[array_key_first($spans)]['start_time'];
         $end = (float) $sectionSpans[$index]['end_time'];
         if ($start) {
-            $before = $log->serviceSections()->where('start_time', '<', $songStart)
-                ->where('end_time', '<=', $songStart + self::CUE_BOUNDARY_TOLERANCE)->orderByDesc('end_time')->orderByDesc('id')->first();
+            $before = $evidence->sections()->filter(static fn (ServiceSection $section): bool => (float) $section->start_time < $songStart
+                && (float) $section->end_time <= $songStart + self::CUE_BOUNDARY_TOLERANCE)
+                ->sortBy(static fn (ServiceSection $section): array => [(float) $section->end_time, $section->id])->last();
             if ($before?->section_type !== ServiceSectionType::Song || $songStart - (float) $before->end_time > self::SONG_END_REACH) {
                 return $spans;
             }
@@ -2007,7 +1871,7 @@ class CueSafeExtractionPlan
             $end = (float) $before->end_time;
             $songStart = (float) $before->start_time;
         } else {
-            $after = $log->serviceSections()->where('start_time', '>=', $end - self::CUE_BOUNDARY_TOLERANCE)->orderBy('start_time')->orderBy('id')->first();
+            $after = $evidence->sections()->first(static fn (ServiceSection $section): bool => (float) $section->start_time >= $end - self::CUE_BOUNDARY_TOLERANCE);
             if ($after?->section_type !== ServiceSectionType::Song || (float) $after->start_time - $end > self::SONG_END_REACH) {
                 return $spans;
             }
@@ -2019,7 +1883,7 @@ class CueSafeExtractionPlan
         $span = $spans[$index];
         $edge = $start ? 'start' : 'end';
         $placed = (float) $span[$edge.'_time'];
-        $dip = $this->quietestSecond($levels, max($end - self::SONG_CHANGE_SEARCH_BEFORE, $songStart + self::SONG_CHANGE_SONG_MINIMUM),
+        $dip = $levels->quietestSecond(max($end - self::SONG_CHANGE_SEARCH_BEFORE, $songStart + self::SONG_CHANGE_SONG_MINIMUM),
             min($end + self::SONG_CHANGE_SEARCH_AFTER, $afterEnd - self::SONG_CHANGE_SONG_MINIMUM));
         if ($dip === null || $dip['time'] >= $placed - self::SONG_CHANGE_MOVE || $dip['depth'] < self::SONG_CHANGE_DEPTH
             || $dip['time'] <= ($start ? $songStart : (float) $span['start_time']) || ($start && $dip['time'] >= (float) $span['end_time'])) {
@@ -2028,7 +1892,7 @@ class CueSafeExtractionPlan
 
         if ($start) {
             try {
-                $previousPlan = $this->forSection($before);
+                $previousPlan = $this->forSection($before, evidence: $evidence->onRecordedTranscript());
             } catch (OutputEdgeTimingsMissing) {
                 return $spans;
             }
@@ -2051,7 +1915,7 @@ class CueSafeExtractionPlan
         $original = $entry === null ? (float) $sectionSpans[$index][$edge.'_time'] : (float) $audit[$entry]['original_time'];
         $moved = ['time' => $dip['time'], 'reason' => 'song_change_dip', 'fade_out' => null, 'song_change_dip' => ['placed_time' => $placed, ...$dip]];
         if (! $start) {
-            $moved = $this->afterTheSoundDiesAway($log, $end, $moved, [$placed]);
+            $moved = $this->afterTheSoundDiesAway($evidence, $end, $moved, [$placed]);
         }
         $time = (float) $moved['time'];
         $moved = [...$moved, 'seconds_moved' => $time - $original, 'seconds_added' => abs($time - $original)];
@@ -2085,18 +1949,18 @@ class CueSafeExtractionPlan
      * @param  list<array<string, mixed>>  $audit
      * @return list<array{start_time: float, end_time: float}>
      */
-    private function atTheSongsMusic(MediaProcessingLog $log, array $cues, array $sectionSpans, array $spans, array &$audit, ?AudioTimeline $timeline): array
+    private function atTheSongsMusic(OutputEdgeEvidence $evidence, array $cues, array $sectionSpans, array $spans, array &$audit, ?AudioTimeline $timeline): array
     {
         if ($timeline === null) {
             return $spans;
         }
         $rule = app(SongMusicEdges::class);
         $track = null;
-        $notes = static function () use ($log, &$track): ?SustainedNotesTrack {
-            return $track ??= app(SustainedNotes::class)->read($log);
+        $notes = static function () use ($evidence, &$track): ?SustainedNotesTrack {
+            return $track ??= $evidence->sustainedNotes();
         };
         $songs = array_map(static fn (ServiceSection $song): array => ['start' => (float) $song->start_time, 'end' => (float) $song->end_time],
-            array_values($log->serviceSections()->where('section_type', ServiceSectionType::Song)->orderBy('start_time')->get()->all()));
+            array_values($evidence->songSections()->all()));
 
         foreach ($spans as $index => $span) {
             $own = (float) $sectionSpans[$index]['start_time'];
@@ -2113,7 +1977,7 @@ class CueSafeExtractionPlan
                     $before = array_values(array_filter($others, static fn (array $song): bool => $song['start'] < $placed));
                     $music = $rule->start($timeline, $notes, $placed, $before, $cues);
                     $first = $music['time'] ?? $placed;
-                    $opens = app(SongStartGap::class)->start($log, $timeline, $first, ($music['reason'] ?? null) === SongMusicEdges::START_AFTER_TALKING ? $placed : $first);
+                    $opens = app(SongStartGap::class)->start($evidence, $timeline, $first, ($music['reason'] ?? null) === SongMusicEdges::START_AFTER_TALKING ? $placed : $first);
                     $music ??= $opens - $placed > self::CUE_BOUNDARY_TOLERANCE ? ['time' => $placed, 'reason' => SongMusicEdges::START_AFTER_LAST_WORD] : null;
                 } else {
                     $after = array_filter(array_column($others, 'start'), static fn (float $start): bool => $start >= $placed - self::SONG_END_REACH);
@@ -2122,7 +1986,7 @@ class CueSafeExtractionPlan
                 if ($music === null) {
                     continue;
                 }
-                $time = $edge === 'start' ? $opens : $this->beforeTalkingOverTheLastNotes($log, $timeline, $music['time']);
+                $time = $edge === 'start' ? $opens : $this->beforeTalkingOverTheLastNotes($evidence, $timeline, $music['time']);
                 if (($edge === 'start' ? $time >= $spans[$index]['end_time'] : $time <= $spans[$index]['start_time'])
                     || ($music['reason'] === SongMusicEdges::END_PLAYS_ON && $time <= $placed)) {
                     continue;
@@ -2149,16 +2013,15 @@ class CueSafeExtractionPlan
     }
 
     /** The end the music gives, moved ahead of talking its banked decodes agree on; the same end when they are not banked. */
-    private function beforeTalkingOverTheLastNotes(MediaProcessingLog $log, AudioTimeline $timeline, float $end): float
+    private function beforeTalkingOverTheLastNotes(OutputEdgeEvidence $evidence, AudioTimeline $timeline, float $end): float
     {
-        $evidence = app(OutputEdgeWordTimings::class);
         $agreement = app(AgreedEdgeWords::class);
-        $windows = app(SongEndSpeechOnset::class)->windows($end, $log->duration);
+        $windows = app(SongEndSpeechOnset::class)->windows($end, $evidence->duration);
         $words = [];
 
         try {
             foreach ($windows as $name => $window) {
-                $words[$name] = $agreement->aligned($evidence->read($log, $window)['tokens'], $window['start']);
+                $words[$name] = $agreement->aligned($evidence->decode($window)['tokens'], $window['start']);
             }
         } catch (OutputEdgeTimingsMissing) {
             return $end;
@@ -2193,40 +2056,6 @@ class CueSafeExtractionPlan
     }
 
     /**
-     * The quietest whole second between two times, by the loudest frame in it, and how far it falls
-     * below the median of the 30 s before it. Seconds with no finite frame are not candidates.
-     *
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
-     * @return array{time: float, level: float, depth: float}|null
-     */
-    private function quietestSecond(array $levels, float $from, float $until): ?array
-    {
-        $loudest = [];
-        foreach ($levels['samples'] as $sample) {
-            if (is_finite($sample['rms']) && $sample['time'] >= floor($from) - 30 && $sample['time'] < $until + 1) {
-                $second = (int) floor($sample['time']);
-                $loudest[$second] = max($loudest[$second] ?? -INF, $sample['rms']);
-            }
-        }
-        $quietest = null;
-        for ($second = (int) floor($from); $second <= (int) floor($until); $second++) {
-            if (isset($loudest[$second]) && ($quietest === null || $loudest[$second] < $loudest[$quietest])) {
-                $quietest = $second;
-            }
-        }
-        if ($quietest === null) {
-            return null;
-        }
-        $before = array_values(array_filter(array_map(static fn (int $second): ?float => $loudest[$second] ?? null, range($quietest - 30, $quietest - 1)), is_float(...)));
-        if ($before === []) {
-            return null;
-        }
-        sort($before);
-
-        return ['time' => $quietest + 0.5, 'level' => $loudest[$quietest], 'depth' => $before[intdiv(count($before), 2)] - $loudest[$quietest]];
-    }
-
-    /**
      * A muted recording can open on a microphone check (957). Check the opening the dead-feed
      * rule actually exposes, after that rule, using the same banked identity as the edge step.
      *
@@ -2235,7 +2064,7 @@ class CueSafeExtractionPlan
      * @param  list<array<string, mixed>>  $audit
      * @return list<array{start_time: float, end_time: float}>
      */
-    private function withDeadFeedOpeningCheck(MediaProcessingLog $log, array $cues, array $spans, array &$audit): array
+    private function withDeadFeedOpeningCheck(OutputEdgeEvidence $evidence, array $cues, array $spans, array &$audit): array
     {
         foreach ($audit as &$entry) {
             if ($entry['edge'] !== 'start' || ! isset($entry['dead_feed']['time'])) {
@@ -2249,12 +2078,12 @@ class CueSafeExtractionPlan
             }
 
             $original = (float) $span['start_time'];
-            $placed = $this->wordPauseEdge($log, $cues, $original, 'start');
+            $placed = $this->wordPauseEdge($evidence, $cues, $original, 'start');
             if ($placed === null) {
                 continue;
             }
-            $decision = $this->placedEdge($log, $placed['words'], $placed['window'], $cues, $original, 'start', songEnds: false);
-            [$decision, $check] = $this->sentenceChecked($log, $cues, $placed['words'], $placed['window'], $original, 'start', $decision, deadFeedOpening: true);
+            $decision = $this->placedEdge($evidence, $placed['words'], $placed['window'], $cues, $original, 'start', songEnds: false);
+            [$decision, $check] = $this->sentenceChecked($evidence, $cues, $placed['words'], $placed['window'], $original, 'start', $decision, deadFeedOpening: true);
             // Only a move inward: the dead feed before this opening holds nothing to take back in.
             if (! ($check['moved'] ?? false) || $decision['time'] <= $original || $decision['time'] >= $span['end_time']) {
                 continue;
@@ -2272,12 +2101,10 @@ class CueSafeExtractionPlan
      * Never use a loudness threshold to discard a quiet note or a brief live sample. Only a
      * prefix of digital zero lasting at least two seconds may move a song's opening. An entirely
      * silent song has no opening to find; its existing content review remains responsible for it.
-     *
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
      */
-    private function songStartAfterDigitalSilence(array $levels, float $start, float $until): ?float
+    private function songStartAfterDigitalSilence(SoundLevels $levels, float $start, float $until): ?float
     {
-        $samples = $this->samplesBetween($levels, $start, $until);
+        $samples = $levels->between($start, $until);
         $first = $samples[0]['time'] ?? null;
         $previous = $start;
         $rms = app(RmsAnalysisService::class);
@@ -2306,20 +2133,19 @@ class CueSafeExtractionPlan
      * spoken into a feed on that floor never reaches the threshold (1308's reading, ruled late), yet
      * the words are there; cues over digital zero (1347, 1020) are words no feed carried.
      *
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
      * @param  list<array{start: float, end: float, text: string}>  $cues
      */
-    private function transcribedSpeechSounds(array $levels, array $cues, float $from, float $to): bool
+    private function transcribedSpeechSounds(SoundLevels $levels, array $cues, float $from, float $to): bool
     {
         foreach ($cues as $cue) {
             if (! TranscriptCueEvidence::hasWords($cue) || $cue['start'] < $from || $cue['start'] >= $to || $cue['end'] <= $cue['start']) {
                 continue;
             }
-            $samples = $this->samplesBetween($levels, $cue['start'], min($cue['end'], $to));
+            $samples = $levels->between($cue['start'], min($cue['end'], $to));
             if ($samples === []) {
                 continue;
             }
-            $live = count(array_filter($samples, fn (array $sample): bool => ! $this->isDeadFeed($sample['rms'])));
+            $live = count(array_filter($samples, fn (array $sample): bool => ! $levels->isDeadFeed($sample['rms'])));
             if ($live >= self::HEARD_CUE_LIVE_SHARE * count($samples)) {
                 return true;
             }
@@ -2331,13 +2157,11 @@ class CueSafeExtractionPlan
     /**
      * Just before the first sound heard after a start, when at least {@see self::DEAD_FEED_SECONDS}
      * of the stretch before it is dead feed; otherwise null.
-     *
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
      */
-    private function firstSoundAfterDeadFeed(array $levels, float $start, float $until): ?float
+    private function firstSoundAfterDeadFeed(SoundLevels $levels, float $start, float $until): ?float
     {
-        $samples = $this->samplesBetween($levels, $start, $until);
-        $heard = $this->heardRuns($samples, $levels['threshold']);
+        $samples = $levels->between($start, $until);
+        $heard = $levels->heardRuns($samples);
 
         if ($heard === []) {
             return null;
@@ -2345,7 +2169,7 @@ class CueSafeExtractionPlan
 
         $sound = $heard[0]['start'];
 
-        if ($this->deadSeconds($samples, $start, $sound) < self::DEAD_FEED_SECONDS) {
+        if ($levels->deadSeconds($samples, $start, $sound) < self::DEAD_FEED_SECONDS) {
             return null;
         }
 
@@ -2357,13 +2181,11 @@ class CueSafeExtractionPlan
     /**
      * Where the feed goes dead after the last sound heard before an end, when at least
      * {@see self::DEAD_FEED_SECONDS} of the stretch from there is dead feed; otherwise null.
-     *
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
      */
-    private function deadFeedAfterLastSound(array $levels, float $from, float $end): ?float
+    private function deadFeedAfterLastSound(SoundLevels $levels, float $from, float $end): ?float
     {
-        $samples = $this->samplesBetween($levels, $from, $end);
-        $heard = $this->heardRuns($samples, $levels['threshold']);
+        $samples = $levels->between($from, $end);
+        $heard = $levels->heardRuns($samples);
 
         if ($heard === []) {
             return null;
@@ -2374,12 +2196,12 @@ class CueSafeExtractionPlan
         $count = count($samples);
 
         for ($i = 0; $i < $count; $i++) {
-            if ($samples[$i]['time'] <= $sound || ! $this->isDeadFeed($samples[$i]['rms'])) {
+            if ($samples[$i]['time'] <= $sound || ! $levels->isDeadFeed($samples[$i]['rms'])) {
                 continue;
             }
 
             $j = $i;
-            while ($j + 1 < $count && $this->isDeadFeed($samples[$j + 1]['rms'])) {
+            while ($j + 1 < $count && $levels->isDeadFeed($samples[$j + 1]['rms'])) {
                 $j++;
             }
 
@@ -2393,115 +2215,11 @@ class CueSafeExtractionPlan
             $i = $j;
         }
 
-        if ($dead === null || $this->deadSeconds($samples, $dead, $end) < self::DEAD_FEED_SECONDS) {
+        if ($dead === null || $levels->deadSeconds($samples, $dead, $end) < self::DEAD_FEED_SECONDS) {
             return null;
         }
 
         return $dead < $end - 0.001 ? $dead : null;
-    }
-
-    /**
-     * Whether every sound level in the stretch is under the speech threshold, and the stretch is covered.
-     *
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
-     */
-    private function quietThroughout(array $levels, float $from, float $to): bool
-    {
-        $samples = $this->samplesBetween($levels, $from, $to);
-
-        return $samples !== [] && ! array_any($samples, static fn (array $sample): bool => ! is_finite($sample['rms']) ? false : $sample['rms'] >= $levels['threshold']);
-    }
-
-    /**
-     * Whether the levels fall below their threshold for {@see self::SAME_WORD_QUIET} or longer between two times.
-     *
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
-     */
-    private function quietBetween(array $levels, float $from, float $to): bool
-    {
-        $quietFrom = null;
-        foreach ($this->samplesBetween($levels, $from, $to) as $sample) {
-            if (is_finite($sample['rms']) && $sample['rms'] >= $levels['threshold']) {
-                $quietFrom = null;
-
-                continue;
-            }
-            $quietFrom ??= $sample['time'];
-            if ($sample['time'] - $quietFrom >= self::SAME_WORD_QUIET) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
-     * @return list<array{time: float, rms: float}>
-     */
-    private function samplesBetween(array $levels, float $from, float $to): array
-    {
-        return array_values(array_filter($levels['samples'], static fn (array $sample): bool => $sample['time'] >= $from && $sample['time'] <= $to));
-    }
-
-    /**
-     * The runs of consecutive live samples (above the dead feed) that last {@see self::HEARD_SECONDS}
-     * and reach the threshold at least once.
-     *
-     * @param  list<array{time: float, rms: float}>  $samples
-     * @return list<array{start: float, end: float}>
-     */
-    private function heardRuns(array $samples, float $threshold): array
-    {
-        $runs = [];
-        $run = null;
-        $heard = static fn (array $run): bool => $run['peak'] >= $threshold && self::HEARD_SECONDS - 0.0001 <= $run['end'] - $run['start'];
-
-        foreach ($samples as $sample) {
-            if (! $this->isDeadFeed($sample['rms'])) {
-                $run = $run === null
-                    ? ['start' => $sample['time'], 'end' => $sample['time'], 'peak' => $sample['rms']]
-                    : [...$run, 'end' => $sample['time'], 'peak' => max($run['peak'], $sample['rms'])];
-
-                continue;
-            }
-
-            if ($run !== null && $heard($run)) {
-                $runs[] = ['start' => $run['start'], 'end' => $run['end']];
-            }
-            $run = null;
-        }
-
-        if ($run !== null && $heard($run)) {
-            $runs[] = ['start' => $run['start'], 'end' => $run['end']];
-        }
-
-        return $runs;
-    }
-
-    /**
-     * Seconds of dead feed between two times: each dead sample counts until the next sample.
-     *
-     * @param  list<array{time: float, rms: float}>  $samples
-     */
-    private function deadSeconds(array $samples, float $from, float $to): float
-    {
-        $seconds = 0.0;
-
-        foreach ($samples as $index => $sample) {
-            if ($sample['time'] < $from || $sample['time'] >= $to || ! $this->isDeadFeed($sample['rms'])) {
-                continue;
-            }
-
-            $seconds += min($samples[$index + 1]['time'] ?? $to, $to) - $sample['time'];
-        }
-
-        return $seconds;
-    }
-
-    private function isDeadFeed(float $rms): bool
-    {
-        return $rms <= DeadFeedInsideSection::DROPOUT_LEVEL_DB;
     }
 
     /**
@@ -2514,7 +2232,7 @@ class CueSafeExtractionPlan
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
      */
-    private function placedEdge(MediaProcessingLog $log, array $words, array $window, array $cues, float $original, string $edge, bool $songEnds, ?string $closingLine = null, bool $untied = false): array
+    private function placedEdge(OutputEdgeEvidence $evidence, array $words, array $window, array $cues, float $original, string $edge, bool $songEnds, ?string $closingLine = null, bool $untied = false): array
     {
         $unclipped = $this->withoutClippedOpening($words, $window, $cues);
         $decision = $this->wordPause($words, $unclipped, $original, $edge, $closingLine, $untied);
@@ -2522,13 +2240,13 @@ class CueSafeExtractionPlan
         if ($edge === 'start') {
             // A song start drops the rest of a spoken sentence on purpose ({@see self::afterSongOpeningSentence()}).
             $decision = $songEnds ? $decision : $this->keptOpeningInvitation($words, $unclipped, $original, $decision);
-            $decision = $songEnds ? $decision : $this->openedOnStraddledInvitation($log, $words, $unclipped, $original, $decision);
-            $decision = $this->keptAtHeardStart($log, $words, $original, $decision);
+            $decision = $songEnds ? $decision : $this->openedOnStraddledInvitation($evidence, $words, $unclipped, $original, $decision);
+            $decision = $this->keptAtHeardStart($evidence, $words, $original, $decision);
 
-            return $songEnds ? $this->keptMusicalOpening($log, $original, $decision) : $this->afterOpeningSentenceTail($words, $window, $cues, $original, $decision);
+            return $songEnds ? $this->keptMusicalOpening($evidence, $original, $decision) : $this->afterOpeningSentenceTail($words, $window, $cues, $original, $decision);
         }
 
-        return $songEnds ? $decision : $this->atWideSentenceStop($log, $cues, $original, $this->keptOutOfMusic($log, $original, $decision));
+        return $songEnds ? $decision : $this->atWideSentenceStop($evidence, $cues, $original, $this->keptOutOfMusic($evidence, $original, $decision));
     }
 
     /**
@@ -2561,7 +2279,7 @@ class CueSafeExtractionPlan
      * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}  $decision
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
      */
-    private function atWideSentenceStop(MediaProcessingLog $log, array $cues, float $original, array $decision): array
+    private function atWideSentenceStop(OutputEdgeEvidence $evidence, array $cues, float $original, array $decision): array
     {
         $after = $decision['word_after'];
 
@@ -2570,15 +2288,14 @@ class CueSafeExtractionPlan
             return $decision;
         }
 
-        $evidence = app(OutputEdgeWordTimings::class);
-        $window = $evidence->window($cues, $original, $log->duration, $log);
+        $window = $evidence->wideWindow($cues, $original);
 
         if ($window === null || ! isset($window['window_rule'])) {
             return $decision;
         }
 
         try {
-            $words = $evidence->read($log, $window)['words'];
+            $words = $evidence->decode($window)['words'];
         } catch (OutputEdgeTimingsMissing) {
             return $decision;
         }
@@ -2797,13 +2514,13 @@ class CueSafeExtractionPlan
      * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}  $decision
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
      */
-    private function keptOutOfMusic(MediaProcessingLog $log, float $original, array $decision): array
+    private function keptOutOfMusic(OutputEdgeEvidence $evidence, float $original, array $decision): array
     {
         if ($decision['time'] <= $original + self::MUSIC_MOVE_SECONDS) {
             return $decision;
         }
 
-        $timeline = $this->timeline($log);
+        $timeline = $evidence->timeline();
 
         if ($timeline === null || $timeline->musicShare($original, $decision['time']) < 0.5) {
             return $decision;
@@ -2823,14 +2540,14 @@ class CueSafeExtractionPlan
      * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}  $decision
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
      */
-    private function keptAtHeardStart(MediaProcessingLog $log, array $words, float $original, array $decision): array
+    private function keptAtHeardStart(OutputEdgeEvidence $evidence, array $words, float $original, array $decision): array
     {
         if ($decision['time'] <= $original + self::CUE_BOUNDARY_TOLERANCE
             || ! array_any($words, static fn (array $word): bool => $word['end'] - $word['start'] > self::ANCHOR_REACH && $word['start'] < $original - 0.001 && $word['end'] > $original + 0.001)) {
             return $decision;
         }
 
-        $timeline = $this->timeline($log);
+        $timeline = $evidence->timeline();
         $window = $timeline?->windowAt($original);
 
         // Speech above music, not confidently speech alone: 932's sermon opened in a window the
@@ -2855,13 +2572,13 @@ class CueSafeExtractionPlan
      * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}  $decision
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
      */
-    private function keptMusicalOpening(MediaProcessingLog $log, float $original, array $decision): array
+    private function keptMusicalOpening(OutputEdgeEvidence $evidence, float $original, array $decision): array
     {
         if ($decision['time'] <= $original + self::CUE_BOUNDARY_TOLERANCE) {
             return $decision;
         }
 
-        $timeline = $this->timeline($log);
+        $timeline = $evidence->timeline();
         $window = $timeline?->windowAt($original);
 
         // Where detection's start is still in speech, the opening is later and the move goes toward it.
@@ -2922,11 +2639,10 @@ class CueSafeExtractionPlan
      *
      * @param  list<array{start_time: float, end_time: float}>  $sectionSpans
      * @param  list<array{start: float, end: float, text: string}>  $cues
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}|null  $levels
      * @param  list<array<string, mixed>>  $audit
      * @return list<array<string, mixed>>
      */
-    private function withAnswerIdentity(MediaProcessingLog $log, array $sectionSpans, bool $songEnds, bool $sermonEnd, array $cues, ?array $levels, ?AudioTimeline $timeline, array $audit): array
+    private function withAnswerIdentity(OutputEdgeEvidence $evidence, array $sectionSpans, bool $songEnds, bool $sermonEnd, array $cues, ?SoundLevels $levels, ?AudioTimeline $timeline, array $audit): array
     {
         $refused = static fn (array $entry): bool => in_array($entry['reason'] ?? null, [self::AMBIGUOUS_CUE_ANCHOR, self::SONG_END_UNRESOLVED, self::SPOKEN_END_UNRESOLVED, self::SPOKEN_START_UNRESOLVED], true);
 
@@ -2936,9 +2652,8 @@ class CueSafeExtractionPlan
 
         $output = self::fingerprint(['spans' => array_map(static fn (array $span): array => [round($span['start_time'], 3), round($span['end_time'], 3)], $sectionSpans),
             'song_ends' => $songEnds, 'sermon_end' => $sermonEnd]);
-        $levels ??= $this->levels($log);
-        $timeline ??= $this->timeline($log);
-        $evidence = app(OutputEdgeWordTimings::class);
+        $levels ??= $evidence->levels();
+        $timeline ??= $evidence->timeline();
 
         foreach ($audit as &$entry) {
             if (! $refused($entry)) {
@@ -2949,9 +2664,9 @@ class CueSafeExtractionPlan
             [$from, $to] = [min($times) - self::SONG_END_REACH, max($times) + self::SONG_END_REACH];
             $words = [];
 
-            foreach (array_filter([$entry['window'] ?? null, isset($entry['speech_cue']['start']) ? $evidence->timingWindow($cues, (float) $entry['speech_cue']['start'], $log->duration) : null]) as $window) {
+            foreach (array_filter([$entry['window'] ?? null, isset($entry['speech_cue']['start']) ? $evidence->timingWindow($cues, (float) $entry['speech_cue']['start']) : null]) as $window) {
                 try {
-                    $words[] = array_map(static fn (array $word): array => [round($word['start'], 3), round($word['end'], 3), $word['word']], $evidence->read($log, $window)['words']);
+                    $words[] = array_map(static fn (array $word): array => [round($word['start'], 3), round($word['end'], 3), $word['word']], $evidence->decode($window)['words']);
                 } catch (OutputEdgeTimingsMissing) {
                     $words[] = null;
                 }
@@ -2964,8 +2679,8 @@ class CueSafeExtractionPlan
                 'words' => $words,
                 'timeline' => $timeline === null ? null : array_values(array_map(static fn (array $window): array => [round($window['start'], 3), round($window['music'], 3), round($window['speech'], 3)],
                     array_filter($timeline->windows, static fn (array $window): bool => $window['end'] > $from && $window['start'] < $to))),
-                'levels' => $levels === null ? null : [round($levels['threshold'], 2), ...array_values(array_map(static fn (array $sample): array => [round($sample['time'], 2), round($sample['rms'], 2)],
-                    array_filter($levels['samples'], static fn (array $sample): bool => $sample['time'] >= $from && $sample['time'] <= $to)))],
+                'levels' => $levels === null ? null : [round($levels->threshold, 2), ...array_values(array_map(static fn (array $sample): array => [round($sample['time'], 2), round($sample['rms'], 2)],
+                    array_filter($levels->samples, static fn (array $sample): bool => $sample['time'] >= $from && $sample['time'] <= $to)))],
             ]);
         }
         unset($entry);
@@ -2988,9 +2703,9 @@ class CueSafeExtractionPlan
      * @param  list<array<string, mixed>>  $audit
      * @return list<array{start_time: float, end_time: float}>
      */
-    private function withAnsweredEdges(MediaProcessingLog $log, array $spans, array &$audit): array
+    private function withAnsweredEdges(OutputEdgeEvidence $evidence, array $spans, array &$audit): array
     {
-        $answers = $log->processing_metadata?->raw[self::EDGE_ANSWERS_KEY] ?? [];
+        $answers = $evidence->recorded(self::EDGE_ANSWERS_KEY) ?? [];
 
         if (! is_array($answers) || $answers === []) {
             return $spans;
@@ -3033,15 +2748,15 @@ class CueSafeExtractionPlan
      * @param  list<array<string, mixed>>  $audit
      * @return list<array{start_time: float, end_time: float}>
      */
-    private function withUnresolvedIntervals(MediaProcessingLog $log, array $sectionSpans, array $spans, array &$audit): array
+    private function withUnresolvedIntervals(OutputEdgeEvidence $evidence, array $sectionSpans, array $spans, array &$audit): array
     {
-        $intervals = $this->unresolvedIntervals($log);
+        $intervals = $this->unresolvedIntervals($evidence);
 
         if ($intervals === []) {
             return $spans;
         }
 
-        $attempts = $log->processing_metadata?->raw[UntranscribedSpeechRecovery::METADATA_KEY] ?? [];
+        $attempts = $evidence->recorded(UntranscribedSpeechRecovery::METADATA_KEY) ?? [];
 
         foreach ($sectionSpans as $index => $bounds) {
             foreach ($intervals as $interval) {
@@ -3103,14 +2818,14 @@ class CueSafeExtractionPlan
      * @param  list<array<string, mixed>>  $audit
      * @return list<array{start_time: float, end_time: float}>
      */
-    private function withOperatorEdges(MediaProcessingLog $log, array $sectionSpans, array $spans, array &$audit, ?OutputEdgeAnswers $answers): array
+    private function withOperatorEdges(OutputEdgeEvidence $evidence, array $sectionSpans, array $spans, array &$audit, ?OutputEdgeAnswers $answers): array
     {
         if ($answers === null || $answers->isEmpty() || $spans === []) {
             return $spans;
         }
 
-        $others = $log->serviceSections()->whereNotIn('id', $answers->outputSectionIds)->orderBy('start_time')->orderBy('id')->get();
-        $ownerIsSong = $log->serviceSections()->whereKey($answers->ownerSectionId)->value('section_type') === ServiceSectionType::Song;
+        $others = $evidence->sections()->filter(static fn (ServiceSection $section): bool => ! in_array($section->id, $answers->outputSectionIds, true))->values();
+        $ownerIsSong = $evidence->songSections()->contains(static fn (ServiceSection $song): bool => $song->id === $answers->ownerSectionId);
 
         foreach ($answers->answers as $edge => $answer) {
             $index = $edge === 'start' ? array_key_first($spans) : array_key_last($spans);
@@ -3118,13 +2833,13 @@ class CueSafeExtractionPlan
             $planned = $edge === 'start' ? $spans[$index]['start_time'] : $spans[$index]['end_time'];
             $time = (float) $answer['time'];
             $record = ['section_id' => $answers->ownerSectionId, ...$answer];
-            $refusal = $this->operatorEdgeRefusal($log, $spans[$index], $edge, $planned, $time, $ownerIsSong && $edge === 'start'
+            $refusal = $this->operatorEdgeRefusal($evidence, $spans[$index], $edge, $planned, $time, $ownerIsSong && $edge === 'start'
                 ? $others->filter(static fn (ServiceSection $section): bool => in_array($section->section_type, SongMusicalIntroduction::STOPS_AT, true))
                 : $others);
             $entryKey = array_key_first(array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index
                 && $entry['edge'] === $edge && ($entry['reason'] ?? null) !== self::UNRESOLVED_INTERVAL));
             if ($refusal === null && $ownerIsSong && $edge === 'end' && $entryKey !== null) {
-                $refusal = $this->operatorSongEndRefusal($log, $time, $audit[$entryKey]);
+                $refusal = $this->operatorSongEndRefusal($evidence, $time, $audit[$entryKey]);
             }
             $original = $entryKey === null ? (float) ($sectionSpans[$index][$key] ?? $planned) : (float) $audit[$entryKey]['original_time'];
 
@@ -3154,7 +2869,7 @@ class CueSafeExtractionPlan
     }
 
     /** @param array<string, mixed> $entry */
-    private function operatorSongEndRefusal(MediaProcessingLog $log, float $time, array $entry): ?string
+    private function operatorSongEndRefusal(OutputEdgeEvidence $evidence, float $time, array $entry): ?string
     {
         $removal = $entry['voice_removal'] ?? null;
         if (! is_array($removal)) {
@@ -3162,7 +2877,7 @@ class CueSafeExtractionPlan
         }
         $instruments = $removal['instruments'] ?? null;
         $window = is_array($instruments) && is_string($instruments['disk'] ?? null) && is_string($instruments['path'] ?? null)
-            ? app(SongEndStems::class)->instrumentsWindow($log, ['disk' => $instruments['disk'], 'path' => $instruments['path']])
+            ? $evidence->instrumentsWindow(['disk' => $instruments['disk'], 'path' => $instruments['path']])
             : null;
         if ($window === null) {
             return 'The song end cannot be checked because the separated-audio window is missing. Restore its evidence before setting the end.';
@@ -3181,11 +2896,11 @@ class CueSafeExtractionPlan
      * @param  array{start_time: float, end_time: float}  $span  The output's first part for a start, its last for an end
      * @param  Collection<int, ServiceSection>  $others  The run's sections this output does not cut
      */
-    private function operatorEdgeRefusal(MediaProcessingLog $log, array $span, string $edge, float $planned, float $time, Collection $others): ?string
+    private function operatorEdgeRefusal(OutputEdgeEvidence $evidence, array $span, string $edge, float $planned, float $time, Collection $others): ?string
     {
         $at = ServiceTimestamp::format($time);
 
-        if ($time < 0.0 || ($log->duration !== null && $time > (float) $log->duration + 0.001)) {
+        if ($time < 0.0 || ($evidence->duration !== null && $time > (float) $evidence->duration + 0.001)) {
             return sprintf('The %s at %s is outside the recording.', $edge, $at);
         }
 
@@ -3236,12 +2951,12 @@ class CueSafeExtractionPlan
      *
      * @return list<array{interval: array{0: float, 1: float}, section_id: int, after_start: float, before_end: float|null}>
      */
-    private function unresolvedIntervals(MediaProcessingLog $log): array
+    private function unresolvedIntervals(OutputEdgeEvidence $evidence): array
     {
         $intervals = [];
         $previous = null;
 
-        foreach ($log->serviceSections()->orderBy('start_time')->orderBy('id')->get() as $section) {
+        foreach ($evidence->sections() as $section) {
             $before = $previous;
             $previous = $section;
 
@@ -3272,17 +2987,17 @@ class CueSafeExtractionPlan
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return array{time: float, window: array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>}, words: list<array{start: float, end: float, word: string}>}|null
      */
-    public function wordPauseEdge(MediaProcessingLog $log, array $cues, float $original, string $edge): ?array
+    public function wordPauseEdge(MediaProcessingLog|OutputEdgeEvidence $run, array $cues, float $original, string $edge): ?array
     {
-        $evidence = app(OutputEdgeWordTimings::class);
-        $window = $evidence->timingWindow($cues, $original, $log->duration);
+        $evidence = OutputEdgeEvidence::of($run);
+        $window = $evidence->timingWindow($cues, $original);
 
         if ($window === null) {
             return null;
         }
 
         try {
-            $words = $evidence->read($log, $window)['words'];
+            $words = $evidence->decode($window)['words'];
         } catch (OutputEdgeTimingsMissing) {
             return null;
         }
@@ -3292,7 +3007,7 @@ class CueSafeExtractionPlan
         }
 
         // A spoken edge: the sentence check is asked about the cut the plan makes.
-        $decision = $this->placedEdge($log, $words, $window, $cues, $original, $edge, songEnds: false);
+        $decision = $this->placedEdge($evidence, $words, $window, $cues, $original, $edge, songEnds: false);
 
         return isset($decision['candidate_anchors']) ? null : ['time' => $decision['time'], 'window' => $window, 'words' => $words];
     }
@@ -3366,22 +3081,21 @@ class CueSafeExtractionPlan
      * @param  array<string, mixed>  $decision
      * @return array{0: array<string, mixed>, 1: array<string, mixed>|null}
      */
-    private function sentenceChecked(MediaProcessingLog $log, array $cues, array $words, array $window, float $original, string $edge, array $decision, bool $deadFeedOpening = false): array
+    private function sentenceChecked(OutputEdgeEvidence $evidence, array $cues, array $words, array $window, float $original, string $edge, array $decision, bool $deadFeedOpening = false): array
     {
         $check = app(SpokenEdgeSentenceCheck::class);
 
-        if (! $check->canCheck($log, $original, $edge, $deadFeedOpening)) {
+        if (! $check->canCheck($evidence, $original, $edge, $deadFeedOpening)) {
             return [$decision, null];
         }
 
-        $evidence = app(OutputEdgeWordTimings::class);
-        $sentenceWindow = $evidence->window($cues, $original, $log->duration, $log);
+        $sentenceWindow = $evidence->wideWindow($cues, $original);
         $answer = null;
         $source = 'timing';
         if ($sentenceWindow !== null && isset($sentenceWindow['window_rule'])) {
             try {
-                $sentenceWords = $evidence->read($log, $sentenceWindow)['words'];
-                $answer = $check->read($log, $check->identityFor($log, $cues, $sentenceWords, $sentenceWindow, $original, $edge, $decision['time'], $deadFeedOpening));
+                $sentenceWords = $evidence->decode($sentenceWindow)['words'];
+                $answer = $check->read($evidence, $check->identityFor($evidence, $cues, $sentenceWords, $sentenceWindow, $original, $edge, $decision['time'], $deadFeedOpening));
                 $source = 'wide';
             } catch (OutputEdgeTimingsMissing) {
                 // An exact legacy question can still be answered from its original evidence.
@@ -3389,7 +3103,7 @@ class CueSafeExtractionPlan
         }
         if ($answer === null) {
             // This is the original question and cut, not an answer rebound to the wider text.
-            $answer = $check->read($log, $check->identityFor($log, $cues, $words, $window, $original, $edge, $decision['time'], $deadFeedOpening));
+            $answer = $check->read($evidence, $check->identityFor($evidence, $cues, $words, $window, $original, $edge, $decision['time'], $deadFeedOpening));
             $source = 'timing';
         }
 
@@ -3463,7 +3177,7 @@ class CueSafeExtractionPlan
      * @param  list<array<string, mixed>>  $audit
      * @return list<array{start_time: float, end_time: float}>
      */
-    private function keepingTheSentenceTheRecordingJoins(MediaProcessingLog $log, array $cues, array $sectionSpans, array $spans, array &$audit): array
+    private function keepingTheSentenceTheRecordingJoins(OutputEdgeEvidence $evidence, array $cues, array $sectionSpans, array $spans, array &$audit): array
     {
         if (! isset($spans[0], $sectionSpans[0])) {
             return $spans;
@@ -3481,8 +3195,8 @@ class CueSafeExtractionPlan
         if ($word === '' || preg_match('/\b'.preg_quote($word, '/').'\b(?![\'"’”)]*[.!?…])/iu', $text) !== 1 || preg_match('/\b'.preg_quote($word, '/').'[\'"’”)]*[.!?…]/iu', $text) === 1) {
             return $spans;
         }
-        $levels = $this->levels($log);
-        if ($levels === null || $this->firstQuiet($levels, $time - self::DROPPED_WORD_QUIET, $time + self::LAST_WORD_REACH, self::DROPPED_WORD_QUIET) !== null) {
+        $levels = $evidence->levels();
+        if ($levels === null || $levels->firstQuiet($time - self::DROPPED_WORD_QUIET, $time + self::LAST_WORD_REACH, self::DROPPED_WORD_QUIET) !== null) {
             return $spans;
         }
         $audit[] = [...$entry, 'time' => $original, 'seconds_added' => 0.0, 'seconds_moved' => 0.0, 'chosen_pause' => null, 'word_before' => null, 'word_after' => null,
@@ -3508,9 +3222,8 @@ class CueSafeExtractionPlan
      * @param  list<array<string, mixed>>  $audit
      * @return list<array{start_time: float, end_time: float}>
      */
-    private function withSentenceStarts(MediaProcessingLog $log, array $cues, array $sectionSpans, array $spans, array &$audit): array
+    private function withSentenceStarts(OutputEdgeEvidence $evidence, array $cues, array $sectionSpans, array $spans, array &$audit): array
     {
-        $evidence = app(OutputEdgeWordTimings::class);
         $timeline = null;
         $timelineRead = false;
 
@@ -3520,15 +3233,15 @@ class CueSafeExtractionPlan
             if ($neighbour !== null && abs($neighbour - $original) < 0.001) {
                 continue;
             }
-            $window = $evidence->leadInWindow($cues, $original, $log->duration);
+            $window = $evidence->leadInWindow($cues, $original);
             $time = (float) $spans[$index]['start_time'];
             try {
-                $payload = $evidence->read($log, $window);
+                $payload = $evidence->decode($window);
             } catch (OutputEdgeTimingsMissing) {
                 continue;
             }
             $words = self::withoutSmear($payload['words'], $payload['tokens'] ?? $payload['words']);
-            $offWindowStart = $this->offWindowStart($log, $audit, $index, $words, $time, $original);
+            $offWindowStart = $this->offWindowStart($evidence, $audit, $index, $words, $time, $original);
             if ($offWindowStart !== null && $offWindowStart['time'] < $spans[$index]['end_time']) {
                 $audit[] = $offWindowStart;
                 $time = $offWindowStart['time'];
@@ -3536,7 +3249,7 @@ class CueSafeExtractionPlan
             }
             $floor = max($window['start'], (float) ($spans[$index - 1]['end_time'] ?? 0.0));
             // A start is not carried back into the sound of the song before it.
-            $floor = max($floor, $this->songCutBefore($log, $cues, $original)['time'] ?? 0.0);
+            $floor = max($floor, $this->songCutBefore($evidence, $cues, $original)['time'] ?? 0.0);
             $result = self::sentenceStartFor($words, $time, $floor, self::transcriptSentenceEndsAt($cues, $time));
             // Detection put the start between two sentences, and the pause rule pulled it back inside the first (1137's
             // "…as soon as | possible. Well, do have your Bibles open"): it goes back where detection put it. A sentence that opens
@@ -3558,7 +3271,7 @@ class CueSafeExtractionPlan
                 $before = array_find(array_reverse($words), static fn (array $word): bool => $word['end'] <= $time + self::SENTENCE_START_SLACK);
                 $after = array_find($words, static fn (array $word): bool => $word['start'] >= $time - self::SENTENCE_START_SLACK);
                 // The quiet is measured from the Amen, not from a start already inside it.
-                $waited = $this->afterTheAmenQuiet($log, self::sentenceStartResult('moved', min($time, $before['start'] ?? $time), $before, $after, 'transcript_gap'), $original);
+                $waited = $this->afterTheAmenQuiet($evidence, self::sentenceStartResult('moved', min($time, $before['start'] ?? $time), $before, $after, 'transcript_gap'), $original);
                 if ($waited['time'] <= $time + 0.001) {
                     continue;
                 }
@@ -3566,12 +3279,12 @@ class CueSafeExtractionPlan
             }
             // A start already past a prayer's bare "amen" still waits out the quiet after it, as one moved there does.
             if ($result['kind'] === 'kept' && $result['word_before'] !== null && ! self::closesSentence($result['word_before']['word']) && self::closesSentenceOrPrayer($result['word_before']['word'])) {
-                $waited = $this->afterTheAmenQuiet($log, [...$result, 'time' => min($time, $result['word_before']['start'])], $original);
+                $waited = $this->afterTheAmenQuiet($evidence, [...$result, 'time' => min($time, $result['word_before']['start'])], $original);
                 $result = $waited['time'] > $time + 0.001 ? [...$waited, 'kind' => 'moved'] : $result;
             }
             if ($result['kind'] === 'kept') {
                 if ($result['word_after'] === null || ! self::stackedAfter($words, (float) $result['word_after']['start'])) {
-                    $result = $this->onFirstHeardWord($log, $result, $time);
+                    $result = $this->onFirstHeardWord($evidence, $result, $time);
                 }
                 if ($result['kind'] === 'kept') {
                     continue;
@@ -3579,14 +3292,14 @@ class CueSafeExtractionPlan
             }
             if ($result['kind'] === 'moved') {
                 if (! $timelineRead) {
-                    [$timeline, $timelineRead] = [$this->timeline($log), true];
+                    [$timeline, $timelineRead] = [$evidence->timeline(), true];
                 }
                 if ($timeline !== null && $timeline->musicShare($result['time'], $time) >= self::SENTENCE_START_MUSIC) {
                     $result = ['kind' => 'unresolved', 'time' => $time, 'word_before' => $result['word_before'], 'word_after' => $result['word_after'], 'into_music' => true];
                 }
             }
             if ($result['kind'] === 'moved') {
-                $result = $this->afterTheAmenQuiet($log, $this->offTheWordBefore($log, $result), $original);
+                $result = $this->afterTheAmenQuiet($evidence, $this->offTheWordBefore($evidence, $result), $original);
             }
             $moved = in_array($result['kind'], ['moved', 'first_word'], true);
             $placed = $moved ? $result['time'] : $time;
@@ -3622,7 +3335,7 @@ class CueSafeExtractionPlan
      * @param  list<array{start: float, end: float, word: string}>  $words  The lead-in's words
      * @return array<string, mixed>|null
      */
-    private function offWindowStart(MediaProcessingLog $log, array $audit, int $index, array $words, float $time, float $original): ?array
+    private function offWindowStart(OutputEdgeEvidence $evidence, array $audit, int $index, array $words, float $time, float $original): ?array
     {
         $entry = array_find(array_reverse($audit), static fn (array $entry): bool => $entry['edge'] === 'start' && $entry['span_index'] === $index);
         if ($entry === null || $entry['reason'] !== 'word_pause' || $entry['word_before'] !== null || $entry['word_after'] === null
@@ -3631,13 +3344,13 @@ class CueSafeExtractionPlan
             || array_any($words, static fn (array $word): bool => $word['start'] >= $time - self::SENTENCE_START_SLACK && $word['start'] < $original - self::FIRST_WORD_QUIET_REACH)) {
             return null;
         }
-        $levels = $this->levels($log);
-        if ($levels === null || $this->quietThroughout($levels, $time, $original - self::FIRST_WORD_QUIET_REACH)) {
+        $levels = $evidence->levels();
+        if ($levels === null || $levels->quietThroughout($time, $original - self::FIRST_WORD_QUIET_REACH)) {
             return null;
         }
         $first = array_find($words, static fn (array $word): bool => $word['start'] >= $original - self::FIRST_WORD_QUIET_REACH);
         $until = min($original + self::FIRST_WORD_QUIET_REACH, max($original, $first['start'] ?? $original));
-        $placed = $this->quietestBetween($levels, $original - self::FIRST_WORD_QUIET_REACH, $until) ?? $original;
+        $placed = $levels->quietestBetween($original - self::FIRST_WORD_QUIET_REACH, $until) ?? $original;
 
         return [...$entry, 'time' => $placed, 'seconds_added' => abs($placed - $original), 'seconds_moved' => $placed - $original,
             'reason' => self::SPOKEN_START_OFF_WINDOW_START, 'placed_before' => $time];
@@ -3652,28 +3365,28 @@ class CueSafeExtractionPlan
      * @param  array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}  $result
      * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}
      */
-    private function offTheWordBefore(MediaProcessingLog $log, array $result): array
+    private function offTheWordBefore(OutputEdgeEvidence $evidence, array $result): array
     {
         [$before, $after] = [$result['word_before'], $result['word_after']];
         if ($before === null || $after === null || $result['time'] <= $before['start'] || $result['time'] >= $before['end']) {
             return $result;
         }
-        $levels = $this->levels($log);
+        $levels = $evidence->levels();
         // The start can fall between two of the word's syllables (1379's "Jesus.", 1336's "Amen."), so sound anywhere before its end counts.
-        $sounding = $levels === null ? null : array_find($this->samplesBetween($levels, $result['time'] - self::CUE_BOUNDARY_TOLERANCE, $before['end']),
-            static fn (array $sample): bool => $sample['rms'] >= $levels['threshold']);
+        $sounding = $levels === null ? null : array_find($levels->between($result['time'] - self::CUE_BOUNDARY_TOLERANCE, $before['end']),
+            static fn (array $sample): bool => $sample['rms'] >= $levels->threshold);
         if ($levels === null || $sounding === null) {
             return $result;
         }
         // A drawn-out next word was said at its end, so the pause runs on into it.
         $until = $after['end'] - $after['start'] > self::LONGEST_SPOKEN_WORD ? $after['end'] - self::SMEARED_WORD_SECONDS : $after['start'];
-        $quiet = $this->firstQuiet($levels, $sounding['time'], min($until, $before['end'] + self::DROPPED_WORD_REACH), self::DROPPED_WORD_QUIET);
+        $quiet = $levels->firstQuiet($sounding['time'], min($until, $before['end'] + self::DROPPED_WORD_REACH), self::DROPPED_WORD_QUIET);
         if ($quiet !== null) {
             return [...$result, 'time' => max($result['time'], $quiet['start'])];
         }
         // Between the words, short of the next one's onset; with none between them, anywhere in the word still sounding.
         $latest = $until - self::CUE_BOUNDARY_TOLERANCE;
-        $between = $this->quietestBetween($levels, $before['end'] < $latest ? $before['end'] : $result['time'], $latest);
+        $between = $levels->quietestBetween($before['end'] < $latest ? $before['end'] : $result['time'], $latest);
 
         return [...$result, 'time' => $between ?? min($before['end'], $after['start'])];
     }
@@ -3688,7 +3401,7 @@ class CueSafeExtractionPlan
      * @param  list<array<string, mixed>>  $audit
      * @return list<array{start_time: float, end_time: float}>
      */
-    private function withAudibleCueOpenings(MediaProcessingLog $log, OutputEdgeWordTimings $evidence, array $cues, array $spans, array &$audit): array
+    private function withAudibleCueOpenings(OutputEdgeEvidence $evidence, array $cues, array $spans, array &$audit): array
     {
         $lastStart = [];
         foreach ($audit as $entry) {
@@ -3713,13 +3426,13 @@ class CueSafeExtractionPlan
                 && ($lastStart[$index]['sentence_start'] ?? null) !== 'sentence_stop') {
                 continue;
             }
-            $window = $evidence->timingWindow($cues, $original, $log->duration);
+            $window = $evidence->timingWindow($cues, $original);
             if ($window === null) {
                 continue;
             }
-            $floor = max((float) $cue['start'], (float) ($spans[$index - 1]['end_time'] ?? 0.0), $this->songCutBefore($log, $cues, $original)['time'] ?? 0.0);
-            $words = $evidence->read($log, $window)['spoken_words'];
-            $start = $this->audibleCueOpening($log, $cue, $words, $original, $cut, $floor, $lastStart[$index]);
+            $floor = max((float) $cue['start'], (float) ($spans[$index - 1]['end_time'] ?? 0.0), $this->songCutBefore($evidence, $cues, $original)['time'] ?? 0.0);
+            $words = $evidence->decode($window)['spoken_words'];
+            $start = $this->audibleCueOpening($evidence, $cue, $words, $original, $cut, $floor, $lastStart[$index]);
             if ($start === null || $start >= $cut - self::CUE_BOUNDARY_TOLERANCE) {
                 continue;
             }
@@ -3736,17 +3449,17 @@ class CueSafeExtractionPlan
      * @param  list<array{start: float, end: float, word: string}>  $words
      * @param  array<string, mixed>  $lastStart
      */
-    private function audibleCueOpening(MediaProcessingLog $log, array $cue, array $words, float $original, float $cut, float $floor, array $lastStart): ?float
+    private function audibleCueOpening(OutputEdgeEvidence $evidence, array $cue, array $words, float $original, float $cut, float $floor, array $lastStart): ?float
     {
         $text = $this->normalize($cue['text']);
         $tokens = explode(' ', $text);
         if ($floor === 0.0 && $original === 0.0 && preg_match(self::BARE_REFERENCE, $text) === 1
             && $this->sayingOf($words, array_slice($tokens, 0, 2), 1, last: false) !== null) {
-            $levels = $this->levels($log);
+            $levels = $evidence->levels();
 
             return $levels === null ? null : $this->firstSoundAfterDeadFeed($levels, $floor, $cut);
         }
-        if ($this->opensTheRecordingMidSpeech($log, $cue, $original)) {
+        if ($this->opensTheRecordingMidSpeech($evidence, $cue, $original)) {
             return null;
         }
         $wholeCue = count($tokens) >= self::ANCHOR_RUN && $cut >= $cue['end'] - self::CUE_BOUNDARY_TOLERANCE
@@ -3764,12 +3477,12 @@ class CueSafeExtractionPlan
             return null;
         }
         $ceiling = min($cut, $cue['end']);
-        $levels = $this->levels($log);
-        if ($floor >= $ceiling || $levels === null || $this->samplesBetween($levels, $floor, $ceiling) === []) {
+        $levels = $evidence->levels();
+        if ($floor >= $ceiling || $levels === null || $levels->between($floor, $ceiling) === []) {
             return null;
         }
 
-        $start = $this->boundSmearedStartBySound($log, $levels, $floor, $ceiling);
+        $start = $this->boundSmearedStartBySound($evidence, $levels, $floor, $ceiling);
 
         return $start < $ceiling ? $start : null;
     }
@@ -3783,16 +3496,16 @@ class CueSafeExtractionPlan
      *
      * @param  array{start: float, end: float, text: string}  $cue
      */
-    private function opensTheRecordingMidSpeech(MediaProcessingLog $log, array $cue, float $original): bool
+    private function opensTheRecordingMidSpeech(OutputEdgeEvidence $evidence, array $cue, float $original): bool
     {
         if ($original > 0.0 || $cue['start'] > 0.0) {
             return false;
         }
-        $levels = $this->levels($log);
+        $levels = $evidence->levels();
         if ($levels === null) {
             return false;
         }
-        $heard = $this->heardRuns($this->samplesBetween($levels, 0.0, (float) $cue['end']), $levels['threshold']);
+        $heard = $levels->heardRuns($levels->between(0.0, (float) $cue['end']));
 
         return $heard !== [] && $heard[0]['start'] < self::DEAD_FEED_SECONDS;
     }
@@ -3806,18 +3519,18 @@ class CueSafeExtractionPlan
      * @param  array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}  $result
      * @return array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}
      */
-    private function afterTheAmenQuiet(MediaProcessingLog $log, array $result, float $detectedStart): array
+    private function afterTheAmenQuiet(OutputEdgeEvidence $evidence, array $result, float $detectedStart): array
     {
         $amen = array_find([$result['word_before'], $result['word_after']],
             static fn (?array $word): bool => $word !== null && TranscriptCueEvidence::tokens($word['word']) === ['amen']);
-        $levels = $amen === null ? null : $this->levels($log);
+        $levels = $amen === null ? null : $evidence->levels();
         if ($levels === null) {
             return $result;
         }
 
         $quietFrom = null;
-        foreach ($this->samplesBetween($levels, $result['time'], $detectedStart + self::SENTENCE_START_LONG_PAUSE) as $sample) {
-            if (! is_finite($sample['rms']) || $sample['rms'] < $levels['threshold']) {
+        foreach ($levels->between($result['time'], $detectedStart + self::SENTENCE_START_LONG_PAUSE) as $sample) {
+            if (! is_finite($sample['rms']) || $sample['rms'] < $levels->threshold) {
                 $quietFrom ??= $sample['time'];
 
                 continue;
@@ -3901,7 +3614,7 @@ class CueSafeExtractionPlan
      * @param  array{kind: 'kept'|'moved'|'unresolved', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}  $result
      * @return array{kind: 'kept'|'moved'|'unresolved'|'first_word', time: float, word_before: array<string, mixed>|null, word_after: array<string, mixed>|null, rule?: string}
      */
-    private function onFirstHeardWord(MediaProcessingLog $log, array $result, float $time): array
+    private function onFirstHeardWord(OutputEdgeEvidence $evidence, array $result, float $time): array
     {
         $after = $result['word_after'];
         if ($after === null || $after['start'] - $time <= self::FIRST_WORD_LEAD) {
@@ -3913,12 +3626,12 @@ class CueSafeExtractionPlan
         if ($placed <= $time) {
             return $result;
         }
-        $levels = $this->levels($log);
-        if ($levels === null || (! $smeared && ! $this->quietThroughout($levels, $time, $placed))) {
+        $levels = $evidence->levels();
+        if ($levels === null || (! $smeared && ! $levels->quietThroughout($time, $placed))) {
             return $result;
         }
 
-        $bounded = $smeared ? $this->boundSmearedStartBySound($log, $levels, $time, $placed) : $placed;
+        $bounded = $smeared ? $this->boundSmearedStartBySound($evidence, $levels, $time, $placed) : $placed;
         if ($bounded <= $time) {
             return $result;
         }
@@ -3928,17 +3641,16 @@ class CueSafeExtractionPlan
         return [...$result, 'kind' => 'first_word', 'time' => $bounded, 'rule' => $bounded < $placed ? 'smeared_word_sound' : $rule];
     }
 
-    /** @param array{samples: list<array{time: float, rms: float}>, threshold: float} $levels */
-    private function boundSmearedStartBySound(MediaProcessingLog $log, array $levels, float $from, float $to): float
+    private function boundSmearedStartBySound(OutputEdgeEvidence $evidence, SoundLevels $levels, float $from, float $to): float
     {
-        $samples = $this->samplesBetween($levels, $from, $to);
+        $samples = $levels->between($from, $to);
         if ($samples === []) {
             return $from;
         }
 
-        $timeline = $this->timeline($log);
+        $timeline = $evidence->timeline();
         foreach ($samples as $sample) {
-            if ($sample['rms'] < $levels['threshold'] + self::ONSET_HEARD_ABOVE) {
+            if ($sample['rms'] < $levels->threshold + SoundLevels::ONSET_HEARD_ABOVE) {
                 continue;
             }
             if ($timeline === null || ($window = $timeline->windowAt($sample['time'])) === null
@@ -4192,12 +3904,14 @@ class CueSafeExtractionPlan
      * @param  list<int>  $cutSectionIds
      * @return list<int>
      */
-    public function heldSectionsCrossed(MediaProcessingLog $log, array $segments, array $cutSectionIds): array
+    public function heldSectionsCrossed(MediaProcessingLog|OutputEdgeEvidence $run, array $segments, array $cutSectionIds): array
     {
-        return array_values($log->serviceSections()->orderBy('start_time')->orderBy('id')->get()
+        $evidence = OutputEdgeEvidence::of($run);
+
+        return array_values($evidence->sections()
             ->filter(fn (ServiceSection $section): bool => ! in_array($section->id, $cutSectionIds, true)
                 && HoldSectionForContentReview::isHeld($section->metadata->reviewFlags ?? [])
-                && array_any($this->heldContent($section), static fn (array $held): bool => array_any($segments,
+                && array_any($this->heldContent($section, $evidence), static fn (array $held): bool => array_any($segments,
                     static fn (array $segment): bool => $segment['start_time'] < $held[1] - 0.001 && $segment['end_time'] > $held[0] + 0.001)))
             ->map(static fn (ServiceSection $section): int => $section->id)->all());
     }
@@ -4208,14 +3922,14 @@ class CueSafeExtractionPlan
      *
      * @return list<array{0: float, 1: float}>
      */
-    private function heldContent(ServiceSection $section): array
+    private function heldContent(ServiceSection $section, OutputEdgeEvidence $evidence): array
     {
         $bounds = [(float) $section->start_time, (float) $section->end_time];
         if (! in_array($section->section_type, [ServiceSectionType::Song, ServiceSectionType::ShortTalk, ServiceSectionType::BibleReading], true)) {
             return [$bounds];
         }
         try {
-            $stretches = array_map(static fn (array $segment): array => [(float) $segment['start_time'], (float) $segment['end_time']], $this->forSection($section)['segments']);
+            $stretches = array_map(static fn (array $segment): array => [(float) $segment['start_time'], (float) $segment['end_time']], $this->forSection($section, evidence: $evidence)['segments']);
         } catch (Throwable) {
             // Unplannable (missing evidence or an invalid plan): the whole span stays protected.
             return [$bounds];
@@ -4253,40 +3967,39 @@ class CueSafeExtractionPlan
      *
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>}|null  $window  The window around the song's end
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}|null  $levels
      * @return array<string, mixed>|null
      */
-    private function songEnd(MediaProcessingLog $log, array $cues, ?array $window, float $end, ?array $levels, ?AudioTimeline $timeline, bool $requireSustainedReturn = true, float $start = 0.0, ?string $lyrics = null): ?array
+    private function songEnd(OutputEdgeEvidence $evidence, array $cues, ?array $window, float $end, ?SoundLevels $levels, ?AudioTimeline $timeline, bool $requireSustainedReturn = true, float $start = 0.0, ?string $lyrics = null): ?array
     {
         $stems = null;
-        $decision = $this->songEndBeforeFadeSpeech($log, $cues, $window, $end, $levels, $timeline, $requireSustainedReturn, $start, $lyrics, $stems);
-        $decision = $this->withVoiceLeftAtEnd($log, $end, $start, $lyrics, $timeline, $decision, $stems);
+        $decision = $this->songEndBeforeFadeSpeech($evidence, $cues, $window, $end, $levels, $timeline, $requireSustainedReturn, $start, $lyrics, $stems);
+        $decision = $this->withVoiceLeftAtEnd($evidence, $end, $start, $lyrics, $timeline, $decision, $stems);
         $outro = app(SongEndOutro::class);
         $direction = $decision !== null && $lyrics !== null && $outro->hasDirection($cues, $decision['time']);
         $longPause = ($decision['reason'] ?? null) === self::SONG_END_FADE && isset($decision['chosen_pause']['start'])
             && $decision['time'] - $decision['chosen_pause']['start'] >= SongEndOutro::WORDLESS_PAUSE;
         if (($direction || $longPause) && $stems === null && in_array($decision['reason'], [self::SONG_END_FADE, 'song_end_speech'], true)) {
-            $stems = app(SongEndStems::class)->read($log, $decision['time']);
+            $stems = $evidence->stems($decision['time']);
         }
         if ($decision === null || $stems === null || (! $direction && (($decision['fade_out'] ?? 0.0) <= 0.1 + 1e-6 || isset($decision['voice_removal'])))
             || ! in_array($decision['reason'], [self::SONG_END_FADE, 'song_end_speech', self::SONG_END_SPEECH_OVER_MUSIC,
                 SongEndSpeechOnset::REASON, self::SONG_END_VOICE_TRACK_TALKING, SongTailSpeechOnset::REASON], true)) {
-            return $decision === null ? null : $this->afterTheSoundDiesAway($log, $end, $decision);
+            return $decision === null ? null : $this->afterTheSoundDiesAway($evidence, $end, $decision);
         }
 
         $earlier = $outro->beforeFadeSpeech($stems, $decision,
-            app(OutputEdgeWordTimings::class)->bankedWindows($log, includeWide: true), $lyrics, $cues);
+            $evidence->decodedWindows(), $lyrics, $cues);
         if (isset($earlier['fade_speech']['basis'])) {
             // A removal already in the plan can precede the new fade by several seconds.
             $from = $earlier['time'] - $earlier['fade_out'];
             if ($from <= $start || $outro->singingPastTheCut($stems, $earlier['time']) >= SongEndOutro::SINGING_PAST_THE_CUT
                 || ($earlier['fade_speech']['basis'] === 'isolated_return'
-                    && app(SongTailLastLyric::class)->singsBetween($log, $end, $from, $decision['time'], $lyrics))) {
+                    && app(SongTailLastLyric::class)->singsBetween($evidence, $end, $from, $decision['time'], $lyrics))) {
                 $earlier = null;
             }
         }
 
-        return $this->afterTheSoundDiesAway($log, $end, $earlier ?? $decision);
+        return $this->afterTheSoundDiesAway($evidence, $end, $earlier ?? $decision);
     }
 
     /**
@@ -4300,13 +4013,12 @@ class CueSafeExtractionPlan
      * @param  list<float>  $preparedAt  Other cuts the evidence may have been prepared at
      * @return array<string, mixed>
      */
-    private function afterTheSoundDiesAway(MediaProcessingLog $log, float $end, array $decision, array $preparedAt = []): array
+    private function afterTheSoundDiesAway(OutputEdgeEvidence $evidence, float $end, array $decision, array $preparedAt = []): array
     {
         $cut = (float) $decision['time'];
-        $reader = app(SongEndStems::class);
         $stems = null;
         foreach (array_unique([$cut, (float) self::cutBeforeTheMove($decision)['time'], ...$preparedAt]) as $preparedCut) {
-            $stems ??= $reader->read($log, $preparedCut, $end) ?? $reader->read($log, $preparedCut);
+            $stems ??= $evidence->stems($preparedCut, $end) ?? $evidence->stems($preparedCut);
         }
         $removal = $decision['voice_removal'] ?? null;
         $ending = $stems === null ? null : app(SongEndOutro::class)->whereTheSoundDiesAway($stems, $cut, $removal['from'] ?? null);
@@ -4322,36 +4034,35 @@ class CueSafeExtractionPlan
     /**
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>}|null  $window
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}|null  $levels
      * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}}|null  $stems  Only the stems the existing evidence path selects
      * @return array<string, mixed>|null
      */
-    private function songEndBeforeFadeSpeech(MediaProcessingLog $log, array $cues, ?array $window, float $end, ?array $levels, ?AudioTimeline $timeline, bool $requireSustainedReturn, float $start, ?string $lyrics, ?array &$stems = null): ?array
+    private function songEndBeforeFadeSpeech(OutputEdgeEvidence $evidence, array $cues, ?array $window, float $end, ?SoundLevels $levels, ?AudioTimeline $timeline, bool $requireSustainedReturn, float $start, ?string $lyrics, ?array &$stems = null): ?array
     {
-        $decision = $this->songEndByCues($log, $cues, $window, $end, $levels, $timeline, $requireSustainedReturn);
+        $decision = $this->songEndByCues($evidence, $cues, $window, $end, $levels, $timeline, $requireSustainedReturn);
         $onset = app(SongTailSpeechOnset::class);
-        $located = $onset->locate($log, $end, $decision['time'] ?? $end, $timeline, $start, $lyrics);
+        $located = $onset->locate($evidence, $end, $decision['time'] ?? $end, $timeline, $start, $lyrics);
 
         if ($located === null) {
-            return $this->beforeSplitLine($log, $end, $start, $cues, $lyrics, $timeline,
-                $this->beforeAgreedSpeech($log, $decision, $timeline, $lyrics, $cues, $stems));
+            return $this->beforeSplitLine($evidence, $end, $start, $cues, $lyrics, $timeline,
+                $this->beforeAgreedSpeech($evidence, $decision, $timeline, $lyrics, $cues, $stems));
         }
         $tail = $located['time'];
         // Speech alone before the agreed words: the next item has begun, so the end before it stands
         // (WP16 P1) — unless that end would cut a held last sung word its lyrics place (E28).
         if ($decision !== null && $timeline !== null && $onset->crossesSpeech($timeline, (float) $decision['time'], $tail)
-            && app(SongTailLastLyric::class)->protect($log, $end, (float) $decision['time'], 0.0, $lyrics,
+            && app(SongTailLastLyric::class)->protect($evidence, $end, (float) $decision['time'], 0.0, $lyrics,
                 $decision['speech_cue']['text'] ?? null, $timeline, $start) === null) {
             return $decision;
         }
         // E29 also reads a tail's outro, at the stable cut that evidence preparation uses (WP19 R3).
         $stemsCut = (float) ($decision['time'] ?? $end);
-        $stems = app(SongEndStems::class)->read($log, $stemsCut, $end);
+        $stems = $evidence->stems($stemsCut, $end);
         $ending = $stems === null ? null : app(SongEndOutro::class)->ending($stems, $located['speech_onset'], $stemsCut,
-            app(SongEndSpokenWords::class)->evidence($log, $lyrics, $cues, $decision['speech_cue']['text'] ?? null, $timeline));
+            app(SongEndSpokenWords::class)->evidence($evidence, $lyrics, $cues, $decision['speech_cue']['text'] ?? null, $timeline));
         $proposed = $ending['time'] ?? $tail;
         // No ending, including an E29 ending, may split the next spoken line (WP19 R4).
-        $split = $onset->beforeSplitLine($log, $end, $proposed, $cues, $lyrics, $start);
+        $split = $onset->beforeSplitLine($evidence, $end, $proposed, $cues, $lyrics, $start);
         if ($split !== null) {
             $ending = null;
         }
@@ -4359,7 +4070,7 @@ class CueSafeExtractionPlan
         $fade = $ending['fade_out'] ?? self::SONG_END_FADE_MIN;
         // E28 protects the word from both the fade and removal of the voice, after the line rule.
         $protectedFade = max($fade, $cut - ($ending['voice_removal']['from'] ?? $cut));
-        $lyric = app(SongTailLastLyric::class)->protect($log, $end, $cut, $protectedFade, $lyrics,
+        $lyric = app(SongTailLastLyric::class)->protect($evidence, $end, $cut, $protectedFade, $lyrics,
             $decision['speech_cue']['text'] ?? null, $timeline, $start);
 
         if ($lyric !== null) {
@@ -4389,13 +4100,13 @@ class CueSafeExtractionPlan
      * @param  array<string, mixed>|null  $decision
      * @return array<string, mixed>|null
      */
-    private function beforeSplitLine(MediaProcessingLog $log, float $end, float $start, array $cues, ?string $lyrics, ?AudioTimeline $timeline, ?array $decision): ?array
+    private function beforeSplitLine(OutputEdgeEvidence $evidence, float $end, float $start, array $cues, ?string $lyrics, ?AudioTimeline $timeline, ?array $decision): ?array
     {
-        $split = $decision === null ? null : app(SongTailSpeechOnset::class)->beforeSplitLine($log, $end, (float) $decision['time'], $cues, $lyrics, $start);
+        $split = $decision === null ? null : app(SongTailSpeechOnset::class)->beforeSplitLine($evidence, $end, (float) $decision['time'], $cues, $lyrics, $start);
         if ($split === null) {
             return $decision;
         }
-        $lyric = app(SongTailLastLyric::class)->protect($log, $end, $split['time'], self::SONG_END_FADE_MIN, $lyrics,
+        $lyric = app(SongTailLastLyric::class)->protect($evidence, $end, $split['time'], self::SONG_END_FADE_MIN, $lyrics,
             $decision['speech_cue']['text'] ?? null, $timeline, $start);
         $outro = ['song_end_outro', 'speech', 'last_sung', 'outro_end', 'noise', 'voice_removal'];
 
@@ -4416,7 +4127,7 @@ class CueSafeExtractionPlan
      * @param  array<string, mixed>|null  $decision
      * @return array<string, mixed>|null
      */
-    private function withVoiceLeftAtEnd(MediaProcessingLog $log, float $end, float $start, ?string $lyrics, ?AudioTimeline $timeline, ?array $decision, ?array $tailStems): ?array
+    private function withVoiceLeftAtEnd(OutputEdgeEvidence $evidence, float $end, float $start, ?string $lyrics, ?AudioTimeline $timeline, ?array $decision, ?array $tailStems): ?array
     {
         $reason = $decision['reason'] ?? null;
         $splitTail = $reason === SongTailSpeechOnset::REASON && isset($decision['split_line']);
@@ -4426,7 +4137,7 @@ class CueSafeExtractionPlan
         }
 
         $cut = (float) $decision['time'];
-        $stems = $splitTail ? $tailStems : app(SongEndStems::class)->read($log, $cut, $end);
+        $stems = $splitTail ? $tailStems : $evidence->stems($cut, $end);
         if ($stems === null) {
             return $decision;
         }
@@ -4437,28 +4148,20 @@ class CueSafeExtractionPlan
                 return $decision;
             }
             $removal = $outro->voiceBeforeSpokenLine($stems, $cut, $decision['speech_onset'] ?? null,
-                app(OutputEdgeWordTimings::class)->bankedWindows($log, includeWide: true), $lyrics);
+                $evidence->decodedWindows(), $lyrics);
         } else {
             $removal = $outro->voiceLeftBeforeTheCut($stems, $cut);
         }
-        if ($removal === null || app(SongTailLastLyric::class)->singsBetween($log, $end, $removal['from'], $cut, $lyrics)) {
+        if ($removal === null || app(SongTailLastLyric::class)->singsBetween($evidence, $end, $removal['from'], $cut, $lyrics)) {
             return $decision;
         }
-        $lyric = app(SongTailLastLyric::class)->protect($log, $end, $cut, $cut - $removal['from'], $lyrics,
+        $lyric = app(SongTailLastLyric::class)->protect($evidence, $end, $cut, $cut - $removal['from'], $lyrics,
             $decision['speech_cue']['text'] ?? null, $timeline, $start);
         if ($lyric !== null) {
             $removal['from'] = max($removal['from'], $lyric['last_lyric']['end']);
         }
 
         return $removal['from'] < $cut - 1e-6 ? [...$decision, 'voice_removal' => $removal] : $decision;
-    }
-
-    /** The lyrics of the song a section is bound to, if any. */
-    private function lyricsOf(ServiceSection $section): ?string
-    {
-        $songId = $section->resolvedSongId();
-
-        return $songId === null ? null : Song::query()->whereKey($songId)->value('lyrics_plain');
     }
 
     /**
@@ -4507,21 +4210,21 @@ class CueSafeExtractionPlan
      * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}}|null  $stems
      * @return array<string, mixed>|null
      */
-    private function beforeAgreedSpeech(MediaProcessingLog $log, ?array $decision, ?AudioTimeline $timeline, ?string $lyrics, array $cues, ?array &$stems = null): ?array
+    private function beforeAgreedSpeech(OutputEdgeEvidence $evidence, ?array $decision, ?AudioTimeline $timeline, ?string $lyrics, array $cues, ?array &$stems = null): ?array
     {
         if (! in_array($decision['reason'] ?? null, ['song_end_speech', self::SONG_END_FADE], true) || ! isset($decision['last_sound'])) {
             return $decision;
         }
 
-        $onset = app(SongEndSpeechOnset::class)->onset($log, $decision['time'], $timeline);
+        $onset = app(SongEndSpeechOnset::class)->onset($evidence, $decision['time'], $timeline);
 
         if ($onset === null) {
-            return $this->beforeVoiceTrackTalking($log, $decision, $timeline, $lyrics, $cues, $stems);
+            return $this->beforeVoiceTrackTalking($evidence, $decision, $timeline, $lyrics, $cues, $stems);
         }
         $replaced = ['reason' => SongEndSpeechOnset::REASON, 'replaced' => ['time' => $decision['time'], 'reason' => $decision['reason']], 'speech_onset' => $onset];
-        $stems = app(SongEndStems::class)->read($log, $decision['time']);
+        $stems = $evidence->stems($decision['time']);
         $ending = $stems === null ? null : app(SongEndOutro::class)->ending($stems, $onset, $decision['time'],
-            app(SongEndSpokenWords::class)->evidence($log, $lyrics, $cues, $decision['speech_cue']['text'] ?? null, $timeline));
+            app(SongEndSpokenWords::class)->evidence($evidence, $lyrics, $cues, $decision['speech_cue']['text'] ?? null, $timeline));
         if ($ending !== null) {
             return [...$decision, ...$ending, ...$replaced];
         }
@@ -4539,14 +4242,14 @@ class CueSafeExtractionPlan
      * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}}|null  $stems
      * @return array<string, mixed>
      */
-    private function beforeVoiceTrackTalking(MediaProcessingLog $log, array $decision, ?AudioTimeline $timeline, ?string $lyrics, array $cues, ?array &$stems = null): array
+    private function beforeVoiceTrackTalking(OutputEdgeEvidence $evidence, array $decision, ?AudioTimeline $timeline, ?string $lyrics, array $cues, ?array &$stems = null): array
     {
         if ($timeline === null || ! app(SongEndSpeechOnset::class)->musicPlaysAfter($decision['time'], $timeline)) {
             return $decision;
         }
-        $stems = app(SongEndStems::class)->read($log, $decision['time']);
+        $stems = $evidence->stems($decision['time']);
         $ending = $stems === null ? null : app(SongEndOutro::class)->endingFromTheVoiceTrack($stems, $decision['time'],
-            app(SongEndSpokenWords::class)->evidence($log, $lyrics, $cues, $decision['speech_cue']['text'] ?? null, $timeline));
+            app(SongEndSpokenWords::class)->evidence($evidence, $lyrics, $cues, $decision['speech_cue']['text'] ?? null, $timeline));
 
         return $ending === null ? $decision : [...$decision, ...$ending, 'reason' => self::SONG_END_VOICE_TRACK_TALKING,
             'replaced' => ['time' => $decision['time'], 'reason' => $decision['reason']]];
@@ -4558,12 +4261,11 @@ class CueSafeExtractionPlan
      *
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>}|null  $window
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}|null  $levels
      * @return array<string, mixed>|null
      */
-    private function songEndByCues(MediaProcessingLog $log, array $cues, ?array $window, float $end, ?array $levels, ?AudioTimeline $timeline, bool $requireSustainedReturn): ?array
+    private function songEndByCues(OutputEdgeEvidence $evidence, array $cues, ?array $window, float $end, ?SoundLevels $levels, ?AudioTimeline $timeline, bool $requireSustainedReturn): ?array
     {
-        $decision = $this->songEndBySoundOrSpeech($log, $cues, $window, $end, $levels, $timeline, $requireSustainedReturn);
+        $decision = $this->songEndBySoundOrSpeech($evidence, $cues, $window, $end, $levels, $timeline, $requireSustainedReturn);
         $line = $decision !== null ? $this->speechOverMusic($cues, $end, $timeline) : null;
 
         if ($line === null || $decision['time'] <= $line['start'] + self::CUE_BOUNDARY_TOLERANCE) {
@@ -4571,7 +4273,7 @@ class CueSafeExtractionPlan
         }
 
         $lastSound = $end;
-        $words = $window !== null ? $this->withWindow(app(OutputEdgeWordTimings::class)->read($log, $window)['words'], $window) : [];
+        $words = $window !== null ? $this->withWindow($evidence->decode($window)['words'], $window) : [];
 
         foreach ($words as $word) {
             if ($word['end'] <= $line['start'] && $this->isSung($word, $timeline)) {
@@ -4628,21 +4330,19 @@ class CueSafeExtractionPlan
      *
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>}|null  $window  The window around the song's end
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}|null  $levels
      * @return array<string, mixed>|null
      */
-    private function songEndBySoundOrSpeech(MediaProcessingLog $log, array $cues, ?array $window, float $end, ?array $levels, ?AudioTimeline $timeline, bool $requireSustainedReturn): ?array
+    private function songEndBySoundOrSpeech(OutputEdgeEvidence $evidence, array $cues, ?array $window, float $end, ?SoundLevels $levels, ?AudioTimeline $timeline, bool $requireSustainedReturn): ?array
     {
-        $evidence = app(OutputEdgeWordTimings::class);
         $singing = $this->singingStops($timeline, $end);
         $from = $singing !== null && $singing['inside'] ? min($singing['from'], $end) : $end;
-        $heard = $window !== null ? $this->withWindow($evidence->read($log, $window)['words'], $window) : [];
-        $speech = $this->speechAfterSong($cues, $end, $levels, $timeline, $singing, $this->songAfter($this->songStarts($log), $end) !== null);
+        $heard = $window !== null ? $this->withWindow($evidence->decode($window)['words'], $window) : [];
+        $speech = $this->speechAfterSong($cues, $end, $levels, $timeline, $singing, $this->songAfter($this->songStarts($evidence), $end) !== null);
         $speechWords = [];
 
         if ($speech !== null) {
-            $speechWindow = $evidence->timingWindow($cues, $speech['start'], $log->duration);
-            $speechWords = $speechWindow !== null ? $this->withWindow($evidence->read($log, $speechWindow)['words'], $speechWindow) : [];
+            $speechWindow = $evidence->timingWindow($cues, $speech['start']);
+            $speechWords = $speechWindow !== null ? $this->withWindow($evidence->decode($speechWindow)['words'], $speechWindow) : [];
         }
 
         $words = $this->merged([...$heard, ...$speechWords]);
@@ -4673,7 +4373,7 @@ class CueSafeExtractionPlan
         // A song followed by another song with no speech between them ends by the next one's
         // start: with the next song's singing no longer taken for speech, 1250 §3127 ran on into
         // "O come, O come, Emmanuel" (canary 13).
-        $nextSong = $this->songAfter($this->songStarts($log), $end);
+        $nextSong = $this->songAfter($this->songStarts($evidence), $end);
 
         if ($nextSong !== null) {
             $bounds[] = max($end, $nextSong);
@@ -4697,9 +4397,9 @@ class CueSafeExtractionPlan
         // our service to the Lord. Let's pray." is spliced straight onto the recorded song, and its
         // only silence began as "pray" ended (heard 10-28).
         $silenceUntil = $speechHeardBy !== null && abs($until - $speech['start']) < 0.001
-            ? max($until, min($speechHeardBy, $speech['end'] - self::SONG_END_SILENCE_SECONDS)) : $until;
+            ? max($until, min($speechHeardBy, $speech['end'] - SoundLevels::SONG_END_SILENCE_SECONDS)) : $until;
         $silence = $levels !== null ? $this->beforeMusicResumes(
-            fn (float $from): ?float => $this->silenceOnset($levels, $from, $silenceUntil),
+            fn (float $from): ?float => $levels->silenceOnset($from, $silenceUntil),
             $levels, $timeline, $lastSound, $silenceUntil, $requireSustainedReturn,
         ) : null;
 
@@ -4739,7 +4439,7 @@ class CueSafeExtractionPlan
         if (! $textBound && $singing !== null && ! $singing['inside'] && $singing['speech_alone_from'] !== null && abs($until - $singing['speech_by']) < 0.001) {
             $until = max($lastSound, $singing['speech_alone_from']);
         }
-        $quiet = $levels !== null && ! $textBound ? $this->beforeMusicResumes(fn (float $from): ?array => $this->firstQuiet($levels, $from, $until), $levels, $timeline, $lastSound, $until) : null;
+        $quiet = $levels !== null && ! $textBound ? $this->beforeMusicResumes(fn (float $from): ?array => $levels->firstQuiet($from, $until), $levels, $timeline, $lastSound, $until) : null;
         $gap = $quiet ?? $this->lastGap($words, min($lastSound, $floor), $until);
         // A long decoded word can stand over the final sung phrase (1212's “Lord”). Its preceding
         // word gap cannot end the song when sound resumes in classified music after that gap.
@@ -4765,7 +4465,7 @@ class CueSafeExtractionPlan
             }
         }
 
-        $time = $gap !== null && $quiet !== null ? $gap['start'] + min(self::SONG_END_SILENCE_TAIL, ($gap['end'] - $gap['start']) / 2)
+        $time = $gap !== null && $quiet !== null ? $gap['start'] + min(SoundLevels::SONG_END_SILENCE_TAIL, ($gap['end'] - $gap['start']) / 2)
             : $this->cutInGap($gap, $lastSound, $until);
         // Only the reach bounds the search: nothing says where the speech starts.
         $unidentified = abs($until - ($end + self::SONG_END_REACH)) < 0.001;
@@ -4866,12 +4566,11 @@ class CueSafeExtractionPlan
      * only its heard words say where it starts.
      *
      * @param  list<array{start: float, end: float, text: string}>  $cues
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}|null  $levels
      * @param  array{from: float, speech_by: float, speech_alone_from: float|null, inside: bool}|null  $singing
      * @param  bool  $songFollows  The next section is a song, whose opening lyric bounds this one
      * @return array{start: float, end: float, text: string}|null
      */
-    private function speechAfterSong(array $cues, float $end, ?array $levels, ?AudioTimeline $timeline = null, ?array $singing = null, bool $songFollows = false): ?array
+    private function speechAfterSong(array $cues, float $end, ?SoundLevels $levels, ?AudioTimeline $timeline = null, ?array $singing = null, bool $songFollows = false): ?array
     {
         $from = $singing !== null && $singing['inside'] ? min($singing['from'], $end - self::SONG_END_LEAD) : $end - self::SONG_END_LEAD;
         $after = array_values(array_filter($cues, static fn (array $cue): bool => $cue['start'] >= $from
@@ -4896,8 +4595,8 @@ class CueSafeExtractionPlan
                 return $cue;
             }
 
-            $inside = array_filter($levels['samples'], static fn (array $sample): bool => $sample['time'] >= $cue['start'] && $sample['time'] < $cue['end']);
-            $silent = array_filter($inside, static fn (array $sample): bool => $sample['rms'] < $levels['threshold']);
+            $inside = array_filter($levels->samples, static fn (array $sample): bool => $sample['time'] >= $cue['start'] && $sample['time'] < $cue['end']);
+            $silent = array_filter($inside, static fn (array $sample): bool => $sample['rms'] < $levels->threshold);
 
             if ($inside === [] || count($silent) / count($inside) < self::SILENT_CUE_SHARE) {
                 return $cue;
@@ -5050,32 +4749,31 @@ class CueSafeExtractionPlan
      * @template T of float|array{start: float, end: float}
      *
      * @param  \Closure(float): (T|null)  $find
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
      * @return T|null
      */
-    private function beforeMusicResumes(\Closure $find, array $levels, ?AudioTimeline $timeline, float $from, float $until, bool $requireSustainedReturn = false): float|array|null
+    private function beforeMusicResumes(\Closure $find, SoundLevels $levels, ?AudioTimeline $timeline, float $from, float $until, bool $requireSustainedReturn = false): float|array|null
     {
         while (($found = $find($from)) !== null) {
             $at = is_array($found) ? $found['start'] : $found;
             $back = null;
             $confirmed = false;
 
-            foreach ($levels['samples'] as $sample) {
+            foreach ($levels->samples as $sample) {
                 if ($sample['time'] <= $at) {
                     continue;
                 }
 
-                if ($sample['time'] >= $until || ($back !== null && $sample['rms'] < $levels['threshold'])) {
+                if ($sample['time'] >= $until || ($back !== null && $sample['rms'] < $levels->threshold)) {
                     break;
                 }
 
-                if ($sample['rms'] < $levels['threshold']) {
+                if ($sample['rms'] < $levels->threshold) {
                     continue;
                 }
 
                 $back ??= $sample['time'];
 
-                if (! $requireSustainedReturn || self::SONG_END_SILENCE_SECONDS - 0.0001 <= $sample['time'] - $back) {
+                if (! $requireSustainedReturn || SoundLevels::SONG_END_SILENCE_SECONDS - 0.0001 <= $sample['time'] - $back) {
                     $confirmed = true;
 
                     break;
@@ -5155,44 +4853,6 @@ class CueSafeExtractionPlan
     }
 
     /**
-     * The first quiet between phrases after the last sound, before the bound: where an unresolved
-     * song end sits.
-     *
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
-     * @return array{start: float, end: float}|null
-     */
-    private function firstQuiet(array $levels, float $from, float $until, float $seconds = self::SONG_END_QUIET_SECONDS): ?array
-    {
-        $runStart = null;
-        $previous = null;
-
-        foreach ($levels['samples'] as $sample) {
-            if ($sample['time'] < $from) {
-                continue;
-            }
-
-            if ($sample['time'] > $until) {
-                break;
-            }
-
-            if ($sample['rms'] < $levels['threshold']) {
-                $runStart ??= $sample['time'];
-            } elseif ($runStart !== null) {
-                if ($previous - $runStart >= $seconds - 0.0001) {
-                    return ['start' => $runStart, 'end' => $previous];
-                }
-
-                $runStart = null;
-            }
-
-            $previous = $sample['time'];
-        }
-
-        return $runStart !== null && $previous - $runStart >= $seconds - 0.0001
-            ? ['start' => $runStart, 'end' => $previous] : null;
-    }
-
-    /**
      * The last gap no heard word sounds in, between the last sound and the bound.
      *
      * @param  list<array{start: float, end: float, word: string, window_start: float}>  $words  In time order
@@ -5259,67 +4919,6 @@ class CueSafeExtractionPlan
     private function plain(array $word): array
     {
         return ['start' => $word['start'], 'end' => $word['end'], 'word' => $word['word']];
-    }
-
-    /**
-     * Where the first second of silence after the last sound starts, plus a short tail, or null.
-     *
-     * @param  array{samples: list<array{time: float, rms: float}>, threshold: float}  $levels
-     */
-    private function silenceOnset(array $levels, float $from, float $until): ?float
-    {
-        $runStart = null;
-
-        foreach ($levels['samples'] as $sample) {
-            if ($sample['time'] < $from) {
-                continue;
-            }
-
-            if ($sample['rms'] >= $levels['threshold']) {
-                $runStart = null;
-
-                continue;
-            }
-
-            $runStart ??= $sample['time'];
-
-            if ($runStart >= $until) {
-                return null;
-            }
-
-            if (self::SONG_END_SILENCE_SECONDS - 0.0001 <= $sample['time'] - $runStart) {
-                return $runStart + self::SONG_END_SILENCE_TAIL;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * The run's sound levels and the threshold its silence is measured against, as
-     * {@see SongSpeechEdges} reads them, or null when the run has no level log.
-     *
-     * @return array{samples: list<array{time: float, rms: float}>, threshold: float}|null
-     */
-    private function levels(MediaProcessingLog $log): ?array
-    {
-        return app(OutputEdgeDecodeWindow::class)->levels($log);
-    }
-
-    /** The run's classifier timeline, or null when it has none or it cannot be read. */
-    private function timeline(MediaProcessingLog $log): ?AudioTimeline
-    {
-        $path = $log->audio_timeline_path;
-
-        if (! is_string($path) || $path === '') {
-            return null;
-        }
-
-        try {
-            return AudioTimeline::fromJson((string) Storage::disk(ServiceArtifactDisk::for($path))->get($path));
-        } catch (Throwable) {
-            return null;
-        }
     }
 
     /**
@@ -5750,7 +5349,7 @@ class CueSafeExtractionPlan
      * @param  array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}  $decision
      * @return array{time: float, chosen_pause: array{start: float, end: float}, word_before: array{start: float, end: float, word: string}|null, word_after: array{start: float, end: float, word: string}|null, candidate_anchors?: list<array{start: float, end: float, word: string}>}
      */
-    private function openedOnStraddledInvitation(MediaProcessingLog $log, array $words, array $window, float $original, array $decision): array
+    private function openedOnStraddledInvitation(OutputEdgeEvidence $evidence, array $words, array $window, float $original, array $decision): array
     {
         if (isset($decision['candidate_anchors'])) {
             return $decision;
@@ -5784,7 +5383,7 @@ class CueSafeExtractionPlan
             return $decision;
         }
 
-        $timeline = $this->timeline($log);
+        $timeline = $evidence->timeline();
 
         if ($timeline === null || $timeline->musicShare($from, $original) >= 0.5) {
             return $decision;
@@ -5813,27 +5412,27 @@ class CueSafeExtractionPlan
      * @param  array<string, mixed>  $decision
      * @return array<string, mixed>
      */
-    private function onToSentenceStop(MediaProcessingLog $log, array $cues, array $words, float $original, array $decision): array
+    private function onToSentenceStop(OutputEdgeEvidence $evidence, array $cues, array $words, float $original, array $decision): array
     {
         // A sentence still running where the sermon starts is the sermon's, which opens there: 1204's
         // reading ran 12 s on, through "So we turn to this second letter…" (operator, 12-05).
-        if ($this->sermonStartsAt($log, $original)) {
+        if ($this->sermonStartsAt($evidence, $original)) {
             return $decision;
         }
-        $continued = $this->sentenceStopAfter($log, $cues, $words, $original, $decision);
+        $continued = $this->sentenceStopAfter($evidence, $cues, $words, $original, $decision);
         if ($continued === $decision) {
             return $decision;
         }
         // Words heard over music past the cut are lyrics, not the speaker's sentence (982 §1060).
-        $timeline = $this->timeline($log);
+        $timeline = $evidence->timeline();
 
         return $timeline !== null && $timeline->musicShare((float) $decision['time'], (float) $continued['time']) >= 0.5 ? $decision : $continued;
     }
 
-    private function sermonStartsAt(MediaProcessingLog $log, float $time): bool
+    private function sermonStartsAt(OutputEdgeEvidence $evidence, float $time): bool
     {
-        return $log->serviceSections()->where('section_type', ServiceSectionType::Sermon->value)
-            ->whereBetween('start_time', [$time - 0.001, $time + 0.001])->exists();
+        return $evidence->sections()->contains(static fn (ServiceSection $section): bool => $section->section_type === ServiceSectionType::Sermon
+            && (float) $section->start_time >= $time - 0.001 && (float) $section->start_time <= $time + 0.001);
     }
 
     /**
@@ -5842,7 +5441,7 @@ class CueSafeExtractionPlan
      * @param  array<string, mixed>  $decision
      * @return array<string, mixed>
      */
-    private function sentenceStopAfter(MediaProcessingLog $log, array $cues, array $words, float $original, array $decision): array
+    private function sentenceStopAfter(OutputEdgeEvidence $evidence, array $cues, array $words, float $original, array $decision): array
     {
         $before = $decision['word_before'] ?? null;
         $after = $decision['word_after'] ?? null;
@@ -5879,12 +5478,11 @@ class CueSafeExtractionPlan
         }
         $bound = (float) $closing['end'] + self::CUE_BOUNDARY_TOLERANCE;
 
-        $evidence = app(OutputEdgeWordTimings::class);
-        $window = $evidence->window($cues, $original, $log->duration, $log);
+        $window = $evidence->wideWindow($cues, $original);
         $wide = [];
         if ($window !== null && isset($window['window_rule'])) {
             try {
-                $wide = $evidence->read($log, $window)['words'];
+                $wide = $evidence->decode($window)['words'];
             } catch (OutputEdgeTimingsMissing) {
                 $wide = [];
             }
@@ -5965,7 +5563,7 @@ class CueSafeExtractionPlan
      * @param  array<string, mixed>  $decision
      * @return array<string, mixed>
      */
-    private function afterDroppedSentence(MediaProcessingLog $log, array $cues, float $original, array $decision): array
+    private function afterDroppedSentence(OutputEdgeEvidence $evidence, array $cues, float $original, array $decision): array
     {
         $before = $decision['word_before'] ?? null;
         $cut = (float) $decision['time'];
@@ -5980,13 +5578,12 @@ class CueSafeExtractionPlan
             return $decision;
         }
 
-        $evidence = app(OutputEdgeWordTimings::class);
-        $window = $evidence->window($cues, $original, $log->duration, $log);
+        $window = $evidence->wideWindow($cues, $original);
         if ($window === null || ! isset($window['window_rule'])) {
             return $decision;
         }
         try {
-            $wide = $evidence->read($log, $window)['words'];
+            $wide = $evidence->decode($window)['words'];
         } catch (OutputEdgeTimingsMissing) {
             return $decision;
         }

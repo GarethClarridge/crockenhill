@@ -15,6 +15,7 @@ use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DeadFeedExcision;
 use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeDecodeWindow;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeEvidence;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
@@ -257,7 +258,7 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         $timings->shouldReceive('cues')->andReturn($cues);
         $this->app->instance(OutputEdgeWordTimings::class, $timings);
         $this->app->instance(OutputEdgeDecodeWindow::class, $decodeWindows);
-        $planned = app(DependentSongOpening::class)->window($run, $cues, 100.0);
+        $planned = app(DependentSongOpening::class)->window(OutputEdgeEvidence::of($run), $cues, 100.0);
         self::assertNotNull($planned, 'The plan reviewed the cut at 100.0, where a linking announcement opens the song.');
         $cutPlans = Mockery::mock(CueSafeExtractionPlan::class);
         $cutPlans->shouldReceive('spokenEndsBesideSongs', 'songEndSpeechEdges')->andReturn([]);

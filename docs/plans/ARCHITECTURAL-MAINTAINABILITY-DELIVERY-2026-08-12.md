@@ -1130,6 +1130,9 @@ characterised by five tests in `SongEndEdgesTest`.
 `insert`, `update` or `delete`; snapshot unchanged; a replay of the corpus with the transaction
 guard still on commits nothing and its binlog check is clean.
 
+**Done 24 December 2026.** Recording a sermon's composition is now its own call; planning issues no
+insert, update or delete.
+
 ### AM15.2 — Evidence loaded once
 
 **Size: L. Touches every rule's inputs, none of its logic.**
@@ -1157,6 +1160,16 @@ guard still on commits nothing and its binlog check is clean.
 
 **Acceptance:** fixture snapshot and corpus baseline unchanged; no `app()` call or query remains
 inside a rule; ruled-endings time recorded before and after.
+
+**Done 24 December 2026; the corpus replay is still to come, at the end of AM15.** `OutputEdgeEvidence`
+reads a run once per plan and `SoundLevels` holds the level helpers. `OutputEdgeEvidenceTest` fails if
+the planner, a song-edge rule or anything in `OutputEdges/` reads the database or storage for itself.
+The planner still looks up its collaborating rules with `app()`: that finds code, not evidence. The
+ruled-endings set took 1:53 before its songs, talks and readings were planned from one reading, and 1:25
+after. Each capture's run is still rebuilt in the database, because the sermon's plan is composed from it.
+
+A candidate transcript is still not used by the K16 question, a talk's opening trim or the plan of the
+song before a dip. That is how it was, and `recordedCues()` and `onRecordedTranscript()` now say so.
 
 ### AM15.3 — Typed decisions and one way to amend the audit
 

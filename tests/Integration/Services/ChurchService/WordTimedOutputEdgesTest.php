@@ -16,6 +16,7 @@ use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SongEndSpeechOnset;
@@ -612,7 +613,7 @@ class WordTimedOutputEdgesTest extends TestCase
         foreach (explode(' ', $decoded) as $i => $word) {
             $words[] = ['start' => 100.0 + $i * 0.2, 'end' => 100.2 + $i * 0.2, 'word' => $word];
         }
-        $window = app(DependentSongOpening::class)->window($log, [$cue], 100.2);
+        $window = app(DependentSongOpening::class)->window(OutputEdgeEvidence::of($log), [$cue], 100.2);
         if ($bankFollowOn && $window !== null) {
             $evidence = app(OutputEdgeWordTimings::class);
             $identity = $evidence->identity($log, $window);

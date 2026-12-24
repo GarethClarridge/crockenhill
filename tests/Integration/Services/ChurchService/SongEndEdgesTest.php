@@ -13,6 +13,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\SongEndOutro;
@@ -2197,7 +2198,7 @@ class SongEndEdgesTest extends TestCase
                 $this->addToAssertionCount(1);
             }
         }
-        $this->assertNull(app(SongEndSpeechOnset::class)->onset($log, $cut, AudioTimeline::fromJson(Storage::disk('local')->get('service-transcripts/song-end.classes.json'))));
+        $this->assertNull(app(SongEndSpeechOnset::class)->onset(OutputEdgeEvidence::of($log), $cut, AudioTimeline::fromJson(Storage::disk('local')->get('service-transcripts/song-end.classes.json'))));
         $plan = app(CueSafeExtractionPlan::class)->forSection($section);
         $this->assertSame('song_end_speech', $this->endEdge($plan)['reason']);
         $this->assertEqualsWithDelta($cut, $plan['segments'][0]['end_time'], 0.001);

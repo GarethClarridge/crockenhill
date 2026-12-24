@@ -6,14 +6,20 @@ namespace Tests\Support;
 
 use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
+use App\Models\ServiceSection;
+use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Integration\Services\ChurchService\RuledEndingsRegressionTest;
 
 abstract class RuledEndingsShardTestCase extends RuledEndingsTestCase
 {
     protected const SHARD = 0;
 
     private string $captureName = '';
+
+    private ?OutputEdgeEvidence $evidence = null;
 
     /** @return array<string, array{string}> */
     public static function fixtures(): array
@@ -29,6 +35,24 @@ abstract class RuledEndingsShardTestCase extends RuledEndingsTestCase
         $this->captureName = basename($path, '.json.gz');
 
         $this->checkCapture($capture);
+    }
+
+    /**
+     * Every song, talk and reading of a capture is planned from one reading of its evidence. The sermon still goes through
+     * the resolver, which composes it from the rebuilt run; {@see RuledEndingsRegressionTest} plans sections that way too.
+     *
+     * @return array<string, mixed>
+     */
+    protected function planForRuling(MediaProcessingLog $log, ?int $sectionId): array
+    {
+        if ($sectionId === null) {
+            return parent::planForRuling($log, null);
+        }
+
+        $this->evidence ??= OutputEdgeEvidence::of($log->fresh() ?? $log);
+        $section = $this->evidence->sections()->firstOrFail(static fn (ServiceSection $section): bool => $section->id === $sectionId);
+
+        return app(CueSafeExtractionPlan::class)->forSection($section, evidence: $this->evidence);
     }
 
     protected function afterRulings(MediaProcessingLog $log): void

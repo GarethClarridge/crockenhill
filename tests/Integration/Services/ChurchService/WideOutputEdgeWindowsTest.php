@@ -11,6 +11,7 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeDecodeWindow;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SpokenEdgeSentenceCheck;
@@ -31,7 +32,7 @@ class WideOutputEdgeWindowsTest extends TestCase
     {
         $log = MediaProcessingLog::factory()->make(['duration' => $duration, 'rms_log_path' => null]);
 
-        $window = app(DependentSongOpening::class)->window($log, $cues, 100.0);
+        $window = app(DependentSongOpening::class)->window(OutputEdgeEvidence::of($log), $cues, 100.0);
 
         if ($expectedEnd === null) {
             $this->assertNull($window);

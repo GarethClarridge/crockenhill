@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Services\ChurchService;
 
 use App\Exceptions\OutputEdgeTimingsMissing;
-use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\Media\Audio\AudioTimeline;
 
 /**
@@ -46,19 +46,18 @@ class SongTailLastLyric
     /**
      * @return array{time: float, fade_out: float, last_lyric: array{word: string, end: float, next_start: float}}|null
      */
-    public function protect(MediaProcessingLog $log, float $end, float $cut, float $fadeOut, ?string $lyrics, ?string $nextLine, ?AudioTimeline $timeline, float $start): ?array
+    public function protect(OutputEdgeEvidence $evidence, float $end, float $cut, float $fadeOut, ?string $lyrics, ?string $nextLine, ?AudioTimeline $timeline, float $start): ?array
     {
         if ($lyrics === null || trim($lyrics) === '' || $timeline === null) {
             return null;
         }
 
-        $evidence = app(OutputEdgeWordTimings::class);
-        $windows = app(SongTailSpeechOnset::class)->windows($end, $log->duration);
+        $windows = app(SongTailSpeechOnset::class)->windows($end, $evidence->duration);
         $words = [];
 
         try {
             foreach ($windows as $name => $window) {
-                $words[$name] = $evidence->read($log, $window)['words'];
+                $words[$name] = $evidence->decode($window)['words'];
             }
         } catch (OutputEdgeTimingsMissing) {
             return null;
@@ -83,17 +82,16 @@ class SongTailLastLyric
      * smeared word with no length of its own counts by where it sits (1959's "be our stronghold and our rock",
      * replay 12-12, which a 15.7 s removal would have taken out of a silence end).
      */
-    public function singsBetween(MediaProcessingLog $log, float $end, float $from, float $to, ?string $lyrics): bool
+    public function singsBetween(OutputEdgeEvidence $evidence, float $end, float $from, float $to, ?string $lyrics): bool
     {
         if ($lyrics === null || trim($lyrics) === '') {
             return false;
         }
         $phrases = $this->phrases($this->terms($lyrics));
-        $evidence = app(OutputEdgeWordTimings::class);
 
         try {
-            foreach (app(SongTailSpeechOnset::class)->windows($end, $log->duration) as $window) {
-                if ($this->singsIn($phrases, $evidence->read($log, $window)['words'], $from, $to)) {
+            foreach (app(SongTailSpeechOnset::class)->windows($end, $evidence->duration) as $window) {
+                if ($this->singsIn($phrases, $evidence->decode($window)['words'], $from, $to)) {
                     return true;
                 }
             }

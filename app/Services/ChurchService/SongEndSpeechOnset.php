@@ -6,7 +6,7 @@ namespace App\Services\ChurchService;
 
 use App\Contracts\ServiceTranscriptionInterface;
 use App\Exceptions\OutputEdgeTimingsMissing;
-use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\Media\Audio\AudioTimeline;
 
 /**
@@ -80,9 +80,9 @@ class SongEndSpeechOnset
      * The song's later cut, from the banked decodes; null when the rule does not apply or a decode
      * is not banked, which leaves the planned cut.
      */
-    public function cut(MediaProcessingLog $log, float $cut, ?AudioTimeline $timeline): ?float
+    public function cut(OutputEdgeEvidence $evidence, float $cut, ?AudioTimeline $timeline): ?float
     {
-        $onset = $this->onset($log, $cut, $timeline);
+        $onset = $this->onset($evidence, $cut, $timeline);
 
         return $onset === null ? null : $onset - self::LEAD;
     }
@@ -91,24 +91,23 @@ class SongEndSpeechOnset
      * Where the speech's first agreed word starts, from the banked decodes; null when the rule does
      * not apply or a decode is not banked.
      */
-    public function onset(MediaProcessingLog $log, float $cut, ?AudioTimeline $timeline): ?float
+    public function onset(OutputEdgeEvidence $evidence, float $cut, ?AudioTimeline $timeline): ?float
     {
         if ($timeline === null) {
             return null;
         }
 
-        $evidence = app(OutputEdgeWordTimings::class);
         $words = [];
 
         try {
-            foreach ($this->windows($cut, $log->duration) as $name => $window) {
-                $words[$name] = $evidence->read($log, $window)['tokens'];
+            foreach ($this->windows($cut, $evidence->duration) as $name => $window) {
+                $words[$name] = $evidence->decode($window)['tokens'];
             }
         } catch (OutputEdgeTimingsMissing) {
             return null;
         }
 
-        return $this->onsetFrom($words, $cut, $timeline, $log->duration);
+        return $this->onsetFrom($words, $cut, $timeline, $evidence->duration);
     }
 
     /**
