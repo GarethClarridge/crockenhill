@@ -120,6 +120,7 @@ class PodcastFeedTest extends TestCase
             '<itunes:new-feed-url>'.url('/christ/talks/morning/feed').'</itunes:new-feed-url>',
             $content,
         );
+        $this->assertSame(1, substr_count($content, '<itunes:new-feed-url>'));
     }
 
     #[Test]
