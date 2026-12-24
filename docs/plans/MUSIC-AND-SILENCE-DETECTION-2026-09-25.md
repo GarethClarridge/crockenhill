@@ -98,7 +98,7 @@ database holds today.
 ## 3. Rulings in force
 
 - Build before the freeze (operator, 2026-09-25).
-- **No historic-only pipeline behaviour** (operator, 2026-09-25): the historic work exists to
+- **No historic-only pipeline behaviour** (operator, 2026-09-25; strengthened 2026-12-24 by register G30): the historic work exists to
   improve routine processing. The classifier and the rules run in every pipeline that runs
   `DetectServiceStructure`. Historic-only *operator tooling* (backfill, re-run guard) is fine.
 - Holds follow content; rules **raise review flags or propose held sections**, never retype or

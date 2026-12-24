@@ -2,8 +2,10 @@
 
 **22 December 2026: start at [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22).** Every sermon and talk edge was listened to, the
 faults are fixed in code (live since 22 December, `9b9dc9cba`), and better source files are built for 54 services.
-Nothing has been re-cut or re-processed. **Next is a trial of six services; the operator said not yet.** A review on
-23 December lists what to settle around it: §4.9 part 6. That trial is not the six services published on 21 December.
+Nothing has been re-cut or re-processed. A trial of six services comes before the batch; the operator said not yet.
+That trial is not the six services published on 21 December.
+**Next, from 24 December:** the whole cut-planner tidy-up ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31), then five new services with nothing
+published (R24). The full order is in §4.9 part 6. Fixes go into the code weekly services use (register G30).
 
 **21 December 2026.** The local processing round closed on 9 December. Six automatic evening
 services are now published on production. Exact audit passed 6/6. Keep 703 out pending real
@@ -203,10 +205,9 @@ these 57 plus 60 outside historic operations. Do not add the two lists together.
 §4.1a is the pre-freeze sequence; §4.1b separates remaining repairs from post-round verification.
 The outcome-review follow-up in §4.1c informs that work without making a broad architecture
 refactor a new prerequisite. The cut-planner refactor from the 11-11 code review is
-[architecture AM15](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am15--cut-planner-ordered-typed-rules-over-evidence-loaded-once):
-only its test-only plan snapshot (AM15.0) may land before the freeze, and the rest follows the
-round. §4.1e proposes speaker-identification repair and a bounded proposal
-pass before the next run; execution and re-enabling remain undecided. §4.1f (11-10) orders all of
+[architecture AM15](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am15--cut-planner-ordered-typed-rules-over-evidence-loaded-once).
+The round has closed, and the refactor is the next coding job, before the re-cut batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), G31). §4.1e proposed
+speaker-identification repair and a bounded proposal pass; the last round then ran with identification on (P14). §4.1f (11-10) orders all of
 this so that the next round can be the last corpus-wide one. Preserve accepted limitations
 and specific operator rulings.
 
@@ -506,7 +507,7 @@ below has already been implemented. Broader orchestration work stays with archit
 | Competing boundaries (E27) | Exercise speech over a musical introduction and speech over an outro using actual rendered transitions. Compare with named rulings, preserve complete content, and report compromises; do not claim a fade removes speech selectively. | This plan / edge planning; audit owns audible acceptance |
 | Generalisation and operator effort (D24/Q15) | Report source-first completeness and unflagged errors on fresh recordings alongside questions/review minutes per service. Preserve the distinction between known-case regression evidence and independent evaluation. | Post-round audit §0 |
 | Bounded repeated work (G8) | Full corpus comparison yields explicit reuse/reprocess/unassessable dispositions and affected stages. A round names the defect classes/evidence gaps it addresses and its stopping condition; unchanged valid evidence is reused. | Round runbook §6; audit stopping rule |
-| Independent outputs (G12) | Characterise sermon enrichment failures delaying song preparation; propose the smallest orchestration change that isolates outputs while preserving shared provenance, retries, custody and per-output publication checks. | Architectural maintainability AM8, at its existing gate |
+| Independent outputs (G12) | Characterise sermon enrichment failures delaying song preparation; propose the smallest orchestration change that isolates outputs while preserving shared provenance, retries, custody and per-output publication checks. **One case found 12-24:** a service with no sermon never gets clips of its songs and talks. That is fixed separately and sooner, in [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505). | Architectural maintainability AM8, at its existing gate |
 
 **K21 banked-vote inventory (2026-11-10).** Checked the 450 non-excluded historic runs in the
 11-07 replay membership against the current question identities. The edge-preparation and cut
@@ -2585,7 +2586,7 @@ Steps, in order:
      (automatic, never joins the library). 48 stayed unnamed (35 written names the voice does not
      back, 12 no evidence, 1 conflict). Undo files in `storage/scratch/speaker-naming-20261125/`.
    - **Weekly:** `IdentifySpeaker` embeds the sermon and applies the rule; `enforce` writes a named
-     verdict, `shadow` only records it. Talks go through `TalkSpeakerService` to the same rule, with
+     verdict, `shadow` only records it (`shadow` is to be deleted: G32, 12-24). Talks go through `TalkSpeakerService` to the same rule, with
      embeddings on `speaker_embeddings.service_section_id`.
    - **Written names are not collected weekly:** `speakers:extract-names` is still a command only.
    - **Talks:** a section with no cut of its own is heard in its time window of the run's service
@@ -3144,8 +3145,11 @@ in the [record](../archived-plans/HISTORIC-VIDEO-EXECUTION-RECORD-THROUGH-2026-1
   held-sermon recuts and talk–reading answers. Carry Q1's shared review-question/consequence pattern,
   durable answers and common publication predicate; talks stay ask-only. Verify implementation before
   assuming the old “not built” status still holds.
-- [ ] Land architecture AM15 (cut planner) between the last round's close and the take-over check
-  below, if AM-D5 is answered that way, so the check runs on the planner weekly will use. AM15
+- [ ] Give weekly runs the protections that only historic runs have now ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504)): wait for the sermon video to be stored, keep
+  a failed run's recording, and report a silent one. Read from code on 12-24, not reproduced on a weekly run. Register G30.
+- [ ] Make clips for a service that has no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)). Weekly takes the same path, so a carol service would lose them.
+- [ ] Land architecture AM15 (cut planner, [#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) before the re-cut batch (G31), so that the batch tests it and the take-over check
+  below runs on the planner weekly will use. AM15
   changes no cut; its acceptance is the round's recorded cuts replayed unchanged.
 - [ ] Run the services recorded from 2026-08-30 through the production weekly path at take-over (R16, §4.1f W17; a few run earlier under R24), measuring time,
   CPU and cost, with all questions answerable and outputs accepted under the audit procedure.
@@ -3445,6 +3449,8 @@ its finished file before cutting. Per-run detail is in
 `BATCH-PLAN.md`, `batch-notes.md` and `HANDOVER.md` in `storage/scratch/edge-fixes-20261222/`.
 
 - [x] Fix the faults; build and check the sources.
+- [ ] Make clips for services with no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)) before the batch, so that none is processed twice. Of the runs on this Mac, 978 and 1144
+  have songs or talks and no sermon. Group F is a carol service, so it may be a third.
 - [ ] Operator's go for the trial and its spend.
 - [ ] Importer dry run on `manifest-draft.json`, on the operator's go. It has never been run.
 - [ ] Save the old runs' titles, speaker names and review answers, **and build a way to put them back**.
@@ -3513,18 +3519,20 @@ or listening. **Verdict: close to ready for the trial of six, not for the whole 
 | Production has not run today's pipeline on a whole service, or timed one. | Its 18 completed whole services are all older; the last was on 1 March 2026. One CPU and 1,968 MiB; the voice library is empty ([#1456](https://github.com/GarethClarridge/crockenhill/issues/1456)); email is refused ([#1437](https://github.com/GarethClarridge/crockenhill/issues/1437)) | [#1409](https://github.com/GarethClarridge/crockenhill/issues/1409) |
 | 223 of the 456 current historic runs are stopped or have a flagged section. | 57 failed. Many flags clear by machine, so this is not a count of questions | §4.8, [#1407](https://github.com/GarethClarridge/crockenhill/issues/1407) |
 
-**Proposed order. Only G28, R23 and R24 (step 3) are decided:**
+**Order. G28, G30, G31 (steps 2, 3 and 5), R23 and R24 (step 3) are decided; the rest is proposed:**
 
 1. **Copied and checked 12-24.** The recordings are in `/Volumes/Sonnics/ChurchPC-Dec2026/` ("New recordings", below). Still missing: some
    services the operator is not sure exist. Delete nothing from the laptop or USB drive until someone has looked there.
-2. **Next, in its own session.** Land AM15.0 and AM15.1 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)). Any `app/` change gives
-   `CodeRevision` a new value and voids evidence bound to the old one, so finish code changes before the batch.
+2. **Next, in its own session.** Land all of AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), AM15.0 first, each step proved by an exact replay. Each stands alone, so
+   if one stalls the batch can go after the last finished one. Any `app/` change gives
+   `CodeRevision` a new value and voids evidence bound to the old one, so finish code changes before the batch. The batch
+   also needs [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505). [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) is for weekly services and must land before they restart; [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) and the rest of [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507) can wait until after
+   the batch.
 3. Run a few unseen services with nothing published, and listen. **Agreed 12-24 (R24).** The five proposed are below. The operator has not
    yet said yes to the list or to starting. Run them after step 2, so they also test the tidied planner.
 4. Listen to a sample of songs, and build the check on finished cuts.
 5. Build and prove the carry-over of hand decisions on 1132, then the trial of six, then the price, then the batch.
-6. Do the rest of AM15 after the batch, before weekly restarts (AM-D5, not answered).
-7. Time one whole service on production before weekly restarts.
+6. Time one whole service on production before weekly restarts.
 
 **New recordings (checked 12-24).** 32 GB, one folder a date, with the OpenLP service files. All 24 recordings over 100 MB were read to the
 end with no errors. Lengths and sound levels were measured; nobody has listened to them.

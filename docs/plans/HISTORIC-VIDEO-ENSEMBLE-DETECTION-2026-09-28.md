@@ -50,7 +50,7 @@ cannot be replaced by additional text-model votes.
 | Introduction and ending-selector blind spots | Video §4.1b/§4.1c: K20's known 1301 miss and K21's measured replacement; preserve counterexamples and existing rulings. |
 | Stable replay and local corrections | Video §4.1a/§4.6 and audit controlled-variation lane: re-score current rulings, preserve identities, and verify changes reach only their dependencies. Older “finish the loop” instructions are not evidence it remains unbuilt. |
 | Degraded draws, worker isolation and partial failure | Reconcile the original specification's promises with current regression/worker evidence before claiming them verified. Audit §7 owns the recovery/evaluation obligation; do not reimplement already-built machinery from the archive. |
-| Runtime Shadow / offline evaluation ownership | Architecture AM-D4/AM10 at its existing gate. The old Q6 recommendation is historical, not a new deletion instruction. |
+| Runtime Shadow / offline evaluation ownership | Architecture AM10.1. Runtime Shadow is to be deleted (register G32, 24 December, [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507)); offline evaluation stays. |
 
 Application and acceptance remain with the [video worklist](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md)
 and [audit](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md). Weekly processing stays paused until

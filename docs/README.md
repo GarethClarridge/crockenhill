@@ -41,7 +41,8 @@ Rules for using this folder, written for AI agents as much as humans:
   saying what superseded them — or are simply deleted (git history is the real archive).
   Point-in-time review/audit reports should be deleted once their findings are in GitHub
   issues or a plan.
-- Plans outside the historic import were checked against the code **2026-12-22**.
+- Plans outside the historic import were checked against the code **2026-12-22**. The historic and architecture plans, the
+  rulings register and the plans index were brought up to date **2026-12-24**.
   The plans index was last comprehensively reconciled **2026-08-24**;
   the media worklists and recorded outstanding work were reconciled **2026-11-06**, with completed
   execution/implementation narratives archived (no fresh production/corpus census). The broader docs cleanup

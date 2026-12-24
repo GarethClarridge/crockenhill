@@ -6,6 +6,9 @@
 > stand (1.1 ordinals, 2.1 for admin, 2.4 nav-link extraction, 3.1 prose rail) and which are
 > replaced or dropped. Read that table before starting any phase here.
 
+> **Since then:** the ordinal fix (1.1) was built on 2026-12-23 ([#1370](https://github.com/GarethClarridge/crockenhill/issues/1370)); its repair of stored titles is
+> [production action 17](PROD-ACTIONS-PENDING.md). Nothing else here has started.
+>
 > **Comprehensive reconciliation (2026-08-12): approved and still not started.** The defects and
 > live-code targets remain present: the ordinal title path, broken Lato bold declaration,
 > synthesised Oswald weight, `featureOutline`, mixed gray/slate ramp, centred prose and stale guide

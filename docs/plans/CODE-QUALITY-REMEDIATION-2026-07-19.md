@@ -361,9 +361,9 @@ needed only before the final config flip:
 2. **Session 2 — Livewire + read path**: typed URL-bound properties in `BrowseSongs` (~14) and
    siblings; `SermonRepository` pluck generics; `PodcastFeedService`; `SermonApiController`.
 3. **Session 3 — external payload boundaries**: `GoogleCalendarSyncService` full typing (delete
-   the 12 ignores WP2.7 annotated); `ApiBibleClient`; `StructureEvaluateCommand` (44) and
-   `StructureShadowReportCommand` (34) — these two **stay** (successor regression mechanism per
-   the remainder plan) so they must be typed, mostly `config()`/JSON casts.
+   the 12 ignores WP2.7 annotated); `ApiBibleClient`; `StructureEvaluateCommand` (44), which **stays** (successor regression mechanism
+   per the remainder plan) so it must be typed, mostly `config()`/JSON casts. Leave out
+   `StructureShadowReportCommand` (34): it is to be deleted ([#1507](https://github.com/GarethClarridge/crockenhill/issues/1507)).
 4. **Session 4 — media-services remainder + the flip**: whatever survives in
    `app/Services/Media/**` post-R10/R11 (ffmpeg param casts, `file_exists` on mixed, etc.);
    then set `level: 9` in `phpstan.neon`, run `vendor/bin/sail composer phpstan` → must be 0,

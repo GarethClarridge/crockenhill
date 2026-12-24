@@ -7,6 +7,10 @@
 >
 > **22 December.** The edge listening audit is done and better source files are built for 54 morning
 > services. The re-cut batch is waiting for the operator: [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22).
+>
+> **24 December.** The operator ruled that the import is only an orchestration of the weekly logic (register G30). A review of
+> the processing code found that it has drifted from that: [§0.3](#03-design-rule-bulk-is-only-orchestration) and [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503).
+> The order of work before the batch is in video plan §4.9 part 6.
 
 > **Status (2026-08-14): plan of record for the whole historic-import programme.** This plan
 > supersedes the executable content of the three prior authorities, now archived:
@@ -67,6 +71,15 @@ segmentation, transcription, structure detection, song matching, sermon extracti
 thumbnailing or review. `HistoricVideoImporter` already calls `UnifiedMediaProcessor::process()`
 with type `livestream`, which reaches the same `ProcessingPipelineBuilder::buildLivestreamChainJobs()`
 used by the weekly upload. Preserve that seam; the corpus is meant to exercise it.
+
+**Ruled 24 December (register G30): "the historic import should just be an orchestration of the weekly logic. There should
+be as little separate logic as possible."** The entry point is shared, but the code behind it has drifted. That day 54 shared
+files used a class made for the import, and some protections covered historic runs only, so weekly was the weaker path: waiting for the
+sermon video, keeping a failed run's recording and reporting a silent one. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists the differences and which are fair.
+
+- Fix each one in the shared code by removing the historic check. Do not add a weekly version beside it.
+- Set what is fair (disk, queue, private results, alerts) once, when a run starts.
+- Do not rebuild tools that IC8 deletes.
 
 Do not add Horizon, a second batch framework, a new historic processing pipeline, or a general
 audit subsystem for this one-off. Prefer a small command fix and focused regression test. The
@@ -703,7 +716,7 @@ read its "applied" and "held" lines.
 7. [ ] **Prove weekly take-over** ([#1409](https://github.com/GarethClarridge/crockenhill/issues/1409)). Preserve originals from 30 August 2026 onward (those found are
    on Sonnics, with some services missing, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468); a few are tried first, R24). Resolve
    production actions 1–4, 9 and 10 in their stated order, including wrong recordings before
-   voice enrolment and shadow validation before enforcement. Verify actual provider, model
+   voice enrolment, and measuring the naming before it is switched on (G32). Verify actual provider, model
    migration and worker capacity (video §4.2, R21). **Check memory on the production server:**
    the denoiser peaked at 1,016 MiB RSS (container 1,234 MiB) on a 2,580 s part in the audio
    canary (audio plan §15.5, part 2b), and the server has 1,968 MiB and one CPU; PHP's
@@ -711,6 +724,8 @@ read its "applied" and "held" lines.
    production canary through ordinary upload, check completeness, errors, cost and review
    effort, then resume weekly and process the backlog oldest first. Complete IC8 only after
    confirming the retained single-run repair and recovery routes.
+   **Before the canary (added 24 December, G30):** give weekly runs the protections historic ones have ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504)), and make
+   clips when a service has no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)).
    *Done when* the canary passes and the weekly backlog is processed.
 
 #### Decisions, software and deferrals
@@ -1167,6 +1182,9 @@ for closeout, if the operator agrees to delete the three tests: `HistoricImportA
 test). `HistoricNormalOutputContract` and `HistoricNormalOutputServiceManifest` look unused but serve the permanent
 canary (§3.2), so keep them. `CutReviewEvidence` is used by `scripts/ruled-endings/capture.php`.
 
+**What G30 changes here (24 December).** [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) moves the better behaviour into the shared code first, so that IC8 only removes
+tools and checks. If IC8 ran first, protections that exist only for historic runs would be deleted with them.
+
 ### Legacy transcript follow-up (decided 2026-10-17)
 
 **Operator, 2026-10-17:** do it, and include the sermons that exist only on production. Plan it
@@ -1409,4 +1427,4 @@ canary/red-test suites, the public archive, the audit-report command, quarantine
 Disposable at closeout (name the trigger in every new addition, per the carried safety invariant):
 historic commands, staging guards/contexts, bundles and transfer, checkpoints/journal, ingress
 locks, release ledger, production guard. Do not grow the disposable surface except where an IC
-package requires it.
+package requires it. Under G30 nothing disposable may decide how a recording is processed (§0.3).

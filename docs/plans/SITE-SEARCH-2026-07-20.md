@@ -10,8 +10,8 @@
 > `/christ/sermons` redirects there. Read `/christ/sermons` below as `/christ/talks`.
 >
 > **Sequencing dependency:**
-> [architectural maintainability](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) **AM5 must
-> land before Delivery 1.** AM5 establishes the single server/reactive document-head contract
+> [architectural maintainability](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) **AM5 had to
+> land before Delivery 1; both were done on 2026-12-23.** AM5 establishes the single server/reactive document-head contract
 > (title, description, canonical, robots). Delivery 1 consumes that shared event for its `q`/robots
 > behaviour and **must not add a second metadata updater**; this plan owns search semantics, not
 > head management.

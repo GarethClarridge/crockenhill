@@ -1,6 +1,11 @@
 # Architectural Maintainability Delivery Plan
 
-> **Status (checked against the code 2026-12-22): partly delivered.** See [Progress](#progress).
+> **Status (checked against the code 2026-12-22; AM8–AM10 and AM15 on 2026-12-24): partly delivered.** See
+> [Progress](#progress).
+>
+> **24 December 2026.** The processing code was reviewed and its findings are in GitHub issues. The operator also ruled that the
+> historic import is only an orchestration of the weekly logic (register
+> [G30](HISTORIC-IMPORT-DECISIONS-2026-09-03.md#1-scope-and-governance), [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503)). Invariant 12 below holds later work to that.
 >
 > **Original scope (approved 2026-08-12).** Verified against
 > `ac1468b47` and the active plan set on 2026-08-12. Immediate safety packages AM1–AM5 and AM11 may
@@ -16,21 +21,17 @@
 >
 > **AM15 added 2026-11-11** (verified against `52906772a`): the cut planner that turns a service's
 > sections into talk and song outputs, from the code review the maintainer asked for that day.
-> AM15.0 is tests only and may land before the last corpus-wide round's freeze; AM15.1–AM15.7 wait
-> for that round to close (AM-D5). AM15 is not a prerequisite for the round
-> ([video plan §4.1](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#41-current-processing-work)).
-> It needs AM-D5 and AM-D6 from the maintainer.
+> The last corpus-wide round closed on 9 December. All of AM15 is the next coding job, before the re-cut batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471);
+> AM-D5, answered 24 December).
 >
-> **AM3 Delivery 1 landed on 2026-12-21 (`86aaca642`), before the first six-service apply, but logs
-> still do not outlast a release and scheduled command output is not captured.**
+> **AM3 Delivery 1 landed on 2026-12-21 (`86aaca642`), before the first six-service apply. Logs did not yet outlast a
+> release, and scheduled command output was not captured.**
 > Historic FR-D7 accepted rotating logs as the operation record in place of Sentry, so the rounds
 > need logs that last through a round and its review. The first round saved them by hand.
-> [Delivery 1b](#delivery-1b--keep-logs-through-a-release) is built (23 December, #1406) and must be
-> live before the next round.
+> [Delivery 1b](#delivery-1b--keep-logs-through-a-release) went live on 23 December (#1439). It is still to be shown on the host.
 >
-> **Human authority required:** the maintainer must decide original-recording retention (AM-D1), normal
-> rollback policy (AM-D2), the supported runtime matrix (AM-D3), and whether live Shadow mode remains useful
-> (AM-D4). Production restore, rotation, rollback and startup acceptance checks are operator-run. No
+> **Human authority required:** the maintainer must still decide original-recording retention (AM-D1,
+> [#1408](https://github.com/GarethClarridge/crockenhill/issues/1408)). Every other AM decision is answered or delivered. Production restore, rotation, rollback and startup acceptance checks are operator-run. No
 > production command is authorised by this plan.
 >
 > **No other dependency changes are authorised.** AM14d's removal of Axios and Alpine was approved on
@@ -45,15 +46,16 @@ listed have not started.
 | Package | State |
 |---|---|
 | AM2 | **Contradictions fixed.** The RMS subprocess limit (7,100 s) is below its job's timeout (7,200 s). Every overlap lock lasts longer than its job. `PipelineQueueSafetyTest` and `QueueRetryAfterInvariantTest` guard both. |
-| AM3 | **Delivery 1 landed 2026-12-21** (`86aaca642`). [Delivery 1b](#delivery-1b--keep-logs-through-a-release) must land before the second historic round; Delivery 2 is on hold. |
+| AM3 | **Delivery 1 landed 2026-12-21** (`86aaca642`). [Delivery 1b](#delivery-1b--keep-logs-through-a-release) went live 2026-12-23 (#1439); its proof on the host is owed. Delivery 2 is on hold. |
 | AM4a | **Delivered** ([#1429](https://github.com/GarethClarridge/crockenhill/issues/1429)). `MigrationSafetyTest` refuses new migrations that use app code, mix structure and data, or give no way back. It is a text check. |
 | AM4b | **Delivered by the [deployment plan](DEPLOYMENT-IMPROVEMENTS-2026-12-15.md) D5–D6.** Rollback accepts only recorded releases. The rehearsal is owed ([#1372](https://github.com/GarethClarridge/crockenhill/issues/1372)). |
 | AM5 | **Both deliveries built 2026-12-23** ([#1410](https://github.com/GarethClarridge/crockenhill/issues/1410)). Every title reaches the main layout raw, through `@push('title', $title)`, and is escaped there once. `App\Seo\DocumentHead` names the one event, `resources/js/document-head.js` is the one updater, and each listing sends its whole head once from `render()`. Site Search will use the same event. |
 | AM6 | **Built 2026-12-24** ([#1430](https://github.com/GarethClarridge/crockenhill/issues/1430)). `AdminLivewireComponentsUseTraitTest` records every action a browser can call as changing something or display only. It fails on an unrecorded action, on one that changes something without checking first, and if a non-admin can run one. |
+| AM8–AM10 | **Not started; reviewed 2026-12-24.** [AM8](#findings-of-the-24-december-review) lists what was found. The faults in retries and overlapping jobs are [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506), and the tidying is [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507). |
 | AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
 | AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. The image and CI share PHP 8.5 and Node 26, and `VersionMatrixTest` reports drift from the table in `docs/operations/production.md`. Still open: Caddy, MySQL and Redis float on major tags. |
 | AM14 | **Closed 2026-12-23.** The owner approved removing AM14d's two unused packages the same day. See [the decisions](#am14-decisions-2026-12-23-1435). |
-| AM15 | **Not started or scheduled.** The pipeline freeze that blocked it was lifted on 2026-12-22 (register G27). AM15.0's snapshot did not land before the last round, so it must come first. `CueSafeExtractionPlan.php` has grown to about 5,500 lines, so recount before starting. |
+| AM15 | **Not started. All of it is next** ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), before the re-cut batch (AM-D5). AM15.0's snapshot did not land before the last round, so it must come first. `CueSafeExtractionPlan.php` was 6,124 lines on 2026-12-24. |
 | EX-J | **Closed 2026-12-23.** R14 and R15 are done and the July plan is archived, so AM6 and AM14a no longer wait for it. |
 
 ## Outcome
@@ -127,6 +129,9 @@ Every implementation PR must state which invariant it makes true.
     one named step in a declared order. What a rule needs that is not yet gathered is reported, not
     guessed. Outputs may overlap (register E27, E28): each keeps its own edge, and what they share
     is the measurement, not the cut. AM15 owns this.
+12. **The historic import only orchestrates the weekly logic (register G30, added 2026-12-24):** shared code does not
+    ask whether a run is historic. The import sets the disk, queue, privacy and alerts when it starts a run. A fix is
+    made for every run. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists today's exceptions. The test it asks for, not yet written, will keep that list from growing.
 
 ## Maintainer decisions
 
@@ -138,8 +143,8 @@ default, not permission to assume an answer.
 | AM-D1 | Are original livestream uploads permanent source evidence, or a recoverability cache with finite retention? | Prefer a finite, explicit retention period after all expected derived assets pass audit, unless the church wants to fund durable private archive storage and tested restores | AM1 |
 | AM-D2 | What may the normal rollback workflow deploy? | Only the immediately previous successful release; anything older is a database/object restore procedure | AM4b |
 | AM-D3 | Which runtime/build matrix is supported? | PHP 8.4 remains the tested minimum/local runtime, PHP 8.5 the production runtime with production-image smoke coverage, and Node 22 the single frontend build version; pin exact Playwright package/image versions. **Answered 2026-12-23:** CI moves to PHP 8.5 now, local development stays on 8.4 until the historic import is finished, and Node 26 is the build version | AM12 |
-| AM-D4 | Is live production `ServiceStructureMode::Shadow` still used for model/prompt promotion? | Delete runtime Shadow if offline corpus evaluation has replaced it; otherwise retain it with an owner and a named reconsideration *event* (not a calendar date) | AM10 |
-| AM-D5 | When does the cut-planner refactor run relative to the last corpus-wide round (G13)? | AM15.0 (tests only) before the freeze. AM15.1–AM15.7 after the round closes and before weekly take-over, so the round runs on the code its rulings were heard on and weekly starts on the simpler planner | AM15.1–AM15.7 |
+| AM-D4 | Is live production `ServiceStructureMode::Shadow` still used for model/prompt promotion? | Delete runtime Shadow if offline corpus evaluation has replaced it; otherwise retain it with an owner and a named reconsideration *event* (not a calendar date). **Answered 2026-12-24: delete it, and the speaker-naming shadow mode too (register G32, [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507)).** | AM10 |
+| AM-D5 | When does the cut-planner refactor run relative to the last corpus-wide round (G13)? | AM15.0 (tests only) before the freeze. AM15.1–AM15.7 after the round closes and before weekly take-over, so the round runs on the code its rulings were heard on and weekly starts on the simpler planner. **Answered 2026-12-24: all of it before the re-cut batch, so that the batch tests it (register G31, [#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)).** | — |
 | AM-D6 | When the operator sets a song's end by ear, does the planner's fade and voice removal still apply? | Keep both, and refuse an end that falls outside the separated-audio window, through the existing refused-edge route. See AM15 "Operator-set song ends". **Answered 2026-11-11: adopted as recommended (register E31).** | The behaviour change only; AM15's refactor keeps whatever is current |
 
 Calendar partial failure has a plan default: one skipped upstream event makes the command return
@@ -161,20 +166,20 @@ a soak, observation window or waiting period that silently blocks everything dow
 | AM0 | Baseline, decisions and invariant test homes | S | — |
 | AM1 | Original recordings have archive/restore or finite-retention proof | L | AM-D1 |
 | AM2 | Queue/subprocess/overlap timing contradictions are impossible | M | — |
-| AM3 | Every production log stream has proved bounded rotation and outlasts a release | M | Delivery 1 landed 2026-12-21. **Delivery 1b (retention, scheduled command output) blocks the second historic round (FR-D7)** |
+| AM3 | Every production log stream has proved bounded rotation and outlasts a release | M | Delivery 1 landed 2026-12-21 and Delivery 1b 2026-12-23. **1b's proof on the host is owed before the second historic round (FR-D7)** |
 | AM4a | New migrations cannot couple to app code or silently mix DDL/DML | S | — |
 | AM4b | Normal rollback is schema-compatible by construction | L | AM-D2 |
 | AM5 | One SSR/reactive document-head contract | M | Before Site Search Delivery 1 |
 | AM6 | Admin side-effect authorisation is classified and executable | M | Prefer after R14 |
 | AM7 | One browser owner for upload progress/cancel/SSE | M | — |
-| AM8 | One terminal media-processing failure owner | L | G9, then before Sentry Delivery 2 |
+| AM8 | One terminal media-processing failure owner | L | G9, then before Sentry Delivery 2. [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) and [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505) are separate and sooner |
 | AM9 | Transcription and transcript storage are separate ports | M | Prefer after AM8; coordinate with code-quality WP2.5 |
-| AM10 | `DetectServiceStructure` is a queue adapter over a tested workflow | L | G9 + AM-D4 |
+| AM10 | `DetectServiceStructure` is a queue adapter over a tested workflow | L | G9. AM10.1, deleting Shadow, can go sooner |
 | AM11 | Calendar partial failure and overlap are visible | S | — |
 | AM12 | Runtime/build versions are explicit and enforced | M | AM-D3 |
 | AM13 | Container startup cost is independent of retained data size | M | AM3; preferably AM12 |
 | AM14 | Low-priority residue is deleted, fixed or explicitly kept | S slices | Per slice |
-| AM15 | The cut planner is ordered, typed rules over evidence loaded once, with no change to any cut | S + L slices | AM15.0: none. AM15.1–AM15.7: last corpus-wide round closed (AM-D5) |
+| AM15 | The cut planner is ordered, typed rules over evidence loaded once, with no change to any cut | S + L slices | None left. Land all of it before the re-cut batch (AM-D5, register G31) |
 | EX-H | Historic hooks/compatibility architecture retire | L | External G9/WP10 owner |
 | EX-J | July R13–R15 close and agent guidance is current | M | External July owner |
 
@@ -199,19 +204,20 @@ Historic readiness/rehearsal ─> production apply ─> G9
                                             ├─> WP10 / EX-H contraction
                                             ├─> AM8 single terminal owner ─> Sentry Delivery 2
                                             ├─> AM9 transcription/storage split
-                                            └─ AM-D4 ─> AM10 structure-job split
+                                            └─> AM10 structure-job split (AM10.1, deleting Shadow, can go sooner)
 
 AM7 upload ownership and independent AM14 slices may run when they do not overlap an active UI PR.
 
-AM15.0 plan snapshot (tests only) ─> last-round freeze ─> round closes
-                                                            └─ AM-D5 ─> AM15.1 read-only planning
-                                                                        ─> AM15.2 evidence loaded once
-                                                                        ─> AM15.3 typed decisions
-                                                                        ─> AM15.4 four edge planners
-                                                                        ─> AM15.5 one song-ending measurement
-                                                                        ─> AM15.6 declared evidence needs
-                                                                        ─> AM15.7 layer ownership
-                                                                        ─> weekly take-over check (video §4.2)
+AM15.0 plan snapshot (tests only)
+  ─> AM15.1 read-only planning
+  ─> AM15.2 evidence loaded once
+  ─> AM15.3 typed decisions
+  ─> AM15.4 four edge planners
+  ─> AM15.5 one song-ending measurement
+  ─> AM15.6 declared evidence needs
+  ─> AM15.7 layer ownership
+  ─> five new services (R24) ─> trial of six ─> re-cut batch (#1467)
+  ─> weekly take-over check (video §4.2)
 ```
 
 Do not combine infrastructure packages merely because they touch Docker/workflow files. AM3 changes
@@ -679,6 +685,23 @@ output/enrichment step cannot erase or misreport another accepted output. This i
 concern, not a reproduced production failure. Keep AM8's existing gate; it is not a new blanket
 prerequisite for the historic round or permission to resume weekly processing.
 
+#### Findings of the 24 December review
+
+From reading the code. Only the retry steps and the time limit were tested. Use this as the start of step 1's list.
+
+| Finding | Where it is fixed |
+|---|---|
+| Retry is a dead end at 14 steps, and the API still answers that it started. At four more it restarts a whole service, paid search included. | [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) |
+| An optional step, naming the speaker, stops the run when its retries run out. | [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) |
+| Jobs mark a run as failed between their own attempts, so a retry can start a second chain beside the first. | [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) |
+| Many jobs save the whole `processing_metadata` column from an old copy, which can undo another job's change. | [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) |
+| `VideoExtractionService::runFfmpeg()` uses `exec()`, so its time limit cannot stop a stuck encode. This breaks invariant 3. | [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) |
+| For weekly runs nothing waits for the sermon video to be stored, a failed run deletes its recording, and a silent recording ends as Completed. | [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504), before weekly restarts |
+| A service with no sermon never gets clips of its songs and talks. Run 978 is a real example of the G12 concern above. | [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505), before the re-cut batch |
+
+[#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) and [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505) do not wait for AM8's gate. Both change shared code for every run, as invariant 12 asks.
+[#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) keeps the gate. When it lands, tick off the matching steps in Deliveries 1 and 2 instead of doing them twice.
+
 1. Enumerate every job catch that calls `markAsFailed`, every `failed()` callback and every chain
    catch. Classify each responsibility as step context, job-specific compensation or run-terminal
    work.
@@ -751,7 +774,8 @@ storage/cleanup tests do not instantiate a provider.
 
 ## AM10 — Thin `DetectServiceStructure` into job + workflow + comparator
 
-**Gate:** G9 and AM-D4. Do not destabilize the historic rehearsal/operation for an internal class split.
+**Gate:** G9 for AM10.2. AM10.1 may go sooner, but not while the re-cut batch runs. Do not destabilize the historic
+rehearsal/operation for an internal class split.
 
 **Who benefits:** developers changing service-structure detection and operators reading failures.
 **Observable improvement:** the job contains queue concerns plus one workflow call; primary workflow
@@ -759,9 +783,15 @@ outcomes and proposal comparison are testable without dispatching a job.
 
 ### AM10.1 — Resolve Shadow ownership
 
-**Checked 2026-12-23:** production runs `primary`, and AM-D4 is still unanswered. Deleting Shadow would remove `runShadow()` and
-`detectShadowCandidate()` from `DetectServiceStructure`, and `StructureShadowReportCommand`. Step 1's evidence query has not
-been run.
+**Decided 24 December (AM-D4, register G32): delete it ([#1507](https://github.com/GarethClarridge/crockenhill/issues/1507)).** Production runs `primary`. Shadow compared the
+AI with a method since deleted, so a new recording run in it would get no sections. It asks one model once, where the live
+method combines four answers. None of this machine's 1,377 runs has a Shadow result; production was not queried. What goes:
+`ServiceStructureMode`, `runShadow()`, `detectShadowCandidate()` and the comparison code only they use, the Shadow branches in
+`TranscribeFullService` and `ClassifyServiceAudio`, `StructureShadowReportCommand`, the `mode` and `shadow_model` settings, and their
+tests. The offline evaluation commands stay. Speaker naming's `shadow` mode goes with it: `IdentifySpeaker`,
+`RecheckUnresolvedTalkSpeakers`, `TalkSpeakerService` and its `mode` setting, leaving the on/off switch.
+
+Steps 1 and 2 below are settled by that decision. Step 3 still applies.
 
 1. Use AM0 evidence to determine whether production Shadow has ever run and whether anyone reads its
    reports for model promotion. Query the accumulated run metadata that already exists — the
@@ -778,10 +808,10 @@ been run.
 ### AM10.2 — Extract two coherent boundaries
 
 1. Freeze behaviour with focused tests for primary success, validation/manual review, recovery,
-   transcript/OOS loading failure, sermon-confidence policy, notification and (if retained) Shadow.
+   transcript/OOS loading failure, sermon-confidence policy, and notification.
 2. Add one application workflow/coordinator under the existing church-service Structure domain. It
    receives explicit dependencies and returns a typed result such as accepted, manual-review,
-   recoverable failure or shadow-only result.
+   or recoverable failure.
 3. Move the self-contained proposal/baseline diff engine into one comparator with value-object input
    and output. Do not turn each private helper into a service.
 4. `DetectServiceStructure` retains serialisation, middleware, cancellation/overlap, retry policy and
@@ -962,18 +992,21 @@ worker and test; otherwise remove the surface.
 **Added 2026-11-11 from a code review of how a service is split into talks and songs.** Verified
 against `52906772a`. Re-check every figure and line reference before coding.
 
-**Gate:** AM15.0 has none. AM15.1–AM15.7 wait until the last corpus-wide round is closed (AM-D5).
+**Gate:** none left. The last corpus-wide round closed on 9 December. All of AM15 lands before the re-cut batch (AM-D5, answered
+24 December; register G31).
 This is earlier than the IC8 gate on AM8–AM10. The reason is that the round's close is when the cut
 rules stop changing, and the first consumers are the single-run repair routes and weekly take-over,
 both of which come before IC8. AM15 is not a prerequisite for the round, and the open cut-changing
 items in [video §4.1f row 3](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#41f-making-the-next-round-the-last-review-2026-11-10)
 are built in the planner as it stands.
 
-**Recounted 2026-12-23** (`2fafc49cf`): the planner is 6,018 lines with 159 methods and 62 `app()` lookups, up from 3,779
-lines on 11-11. The corpus-wide round closed on 9 December without AM15.0, and one re-cut batch is still to come
+**Recounted 2026-12-24** (`d0870143c`): the planner is 6,124 lines with 161 methods and 69 `app()` lookups, up from 6,018, 159
+and 62 the day before (the new rules for where songs start and end) and 3,779 lines on 11-11. The corpus-wide round closed on 9 December without AM15.0, and one re-cut batch is still to come
 ([video §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22)).
-**Proposed, not decided (AM-D5):** AM15.0 and AM15.1 before that batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), AM15.2–AM15.7 after it and before
-weekly take-over ([#1431](https://github.com/GarethClarridge/crockenhill/issues/1431)). Nothing in AM15 lands while the batch runs.
+**Decided 24 December (AM-D5):** all of AM15 before that batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), so that the batch tests it on evidence gathered afresh,
+which a replay of saved evidence cannot do. The replay still has to show no change first, because the batch also moves some cuts on
+purpose. Each package stands alone, so if one stalls the batch can go after the last finished one. Nothing in AM15 lands while
+the batch runs.
 
 **Who benefits:** whoever adds or changes a cut rule, and the operator who waits for the suite.
 **Observable improvement:** a new edge rule is one class, one line in an ordered list and its test.
@@ -1239,7 +1272,7 @@ its own commit with the AM15.0 test turned from "records" to "requires".
 
 - Each corpus comparison is one replay: 44 minutes for 452 runs on 11-07. AM15.1, AM15.2, AM15.4,
   AM15.5 and AM15.6 each need one, so about four hours unattended in total, never during a data pass.
-- The operator's time is AM-D5, AM-D6 and reviewing each package. No listening is needed: a package
+- The operator's time is reviewing each package. No listening is needed: a package
   that moves an edge has failed.
 
 ### AM15 stop conditions
@@ -1256,6 +1289,9 @@ Stop and return to the maintainer when:
 ## External closeout outcomes
 
 ### EX-H — Historic G9/WP10 contraction and one canonical writer
+
+Since register G30 (24 December), [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) first moves the better behaviour out of the historic branches and into the shared code. WP10 then
+removes only tools and checks.
 
 No implementation is authorised here. The historic plans own the operation and WP10; July R13b owns
 the current caller/evidence decision. This plan records the steady-state acceptance that those owners
