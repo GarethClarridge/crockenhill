@@ -7,6 +7,7 @@ namespace App\Services\ChurchService\OutputEdges;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\WordEdges\SplitJoin;
 use App\Services\ChurchService\SongEndOutro;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongMusicEdges;
@@ -35,7 +36,7 @@ enum EdgeReason: string
     /** The sentence check's answer moved the edge. */
     case SentenceCheck = 'sentence_check';
 
-    /** The audit reason of an edge of a split join ({@see CueSafeExtractionPlan::splitEdgeFrom()}). */
+    /** The audit reason of an edge of a split join ({@see SplitJoin::splitEdgeFrom()}). */
     case SplitJoinEdge = 'split_join_edge';
 
     /** An edge left in a muted feed, moved to the sound. */

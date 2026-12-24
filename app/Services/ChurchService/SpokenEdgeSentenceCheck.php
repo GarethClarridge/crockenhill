@@ -9,7 +9,9 @@ use App\Enums\SoundClass;
 use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\OutputEdges\DecodedWords;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Sermon\SermonExtractionPlanResolver;
@@ -79,7 +81,7 @@ TXT;
      */
     public function prepare(MediaProcessingLog $log, array $sermonSectionIds = [], ?array $introduction = null): array
     {
-        $plans = app(CueSafeExtractionPlan::class);
+        $placement = app(WordPlacedEdge::class);
         $evidence = app(OutputEdgeWordTimings::class);
         $cues = $evidence->cues($log);
         $summary = ['edges' => 0, 'asked' => 0, 'agreed_moves' => 0, 'unchecked' => 0];
@@ -103,7 +105,7 @@ TXT;
                 continue;
             }
 
-            $placed = $plans->wordPauseEdge($log, $cues, $original, $edge);
+            $placed = $placement->read($log, $cues, $original, $edge);
 
             if ($placed === null) {
                 $summary['unchecked']++;
@@ -359,7 +361,7 @@ TXT;
         $before = [];
         $after = [];
 
-        foreach (CueSafeExtractionPlan::tokens($cues, $words, $window, $cut - self::CONTEXT_SECONDS, $cut + self::CONTEXT_SECONDS) as $token) {
+        foreach (DecodedWords::tokens($cues, $words, $window, $cut - self::CONTEXT_SECONDS, $cut + self::CONTEXT_SECONDS) as $token) {
             if (($token['start'] + $token['end']) / 2 < $cut) {
                 $before[] = $token['word'];
             } else {

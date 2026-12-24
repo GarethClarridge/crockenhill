@@ -211,6 +211,7 @@ class RuledEndingsRegressionTest extends RuledEndingsTestCase
         $fixture = json_decode((string) gzdecode((string) file_get_contents(dirname(__DIR__, 3).'/Fixtures/RuledEndings/run-1215-2026-10-23.json.gz')), true, flags: JSON_THROW_ON_ERROR);
         $log = $this->rebuild($fixture);
         $planner = \Mockery::mock(CueSafeExtractionPlan::class)->makePartial();
+        $this->app->instance(CueSafeExtractionPlan::class, $planner);
         $planner->shouldReceive('forSection')->withArgs(static fn (ServiceSection $section): bool => $section->id === 2639)
             ->andReturn(['segments' => [['start_time' => 1400.0, 'end_time' => 1578.0]],
                 'cue_edge_widening' => [['edge' => 'end', 'reason' => 'song_end_speech', 'time' => 1578.0]], 'audio_fade_out' => null]);

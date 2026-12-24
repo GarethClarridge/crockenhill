@@ -93,8 +93,8 @@ class OutputEdgeEvidenceTest extends TestCase
     public static function rules(): array
     {
         $files = ['CueSafeExtractionPlan', 'SongEndSpeechOnset', 'SongTailSpeechOnset', 'SongTailLastLyric', 'SongEndSpokenWords', 'SongStartGap', 'DependentSongOpening',
-            ...array_values(array_diff(array_map(static fn (string $path): string => 'OutputEdges/'.basename($path, '.php'),
-                glob(dirname(__DIR__, 5).'/app/Services/ChurchService/OutputEdges/*.php') ?: []), ['OutputEdges/OutputEdgeEvidence']))];
+            ...array_values(array_diff(array_map(static fn (string $path): string => 'OutputEdges/'.substr(explode('/OutputEdges/', $path)[1], 0, -4),
+                [...glob(dirname(__DIR__, 5).'/app/Services/ChurchService/OutputEdges/*.php') ?: [], ...glob(dirname(__DIR__, 5).'/app/Services/ChurchService/OutputEdges/*/*.php') ?: []]), ['OutputEdges/OutputEdgeEvidence']))];
 
         return array_combine($files, array_map(static fn (string $file): array => [$file], $files));
     }

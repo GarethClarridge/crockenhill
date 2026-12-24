@@ -8,6 +8,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\OutputPasses\OutOfDeadFeed;
 use App\Services\ChurchService\OutputEdges\SoundLevels;
 use App\Services\DetectorEvaluation\BankedRunInputs;
 use Illuminate\Support\Facades\DB;
@@ -175,10 +176,10 @@ class SongDeadFeedCandidateTest extends TestCase
     /** @param array{samples: list<array{time: float, rms: float}>, threshold: float} $levels */
     private function edge(string $edge, array $levels, float $start, float $end): ?float
     {
-        $planner = app(CueSafeExtractionPlan::class);
+        $rule = app(OutOfDeadFeed::class);
 
-        return (new ReflectionMethod($planner, $edge === 'start' ? 'firstSoundAfterDeadFeed' : 'deadFeedAfterLastSound'))
-            ->invoke($planner, new SoundLevels($levels['samples'], $levels['threshold']), $start, $end);
+        return (new ReflectionMethod($rule, $edge === 'start' ? 'firstSoundAfterDeadFeed' : 'deadFeedAfterLastSound'))
+            ->invoke($rule, new SoundLevels($levels['samples'], $levels['threshold']), $start, $end);
     }
 
     /**

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\OutputEdges;
 
-use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\Structure\DeadFeedInsideSection;
 
 /** A run's sound levels and the level below which a sample counts as silence, with the questions the edge rules ask of them. */
@@ -84,7 +83,7 @@ final class SoundLevels
      */
     public function loudestNear(float $time): ?float
     {
-        $near = array_column($this->between($time - CueSafeExtractionPlan::CUE_BOUNDARY_TOLERANCE, $time + CueSafeExtractionPlan::CUE_BOUNDARY_TOLERANCE), 'rms');
+        $near = array_column($this->between($time - EdgeTimings::CUE_BOUNDARY_TOLERANCE, $time + EdgeTimings::CUE_BOUNDARY_TOLERANCE), 'rms');
 
         return $near === [] ? null : max($near);
     }

@@ -18,6 +18,7 @@ use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SongEndSpeechOnset;
@@ -385,8 +386,8 @@ class WordTimedOutputEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [$span]);
 
         $this->assertEqualsWithDelta($expected, $plan['segments'][0][$edge.'_time'], 0.001);
-        $this->assertEqualsWithDelta($expected, app(CueSafeExtractionPlan::class)
-            ->wordPauseEdge($log->fresh(), app(OutputEdgeWordTimings::class)->cues($log), $original, $edge)['time'], 0.001);
+        $this->assertEqualsWithDelta($expected, app(WordPlacedEdge::class)
+            ->read($log->fresh(), app(OutputEdgeWordTimings::class)->cues($log), $original, $edge)['time'], 0.001);
     }
 
     public static function canary13MisplacedEdges(): array
@@ -1090,7 +1091,7 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertEqualsWithDelta($expected, $plan['segments'][0]['end_time'], 0.001);
         // The sentence check is asked about the cut the plan makes, or its answer is never found
         // (Codex review, 2026-10-13); the plan's tail comes after the check.
-        $asked = $plans->wordPauseEdge($log->fresh(), app(OutputEdgeWordTimings::class)->cues($log->fresh()), 4180.0, 'end');
+        $asked = app(WordPlacedEdge::class)->read($log->fresh(), app(OutputEdgeWordTimings::class)->cues($log->fresh()), 4180.0, 'end');
         $this->assertEqualsWithDelta($plan['cue_edge_widening'][0]['time'] - ($expected === 4180.0 ? 0.0 : 0.3), $asked['time'], 0.001);
     }
 

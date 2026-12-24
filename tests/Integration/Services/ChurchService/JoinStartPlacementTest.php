@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Integration\Services\ChurchService;
 
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\DecodedWords;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\SentenceStart;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\Media\Audio\EdgeWindowWords;
 use App\Services\Media\Audio\ServiceArtifactStorage;
@@ -133,8 +135,8 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     {
         $words = [['start' => 1.0, 'end' => 1.3, 'word' => 'me'], ['start' => 9.0, 'end' => 9.3, 'word' => 'Now']];
 
-        $this->assertSame('kept', CueSafeExtractionPlan::sentenceStartFor($words, 5.0, 0.0)['kind']);
-        $this->assertSame('moved', CueSafeExtractionPlan::sentenceStartFor([...$words, ['start' => 2.0, 'end' => 2.3, 'word' => 'and']], 2.2, 0.0)['kind']);
+        $this->assertSame('kept', SentenceStart::sentenceStartFor($words, 5.0, 0.0)['kind']);
+        $this->assertSame('moved', SentenceStart::sentenceStartFor([...$words, ['start' => 2.0, 'end' => 2.3, 'word' => 'and']], 2.2, 0.0)['kind']);
     }
 
     /** Smear: a word opening a run decoded over 1 s, or any word over 3 s, was said at the end, 0.33 s before the next word. */
@@ -147,7 +149,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
             ['start' => 6.1, 'end' => 20.0, 'word' => 'do'], ['start' => 20.0, 'end' => 20.4, 'word' => 'have'],
         ];
 
-        $retimed = CueSafeExtractionPlan::withoutSmear($words, array_map(static fn (array $word): array => $word, $words));
+        $retimed = DecodedWords::withoutSmear($words, array_map(static fn (array $word): array => $word, $words));
 
         $this->assertEqualsWithDelta(3.67, $retimed[0]['start'], 0.001);
         $this->assertTrue($retimed[0]['smeared']);
@@ -163,7 +165,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     {
         $words = [['start' => 0.0, 'end' => 5.0, 'word' => 'every']];
 
-        $this->assertSame(0.0, CueSafeExtractionPlan::withoutSmear($words, $words)[0]['start']);
+        $this->assertSame(0.0, DecodedWords::withoutSmear($words, $words)[0]['start']);
     }
 
     /** A start the lead-in decode puts at a sentence's first word is left where the earlier rules placed it. */
@@ -172,7 +174,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     {
         $words = [['start' => 10.0, 'end' => 10.4, 'word' => 'Amen.'], ['start' => 11.0, 'end' => 11.3, 'word' => 'Now'], ['start' => 11.3, 'end' => 11.6, 'word' => 'then']];
 
-        $result = CueSafeExtractionPlan::sentenceStartFor($words, 10.7, 0.0);
+        $result = SentenceStart::sentenceStartFor($words, 10.7, 0.0);
 
         $this->assertSame('kept', $result['kind']);
         $this->assertSame(10.7, $result['time']);
@@ -186,7 +188,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
             ['start' => 3.0, 'end' => 3.3, 'word' => 'right.'], ['start' => 4.0, 'end' => 4.3, 'word' => 'Next']];
         $before = [['start' => 0.0, 'end' => 0.4, 'word' => 'Earlier.'], ...$words];
 
-        $result = CueSafeExtractionPlan::sentenceStartFor($before, 3.0, 0.0);
+        $result = SentenceStart::sentenceStartFor($before, 3.0, 0.0);
 
         $this->assertSame('moved', $result['kind']);
         $this->assertSame('sentence_stop', $result['rule']);
@@ -207,7 +209,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
             ['start' => 1493.7, 'end' => 1494.36, 'word' => 'to.'], ['start' => 1495.5, 'end' => 1495.5, 'word' => "We're"],
             ['start' => 1495.5, 'end' => 1495.5, 'word' => 'going']];
 
-        $result = CueSafeExtractionPlan::sentenceStartFor($words, 1494.13, 1480.0);
+        $result = SentenceStart::sentenceStartFor($words, 1494.13, 1480.0);
 
         $this->assertSame('moved', $result['kind'], json_encode($result, JSON_THROW_ON_ERROR));
         $this->assertSame('after_stop', $result['rule']);
@@ -225,7 +227,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
         $words = [['start' => 2040.84, 'end' => 2041.17, 'word' => 'brief'], ['start' => 2041.17, 'end' => 2041.5, 'word' => 'prayer.'],
             ['start' => 2041.5, 'end' => 2042.42, 'word' => 'Father,'], ['start' => 2042.42, 'end' => 2042.66, 'word' => 'as']];
 
-        $result = CueSafeExtractionPlan::sentenceStartFor($words, 2041.91, 2027.76, false);
+        $result = SentenceStart::sentenceStartFor($words, 2041.91, 2027.76, false);
 
         $this->assertSame('sentence_stop', $result['rule'] ?? null, json_encode($result, JSON_THROW_ON_ERROR));
         $this->assertGreaterThanOrEqual(2041.5, $result['time'], 'after "prayer." ends');
@@ -239,10 +241,10 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     #[Test]
     public function only_a_start_the_transcript_puts_at_a_sentences_end_moves_on(): void
     {
-        $this->assertTrue(CueSafeExtractionPlan::transcriptSentenceEndsAt([
+        $this->assertTrue(SentenceStart::transcriptSentenceEndsAt([
             ['start' => 1492.76, 'end' => 1494.34, 'text' => 'forward to.'], ['start' => 1495.0, 'end' => 1498.9, 'text' => "We're going to turn in God's Word now to 2 Peter."],
         ], 1494.13), '939');
-        $this->assertFalse(CueSafeExtractionPlan::transcriptSentenceEndsAt([
+        $this->assertFalse(SentenceStart::transcriptSentenceEndsAt([
             ['start' => 88.6, 'end' => 89.14, 'text' => 'Thank you, Adrian.'], ['start' => 89.7, 'end' => 96.7, 'text' => 'Good evening everyone.'],
         ], 95.52), '1198');
     }
@@ -256,20 +258,20 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     #[Test]
     public function a_start_between_transcript_sentences_is_a_sentence_start(): void
     {
-        $this->assertTrue(CueSafeExtractionPlan::transcriptSentenceGapAt([
+        $this->assertTrue(SentenceStart::transcriptSentenceGapAt([
             ['start' => 786.6, 'end' => 787.0, 'text' => 'Amen.'], ['start' => 788.26, 'end' => 788.86, 'text' => 'Amen.'],
             ['start' => 789.28, 'end' => 790.66, 'text' => "We're going to have our Bible reading now."],
         ], 789.28), '1268');
-        $this->assertTrue(CueSafeExtractionPlan::transcriptSentenceGapAt([
+        $this->assertTrue(SentenceStart::transcriptSentenceGapAt([
             ['start' => 1737.14, 'end' => 1737.36, 'text' => 'Amen.'], ['start' => 1738.44, 'end' => 1741.05, 'text' => "I'll ask John, if you will, to come and do our Bible"],
         ], 1737.59), '1229');
-        $this->assertTrue(CueSafeExtractionPlan::transcriptSentenceGapAt([
+        $this->assertTrue(SentenceStart::transcriptSentenceGapAt([
             ['start' => 1635.46, 'end' => 1636.0, 'text' => 'Thank you, Deborah.'], ['start' => 1643.6, 'end' => 1648.82, 'text' => 'The reading is taken from Luke chapter 23, verses 1 to 25.'],
         ], 1636.0), '1060');
-        $this->assertFalse(CueSafeExtractionPlan::transcriptSentenceGapAt([
+        $this->assertFalse(SentenceStart::transcriptSentenceGapAt([
             ['start' => 1729.96, 'end' => 1731.46, 'text' => 'with all the verses'], ['start' => 1731.46, 'end' => 1734.2, 'text' => "we're going to have Mark's reading now"],
         ], 1732.42), '1036 sits inside a line');
-        $this->assertFalse(CueSafeExtractionPlan::transcriptSentenceGapAt([
+        $this->assertFalse(SentenceStart::transcriptSentenceGapAt([
             ['start' => 1729.96, 'end' => 1731.46, 'text' => 'with all the verses'], ['start' => 1731.46, 'end' => 1734.2, 'text' => "We're going to have Mark's reading now"],
         ], 1731.46), 'a line that closes no sentence is no sentence end');
     }
@@ -288,8 +290,8 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
             ['start' => 1501.78, 'end' => 1502.11, 'word' => 'in', 'smeared' => true], ['start' => 1502.11, 'end' => 1502.44, 'word' => 'our', 'smeared' => true],
             ['start' => 1502.44, 'end' => 1502.77, 'word' => 'Bibles', 'smeared' => true], ['start' => 1502.77, 'end' => 1503.43, 'word' => 'this']];
 
-        $this->assertTrue(CueSafeExtractionPlan::stackedAfter($stacked, $stacked[0]['start']), '1233');
-        $this->assertFalse(CueSafeExtractionPlan::stackedAfter($paced, $paced[0]['start']), '1256');
+        $this->assertTrue(DecodedWords::stackedAfter($stacked, $stacked[0]['start']), '1233');
+        $this->assertFalse(DecodedWords::stackedAfter($paced, $paced[0]['start']), '1256');
     }
 
     /** The search never goes before the floor, the previous part's end. */
@@ -298,7 +300,7 @@ class JoinStartPlacementTest extends RuledEndingsTestCase
     {
         $words = [['start' => 1.0, 'end' => 1.3, 'word' => 'Earlier.'], ['start' => 2.0, 'end' => 2.3, 'word' => 'and'], ['start' => 2.3, 'end' => 2.6, 'word' => 'so']];
 
-        $result = CueSafeExtractionPlan::sentenceStartFor($words, 2.3, 1.9);
+        $result = SentenceStart::sentenceStartFor($words, 2.3, 1.9);
 
         $this->assertSame('moved', $result['kind']);
         $this->assertGreaterThanOrEqual(1.9, $result['time']);
