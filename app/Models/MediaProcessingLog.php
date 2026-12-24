@@ -30,6 +30,7 @@ use App\Enums\ServiceSectionPublicationStatus;
 use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\StoreSermonVideo;
 use App\Services\HistoricMedia\ConcatenatedSourceRestage;
+use App\Services\HistoricMedia\HistoricProcessingMetadataSerializer;
 use App\Services\HistoricMedia\HistoricReviewSourceReclaimer;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\HistoricMedia\HistoricStagingGuard;
@@ -1172,6 +1173,18 @@ class MediaProcessingLog extends Model
         $context = data_get($this->processing_metadata?->toArray(), 'historic_import.staging_context');
 
         return is_array($context) ? HistoricStagingContext::fromArray($context) : null;
+    }
+
+    /**
+     * Whether this run was imported from a historic bundle rather than processed here.
+     *
+     * Both belong to an import operation, but a bundle leaves the staging context behind
+     * ({@see HistoricProcessingMetadataSerializer}). An imported run's files stay in quarantine
+     * until its signed release publishes them.
+     */
+    public function isImportedFromHistoricBundle(): bool
+    {
+        return $this->historic_import_operation_id !== null && $this->historicStagingContext() === null;
     }
 
     public function isDegradedCompletion(): bool
