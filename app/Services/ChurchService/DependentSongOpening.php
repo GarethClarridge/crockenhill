@@ -7,12 +7,14 @@ namespace App\Services\ChurchService;
 use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\ServiceSection;
 use App\Models\Song;
-use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 
 /** Follow-on evidence for the linking announcements left at song starts (10-29 study). */
 class DependentSongOpening
 {
+    /** The `window_rule` of the decode a linking opening is read from. */
+    public const RULE = 'dependent-song-opening-pause-0.8-cap-15-v1';
+
     private const LINKING = ['and', 'but', 'or', 'because', 'then'];
 
     /**
@@ -91,28 +93,7 @@ class DependentSongOpening
             return null;
         }
 
-        return ['start' => $cut, 'end' => $end, 'window_rule' => 'dependent-song-opening-pause-0.8-cap-15-v1'];
-    }
-
-    /**
-     * The windows a song plan asked for ({@see CueSafeExtractionPlan::forSpans()} reviews each start
-     * before any later override moves it), read from its audit so preparation decodes where
-     * planning looks, whatever the plan went on to do with the cut.
-     *
-     * @param  list<array<string, mixed>>  $audit
-     * @return list<array{start: float, end: float, window_rule: string}>
-     */
-    public function plannedWindows(array $audit): array
-    {
-        $windows = [];
-        foreach ($audit as $entry) {
-            $window = EdgeReason::of($entry) === EdgeReason::SongStartDependent ? ($entry['dependent_opening']['window'] ?? null) : null;
-            if (is_array($window) && isset($window['start'], $window['end'], $window['window_rule'])) {
-                $windows[] = ['start' => (float) $window['start'], 'end' => (float) $window['end'], 'window_rule' => (string) $window['window_rule']];
-            }
-        }
-
-        return $windows;
+        return ['start' => $cut, 'end' => $end, 'window_rule' => self::RULE];
     }
 
     /**

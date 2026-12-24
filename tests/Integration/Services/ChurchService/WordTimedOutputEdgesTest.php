@@ -18,6 +18,7 @@ use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
 use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
@@ -1914,8 +1915,13 @@ class WordTimedOutputEdgesTest extends TestCase
         $service = new PrepareOutputEdgeWordTimings(app(OutputEdgeWordTimings::class), $whisper, $extractor, app(ServiceArtifactStorage::class), $storage);
         $song = [['start_time' => 300.0, 'end_time' => 350.0]];
         $planner = app(CueSafeExtractionPlan::class);
-        self::assertSame([], $planner->songEndSpeechEdges($log->fresh(), $song));
-        self::assertSame([351.62], $planner->songEndSpeechEdges($log->fresh(), $song, $candidate));
+        $speechAfter = static function (?ChurchServiceTranscript $transcript) use ($log): ?float {
+            $evidence = OutputEdgeEvidence::of($log->fresh(), $transcript);
+
+            return app(SpeechAfterSong::class)->after($evidence, $evidence->cues(), 350.0, $evidence->levels(), $evidence->timeline())['start'] ?? null;
+        };
+        self::assertNull($speechAfter(null));
+        self::assertSame(351.62, $speechAfter($candidate));
         try {
             $planner->forSpans($log->fresh(), $song, songEnds: true, transcript: $candidate);
             self::fail('A new prayer edge must require its exact word evidence.');

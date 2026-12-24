@@ -60,10 +60,11 @@ class SilenceOrSpeech
         $singing = $this->sungWords->singingStops($timeline, $end);
         $from = $singing !== null && $singing['inside'] ? min($singing['from'], $end) : $end;
         $heard = $window !== null ? DecodedWords::withWindow($evidence->decode($window)['words'], $window) : [];
-        $speech = $this->speechAfterSong->speechAfterSong($cues, $end, $levels, $timeline, $singing, $this->speechAfterSong->songAfter($this->speechAfterSong->songStarts($evidence), $end) !== null);
+        $speech = $this->speechAfterSong->after($evidence, $cues, $end, $levels, $timeline);
         $speechWords = [];
 
         if ($speech !== null) {
+            $evidence->askAround($cues, $speech['start']);
             $speechWindow = $evidence->timingWindow($cues, $speech['start']);
             $speechWords = $speechWindow !== null ? DecodedWords::withWindow($evidence->decode($speechWindow)['words'], $speechWindow) : [];
         }

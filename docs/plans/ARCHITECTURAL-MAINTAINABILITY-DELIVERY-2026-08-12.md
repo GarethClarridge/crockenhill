@@ -1276,6 +1276,21 @@ output. Run and section: 967 §1079, 1057 §1636, 1073 §267201, 1104 §164576, 
 asks for equals the set the present passes ask for, with no extra and none missing. A second run of
 the edge step on a prepared run gathers nothing and makes no provider call.
 
+**Done 24 December 2026.** `PrepareOutputEdgeEvidence` plans every output, gathers the first kind of evidence still
+outstanding (`EvidenceStage` states the order) and plans again, for at most 30 passes. `EvidenceNeeds` holds what was asked for.
+One refinement of step 1: a missing window is recorded and *still* raised, so a rule takes the same branch as when it is
+cutting. The sentence check runs once, after the loop settles, and a move it agrees to starts a second gathering.
+
+Compared on the 381 of this machine's 458 runs that the old step could finish from banked evidence, with that evidence hidden
+until it was asked for: 376 ask for the same set. **Five differ (1109, 1185, 1242, 1259, 1283).** The old step gathered each kind
+once, so evidence it gathered later could move a cut whose own evidence it had already gathered. Run twice, it asks for
+everything the loop does on 1109, 1185 and 1242, and for the stems the loop asks for on 1283. On 1259 the loop asks for one more
+window, already banked, which the old step's second run does not ask for. No planned cut moved in the sample of 39 runs.
+
+Two gaps in what is asked for were found and left as they are, because closing them could move a cut: the opening of a
+talk or reading in a dead feed is never decoded for its own check, only a sermon's is; and `AgreedSpeech` reads at a cut that
+`beforeSplitLine()` may then replace, and no window is decoded there (runs 1215 and 18429).
+
 ### AM15.7 — Say which layer owns a song's bounds
 
 **Size: S. Docblocks and one audit; no behaviour.**

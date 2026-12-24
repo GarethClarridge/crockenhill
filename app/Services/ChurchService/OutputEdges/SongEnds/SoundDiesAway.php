@@ -30,7 +30,8 @@ class SoundDiesAway
         $cut = (float) $decision['time'];
         $stems = null;
         foreach (array_unique([$cut, (float) SongEnding::cutBeforeTheMove($decision)['time'], ...$preparedAt]) as $preparedCut) {
-            $stems ??= $evidence->stems($preparedCut, $end) ?? $evidence->stems($preparedCut);
+            // Looked up under each name it may be banked by, not asked for: a song's end is separated once, at its own cut.
+            $stems ??= $evidence->unasked(static fn (): ?array => $evidence->stems($preparedCut, $end) ?? $evidence->stems($preparedCut));
         }
         $removal = $decision['voice_removal'] ?? null;
         $ending = $stems === null ? null : $this->songEndOutro->whereTheSoundDiesAway($stems, $cut, $removal['from'] ?? null);

@@ -39,8 +39,13 @@ class TailSpeech
         $located = $onset->locate($evidence, $end, $decision['time'] ?? $end, $timeline, $start, $lyrics);
 
         if ($located === null) {
-            return $this->beforeSplitLine($evidence, $end, $start, $cues, $lyrics, $timeline,
-                $this->agreedSpeech->before($evidence, $decision, $timeline, $lyrics, $cues, $stems));
+            // Read without asking: a line below can still move this cut, and only the song's own last cut is decoded and
+            // separated ({@see PlannedSongEvidence}).
+            $agreed = $evidence->unasked(function () use ($evidence, $decision, $timeline, $lyrics, $cues, &$stems): ?array {
+                return $this->agreedSpeech->before($evidence, $decision, $timeline, $lyrics, $cues, $stems);
+            });
+
+            return $this->beforeSplitLine($evidence, $end, $start, $cues, $lyrics, $timeline, $agreed);
         }
         $tail = $located['time'];
         // Speech alone before the agreed words: the next item has begun, so the end before it stands

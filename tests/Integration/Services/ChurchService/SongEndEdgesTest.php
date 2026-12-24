@@ -16,6 +16,7 @@ use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\SongEndOutro;
@@ -695,7 +696,8 @@ class SongEndEdgesTest extends TestCase
         $talk = ['start' => 1324.58, 'end' => 1326.48, 'text' => "Well, it wasn't that long ago"];
         $section = $this->song(1200.0, 1322.40, [$last, $sit, $talk], [[1190, 1340, self::LOUD]]);
 
-        $this->assertSame([1324.58], app(CueSafeExtractionPlan::class)->songEndSpeechEdges($section->processingLog, [['start_time' => 1200.0, 'end_time' => 1322.40]]));
+        $evidence = OutputEdgeEvidence::of($section->processingLog);
+        $this->assertSame(1324.58, app(SpeechAfterSong::class)->after($evidence, $evidence->cues(), 1322.40, $evidence->levels(), $evidence->timeline())['start'] ?? null);
     }
 
     /**
@@ -1157,7 +1159,8 @@ class SongEndEdgesTest extends TestCase
         $talk = ['start' => 1010.0, 'end' => 1013.0, 'text' => 'Let us pray together.'];
         $section = $this->song(800.0, 1000.0, [$last, $dots, $talk], [[790, 1030, self::LOUD]]);
 
-        $this->assertSame([1010.0], app(CueSafeExtractionPlan::class)->songEndSpeechEdges($section->processingLog, [['start_time' => 800.0, 'end_time' => 1000.0]]));
+        $evidence = OutputEdgeEvidence::of($section->processingLog);
+        $this->assertSame(1010.0, app(SpeechAfterSong::class)->after($evidence, $evidence->cues(), 1000.0, $evidence->levels(), $evidence->timeline())['start'] ?? null);
     }
 
     /**

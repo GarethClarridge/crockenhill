@@ -11,6 +11,8 @@ use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
 use App\Services\HistoricMedia\HistoricFailedTranscriptCandidates;
 use App\Services\HistoricMedia\HistoricFailedTranscriptRepair;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
@@ -27,6 +29,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
+use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Tests\Concerns\CreatesHistoricImportOperations;
@@ -161,9 +164,9 @@ class RepairFailedHistoricTranscriptsCommandTest extends TestCase
         $run = $this->historicRun();
         $section = $run->serviceSections()->firstOrFail();
         $section->update(['section_type' => ServiceSectionType::Song, 'start_time' => 300, 'end_time' => 354.9, 'duration' => 54.9]);
-        app(CueSafeExtractionPlan::class)->shouldReceive('songEndSpeechEdges')->andReturnUsing(
-            static fn (MediaProcessingLog $log, array $spans, ChurchServiceTranscript $text): array => [$text->cues[0]['start']],
-        );
+        $this->partialMock(SpeechAfterSong::class, static function (MockInterface $mock): void {
+            $mock->shouldReceive('after')->andReturnUsing(static fn (OutputEdgeEvidence $evidence, array $cues): array => $cues[0]);
+        });
         $run->writeProcessingMetadata(static fn (array $m): array => [...$m,
             'service_artifacts' => [['kind' => 'audio', 'disk' => 'local', 'path' => 'service-audio/test.mp3']]]);
         $repair = app(HistoricFailedTranscriptRepair::class);

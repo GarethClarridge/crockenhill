@@ -12,15 +12,22 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DeadFeedExcision;
+use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\EvidenceStage;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\PlannedSongEvidence;
 use App\Services\ChurchService\OutputEdgeWordTimings;
+use App\Services\ChurchService\PrepareOutputEdgeEvidence;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongEndStems;
 use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\ChurchService\SpokenEdgeSentenceCheck;
+use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Audio\SustainedNotes;
+use App\Services\Media\Audio\SustainedNotesTrack;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
@@ -41,6 +48,9 @@ class TranscribeOutputEdgesTest extends TestCase
         $this->mock(SustainedNotes::class, function (MockInterface $mock): void {
             $mock->shouldReceive('prepare')->andReturn(['measured' => true, 'compute_seconds' => 0.0]);
             $mock->shouldReceive('read')->andReturn(null);
+        });
+        $this->partialMock(SongEndStems::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('prepare')->andReturn(['cuts' => 1, 'separated' => 1, 'compute_seconds' => 0.0]);
         });
     }
 
@@ -67,17 +77,14 @@ class TranscribeOutputEdgesTest extends TestCase
         ))."\n");
         ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 1200.0, 'end_time' => 1322.40]);
 
-        $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('forSpans')->twice()->andReturn(['segments' => [['start_time' => 1200.0, 'end_time' => 1322.4]], 'cue_edge_widening' => []]);
-        });
-
-        $this->mock(PrepareOutputEdgeWordTimings::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('prepare')->once()->withArgs(static fn (MediaProcessingLog $run, array $spans): bool => in_array(['start_time' => 1324.58, 'end_time' => 1324.58], $spans, true))
-                ->andReturn(['windows' => 2, 'decoded' => 0, 'compute_seconds' => 0.0]);
-            $mock->shouldReceive('prepareWindows')->once()->andReturn(['windows' => 8, 'decoded' => 8, 'compute_seconds' => 0.0]);
-        });
+        $gathered = [];
+        $this->bankWhatIsAsked($gathered);
 
         app()->call([new TranscribeOutputEdges($log), 'handle']);
+
+        $evidence = OutputEdgeEvidence::of($log->fresh());
+        $speech = $evidence->timingWindow($evidence->cues(), 1324.58);
+        $this->assertContainsEquals([$speech['start'], $speech['end']], array_map(static fn (array $window): array => [$window['start'], $window['end']], array_merge(...$gathered)));
     }
 
     /**
@@ -95,22 +102,14 @@ class TranscribeOutputEdgesTest extends TestCase
             ['start' => 300.0, 'end' => 312.0, 'text' => 'Let us read together.'],
         ], 5000, ChurchServiceTranscript::SOURCE_MOCK)->toArray(), JSON_THROW_ON_ERROR));
         ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 300.0, 'end_time' => 360.0]);
-        $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('songEndSpeechEdges')->andReturn([]);
-        });
-        $leadIn = null;
-        $this->mock(PrepareOutputEdgeWordTimings::class, function (MockInterface $mock) use (&$leadIn): void {
-            $mock->shouldReceive('prepare')->once()->andReturnUsing(function (MediaProcessingLog $run, array $spans, $transcript = null, array $extraWindows = []) use (&$leadIn): array {
-                $leadIn = array_values($extraWindows);
-
-                return ['windows' => 0, 'decoded' => 0, 'compute_seconds' => 0.0];
-            });
-            $mock->shouldReceive('prepareWindows')->andReturn(['windows' => 0, 'decoded' => 0, 'compute_seconds' => 0.0]);
-        });
+        $gathered = [];
+        $this->bankWhatIsAsked($gathered);
 
         app()->call([new TranscribeOutputEdges($log), 'handle']);
 
-        $this->assertSame([['start' => 285.0, 'end' => 313.0, 'window_rule' => OutputEdgeWordTimings::LEAD_IN_RULE]], $leadIn);
+        $this->assertCount(1, $gathered);
+        $this->assertContainsEquals(['start' => 285.0, 'end' => 313.0, 'window_rule' => OutputEdgeWordTimings::LEAD_IN_RULE], $gathered[0]);
+        $this->assertTrue(array_any($gathered[0], static fn (array $window): bool => ! isset($window['window_rule'])), 'The section\'s own edge is decoded with it.');
     }
 
     /**
@@ -130,37 +129,21 @@ class TranscribeOutputEdgesTest extends TestCase
         ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 90.0, 'end_time' => 200.0]);
         $order = [];
         $this->mock(SustainedNotes::class, function (MockInterface $mock) use (&$order): void {
+            $mock->shouldReceive('read')->andReturn(null);
             $mock->shouldReceive('prepare')->once()->andReturnUsing(function () use (&$order): array {
                 $order[] = 'notes';
 
                 return ['measured' => true, 'compute_seconds' => 0.0];
             });
         });
-        $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock) use (&$order): void {
-            $mock->shouldReceive('songEndSpeechEdges')->andReturn([]);
-            $mock->shouldReceive('forSpans')->twice()->andReturnUsing(function () use (&$order): array {
-                $order[] = 'plan';
-
-                return ['segments' => [['start_time' => 90.0, 'end_time' => 200.0]], 'cue_edge_widening' => []];
-            });
-        });
-        $this->mock(PrepareOutputEdgeWordTimings::class, function (MockInterface $mock) use (&$order): void {
-            $mock->shouldReceive('prepare')->once()->andReturn(['windows' => 0, 'decoded' => 0, 'compute_seconds' => 0.0]);
-            $mock->shouldReceive('prepareWindows')->once()->withArgs(function (MediaProcessingLog $run, array $windows): bool {
-                $this->assertEquals(array_values(app(SongTailSpeechOnset::class)->windows(200.0, 5000.0)), array_values($windows));
-
-                return true;
-            })->andReturnUsing(function () use (&$order): array {
-                $order[] = 'tail';
-
-                return ['windows' => 8, 'decoded' => 8, 'compute_seconds' => 0.0];
-            });
-        });
+        $gathered = [];
+        $this->bankWhatIsAsked($gathered, $order);
 
         app()->call([new TranscribeOutputEdges($log), 'handle']);
 
-        // Tail and held notes come before the song's cut is planned; the second plan is the join check's (J5).
-        $this->assertSame(['tail', 'notes', 'plan', 'plan'], $order);
+        // Held notes and the cut's own evidence wait for the tail, which can move the cut.
+        $this->assertSame([SongTailSpeechOnset::RULE, 'notes'], $order);
+        $this->assertEqualsCanonicalizing(array_values(app(SongTailSpeechOnset::class)->windows(200.0, 5000.0)), $gathered[0]);
     }
 
     /**
@@ -184,29 +167,26 @@ class TranscribeOutputEdgesTest extends TestCase
         ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 90.0, 'end_time' => 200.0,
             'metadata' => ['transcript_song_match' => ['song_id' => $song->id]]]);
         $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock) use ($tail, $lyrics): void {
-            $mock->shouldReceive('songEndSpeechEdges')->andReturn([]);
-            $mock->shouldReceive('forSpans')->once()->withArgs(static fn (...$arguments): bool => in_array($lyrics, $arguments, true))->andReturn(['segments' => [['start_time' => 90.0, 'end_time' => 203.4]],
-                'cue_edge_widening' => [['span_index' => 0, 'edge' => 'end', 'time' => 203.4, 'reason' => $tail ? EdgeReason::SongEndTailSpeechOnset->value : 'song_end_speech',
-                    'original_time' => 200.0, 'replaced' => ['time' => 203.4, 'reason' => 'song_end_silence']]]]);
-        });
-        $banked = [];
-        $this->mock(PrepareOutputEdgeWordTimings::class, function (MockInterface $mock) use (&$banked): void {
-            $mock->shouldReceive('prepare')->once()->andReturn(['windows' => 0, 'decoded' => 0, 'compute_seconds' => 0.0]);
-            $mock->shouldReceive('prepareWindows')->twice()->andReturnUsing(function (MediaProcessingLog $run, array $windows) use (&$banked): array {
-                $banked[] = array_values($windows);
+            $mock->shouldReceive('forSpans')->withArgs(static fn (...$arguments): bool => in_array($lyrics, $arguments, true))->andReturnUsing(static function (OutputEdgeEvidence $evidence) use ($tail): array {
+                $plan = ['segments' => [['start_time' => 90.0, 'end_time' => 203.4]],
+                    'cue_edge_widening' => [['span_index' => 0, 'edge' => 'end', 'time' => 203.4, 'reason' => $tail ? EdgeReason::SongEndTailSpeechOnset->value : 'song_end_speech',
+                        'original_time' => 200.0, 'replaced' => ['time' => 203.4, 'reason' => 'song_end_silence']]]];
+                app(PlannedSongEvidence::class)->ask($evidence, $plan);
 
-                return ['windows' => count($windows), 'decoded' => count($windows), 'compute_seconds' => 0.0];
+                return $plan;
             });
         });
+        $gathered = [];
+        $this->bankWhatIsAsked($gathered);
 
-        $this->mock(SongEndStems::class, function (MockInterface $mock) use ($log, $tail): void {
+        $this->partialMock(SongEndStems::class, function (MockInterface $mock) use ($log, $tail): void {
             $mock->shouldReceive('prepare')->once()->withArgs(static fn (MediaProcessingLog $run, array $cuts, ?float $tailEnd): bool => $run->is($log) && $cuts === [203.4] && $tailEnd === ($tail ? 200.0 : null))
                 ->andReturn(['cuts' => 1, 'separated' => 1, 'compute_seconds' => 0.0]);
         });
 
         app()->call([new TranscribeOutputEdges($log), 'handle']);
 
-        $this->assertEquals(array_values(app(SongEndSpeechOnset::class)->windows(203.4, 5000.0)), $banked[1]);
+        $this->assertEquals([array_values(app(SongEndSpeechOnset::class)->windows(203.4, 5000.0))], $gathered);
     }
 
     #[Test]
@@ -219,41 +199,11 @@ class TranscribeOutputEdgesTest extends TestCase
         Storage::disk('local')->put('temp/edges.json', json_encode(ChurchServiceTranscript::fromCues([
             ['start' => 100.0, 'end' => 110.0, 'text' => "And now sing. Let's stand."],
         ], 5000, ChurchServiceTranscript::SOURCE_MOCK)->toArray(), JSON_THROW_ON_ERROR));
-        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 90.0, 'end_time' => 200.0]);
-        $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('songEndSpeechEdges')->andReturn([]);
-            $mock->shouldReceive('forSpans')->twice()->andReturn(['segments' => [['start_time' => 100.0, 'end_time' => 200.0]], 'cue_edge_widening' => [['span_index' => 0, 'edge' => 'start', 'original_time' => 100.0, 'time' => 100.0, 'reason' => 'song_start_dependent',
-                'dependent_opening' => ['window' => ['start' => 100.0, 'end' => 111.0, 'window_rule' => 'dependent-song-opening-pause-0.8-cap-15-v1']]]]]);
-        });
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 100.0, 'end_time' => 200.0]);
         $order = [];
-        $this->mock(PrepareOutputEdgeWordTimings::class, function (MockInterface $mock) use (&$order): void {
-            $mock->shouldReceive('prepare')->once()->andReturnUsing(function () use (&$order): array {
-                $order[] = 'words';
-
-                return ['windows' => 0, 'decoded' => 0, 'compute_seconds' => 0.0];
-            });
-            $mock->shouldReceive('prepareWindows')->once()->withArgs(static fn (MediaProcessingLog $run, array $windows): bool => array_all($windows,
-                static fn (array $window): bool => ($window['window_rule'] ?? null) === SongTailSpeechOnset::RULE))->andReturnUsing(function () use (&$order): array {
-                    $order[] = 'tail';
-
-                    return ['windows' => 8, 'decoded' => 8, 'compute_seconds' => 0.0];
-                });
-            $mock->shouldReceive('prepareWindows')->once()->withArgs(function (MediaProcessingLog $run, array $windows): bool {
-                if (array_all($windows, static fn (array $window): bool => ($window['window_rule'] ?? null) === SongTailSpeechOnset::RULE)) {
-                    return false;
-                }
-                $this->assertCount(1, $windows);
-                $this->assertSame(['start' => 100.0, 'end' => 111.0, 'window_rule' => 'dependent-song-opening-pause-0.8-cap-15-v1'], array_values($windows)[0]);
-
-                return true;
-            })->andReturnUsing(function () use (&$order): array {
-                $order[] = 'dependent';
-
-                return ['windows' => 1, 'decoded' => 1, 'compute_seconds' => 0.0];
-            });
-        });
+        $gathered = [];
+        $this->bankWhatIsAsked($gathered, $order);
         $this->mock(SpokenEdgeSentenceCheck::class, function (MockInterface $mock) use (&$order): void {
-            $mock->shouldReceive('outputEdges')->once()->andReturn([]);
             $mock->shouldReceive('prepare')->once()->andReturnUsing(function () use (&$order): array {
                 $order[] = 'sentences';
 
@@ -263,7 +213,8 @@ class TranscribeOutputEdgesTest extends TestCase
 
         app()->call([new TranscribeOutputEdges($log), 'handle']);
 
-        $this->assertSame(['words', 'tail', 'dependent', 'sentences'], $order);
+        $this->assertSame(['words', SongTailSpeechOnset::RULE, DependentSongOpening::RULE, 'sentences'], $order);
+        $this->assertSame([['start' => 100.0, 'end' => 111.0, 'window_rule' => DependentSongOpening::RULE]], $gathered[2]);
     }
 
     /** The sentence check reads the word timings, so it is asked once they are decoded. */
@@ -277,22 +228,17 @@ class TranscribeOutputEdgesTest extends TestCase
         Storage::disk('local')->put('temp/edges.json', json_encode(ChurchServiceTranscript::fromCues([
             ['start' => 10.0, 'end' => 20.0, 'text' => 'Words.'],
         ], 5000, ChurchServiceTranscript::SOURCE_MOCK)->toArray(), JSON_THROW_ON_ERROR));
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 10.0, 'end_time' => 20.0]);
         $order = [];
+        $gathered = [];
+        $this->bankWhatIsAsked($gathered, $order);
         $this->mock(DeadFeedExcision::class, function (MockInterface $mock) use (&$order): void {
             $mock->shouldReceive('prepare')->once()->andReturnUsing(function () use (&$order): void {
                 $order[] = 'dead_picture';
             });
             $mock->shouldReceive('identity')->andReturnNull();
         });
-        $this->mock(PrepareOutputEdgeWordTimings::class, function (MockInterface $mock) use (&$order): void {
-            $mock->shouldReceive('prepare')->twice()->andReturnUsing(function () use (&$order): array {
-                $order[] = 'words';
-
-                return ['windows' => 0, 'decoded' => 0, 'compute_seconds' => 0.0];
-            });
-        });
         $this->mock(SpokenEdgeSentenceCheck::class, function (MockInterface $mock) use (&$order): void {
-            $mock->shouldReceive('outputEdges')->once()->andReturn([['start', 12.5]]);
             $mock->shouldReceive('prepare')->once()->andReturnUsing(function () use (&$order): array {
                 $order[] = 'sentences';
 
@@ -302,7 +248,7 @@ class TranscribeOutputEdgesTest extends TestCase
 
         app()->call([new TranscribeOutputEdges($log), 'handle']);
 
-        $this->assertSame(['dead_picture', 'words', 'words', 'sentences'], $order);
+        $this->assertSame(['dead_picture', 'words', 'sentences'], $order);
     }
 
     /**
@@ -318,35 +264,129 @@ class TranscribeOutputEdgesTest extends TestCase
         $log->putServiceTranscriptPath('temp/edges.json');
         Storage::disk('local')->put('temp/edges.json', json_encode(ChurchServiceTranscript::fromCues([
             ['start' => 10.0, 'end' => 20.0, 'text' => 'Words.'],
+            ['start' => 2027.0, 'end' => 2031.5, 'text' => 'A verse.'],
+            ['start' => 2031.9, 'end' => 2034.0, 'text' => 'Let us sing.'],
         ], 5000, ChurchServiceTranscript::SOURCE_MOCK)->toArray(), JSON_THROW_ON_ERROR));
         $sermon = ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Sermon, 'start_time' => 100.0, 'end_time' => 2000.0]);
-        $log->forceFill(['processing_metadata' => ['sermon_composition' => ['sermon_section_id' => $sermon->id, 'selected_section_ids' => [$sermon->id]]]])->save();
+        $log->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, 'sermon_composition' => ['sermon_section_id' => $sermon->id, 'selected_section_ids' => [$sermon->id]]]);
         $order = [];
+        $gathered = [];
+        $this->bankWhatIsAsked($gathered, $order);
         $this->mock(SermonSongIntroductionCheck::class, function (MockInterface $mock) use (&$order): void {
             $mock->shouldReceive('prepare')->once()->andReturnUsing(function () use (&$order): array {
                 $order[] = 'introduction';
 
                 return ['asked' => true, 'end' => 2031.5, 'ties_to_sermon' => true];
             });
-            $mock->shouldReceive('read')->andReturn(['end' => 2031.5, 'ties_to_sermon' => true, 'line' => 'A verse.']);
-            $mock->shouldReceive('join')->andReturn(null);
+            $mock->shouldReceive('read')->andReturnUsing(static function () use (&$order): ?array {
+                return $order === [] ? null : ['end' => 2031.5, 'ties_to_sermon' => true, 'line' => 'A verse.'];
+            });
+            $mock->shouldReceive('join')->andReturn(['song' => null, 'end' => 2100.0]);
             $mock->shouldReceive('innerParts')->andReturn([]);
         });
-        $this->mock(PrepareOutputEdgeWordTimings::class, function (MockInterface $mock) use (&$order): void {
-            $mock->shouldReceive('prepare')->once()->withArgs(static fn (MediaProcessingLog $run, array $spans): bool => in_array(['start_time' => 2031.5, 'end_time' => 2031.5], $spans, true))
-                ->andReturnUsing(function () use (&$order): array {
-                    $order[] = 'words';
-
-                    return ['windows' => 0, 'decoded' => 0, 'compute_seconds' => 0.0];
-                });
-        });
         $this->mock(SpokenEdgeSentenceCheck::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('outputEdges')->once()->andReturn([]);
             $mock->shouldReceive('prepare')->andReturn(['edges' => 0, 'asked' => 0, 'agreed_moves' => 0]);
         });
 
         app()->call([new TranscribeOutputEdges($log), 'handle']);
 
-        $this->assertSame(['introduction', 'words'], $order);
+        $this->assertSame(['introduction', 'words'], array_slice($order, 0, 2));
+        $evidence = OutputEdgeEvidence::of($log->fresh());
+        $window = $evidence->timingWindow($evidence->cues(), 2031.5);
+        $this->assertContainsEquals([$window['start'], $window['end']], array_map(static fn (array $asked): array => [$asked['start'], $asked['end']], array_merge(...$gathered)));
+    }
+
+    /** The rules can ask for the same evidence in every pass: what is banked is found by the next, so nothing is gathered twice. */
+    #[Test]
+    public function a_second_run_on_a_prepared_recording_gathers_nothing(): void
+    {
+        Storage::fake('local');
+        config(['media-processing.storage.service_artifact_disk' => 'local']);
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create(['duration' => 5000]);
+        $log->putServiceTranscriptPath('temp/edges.json');
+        Storage::disk('local')->put('temp/edges.json', json_encode(ChurchServiceTranscript::fromCues([
+            ['start' => 100.0, 'end' => 110.0, 'text' => "And now sing. Let's stand."],
+            ['start' => 300.0, 'end' => 312.0, 'text' => 'Let us read together.'],
+        ], 5000, ChurchServiceTranscript::SOURCE_MOCK)->toArray(), JSON_THROW_ON_ERROR));
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 100.0, 'end_time' => 200.0]);
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::BibleReading, 'start_time' => 300.0, 'end_time' => 360.0]);
+        $separated = 0;
+        $this->partialMock(SongEndStems::class, function (MockInterface $mock) use (&$separated): void {
+            $mock->shouldReceive('read')->andReturnUsing(static function () use (&$separated): ?array {
+                return $separated === 0 ? null : ['start' => 170.0, 'frame_seconds' => 0.1, 'voice_db' => array_fill(0, 600, -90.0), 'instruments_db' => array_fill(0, 600, -20.0), 'instruments' => ['disk' => 'local', 'path' => 'x']];
+            });
+            $mock->shouldReceive('prepare')->andReturnUsing(static function () use (&$separated): array {
+                $separated++;
+
+                return ['cuts' => 1, 'separated' => 1, 'compute_seconds' => 0.0];
+            });
+        });
+        $this->mock(SustainedNotes::class, function (MockInterface $mock): void {
+            $track = null;
+            $mock->shouldReceive('read')->andReturnUsing(static function () use (&$track): ?SustainedNotesTrack {
+                return $track;
+            });
+            $mock->shouldReceive('prepare')->once()->andReturnUsing(static function () use (&$track): array {
+                $track = new SustainedNotesTrack(0.1, 5000.0, array_fill(0, 50000, 0.0));
+
+                return ['measured' => true, 'compute_seconds' => 0.0];
+            });
+        });
+        $gathered = [];
+        $this->bankWhatIsAsked($gathered);
+        $step = app(PrepareOutputEdgeEvidence::class);
+
+        $step->prepare($log);
+        $this->assertNotSame([], $gathered);
+        [$windows, $songs] = [count($gathered), $separated];
+        $summary = $step->prepare($log->fresh());
+
+        $this->assertSame(1, $summary['passes']);
+        $this->assertSame([$windows, $songs], [count($gathered), $separated]);
+    }
+
+    /** Rules that move a cut with every answer would decode for ever: the step stops and names what was still asked. */
+    #[Test]
+    public function rules_that_keep_asking_are_stopped_with_what_they_still_ask_for(): void
+    {
+        Storage::fake('local');
+        config(['media-processing.storage.service_artifact_disk' => 'local']);
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create(['duration' => 5000]);
+        ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 100.0, 'end_time' => 200.0]);
+        $at = 0.0;
+        $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock) use (&$at): void {
+            $mock->shouldReceive('forSpans')->andReturnUsing(static function (OutputEdgeEvidence $evidence) use (&$at): array {
+                $evidence->ask([['start' => $at++, 'end' => $at + 5.0]]);
+
+                return ['segments' => [], 'cue_edge_widening' => []];
+            });
+        });
+        $gathered = [];
+        $this->bankWhatIsAsked($gathered);
+
+        $this->expectExceptionMessageMatches('/^Output edges still ask for evidence after \d+ passes: edge-words-/');
+        app(PrepareOutputEdgeEvidence::class)->prepare($log);
+    }
+
+    /**
+     * Stands in for the decoder: every window asked for is banked with no words heard, as a decode of silence is, so the
+     * next pass finds it.
+     *
+     * @param  list<list<array<string, mixed>>>  $gathered  The windows of each gathering
+     * @param  list<string>  $order  What each gathering was of
+     */
+    private function bankWhatIsAsked(array &$gathered, array &$order = []): void
+    {
+        $this->mock(PrepareOutputEdgeWordTimings::class, function (MockInterface $mock) use (&$gathered, &$order): void {
+            $mock->shouldReceive('prepareWindows')->andReturnUsing(function (MediaProcessingLog $run, array $windows) use (&$gathered, &$order): array {
+                $order[] = EvidenceStage::ofWindow(array_first($windows)) === EvidenceStage::Words ? 'words' : array_first($windows)['window_rule'];
+                $gathered[] = array_values($windows);
+                foreach ($windows as $kind => $window) {
+                    app(ServiceArtifactStorage::class)->putJson($run->processing_id, $kind, ['identity' => app(OutputEdgeWordTimings::class)->identity($run, $window), 'words' => []]);
+                }
+
+                return ['windows' => count($windows), 'decoded' => count($windows), 'compute_seconds' => 0.0];
+            });
+        });
     }
 }

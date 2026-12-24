@@ -10,6 +10,8 @@ use App\Models\ServiceSection;
 use App\Models\User;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
 use App\Services\ChurchService\SpokenEdgeSentenceCheck;
@@ -463,9 +465,10 @@ class RuledEndingsRegressionTest extends RuledEndingsTestCase
         $fixture = json_decode((string) gzdecode((string) file_get_contents(dirname(__DIR__, 3).'/Fixtures/RuledEndings/listening-last-20261019-1291-start.json.gz')), true, flags: JSON_THROW_ON_ERROR);
         $log = $this->rebuild($fixture);
 
-        $edges = app(CueSafeExtractionPlan::class)->songEndSpeechEdges($log, [['start_time' => 950.494, 'end_time' => 1115.54]]);
+        $evidence = OutputEdgeEvidence::of($log);
+        $speech = app(SpeechAfterSong::class)->after($evidence, $evidence->cues(), 1115.54, $evidence->levels(), $evidence->timeline());
 
-        $this->assertSame([1119.86], $edges, 'decode the reading cue, rather than anchoring it on the preceding sung lyric');
+        $this->assertSame(1119.86, $speech['start'] ?? null, 'decode the reading cue, rather than anchoring it on the preceding sung lyric');
     }
 
     #[Test]

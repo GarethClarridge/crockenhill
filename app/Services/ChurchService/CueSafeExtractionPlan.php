@@ -18,11 +18,9 @@ use App\Services\ChurchService\OutputEdges\OutputPasses;
 use App\Services\ChurchService\OutputEdges\OutputPasses\OperatorEdges;
 use App\Services\ChurchService\OutputEdges\OutputToPlan;
 use App\Services\ChurchService\OutputEdges\SongEndPlanner;
-use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
-use App\Services\ChurchService\OutputEdges\SongEnds\SungWords;
+use App\Services\ChurchService\OutputEdges\SongEnds\PlannedSongEvidence;
 use App\Services\ChurchService\OutputEdges\SongStartPlanner;
 use App\Services\ChurchService\OutputEdges\SpokenEndPlanner;
-use App\Services\ChurchService\OutputEdges\SpokenEnds\KeptLine;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\SermonBesideSong;
 use App\Services\ChurchService\OutputEdges\SpokenStartPlanner;
 use App\Services\ChurchService\OutputEdges\WordEdges\SplitJoin;
@@ -116,34 +114,6 @@ class CueSafeExtractionPlan
     }
 
     /**
-     * Where the speech that ends each span would start, were the span a song: the edges whose word
-     * timings {@see self::forSection()} reads for a song's end, beyond the span's own.
-     *
-     * @param  list<array{start_time: float, end_time: float}>  $spans
-     * @return list<float>
-     */
-    public function songEndSpeechEdges(MediaProcessingLog|OutputEdgeEvidence $run, array $spans, ?ChurchServiceTranscript $transcript = null): array
-    {
-        $evidence = OutputEdgeEvidence::of($run, $transcript);
-        $cues = $evidence->cues();
-        $levels = $evidence->levels();
-        $timeline = $evidence->timeline();
-        $starts = app(SpeechAfterSong::class)->songStarts($evidence);
-        $edges = [];
-
-        foreach ($spans as $span) {
-            $end = (float) $span['end_time'];
-            $cue = app(SpeechAfterSong::class)->speechAfterSong($cues, $end, $levels, $timeline, app(SungWords::class)->singingStops($timeline, $end), app(SpeechAfterSong::class)->songAfter($starts, $end) !== null);
-
-            if ($cue !== null) {
-                $edges[] = $cue['start'];
-            }
-        }
-
-        return $edges;
-    }
-
-    /**
      * @param  list<array{start_time: float, end_time: float}>  $spans
      * @param  bool  $songEnds  Each span is a song: its end runs on to silence or the next speech
      * @param  bool  $sermonEnd  The last span ends a sermon output: beside a song it ends where the banked introduction answer says (K16, {@see SermonSongIntroductionCheck})
@@ -161,6 +131,8 @@ class CueSafeExtractionPlan
         $besideSong = $sermonEnd ? app(SermonBesideSong::class)->read($evidence, $cues, $spans) : ['spans' => $spans, 'kept_lines' => [], 'ended_before' => []];
         $output = new OutputToPlan($evidence, $cues, composedSpans: $spans, spans: $besideSong['spans'], songEnds: $songEnds, sermonEnd: $sermonEnd,
             audioOnly: ! $songEnds && ($splitJoins ?? ! $evidence->requiresMainVideo()), levels: $levels, timeline: $timeline, lyrics: $songLyrics, keptLines: $besideSong['kept_lines']);
+
+        $this->askAtEdges($evidence, $spans, $songEnds);
 
         // Each part's start before its end, which a song's end is read against.
         $planners = $songEnds ? ['start' => app(SongStartPlanner::class), 'end' => app(SongEndPlanner::class)]
@@ -185,6 +157,10 @@ class CueSafeExtractionPlan
         $plan = ['segments' => $segments, 'cue_edge_widening' => $audit, 'audio_fade_out' => $ending['fade_out'] ?? null,
             'audio_voice_removal' => $ending['voice_removal'] ?? null, 'ended_before' => $besideSong['ended_before'], 'audio_segments' => null];
 
+        if ($songEnds) {
+            app(PlannedSongEvidence::class)->ask($evidence, $plan);
+        }
+
         // J4b: a video keeps its touching parts whole, but its MP3 is split where J4 would split an audio-only run.
         if ($splitJoins === null && ! $songEnds && ! $output->audioOnly && app(SplitJoin::class)->any($evidence, $output->spans)) {
             $plan['audio_segments'] = app(SplitJoin::class)->audioSegments($evidence, $plan['segments'], fn (): array => $this->forSpans(
@@ -193,6 +169,23 @@ class CueSafeExtractionPlan
         }
 
         return $plan;
+    }
+
+    /**
+     * Asks for the words around every edge of an output, and before each spoken start (J2), whether or not a rule goes on to
+     * read them: the rules also read whatever words are banked nearby.
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $spans
+     */
+    public function askAtEdges(OutputEdgeEvidence $evidence, array $spans, bool $songEnds = false): void
+    {
+        $cues = $evidence->cues();
+
+        foreach ($spans as $span) {
+            $evidence->askAround($cues, $span['start_time']);
+            $evidence->askAround($cues, $span['end_time']);
+            $evidence->ask($songEnds ? [] : [$evidence->leadInWindow($cues, $span['start_time'])]);
+        }
     }
 
     /**
@@ -216,40 +209,6 @@ class CueSafeExtractionPlan
         }
 
         return $merged;
-    }
-
-    /**
-     * The sermon output's end {@see self::forSpans()} reads beside a song (K16): the banked
-     * introduction answer's end, whose word timings the edge step must decode, beyond the spans' own.
-     *
-     * @param  list<array{start_time: float, end_time: float}>  $spans  The sermon output's spans
-     * @return list<float>
-     */
-    public function spokenEndsBesideSongs(MediaProcessingLog|OutputEdgeEvidence $run, array $spans): array
-    {
-        $evidence = OutputEdgeEvidence::of($run);
-        if ($spans === []) {
-            return [];
-        }
-
-        $introduction = app(SermonSongIntroductionCheck::class);
-        $edges = [];
-        foreach ([null, ...$introduction->innerParts($evidence, $spans)] as $part) {
-            $end = (float) $spans[$part ?? array_key_last($spans)]['end_time'];
-            $answer = $introduction->read($evidence, $spans, $part);
-            if (($answer['end'] ?? null) !== null && abs($answer['end'] - $end) > 0.001) {
-                $edges[] = $answer['end'];
-            }
-            $join = $answer === null ? null : $introduction->join($evidence, $spans, $part);
-            if ($join !== null) {
-                $cues = $evidence->recordedCues();
-                foreach (app(KeptLine::class)->unheardKeptLineCopies($evidence, $cues, app(KeptLine::class)->atKeptCue($cues, $answer), $join['end']) as $copy) {
-                    $edges[] = $copy['end'];
-                }
-            }
-        }
-
-        return $edges;
     }
 
     /** The run's classifier timeline, or null when it has none or it cannot be read. */

@@ -101,7 +101,7 @@ class SongChangeDip
 
         if ($start) {
             try {
-                $previous = SongEnding::of(app(CueSafeExtractionPlan::class)->forSection($before, evidence: $evidence->onRecordedTranscript()));
+                $previous = SongEnding::of($evidence->unasked(static fn (): array => app(CueSafeExtractionPlan::class)->forSection($before, evidence: $evidence->onRecordedTranscript())));
             } catch (OutputEdgeTimingsMissing) {
                 return $spans;
             }

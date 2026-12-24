@@ -51,12 +51,14 @@ final class OutputEdgeEvidence
     /**
      * @param  list<ServiceSection>|null  $sections  The run's sections in time order; null reads them
      * @param  list<Song>|null  $songs  The songs its sections and service items name; null reads them
+     * @param  EvidenceNeeds|null  $needs  Told of whatever is asked for and not found; null when an output is planned to be cut
      */
     public function __construct(
         private readonly MediaProcessingLog $run,
         private readonly ?ChurchServiceTranscript $candidate = null,
         private readonly ?array $sections = null,
         private readonly ?array $songs = null,
+        private readonly ?EvidenceNeeds $needs = null,
     ) {
         $this->processingId = (string) $run->processing_id;
         $this->duration = $run->duration;
@@ -71,7 +73,7 @@ final class OutputEdgeEvidence
     /** The same evidence with no candidate in the transcript's place: another section's own plan reads the run's. */
     public function onRecordedTranscript(): self
     {
-        return $this->candidate === null ? $this : new self($this->run, null, $this->sections, $this->songs);
+        return $this->candidate === null ? $this : new self($this->run, null, $this->sections, $this->songs, $this->needs);
     }
 
     /**
@@ -227,7 +229,74 @@ final class OutputEdgeEvidence
             }
         });
 
-        return $decoded instanceof OutputEdgeTimingsMissing ? throw $decoded : $decoded;
+        if ($decoded instanceof OutputEdgeTimingsMissing) {
+            if ($this->needs !== null) {
+                $words = app(OutputEdgeWordTimings::class);
+                $this->needs->noteWindow($words->kind($words->identity($this->run, $window)), $window);
+            }
+
+            throw $decoded;
+        }
+
+        return $decoded;
+    }
+
+    /**
+     * Asks for windows a cut is read from, before or whether or not a rule reads them. It gathers nothing, and says
+     * nothing when an output is planned to be cut.
+     *
+     * @param  array<array-key, array{start: float, end: float, cues?: list<Cue>, window_rule?: string, word_timing?: string}>  $windows
+     */
+    public function ask(array $windows): void
+    {
+        if ($this->needs === null) {
+            return;
+        }
+
+        foreach ($windows as $window) {
+            try {
+                $this->decode($window);
+            } catch (OutputEdgeTimingsMissing) {
+                // Noted, which is all that was wanted.
+            }
+        }
+    }
+
+    /**
+     * Asks for the words around an edge, as they place it and as wide text.
+     *
+     * @param  list<Cue>  $cues
+     */
+    public function askAround(array $cues, float $edge): void
+    {
+        if ($this->needs !== null) {
+            $this->ask(array_filter([$this->timingWindow($cues, $edge), $this->wideWindow($cues, $edge)]));
+        }
+    }
+
+    /**
+     * Asks for the answer to where a sermon beside a song ends (K16).
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $spans  The sermon output's parts
+     * @param  int|null  $part  An earlier part's index; null for the output's end
+     */
+    public function askWhereTheSermonEnds(array $spans, ?int $part): void
+    {
+        $this->needs?->note(EvidenceStage::SermonEnd, 'sermon end '.($part ?? 'last'), ['spans' => $spans, 'part' => $part]);
+    }
+
+    /**
+     * Reads for another output's plan, or measures a cut a second way, without asking for anything
+     * ({@see EvidenceNeeds::unasked()}).
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    public function unasked(Closure $read): mixed
+    {
+        return $this->needs === null ? $read() : $this->needs->unasked($read);
     }
 
     /**
@@ -257,7 +326,14 @@ final class OutputEdgeEvidence
      */
     public function stems(float $cut, ?float $tailEnd = null): ?array
     {
-        return $this->once('stems '.serialize([$cut, $tailEnd]), fn (): ?array => app(SongEndStems::class)->read($this->run, $cut, $tailEnd));
+        $stems = $this->once('stems '.serialize([$cut, $tailEnd]), fn (): ?array => app(SongEndStems::class)->read($this->run, $cut, $tailEnd));
+
+        if ($stems === null && $this->needs !== null) {
+            $separation = app(SongEndStems::class);
+            $this->needs->note(EvidenceStage::SongStems, $separation->kind($separation->identity($this->run, $cut, $tailEnd)), ['cut' => $cut, 'tail_end' => $tailEnd]);
+        }
+
+        return $stems;
     }
 
     /**
@@ -274,7 +350,13 @@ final class OutputEdgeEvidence
     /** The held notes measured in the recording, or null when they have not been. */
     public function sustainedNotes(): ?SustainedNotesTrack
     {
-        return $this->once('notes', fn (): ?SustainedNotesTrack => app(SustainedNotes::class)->read($this->run));
+        $notes = $this->once('notes', fn (): ?SustainedNotesTrack => app(SustainedNotes::class)->read($this->run));
+
+        if ($notes === null) {
+            $this->needs?->note(EvidenceStage::HeldNotes, SustainedNotes::ARTIFACT_KIND, []);
+        }
+
+        return $notes;
     }
 
     /** Whether the run's output keeps its picture. */

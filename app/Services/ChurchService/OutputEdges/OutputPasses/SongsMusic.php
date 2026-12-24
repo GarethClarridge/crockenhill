@@ -47,6 +47,8 @@ class SongsMusic
      */
     public function apply(OutputEdgeEvidence $evidence, array $cues, array $sectionSpans, array $spans, array &$audit, ?AudioTimeline $timeline): array
     {
+        // Measured once for the whole recording, so asked for by every song.
+        $evidence->sustainedNotes();
         if ($timeline === null) {
             return $spans;
         }

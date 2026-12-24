@@ -18,6 +18,22 @@ class SpeechAfterSong
     /** A cue mostly below the run's threshold is whisper hearing words in silence (1028's "Thank you."). */
     private const SILENT_CUE_SHARE = 0.8;
 
+    public function __construct(
+        private readonly SungWords $sungWords,
+    ) {}
+
+    /**
+     * The speech that ends a song, as its end rule reads it: the first cue after it that can be, in the run's own levels,
+     * timeline and sections.
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @return array{start: float, end: float, text: string}|null
+     */
+    public function after(OutputEdgeEvidence $evidence, array $cues, float $end, ?SoundLevels $levels, ?AudioTimeline $timeline): ?array
+    {
+        return $this->speechAfterSong($cues, $end, $levels, $timeline, $this->sungWords->singingStops($timeline, $end), $this->songAfter($this->songStarts($evidence), $end) !== null);
+    }
+
     /**
      * The first cue after a song that can be its speech: one with words, not whisper hearing words
      * in silence, starting at or just before the song's end, or, where the classifier hears the

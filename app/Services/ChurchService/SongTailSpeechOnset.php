@@ -125,6 +125,8 @@ class SongTailSpeechOnset
      */
     public function locate(OutputEdgeEvidence $evidence, float $end, float $planned, ?AudioTimeline $timeline, float $start = 0.0, ?string $lyrics = null): ?array
     {
+        $windows = $this->windows($end, $evidence->duration);
+        $evidence->ask($windows);
         if ($timeline === null) {
             return null;
         }
@@ -132,7 +134,7 @@ class SongTailSpeechOnset
         $words = [];
 
         try {
-            foreach ($this->windows($end, $evidence->duration) as $name => $window) {
+            foreach ($windows as $name => $window) {
                 $words[$name] = $evidence->decode($window)['tokens'];
             }
         } catch (OutputEdgeTimingsMissing) {

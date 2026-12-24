@@ -57,6 +57,15 @@ class SermonBesideSong
     {
         $answer = $this->sermonSongIntroductionCheck->read($evidence, $composedSpans, $part);
 
-        return $answer === null ? null : $this->keptLine->whereKeptLineWasHeard($evidence, $cues, $this->keptLine->atKeptCue($cues, $answer), $until);
+        if ($answer === null) {
+            $evidence->askWhereTheSermonEnds($composedSpans, $part);
+
+            return null;
+        }
+        if ($answer['end'] !== null) {
+            $evidence->askAround($cues, $answer['end']);
+        }
+
+        return $this->keptLine->whereKeptLineWasHeard($evidence, $cues, $this->keptLine->atKeptCue($cues, $answer), $until);
     }
 }

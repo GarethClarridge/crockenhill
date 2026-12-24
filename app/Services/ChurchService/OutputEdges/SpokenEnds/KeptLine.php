@@ -59,6 +59,9 @@ class KeptLine
             return $introduction;
         }
 
+        foreach ($copies as $copy) {
+            $evidence->askAround($cues, $copy['end']);
+        }
         $tokens = TranscriptCueEvidence::tokens((string) $introduction['line']);
         foreach ($copies as $copy) {
             if ($this->lastWordHeardAt($evidence, $cues, $copy['end'], (string) end($tokens))) {

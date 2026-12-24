@@ -40,7 +40,7 @@ class SongCutBefore
             return null;
         }
 
-        $ending = $evidence->once('sound ends for the next item '.serialize([$song->id, $song->start_time, $song->end_time]), fn (): ?array => $this->soundEnds($evidence, $cues, $song));
+        $ending = $evidence->once('sound ends for the next item '.serialize([$song->id, $song->start_time, $song->end_time]), fn (): ?array => $evidence->unasked(fn (): ?array => $this->soundEnds($evidence, $cues, $song)));
 
         return $ending === null ? null : ['song' => $song, ...$ending];
     }

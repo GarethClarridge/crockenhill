@@ -12,6 +12,8 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\PlannedSongEvidence;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeEvidence;
 use App\Services\ChurchService\SongEndSpeechOnset;
@@ -77,10 +79,16 @@ class TranscribeOutputEdgesProviderRefusalTest extends TestCase
         ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 90.0, 'end_time' => 200.0,
             'metadata' => ['transcript_song_match' => ['song_id' => $song->id]]]);
         $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('songEndSpeechEdges')->andReturn([]);
-            $mock->shouldReceive('forSpans')->andReturn(['segments' => [['start_time' => 90.0, 'end_time' => 203.4]],
-                'cue_edge_widening' => [['span_index' => 0, 'edge' => 'end', 'time' => 203.4, 'reason' => 'song_end_speech',
-                    'original_time' => 200.0, 'replaced' => ['time' => 203.4, 'reason' => 'song_end_silence']]]]);
+            $mock->shouldReceive('forSpans')->andReturnUsing(static function (MediaProcessingLog|OutputEdgeEvidence $run): array {
+                $plan = ['segments' => [['start_time' => 90.0, 'end_time' => 203.4]],
+                    'cue_edge_widening' => [['span_index' => 0, 'edge' => 'end', 'time' => 203.4, 'reason' => 'song_end_speech',
+                        'original_time' => 200.0, 'replaced' => ['time' => 203.4, 'reason' => 'song_end_silence']]]];
+                $evidence = OutputEdgeEvidence::of($run);
+                $evidence->ask(app(SongTailSpeechOnset::class)->windows(200.0, $evidence->duration));
+                app(PlannedSongEvidence::class)->ask($evidence, $plan);
+
+                return $plan;
+            });
         });
         $this->audio = (string) tempnam(sys_get_temp_dir(), 'edge-refusal-');
         file_put_contents($this->audio, 'edge audio');
@@ -92,7 +100,7 @@ class TranscribeOutputEdgesProviderRefusalTest extends TestCase
         $storage->shouldReceive('downloadToTemp')->andReturn('/audio.mp3');
         $storage->shouldReceive('isS3CompatibleDisk')->andReturn(false);
         $this->app->instance(StorageAdapterHelper::class, $storage);
-        $this->mock(SongEndStems::class, function (MockInterface $mock): void {
+        $this->partialMock(SongEndStems::class, function (MockInterface $mock): void {
             $mock->shouldReceive('prepare')->andReturn(['cuts' => 1, 'separated' => 0, 'compute_seconds' => 0.0]);
         });
         OpenAI::fake(array_fill(0, 12, TranscriptionResponse::fake(['text' => 'Amen', 'words' => [['start' => 1.0, 'end' => 1.5, 'word' => 'Amen']]])));

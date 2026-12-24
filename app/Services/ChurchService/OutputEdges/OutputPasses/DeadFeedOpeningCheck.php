@@ -40,6 +40,7 @@ class DeadFeedOpeningCheck
             }
 
             $original = (float) $span['start_time'];
+            $evidence->askAround($cues, $original);
             $placed = $this->wordPlacedEdge->read($evidence, $cues, $original, 'start');
             if ($placed === null) {
                 continue;

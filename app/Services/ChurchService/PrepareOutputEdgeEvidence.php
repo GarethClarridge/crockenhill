@@ -5,29 +5,38 @@ declare(strict_types=1);
 namespace App\Services\ChurchService;
 
 use App\Enums\ServiceSectionType;
+use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Jobs\TranscribeOutputEdges;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
-use App\Services\ChurchService\OutputEdges\EdgeReason;
-use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
+use App\Services\ChurchService\OutputEdges\EvidenceNeeds;
+use App\Services\ChurchService\OutputEdges\EvidenceStage;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\SermonExtractionPlanResolver;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 
 /**
- * The evidence an output's edges are cut from, banked on the run: the dead-feed excision, where a
- * sermon beside a song ends (K16), the word timings at every edge the cut can reach (section edges,
- * the speech that ends each song, spoken ends beside songs, and edges the composition exposes), and
- * the sentence check asked of the cuts those words place; then the composition is re-composed from it.
+ * The evidence an output's edges are cut from, banked on the run. The rules say what they need: every output is planned,
+ * what its rules asked for and did not find is gathered, and it is planned again, until nothing new is asked
+ * ({@see EvidenceNeeds}). The sentence check is then asked of the cuts those words place, and the composition is
+ * re-composed from it.
  *
  * It neither changes the run's status nor cuts, so {@see TranscribeOutputEdges} calls it
  * inside a pipeline step and `historic-import:prepare-output-edges` calls it on a completed run.
+ *
+ * A window is banked under its exact bounds, so a bound that moves by any rounding is a new window. That is left as it is:
+ * changing it would orphan every banked decode, so it can only be mended when `media_processing_version` changes and the
+ * evidence is gathered again anyway.
  */
 class PrepareOutputEdgeEvidence
 {
+    /** Eight kinds of evidence are gathered in turn; more passes than this and the rules are chasing their own evidence. */
+    private const int MAX_PASSES = 30;
+
     public function __construct(
         private readonly PrepareOutputEdgeWordTimings $prepare,
         private readonly SermonExtractionPlanResolver $resolver,
@@ -43,179 +52,142 @@ class PrepareOutputEdgeEvidence
     {
         $this->deadFeedExcision->prepare($run, $this->storage);
         $composition = $this->resolver->persistComposition($run);
-        $spans = [];
-        foreach ($run->serviceSections()->orderBy('start_time')->get() as $section) {
-            if (in_array($section->id, $composition['selected_section_ids'], true)
-                || in_array($section->section_type->value, ['song', 'bible_reading', 'short_talk'], true)) {
-                $spans[] = ['start_time' => (float) $section->start_time, 'end_time' => $this->plannedEnd($section, $run, $composition['selected_section_ids'])];
-            }
-            if ($section->section_type === ServiceSectionType::Song) {
-                foreach ($this->cutPlans->songEndSpeechEdges($run, [['start_time' => (float) $section->start_time, 'end_time' => (float) $section->end_time]]) as $edge) {
-                    $spans[] = ['start_time' => $edge, 'end_time' => $edge];
-                }
-            }
-        }
-        $sermonSections = array_values($run->serviceSections()->whereIn('id', $composition['selected_section_ids'])->orderBy('start_time')->get()->all());
-        $sermonSpans = array_map(fn (ServiceSection $section): array => ['start_time' => (float) $section->start_time, 'end_time' => $this->plannedEnd($section, $run, $composition['selected_section_ids'])], $sermonSections);
-        $spans = [...$spans, ...$this->resolver->withIntroduction($sermonSpans, $sermonSections, $composition['introduction'] ?? null)];
-        // Where the sermon ends beside a song (K16) is answered first, so its words are decoded.
-        $introduction = $this->introductionCheck->prepare($run, $sermonSpans);
-        $run->refresh();
-        $innerParts = [];
-        foreach ($this->introductionCheck->innerParts($run, $sermonSpans) as $part) {
-            $innerParts[$part] = $this->introductionCheck->prepare($run, $sermonSpans, $part);
-            $run->refresh();
-        }
-        foreach ($this->cutPlans->spokenEndsBesideSongs($run, $sermonSpans) as $edge) {
-            $spans[] = ['start_time' => $edge, 'end_time' => $edge];
-        }
-        // Where each spoken output starts, and the sentence it opens in, decoded before its start is placed (J2).
-        $edgeEvidence = app(OutputEdgeWordTimings::class);
-        $leadIns = [];
-        $cues = $edgeEvidence->cues($run);
-        foreach ([...$sermonSpans, ...$this->resolver->withIntroduction($sermonSpans, $sermonSections, $composition['introduction'] ?? null)] as $span) {
-            $window = $edgeEvidence->leadInWindow($cues, (float) $span['start_time'], $run->duration);
-            $leadIns[$edgeEvidence->kind($edgeEvidence->identity($run, $window))] = $window;
-        }
-        foreach ($run->serviceSections()->whereIn('section_type', [ServiceSectionType::BibleReading, ServiceSectionType::ShortTalk])->orderBy('start_time')->get() as $section) {
-            $window = $edgeEvidence->leadInWindow($cues, (float) $section->start_time, $run->duration);
-            $leadIns[$edgeEvidence->kind($edgeEvidence->identity($run, $window))] = $window;
-        }
-        $summary = ['song_introduction' => $introduction, ...($innerParts === [] ? [] : ['part_song_introductions' => $innerParts])] + $this->prepare->prepare($run->fresh() ?? throw new \RuntimeException('Processing run disappeared'), $spans, extraWindows: $leadIns);
-        $run->refresh();
-        $knownEdges = array_merge(...array_map(array_values(...), $spans));
-        $exposed = $this->sentenceCheck->outputEdges($run, array_values($run->serviceSections()->orderBy('start_time')->get()->all()), $composition['selected_section_ids'], $composition['introduction'] ?? null);
-        // A kept line its own decode did not hear is looked for at its later copies (1219).
-        $copies = array_map(static fn (float $time): array => [null, $time], $this->cutPlans->spokenEndsBesideSongs($run, $sermonSpans));
-        $followup = [];
-        foreach ([...$exposed, ...$copies] as [, $time]) {
-            if (! array_any($knownEdges, static fn (float $known): bool => abs($known - $time) < 0.001)) {
-                $followup[] = ['start_time' => $time, 'end_time' => $time];
-                $knownEdges[] = $time;
-            }
-        }
-        if ($followup !== []) {
-            $summary['exposed_edges'] = $this->prepare->prepare($run, $followup);
-            $run->refresh();
-        }
-        $evidence = app(OutputEdgeWordTimings::class);
-        // Each song's tail in overlapping windows (RA3 fix b), banked before its cut is planned below.
-        $tailWindows = [];
-        foreach ($run->serviceSections()->where('section_type', ServiceSectionType::Song)->orderBy('start_time')->get() as $section) {
-            foreach (app(SongTailSpeechOnset::class)->windows((float) $section->end_time, $run->duration) as $window) {
-                $tailWindows[$evidence->kind($evidence->identity($run, $window))] = $window;
-            }
-        }
-        if ($tailWindows !== []) {
-            $summary['song_tails'] = $this->prepare->prepareWindows($run, $tailWindows);
-            $run->refresh();
-        }
-        $dependent = app(DependentSongOpening::class);
-        $windows = [];
-        $fadeCutWindows = [];
-        $fadeCuts = [];
-        $songs = $run->serviceSections()->where('section_type', ServiceSectionType::Song)->orderBy('start_time')->get();
-        if ($songs->isNotEmpty()) {
-            // When the music plays, to a tenth of a second, before the songs are planned ({@see SongMusicEdges}).
-            $summary['sustained_notes'] = app(SustainedNotes::class)->prepare($run);
-            $run->refresh();
-        }
-        foreach ($songs as $section) {
-            $plan = $this->songPlan($run, $section);
-            foreach ($dependent->plannedWindows($plan['cue_edge_widening']) as $window) {
-                $windows[$evidence->kind($evidence->identity($run, $window))] = $window;
-            }
-            // An end moved to its last note is decoded there, so talking over that note can end it sooner (E33).
-            foreach ($plan['cue_edge_widening'] as $entry) {
-                if ($entry['edge'] === 'end' && isset($entry['song_music_edge'])) {
-                    foreach (app(SongEndSpeechOnset::class)->windows($entry['song_music_edge']['music_time'], $run->duration) as $window) {
-                        $fadeCutWindows[$evidence->kind($evidence->identity($run, $window))] = $window;
-                    }
-                }
-            }
-            // A song faded into speech is decoded again on its cut (RA3, heard 11-07), so the speech's
-            // agreed first words can move the cut past the outro's last note.
-            foreach (self::songEndCuts($plan['cue_edge_widening']) as $entry) {
-                $fadeCuts[] = $entry;
-                if ($entry['faded'] ?? false) {
-                    foreach (app(SongEndSpeechOnset::class)->windows($entry['cut'], $run->duration) as $window) {
-                        $fadeCutWindows[$evidence->kind($evidence->identity($run, $window))] = $window;
-                    }
-                }
-            }
-        }
-        if ($windows !== []) {
-            $summary['dependent_openings'] = $this->prepare->prepareWindows($run, $windows);
-            $run->refresh();
-        }
-        // Where each song's music starts just after talking, decoded so the song opens after the last word.
-        $startWindows = $this->songStartWindows($run, $songs);
-        if ($startWindows !== []) {
-            $summary['song_starts'] = $this->prepare->prepareWindows($run, $startWindows);
-            $run->refresh();
-        }
-        if ($fadeCutWindows !== []) {
-            $summary['song_fade_cuts'] = $this->prepare->prepareWindows($run, $fadeCutWindows);
-            $run->refresh();
-        }
-        // Every song end's voice and instruments, separated: how the song's outro ends (E29), and what voice a
-        // silence cut still plays (journey 4).
-        if ($fadeCuts !== []) {
-            $summary['song_end_stems'] = ['cuts' => 0, 'separated' => 0, 'compute_seconds' => 0.0];
-            foreach (array_unique($fadeCuts, SORT_REGULAR) as $entry) {
-                $prepared = app(SongEndStems::class)->prepare($run, [$entry['cut']], $entry['tail_end'] ?? null);
-                foreach ($prepared as $key => $value) {
-                    $summary['song_end_stems'][$key] += $value;
-                }
-                $run->refresh();
-            }
-        }
-        // Asked of the cuts the decoded words place, so only once they are decoded.
+        $gathered = [];
+        $summary = $this->gather($run, $composition, $gathered);
+        // Which cuts are an output's own is known only from all the outputs together, so the check names its own questions,
+        // of the cuts the gathered words place. An answer moves a cut, and the moved cut is planned once more.
         $summary['sentence_check'] = $this->sentenceCheck->prepare($run, $composition['selected_section_ids'], $composition['introduction'] ?? null);
         $run->refresh();
+        if ($summary['sentence_check']['agreed_moves'] > 0) {
+            $summary['after_sentence_check'] = $this->gather($run, $composition, $gathered);
+        }
         $this->resolver->persistComposition($run);
         $summary['join_check'] = $this->recordJoinCheck($run);
 
         return $summary;
     }
 
-    /** @return array<string, mixed> */
-    private function songPlan(MediaProcessingLog $run, ServiceSection $section): array
+    /**
+     * Plans, gathers what the rules asked for at the first stage with anything outstanding, and plans again.
+     *
+     * @param  array<string, mixed>  $composition
+     * @param  array<string, true>  $gathered  What has been gathered already, by key; added to
+     * @return array<string, mixed>
+     */
+    private function gather(MediaProcessingLog $run, array $composition, array &$gathered): array
     {
-        $songId = $section->resolvedSongId();
+        $summary = ['passes' => 0];
 
-        return $this->cutPlans->forSpans($run, [['start_time' => (float) $section->start_time, 'end_time' => (float) $section->end_time]], songEnds: true,
-            songLyrics: $songId === null ? null : Song::query()->whereKey($songId)->value('lyrics_plain'));
+        while (true) {
+            $needs = new EvidenceNeeds($gathered);
+            $this->plan($run, $composition, $needs);
+            $summary['passes']++;
+            $stage = $needs->stage();
+
+            if ($stage === null) {
+                return $summary;
+            }
+
+            $wanted = $needs->of($stage);
+
+            if ($summary['passes'] > self::MAX_PASSES) {
+                throw new RuntimeException(sprintf('Output edges still ask for evidence after %d passes: %s', self::MAX_PASSES, implode(', ', array_keys($wanted))));
+            }
+
+            foreach ($this->bank($run, $stage, $needs) as $counted => $value) {
+                $summary[$stage->value][$counted] = is_array($value) ? [...$summary[$stage->value][$counted] ?? [], ...$value] : ($summary[$stage->value][$counted] ?? 0) + $value;
+            }
+
+            $gathered += array_fill_keys(array_keys($wanted), true);
+            $run->refresh();
+        }
     }
 
     /**
-     * The decodes {@see SongStartGap} reads, planned once the dependent openings are banked, which can move a start.
+     * Every song and the sermon, planned from what is banked. A reading or talk is asked only for the words at its edges:
+     * no rule of its plan has been prepared for beyond those.
      *
-     * @param  Collection<int, ServiceSection>  $songs
-     * @return array<string, array{start: float, end: float, window_rule: string, word_timing: string}>
+     * @param  array<string, mixed>  $composition
      */
-    private function songStartWindows(MediaProcessingLog $run, Collection $songs): array
+    private function plan(MediaProcessingLog $run, array $composition, EvidenceNeeds $needs): void
     {
-        $timeline = $this->cutPlans->audioTimeline($run);
-        $gap = app(SongStartGap::class);
-        $evidence = app(OutputEdgeWordTimings::class);
-        $windows = [];
+        $evidence = new OutputEdgeEvidence($run, needs: $needs);
+        $selectedIds = $composition['selected_section_ids'];
+        $selected = array_values($evidence->sections()->filter(static fn (ServiceSection $section): bool => in_array($section->id, $selectedIds, true))->all());
+        $unplanned = null;
 
-        if ($timeline === null) {
-            return [];
-        }
+        foreach ($evidence->sections() as $section) {
+            $span = ['start_time' => (float) $section->start_time, 'end_time' => (float) $section->end_time];
 
-        foreach ($songs as $section) {
-            $plan = $this->songPlan($run, $section);
-            $moved = array_find($plan['cue_edge_widening'], static fn (array $entry): bool => $entry['edge'] === 'start' && isset($entry['song_music_edge']));
-            $start = (float) ($moved['song_music_edge']['music_time'] ?? $plan['segments'][0]['start_time']);
-
-            foreach ($gap->isBesideTalking($timeline, $start) ? $gap->windows($start, $run->duration) : [] as $window) {
-                $windows[$evidence->kind($evidence->identity($run, $window))] = $window;
+            if ($section->section_type === ServiceSectionType::Song) {
+                try {
+                    $this->cutPlans->forSpans($evidence, [$span], songEnds: true, songLyrics: $evidence->lyricsOf($section));
+                } catch (OutputEdgeTimingsMissing $missing) {
+                    $unplanned ??= $missing;
+                }
+            } elseif (in_array($section->section_type, [ServiceSectionType::BibleReading, ServiceSectionType::ShortTalk], true)) {
+                $this->cutPlans->askAtEdges($evidence, [['start_time' => $span['start_time'], 'end_time' => $this->plannedEnd($section, $run, $selectedIds)]]);
             }
         }
 
-        return $windows;
+        if ($selected !== []) {
+            try {
+                $this->cutPlans->forSpans($evidence, $this->resolver->plannedParts($run, $selected, $composition['introduction'] ?? null), sermonEnd: true);
+            } catch (OutputEdgeTimingsMissing) {
+                // What it asked for is noted; a sermon whose words cannot be had is left to extraction, which refuses it by name.
+            }
+        }
+
+        if ($unplanned !== null && $needs->stage() === null) {
+            throw $unplanned;
+        }
+    }
+
+    /**
+     * @return array<string, mixed> Counts, and any window the provider could not decode as asked
+     */
+    private function bank(MediaProcessingLog $run, EvidenceStage $stage, EvidenceNeeds $needs): array
+    {
+        return match ($stage) {
+            EvidenceStage::SermonEnd => $this->askWhereTheSermonEnds($run, $needs->of($stage)),
+            EvidenceStage::HeldNotes => app(SustainedNotes::class)->prepare($run),
+            EvidenceStage::SongStems => $this->separate($run, $needs->of($stage)),
+            default => $this->prepare->prepareWindows($run, $needs->windowsAt($stage)),
+        };
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $questions
+     * @return array{questions: int, asked: int}
+     */
+    private function askWhereTheSermonEnds(MediaProcessingLog $run, array $questions): array
+    {
+        $asked = 0;
+
+        foreach ($questions as $question) {
+            $asked += (int) $this->introductionCheck->prepare($run, $question['spans'], $question['part'])['asked'];
+            $run->refresh();
+        }
+
+        return ['questions' => count($questions), 'asked' => $asked];
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $cuts
+     * @return array{cuts: int, separated: int, compute_seconds: float}
+     */
+    private function separate(MediaProcessingLog $run, array $cuts): array
+    {
+        $summary = ['cuts' => 0, 'separated' => 0, 'compute_seconds' => 0.0];
+
+        foreach ($cuts as $cut) {
+            foreach (app(SongEndStems::class)->prepare($run, [$cut['cut']], $cut['tail_end']) as $counted => $value) {
+                $summary[$counted] += $value;
+            }
+            $run->refresh();
+        }
+
+        return $summary;
     }
 
     /**
@@ -279,43 +251,5 @@ class PrepareOutputEdgeEvidence
         $end = (float) $section->end_time;
 
         return in_array($section->id, $selectedIds, true) ? SermonExtractionPlanResolver::endWithinRecording($end, $run->duration) : $end;
-    }
-
-    /**
-     * Every song end's cut, as the rules before {@see SongEndSpeechOnset} place it. Where the end fades into
-     * speech or is a tail end (`faded`), its cut is also decoded again; a cut it or the voice track already moved is decoded at
-     * the cut it replaced, so its windows stay the same. T uses its replaced cut, including a silence, with a
-     * stem window covering the whole tail search; every other end is separated with that same window, so a
-     * later tail reading of the end reuses it (journey 4: 29 of 96 flagged ends had no stems).
-     *
-     * @param  list<array<string, mixed>>  $audit
-     * @return list<array{cut: float, tail_end?: float, faded?: true}>
-     */
-    public static function songEndCuts(array $audit): array
-    {
-        $cuts = [];
-
-        foreach ($audit as $entry) {
-            if ($entry['edge'] !== 'end') {
-                continue;
-            }
-            if (isset($entry['song_music_edge'])) {
-                // The evidence is the replaced cut's; only the clip ends elsewhere.
-                $entry = ['time' => $entry['song_music_edge']['placed_time'], 'reason' => $entry['song_music_edge']['placed_reason']] + $entry;
-                unset($entry['song_music_edge']);
-            }
-            if (($entry['reason'] ?? null) === EdgeReason::SongEndTailSpeechOnset->value) {
-                $cuts[] = ['cut' => (float) ($entry['replaced']['time'] ?? $entry['original_time']),
-                    'tail_end' => (float) $entry['original_time'], 'faded' => true];
-
-                continue;
-            }
-            $decision = SongEnding::cutBeforeTheMove($entry);
-            $cuts[] = EdgeReason::of($decision)?->fadesIntoSpeech() === true
-                ? ['cut' => (float) $decision['time'], 'faded' => true]
-                : ['cut' => (float) $decision['time'], 'tail_end' => (float) $entry['original_time']];
-        }
-
-        return $cuts;
     }
 }
