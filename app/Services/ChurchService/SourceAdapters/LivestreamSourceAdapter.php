@@ -115,45 +115,6 @@ class LivestreamSourceAdapter
     }
 
     /**
-     * Build the same Livestream evidence payload from a verified portable bundle.
-     *
-     * This method only packages the already-normalized bundle assertions. It
-     * deliberately performs no projection, media processing, job dispatch or
-     * external call.
-     *
-     * **Unwired as of 2026-08-25, and it carries a trap for whoever wires it.** Unlike
-     * {@see self::adapt()}, this takes `$processingFingerprint` from its caller rather than deriving
-     * it from a processing log, so it cannot mark a historic revision itself. A bundle exported for
-     * the video lane MUST carry `historic_import` and `corroboration_grade` through this argument.
-     * A historic recording arriving without them is indistinguishable from a weekly upload and
-     * {@see ChurchServiceProjector::sourceProvesDimension()} will trust it to corroborate song
-     * membership — which is precisely the sermon-only-clip hazard §0.1 slice 3 exists to close.
-     * Bind the export to the same two keys before using this, and cover it with a test.
-     *
-     * @param  list<array<string, mixed>>  $assertions
-     * @param  array<string, mixed>|null  $serviceContent
-     * @param  array<string, mixed>  $processingFingerprint
-     */
-    public function adaptPortable(
-        string $processingUuid,
-        string $inputHash,
-        array $assertions,
-        ?array $serviceContent,
-        array $processingFingerprint,
-        ?string $batchHash = null,
-    ): ChurchServiceSourceRevision {
-        return new ChurchServiceSourceRevision(
-            source: ChurchServiceSource::Livestream,
-            sourceKey: $processingUuid.'|v'.self::FORMAT_VERSION,
-            inputHash: $inputHash,
-            assertions: $assertions,
-            processingFingerprint: $processingFingerprint,
-            serviceContent: $serviceContent,
-            batchHash: $batchHash,
-        );
-    }
-
-    /**
      * The revision that withdraws a retired run's evidence under one of its source keys: no
      * assertions and no service content, so the service projects as if the run never reported.
      */

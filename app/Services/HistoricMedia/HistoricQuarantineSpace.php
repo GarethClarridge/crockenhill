@@ -17,8 +17,7 @@ use RuntimeException;
  *
  * On production quarantine shares its disk with the uploads, which are refused below that floor
  * (IR3). What must stay free is therefore the floor as well as the batch.
- * {@see TempDiskSpace::hasSpaceFor()} asks for the larger of the two, which suits an upload that is
- * soon deleted. An imported copy stays.
+ * The larger of the two would suit an upload that is soon deleted. An imported copy stays.
  *
  * Free space is measured here and never enters the plan: the plan is hashed at the dry run and
  * again at the apply, and the figure moves between them.

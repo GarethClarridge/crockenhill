@@ -1265,7 +1265,7 @@ class SermonCreationServiceTest extends TestCase
         $this->assertTrue($sermon->fresh()->partial_recording);
 
         $this->actingAs(User::factory()->create());
-        app(SaveSermonDetails::class)->correctReference($sermon->fresh(), $sermon->reference, false);
+        $this->clearPartialFlagInTheEditor($sermon->fresh());
         $this->assertSame('manual', $sermon->fresh()->recording_metadata['partial_recording_source']);
 
         $retried = $this->service->createSermon($run->fresh(), $this->tailOptions('2009-03-22'));
@@ -1334,7 +1334,7 @@ class SermonCreationServiceTest extends TestCase
         $sermon = $this->service->createSermon($run, $this->tailOptions('2009-04-19'));
 
         $this->actingAs(User::factory()->create());
-        app(SaveSermonDetails::class)->correctReference($sermon->fresh(), $sermon->reference, false);
+        $this->clearPartialFlagInTheEditor($sermon->fresh());
         $retried = $this->service->createSermon($run->fresh(), $this->tailOptions('2009-04-19'));
 
         $this->assertFalse($retried->fresh()->partial_recording);
@@ -1991,5 +1991,30 @@ class SermonCreationServiceTest extends TestCase
         $this->assertSame('The Power of Prayer', $sermon->title);
         $this->assertSame('Prayer Series', $sermon->series);
         $this->assertSame('Matthew 6:5-15', $sermon->reference);
+    }
+
+    private function clearPartialFlagInTheEditor(Sermon $sermon): void
+    {
+        app(SaveSermonDetails::class)->execute($sermon, [
+            'title' => $sermon->title,
+            'slug' => $sermon->slug,
+            'date' => $sermon->date,
+            'service' => $sermon->service,
+            'preacher' => $sermon->preacher,
+            'preacherId' => $sermon->preacher_id,
+            'preacherSource' => $sermon->preacher_source,
+            'preacherConfidence' => $sermon->preacher_confidence,
+            'duration' => $sermon->duration,
+            'segmentStartTime' => $sermon->segment_start_time,
+            'segmentEndTime' => $sermon->segment_end_time,
+            'downloadCount' => $sermon->download_count,
+            'reference' => $sermon->reference,
+            'partialRecording' => false,
+            'series' => $sermon->series,
+            'summary' => $sermon->summary,
+            'points' => $sermon->points ?? [],
+            'showSummary' => $sermon->show_summary,
+            'showPoints' => $sermon->show_points,
+        ]);
     }
 }

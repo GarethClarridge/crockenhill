@@ -4,17 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Sermon;
 
-use App\Data\LivestreamProcessingResult;
 use App\Data\ProcessingResult;
 use App\Data\ServiceSourceMap;
 use App\Data\ServiceSourcePart;
-use App\Data\StandardProcessingResponse;
 use App\Enums\MediaType;
 use App\Enums\ProcessingIntent;
 use App\Enums\SermonService;
 use App\Models\HistoricImportOperation;
-use App\Models\LivestreamSegment;
-use App\Models\MediaProcessingLog;
 use App\Services\Media\MediaCodecFingerprint;
 use App\Services\Media\ServiceSourceAssembler;
 use App\Services\Media\SourceMediaCapabilityProbe;
@@ -36,8 +32,6 @@ use RuntimeException;
  * This service serves as the primary entry point for livestream video uploads,
  * managing the sequence of storage validation, temporary file persistence,
  * metadata extraction, and the initiation of the background processing pipeline.
- * It also provides methods for managing active processing runs (retry, cancel)
- * and retrieving their current status and results.
  */
 class LivestreamSegmentationService
 {
@@ -121,6 +115,7 @@ class LivestreamSegmentationService
 
             throw $e;
         }
+
     }
 
     /**
@@ -200,6 +195,7 @@ class LivestreamSegmentationService
                 Storage::disk($disk)->delete($workingPath);
             }
         }
+
     }
 
     /**
@@ -337,188 +333,5 @@ class LivestreamSegmentationService
         $size = $sources[0]['size'] ?? null;
 
         return is_int($size) && $size >= 0 ? $size : null;
-    }
-
-    /**
-     * Restart a failed or cancelled livestream processing run.
-     *
-     * Ensures the record exists and is in a retryable state before
-     * re-dispatching the processing jobs.
-     *
-     * @param  string  $processingId  The unique processing identifier
-     * @return LivestreamProcessingResult The updated processing result
-     *
-     * @throws Exception If record not found or status is not retryable
-     */
-    public function retryProcessing(string $processingId): LivestreamProcessingResult
-    {
-        $processingLog = MediaProcessingLog::query()
-            ->where('processing_id', $processingId)
-            ->wholeService()
-            ->first();
-
-        if (! $processingLog) {
-            throw new Exception('Processing record not found');
-        }
-
-        if (! $processingLog->status->isRetryable()) {
-            throw new Exception('Only failed or cancelled processing can be retried');
-        }
-
-        $this->orchestrator->retry($processingLog);
-
-        return $this->buildProcessingResult($processingLog->fresh() ?? $processingLog);
-    }
-
-    /**
-     * Attempt to cancel an active livestream processing run.
-     *
-     * @param  string  $processingId  The unique processing identifier
-     * @return bool True if cancellation was successful
-     *
-     * @throws Exception If record not found or already complete
-     */
-    public function cancelProcessing(string $processingId): bool
-    {
-        $processingLog = MediaProcessingLog::query()
-            ->where('processing_id', $processingId)
-            ->wholeService()
-            ->first();
-
-        if (! $processingLog) {
-            throw new Exception('Processing record not found');
-        }
-
-        if ($processingLog->isComplete()) {
-            throw new Exception('Cannot cancel completed processing');
-        }
-
-        return $this->orchestrator->cancel($processingLog);
-    }
-
-    /**
-     * Retrieve the current processing status for a given ID.
-     *
-     * Eager-loads associated segments and sermon records to provide a
-     * comprehensive state snapshot.
-     *
-     * @param  string  $processingId  The unique processing identifier
-     * @return StandardProcessingResponse The current state snapshot
-     *
-     * @throws Exception If the processing record is not found
-     */
-    public function getProcessingStatus(string $processingId): StandardProcessingResponse
-    {
-        $processingLog = MediaProcessingLog::query()
-            ->where('processing_id', $processingId)
-            ->with(['segments', 'sermon'])
-            ->first();
-
-        if (! $processingLog) {
-            throw new Exception('Processing record not found');
-        }
-
-        return StandardProcessingResponse::fromProcessingLog($processingLog);
-    }
-
-    /**
-     * Retrieve detailed results for a given livestream processing ID.
-     *
-     * Similar to getProcessingStatus but returns a specialized
-     * LivestreamProcessingResult DTO with segment-level detail.
-     *
-     * @param  string  $processingId  The unique processing identifier
-     * @return LivestreamProcessingResult The detailed results
-     *
-     * @throws Exception If the processing record is not found
-     */
-    public function getProcessingResult(string $processingId): LivestreamProcessingResult
-    {
-        $processingLog = MediaProcessingLog::query()
-            ->where('processing_id', $processingId)
-            ->with(['segments', 'sermon'])
-            ->first();
-
-        if (! $processingLog) {
-            throw new Exception('Processing record not found');
-        }
-
-        return $this->buildProcessingResult($processingLog);
-    }
-
-    /**
-     * Get a high-level summary of all livestream processing activity.
-     *
-     * Returns counts for each status and the overall success rate.
-     *
-     * @return array{
-     *     total_processing_requests: int,
-     *     pending: int,
-     *     processing: int,
-     *     completed: int,
-     *     failed: int,
-     *     success_rate: float|int
-     * }
-     */
-    public function getProcessingSummary(): array
-    {
-        $total = MediaProcessingLog::query()->livestream()->count();
-        $pending = MediaProcessingLog::query()->livestream()->where('status', 'pending')->count();
-        $processing = MediaProcessingLog::query()->livestream()->where('status', 'processing')->count();
-        $completed = MediaProcessingLog::query()->livestream()->where('status', 'completed')->count();
-        $failed = MediaProcessingLog::query()->livestream()->where('status', 'failed')->count();
-
-        return [
-            'total_processing_requests' => $total,
-            'pending' => $pending,
-            'processing' => $processing,
-            'completed' => $completed,
-            'failed' => $failed,
-            'success_rate' => $total > 0 ? round(($completed / $total) * 100, 2) : 0,
-        ];
-    }
-
-    private function buildProcessingResult(MediaProcessingLog $processingLog): LivestreamProcessingResult
-    {
-        $processingMetadata = $processingLog->processing_metadata?->toArray() ?? [];
-
-        $segments = $processingLog->segments->map(function (LivestreamSegment $segment) {
-            return new \App\Data\LivestreamSegment(
-                startTime: (float) ($segment->start_time ?? 0.0),
-                endTime: (float) ($segment->end_time ?? 0.0),
-                duration: (float) ($segment->duration ?? 0.0),
-                classification: $segment->classification->value,
-                avgRms: (float) ($segment->avg_rms ?? 0.0),
-                peakRms: (float) ($segment->peak_rms ?? 0.0),
-                isSermonCandidate: $segment->is_sermon_candidate,
-                segmentOrder: (int) ($segment->segment_order ?? 0),
-                metadata: $segment->metadata,
-            );
-        })->toArray();
-
-        $segmentsSummary = null;
-        if ($processingLog->segments->isNotEmpty()) {
-            $segmentsSummary = LivestreamSegment::getSegmentsSummary($processingLog->id);
-        }
-
-        return new LivestreamProcessingResult(
-            processingId: $processingLog->processing_id,
-            status: $processingLog->status->value,
-            originalFilename: $processingLog->original_filename,
-            fileSize: (int) ($processingLog->file_size ?? 0),
-            fileFormat: is_string($processingMetadata['file_format'] ?? null)
-                ? $processingMetadata['file_format']
-                : 'unknown',
-            duration: $processingLog->duration,
-            sermonStartTime: $processingLog->sermon_start_time,
-            sermonEndTime: $processingLog->sermon_end_time,
-            sermonId: $processingLog->sermon_id,
-            errorMessage: $processingLog->error_message,
-            processingMetadata: $processingMetadata,
-            startedAt: $processingLog->started_at?->toISOString(),
-            completedAt: $processingLog->completed_at?->toISOString(),
-            segments: $segments,
-            segmentsSummary: $segmentsSummary,
-        );
     }
 }

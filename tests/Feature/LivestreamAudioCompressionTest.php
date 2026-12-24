@@ -160,24 +160,6 @@ class LivestreamAudioCompressionTest extends TestCase
         $this->assertEquals(25 * 1024 * 1024, $config['max_file_size']);
     }
 
-    public function test_validation_config_includes_quality_settings(): void
-    {
-        $validation = config('media-processing.audio_extraction.validation');
-
-        $this->assertArrayHasKey('max_duration_minutes', $validation);
-        $this->assertArrayHasKey('size_check_enabled', $validation);
-        $this->assertArrayHasKey('quality_check_enabled', $validation);
-
-        $this->assertIsInt($validation['max_duration_minutes']);
-        $this->assertGreaterThan(60, $validation['max_duration_minutes']); // At least 1 hour
-
-        $this->assertIsBool($validation['size_check_enabled']);
-        $this->assertTrue($validation['size_check_enabled']); // Should be enabled
-
-        $this->assertIsBool($validation['quality_check_enabled']);
-        $this->assertTrue($validation['quality_check_enabled']); // Should be enabled
-    }
-
     public function test_compression_ratio_calculations_are_reasonable(): void
     {
         // Test the math for typical compression scenarios

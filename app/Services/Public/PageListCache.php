@@ -51,35 +51,6 @@ class PageListCache
     }
 
     /**
-     * @param  list<string>  $slugs
-     * @return Collection<int, Page>
-     */
-    public function getLinksForAreaSlugs(string|PageArea $area, array $slugs, string $cacheKey): Collection
-    {
-        $areaValue = self::areaValue($area);
-        $orderedSlugs = array_values(array_unique($slugs));
-
-        if ($orderedSlugs === []) {
-            return collect();
-        }
-
-        return Cache::flexible($cacheKey, [300, 86400], function () use ($areaValue, $orderedSlugs): Collection {
-            return Page::query()
-                ->public()
-                ->select(['id', 'slug', 'heading', 'area', 'description', 'admin', 'navigation'])
-                ->where('area', $areaValue)
-                ->whereIn('slug', $orderedSlugs)
-                ->get()
-                ->sortBy(function (Page $page) use ($orderedSlugs): int {
-                    $position = array_search($page->slug, $orderedSlugs, true);
-
-                    return $position === false ? PHP_INT_MAX : $position;
-                })
-                ->values();
-        });
-    }
-
-    /**
      * Get and cache public links by their slugs across all non-member areas.
      *
      * @param  list<string>  $slugs
