@@ -16,8 +16,6 @@ class HomepageContentTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected $seed = true;
-
     #[Test]
     public function homepage_has_improved_welcome_and_specific_calls_to_action(): void
     {

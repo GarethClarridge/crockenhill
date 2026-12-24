@@ -15,8 +15,6 @@ class PageCacheTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected $seed = true;
-
     #[Test]
     public function page_links_are_cached_during_the_fresh_window(): void
     {

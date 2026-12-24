@@ -32,10 +32,9 @@ abstract class TestCase extends BaseTestCase
     private static bool $viewCacheCleared = false;
 
     /**
-     * Indicates whether the default seeder should run before each test.
-     *
-     * Disabled for parallel testing performance. Tests that require seeded
-     * data should call the relevant seeders explicitly.
+     * Never true in a test class: Laravel seeds only when that class is the first to touch a
+     * worker's database, and then the seeded rows stay for every later test on that worker.
+     * Tests that require seeded data should call the relevant seeders explicitly.
      *
      * @var bool
      */

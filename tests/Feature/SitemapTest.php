@@ -24,10 +24,6 @@ class SitemapTest extends TestCase
     use CreatesSlugViolatingSermons;
     use RefreshDatabase;
 
-    // Tests rely on seeded data (pages, sermons, meetings)
-    // Seeding on every test is slow but ensures data isolation
-    protected $seed = true;
-
     protected function setUp(): void
     {
         parent::setUp();

@@ -25,9 +25,6 @@ class SeoMetaTagsTest extends TestCase
 {
     use RefreshDatabase;
 
-    // Tests rely on seeded data (pages, sermons) for the homepage and section pages.
-    protected $seed = true;
-
     #[Test]
     public function homepage_renders_meta_open_graph_twitter_and_canonical_tags(): void
     {

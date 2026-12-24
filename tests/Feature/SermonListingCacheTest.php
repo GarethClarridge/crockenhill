@@ -15,8 +15,6 @@ class SermonListingCacheTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected $seed = true;
-
     protected function setUp(): void
     {
         parent::setUp();

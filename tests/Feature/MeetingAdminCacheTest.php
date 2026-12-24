@@ -15,8 +15,6 @@ class MeetingAdminCacheTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected $seed = true;
-
     private MeetingListCache $repository;
 
     protected function setUp(): void
