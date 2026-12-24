@@ -156,7 +156,12 @@ Tests: extend the existing browse-page feature coverage with a query-duplication
 WP6.1, which lands in the same PR). Run Dusk (`vendor/bin/sail artisan dusk`) — this touches the
 public sermons page render path.
 
-### 2.2 `AiServiceProvider` binding consistency (F2.3)
+### 2.2 `AiServiceProvider` binding consistency (F2.3) — **DONE 2026-12-24**
+
+> **Completion note.** Both bindings now throw on an unknown name. Accepted: analysis `mock`,
+> `openai`; transcription `mock`, `local`, `openai`. A blank value still means OpenAI in both, as it
+> always has, so no working setting changes meaning. Leaving the variable out still gives `mock`,
+> the default in `config/media-processing.php` (this plan said the default was `openai`).
 
 `app/Providers/AiServiceProvider.php`: two bindings diverge from the family idiom
 (`match` + `InvalidArgumentException` on unknown config value, as used by

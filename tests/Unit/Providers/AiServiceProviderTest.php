@@ -14,12 +14,16 @@ use App\Services\ChurchService\Structure\MockServiceStructureService;
 use App\Services\ChurchService\Structure\OpenAiServiceStructureService;
 use App\Services\Email\OpenAiOosSemanticAnnotator;
 use App\Services\Email\OpenAiOosSemanticRepairer;
+use App\Services\Media\Audio\AudioTranscriptionService;
 use App\Services\Media\Audio\LocalWhisperServiceTranscriptionService;
+use App\Services\Media\Audio\LocalWhisperTranscriptionService;
 use App\Services\Media\Audio\MockServiceTranscriptionService;
 use App\Services\Media\Audio\MockTranscriptionService;
 use App\Services\Media\Audio\OpenAiServiceTranscriptionService;
 use App\Services\Sermon\MockSermonAnalysisService;
+use App\Services\Sermon\SermonAnalysisService;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -41,6 +45,58 @@ class AiServiceProviderTest extends TestCase
         $this->app->forgetInstance(TranscriptionServiceInterface::class);
 
         $this->assertInstanceOf(MockTranscriptionService::class, $this->app->make(TranscriptionServiceInterface::class));
+    }
+
+    /** @param class-string $implementation */
+    #[Test]
+    #[DataProvider('paidAndLocalServices')]
+    public function sermon_services_resolve_each_accepted_setting(
+        string $configKey,
+        ?string $value,
+        string $contract,
+        string $implementation,
+    ): void {
+        config()->set('media-processing.analysis.openai_api_key', 'test-key');
+        config()->set($configKey, $value);
+
+        $this->assertInstanceOf($implementation, $this->app->make($contract));
+    }
+
+    /** @return iterable<string, array{string, string|null, class-string, class-string}> */
+    public static function paidAndLocalServices(): iterable
+    {
+        $analysis = 'media-processing.analysis.service';
+        $transcription = 'media-processing.transcription.service';
+
+        yield 'analysis openai' => [$analysis, 'openai', SermonAnalysisInterface::class, SermonAnalysisService::class];
+        yield 'analysis blank' => [$analysis, '', SermonAnalysisInterface::class, SermonAnalysisService::class];
+        yield 'analysis null' => [$analysis, null, SermonAnalysisInterface::class, SermonAnalysisService::class];
+        yield 'transcription openai' => [$transcription, 'openai', TranscriptionServiceInterface::class, AudioTranscriptionService::class];
+        yield 'transcription local' => [$transcription, 'local', TranscriptionServiceInterface::class, LocalWhisperTranscriptionService::class];
+        yield 'transcription blank' => [$transcription, '', TranscriptionServiceInterface::class, AudioTranscriptionService::class];
+        yield 'transcription null' => [$transcription, null, TranscriptionServiceInterface::class, AudioTranscriptionService::class];
+    }
+
+    #[Test]
+    public function sermon_analysis_interface_throws_on_an_unknown_service(): void
+    {
+        config()->set('media-processing.analysis.service', 'mok');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Unknown sermon analysis service [mok]; expected mock or openai.');
+
+        $this->app->make(SermonAnalysisInterface::class);
+    }
+
+    #[Test]
+    public function transcription_service_interface_throws_on_an_unknown_service(): void
+    {
+        config()->set('media-processing.transcription.service', 'locl');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Unknown transcription service [locl]; expected mock, local or openai.');
+
+        $this->app->make(TranscriptionServiceInterface::class);
     }
 
     #[Test]
