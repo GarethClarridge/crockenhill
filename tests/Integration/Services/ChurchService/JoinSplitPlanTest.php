@@ -36,6 +36,18 @@ class JoinSplitPlanTest extends TestCase
     }
 
     #[Test]
+    public function an_audio_join_with_dead_air_is_cut_out_and_both_edges_say_so(): void
+    {
+        $log = $this->logWith(video: false, deadBoth: 28.14);
+        $this->bankWords([['start' => 97.5, 'end' => 97.9, 'word' => 'end'], ['start' => 120.0, 'end' => 120.4, 'word' => 'Now']]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
+
+        $this->assertSame([['start_time' => 50.0, 'end_time' => 98.2], ['start_time' => 119.5, 'end_time' => 150.0]], $plan['segments']);
+        $this->assertSame([CueSafeExtractionPlan::SPLIT_JOIN_EDGE, CueSafeExtractionPlan::SPLIT_JOIN_EDGE], array_column($plan['cue_edge_widening'], 'reason'));
+    }
+
+    #[Test]
     public function a_video_join_stays_whole_however_long_the_dead_air(): void
     {
         $log = $this->logWith(video: true, deadBoth: 28.14);

@@ -1072,9 +1072,8 @@ six rules in one declared order, each its own class. The cut-time planner has no
    had a fade and a voice removal, earlier and later than the planner's end, and one later than the
    separated-audio window (`SongEndStems`: the cut − 8 s to the cut + 16 s). It records what happens
    today. AM-D6 decides what should.
-4. **Corpus baseline.** Keep the per-run planned cuts from the complete pre-freeze replay
-   (video §4.1f row 1) as AM15's corpus baseline. This needs no extra machine time. After the round,
-   the baseline is the round's recorded executed cuts, fades and voice removals.
+4. **Corpus baseline.** The plan of every output of every current run, replayed read-only at the
+   commit before AM15.1. The final replay is compared with it.
 
 **Before the freeze this also helps the round.** Video §4.1f row 1 is done when "every moved edge
 [is] accounted for"; the snapshot shows each row 3 rule change as an exact list of moved edges.
@@ -1084,6 +1083,29 @@ the commit message.
 **Acceptance:** snapshot test green on the current planner; mutation check fails it; reason coverage
 listed; operator-set-end test records present behaviour; ruled endings unchanged (659/659 at the
 last recorded count).
+
+**Done 24 December 2026.** `tests/Fixtures/RuledEndingPlans` holds the plans of 612 captures
+(2.4 MB; `RuledEndingPlanSnapshots`). `SONG_END_REACH` 30 → 5 moved the plans of 123 of 305 captures
+and broke 37 rulings; `ANCHOR_REACH` 2 → 0.2 moved 225 of 307. The set takes 5:02 with the
+snapshots and took 2:36 without them; AM15.2 is to win that back.
+
+Reasons, by the number of snapshot plans that reach them: `word_pause` 2,586, `song_end_fade` 586,
+`song_end_speech` 470, `no_words_whole_cue` 360, `song_end_silence` 342, `song_start_sentence` 159,
+`song_start_dependent` 75, `spoken_end_thought_unresolved` 36, `sentence_check` 34,
+`operator_set_edge` 33, `song_change_dip` 30, `spoken_start_after_last_note` 24, `after_song_sound`
+24, `dead_feed` 21, `song_end_speech_over_music` 20, `spoken_start_off_window_start` 19,
+`spoken_start_sentence_unresolved` 19, `talk_leading_quiet` 17, `song_start_digital_silence` 16,
+`spoken_start_sentence` 14, `song_end_onset_unresolved` 9, `song_end_agreed_speech_onset` 8,
+`spoken_start_first_word` 8, `recording_joins_sentence` 6, `song_end_tail_speech_onset` 6,
+`operator_edge_refused` 1, `source_end` 1, `ambiguous_cue_anchor` 1. No snapshot reaches the six
+`SongMusicEdges` reasons (no capture holds a notes track), `split_join_edge`,
+`unresolved_interval_in_both`, `operator_answered_edge` or `song_end_voice_track_talking`; each has
+a focused planner test.
+
+The corpus baseline is two replays at `1da809cb1`, about ten minutes each: every output of the 458
+current runs as banked, and the 272 runs measured on 23 December with their notes tracks supplied,
+which is the only place the music-edge rules meet the corpus. The operator-set song end was already
+characterised by five tests in `SongEndEdgesTest`.
 
 ### AM15.1 — Planning a sermon's cut writes nothing
 
@@ -1270,8 +1292,11 @@ its own commit with the AM15.0 test turned from "records" to "requires".
 
 ### Machine and operator time
 
-- Each corpus comparison is one replay: 44 minutes for 452 runs on 11-07. AM15.1, AM15.2, AM15.4,
-  AM15.5 and AM15.6 each need one, so about four hours unattended in total, never during a data pass.
+- **Two corpus replays, not one per package** (maintainer, 24 December): one before AM15.1 and one
+  after the last package, never during a data pass. Every commit is still checked against the plan
+  snapshots. If the final replay differs, only the recordings that differ are replayed at each
+  package's commit, to find the one that moved them. A replay is also needed before the batch if the
+  work stops partway. Where a package below says "corpus baseline unchanged", the final replay shows it.
 - The operator's time is reviewing each package. No listening is needed: a package
   that moves an edge has failed.
 

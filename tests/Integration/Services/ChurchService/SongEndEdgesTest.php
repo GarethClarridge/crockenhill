@@ -120,6 +120,20 @@ class SongEndEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
 
         $this->assertEqualsWithDelta(3403.8, $plan['segments'][0]['start_time'], 0.15);
+        $this->assertSame(SongMusicEdges::START_INTRODUCTION, $this->startEdge($plan)['reason']);
+    }
+
+    #[Test]
+    public function a_song_does_not_wait_in_the_quiet_before_its_first_note(): void
+    {
+        $section = $this->song(3395.0, 3640.0, [['start' => 3420.0, 'end' => 3425.0, 'text' => 'Come behold the wondrous mystery']],
+            [[3300.0, 3640.0, self::LOUD], [3640.0, 3700.0, self::SILENT]], timeline: [[3300, 3410, 0.01, 0.02], [3410, 3640, 0.8, 0.02, 0.1]]);
+        $this->bankNotes($section, [[3411.0, 3640.0]]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $this->assertEqualsWithDelta(3410.8, $plan['segments'][0]['start_time'], 0.15);
+        $this->assertSame(SongMusicEdges::START_BEFORE_ANY_MUSIC, $this->startEdge($plan)['reason']);
     }
 
     /** Operator, 24 December: songs start at the music, without the talking before it. */
