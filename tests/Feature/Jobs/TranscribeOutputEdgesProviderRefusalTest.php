@@ -18,6 +18,7 @@ use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongEndStems;
 use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\Media\Audio\ServiceAudioWindowExtractor;
+use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Processing\StorageAdapterHelper;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Storage;
@@ -35,6 +36,17 @@ use Tests\TestCase;
 class TranscribeOutputEdgesProviderRefusalTest extends TestCase
 {
     use DatabaseTransactions;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // These runs have no real recording to measure; SustainedNotesTest covers the measurement.
+        $this->mock(SustainedNotes::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('prepare')->andReturn(['measured' => true, 'compute_seconds' => 0.0]);
+            $mock->shouldReceive('read')->andReturn(null);
+        });
+    }
 
     private string $audio = '';
 

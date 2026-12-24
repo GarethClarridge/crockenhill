@@ -19,9 +19,11 @@ use App\Services\ChurchService\SongEndOutro;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongEndSpokenWords;
 use App\Services\ChurchService\SongEndStems;
+use App\Services\ChurchService\SongMusicEdges;
 use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\ServiceArtifactStorage;
+use App\Services\Media\Audio\SustainedNotes;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
@@ -55,6 +57,68 @@ class SongEndEdgesTest extends TestCase
 
         Config::set('media-processing.segmentation.adaptive_thresholds.enabled', false);
         Config::set('media-processing.segmentation.rms_threshold', -45.0);
+    }
+
+    /** Heard 23 December (186449): the decoder's smeared words ended the song while the band played on. */
+    #[Test]
+    public function a_song_plays_on_to_its_last_note_when_the_cut_misses_its_outro(): void
+    {
+        $section = $this->outroTheCutMisses();
+        $placed = app(CueSafeExtractionPlan::class)->forSection($section)['segments'][0]['end_time'];
+        $this->assertLessThan(3621.0, $placed);
+        $this->bankNotes($section, [[3300.0, 3632.4]]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $this->assertEqualsWithDelta(3632.7, $plan['segments'][0]['end_time'], 0.15);
+        $edge = $this->endEdge($plan);
+        $this->assertSame(SongMusicEdges::END_PLAYS_ON, $edge['reason']);
+        $this->assertSame($placed, $edge['song_music_edge']['placed_time']);
+        $this->assertSame($placed, CueSafeExtractionPlan::cutBeforeTheMove($edge)['time'], 'The evidence stays where it was prepared.');
+        $this->assertSame(SongMusicEdges::TAIL, $plan['audio_fade_out']);
+    }
+
+    /** E33: no spoken words in a song, heard again on 3222's "Please sit down". */
+    #[Test]
+    public function a_song_moved_to_its_last_note_stops_before_talking_over_it(): void
+    {
+        $section = $this->outroTheCutMisses();
+        $this->bankNotes($section, [[3300.0, 3632.4]]);
+        $musicEnd = $this->endEdge(app(CueSafeExtractionPlan::class)->forSection($section))['song_music_edge']['music_time'];
+        $this->bankCut($section, $musicEnd, $this->spokenWords(3631.4, ['Please', 'do', 'sit', 'down', 'now']));
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $this->assertLessThanOrEqual(3631.4 - SongEndSpeechOnset::LEAD + 0.001, $plan['segments'][0]['end_time']);
+        $this->assertGreaterThan(3630.0, $plan['segments'][0]['end_time']);
+    }
+
+    #[Test]
+    public function a_song_running_on_over_a_noisy_room_ends_at_its_last_note(): void
+    {
+        $section = $this->song(3400.0, 3640.0, [['start' => 3605.0, 'end' => 3609.0, 'text' => 'Hallelujah Jesus saves']],
+            [[3400.0, 3700.0, self::LOUD]], timeline: [[3400, 3615, 0.8, 0.02, 0.1], [3615, 3700, 0.01, 0.05]]);
+        $placed = app(CueSafeExtractionPlan::class)->forSection($section)['segments'][0]['end_time'];
+        $this->assertGreaterThan(3630.0, $placed);
+        $this->bankNotes($section, [[3300.0, 3613.0]]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $this->assertEqualsWithDelta(3613.3, $plan['segments'][0]['end_time'], 0.15);
+        $this->assertSame(SongMusicEdges::END_NO_MUSIC_LEFT, $this->endEdge($plan)['reason']);
+    }
+
+    /** Heard 23 December (1785): a short introduction before the first sung words was left out. */
+    #[Test]
+    public function a_song_opens_on_the_introduction_its_start_left_out(): void
+    {
+        $section = $this->song(3410.0, 3640.0, [['start' => 3398.0, 'end' => 3402.0, 'text' => "Let's stand and sing."], ['start' => 3411.0, 'end' => 3415.0, 'text' => 'Come behold the wondrous mystery']],
+            [[3300.0, 3640.0, self::LOUD], [3640.0, 3700.0, self::SILENT]], timeline: [[3300, 3400, 0.01, 0.9], [3400, 3405, 0.35, 0.6], [3405, 3640, 0.8, 0.02, 0.1]]);
+        $this->bankNotes($section, [[3404.0, 3640.0]]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $this->assertEqualsWithDelta(3403.8, $plan['segments'][0]['start_time'], 0.15);
     }
 
     /** WP19 R3, 1073/267202 shape: decay to zero precedes the 3774.13 breath. */
@@ -235,6 +299,28 @@ class SongEndEdgesTest extends TestCase
     }
 
     /** The mixed window allows R3 to be tested; the separate P1 tests retain speech-alone priority. */
+    /** A song whose next cue is stretched back over its outro, as whisper writes it. */
+    private function outroTheCutMisses(): ServiceSection
+    {
+        $section = $this->song(3400.0, 3620.0, [['start' => 3612.0, 'end' => 3619.0, 'text' => 'Hallelujah Jesus saves'], ['start' => 3620.0, 'end' => 3640.0, 'text' => 'Please remain standing and I am going to read a few verses from the letter to the Hebrews before we sing']],
+            [[3400.0, 3700.0, self::LOUD]], timeline: [[3400, 3630, 0.8, 0.02, 0.1], [3630, 3635, 0.6, 0.6], [3635, 3700, 0.01, 0.8]]);
+        $this->bank($section, 3620.0, $this->spokenWords(3620.2, ['Please', 'remain', 'standing']));
+
+        return $section;
+    }
+
+    /** @param  list<array{0: float, 1: float}>  $music  When notes are held; their readings change, as music's do and hum's do not */
+    private function bankNotes(ServiceSection $section, array $music): void
+    {
+        $log = $section->processingLog->fresh();
+        $log->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata,
+            'service_artifacts' => [...$metadata['service_artifacts'] ?? [], ['kind' => 'audio', 'disk' => 'local', 'path' => 'service-audio/test.mp3']]]);
+        $notes = array_map(static fn (int $frame): float => array_any($music, static fn (array $span): bool => $frame / 10 >= $span[0] && $frame / 10 <= $span[1]) ? 18.0 + 7 * $frame % 24 : 3.0, range(0, 49_999));
+        app(ServiceArtifactStorage::class)->putJson($log->processing_id, SustainedNotes::ARTIFACT_KIND,
+            ['rule' => SustainedNotes::RULE, 'audio' => 'service-audio/test.mp3', 'frame_seconds' => 0.1, 'audio_seconds' => 5000.0, 'notes' => $notes]);
+        $section->unsetRelation('processingLog');
+    }
+
     private function tailBeforeBreath(bool $speechBeforeCut = false, string $nextText = 'Hallelujah Jesus saves and we praise him'): ServiceSection
     {
         $section = $this->song(3600.0, 3779.0, [

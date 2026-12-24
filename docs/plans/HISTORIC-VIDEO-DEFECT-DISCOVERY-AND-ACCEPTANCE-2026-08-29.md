@@ -3455,6 +3455,8 @@ its finished file before cutting. Per-run detail is in
   (about 90 sermons) and other calls are not priced.
 - [ ] Repeat the replay behind group C (two small changes came after it), prepare edge evidence and K16 answers, then
   judge the 17 faults that had no plan or an unknown ending (`line_up.py`).
+- [ ] Group D (part 7): ship the music-edge rule, prepare edge evidence again for the batch's runs (it measures held notes and decodes
+  the moved ends), then re-cut. No time is set by hand. Ten of the 34 songs also lack word timings, which the same step makes.
 - [ ] The rest of the batch, then compare every output with the finished file it replaces.
 - [ ] **Two sermons already on production are in the batch (G28).** Their public audio is byte-identical to the audited files.
   - Run 1157, 16 June 2024, production sermon 767: starts partway through “2 Chronicles”. The operator agreed a start of 2.55 s.
@@ -3504,6 +3506,43 @@ or listening. **Verdict: close to ready for the trial of six, not for the whole 
 5. Build and prove the carry-over of hand decisions on 1132, then the trial of six, then the price, then the batch.
 6. Do the rest of AM15 after the batch, before weekly restarts (AM-D5, not answered).
 7. Time one whole service on production before weekly restarts.
+
+**7. Songs and earlier answers (12-23).** An audio model heard 164 song starts and ends, then every finished edge that could be
+measured was compared with the operator's saved answers and with the recording. Nothing was cut.
+
+- **Songs against rulings:** 345 songs, 419 edges. Of the 24 more than 1 s inside an approved point, 4 need re-cutting and 163874 is
+  already in group A. The other 19 are later rules at work (spoken introduction left out, end before the talking), dead sound, or a
+  section since split in two.
+- **Song ends:** 994 of 1,005 measured. This found six that no ruling covered, where the music or singing carries on for 5 to 20 s after our cut.
+- **Song starts:** 986 of 1,005 measured. Ten start partway through the played introduction, against D6.
+- **Sermons and talks against rulings:** 492 edges on 389 recordings. Three are faults the `s9` replay does not mend: 1244, 967 and 968.
+- **No mismatch:** 371 talk types and speaker names against the sermon records, 9 separately saved talk types, 3 song names. Of 33 edges
+  set by hand, 17 match and 16 could not be measured.
+- **Heard by the operator (12-23):** 19 new starts and ends; 16 approved, three re-timed.
+- **Songs with no music at the edge:** a sweep of all 1,048 finished songs found seven more edges on six songs: one opens with loud noise, two run
+  on into speech (E33) and the rest into room noise. Spoken introductions were left alone (E9). Second round heard (12-23): nine of ten approved, 4794 a second sooner.
+- **Fixed by a rule, not by hand (operator, 12-23: rules that apply to future services too).** The old rules waited for a silence a noisy
+  room never gives, trusted words the decoder had stretched over an outro, and placed starts by words alone. `SongMusicEdges` now checks
+  each cut against the classifier's music windows and, only where the cut clearly misses the music, moves it to the first or last held
+  note (`SustainedNotes`, `scripts/measure_sustained_notes.py`, 26 s for a 71-minute service), stopping before any talking over the last notes (E33).
+  Weekly services and the re-cut use the same code.
+- **How it was tested:** it reaches 25 of the 26 edges set by ear on 12-23: 19 through the real planner, six by testing the rule alone
+  because those songs lack word timings. Not used to build it, ten starts the operator had set by ear earlier:
+  all ten land within 3 s. Run over all 997 finished songs, 36 other edges
+  move, and every one has been heard or falls where an earlier ruling put it (third and fourth rounds, 12-24).
+- **Checked again after the operator questioned the unheard moves:** three of them were wrong. The rule now refuses a move unless the sound it adds is
+  mostly held notes and the sound it leaves out has almost none. Good and bad moves were far apart (added 52% or more against 16% or less;
+  left out 11% or less).
+- **Third round heard (12-24): 30 of 31 approved.** The one refused (4315) had taken 9 s of steady mains hum for an introduction: hum holds a note as an organ does.
+  Its reading never changes, though, and none of 22,254 five-second stretches of music in the finished songs was that steady, so steady sound no longer
+  counts as music. That changed four starts out of 997 songs: 4315 and 3451 stay where they are, and 3922 and 4318, which open on about 17 s of
+  hum, now open on their music (both approved in the fourth round, with the ends of 4686 and 4786). 3451 had been counted as ruled when the approved points were 4180 and 4184, not the rule's 4174.8.
+- The one approved edge it leaves is 165124, which keeps 5.8 s of quiet after the song.
+- **Not covered:** 958, 4652 and 3639 run straight into another song, so music alone cannot say where one ends; the boundary between the songs must be put right.
+- **Not proved.** The end test needs loud sound for 2 s after the cut, and the noise sweep looks only for 5 s or more, so smaller faults can slip through.
+
+These are group D in `BATCH-PLAN.md`: 34 songs and 3 other edges, whose times are the rule's test, not settings. Evidence for
+[#1470](https://github.com/GarethClarridge/crockenhill/issues/1470) and [#1469](https://github.com/GarethClarridge/crockenhill/issues/1469).
 
 ## 5. Go/no-go
 

@@ -9,6 +9,7 @@ use App\Jobs\TranscribeOutputEdges;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
+use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use Illuminate\Support\Facades\Log;
@@ -110,12 +111,26 @@ class PrepareOutputEdgeEvidence
         $windows = [];
         $fadeCutWindows = [];
         $fadeCuts = [];
-        foreach ($run->serviceSections()->where('section_type', ServiceSectionType::Song)->orderBy('start_time')->get() as $section) {
+        $songs = $run->serviceSections()->where('section_type', ServiceSectionType::Song)->orderBy('start_time')->get();
+        if ($songs->isNotEmpty()) {
+            // When the music plays, to a tenth of a second, before the songs are planned ({@see SongMusicEdges}).
+            $summary['sustained_notes'] = app(SustainedNotes::class)->prepare($run);
+            $run->refresh();
+        }
+        foreach ($songs as $section) {
             $songId = $section->resolvedSongId();
             $plan = $this->cutPlans->forSpans($run, [['start_time' => (float) $section->start_time, 'end_time' => (float) $section->end_time]], songEnds: true,
                 songLyrics: $songId === null ? null : Song::query()->whereKey($songId)->value('lyrics_plain'));
             foreach ($dependent->plannedWindows($plan['cue_edge_widening']) as $window) {
                 $windows[$evidence->kind($evidence->identity($run, $window))] = $window;
+            }
+            // An end moved to its last note is decoded there, so talking over that note can end it sooner (E33).
+            foreach ($plan['cue_edge_widening'] as $entry) {
+                if ($entry['edge'] === 'end' && isset($entry['song_music_edge'])) {
+                    foreach (app(SongEndSpeechOnset::class)->windows($entry['song_music_edge']['music_time'], $run->duration) as $window) {
+                        $fadeCutWindows[$evidence->kind($evidence->identity($run, $window))] = $window;
+                    }
+                }
             }
             // A song faded into speech is decoded again on its cut (RA3, heard 11-07), so the speech's
             // agreed first words can move the cut past the outro's last note.
@@ -237,6 +252,11 @@ class PrepareOutputEdgeEvidence
         foreach ($audit as $entry) {
             if ($entry['edge'] !== 'end') {
                 continue;
+            }
+            if (isset($entry['song_music_edge'])) {
+                // The evidence is the replaced cut's; only the clip ends elsewhere.
+                $entry = ['time' => $entry['song_music_edge']['placed_time'], 'reason' => $entry['song_music_edge']['placed_reason']] + $entry;
+                unset($entry['song_music_edge']);
             }
             if (($entry['reason'] ?? null) === SongTailSpeechOnset::REASON) {
                 $cuts[] = ['cut' => (float) ($entry['replaced']['time'] ?? $entry['original_time']),

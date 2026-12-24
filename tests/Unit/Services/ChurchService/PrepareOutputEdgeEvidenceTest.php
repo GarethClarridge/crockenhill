@@ -20,11 +20,15 @@ use App\Services\ChurchService\PrepareOutputEdgeEvidence;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
+use App\Services\ChurchService\SongEndSpeechOnset;
+use App\Services\ChurchService\SongEndStems;
+use App\Services\ChurchService\SongMusicEdges;
 use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\ChurchService\SpokenEdgeSentenceCheck;
 use App\Services\ChurchService\Structure\SermonContinuationScreen;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Audio\ServiceAudioWindowExtractor;
+use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Scripture\ScriptureReferenceResolver;
 use App\Services\Scripture\SpokenPassage;
@@ -256,7 +260,18 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         $cutPlans->shouldReceive('spokenEndsBesideSongs', 'songEndSpeechEdges')->andReturn([]);
         $cutPlans->shouldReceive('forSpans')->andReturn(['segments' => [['start_time' => 130.0, 'end_time' => 400.0]],
             'cue_edge_widening' => [['span_index' => 0, 'edge' => 'start', 'original_time' => 100.0, 'time' => 130.0,
-                'reason' => 'song_start_dependent', 'dependent_opening' => ['window' => $planned]]]]);
+                'reason' => 'song_start_dependent', 'dependent_opening' => ['window' => $planned]],
+                ['span_index' => 0, 'edge' => 'end', 'original_time' => 400.0, 'time' => 411.7, 'reason' => SongMusicEdges::END_PLAYS_ON,
+                    'song_music_edge' => ['placed_time' => 398.0, 'placed_reason' => 'word_pause', 'placed_fade_out' => null, 'music_time' => 412.0]]]]);
+        $notes = Mockery::mock(SustainedNotes::class);
+        $notes->shouldReceive('prepare')->once()->andReturn(['measured' => true, 'compute_seconds' => 1.0]);
+        $this->app->instance(SustainedNotes::class, $notes);
+        $transcription = Mockery::mock(ServiceTranscriptionInterface::class);
+        $transcription->shouldReceive('alignedEdgeWordTiming')->andReturn(SongEndSpeechOnset::WORD_TIMING);
+        $this->app->instance(ServiceTranscriptionInterface::class, $transcription);
+        $stems = Mockery::mock(SongEndStems::class);
+        $stems->shouldReceive('prepare')->once()->with($run, [398.0], 400.0)->andReturn(['cuts' => 1, 'separated' => 1, 'compute_seconds' => 1.0]);
+        $this->app->instance(SongEndStems::class, $stems);
         $deadFeed = Mockery::mock(DeadFeedExcision::class);
         $deadFeed->shouldReceive('prepare')->once();
         $resolver = Mockery::mock(SermonExtractionPlanResolver::class)->makePartial();
@@ -279,6 +294,9 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         (new PrepareOutputEdgeEvidence($prepare, $resolver, $cutPlans, $sentenceCheck, $introductionCheck, $deadFeed, Mockery::mock(StorageAdapterHelper::class)))->prepare($run);
 
         self::assertContains($planned, $asked, 'Preparation must decode the window the plan requests for the dependent opening.');
+        foreach (app(SongEndSpeechOnset::class)->windows(412.0, 1000.0) as $window) {
+            self::assertContains($window, $asked, 'An end moved to its last note is decoded there, for talking over it (E33).');
+        }
     }
 
     /**

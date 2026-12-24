@@ -21,6 +21,8 @@ use App\Services\ChurchService\Structure\UntranscribedSpeechBeforeSection;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\LeadingQuietAssessment;
 use App\Services\Media\Audio\RmsAnalysisService;
+use App\Services\Media\Audio\SustainedNotes;
+use App\Services\Media\Audio\SustainedNotesTrack;
 use App\Services\Media\Audio\UntranscribedSpeechRecovery;
 use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Sermon\SermonExtractionPlanResolver;
@@ -786,6 +788,7 @@ class CueSafeExtractionPlan
                 $audit[] = $entry;
             }
             unset($span);
+            $spans = $this->atTheSongsMusic($log, $cues, $sectionSpans, $spans, $audit, $timeline);
         } else {
             $spans = $this->withDeadFeedOpeningCheck($log, $cues, $spans, $audit);
         }
@@ -2063,6 +2066,99 @@ class CueSafeExtractionPlan
         }
 
         return $spans;
+    }
+
+    /**
+     * A song's start and end where its music starts and ends, when the cut the other rules placed
+     * clearly misses it ({@see SongMusicEdges}). An end moved onto talking over its last notes stops
+     * before the first word overlapping decodes agree on (E33); without them it stays at the last note.
+     *
+     * An ending the separated voice and instruments placed (E29), an edge already refused for review
+     * and an opening moved past the item before it are left alone. `song_music_edge` keeps the cut it
+     * replaced, so the evidence prepared there stays the same ({@see self::cutBeforeTheMove()}).
+     *
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @param  list<array{start_time: float, end_time: float}>  $sectionSpans
+     * @param  list<array{start_time: float, end_time: float}>  $spans
+     * @param  list<array<string, mixed>>  $audit
+     * @return list<array{start_time: float, end_time: float}>
+     */
+    private function atTheSongsMusic(MediaProcessingLog $log, array $cues, array $sectionSpans, array $spans, array &$audit, ?AudioTimeline $timeline): array
+    {
+        if ($timeline === null) {
+            return $spans;
+        }
+        $rule = app(SongMusicEdges::class);
+        $track = null;
+        $notes = static function () use ($log, &$track): ?SustainedNotesTrack {
+            return $track ??= app(SustainedNotes::class)->read($log);
+        };
+        $songs = array_map(static fn (ServiceSection $song): array => ['start' => (float) $song->start_time, 'end' => (float) $song->end_time],
+            array_values($log->serviceSections()->where('section_type', ServiceSectionType::Song)->orderBy('start_time')->get()->all()));
+
+        foreach ($spans as $index => $span) {
+            $own = (float) $sectionSpans[$index]['start_time'];
+            $others = array_values(array_filter($songs, static fn (array $song): bool => abs($song['start'] - $own) > 0.001));
+
+            foreach (['start', 'end'] as $edge) {
+                $entries = array_filter($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === $edge);
+                if (array_any($entries, static fn (array $entry): bool => isset($entry['voice_removal']) || ($entry['reason'] ?? null) === DependentSongOpening::AUDIT_REASON && $entry['seconds_moved'] > 0.0
+                    || in_array($entry['reason'] ?? null, [self::AMBIGUOUS_CUE_ANCHOR, self::SONG_END_UNRESOLVED], true))) {
+                    continue;
+                }
+                $placed = (float) $spans[$index][$edge.'_time'];
+                if ($edge === 'start') {
+                    $music = $rule->start($timeline, $notes, $placed, array_values(array_filter($others, static fn (array $song): bool => $song['start'] < $placed)), $cues);
+                } else {
+                    $after = array_filter(array_column($others, 'start'), static fn (float $start): bool => $start >= $placed - self::SONG_END_REACH);
+                    $music = $rule->end($timeline, $notes, $placed, $after === [] ? null : min($after));
+                }
+                if ($music === null) {
+                    continue;
+                }
+                $time = $edge === 'start' ? $music['time'] : $this->beforeTalkingOverTheLastNotes($log, $timeline, $music['time']);
+                if (($edge === 'start' ? $time >= $spans[$index]['end_time'] : $time <= $spans[$index]['start_time'])
+                    || ($music['reason'] === SongMusicEdges::END_PLAYS_ON && $time <= $placed)) {
+                    continue;
+                }
+                $spans[$index] = $edge === 'start'
+                    ? ['start_time' => $time, 'end_time' => $spans[$index]['end_time']]
+                    : ['start_time' => $spans[$index]['start_time'], 'end_time' => $time];
+                $key = array_key_first($entries);
+                $original = $key === null ? (float) $sectionSpans[$index][$edge.'_time'] : (float) $audit[$key]['original_time'];
+                $moved = ['time' => $time, 'reason' => $music['reason'], 'seconds_moved' => $time - $original, 'seconds_added' => abs($time - $original),
+                    'song_music_edge' => ['placed_time' => $placed, 'placed_reason' => $audit[$key]['reason'] ?? null,
+                        'placed_fade_out' => $audit[$key]['fade_out'] ?? null, 'music_time' => $music['time']],
+                    ...($edge === 'end' ? ['fade_out' => SongMusicEdges::TAIL] : [])];
+                if ($key === null) {
+                    $audit[] = ['span_index' => $index, 'edge' => $edge, 'original_time' => $original, 'window' => null, 'cue' => null, 'cues' => [],
+                        'chosen_pause' => null, 'word_before' => null, 'word_after' => null, 'text_disagreement' => false, ...$moved];
+                } else {
+                    $audit[$key] = [...$audit[$key], ...$moved];
+                }
+            }
+        }
+
+        return $spans;
+    }
+
+    /** The end the music gives, moved ahead of talking its banked decodes agree on; the same end when they are not banked. */
+    private function beforeTalkingOverTheLastNotes(MediaProcessingLog $log, AudioTimeline $timeline, float $end): float
+    {
+        $evidence = app(OutputEdgeWordTimings::class);
+        $agreement = app(AgreedEdgeWords::class);
+        $windows = app(SongEndSpeechOnset::class)->windows($end, $log->duration);
+        $words = [];
+
+        try {
+            foreach ($windows as $name => $window) {
+                $words[$name] = $agreement->aligned($evidence->read($log, $window)['tokens'], $window['start']);
+            }
+        } catch (OutputEdgeTimingsMissing) {
+            return $end;
+        }
+
+        return app(SongMusicEdges::class)->beforeTalking($timeline, $end, $words, $windows);
     }
 
     /**
@@ -4369,6 +4465,10 @@ class CueSafeExtractionPlan
      */
     public static function cutBeforeTheMove(array $entry): array
     {
+        if (isset($entry['song_music_edge'])) {
+            $entry = [...$entry, 'time' => $entry['song_music_edge']['placed_time'], 'reason' => $entry['song_music_edge']['placed_reason'],
+                'fade_out' => $entry['song_music_edge']['placed_fade_out']];
+        }
         if (isset($entry['sound_died_away'])) {
             $entry = [...$entry, 'time' => $entry['sound_died_away']['replaced_time'], 'fade_out' => $entry['sound_died_away']['replaced_fade_out']];
         }

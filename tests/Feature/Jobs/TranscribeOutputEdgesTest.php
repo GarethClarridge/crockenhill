@@ -19,6 +19,7 @@ use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongEndStems;
 use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\ChurchService\SpokenEdgeSentenceCheck;
+use App\Services\Media\Audio\SustainedNotes;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
@@ -30,6 +31,17 @@ use Tests\TestCase;
 class TranscribeOutputEdgesTest extends TestCase
 {
     use DatabaseTransactions;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // These runs have no real recording to measure; SustainedNotesTest covers the measurement.
+        $this->mock(SustainedNotes::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('prepare')->andReturn(['measured' => true, 'compute_seconds' => 0.0]);
+            $mock->shouldReceive('read')->andReturn(null);
+        });
+    }
 
     /**
      * A song ends where the next speech starts ({@see CueSafeExtractionPlan::forSection()}),
@@ -116,6 +128,13 @@ class TranscribeOutputEdgesTest extends TestCase
         ], 5000, ChurchServiceTranscript::SOURCE_MOCK)->toArray(), JSON_THROW_ON_ERROR));
         ServiceSection::factory()->create(['media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Song, 'start_time' => 90.0, 'end_time' => 200.0]);
         $order = [];
+        $this->mock(SustainedNotes::class, function (MockInterface $mock) use (&$order): void {
+            $mock->shouldReceive('prepare')->once()->andReturnUsing(function () use (&$order): array {
+                $order[] = 'notes';
+
+                return ['measured' => true, 'compute_seconds' => 0.0];
+            });
+        });
         $this->partialMock(CueSafeExtractionPlan::class, function (MockInterface $mock) use (&$order): void {
             $mock->shouldReceive('songEndSpeechEdges')->andReturn([]);
             $mock->shouldReceive('forSpans')->twice()->andReturnUsing(function () use (&$order): array {
@@ -139,8 +158,8 @@ class TranscribeOutputEdgesTest extends TestCase
 
         app()->call([new TranscribeOutputEdges($log), 'handle']);
 
-        // The tail is decoded before the song's cut is planned; the second plan is the join check's (J5).
-        $this->assertSame(['tail', 'plan', 'plan'], $order);
+        // Tail and held notes come before the song's cut is planned; the second plan is the join check's (J5).
+        $this->assertSame(['tail', 'notes', 'plan', 'plan'], $order);
     }
 
     /**
