@@ -7,11 +7,11 @@ namespace App\Services\ChurchService\OutputEdges\OutputPasses;
 use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\AgreedEdgeWords;
-use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdges\EdgeDecision;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\EdgeTimings;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongMusicEdges;
 use App\Services\ChurchService\SongStartGap;
@@ -37,7 +37,7 @@ class SongsMusic
      *
      * An ending the separated voice and instruments placed (E29), an edge already refused for review
      * and an opening moved past the item before it are left alone. `song_music_edge` keeps the cut it
-     * replaced, so the evidence prepared there stays the same ({@see CueSafeExtractionPlan::cutBeforeTheMove()}).
+     * replaced, so the evidence prepared there stays the same ({@see SongEnding::cutBeforeTheMove()}).
      *
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @param  list<array{start_time: float, end_time: float}>  $sectionSpans

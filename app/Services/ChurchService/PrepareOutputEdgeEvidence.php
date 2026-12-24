@@ -10,6 +10,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
 use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Sermon\SermonExtractionPlanResolver;
@@ -309,7 +310,7 @@ class PrepareOutputEdgeEvidence
 
                 continue;
             }
-            $decision = CueSafeExtractionPlan::cutBeforeTheMove($entry);
+            $decision = SongEnding::cutBeforeTheMove($entry);
             $cuts[] = EdgeReason::of($decision)?->fadesIntoSpeech() === true
                 ? ['cut' => (float) $decision['time'], 'faded' => true]
                 : ['cut' => (float) $decision['time'], 'tail_end' => (float) $entry['original_time']];

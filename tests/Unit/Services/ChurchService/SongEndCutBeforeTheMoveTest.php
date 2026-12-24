@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\ChurchService;
 
-use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -28,7 +28,7 @@ class SongEndCutBeforeTheMoveTest extends TestCase
     {
         $entry = ['edge' => 'end', 'time' => 1004.3, 'reason' => $reason, 'replaced' => ['time' => 1000.0, 'reason' => 'song_end_speech']];
 
-        $cut = CueSafeExtractionPlan::cutBeforeTheMove($entry);
+        $cut = SongEnding::cutBeforeTheMove($entry);
 
         $this->assertSame(1000.0, $cut['time']);
         $this->assertSame('song_end_speech', $cut['reason']);
@@ -45,7 +45,7 @@ class SongEndCutBeforeTheMoveTest extends TestCase
         $entry = ['edge' => 'end', 'time' => 1569.8, 'reason' => 'song_change_dip', 'fade_out' => 0.8,
             'sound_died_away' => ['audible_until' => 1569.0, 'replaced_time' => 1571.5, 'replaced_fade_out' => null]];
 
-        $cut = CueSafeExtractionPlan::cutBeforeTheMove($entry);
+        $cut = SongEnding::cutBeforeTheMove($entry);
 
         $this->assertSame(1571.5, $cut['time']);
         $this->assertNull($cut['fade_out']);
@@ -58,7 +58,7 @@ class SongEndCutBeforeTheMoveTest extends TestCase
         $entry = ['edge' => 'end', 'time' => 1002.0, 'reason' => EdgeReason::SongEndAgreedSpeechOnset->value, 'replaced' => ['time' => 1000.0, 'reason' => 'song_end_speech'],
             'sound_died_away' => ['audible_until' => 1001.4, 'replaced_time' => 1004.3, 'replaced_fade_out' => 1.5]];
 
-        $this->assertSame(1000.0, CueSafeExtractionPlan::cutBeforeTheMove($entry)['time']);
+        $this->assertSame(1000.0, SongEnding::cutBeforeTheMove($entry)['time']);
     }
 
     #[Test]
@@ -66,6 +66,6 @@ class SongEndCutBeforeTheMoveTest extends TestCase
     {
         $entry = ['edge' => 'end', 'time' => 1000.0, 'reason' => EdgeReason::SongEndFade->value];
 
-        $this->assertSame($entry, CueSafeExtractionPlan::cutBeforeTheMove($entry));
+        $this->assertSame($entry, SongEnding::cutBeforeTheMove($entry));
     }
 }

@@ -361,12 +361,15 @@ final class OutputEdgeEvidence
     }
 
     /**
+     * What was read, or worked out from what was read, the first time it was asked for. Nothing is kept of a read that
+     * raised.
+     *
      * @template T
      *
      * @param  Closure(): T  $read
      * @return T
      */
-    private function once(string $key, Closure $read): mixed
+    public function once(string $key, Closure $read): mixed
     {
         if (! array_key_exists($key, $this->read)) {
             $this->read[$key] = $read();

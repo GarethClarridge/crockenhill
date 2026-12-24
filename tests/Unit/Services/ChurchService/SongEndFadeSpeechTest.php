@@ -6,10 +6,10 @@ namespace Tests\Unit\Services\ChurchService;
 
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
-use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\OutputEdges\SongEnds\SongEnd;
+use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
 use App\Services\ChurchService\OutputEdges\SongEnds\TailSpeech;
 use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
 use App\Services\ChurchService\OutputEdges\SoundLevels;
@@ -91,7 +91,7 @@ class SongEndFadeSpeechTest extends TestCase
 
         $this->assertNotNull($ending);
         $this->assertSame((float) $row['expected'], $ending['time']);
-        $this->assertSame(CueSafeExtractionPlan::cutBeforeTheMove($row['before'])['time'], CueSafeExtractionPlan::cutBeforeTheMove($ending)['time']);
+        $this->assertSame(SongEnding::cutBeforeTheMove($row['before'])['time'], SongEnding::cutBeforeTheMove($ending)['time']);
         $this->assertSame($row['fade'], $ending['fade_out']);
         $this->assertArrayNotHasKey('voice_removal', $ending);
     }
@@ -204,7 +204,7 @@ class SongEndFadeSpeechTest extends TestCase
         $this->assertNotNull($ending);
         $this->assertSame(99.7, $ending['time']);
         $this->assertArrayNotHasKey('voice_removal', $ending);
-        $this->assertSame(104.0, CueSafeExtractionPlan::cutBeforeTheMove($ending)['time']);
+        $this->assertSame(104.0, SongEnding::cutBeforeTheMove($ending)['time']);
     }
 
     #[Test]
@@ -256,7 +256,7 @@ class SongEndFadeSpeechTest extends TestCase
         $this->assertSame(99.7, $ending['time']);
         $this->assertSame(0.8, $ending['fade_out']);
         $this->assertArrayNotHasKey('voice_removal', $ending);
-        $this->assertSame(105.0, CueSafeExtractionPlan::cutBeforeTheMove($ending)['time']);
+        $this->assertSame(105.0, SongEnding::cutBeforeTheMove($ending)['time']);
     }
 
     #[Test]

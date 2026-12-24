@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\ChurchService\OutputEdges\SongEnds;
 
 use App\Models\ServiceSection;
-use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdges\DecodedWords;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\EdgeTimings;
@@ -41,13 +40,24 @@ class SongCutBefore
             return null;
         }
 
+        $ending = $evidence->once('sound ends for the next item '.serialize([$song->id, $song->start_time, $song->end_time]), fn (): ?array => $this->soundEnds($evidence, $cues, $song));
+
+        return $ending === null ? null : ['song' => $song, ...$ending];
+    }
+
+    /**
+     * @param  list<array{start: float, end: float, text: string}>  $cues
+     * @return array{decision: array<string, mixed>, smeared: array<string, mixed>|null, time: float}|null
+     */
+    private function soundEnds(OutputEdgeEvidence $evidence, array $cues, ServiceSection $song): ?array
+    {
         $songEnd = (float) $song->end_time;
         $window = $evidence->timingWindow($cues, $songEnd);
         // The gap after a song cut may contain noise that belongs to neither output.
         $decision = $this->songEnd->place($evidence, $cues, $window, $songEnd, $evidence->levels(), $evidence->timeline(), requireSustainedReturn: false,
             start: (float) $song->start_time);
         if ($decision !== null) {
-            $decision = CueSafeExtractionPlan::cutBeforeTheMove($decision);
+            $decision = SongEnding::cutBeforeTheMove($decision);
         }
 
         if ($decision === null || EdgeReason::of($decision)?->placesTheNextItem() !== true) {
@@ -57,7 +67,7 @@ class SongCutBefore
         // Only a fade leaves the speech's onset unestablished: silence or a heard onset already places it.
         $smeared = EdgeReason::of($decision) === EdgeReason::SongEndFade ? $this->smearedOpening($evidence, $decision['speech_cue'] ?? null) : null;
 
-        return ['song' => $song, 'decision' => $decision, 'smeared' => $smeared, 'time' => max((float) $decision['time'], $smeared['time'] ?? 0.0)];
+        return ['decision' => $decision, 'smeared' => $smeared, 'time' => max((float) $decision['time'], $smeared['time'] ?? 0.0)];
     }
 
     /**

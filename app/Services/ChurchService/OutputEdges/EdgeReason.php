@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\OutputEdges;
 
-use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
 use App\Services\ChurchService\OutputEdges\WordEdges\SplitJoin;
 use App\Services\ChurchService\SongEndOutro;
 use App\Services\ChurchService\SongEndSpeechOnset;
@@ -188,7 +188,7 @@ enum EdgeReason: string
         return in_array($this, [self::AmbiguousCueAnchor, self::SongEndUnresolved, self::SpokenEndUnresolved, self::SpokenStartUnresolved], true);
     }
 
-    /** Whether it moves a song's end past a cut while the next item keeps that cut ({@see CueSafeExtractionPlan::cutBeforeTheMove()}). */
+    /** Whether it moves a song's end past a cut while the next item keeps that cut ({@see SongEnding::cutBeforeTheMove()}). */
     public function endsPastTheCut(): bool
     {
         return in_array($this, [self::SongEndAgreedSpeechOnset, self::SongEndVoiceTrackTalking], true);

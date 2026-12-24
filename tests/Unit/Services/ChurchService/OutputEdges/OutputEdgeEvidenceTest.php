@@ -89,6 +89,25 @@ class OutputEdgeEvidenceTest extends TestCase
         }
     }
 
+    #[Test]
+    public function what_is_worked_out_from_a_run_is_worked_out_once_unless_it_raised(): void
+    {
+        $evidence = new OutputEdgeEvidence($this->processingRun(), sections: []);
+        $asked = 0;
+        $read = static function () use (&$asked): ?string {
+            return ++$asked === 1 ? throw new \RuntimeException('not banked yet') : null;
+        };
+
+        try {
+            $evidence->once('song ending', $read);
+            $this->fail('The first read raises.');
+        } catch (\RuntimeException) {
+            $this->assertNull($evidence->once('song ending', $read));
+        }
+        $this->assertNull($evidence->once('song ending', $read));
+        $this->assertSame(2, $asked);
+    }
+
     /** @return array<string, array{string}> */
     public static function rules(): array
     {

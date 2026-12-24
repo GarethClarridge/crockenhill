@@ -12,6 +12,7 @@ use App\Services\ChurchService\OutputEdges\EdgeDecision;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\EdgeTimings;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
 use App\Services\ChurchService\OutputEdges\SongEnds\SoundDiesAway;
 use App\Services\ChurchService\OutputEdges\SoundLevels;
 
@@ -100,20 +101,16 @@ class SongChangeDip
 
         if ($start) {
             try {
-                $previousPlan = app(CueSafeExtractionPlan::class)->forSection($before, evidence: $evidence->onRecordedTranscript());
+                $previous = SongEnding::of(app(CueSafeExtractionPlan::class)->forSection($before, evidence: $evidence->onRecordedTranscript()));
             } catch (OutputEdgeTimingsMissing) {
                 return $spans;
             }
-            $previousEnd = $previousPlan['segments'] === [] ? null : end($previousPlan['segments'])['end_time'];
             // A song ended at the dip may end earlier where its sound died away before it; the dip still places the start.
-            $endsAtDip = $previousEnd !== null && array_any($previousPlan['cue_edge_widening'], static fn (array $entry): bool => $entry['edge'] === 'end'
-                && EdgeReason::of($entry) === EdgeReason::SongChangeDip && abs((float) CueSafeExtractionPlan::cutBeforeTheMove($entry)['time'] - $dip['time']) <= EdgeTimings::CUE_BOUNDARY_TOLERANCE);
+            $endsAtDip = $previous->isCutAt($dip['time'], EdgeReason::SongChangeDip);
             // A song ending at speech over its last music, before the dip, leaves the dip as where the
             // next song's introduction starts: 1272's "Bless you." (heard 10-30) and §3404 at 885.5 (10-21).
             // Speech the song ends at otherwise keeps the next song's own start (977 §1005).
-            $endsAtSpeechBeforeDip = $previousEnd !== null && $previousEnd <= $dip['time'] + EdgeTimings::CUE_BOUNDARY_TOLERANCE
-                && array_any($previousPlan['cue_edge_widening'], static fn (array $entry): bool => $entry['edge'] === 'end'
-                    && EdgeReason::of($entry) === EdgeReason::SongEndSpeechOverMusic);
+            $endsAtSpeechBeforeDip = $previous->endsBy($dip['time'], EdgeReason::SongEndSpeechOverMusic);
             if (! $endsAtDip && ! $endsAtSpeechBeforeDip) {
                 return $spans;
             }

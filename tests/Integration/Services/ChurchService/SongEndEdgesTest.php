@@ -15,6 +15,7 @@ use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\SongEndOutro;
@@ -77,7 +78,7 @@ class SongEndEdgesTest extends TestCase
         $edge = $this->endEdge($plan);
         $this->assertSame(EdgeReason::SongEndMusicPlaysOn->value, $edge['reason']);
         $this->assertSame($placed, $edge['song_music_edge']['placed_time']);
-        $this->assertSame($placed, CueSafeExtractionPlan::cutBeforeTheMove($edge)['time'], 'The evidence stays where it was prepared.');
+        $this->assertSame($placed, SongEnding::cutBeforeTheMove($edge)['time'], 'The evidence stays where it was prepared.');
         $this->assertSame(SongMusicEdges::TAIL, $plan['audio_fade_out']);
     }
 

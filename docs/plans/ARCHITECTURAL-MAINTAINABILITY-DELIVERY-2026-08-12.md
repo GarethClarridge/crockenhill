@@ -1217,6 +1217,12 @@ Dusk found a browser test that relied on the write AM15.1 removed; it now record
 **Acceptance:** fixture snapshot and corpus baseline unchanged after each commit; `forSpans()` holds
 no rule logic; every rule has a test that names it.
 
+**Done 24 December 2026, in two commits rather than five.** The first only moves: each rule has a class, with its docblock
+and constants unchanged. The second adds the four planners, `OutputPasses` and `OutputToPlan`, where the order is stated.
+The moves were made by script in five steps, each needing the one before, so they were tested and committed together.
+`CueSafeExtractionPlan.php` went from 5,575 lines to under 400. An operator's edge is now refused or applied, then an end past the recording is
+brought back to it, in that order as before.
+
 ### AM15.5 — One measurement of each song's ending, read by every output beside it
 
 **Size: M. This is a simplification, not a correctness fix: the outputs already agree in practice.**
@@ -1242,6 +1248,13 @@ has to be taught to the neighbours.
 
 **Acceptance:** snapshot and corpus baseline unchanged; no rule re-runs another output's plan; the
 variant count is recorded.
+
+**Done 24 December 2026.** `SongEnding` holds a song's clip end and the cut the next item is judged from. A section's plan
+is made once per evidence object and kept, so a dip reads the song before it from that plan, and the sound's end for a
+spoken item is measured once per song instead of up to three times. Where a dip's own evidence object has not planned the
+song before it, that plan is still made, once. **The variant stays (step 4):** 448 spoken starts on this machine's 458
+runs sit beside a song whose end is known, and 13 differ between the two measures. Two of them are prayers, which are no
+output. Run and section: 967 §1079, 1057 §1636, 1073 §267201, 1104 §164576, 1119 §1987, 1135 §461855, 1212 §2909, 1262 §3281, 1287 §3604, 1314 §3990, 1322 §4090, 1326 §4135, 18424 §335951.
 
 ### AM15.6 — Rules say what evidence they need
 

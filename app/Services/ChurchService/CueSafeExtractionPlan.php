@@ -53,6 +53,15 @@ class CueSafeExtractionPlan
     public function forSection(ServiceSection $section, ?ChurchServiceTranscript $transcript = null, ?OutputEdgeEvidence $evidence = null): array
     {
         $evidence ??= OutputEdgeEvidence::of($section->processingLog, $transcript);
+
+        return $evidence->once('plan '.serialize([$section->id, $section->start_time, $section->end_time]), fn (): array => $this->planSection($section, $evidence));
+    }
+
+    /**
+     * @return array{segments: list<array{start_time: float, end_time: float}>, audio_segments?: list<array{start_time: float, end_time: float}>|null, cue_edge_widening: list<array<string, mixed>>, audio_fade_out: float|null, audio_voice_removal?: array{from: float, instruments: array{disk: string, path: string}, instruments_start: float}|null, dead_feed_excisions?: list<array<string, mixed>>, dead_feed_input_identity?: string}
+     */
+    private function planSection(ServiceSection $section, OutputEdgeEvidence $evidence): array
+    {
         $sections = app(TalkReadingPairing::class)->sectionsCut($section, $evidence->sections(...));
         $spans = [];
 
@@ -356,29 +365,5 @@ class CueSafeExtractionPlan
             array_map(static fn (array $stretch): array => [max($stretch[0], $bounds[0]), min($stretch[1], $bounds[1])], $stretches),
             static fn (array $stretch): bool => $stretch[1] > $stretch[0],
         ));
-    }
-
-    /**
-     * A song end as the cut it replaced, where a rule moved it past that cut: the next item still
-     * starts at the cut (E27), and the cut's evidence is prepared there, so its decodes and stems stay
-     * the same ({@see PrepareOutputEdgeEvidence}).
-     *
-     * @param  array<string, mixed>  $entry
-     * @return array<string, mixed>
-     */
-    public static function cutBeforeTheMove(array $entry): array
-    {
-        if (isset($entry['song_music_edge'])) {
-            $entry = [...$entry, 'time' => $entry['song_music_edge']['placed_time'], 'reason' => $entry['song_music_edge']['placed_reason'],
-                'fade_out' => $entry['song_music_edge']['placed_fade_out']];
-        }
-        if (isset($entry['sound_died_away'])) {
-            $entry = [...$entry, 'time' => $entry['sound_died_away']['replaced_time'], 'fade_out' => $entry['sound_died_away']['replaced_fade_out']];
-        }
-        if (isset($entry['fade_speech'])) {
-            $entry['time'] = $entry['fade_speech']['time'];
-        }
-
-        return EdgeReason::of($entry)?->endsPastTheCut() === true ? [...$entry, ...$entry['replaced']] : $entry;
     }
 }

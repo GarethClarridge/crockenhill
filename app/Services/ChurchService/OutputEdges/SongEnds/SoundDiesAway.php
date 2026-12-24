@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService\OutputEdges\SongEnds;
 
-use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\SongEndOutro;
 
@@ -18,7 +17,7 @@ class SoundDiesAway
     /**
      * Whichever rule placed a song's end, the song ends once its sound has died away before it
      * ({@see SongEndOutro::whereTheSoundDiesAway()}, journey 4, heard 12-13 and 12-14). The stems are those banked
-     * for the cut the evidence was prepared at ({@see CueSafeExtractionPlan::cutBeforeTheMove()}), with or without the tail's window,
+     * for the cut the evidence was prepared at ({@see SongEnding::cutBeforeTheMove()}), with or without the tail's window,
      * and the next item still starts at that cut. No lyric guard: nothing in the part cut holds at −65 dB in either
      * track, and the decoder's lyric words there were heard as not sung (1648, 2994, heard better cut, 12-14).
      *
@@ -30,7 +29,7 @@ class SoundDiesAway
     {
         $cut = (float) $decision['time'];
         $stems = null;
-        foreach (array_unique([$cut, (float) CueSafeExtractionPlan::cutBeforeTheMove($decision)['time'], ...$preparedAt]) as $preparedCut) {
+        foreach (array_unique([$cut, (float) SongEnding::cutBeforeTheMove($decision)['time'], ...$preparedAt]) as $preparedCut) {
             $stems ??= $evidence->stems($preparedCut, $end) ?? $evidence->stems($preparedCut);
         }
         $removal = $decision['voice_removal'] ?? null;
