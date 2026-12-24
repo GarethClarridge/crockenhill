@@ -8,6 +8,8 @@ use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Services\ChurchService\AudioSpanPair;
 use App\Services\ChurchService\JoinSplit;
 use App\Services\ChurchService\OutputEdges\DecodedWords;
+use App\Services\ChurchService\OutputEdges\EdgeDecision;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\EdgeTimings;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 
@@ -110,5 +112,33 @@ class SplitJoin
         }
 
         return AudioSpanPair::differs($video, $audio) ? $audio : null;
+    }
+
+    /**
+     * The spoken words an edge is placed among: the decoder's "*music*" is no word of speech (canary 163).
+     *
+     * @param  array{start: float, end: float, cues?: list<array{start: float, end: float, text: string}>, window_rule?: string, word_timing?: string}  $window
+     * @return list<array{start: float, end: float, word: string}>
+     */
+    public function wordsBeside(OutputEdgeEvidence $evidence, array $window, bool $atSplitJoin): array
+    {
+        $payload = $evidence->decode($window);
+        $words = $payload['spoken_words'];
+
+        // J4: a phrase the decoder smeared over the dead air must not read as speech inside it (run 241).
+        return $atSplitJoin ? DecodedWords::withoutSmear($words, $payload['tokens'] ?? $words) : $words;
+    }
+
+    /**
+     * What is recorded of an edge at a join that is cut out.
+     *
+     * @param  'start'|'end'  $edge
+     * @param  array<string, mixed>  $placed
+     */
+    public static function placed(int $index, string $edge, float $original, array $placed): EdgeDecision
+    {
+        return EdgeDecision::placed($index, $edge, $original, $placed['time'], EdgeReason::SplitJoinEdge, [...EdgeDecision::NO_WORDS,
+            'chosen_pause' => $placed['chosen_pause'], 'word_before' => $placed['word_before'], 'word_after' => $placed['word_after'],
+            'sentence_check' => null, 'moved_beside_song_from' => null, 'song_introduction' => null]);
     }
 }

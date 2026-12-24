@@ -6,6 +6,9 @@ namespace App\Services\ChurchService\OutputEdges\WordEdges;
 
 use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\OutputEdges\DecodedWords;
+use App\Services\ChurchService\OutputEdges\EdgeDecision;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\SpokenEdgeSentenceCheck;
 
@@ -78,5 +81,24 @@ class WordPlacedEdge
         $decision = $this->place($evidence, $words, $window, $cues, $original, $edge, songEnds: false);
 
         return isset($decision['candidate_anchors']) ? null : ['time' => $decision['time'], 'window' => $window, 'words' => $words];
+    }
+
+    /**
+     * What is recorded of an edge its words placed.
+     *
+     * @param  'start'|'end'  $edge
+     * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  array{start: float, end: float, cues: list<array{start: float, end: float, text: string}>, ...<string, mixed>}  $window
+     * @param  array<string, mixed>  $decision
+     * @param  array<string, mixed>|null  $sentenceCheck
+     * @param  float|null  $movedFrom  Where detection put the edge, when K16 looked elsewhere
+     * @param  array<string, mixed>|null  $songIntroduction
+     */
+    public static function placed(int $index, string $edge, float $original, array $words, array $window, array $decision, EdgeReason $reason, ?array $sentenceCheck, ?float $movedFrom = null, ?array $songIntroduction = null): EdgeDecision
+    {
+        return EdgeDecision::placed($index, $edge, $movedFrom ?? $original, $decision['time'], $reason,
+            ['window' => $window, 'cue' => $window['cues'][0], 'cues' => $window['cues'], ...$decision, 'sentence_check' => $sentenceCheck,
+                'text_disagreement' => DecodedWords::disagrees($words, $window['cues']),
+                'moved_beside_song_from' => $movedFrom, 'song_introduction' => $songIntroduction]);
     }
 }

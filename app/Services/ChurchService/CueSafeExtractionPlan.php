@@ -8,51 +8,35 @@ use App\Actions\HoldSectionForContentReview;
 use App\Actions\TrimSermonLeadingQuiet;
 use App\Data\ChurchServiceTranscript;
 use App\Enums\ServiceSectionType;
-use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\Song;
-use App\Services\ChurchService\OutputEdges\DecodedWords;
 use App\Services\ChurchService\OutputEdges\EdgeDecision;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
-use App\Services\ChurchService\OutputEdges\OutputPasses\AfterSongSound;
-use App\Services\ChurchService\OutputEdges\OutputPasses\AnsweredEdges;
-use App\Services\ChurchService\OutputEdges\OutputPasses\AnswerIdentity;
-use App\Services\ChurchService\OutputEdges\OutputPasses\AudibleCueOpenings;
-use App\Services\ChurchService\OutputEdges\OutputPasses\DeadFeedOpeningCheck;
+use App\Services\ChurchService\OutputEdges\OutputPasses;
 use App\Services\ChurchService\OutputEdges\OutputPasses\OperatorEdges;
-use App\Services\ChurchService\OutputEdges\OutputPasses\OutOfDeadFeed;
-use App\Services\ChurchService\OutputEdges\OutputPasses\PastTheSongsLastNote;
-use App\Services\ChurchService\OutputEdges\OutputPasses\SentenceStarts;
-use App\Services\ChurchService\OutputEdges\OutputPasses\SentenceTheRecordingJoins;
-use App\Services\ChurchService\OutputEdges\OutputPasses\SongChangeDip;
-use App\Services\ChurchService\OutputEdges\OutputPasses\SongsMusic;
-use App\Services\ChurchService\OutputEdges\OutputPasses\UnresolvedIntervals;
-use App\Services\ChurchService\OutputEdges\SongEnds\SongEnd;
+use App\Services\ChurchService\OutputEdges\OutputToPlan;
+use App\Services\ChurchService\OutputEdges\SongEndPlanner;
 use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
 use App\Services\ChurchService\OutputEdges\SongEnds\SungWords;
+use App\Services\ChurchService\OutputEdges\SongStartPlanner;
+use App\Services\ChurchService\OutputEdges\SpokenEndPlanner;
 use App\Services\ChurchService\OutputEdges\SpokenEnds\KeptLine;
-use App\Services\ChurchService\OutputEdges\SpokenEnds\LastLineSounds;
-use App\Services\ChurchService\OutputEdges\SpokenEnds\LastWordSounds;
-use App\Services\ChurchService\OutputEdges\SpokenEnds\NextLine;
-use App\Services\ChurchService\OutputEdges\SpokenEnds\NextWordSound;
-use App\Services\ChurchService\OutputEdges\SpokenEnds\SentenceStop;
-use App\Services\ChurchService\OutputEdges\SpokenEnds\SpokenEndTail;
-use App\Services\ChurchService\OutputEdges\SpokenEnds\WordHeardElsewhere;
-use App\Services\ChurchService\OutputEdges\WordEdges\ClosingAmen;
-use App\Services\ChurchService\OutputEdges\WordEdges\DroppedSentence;
-use App\Services\ChurchService\OutputEdges\WordEdges\DroppedWords;
-use App\Services\ChurchService\OutputEdges\WordEdges\SentenceCheckedEdge;
-use App\Services\ChurchService\OutputEdges\WordEdges\SongOpeningSentence;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\SermonBesideSong;
+use App\Services\ChurchService\OutputEdges\SpokenStartPlanner;
 use App\Services\ChurchService\OutputEdges\WordEdges\SplitJoin;
-use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\LeadingQuietAssessment;
-use App\Services\Sermon\SermonExtractionPlanResolver;
 use Throwable;
 
-/** Put output edges in measured word pauses; no-word windows retain whole-cue widening. */
+/**
+ * Where each output is cut: its edges put in measured word pauses, or around whole lines where no word was decoded.
+ *
+ * This is the entry point and holds no rule. A planner for each kind of edge places it ({@see SongStartPlanner},
+ * {@see SongEndPlanner}, {@see SpokenStartPlanner}, {@see SpokenEndPlanner}), and {@see OutputPasses} then judges the
+ * output's edges together. Each states the order of its rules, and each rule is a class of its own.
+ */
 class CueSafeExtractionPlan
 {
     /** Where an operator's answers to refused edges are kept on the run. */
@@ -165,245 +149,55 @@ class CueSafeExtractionPlan
         $cues = $evidence->cues();
         $levels = $songEnds ? $evidence->levels() : null;
         $timeline = $songEnds || $sermonEnd ? $evidence->timeline() : null;
-        // K16: a sermon followed by a song ends where the banked introduction answer says.
-        $introduction = $sermonEnd ? app(SermonSongIntroductionCheck::class) : null;
-        $introductionJoin = $introduction?->join($evidence, $spans);
-        // The output as composed: the K16 question and the operator's answers are about it.
-        $composedSpans = $spans;
-        $introductionAnswer = $introductionJoin === null ? null : $introduction->read($evidence, $composedSpans);
-        $keptLine = $introductionAnswer === null ? null : app(KeptLine::class)->whereKeptLineWasHeard($evidence, $cues, app(KeptLine::class)->atKeptCue($cues, $introductionAnswer), $introductionJoin['end']);
-        // An earlier part with a song before the next part ends on its own last line the same way.
-        $innerKeptLines = [];
-        foreach ($introduction === null ? [] : $introduction->innerParts($evidence, $composedSpans) as $part) {
-            $innerJoin = app(SermonSongIntroductionCheck::class)->join($evidence, $composedSpans, $part);
-            $innerAnswer = app(SermonSongIntroductionCheck::class)->read($evidence, $composedSpans, $part);
-            $innerKeptLines[$part] = $innerJoin === null || $innerAnswer === null ? null
-                : app(KeptLine::class)->whereKeptLineWasHeard($evidence, $cues, app(KeptLine::class)->atKeptCue($cues, $innerAnswer), $innerJoin['end']);
-        }
-        // 962: the answer ends the sermon at its own last line, before a part of its own that follows
-        // (the Lord's Prayer); the video ends there, so a part the end falls before is not in it.
-        $endedBefore = [];
-        while (($keptLine['end'] ?? null) !== null && count($spans) > 1 && $keptLine['end'] <= $spans[array_key_last($spans)]['start_time'] + 0.001) {
-            $endedBefore = [$spans[array_key_last($spans)], ...$endedBefore];
-            array_pop($spans);
-        }
-        $last = array_key_last($spans);
-        $sectionSpans = $spans;
-        // J4: on audio only, a join with more than 6 s of no voice is cut out, not played through.
-        $audioOnly = ! $songEnds && ($splitJoins ?? ! $evidence->requiresMainVideo());
+        $besideSong = $sermonEnd ? app(SermonBesideSong::class)->read($evidence, $cues, $spans) : ['spans' => $spans, 'kept_lines' => [], 'ended_before' => []];
+        $output = new OutputToPlan($evidence, $cues, composedSpans: $spans, spans: $besideSong['spans'], songEnds: $songEnds, sermonEnd: $sermonEnd,
+            audioOnly: ! $songEnds && ($splitJoins ?? ! $evidence->requiresMainVideo()), levels: $levels, timeline: $timeline, lyrics: $songLyrics, keptLines: $besideSong['kept_lines']);
+
+        // Each part's start before its end, which a song's end is read against.
+        $planners = $songEnds ? ['start' => app(SongStartPlanner::class), 'end' => app(SongEndPlanner::class)]
+            : ['start' => app(SpokenStartPlanner::class), 'end' => app(SpokenEndPlanner::class)];
+        $placed = $output->spans;
         $audit = [];
-        /** @var list<array{start: float, end: float, word: string}>|null $heardWords */
-        $heardWords = null;
-        foreach ($spans as $index => &$span) {
-            foreach (['start' => 'start_time', 'end' => 'end_time'] as $edge => $key) {
-                $original = $span[$key];
-                // Two parts that meet are one stretch of the output: no cut is made between them
-                // (1050's reading ends where its sermon starts; placing both edges dropped the
-                // sermon's first sentence).
-                $neighbour = $edge === 'end' ? ($sectionSpans[$index + 1]['start_time'] ?? null) : ($sectionSpans[$index - 1]['end_time'] ?? null);
-                $atSplitJoin = false;
-                if ($neighbour !== null && abs($neighbour - $original) < 0.001) {
-                    $atSplitJoin = app(SplitJoin::class)->splitsAt($evidence, $original, $audioOnly);
-                    if (! $atSplitJoin) {
-                        continue;
-                    }
-                }
-                $movedFrom = null;
-                $besideSong = false;
-                $thoughtComplete = true;
-                $songIntroduction = null;
-                $innerPart = $edge === 'end' && $index !== $last && array_key_exists($index, $innerKeptLines);
-                if ($innerPart || ($edge === 'end' && $index === $last && $introductionJoin !== null)) {
-                    $besideSong = true;
-                    // Never asked is evidence not yet gathered, as undecoded words are: the edge
-                    // step asks before it decodes. Asked with no line named leaves it to the operator.
-                    $songIntroduction = ($innerPart ? $innerKeptLines[$index] : $keptLine)
-                        ?? throw new OutputEdgeTimingsMissing(sprintf('edge_word_timings_missing: run %s has no answer on where its sermon ends beside the song (K16)', $evidence->processingId));
-                    $thoughtComplete = ($songIntroduction['end'] ?? null) !== null;
-                    if ($thoughtComplete && abs($songIntroduction['end'] - $original) > 0.001) {
-                        [$movedFrom, $original] = [$original, $songIntroduction['end']];
-                    }
-                }
-                $time = $original;
-                if ($atSplitJoin && ($placed = app(SplitJoin::class)->place($evidence, $original, $edge)) !== null) {
-                    $span[$key] = $placed['time'];
-                    $audit[] = EdgeDecision::placed($index, $edge, $original, $placed['time'], EdgeReason::SplitJoinEdge, [...EdgeDecision::NO_WORDS,
-                        'chosen_pause' => $placed['chosen_pause'], 'word_before' => $placed['word_before'], 'word_after' => $placed['word_after'],
-                        'sentence_check' => null, 'moved_beside_song_from' => null, 'song_introduction' => null])->toArray();
-
-                    continue;
-                }
-                $window = $evidence->timingWindow($cues, $original);
-                if ($songEnds && $edge === 'end') {
-                    $decision = app(SongEnd::class)->place($evidence, $cues, $window, $original, $levels, $timeline,
-                        start: max((float) $sectionSpans[$index]['start_time'], (float) $span['start_time']), lyrics: $songLyrics);
-                    if ($decision !== null) {
-                        $span[$key] = $decision['time'];
-                        $audit[] = EdgeDecision::placed($index, $edge, $original, $decision['time'], EdgeReason::from($decision['reason']),
-                            ['window' => $window, 'cue' => $window['cues'][0] ?? null, 'cues' => $window['cues'] ?? [], ...$decision])->toArray();
-
-                        continue;
-                    }
-                }
-                if ($window !== null) {
-                    $payload = $evidence->decode($window);
-                    // A spoken edge is placed among speech: the decoder's "*music*" is no word of it (canary 163).
-                    $words = $songEnds ? $payload['words'] : $payload['spoken_words'];
-                    // J4: a phrase the decoder smeared over the dead air must not read as speech inside it (run 241).
-                    $words = $atSplitJoin ? DecodedWords::withoutSmear($words, $payload['tokens'] ?? $words) : $words;
-                    if ($words !== []) {
-                        $decision = app(WordPlacedEdge::class)->place($evidence, $words, $window, $cues, $original, $edge, $songEnds,
-                            closingLine: $besideSong ? ($songIntroduction['line'] ?? null) : null,
-                            untied: $besideSong && ($songIntroduction['ties_to_sermon'] ?? null) === false);
-                        $sentenceStartMoved = false;
-                        if ($songEnds && $edge === 'start') {
-                            $afterSentence = app(SongOpeningSentence::class)->after($words, $window, $cues, $decision);
-                            if ($afterSentence['time'] >= $span['end_time']) {
-                                $afterSentence = $decision;
-                            }
-                            $sentenceWindow = $evidence->wideWindow($cues, $original);
-                            if ($sentenceWindow !== null && isset($sentenceWindow['window_rule'])) {
-                                // A line that cannot have been said where it is timed is no sign that a
-                                // sentence runs on past the decode (1005 §1240, an intro's invented 30 s line).
-                                $said = array_values(array_filter($cues, static fn (array $cue): bool => ! TranscriptCueEvidence::isTimingSuspect($cue, $timeline)));
-                                $sentenceWords = app(SongOpeningSentence::class)->evidenceAtTiming($words, $evidence->decode($sentenceWindow)['words'], $sentenceWindow, $said);
-                                $wideSentence = app(SongOpeningSentence::class)->after($sentenceWords, $sentenceWindow, $said, $afterSentence, textEvidence: true);
-                                // Unknown wide text never retimes an existing cut. A confirmed stop can.
-                                if ($wideSentence['time'] > $afterSentence['time']) {
-                                    $afterSentence = $wideSentence;
-                                }
-                            }
-                            if ($afterSentence['time'] > $decision['time'] && $afterSentence['time'] < $span['end_time']) {
-                                $decision = app(DroppedWords::class)->afterDroppedWordSounds($afterSentence, $evidence->levels());
-                                $sentenceStartMoved = true;
-                            }
-                        }
-
-                        if ($besideSong) {
-                            $decision = app(SpokenEndTail::class)->besideASong($decision);
-                        }
-                        $reason = isset($decision['candidate_anchors']) ? EdgeReason::AmbiguousCueAnchor
-                            : ($sentenceStartMoved ? EdgeReason::SongStartSentence : EdgeReason::WordPause);
-                        $sentenceCheck = null;
-                        if ($reason === EdgeReason::WordPause) {
-                            [$decision, $sentenceCheck] = app(SentenceCheckedEdge::class)->apply($evidence, $cues, $words, $window, $original, $edge, $decision);
-                            $reason = $sentenceCheck['moved'] ?? false ? EdgeReason::SentenceCheck : $reason;
-                        }
-                        // After the sentence check, whose banked answers are bound to the cut it was asked about.
-                        if ($edge === 'start' && ! $songEnds) {
-                            $decision = app(ClosingAmen::class)->after($decision, $words);
-                            if ($reason === EdgeReason::WordPause && ! ($sentenceCheck['asked'] ?? false)) {
-                                $decision = app(DroppedSentence::class)->after($evidence, $cues, $original, $decision);
-                            }
-                            if ($reason === EdgeReason::WordPause) {
-                                $decision = app(DroppedWords::class)->afterDroppedWordBeforeSpeech($evidence, $decision);
-                            }
-                        }
-                        if ($edge === 'end' && ! $songEnds && ! $besideSong && $reason === EdgeReason::WordPause && ! ($sentenceCheck['asked'] ?? false)) {
-                            $decision = app(SentenceStop::class)->onTo($evidence, $cues, $words, $original, $decision);
-                        }
-                        if ($edge === 'end') {
-                            $heardWords ??= $evidence->heardWords(spokenOnly: ! $songEnds);
-                            $endLevels = $levels ?? $evidence->levels();
-                            $decision = app(WordHeardElsewhere::class)->before(app(SpokenEndTail::class)->after($decision), $heardWords, $endLevels);
-                            if ($besideSong && $thoughtComplete) {
-                                $decision = app(NextLine::class)->before($decision, $cues, $songIntroduction, DecodedWords::withWindow($words, $window), $endLevels);
-                            }
-                            $decision = app(NextWordSound::class)->before($decision, $endLevels);
-                            $decision = $songEnds ? $decision : app(LastWordSounds::class)->after(app(LastWordSounds::class)->beforeWordInside($decision, $endLevels), $endLevels);
-                            $reason = ($decision['end_by_sound']['continuous_sound'] ?? false) ? EdgeReason::SpokenEndUnresolved : $reason;
-                            if (! $songEnds && ! $besideSong && $reason === EdgeReason::WordPause && app(SentenceStop::class)->stopsInsideASentence($decision, $original)) {
-                                $reason = EdgeReason::SpokenEndUnresolved;
-                            }
-                        }
-                        $span[$key] = $decision['time'];
-                        $audit[] = EdgeDecision::placed($index, $edge, $movedFrom ?? $original, $decision['time'], $thoughtComplete ? $reason : EdgeReason::SpokenEndUnresolved,
-                            ['window' => $window, 'cue' => $window['cues'][0], 'cues' => $window['cues'], ...$decision, 'sentence_check' => $sentenceCheck,
-                                'text_disagreement' => DecodedWords::disagrees($words, $window['cues']),
-                                'moved_beside_song_from' => $movedFrom, 'song_introduction' => $songIntroduction])->toArray();
-
-                        continue;
-                    }
-                }
-                $included = [];
-                do {
-                    $before = $time;
-                    foreach ($cues as $cue) {
-                        // A cue of punctuation holds no words to keep whole (B2).
-                        if (TranscriptCueEvidence::hasWords($cue) && $cue['start'] < $time - 0.001 && $cue['end'] > $time + 0.001) {
-                            $time = $edge === 'start' ? min($time, $cue['start']) : max($time, $cue['end']);
-                            if (! in_array($cue, $included, true)) {
-                                $included[] = $cue;
-                            }
-                        }
-                    }
-                } while ($before !== $time);
-                $lineDecision = $besideSong && $thoughtComplete ? app(NextLine::class)->before(['time' => $time], $cues, $songIntroduction) : ['time' => $time];
-                if ($edge === 'end' && ! $songEnds && ! $besideSong) {
-                    $lineDecision = app(LastLineSounds::class)->after($cues, $lineDecision['time'], $evidence->levels());
-                }
-                $time = $lineDecision['time'];
-                $span[$key] = $time;
-                if ($time !== $original || $window !== null || $movedFrom !== null || ! $thoughtComplete) {
-                    $included = array_values(array_filter($cues, static fn (array $cue): bool => $cue['start'] < max($time, $original) && $cue['end'] > min($time, $original)));
-                    $audit[] = EdgeDecision::placed($index, $edge, $movedFrom ?? $original, $time, $thoughtComplete ? EdgeReason::NoWordsWholeCue : EdgeReason::SpokenEndUnresolved,
-                        [...EdgeDecision::NO_WORDS, 'cue' => $included[0] ?? ($window['cues'][0] ?? null), 'cues' => $included, 'window' => $window,
-                            ...$lineDecision, 'moved_beside_song_from' => $movedFrom, 'song_introduction' => $songIntroduction])->toArray();
+        foreach ($placed as $index => $span) {
+            foreach ($planners as $edge => $planner) {
+                $decision = $planner->plan($output, $index, $span);
+                if ($decision !== null) {
+                    $span[$edge.'_time'] = $decision->time;
+                    $audit[] = $decision->toArray();
                 }
             }
+            $placed[$index] = $span;
         }
-        unset($span);
-        if (! $songEnds) {
-            $spans = app(AfterSongSound::class)->apply($evidence, $cues, $sectionSpans, $spans, $audit);
-            $spans = app(SentenceTheRecordingJoins::class)->apply($evidence, $cues, $sectionSpans, $spans, $audit);
-            $spans = app(SentenceStarts::class)->apply($evidence, $cues, $sectionSpans, $spans, $audit);
-            $spans = app(AudibleCueOpenings::class)->apply($evidence, $cues, $spans, $audit);
-            $spans = app(PastTheSongsLastNote::class)->apply($evidence, $cues, $sectionSpans, $spans, $audit);
+
+        $segments = $this->merged(app(OutputPasses::class)->apply($output, $placed, $audit, $edgeAnswers));
+        $ending = $songEnds ? array_find($audit, static fn (array $entry): bool => ($entry['span_index'] ?? null) === array_key_last($output->spans)
+            && $entry['edge'] === 'end' && (isset($entry['fade_out']) || isset($entry['voice_removal']))) : null;
+
+        $plan = ['segments' => $segments, 'cue_edge_widening' => $audit, 'audio_fade_out' => $ending['fade_out'] ?? null,
+            'audio_voice_removal' => $ending['voice_removal'] ?? null, 'ended_before' => $besideSong['ended_before'], 'audio_segments' => null];
+
+        // J4b: a video keeps its touching parts whole, but its MP3 is split where J4 would split an audio-only run.
+        if ($splitJoins === null && ! $songEnds && ! $output->audioOnly && app(SplitJoin::class)->any($evidence, $output->spans)) {
+            $plan['audio_segments'] = app(SplitJoin::class)->audioSegments($evidence, $plan['segments'], fn (): array => $this->forSpans(
+                $evidence, $spans, sermonEnd: $sermonEnd, edgeAnswers: $edgeAnswers, songLyrics: $songLyrics, splitJoins: true,
+            )['segments']);
         }
-        $spans = app(OutOfDeadFeed::class)->apply($evidence, $sectionSpans, $spans, $audit, songStartsOnly: $songEnds, levels: $levels, cues: $cues);
-        if ($songEnds) {
-            $spans = app(SongChangeDip::class)->at($evidence, $cues, $sectionSpans, $spans, $audit, $levels);
-            $spans = app(SongChangeDip::class)->at($evidence, $cues, $sectionSpans, $spans, $audit, $levels, start: true);
-            foreach ($spans as $index => &$span) {
-                $cut = (float) $span['start_time'];
-                $dependent = app(DependentSongOpening::class)->review($evidence, $cues, $cut, (float) $span['end_time'], (float) $sectionSpans[$index]['start_time']);
-                if ($dependent['window'] === null) {
-                    continue;
-                }
-                $entry = EdgeDecision::placed($index, 'start', $cut, $cut, EdgeReason::SongStartDependent, ['dependent_opening' => $dependent])->toArray();
-                if ($dependent['time'] > $cut) {
-                    $decision = app(DroppedWords::class)->afterDroppedWordSounds(['time' => $dependent['time'],
-                        'chosen_pause' => ['start' => $dependent['time'], 'end' => min((float) $span['end_time'], $dependent['word_after']['start'] ?? $dependent['window']['end'])],
-                        'word_before' => $dependent['word_before'], 'word_after' => $dependent['word_after']], $levels);
-                    if ($decision['time'] < $span['end_time']) {
-                        $span['start_time'] = $decision['time'];
-                        $entry = [...$entry, ...$decision, 'seconds_added' => $decision['time'] - $cut, 'seconds_moved' => $decision['time'] - $cut];
-                    }
-                }
-                $audit[] = $entry;
-            }
-            unset($span);
-            $spans = app(SongsMusic::class)->apply($evidence, $cues, $sectionSpans, $spans, $audit, $timeline);
-        } else {
-            $spans = app(DeadFeedOpeningCheck::class)->apply($evidence, $cues, $spans, $audit);
-        }
-        $audit = app(AnswerIdentity::class)->apply($evidence, $composedSpans, $songEnds, $sermonEnd, $cues, $levels, $timeline, $audit);
-        $spans = app(AnsweredEdges::class)->apply($evidence, $spans, $audit);
-        $spans = $songEnds ? $spans : app(UnresolvedIntervals::class)->apply($evidence, $sectionSpans, $spans, $audit);
-        $spans = app(OperatorEdges::class)->apply($evidence, $sectionSpans, $spans, $audit, $edgeAnswers);
-        foreach ($spans as $index => &$span) {
-            if ($evidence->duration !== null && SermonExtractionPlanResolver::endWithinRecording($span['end_time'], $evidence->duration) !== $span['end_time']) {
-                $audit[] = EdgeDecision::placed($index, 'end', $span['end_time'], (float) $evidence->duration, EdgeReason::SourceEnd)->toArray();
-                $span['end_time'] = (float) $evidence->duration;
-            }
-        }
-        unset($span);
-        $lastSpan = $last;
+
+        return $plan;
+    }
+
+    /**
+     * Parts widened into each other, as one. Parts that only meet stay apart: the video plays through the join, while
+     * each part's sound is treated as its own (Codex review, 2026-10-13).
+     *
+     * @param  list<array{start_time: float, end_time: float}>  $spans
+     * @return list<array{start_time: float, end_time: float}>
+     */
+    private function merged(array $spans): array
+    {
         $merged = [];
         foreach ($spans as $span) {
             $last = array_key_last($merged);
-            // Parts that only meet stay apart: the video plays through the join, while each part's
-            // sound is treated as its own (Codex review, 2026-10-13). Parts widened into each other merge.
             if ($last !== null && $span['start_time'] < $merged[$last]['end_time'] - 0.001) {
                 $merged[$last] = ['start_time' => $merged[$last]['start_time'], 'end_time' => max($merged[$last]['end_time'], $span['end_time'])];
 
@@ -412,21 +206,7 @@ class CueSafeExtractionPlan
             $merged[] = $span;
         }
 
-        $ending = array_values(array_filter($audit, static fn (array $entry): bool => ($entry['span_index'] ?? null) === $lastSpan
-            && $entry['edge'] === 'end' && (isset($entry['fade_out']) || isset($entry['voice_removal']))))[0] ?? [];
-
-        $plan = ['segments' => $merged, 'cue_edge_widening' => $audit, 'audio_fade_out' => $songEnds ? ($ending['fade_out'] ?? null) : null,
-            'audio_voice_removal' => $songEnds ? ($ending['voice_removal'] ?? null) : null, 'ended_before' => $endedBefore,
-            'audio_segments' => null];
-
-        // J4b: a video keeps its touching parts whole, but its MP3 is split where J4 would split an audio-only run.
-        if ($splitJoins === null && ! $songEnds && ! $audioOnly && app(SplitJoin::class)->any($evidence, $sectionSpans)) {
-            $plan['audio_segments'] = app(SplitJoin::class)->audioSegments($evidence, $plan['segments'], fn (): array => $this->forSpans(
-                $evidence, $composedSpans, sermonEnd: $sermonEnd, edgeAnswers: $edgeAnswers, songLyrics: $songLyrics, splitJoins: true,
-            )['segments']);
-        }
-
-        return $plan;
+        return $merged;
     }
 
     /**
