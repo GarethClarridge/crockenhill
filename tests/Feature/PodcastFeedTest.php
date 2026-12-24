@@ -13,8 +13,10 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
 use Mockery;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
+use SimpleXMLElement;
 use Tests\TestCase;
 
 class PodcastFeedTest extends TestCase
@@ -297,9 +299,65 @@ class PodcastFeedTest extends TestCase
         $content = $this->get('/christ/talks/morning/feed')->assertOk()->getContent();
         $summary = 'Only part of this sermon was recorded. A sermon on John 3:16 from Mark Drury as part of our Gospel of John series.';
 
-        $this->assertStringContainsString("<itunes:summary><![CDATA[{$summary}]]></itunes:summary>", $content);
-        $this->assertStringContainsString("<itunes:subtitle><![CDATA[{$summary}]]></itunes:subtitle>", $content);
-        $this->assertStringContainsString("<description><![CDATA[{$summary}]]></description>", $content);
+        $this->assertStringContainsString("<itunes:summary>{$summary}</itunes:summary>", $content);
+        $this->assertStringContainsString("<itunes:subtitle>{$summary}</itunes:subtitle>", $content);
+        $this->assertStringContainsString("<description>{$summary}</description>", $content);
+    }
+
+    /**
+     * Read as a podcast app reads it: what matters is the text once the XML is parsed, not how the
+     * source is escaped.
+     */
+    #[Test]
+    #[DataProvider('titlesNeedingEscaping')]
+    public function podcast_apps_read_titles_and_descriptions_as_they_were_written(string $text, string $expected): void
+    {
+        Sermon::factory()->create([
+            'service' => SermonService::Morning->value,
+            'audio_file_path' => 'test.mp3',
+            'title' => $text,
+            'reference' => 'John 3:16',
+            'preacher' => "Sean O'Brien",
+            'series' => $text,
+        ]);
+
+        $item = $this->parsedFeedItem();
+        $itunes = $item->children('http://www.itunes.com/dtds/podcast-1.0.dtd');
+        $summary = "A sermon on John 3:16 from Sean O'Brien as part of our {$expected} series.";
+
+        $this->assertSame($expected, (string) $item->title);
+        $this->assertSame($expected, (string) $itunes->title);
+        $this->assertSame($summary, (string) $item->description);
+        $this->assertSame($summary, (string) $itunes->summary);
+        $this->assertSame($summary, (string) $itunes->subtitle);
+        $this->assertSame("Sean O'Brien", (string) $item->children('https://podcastindex.org/namespace/1.0')->person);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function titlesNeedingEscaping(): array
+    {
+        return [
+            'apostrophe' => ["God's promise", "God's promise"],
+            'quotation marks' => ['"I am" and “I will”', '"I am" and “I will”'],
+            'ampersand' => ['Law & grace', 'Law & grace'],
+            'less-than and greater-than signs' => ['Me < him > <b>all</b>', 'Me < him > <b>all</b>'],
+            'end of a CDATA section' => ['Before ]]> after', 'Before ]]> after'],
+            'text that already looks like a code' => ['The &amp; sign', 'The &amp; sign'],
+            'characters XML does not allow' => ["God's\x0Bpromise\x00 to\u{FFFE}us", "God's promise  to us"],
+            'accents and dashes' => ['Noël – ½ told', 'Noël – ½ told'],
+        ];
+    }
+
+    private function parsedFeedItem(): SimpleXMLElement
+    {
+        $feed = simplexml_load_string((string) $this->get('/christ/talks/morning/feed')->assertOk()->getContent());
+
+        $this->assertInstanceOf(SimpleXMLElement::class, $feed, 'The feed should be valid XML.');
+        $this->assertCount(1, $feed->channel->item);
+
+        return $feed->channel->item[0];
     }
 
     #[Test]
