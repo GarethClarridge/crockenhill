@@ -119,4 +119,28 @@ class SearchTermsTest extends TestCase
         $this->assertSame(100, mb_strlen(SearchTerms::clean(str_repeat('a', 150))));
         $this->assertSame('', SearchTerms::clean(['john']));
     }
+
+    #[Test]
+    public function an_exact_value_is_kept_as_given(): void
+    {
+        $this->assertSame(' Café – God’s “people” ', SearchTerms::exactValue(' Café – God’s “people” '));
+        $this->assertSame('2024', SearchTerms::exactValue(2024));
+        $this->assertSame('', SearchTerms::exactValue(''));
+    }
+
+    #[Test]
+    #[DataProvider('valuesNoColumnCouldHold')]
+    public function an_exact_value_no_column_could_hold_is_no_value(mixed $input): void
+    {
+        $this->assertNull(SearchTerms::exactValue($input));
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function valuesNoColumnCouldHold(): iterable
+    {
+        yield 'missing' => [null];
+        yield 'emoji' => ['Romans🙏'];
+        yield 'broken text' => ["Romans\xFF"];
+        yield 'list' => [['Romans']];
+    }
 }

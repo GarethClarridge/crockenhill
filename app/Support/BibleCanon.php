@@ -78,16 +78,21 @@ class BibleCanon
     }
 
     /**
+     * Takes anything the address can hold. A filter that cannot be used is left out.
+     *
      * @return array{book: string|null, chapter: int|null, preacherId: int|null, series: string|null}
      */
     public function normalizeArchiveFilters(
-        string|int|null $book,
-        string|int|null $chapter,
-        string|int|null $preacherId,
-        string|int|null $series,
+        mixed $book,
+        mixed $chapter,
+        mixed $preacherId,
+        mixed $series,
     ): array {
-        $book = filled($book) ? trim((string) $book) : null;
-        $series = filled($series) ? trim((string) $series) : null;
+        $book = SearchTerms::exactValue($book);
+        $series = SearchTerms::exactValue($series);
+
+        $book = filled($book) ? trim($book) : null;
+        $series = filled($series) ? trim($series) : null;
         $preacherId = filter_var($preacherId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
         $chapter = filter_var($chapter, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
 

@@ -47,7 +47,7 @@ class SermonController extends Controller
      */
     public function index(Request $request, BibleCanon $bibleCanon, SermonExposurePolicy $exposurePolicy): View|RedirectResponse
     {
-        $type = TalkType::tryFrom((string) $request->query('type', TalkType::Sermon->value));
+        $type = TalkType::tryFrom(SearchTerms::exactValue($request->query('type')) ?? TalkType::Sermon->value);
         abort_if($type === null, 404);
 
         if (! $exposurePolicy->canAccessType($type, $request->user())) {
