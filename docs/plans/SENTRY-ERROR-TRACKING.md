@@ -1,9 +1,18 @@
 # Application error tracking — Sentry Cloud (EU region)
 
-> **Status (reconciled 2026-08-12): optional, not started; dependency approval required.**
-> `sentry/sentry-laravel` is not installed. The current upstream package line supports Laravel 13,
-> but resolve the current stable compatible version at implementation time instead of preserving
-> the old `^4.25` suggestion. This plan is independently useful and may ship at any time, but the
+> **Status (2026-12-24): dependency approved, not started ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432), `P2`).** The maintainer agreed to add
+> `sentry/sentry-laravel` on 24 December 2026. The EU account and project are still to be created, by the
+> maintainer. Resolve the current stable compatible version at implementation time: that day it was 4.32.0,
+> which supports Laravel 13, and 5.0 was a release candidate.
+>
+> **Laravel Nightwatch was considered and not chosen.** It offers EU storage and a free plan, but it records
+> requests, queries and jobs as well as errors, which is more visitor data than this needs, and its agent
+> would be another process to keep running in the container.
+>
+> **Do not merge while a re-cut batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)) or import round is running.** `App\Support\CodeRevision` hashes
+> `composer.lock`, so adding a package changes the revision that import evidence is bound to.
+>
+> This plan is independently useful and may ship at any time, but the
 > historic final-readiness plan's D7 formally accepted rotating logs instead of Sentry for the import
 > window. Sentry is therefore not an import gate. The
 > [architectural-maintainability plan](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) owns
@@ -51,6 +60,14 @@ This is the first independently deployable slice.
 4. Add the SDK's documented `Integration::handles($exceptions)` call inside the **existing**
    `bootstrap/app.php` exception closure. Preserve every current renderer and JSON decision.
 5. Enable duplicate suppression if compatible with the existing reporting behaviour.
+6. Report the first refused email of an outage. Sentry cannot see it otherwise: `HealthNotifiable` catches
+   the mail exception on purpose, and `EmailDelivery::recordFailure()` only logs it. Call `report()` with the
+   original exception where that method logs, inside the same `raise()` guard, so that one outage sends one
+   event. This is not a processing catch, so it does not wait for AM8.
+
+What already reaches Sentry without extra code: a failed `backup:run` calls `report()` itself. What does not: a
+failed health check or an unhealthy backup found by `backup:monitor`. Those are states, not exceptions. They
+stay with Laravel Health, which emails them and shows failed checks to admins at the top of the members home.
 
 Do not add a framework-wide `$exceptions->throttle()` in this slice. That would also suppress normal
 Laravel logging and could hide distinct failures that share a generic exception class. Start with
@@ -74,7 +91,8 @@ the production DSN belongs in the production secret/environment configuration.
 - the event scrubber removes sensitive query values without damaging ordinary query parameters;
 - a fake SDK hub/transport receives an unhandled test exception without making a network request;
 - existing frozen-503 and `ProvidesSafeMessage` render tests remain green;
-- cached configuration boots successfully.
+- cached configuration boots successfully;
+- a refused notification email reports one exception per outage, and `health:check` still stores its results.
 
 ## Delivery 2 — report verified terminal failures that are caught
 
@@ -103,7 +121,8 @@ than one event per retry. This slice is independently deployable after Delivery 
 These are maintainer/operator actions, not repository automation:
 
 1. Create or select the EU-region Sentry project and inject its DSN into production.
-2. Configure new-issue and regression alerts to the agreed email/Slack destinations.
+2. Configure new-issue and regression alerts to the agreed email/Slack destinations. Sentry must send these
+   itself, not through the site's Mailgun account, which has refused every message since June ([#1437](https://github.com/GarethClarridge/crockenhill/issues/1437)).
 3. Deploy with the existing `APP_RELEASE_IDENTIFIER` path and run the SDK's supplied controlled test
    command.
 4. Confirm the event has the deployed release identifier, production environment, scrubbed request
@@ -123,6 +142,7 @@ failure, not proof that an import invariant failed; the historic plan retains th
 - `bootstrap/app.php`
 - `.env.example`
 - one exportable event scrubber under the existing application structure
+- `app/Services/Monitoring/EmailDelivery.php`
 - `ProcessingRunFailureHandler` and only other audited terminal catch paths
 - focused unit/feature tests
 
@@ -141,7 +161,8 @@ Dusk is not required because this plan has no browser behaviour.
 
 ## Decisions still required
 
-- approve the Composer dependency and Sentry Cloud EU account;
+- ~~approve the Composer dependency~~ — approved 24 December 2026;
+- create the Sentry Cloud EU account and project;
 - choose alert destinations and the initial project-side event quota;
 - decide later, from production evidence, whether performance tracing or Sentry-scoped sampling is
   worth enabling.

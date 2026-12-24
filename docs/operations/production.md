@@ -134,7 +134,8 @@ that the `ScheduleCheck` health check verifies.
     not logged, so save the output of an import command yourself.
   - `releases/logs/` on the host holds the Docker log of each of the last five containers a release or
     rollback replaced. Recreating the container by hand saves nothing.
-- Error tracking: **not yet installed**; `docs/plans/SENTRY-ERROR-TRACKING.md` is the plan.
+- Error tracking: **not yet installed**. Sentry was approved on 24 December 2026 ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432));
+  `docs/plans/SENTRY-ERROR-TRACKING.md` is the plan.
 - One outstanding one-time task: `docs/operations/horizon-staging-smoke-test.md`.
 
 ## Deploy and rollback
