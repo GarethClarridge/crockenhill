@@ -199,11 +199,6 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
     // Redirect /admin to members home dashboard
     Route::redirect('/', '/church/members')->name('dashboard');
 
-    // Sermon upload (form renders the media-upload Livewire component; submission
-    // is handled by the component / the /api/media/{type} API, not a POST route here)
-    // Retired (P4): the recording upload moved under the services prefix.
-    Route::redirect('/sermon-upload', '/admin/services/upload-recording')->name('sermon-upload.create');
-
     // Pages
     Route::get('/pages', ListPages::class)->name('pages.index');
     Route::get('/pages/create', CreatePage::class)->name('pages.create');
@@ -221,7 +216,8 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
         ->where('variant', 'overlay|card|plain')
         ->name('sermons.thumbnails.preview');
 
-    // Recording upload remains available when service tracking is disabled.
+    // Recording upload remains available when service tracking is disabled. The media-upload
+    // component or the /api/media/{type} API handles the submission, not a POST route here.
     Route::get('/services/upload-recording', MediaUpload::class)->name('services.upload-recording');
 
     // Church Services
@@ -229,19 +225,10 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
         Route::get('/services', ListChurchServices::class)->name('services.index');
         Route::get('/services/held', ListHeldSermonRuns::class)->name('services.held');
         Route::get('/services/proposals', ReviewChurchServiceProposalQueue::class)->name('services.proposals');
-        Route::redirect('/services/inbox', '/admin/services')->name('services.inbox');
         Route::get('/services/add', AddToService::class)->name('services.add');
         Route::get('/services/create', ManageChurchService::class)->name('services.create');
-        Route::redirect('/services/upload', '/admin/services/add?intent=plan')->name('services.upload');
         Route::get('/recordings/{processingLog:processing_id}/sermon-segment', SermonSegmentReview::class)
             ->name('recordings.sermon-segment');
-        Route::redirect('/services/submit-email', '/admin/services/add?intent=plan')->name('services.submit-email');
-        // Retired queue pages (P3.4/P5): triage moved to the review inbox, editing
-        // to the service workbench. URLs 302 so bookmarks keep working.
-        Route::redirect('/services/review', '/admin/services')->name('services.review');
-        Route::redirect('/services/inbound-emails', '/admin/services')->name('services.inbound-emails');
-        Route::redirect('/services/section-publications', '/admin/services')->name('services.section-publications');
-        Route::redirect('/services/processing/review', '/admin/services')->name('services.processing.review.index');
         Route::get('/services/processing/{processingLog}/review', function (MediaProcessingLog $processingLog) {
             return redirect()->route('admin.recordings.sermon-segment', $processingLog->processing_id);
         })->name('services.processing.review');
@@ -253,7 +240,6 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
             ->name('services.section-publications.preview-audio');
         Route::get('/services/section-publications/{serviceSection}/preview/video', [ServiceSectionCandidateMediaController::class, 'serveVideo'])
             ->name('services.section-publications.preview-video');
-        Route::redirect('/services/{churchService}/edit', '/admin/services/{churchService}?edit=1')->name('services.edit');
         Route::get('/services/{churchService}', ShowChurchService::class)->name('services.show');
     });
 

@@ -34,18 +34,6 @@ class UploadRecordingTest extends DuskTestCase
         });
     }
 
-    public function test_legacy_sermon_upload_url_redirects_to_the_new_page(): void
-    {
-        $admin = User::factory()->crockenhillAdmin()->create();
-
-        $this->browse(function (Browser $browser) use ($admin) {
-            $browser->loginAs($admin)
-                ->visit('/admin/sermon-upload')
-                ->waitForLocation('/admin/services/upload-recording')
-                ->assertSee('Upload recording');
-        });
-    }
-
     public function test_cancelling_a_throttled_upload_stops_transfer_and_never_starts_processing(): void
     {
         $admin = User::factory()->crockenhillAdmin()->create();
