@@ -295,7 +295,7 @@ It encodes the project-specific design system (brand tokens, component selection
 
 ## Admin Livewire Authorisation (deliberate safety net)
 
-- All admin pages are behind the `auth`, `verified`, `admin` middleware group in `routes/web.php`. That covers page loads. When an open page calls an action, Livewire re-runs only `auth`, so the action's own check is what refuses a signed-in non-admin.
+- All admin pages are behind the `auth`, `verified`, `admin` middleware group in `routes/web.php`. That covers page loads. For the requests an open page then makes, Livewire repeats only the middleware it knows: `auth`, plus the two `AppServiceProvider` adds with `addPersistentMiddleware()`. `OpenAdminPageBoundaryTest` pins this.
 - **On top of that**, every Livewire component under `App\Livewire\Admin` MUST `use WithAdminAuthorization`. This is intentional defence-in-depth — each component takes responsibility for its own admin check, so a future route-group misconfiguration cannot silently open the surface.
 - Every Livewire action that changes something (writes to the database or a file, deletes, queues a job, sends a message, calls an outside service) MUST start with `$this->authorizeAdmin()`, before it validates or returns early. Actions that only alter the open page do not need it. `mount()` calls are optional (route middleware already covers the initial render).
 - Pinned by `tests/Integration/Livewire/Traits/AdminLivewireComponentsUseTraitTest.php` — adding a new admin Livewire component without the trait fails that test. Its `ACTIONS` list records every action as `changes` or `display`: add each new one there, or the test fails.

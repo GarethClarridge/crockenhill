@@ -8,10 +8,10 @@ namespace App\Livewire\Traits;
  * Admin authorization safety net for routed Livewire components.
  *
  * Routed admin Livewire components live behind the `auth`, `verified`, `admin`
- * middleware group when the page loads. Livewire re-runs only `auth` when the
- * page then calls an action, so the check here is what refuses a signed-in
- * non-admin who holds an open page. Every admin Livewire component MUST use
- * this trait, and every action that changes something MUST call
+ * middleware group when the page loads, and `AppServiceProvider` has Livewire
+ * repeat it when the open page calls an action. This trait is a deliberate
+ * second check that does not depend on either: every admin Livewire component
+ * MUST use this trait, and every action that changes something MUST call
  * `$this->authorizeAdmin()` as its first statement, before it validates or
  * returns early. Calls in `mount()` are optional because route middleware
  * already covers the initial render.

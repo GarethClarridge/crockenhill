@@ -287,8 +287,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
             'media-processing.section_publishing.enabled' => true,
         ]);
 
-        // A page the person opened while still an admin. No route middleware runs here, as Livewire
-        // re-runs only `auth` on a real call too, so any refusal is the action's own.
+        // `Livewire::test()` skips the route's middleware, so any refusal is the action's own.
         $page = Livewire::actingAs(User::factory()->admin()->create())
             ->test($component, $component === SermonSegmentReview::class
                 ? ['processingLog' => MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create()]
