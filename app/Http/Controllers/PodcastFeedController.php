@@ -37,9 +37,19 @@ class PodcastFeedController extends Controller
         // (including zero-length enclosures the origin has already healed).
         $maxAge = (int) config('podcast.cache.ttl', 300);
 
-        return response($content, 200, [
+        return response($this->withoutForbiddenCharacters($content), 200, [
             'Content-Type' => 'application/rss+xml; charset=UTF-8',
             'Cache-Control' => "public, max-age={$maxAge}",
         ]);
+    }
+
+    /**
+     * XML 1.0 allows no form, escaped or not, of most control characters, and one pasted into a title
+     * would stop podcast apps reading the whole feed. Each becomes a space, because the likeliest is
+     * the line break that word processors copy as a vertical tab.
+     */
+    private function withoutForbiddenCharacters(string $xml): string
+    {
+        return preg_replace('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', ' ', $xml) ?? $xml;
     }
 }
