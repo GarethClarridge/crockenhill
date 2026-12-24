@@ -1,9 +1,10 @@
-@import "tailwindcss";
+/* Tailwind reads only the folders named here, so every build makes the same stylesheet. The Dockerfile's
+   frontend stage must copy each of them; scripts/check-shipped-stylesheet.mjs checks that. */
+@import "tailwindcss" source(none);
+@source "../../resources";
+@source "../../app";
 @plugin "@tailwindcss/forms";
 @plugin "@tailwindcss/typography";
-
-/* public/storage is a tracked symlink into storage/app/public (gigabytes of media); scanning it stalls every build. */
-@source not "../../public/storage";
 
 @import './tailwind/components/typography.css';
 @import './tailwind/components/header.css';
