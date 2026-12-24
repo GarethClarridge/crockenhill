@@ -14,6 +14,10 @@ use App\Models\SermonScriptureFilter;
 use App\Services\Public\SermonRepository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use LogicException;
+use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -110,6 +114,36 @@ class SermonRepositoryTest extends TestCase
 
         $this->assertContains('Sermon Series', $result);
         $this->assertNotContains('Children Series', $result);
+    }
+
+    #[Test]
+    public function it_returns_no_series_when_the_database_query_fails(): void
+    {
+        $connection = DB::connection();
+        $prefix = $connection->getTablePrefix();
+        $connection->setTablePrefix('missing_');
+        Log::spy();
+
+        try {
+            $this->assertSame([], $this->repository->getExistingSeries());
+        } finally {
+            $connection->setTablePrefix($prefix);
+        }
+
+        Log::shouldHaveReceived('warning')->with('Failed to retrieve existing series', Mockery::type('array'))->once();
+    }
+
+    #[Test]
+    public function it_does_not_hide_an_error_that_is_not_from_the_database(): void
+    {
+        DB::connection()->beforeExecuting(static function (): never {
+            throw new LogicException('A fault in our own code');
+        });
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('A fault in our own code');
+
+        $this->repository->getExistingSeries();
     }
 
     // ── Preacher & Service Retrieval ─────────────────────────────────────────

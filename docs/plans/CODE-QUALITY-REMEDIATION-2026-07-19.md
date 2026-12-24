@@ -197,7 +197,7 @@ Delete, then re-verify each with the grep shown:
   delete; the feed route has never been gated). If the answer is "make it gate", instead add the
   check in `PodcastFeedController` + a feature test for the disabled state.
 
-### 2.4 `SermonRepository::getExistingSeries()` exception narrowing (F2.6)
+### 2.4 `SermonRepository::getExistingSeries()` exception narrowing (F2.6) — **DONE 2026-12-24**
 
 `app/Services/Public/SermonRepository.php` (catch at ~line 237): narrow
 `catch (\Exception)` to `catch (\Illuminate\Database\QueryException)` so only DB-level failures

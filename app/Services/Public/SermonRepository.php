@@ -13,6 +13,7 @@ use App\Models\Sermon;
 use App\Models\SermonScriptureFilter;
 use App\Support\SearchTerms;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -263,6 +264,8 @@ class SermonRepository
     /**
      * Get all distinct sermon series from database.
      *
+     * A failed query gives an empty list; any other error is a fault and propagates.
+     *
      * @return array<int, string>
      */
     public function getExistingSeries(): array
@@ -277,7 +280,7 @@ class SermonRepository
                 ->orderBy('series')
                 ->pluck('series')
                 ->all();
-        } catch (\Exception $e) {
+        } catch (QueryException $e) {
             Log::warning('Failed to retrieve existing series', [
                 'error' => $e->getMessage(),
             ]);
