@@ -142,7 +142,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
                 'checkProcessingStatus', 'handleUploadError',
                 // Read by the view.
                 'getImportIngressBlockedProperty', 'getImportIngressOperationProperty', 'getStatusMessageProperty',
-                'getStatusUrlProperty',
+                'getReviewLabelProperty', 'getStatusUrlProperty',
             ],
         ],
         CreateMeeting::class => ['changes' => ['save']],

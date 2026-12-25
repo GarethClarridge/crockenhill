@@ -104,7 +104,7 @@ class UnifiedMediaProcessor
             );
         }
 
-        $options = $this->askingBeforeReplacingASermon($options);
+        $processingMetadata = [...($options['processing_metadata'] ?? []), ...$this->replacementQuestion($options)];
         $fileHash = $this->shouldSkipHistoricFileHash($mediaType, $options)
             ? null
             : $this->computeFileHash($file);
@@ -132,10 +132,10 @@ class UnifiedMediaProcessor
                         $dedupKey,
                         $serviceOverride,
                         $serviceDateOverride,
-                        $options['processing_metadata'] ?? [],
+                        $processingMetadata,
                         MediaType::Audio,
                     )
-                    : $this->processAudio($file, $clientFileDate, $fileHash, $dedupKey, $options['processing_metadata'], $serviceOverride, $serviceDateOverride),
+                    : $this->processAudio($file, $clientFileDate, $fileHash, $dedupKey, $this->replacementQuestion($options), $serviceOverride, $serviceDateOverride),
                 MediaType::Video => $this->processDirectVideo($file, $clientFileDate, $fileHash, $options, $dedupKey, $serviceOverride, $serviceDateOverride),
                 MediaType::Livestream => $this->livestreamService()->startProcessing(
                     $file,
@@ -144,7 +144,7 @@ class UnifiedMediaProcessor
                     $dedupKey,
                     $serviceOverride,
                     $serviceDateOverride,
-                    $options['processing_metadata'] ?? [],
+                    $processingMetadata,
                 ),
             };
         } catch (UniqueConstraintViolationException) {
@@ -172,7 +172,7 @@ class UnifiedMediaProcessor
         ?SermonService $serviceOverride = null,
         ?string $serviceDateOverride = null,
     ): ProcessingResult {
-        $options = $this->askingBeforeReplacingASermon($options);
+        $processingMetadata = [...($options['processing_metadata'] ?? []), ...$this->replacementQuestion($options)];
         $partHashes = [];
 
         foreach ($parts as $part) {
@@ -210,7 +210,7 @@ class UnifiedMediaProcessor
                 $dedupKey,
                 $serviceOverride,
                 $serviceDateOverride,
-                $options['processing_metadata'] ?? [],
+                $processingMetadata,
             );
         } catch (UniqueConstraintViolationException) {
             return $this->reuseRacedDuplicate($dedupKey);
@@ -321,13 +321,13 @@ class UnifiedMediaProcessor
      * Process an audio file through the complete automation pipeline.
      * Uses ProcessingInitiator for shared log-creation boundary (same as video/livestream).
      *
-     * @param  array<string, mixed>  $processingMetadata
+     * @param  array<string, array{replace: true|null}>  $replacementQuestion
      *
      * @throws UniqueConstraintViolationException If a duplicate race occurs
      * @throws InvalidFileException If the file fails initial validation
      * @throws \Exception For underlying service or storage failures
      */
-    private function processAudio(UploadedFile $file, ?string $clientFileDate, ?string $fileHash, ?string $dedupKey, array $processingMetadata, ?SermonService $serviceOverride = null, ?string $serviceDateOverride = null): ProcessingResult
+    private function processAudio(UploadedFile $file, ?string $clientFileDate, ?string $fileHash, ?string $dedupKey, array $replacementQuestion, ?SermonService $serviceOverride = null, ?string $serviceDateOverride = null): ProcessingResult
     {
         try {
             Log::info('Starting audio processing', $this->sanitizeArrayForLog([
@@ -348,7 +348,7 @@ class UnifiedMediaProcessor
                 'source_file_path' => $storedFilePath,
                 'file_hash' => $fileHash,
                 'dedup_key' => $dedupKey,
-                'processing_metadata' => array_intersect_key($processingMetadata, [PublicSermonProtection::KEY => true]),
+                'processing_metadata' => $replacementQuestion,
             ];
             $preExtractedMetadata = ['id3_metadata' => $id3Metadata];
 
@@ -519,23 +519,17 @@ class UnifiedMediaProcessor
     }
 
     /**
-     * Mark the run to stop if its service already has a sermon from another recording. Choosing to process
+     * What makes the run stop if its service already has a sermon from another recording. Choosing to process
      * the same file again is that choice; a caller that names its own job key decides for itself.
      *
-     * @template TOptions of array<string, mixed>
-     *
-     * @param  TOptions  $options
-     * @return TOptions&array{processing_metadata: array<string, mixed>}
+     * @param  array<string, mixed>  $options
+     * @return array<string, array{replace: true|null}>
      */
-    private function askingBeforeReplacingASermon(array $options): array
+    private function replacementQuestion(array $options): array
     {
-        $options['processing_metadata'] ??= [];
-
-        if (! is_string($options['dedup_key'] ?? null)) {
-            $options['processing_metadata'][PublicSermonProtection::KEY] = ['replace' => ($options['process_again'] ?? false) === true ? true : null];
-        }
-
-        return $options;
+        return is_string($options['dedup_key'] ?? null)
+            ? []
+            : [PublicSermonProtection::KEY => ['replace' => ($options['process_again'] ?? false) === true ? true : null]];
     }
 
     private function findActiveDuplicate(?string $dedupKey): ?ProcessingResult
@@ -663,7 +657,7 @@ class UnifiedMediaProcessor
                 'file_hash' => $fileHash,
                 'dedup_key' => $dedupKey,
                 'processing_metadata' => [
-                    ...array_intersect_key($options['processing_metadata'] ?? [], [PublicSermonProtection::KEY => true]),
+                    ...$this->replacementQuestion($options),
                     'video_processing_mode' => $videoProcessingMode,
                     'trim_requested' => $videoProcessingMode === MediaProcessingLog::VIDEO_PROCESSING_MODE_AUTO_TRIM,
                 ],
