@@ -1294,6 +1294,7 @@ window, already banked, which the old step's second run does not ask for. No pla
 Two gaps in what is asked for were found and left as they are, because closing them could move a cut: the opening of a
 talk or reading in a dead feed is never decoded for its own check, only a sermon's is; and `AgreedSpeech` reads at a cut that
 `beforeSplitLine()` may then replace, and no window is decoded there (runs 1215 and 18429).
+They are [#1523](https://github.com/GarethClarridge/crockenhill/issues/1523) and [#1524](https://github.com/GarethClarridge/crockenhill/issues/1524).
 
 ### AM15.7 — Say which layer owns a song's bounds
 
