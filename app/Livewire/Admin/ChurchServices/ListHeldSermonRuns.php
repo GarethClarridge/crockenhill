@@ -39,6 +39,7 @@ class ListHeldSermonRuns extends Component
     /** Short names for the hold reasons; any other code is shown humanised. */
     private const REASON_LABELS = [
         'sermon_composition_review' => 'Sermon composition',
+        MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT => 'Silent recording',
         'service_structure_ensemble_review' => 'Ensemble disagreement',
         'llm_structure_validation_failed' => 'Structure failed validation',
         'sermon_section_content_held' => 'Sermon section held',

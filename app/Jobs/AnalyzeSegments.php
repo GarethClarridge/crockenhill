@@ -9,6 +9,7 @@ use App\Data\LivestreamSegment;
 use App\Enums\NoRecordingReason;
 use App\Enums\ProcessingStep;
 use App\Enums\TalkType;
+use App\Mail\ManualReviewRequired;
 use App\Models\LivestreamSegment as LivestreamSegmentModel;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
@@ -24,6 +25,7 @@ use Illuminate\Queue\Attributes\FailOnTimeout;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 
 #[FailOnTimeout]
 class AnalyzeSegments implements ShouldQueue
@@ -86,7 +88,7 @@ class AnalyzeSegments implements ShouldQueue
             $silenceEvidence = $analysisResult['silence_evidence'] ?? null;
 
             if ($silenceEvidence !== null) {
-                $this->excludeForSilentAudio($silenceEvidence, $processingStepTransitions);
+                $this->stopForSilentAudio($silenceEvidence, $processingRunTransitions, $processingStepTransitions);
 
                 return;
             }
@@ -228,12 +230,14 @@ class AnalyzeSegments implements ShouldQueue
 
     /**
      * The recording has no usable audio at all — every RMS sample is digital
-     * silence. This is a first-class terminal outcome, not a failure: record
-     * the evidence, complete the analyzing_segments step, and send the run
-     * straight to cleanup instead of through TranscribeFullService and
-     * DetectServiceStructure, which would have nothing to read.
+     * silence, so the run stops here: TranscribeFullService and
+     * DetectServiceStructure would have nothing to read.
      *
-     * The remaining chain is cleared and CleanupTemporaryFiles is dispatched
+     * An uploaded recording is held for the operator, who is told once and may
+     * have a copy with sound; the file is kept as a failed run's is.
+     *
+     * A historic one is a copy of an archive that has nothing better, so its
+     * run is excluded, not failed. CleanupTemporaryFiles is dispatched
      * directly — mirroring PrepareSectionPublicationCandidates's standalone
      * completion path — rather than relying on every downstream job (through
      * ExtractSermon, which requires a resolvable sermon baseline) to notice
@@ -243,8 +247,9 @@ class AnalyzeSegments implements ShouldQueue
      *
      * @param  array{frame_count: int, rms_log_path: string}  $silenceEvidence
      */
-    private function excludeForSilentAudio(
+    private function stopForSilentAudio(
         array $silenceEvidence,
+        MediaProcessingRunTransitionService $processingRunTransitions,
         SermonProcessingStepTransitions $processingStepTransitions,
     ): void {
         $sources = data_get($this->processingLog->processing_metadata?->toArray(), 'historic_import.sources');
@@ -264,33 +269,64 @@ class AnalyzeSegments implements ShouldQueue
             ], $sourceMap->parts),
         ]);
 
-        $this->processingLog->putSilentAudioExclusion($evidence);
-        $this->keepConfirmedSermonRecord();
-
-        app(ProcessingNotificationRouter::class)->suppressIfHistoric(
-            $this->processingLog,
-            'excluded_source_audio_silent',
-            'warning',
-            $evidence,
-        );
-
-        Log::warning('Source audio is digitally silent; excluding run from speech analysis', [
+        Log::warning('Source audio is digitally silent; stopping the run before speech analysis', [
             'processing_id' => $this->processingLog->processing_id,
             'evidence' => $evidence,
         ]);
 
+        if ($this->processingLog->historic_import_operation_id === null) {
+            $this->keepConfirmedSermonRecord();
+            $this->holdSilentRecording($processingRunTransitions);
+        } else {
+            $this->processingLog->putSilentAudioExclusion($evidence);
+            $this->keepConfirmedSermonRecord();
+
+            app(ProcessingNotificationRouter::class)->suppressIfHistoric(
+                $this->processingLog,
+                'excluded_source_audio_silent',
+                'warning',
+                $evidence,
+            );
+        }
+
         $processingStepTransitions->markAsCompleted(
             $this->processingLog->processing_id,
             ProcessingStep::AnalyzingSegments->value,
-            'Source audio is digitally silent; run excluded, nothing to extract.',
+            'Source audio is digitally silent; nothing to extract.',
         );
 
         $this->chained = [];
 
-        $cleanup = CleanupTemporaryFiles::dispatch($this->processingLog);
+        if ($this->processingLog->isExcludedSilentAudio()) {
+            CleanupTemporaryFiles::dispatch($this->processingLog)
+                ->onQueue(app(HistoricProcessingThroughput::class)->queueForClass(CleanupTemporaryFiles::class));
+        }
+    }
 
-        if ($this->processingLog->historic_import_operation_id !== null) {
-            $cleanup->onQueue(app(HistoricProcessingThroughput::class)->queueForClass(CleanupTemporaryFiles::class));
+    private function holdSilentRecording(MediaProcessingRunTransitionService $processingRunTransitions): void
+    {
+        $reason = sprintf(
+            'The recording is silent from start to end, so there is nothing to process. Check the sound feed and upload a copy with sound. This copy is kept for %d days.',
+            (int) config('media-processing.processing.failed_recording_retention_days'),
+        );
+
+        if (! $processingRunTransitions->markForManualReview(
+            $this->processingLog,
+            MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT,
+            $reason,
+        )) {
+            return;
+        }
+
+        try {
+            Mail::to(config('media-processing.email.admin_email'))
+                ->queue(new ManualReviewRequired($this->processingLog->processing_id, $reason, []));
+        } catch (\Exception $exception) {
+            Log::warning('Failed to queue manual review required email, continuing', [
+                'processing_id' => $this->processingLog->processing_id,
+                'reason' => $reason,
+                'email_error' => $exception->getMessage(),
+            ]);
         }
     }
 
