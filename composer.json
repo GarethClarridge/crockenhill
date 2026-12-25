@@ -28,7 +28,6 @@
         "predis/predis": "^3.1",
         "sentry/sentry-laravel": "^4.32",
         "spatie/laravel-backup": "^10.3",
-        "spatie/laravel-data": "^4.17",
         "spatie/laravel-google-calendar": "^3.8",
         "spatie/laravel-health": "^1.40",
         "spatie/laravel-medialibrary": "^11.0",
