@@ -23,8 +23,8 @@
 > approved on 24 December 2026; do it after [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508).
 
 > **WP2 and WP6 are DONE (2026-12-24, #1427), except `podcast.enabled` in WP2.3, which waits for
-> Q3, and WP2.8, which WP1 owns.** The 2026-08-12 reconciliation above predates this. Next: WP3, the
-> approved WP4 slices and WP7 (#1428).
+> Q3, and WP2.8, which WP1 owns.** The 2026-08-12 reconciliation above predates this. Next: the
+> last two files of WP3, the approved WP4 slices and WP7 (#1428).
 
 > **WP2.1 and WP6.1 are DONE (2026-07-24).** The `#[Computed]` call-syntax bug is fixed and guarded
 > by a regression test that was proven to fail against the old code. See the completion notes in
@@ -60,7 +60,7 @@
 |---|---|---|---|
 | WP1 | Routine dependency refresh (includes medialibrary and the former WP2.8 list; no security emergency) | mechanical | dependency-change approval/review |
 | WP2 | **DONE 2026-12-24, except `podcast.enabled` (Q3).** Mechanical sweep: computed-property fix (2.1 DONE 2026-07-24), provider bindings, dead config, small idiom residue (F6.1, F2.3, F3.3, F2.6, F2.7, F2.2, F1.3, F5.3) | mechanical | — |
-| WP3 | PHPUnit mock-notice sweep, 124 sites (F4.2) | mechanical, wide | — |
+| WP3 | **DONE 2026-12-25, except two test files (see WP3).** PHPUnit mock-notice sweep (F4.2) | mechanical, wide | — |
 | WP4 | Judgment items: laravel-data removal, Eloquent strict-mode survey, test-env branch inversion, thumbnail test speed, js-yaml override, `validationRules()` relocation (F2.4, F6.2, F2.5, F4.3, F5.2, F2.2a) | design | per-item, see below |
 | WP5 | **Removed from this plan** — historic readiness G9/WP10 owns one-shot retirement | external | historic G9 |
 | WP6 | **DONE 2026-12-24.** Regression nets: query-count assertions (6.1 DONE 2026-07-24) + computed-call structural test (F6.1 guard, §5 opportunity) | mechanical | WP2 item 1 |
@@ -244,6 +244,12 @@ of the Google payloads here — that belongs to WP7 session 3.
 Owned by WP1. Do not create a second lockfile PR from this section.
 
 ## WP3 — PHPUnit mock-notice sweep (F4.2)
+
+> **Status (2026-12-25, #1428):** 195 tests gave the notice; 19 still do, in two files. No opt-out
+> attribute was used. `tests/Feature/Api/MediaUploadTest.php` (8) waits for the upload work in
+> progress. `tests/Feature/Services/LegacySermonImporterTest.php` (11) is on the do-not-invest list
+> and goes when the importer does. After both, `failOnPhpunitNotice="true"` in `phpunit.xml` would
+> make the suite fail on a new one.
 
 124 PHPUnit 13 "mock without expectations" notices. Enumerate per directory (compact mode hides
 them): `vendor/bin/sail php vendor/bin/phpunit tests/<dir> --display-all-issues --no-progress`
