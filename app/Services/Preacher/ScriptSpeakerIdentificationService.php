@@ -4,27 +4,22 @@ declare(strict_types=1);
 
 namespace App\Services\Preacher;
 
-use App\Contracts\SpeakerIdentificationInterface;
 use App\Data\SpeakerEmbeddingResult;
-use App\Data\SpeakerMatchResult;
-use App\Models\SpeakerProfile;
 use App\Support\MediaAssetPath;
 use Illuminate\Filesystem\FilesystemAdapter;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
- * Speaker identification backed by a Python extraction script.
+ * Voice embeddings from a Python extraction script.
  *
- * Each encoder supplies the script and its arguments; this class owns everything else: fetching
- * remote audio to a local temp file, running the script, decoding its JSON output, and cosine
- * comparison against profile centroids. Embeddings from different encoders are not comparable,
- * so profiles are filtered by provider and model version before they reach `identify()`.
+ * The encoder supplies the script and its arguments; this class owns everything else: fetching
+ * remote audio to a local temp file, running the script and decoding its JSON output.
+ * {@see SpeakerVoiceLibrary} does the matching.
  */
-abstract class ScriptSpeakerIdentificationService implements SpeakerIdentificationInterface
+abstract class ScriptSpeakerIdentificationService
 {
     /**
      * Exit code a script uses when the audio holds too little sound to embed. Kept distinct from
@@ -124,162 +119,6 @@ abstract class ScriptSpeakerIdentificationService implements SpeakerIdentificati
                 Storage::disk('local')->delete($tempLocalPath);
             }
         }
-    }
-
-    /**
-     * Identify the speaker in an audio file by comparing it against known profiles.
-     *
-     * The best cosine match is returned as matched when it clears the profile's accept and margin
-     * thresholds; otherwise every score is returned as a no-match for review.
-     *
-     * @param  Collection<int, SpeakerProfile>  $profiles
-     */
-    public function identify(string $audioPath, Collection $profiles, ?string $disk = null): SpeakerMatchResult
-    {
-        if ($profiles->isEmpty()) {
-            return SpeakerMatchResult::noProfiles();
-        }
-
-        $embeddingResult = $this->extractEmbedding($audioPath, $disk);
-
-        if (! $embeddingResult->success || $embeddingResult->embedding === null) {
-            return SpeakerMatchResult::error(
-                'Embedding extraction failed: '.($embeddingResult->errorMessage ?? 'Unknown error')
-            );
-        }
-
-        $scores = [];
-        foreach ($profiles as $profile) {
-            $scores[$profile->id] = $this->cosineSimilarity(
-                $embeddingResult->embedding,
-                array_values($profile->centroid_embedding)
-            );
-        }
-
-        arsort($scores);
-        $sortedIds = array_keys($scores);
-
-        $topProfileId = $sortedIds[0];
-        $topScore = $scores[$topProfileId];
-        $secondScore = count($sortedIds) > 1 ? $scores[$sortedIds[1]] : null;
-
-        /** @var SpeakerProfile $topProfile */
-        $topProfile = $profiles->firstWhere('id', $topProfileId);
-
-        $acceptThreshold = $topProfile->getEffectiveAcceptThreshold();
-        $marginThreshold = $topProfile->getEffectiveMarginThreshold();
-
-        $passesAccept = $topScore >= $acceptThreshold;
-        $passesMargin = $secondScore === null || ($topScore - $secondScore) >= $marginThreshold;
-
-        Log::info('Speaker identification result', [
-            'top_profile_id' => $topProfileId,
-            'top_score' => $topScore,
-            'second_score' => $secondScore,
-            'accept_threshold' => $acceptThreshold,
-            'margin_threshold' => $marginThreshold,
-            'passes_accept' => $passesAccept,
-            'passes_margin' => $passesMargin,
-        ]);
-
-        $candidates = SpeakerMatchResult::namedCandidates($profiles, $scores);
-
-        if ($passesAccept && $passesMargin) {
-            return SpeakerMatchResult::matched(
-                profile: $topProfile,
-                topScore: $topScore,
-                secondScore: $secondScore,
-                allScores: $scores,
-                candidates: $candidates,
-            );
-        }
-
-        $reason = ! $passesAccept
-            ? "Top score {$topScore} below accept threshold {$acceptThreshold}"
-            : 'Margin '.($topScore - $secondScore)." below margin threshold {$marginThreshold}";
-
-        return SpeakerMatchResult::noMatch(
-            topScore: $topScore,
-            secondScore: $secondScore,
-            allScores: $scores,
-            reason: $reason,
-            candidates: $candidates,
-        );
-    }
-
-    /**
-     * Update a speaker profile with a new centroid computed from approved embeddings.
-     *
-     * @param  list<array<int, float>>  $approvedEmbeddings
-     */
-    public function updateProfile(SpeakerProfile $profile, array $approvedEmbeddings): SpeakerProfile
-    {
-        if (empty($approvedEmbeddings)) {
-            return $profile;
-        }
-
-        $centroid = $this->computeCentroid($approvedEmbeddings);
-
-        $profile->update([
-            'centroid_embedding' => $centroid,
-            'sample_count' => count($approvedEmbeddings),
-        ]);
-
-        return $profile->fresh() ?? $profile;
-    }
-
-    /**
-     * @param  list<float>  $a
-     * @param  list<float>  $b
-     */
-    private function cosineSimilarity(array $a, array $b): float
-    {
-        $dimensions = min(count($a), count($b));
-
-        if ($dimensions === 0) {
-            return 0.0;
-        }
-
-        $dotProduct = 0.0;
-        $normA = 0.0;
-        $normB = 0.0;
-
-        for ($i = 0; $i < $dimensions; $i++) {
-            $dotProduct += $a[$i] * $b[$i];
-            $normA += $a[$i] * $a[$i];
-            $normB += $b[$i] * $b[$i];
-        }
-
-        $denominator = sqrt($normA) * sqrt($normB);
-
-        if ($denominator === 0.0) {
-            return 0.0;
-        }
-
-        return $dotProduct / $denominator;
-    }
-
-    /**
-     * @param  list<array<int, float>>  $embeddings
-     * @return list<float>
-     */
-    private function computeCentroid(array $embeddings): array
-    {
-        $count = count($embeddings);
-        $dimensions = count($embeddings[0]);
-        $centroid = array_fill(0, $dimensions, 0.0);
-
-        foreach ($embeddings as $embedding) {
-            for ($i = 0; $i < $dimensions; $i++) {
-                $centroid[$i] += $embedding[$i];
-            }
-        }
-
-        for ($i = 0; $i < $dimensions; $i++) {
-            $centroid[$i] /= $count;
-        }
-
-        return array_values($centroid);
     }
 
     /**

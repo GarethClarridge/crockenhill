@@ -4,13 +4,9 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
-use App\Contracts\SpeakerIdentificationInterface;
 use App\Services\BritishEnglishConverter;
 use App\Services\Media\Video\VideoSegmentationService;
 use App\Services\Media\Video\VideoStorageService;
-use App\Services\Preacher\EcapaSpeakerIdentificationService;
-use App\Services\Preacher\NullSpeakerIdentificationService;
-use App\Services\Preacher\ResemblyzerSpeakerIdentificationService;
 use App\Services\Processing\ProcessingInitiator;
 use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\UnifiedMediaProcessor;
@@ -39,17 +35,5 @@ class MediaProcessingServiceProvider extends ServiceProvider
         });
         // Register the unified processor
         $this->app->bind(UnifiedMediaProcessor::class);
-
-        // Register speaker identification service (provider-switchable via config)
-        $this->app->bind(SpeakerIdentificationInterface::class, function ($app) {
-            $provider = config('media-processing.speaker_identification.provider', 'null');
-
-            return match ($provider) {
-                'resemblyzer' => $app->make(ResemblyzerSpeakerIdentificationService::class),
-                EcapaSpeakerIdentificationService::PROVIDER => $app->make(EcapaSpeakerIdentificationService::class),
-                default => $app->make(NullSpeakerIdentificationService::class),
-            };
-        });
-
     }
 }

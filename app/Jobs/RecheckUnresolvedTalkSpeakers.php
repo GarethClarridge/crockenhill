@@ -42,7 +42,6 @@ class RecheckUnresolvedTalkSpeakers implements ShouldBeUnique, ShouldQueue
         ImportIngressGate $ingress,
     ): void {
         if (! config('media-processing.speaker_identification.enabled')
-            || config('media-processing.speaker_identification.mode') !== 'enforce'
             || $freeze->isFrozen() || $ingress->isBlocked()) {
             return;
         }

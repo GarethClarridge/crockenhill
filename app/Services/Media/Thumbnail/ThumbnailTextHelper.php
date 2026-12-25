@@ -9,23 +9,6 @@ use Illuminate\Support\Facades\Log;
 class ThumbnailTextHelper
 {
     /**
-     * Calculate responsive font size based on image dimensions
-     *
-     * @param  int  $baseFontSize  Base font size for reference resolution
-     * @param  int  $currentWidth  Current image width
-     * @param  int  $referenceWidth  Reference width from config
-     * @return int Scaled font size
-     */
-    public function calculateResponsiveFontSize(int $baseFontSize, int $currentWidth, int $referenceWidth): int
-    {
-        $scale = $currentWidth / $referenceWidth;
-        // Limit scaling to prevent fonts from becoming too small or too large
-        $scale = max(0.5, min(2.0, $scale));
-
-        return (int) ($baseFontSize * $scale);
-    }
-
-    /**
      * Calculate text bounds for given text and font
      *
      * @param  string  $text  Text to measure

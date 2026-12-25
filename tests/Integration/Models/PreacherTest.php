@@ -8,7 +8,6 @@ use App\Enums\PreacherSource;
 use App\Models\Preacher;
 use App\Models\PreacherAlias;
 use App\Models\Sermon;
-use App\Models\SpeakerProfile;
 use App\Presenters\SermonViewPresenter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
@@ -78,16 +77,6 @@ class PreacherTest extends TestCase
 
         $this->assertTrue($preacher->aliases->contains($alias));
         $this->assertInstanceOf(PreacherAlias::class, $preacher->aliases->first());
-    }
-
-    #[Test]
-    public function it_has_speaker_profiles_relationship(): void
-    {
-        $preacher = Preacher::factory()->create();
-        $profile = SpeakerProfile::factory()->create(['preacher_id' => $preacher->id]);
-
-        $this->assertTrue($preacher->speakerProfiles->contains($profile));
-        $this->assertInstanceOf(SpeakerProfile::class, $preacher->speakerProfiles->first());
     }
 
     #[Test]

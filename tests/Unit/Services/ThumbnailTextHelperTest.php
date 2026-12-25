@@ -18,40 +18,6 @@ class ThumbnailTextHelperTest extends TestCase
         $this->helper = new ThumbnailTextHelper;
     }
 
-    // ---- calculateResponsiveFontSize ----
-
-    #[Test]
-    public function it_returns_base_font_size_at_reference_width(): void
-    {
-        $this->assertEquals(48, $this->helper->calculateResponsiveFontSize(48, 1280, 1280));
-    }
-
-    #[Test]
-    public function it_scales_font_size_up_for_wider_images(): void
-    {
-        $this->assertEquals(96, $this->helper->calculateResponsiveFontSize(48, 2560, 1280));
-    }
-
-    #[Test]
-    public function it_scales_font_size_down_for_narrower_images(): void
-    {
-        $this->assertEquals(24, $this->helper->calculateResponsiveFontSize(48, 640, 1280));
-    }
-
-    #[Test]
-    public function it_clamps_font_scaling_to_maximum_of_two(): void
-    {
-        // Very large width should cap at 2x
-        $this->assertEquals(96, $this->helper->calculateResponsiveFontSize(48, 5000, 1280));
-    }
-
-    #[Test]
-    public function it_clamps_font_scaling_to_minimum_of_half(): void
-    {
-        // Very small width should cap at 0.5x
-        $this->assertEquals(24, $this->helper->calculateResponsiveFontSize(48, 100, 1280));
-    }
-
     // ---- calculateTextBounds ----
 
     #[Test]

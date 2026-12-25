@@ -789,8 +789,8 @@ AI with a method since deleted, so a new recording run in it would get no sectio
 method combines four answers. None of this machine's 1,377 runs has a Shadow result; production was not queried. What goes:
 `ServiceStructureMode`, `runShadow()`, `detectShadowCandidate()` and the comparison code only they use, the Shadow branches in
 `TranscribeFullService` and `ClassifyServiceAudio`, `StructureShadowReportCommand`, the `mode` and `shadow_model` settings, and their
-tests. The offline evaluation commands stay. Speaker naming's `shadow` mode goes with it: `IdentifySpeaker`,
-`RecheckUnresolvedTalkSpeakers`, `TalkSpeakerService` and its `mode` setting, leaving the on/off switch.
+tests. The offline evaluation commands stay. Speaker naming's `shadow` mode and its `mode` setting went on 25 December,
+leaving the on/off switch.
 
 Steps 1 and 2 below are settled by that decision. Step 3 still applies.
 

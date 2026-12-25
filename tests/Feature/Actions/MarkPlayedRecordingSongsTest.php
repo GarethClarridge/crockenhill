@@ -11,6 +11,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\ServiceSectionAudioFingerprint;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Support\PlayedRecordingPartners;
 use App\Support\ServiceArtifactDisk;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -50,8 +51,8 @@ class MarkPlayedRecordingSongsTest extends TestCase
         [$replayed, $sung] = $later['sections'];
 
         $this->assertSame([$replayed->id => [$first->id]], $result['marked']);
-        $this->assertSame([$first->id], $replayed->fresh()->playedRecordingPartners());
-        $this->assertSame([$replayed->id], $first->fresh()->playedRecordingPartners());
+        $this->assertSame([PlayedRecordingPartners::key($first)], $replayed->fresh()->playedRecordingPartnerKeys());
+        $this->assertSame([PlayedRecordingPartners::key($replayed)], $first->fresh()->playedRecordingPartnerKeys());
         $this->assertTrue($first->fresh()->isPlayedRecording());
         $this->assertFalse($sung->fresh()->isPlayedRecording());
         $this->assertSame(3, ServiceSectionAudioFingerprint::query()->count());
@@ -88,8 +89,8 @@ class MarkPlayedRecordingSongsTest extends TestCase
         app(MarkPlayedRecordingSongs::class)($run['run']);
 
         [$first, $second] = $run['sections'];
-        $this->assertSame([$second->id], $first->fresh()->playedRecordingPartners());
-        $this->assertSame([$first->id], $second->fresh()->playedRecordingPartners());
+        $this->assertSame([PlayedRecordingPartners::key($second)], $first->fresh()->playedRecordingPartnerKeys());
+        $this->assertSame([PlayedRecordingPartners::key($first)], $second->fresh()->playedRecordingPartnerKeys());
     }
 
     /** Runs 1378 and 890 (2026-06-14): one service processed twice is the same audio, not a played recording. */

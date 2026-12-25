@@ -4,12 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Database;
 
-use App\Enums\SampleSource;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
 use App\Models\Sermon;
-use App\Models\SpeakerProfile;
-use App\Models\SpeakerSample;
 use App\Support\SchemaGuardrailAudit;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -25,8 +22,7 @@ class SchemaGuardrailAuditTest extends TestCase
     #[Test]
     public function it_reports_a_clean_schema_state_when_no_guardrail_violations_exist(): void
     {
-        SpeakerProfile::factory()->create();
-        SpeakerSample::factory()->create();
+        $this->insertSample($this->insertProfile(Preacher::factory()->create()), Sermon::factory()->create());
         MediaProcessingLog::factory()->create();
 
         $report = app(SchemaGuardrailAudit::class)->report();
@@ -53,16 +49,8 @@ class SchemaGuardrailAuditTest extends TestCase
             });
         }
 
-        SpeakerProfile::factory()->create([
-            'preacher_id' => $preacher->id,
-            'provider' => 'resemblyzer',
-            'model_version' => 'v1.0',
-        ]);
-        SpeakerProfile::factory()->create([
-            'preacher_id' => $preacher->id,
-            'provider' => 'resemblyzer',
-            'model_version' => 'v1.0',
-        ]);
+        $profileId = $this->insertProfile($preacher);
+        $this->insertProfile($preacher);
 
         if (Schema::hasIndex('speaker_samples', 'speaker_samples_profile_sermon_source_unique')) {
             Schema::table('speaker_samples', function (Blueprint $table): void {
@@ -70,19 +58,10 @@ class SchemaGuardrailAuditTest extends TestCase
             });
         }
 
-        $profile = SpeakerProfile::query()->firstOrFail();
         $sermon = Sermon::factory()->create();
 
-        SpeakerSample::factory()->create([
-            'speaker_profile_id' => $profile->id,
-            'sermon_id' => $sermon->id,
-            'source' => SampleSource::Backfill->value,
-        ]);
-        SpeakerSample::factory()->create([
-            'speaker_profile_id' => $profile->id,
-            'sermon_id' => $sermon->id,
-            'source' => SampleSource::Backfill->value,
-        ]);
+        $this->insertSample($profileId, $sermon);
+        $this->insertSample($profileId, $sermon);
 
         $orphanedSermon = Sermon::factory()->create();
         MediaProcessingLog::factory()->withSermon($orphanedSermon)->create();
@@ -100,5 +79,26 @@ class SchemaGuardrailAuditTest extends TestCase
         $this->assertSame(2, $report['speaker_sample_duplicates'][0]['duplicate_count']);
 
         $this->assertSame(1, $report['orphaned_media_processing_logs']);
+    }
+
+    private function insertProfile(Preacher $preacher): int
+    {
+        return DB::table('speaker_profiles')->insertGetId([
+            'preacher_id' => $preacher->id,
+            'provider' => 'resemblyzer',
+            'model_version' => 'v1.0',
+            'centroid_embedding' => '[0.125,0.875]',
+        ]);
+    }
+
+    private function insertSample(int $profileId, Sermon $sermon): void
+    {
+        DB::table('speaker_samples')->insert([
+            'speaker_profile_id' => $profileId,
+            'sermon_id' => $sermon->id,
+            'embedding' => '[0.25,0.75]',
+            'duration_seconds' => 60,
+            'source' => 'backfill',
+        ]);
     }
 }

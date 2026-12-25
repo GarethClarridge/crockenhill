@@ -54,7 +54,7 @@ RUN apt-get update && apt-get upgrade -y \
     && pip3 install --no-cache-dir --break-system-packages \
         --index-url https://download.pytorch.org/whl/cpu \
         torch==2.15.0 torchaudio==2.11.1 \
-    && pip3 install --no-cache-dir --break-system-packages resemblyzer transformers==5.17.0 demucs==4.0.1 speechbrain==1.1.2 \
+    && pip3 install --no-cache-dir --break-system-packages numpy==2.5.5 soundfile==0.14.0 transformers==5.17.0 demucs==4.0.1 speechbrain==1.1.2 \
     && apt-get -y autoremove \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*

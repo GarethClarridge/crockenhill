@@ -40,18 +40,12 @@ class RmsAnalysisServiceTest extends TestCase
         $this->assertInstanceOf(RmsAnalysisService::class, $this->service);
     }
 
-    // ---- getRmsThreshold / getMinSectionDuration ----
+    // ---- getRmsThreshold ----
 
     #[Test]
     public function it_returns_configured_rms_threshold(): void
     {
         $this->assertEquals(-45.0, $this->service->getRmsThreshold());
-    }
-
-    #[Test]
-    public function it_returns_configured_min_section_duration(): void
-    {
-        $this->assertEquals(30.0, $this->service->getMinSectionDuration());
     }
 
     // ---- extractRmsData ----
@@ -515,109 +509,5 @@ class RmsAnalysisServiceTest extends TestCase
 
         $this->assertTrue($result['success']);
         $this->assertEquals(-40.0, $result['threshold']); // Clamped to min
-    }
-
-    // ---- extractRmsForTimestamps ----
-
-    #[Test]
-    public function it_extracts_rms_for_specific_timestamps(): void
-    {
-        $rmsData = [
-            ['time' => 0.0, 'rms' => -30.0],
-            ['time' => 10.0, 'rms' => -40.0],
-            ['time' => 20.0, 'rms' => -35.0],
-            ['time' => 30.0, 'rms' => -45.0],
-        ];
-
-        // tolerance is 5.0, so exact matches at 10.0 and 30.0
-        $result = $this->service->extractRmsForTimestamps($rmsData, [10.0, 30.0]);
-
-        $this->assertCount(2, $result);
-        $this->assertEquals(-40.0, $result[0]);
-        $this->assertEquals(-45.0, $result[1]);
-    }
-
-    #[Test]
-    public function it_uses_tolerance_when_matching_timestamps(): void
-    {
-        $rmsData = [
-            ['time' => 10.0, 'rms' => -30.0],
-        ];
-
-        // Target is 12.0, within 5.0 tolerance of 10.0
-        $result = $this->service->extractRmsForTimestamps($rmsData, [12.0]);
-
-        $this->assertCount(1, $result);
-        $this->assertEquals(-30.0, $result[0]);
-    }
-
-    #[Test]
-    public function it_skips_timestamps_with_no_nearby_data(): void
-    {
-        $rmsData = [
-            ['time' => 0.0, 'rms' => -30.0],
-        ];
-
-        // Target is 100.0, far from any data
-        $result = $this->service->extractRmsForTimestamps($rmsData, [100.0]);
-
-        $this->assertEmpty($result);
-    }
-
-    #[Test]
-    public function it_skips_inf_values_in_timestamp_extraction(): void
-    {
-        $rmsData = [
-            ['time' => 5.0, 'rms' => -999.0],
-        ];
-
-        $result = $this->service->extractRmsForTimestamps($rmsData, [5.0]);
-
-        $this->assertEmpty($result);
-    }
-
-    // ---- extractRmsForRegion ----
-
-    #[Test]
-    public function it_extracts_rms_values_for_region(): void
-    {
-        $rmsData = [
-            ['time' => 0.0, 'rms' => -30.0],
-            ['time' => 5.0, 'rms' => -35.0],
-            ['time' => 10.0, 'rms' => -40.0],
-            ['time' => 15.0, 'rms' => -45.0],
-            ['time' => 20.0, 'rms' => -50.0],
-        ];
-
-        $result = $this->service->extractRmsForRegion($rmsData, 5.0, 15.0);
-
-        $this->assertCount(3, $result);
-        $this->assertEquals([-35.0, -40.0, -45.0], $result);
-    }
-
-    #[Test]
-    public function it_returns_empty_array_for_region_with_no_data(): void
-    {
-        $rmsData = [
-            ['time' => 0.0, 'rms' => -30.0],
-        ];
-
-        $result = $this->service->extractRmsForRegion($rmsData, 10.0, 20.0);
-
-        $this->assertEmpty($result);
-    }
-
-    #[Test]
-    public function it_excludes_inf_values_from_region(): void
-    {
-        $rmsData = [
-            ['time' => 5.0, 'rms' => -999.0],
-            ['time' => 10.0, 'rms' => -35.0],
-        ];
-
-        $result = $this->service->extractRmsForRegion($rmsData, 0.0, 15.0);
-
-        $this->assertCount(1, $result);
-        $this->assertEquals(-35.0, $result[0]);
     }
 }
