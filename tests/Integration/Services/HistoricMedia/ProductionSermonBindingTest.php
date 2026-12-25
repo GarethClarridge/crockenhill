@@ -389,6 +389,20 @@ class ProductionSermonBindingTest extends TestCase
         Bus::assertNothingDispatched();
     }
 
+    /** 978 (#1505): its song clip is all a service with no sermon has, and a song is not a publication. */
+    #[Test]
+    public function a_service_that_held_no_sermon_binds_with_songs_alone(): void
+    {
+        app(ProductionCensusExporter::class)->export($this->folder.'/census.jsonl', false);
+
+        $bound = $this->bind($this->sermonlessBundle(['sections' => [], 'sermon_absence' => ['occasion' => 'carol_service', 'explanation' => 'Carols.']]), null);
+
+        $this->assertNull($bound['production_binding']['entries'][0]['target_sermon_id']);
+
+        $this->expectExceptionMessage('Production binding requires one main publication');
+        $this->bind($this->sermonlessBundle(['sections' => []]), null);
+    }
+
     /** @return iterable<string, array{array<string, mixed>, string}> */
     public static function mistypedCorrections(): iterable
     {
@@ -1671,6 +1685,28 @@ class ProductionSermonBindingTest extends TestCase
                 'path' => 'approved.mp3', 'size' => 14, 'sha256' => hash('sha256', 'approved audio'),
                 'kind' => 'audio', 'roles' => ['publication:main:audio_file_path'],
             ]],
+        ]]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $structure
+     * @return array<string, mixed>
+     */
+    private function sermonlessBundle(array $structure): array
+    {
+        $run = MediaProcessingLog::factory()->livestream()->completed()->create([
+            'processing_id' => 'approved-run', 'sermon_id' => null, 'file_hash' => str_repeat('e', 64),
+            'audio_file_path' => null, 'video_file_path' => null, 'transcript_file_path' => null,
+            'processing_metadata' => ['service_artifacts' => [], 'service_structure' => $structure], 'church_service_id' => null,
+        ]);
+        $graph = app(HistoricProcessingResultInventory::class)->build($run);
+        $run->deleteQuietly();
+
+        return app(HistoricProcessingResultBundle::class)->make(str_repeat('a', 64), ['version' => 1], [[
+            'date' => '2026-08-02', 'service' => 'morning',
+            'source_manifest_hash' => str_repeat('b', 64), 'evidence_set_hash' => str_repeat('c', 64),
+            'pre_review_hash' => str_repeat('d', 64), 'media_graph' => $graph,
+            'livestream_source_revision' => [], 'assets' => [],
         ]]);
     }
 

@@ -21,7 +21,7 @@
 >
 > **AM15 added 2026-11-11** (verified against `52906772a`): the cut planner that turns a service's
 > sections into talk and song outputs, from the code review the maintainer asked for that day.
-> The last corpus-wide round closed on 9 December. AM15 is built and waits to be merged, before the re-cut batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471);
+> The last corpus-wide round closed on 9 December. AM15 was merged on 25 December, before the re-cut batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471);
 > AM-D5, answered 24 December).
 >
 > **AM3 Delivery 1 landed on 2026-12-21 (`86aaca642`), before the first six-service apply. Logs did not yet outlast a
@@ -56,7 +56,7 @@ listed have not started.
 | AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
 | AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. The image and CI share PHP 8.5 and Node 26, and `VersionMatrixTest` reports drift from the table in `docs/operations/production.md`. Still open: Caddy, MySQL and Redis float on major tags. |
 | AM14 | **Closed 2026-12-23.** The owner approved removing AM14d's two unused packages the same day. See [the decisions](#am14-decisions-2026-12-23-1435). |
-| AM15 | **Built 2026-12-25 on a branch, not merged** ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)). All eight steps are done and no cut moved. See [the final replay](#am15-final-replay-25-december-2026). It must reach `master` before the re-cut batch (AM-D5). |
+| AM15 | **Delivered 2026-12-25** ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), [#1525](https://github.com/GarethClarridge/crockenhill/pull/1525)). All eight steps are done and no cut moved. See [the final replay](#am15-final-replay-25-december-2026). |
 | EX-J | **Closed 2026-12-23.** R14 and R15 are done and the July plan is archived, so AM6 and AM14a no longer wait for it. |
 
 ## Outcome
@@ -180,7 +180,7 @@ a soak, observation window or waiting period that silently blocks everything dow
 | AM12 | Runtime/build versions are explicit and enforced | M | AM-D3 |
 | AM13 | Container startup cost is independent of retained data size | M | AM3; preferably AM12 |
 | AM14 | Low-priority residue is deleted, fixed or explicitly kept | S slices | Per slice |
-| AM15 | The cut planner is ordered, typed rules over evidence loaded once, with no change to any cut | S + L slices | None left. Built 25 December; merge it before the re-cut batch (AM-D5, register G31) |
+| AM15 | The cut planner is ordered, typed rules over evidence loaded once, with no change to any cut | S + L slices | None left. Merged 25 December, before the re-cut batch (AM-D5, register G31) |
 | EX-H | Historic hooks/compatibility architecture retire | L | External G9/WP10 owner |
 | EX-J | July R13–R15 close and agent guidance is current | M | External July owner |
 

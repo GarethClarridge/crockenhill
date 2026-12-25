@@ -29,7 +29,7 @@ Weekly processing remains paused. No further whole-video pass.
 **Edge faults and better sources, 22 December.** [Video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22)
 owns the one re-cut batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)): fixes live, new source files ready for 55 services, nothing
 re-processed. The trial of six waits for the operator's go. Part 6 holds the 23 December readiness review and its order.
-**Next, 25 December:** the recordings made since 30 August are on Sonnics and checked. The cut-planner tidy-up, AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31), was built on 25 December and waits to be merged. Then do [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505), and try five of them with nothing published (R24; the list waits for the operator's yes).
+**Next, 25 December:** the recordings made since 30 August are on Sonnics and checked. The cut-planner tidy-up, AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31), was merged on 25 December. Finish [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505), and try five of them with nothing published (R24; the list waits for the operator's yes).
 
 **The import only orchestrates the weekly logic (operator, 24 December, register G30).** There should be as little separate logic as
 possible, so a fix goes into the code both use. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists where the code falls short: [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) is needed before weekly
@@ -182,7 +182,7 @@ start from it. What is still owed from it is carried by video §4.0 (W15) and §
 
 **Cut-planner refactor (planned 2026-11-11):** [architecture AM15](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am15--cut-planner-ordered-typed-rules-over-evidence-loaded-once)
 owns the restructuring of the code that places each talk's and song's cut. It changes no cut. All of it
-([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) is built and must be merged before the re-cut batch, so that the batch tests it (G31). Outputs may still
+([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) was merged before the re-cut batch, so that the batch tests it (G31). Outputs may still
 overlap (E27, E28).
 
 The [post-round audit work package](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md)
