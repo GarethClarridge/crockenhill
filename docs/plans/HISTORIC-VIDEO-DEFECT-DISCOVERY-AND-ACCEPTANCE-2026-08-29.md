@@ -3145,8 +3145,8 @@ in the [record](../archived-plans/HISTORIC-VIDEO-EXECUTION-RECORD-THROUGH-2026-1
   held-sermon recuts and talk–reading answers. Carry Q1's shared review-question/consequence pattern,
   durable answers and common publication predicate; talks stay ask-only. Verify implementation before
   assuming the old “not built” status still holds.
-- [ ] Give weekly runs the protections that only historic runs have now ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504)): wait for the sermon video to be stored, keep
-  a failed run's recording, and report a silent one. Read from code on 12-24, not reproduced on a weekly run. Register G30.
+- [x] Give weekly runs the protections that only historic runs had ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504)): wait for the sermon video to be stored, keep
+  a failed run's recording, and report a silent one. Done 12-25; not yet seen on a real weekly run. Register G30.
 - [ ] Make clips for a service that has no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)). Weekly takes the same path, so a carol service would lose them.
 - [ ] Land architecture AM15 (cut planner, [#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) before the re-cut batch (G31), so that the batch tests it and the take-over check
   below runs on the planner weekly will use. AM15

@@ -8,7 +8,6 @@ use App\Actions\RedetectStructureOnRecoveredEvidence;
 use App\Enums\ProcessingStatus;
 use App\Enums\ServiceSectionType;
 use App\Jobs\AssessSermonVideoQuality;
-use App\Jobs\AwaitHistoricSermonVideoStorage;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\CreateSermonTranscriptFromService;
 use App\Jobs\DetectServiceStructure;
@@ -25,6 +24,7 @@ use App\Jobs\ProjectLivestreamServiceStructure;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\ProposeSectionTalkTypes;
 use App\Jobs\SendCompletionNotification;
+use App\Jobs\StoreSermonVideo;
 use App\Jobs\SubmitToProcessing;
 use App\Jobs\TranscribeOutputEdges;
 use App\Models\MediaProcessingLog;
@@ -145,10 +145,10 @@ class RedetectRecoveredStructureCommandTest extends TestCase
             TranscribeOutputEdges::class,
             ExtractSermon::class,
             SubmitToProcessing::class,
+            StoreSermonVideo::class,
             IdentifySpeaker::class,
             CreateSermonTranscriptFromService::class,
             ProcessTranscriptWithAI::class,
-            AwaitHistoricSermonVideoStorage::class,
             AssessSermonVideoQuality::class,
             GenerateThumbnail::class,
             PrepareSectionPublicationCandidates::class,

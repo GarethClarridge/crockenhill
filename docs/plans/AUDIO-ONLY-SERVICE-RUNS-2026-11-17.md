@@ -115,7 +115,7 @@ export/import and rollback.
 service, audio-only service, and evidenced no recording (R2). Today submission always dispatches
 `StoreSermonVideo` and registers a historic nested job whose waiter fails closed when it is missing
 (`SubmitToProcessing.php:302–317`, `AwaitHistoricSermonVideoStorage.php:75–96`), so omit producer and waiter
-together. ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) is to give every run the same wait and may delete that waiter, so check this again before building.) Historic readiness demands main video and transcript, and a thumbnail for a video-less sermon
+together. ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) replaced that waiter: `StoreSermonVideo` is now a step of every video chain, and a sermon cut as audio has no such step.) Historic readiness demands main video and transcript, and a thumbnail for a video-less sermon
 (`HistoricProcessingResultReadinessService.php:65–98,223–228`); import requires an extracted video even for
 an approved section (`HistoricMediaGraphPersister.php:1698–1724`); promotion, bundle roles and release
 authorisation name song videos. A branded thumbnail must be a stored asset if readiness requires one.
