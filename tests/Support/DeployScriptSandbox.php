@@ -61,7 +61,20 @@ final class DeployScriptSandbox
     }
 
     /**
-     * Run a repository script from the sandbox's production directory.
+     * Copy a script to where the workflows upload it, with a longer version beside it. Returns shell code that
+     * writes the longer one over the copy in place, as an upload does. Its extra lines leave a file, `ran-new`.
+     */
+    public function uploadOver(string $script): string
+    {
+        $contents = (string) file_get_contents($this->projectRoot.'/'.$script);
+        file_put_contents($this->root.'/'.$script, $contents);
+        file_put_contents($this->root.'/'.$script.'.new', "{$contents}\ntouch {$this->root}/ran-new\nexit 7\n");
+
+        return "cat {$this->root}/{$script}.new >{$this->root}/{$script}";
+    }
+
+    /**
+     * Run a repository script from the sandbox's production directory. An absolute path is run as it is.
      *
      * @param  list<string>  $arguments
      * @param  array<string, string>  $environment
@@ -69,10 +82,11 @@ final class DeployScriptSandbox
     public function run(string $script, array $arguments = [], array $environment = []): Process
     {
         $process = new Process(
-            ['bash', $this->projectRoot.'/'.$script, ...$arguments],
+            ['bash', str_starts_with($script, '/') ? $script : $this->projectRoot.'/'.$script, ...$arguments],
             $this->root,
             [
-                'PATH' => $this->projectRoot.'/tests/Fixtures/Deploy/bin:'.getenv('PATH'),
+                'PATH' => $this->projectRoot.'/tests/Fixtures/Deploy/bin:'.getenv('PATH')
+                    .':'.$this->projectRoot.'/tests/Fixtures/Deploy/bin-fallback',
                 'FAKE_DOCKER_LOG' => $this->log,
                 'FAKE_APP_ROOT' => $this->appRoot,
                 'FAKE_STATE_DIR' => $this->stateDir,

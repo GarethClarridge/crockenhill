@@ -115,6 +115,20 @@ class PostDeploySmokeScriptTest extends TestCase
         $this->assertStringContainsString('[FAIL] Canary /', $process->getErrorOutput());
     }
 
+    /** The workflows upload this file over itself, which can happen while a release is running it. */
+    #[Test]
+    public function an_upload_during_the_checks_runs_nothing_from_the_new_file(): void
+    {
+        $upload = $this->sandbox->uploadOver(self::SCRIPT);
+        $override = $this->sandbox->root.'/override.sh';
+        file_put_contents($override, "fake_docker_override() { {$upload}; return 1; }\n");
+
+        $process = $this->sandbox->run($this->sandbox->root.'/'.self::SCRIPT, [], ['FAKE_DOCKER_OVERRIDE' => $override]);
+
+        $this->assertSame(0, $process->getExitCode(), $this->sandbox->output($process));
+        $this->assertFileDoesNotExist($this->sandbox->root.'/ran-new');
+    }
+
     #[Test]
     public function a_stopped_horizon_fails_the_script(): void
     {
