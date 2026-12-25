@@ -6,7 +6,11 @@ namespace Tests\Integration\Data;
 
 use App\Data\ApiBiblePassageResult;
 use App\Data\PodcastFeedItemReadModel;
+use App\Data\SongTitleHygieneReport;
+use App\Data\SongTitleMatch;
 use App\Data\SpeakerEmbeddingResult;
+use App\Enums\SongTitleDefect;
+use App\Enums\SongTitleHygieneVerdict;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -125,5 +129,41 @@ class ProcessingResultsDataTest extends TestCase
         $this->assertNull($result->embedding);
         $this->assertNull($result->durationUsed);
         $this->assertSame('Audio too short', $result->errorMessage);
+    }
+
+    #[Test]
+    public function speaker_embedding_result_json_form_keeps_every_key_in_order(): void
+    {
+        $this->assertSame(
+            '{"success":true,"embedding":[0.1,0.2],"durationUsed":2.5,"errorMessage":null,"windowCount":3,"insufficientAudio":false,"audibleShare":0.75}',
+            json_encode(SpeakerEmbeddingResult::success([0.1, 0.2], 2.5, 3, 0.75)),
+        );
+    }
+
+    // ── Song title results ────────────────────────────────────────────────────
+
+    #[Test]
+    public function song_title_match_json_form_keeps_every_key_in_order(): void
+    {
+        $this->assertSame(
+            '{"songId":7,"matchType":"fuzzy","confidence":0.9123}',
+            json_encode(new SongTitleMatch(7, SongTitleMatch::TYPE_FUZZY, 0.9123)),
+        );
+    }
+
+    #[Test]
+    public function song_title_hygiene_report_json_form_gives_enum_values_in_order(): void
+    {
+        $report = new SongTitleHygieneReport(SongTitleHygieneVerdict::Clean, [SongTitleDefect::cases()[0]], 'One', 'Two');
+
+        $this->assertSame(
+            json_encode([
+                'verdict' => SongTitleHygieneVerdict::Clean->value,
+                'defects' => [SongTitleDefect::cases()[0]->value],
+                'original' => 'One',
+                'normalised' => 'Two',
+            ]),
+            json_encode($report),
+        );
     }
 }
