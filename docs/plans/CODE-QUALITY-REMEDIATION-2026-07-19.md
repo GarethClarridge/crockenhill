@@ -22,6 +22,10 @@
 > own maintenance PR, never mixed with behavioural remediation. WP4a was
 > approved on 24 December 2026; do it after [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508).
 
+> **WP2 and WP6 are DONE (2026-12-24, #1427), except `podcast.enabled` in WP2.3, which waits for
+> Q3, and WP2.8, which WP1 owns.** The 2026-08-12 reconciliation above predates this. Next: WP3, the
+> approved WP4 slices and WP7 (#1428).
+
 > **WP2.1 and WP6.1 are DONE (2026-07-24).** The `#[Computed]` call-syntax bug is fixed and guarded
 > by a regression test that was proven to fail against the old code. See the completion notes in
 > WP2.1 and WP6 for what was verified.
@@ -55,11 +59,11 @@
 | WP | What | Kind | Blocked by |
 |---|---|---|---|
 | WP1 | Routine dependency refresh (includes medialibrary and the former WP2.8 list; no security emergency) | mechanical | dependency-change approval/review |
-| WP2 | Mechanical sweep: computed-property fix (**2.1 DONE 2026-07-24**), provider bindings, dead config, small idiom residue (F6.1, F2.3, F3.3, F2.6, F2.7, F2.2, F1.3, F5.3) | mechanical | — |
+| WP2 | **DONE 2026-12-24, except `podcast.enabled` (Q3).** Mechanical sweep: computed-property fix (2.1 DONE 2026-07-24), provider bindings, dead config, small idiom residue (F6.1, F2.3, F3.3, F2.6, F2.7, F2.2, F1.3, F5.3) | mechanical | — |
 | WP3 | PHPUnit mock-notice sweep, 124 sites (F4.2) | mechanical, wide | — |
 | WP4 | Judgment items: laravel-data removal, Eloquent strict-mode survey, test-env branch inversion, thumbnail test speed, js-yaml override, `validationRules()` relocation (F2.4, F6.2, F2.5, F4.3, F5.2, F2.2a) | design | per-item, see below |
 | WP5 | **Removed from this plan** — historic readiness G9/WP10 owns one-shot retirement | external | historic G9 |
-| WP6 | Regression nets: query-count assertions (**6.1 DONE 2026-07-24**) + computed-call structural test (F6.1 guard, §5 opportunity) | mechanical | WP2 item 1 |
+| WP6 | **DONE 2026-12-24.** Regression nets: query-count assertions (6.1 DONE 2026-07-24) + computed-call structural test (F6.1 guard, §5 opportunity) | mechanical | WP2 item 1 |
 | WP7 | PHPStan level-9 ratchet in clustered sessions (F1.1, F1.3 completion) | design | Q4 blocks only final config flip |
 | WP8 | Dead-code detector: one trial, then keep or drop ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517); added 2026-12-24) | trial | [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508)–[#1512](https://github.com/GarethClarridge/crockenhill/issues/1512) |
 
@@ -157,7 +161,12 @@ Tests: extend the existing browse-page feature coverage with a query-duplication
 WP6.1, which lands in the same PR). Run Dusk (`vendor/bin/sail artisan dusk`) — this touches the
 public sermons page render path.
 
-### 2.2 `AiServiceProvider` binding consistency (F2.3)
+### 2.2 `AiServiceProvider` binding consistency (F2.3) — **DONE 2026-12-24**
+
+> **Completion note.** Both bindings now throw on an unknown name. Accepted: analysis `mock`,
+> `openai`; transcription `mock`, `local`, `openai`. A blank value still means OpenAI in both, as it
+> always has, so no working setting changes meaning. Leaving the variable out still gives `mock`,
+> the default in `config/media-processing.php` (this plan said the default was `openai`).
 
 `app/Providers/AiServiceProvider.php`: two bindings diverge from the family idiom
 (`match` + `InvalidArgumentException` on unknown config value, as used by
@@ -174,7 +183,13 @@ value throw instead of silently billing OpenAI — that is the point. Check `.en
 `config/media-processing.php` defaults name a valid value (`openai`), and update any provider
 test that asserted the fallback (`grep -rn "AiServiceProvider" tests`).
 
-### 2.3 Dead config keys (F3.3)
+### 2.3 Dead config keys (F3.3) — **DONE 2026-12-24, except `podcast.enabled` (Q3)**
+
+> **Completion note.** Both calendar blocks are deleted. **The thumbnail `ffmpeg` block is live and
+> stays:** `FrameExtractionService` reads the whole `thumbnail-generation` array, then
+> `ffmpeg.path`, `ffmpeg.threads` and `ffmpeg.timeout`, so the grep below finds nothing and deleting
+> the block would stop every thumbnail. Only its unread `probe_path` went, with the equally unread
+> `processing.memory_limit`.
 
 Delete, then re-verify each with the grep shown:
 
@@ -187,28 +202,36 @@ Delete, then re-verify each with the grep shown:
   delete; the feed route has never been gated). If the answer is "make it gate", instead add the
   check in `PodcastFeedController` + a feature test for the disabled state.
 
-### 2.4 `SermonRepository::getExistingSeries()` exception narrowing (F2.6)
+### 2.4 `SermonRepository::getExistingSeries()` exception narrowing (F2.6) — **DONE 2026-12-24**
 
 `app/Services/Public/SermonRepository.php` (catch at ~line 237): narrow
 `catch (\Exception)` to `catch (\Illuminate\Database\QueryException)` so only DB-level failures
 degrade to an empty series list; anything else propagates. Keep the `Log::warning`. Do **not**
 sweep the other ~100 broad catches — the media-pipeline ones are deliberate resilience.
 
-### 2.5 Drop `$processingId = 'unknown'` defaults (F2.7)
+### 2.5 Drop `$processingId = 'unknown'` defaults (F2.7) — **DONE 2026-12-24**
+
+> **Completion note.** The default is gone from the interface and all three implementations, not
+> only `AudioTranscriptionService`: callers are typed to the interface. This also completes step 5
+> of AM9 in the architectural maintainability plan.
 
 `app/Services/Media/Audio/AudioTranscriptionService.php` lines 71 and 189: make `$processingId`
 a required `string` parameter. Verified callers all pass it explicitly
 (`MatchSongsFromTranscript:488`, `TranscribeSpeechSegments:214`, `TranscribeAudio:74`) — re-grep
 `-e "transcribe("` before editing. Update any test that relied on the default.
 
-### 2.6 `Sermon::$fillable` stale comments (F2.2)
+### 2.6 `Sermon::$fillable` stale comments (F2.2) — **DONE 2026-12-24**
 
 `app/Models/Sermon.php` lines ~118–154: delete the historical comments of the form
 `// Renamed from 'filename' for consistency` and similar migration narration. Keep any comment
 stating a *current* constraint (e.g. the integer-bounding security comment in
 `validationRules()` stays).
 
-### 2.7 `GoogleCalendarSyncService` ignore identifiers (F1.3, minimal form)
+### 2.7 `GoogleCalendarSyncService` ignore identifiers (F1.3, minimal form) — **DONE 2026-12-24**
+
+> **Completion note.** All 12 were still needed: 11 `property.notFound`, one `if.alwaysTrue`. They
+> use `@phpstan-ignore <identifier> (<reason>)`, not the `-next-line` form below: PHPStan treats an
+> identifier after `@phpstan-ignore-next-line` as a comment and still hides every error there.
 
 `app/Services/Calendar/GoogleCalendarSyncService.php` has 12 bare
 `/** @phpstan-ignore-next-line */` comments (lines ~57–191). For each, run phpstan without the
@@ -336,7 +359,10 @@ plans report the tools deleted.
    pinned count, as the plan allowed — the count is not stable across filter combinations. The
    guard was verified by temporarily reverting the two `$this->sermons()` call sites: it failed
    with both offending queries at count 3, which is the F6.1 measurement reproduced as a test.
-2. **Computed-call structural test** — still open. Alongside
+2. **Computed-call structural test** — **DONE 2026-12-24**, in
+   `tests/Integration/Livewire/ComputedPropertiesAreReadAsPropertiesTest.php`. It found one call made
+   since WP2.1, `$this->preacherOptions()` in `ReviewsServiceSections::updatedSpeakerEdits()`, now a
+   property read. The original instruction: alongside
    `tests/Integration/Livewire/Traits/AdminLivewireComponentsUseTraitTest.php`, add a test that
    reflects over `app/Livewire` classes, collects method names carrying
    `Livewire\Attributes\Computed`, and asserts no `$this-><name>()` call syntax appears in the

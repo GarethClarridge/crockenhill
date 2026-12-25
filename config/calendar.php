@@ -51,29 +51,4 @@ return [
         'past_months' => 1,      // How many months back to sync
         'future_years' => 1,     // How many years forward to sync
     ],
-
-    /*
-    |--------------------------------------------------------------------------
-    | Performance Settings
-    |--------------------------------------------------------------------------
-    |
-    | Configuration for optimizing calendar performance.
-    |
-    */
-    'performance' => [
-        'eager_load_limit' => 100,   // Limit for eager loading calendar events
-    ],
-
-    /*
-    |--------------------------------------------------------------------------
-    | Google Calendar Settings
-    |--------------------------------------------------------------------------
-    |
-    | Configuration for Google Calendar API integration.
-    |
-    */
-    'google' => [
-        'calendar_id' => env('GOOGLE_CALENDAR_ID'),
-        'service_account_credentials_json' => env('GOOGLE_SERVICE_ACCOUNT_CREDENTIALS_JSON'),
-    ],
 ];

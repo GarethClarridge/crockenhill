@@ -365,10 +365,14 @@ class SermonAnalysisServiceFunctionalTest extends TestCase
             ]),
         ]);
 
-        // Set an invalid database connection that will cause an exception when getting series
+        // Point at a database server that is not there, so the series query fails
         $originalConnection = config('database.default');
-        config(['database.connections.invalid' => ['driver' => 'invalid']]);
-        config(['database.default' => 'invalid']);
+        config(['database.connections.unreachable' => [
+            ...config("database.connections.{$originalConnection}"),
+            'host' => '127.0.0.1',
+            'port' => 1,
+        ]]);
+        config(['database.default' => 'unreachable']);
 
         try {
             // Should not throw and prompt should still be built

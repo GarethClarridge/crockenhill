@@ -32,7 +32,7 @@ class ServiceResiliencyTest extends TestCase
         $service = $this->app->make(TranscriptionServiceInterface::class);
 
         $this->expectException(TranscriptionException::class);
-        $service->transcribe('test.mp3');
+        $service->transcribe('test.mp3', 'test-id');
     }
 
     #[Test]

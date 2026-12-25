@@ -151,7 +151,7 @@ class Sermon extends Model implements Sitemapable
      */
     protected $fillable = [
         'title',
-        'audio_file_path', // Renamed from 'filename' for consistency
+        'audio_file_path',
         'filetype',
         'date',
         'service',
@@ -177,8 +177,8 @@ class Sermon extends Model implements Sitemapable
         'partial_recording', // Only part of the talk was recorded; the public page says so
         'recording_metadata',
         'recording_availability',
-        'transcript_file_path', // Renamed from 'transcript_path' for consistency
-        'thumbnail_file_path', // Renamed from 'thumbnail_path' for consistency
+        'transcript_file_path',
+        'thumbnail_file_path',
         'thumbnail_generated_at', // Timestamp when thumbnail was generated
         'thumbnail_metadata', // Metadata about thumbnail generation
         'livestream_processing_id', // Link to livestream processing
