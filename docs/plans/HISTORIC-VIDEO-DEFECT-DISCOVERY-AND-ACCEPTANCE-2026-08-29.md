@@ -3452,16 +3452,24 @@ its finished file before cutting. Per-run detail is in
 - [x] **Merged 12-25.** Make clips for services with no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)) before the batch, so that none is processed twice. Of the runs on this Mac, 978 and 1144
   have songs or talks and no sermon. Group F is a carol service, so it may be a third.
 - [ ] Operator's go for the trial and its spend.
-- [ ] Importer dry run on `manifest-draft.json`, on the operator's go. It has never been run.
+- [x] **Importer dry run on `manifest-draft.json`, on the operator's go (12-25).** Accepted: 55 entries, no errors, 79.8 GiB needed and 154.7 GiB free.
+  Manifest hash `c556dead…`, plan hash `e9141448…` (`storage/scratch/importer-practice-20261225/`). It skips 53 entries whose old runs still stand; only
+  2020-12-20 evening and 2021-03-14 morning would go. The joins were not tried, because those two are single files.
+- [ ] **Retire the old runs first.** Found by the same check: `historic-import:retire-run` refused all 54, because it wants a note of which run created
+  the sermon and runs from before 2 December have none. It now also accepts the order of events (the run cut its sermon, then the row appeared, with no
+  earlier run of that service). That proves 49, including 1132, 1187, 1185 and 1332. **Still refused, rightly:** 1380, 1381, 18430 and 18431 took over
+  an older sermon row, and 18421 has an earlier run (919). They need a decision before the batch, not before the trial.
+- [ ] Prepare a new operation for this manifest. The old one is bound to the frozen manifest, so it can't dispatch these files.
 - [ ] Save the old runs' titles, speaker names and review answers, **and build a way to put them back**.
   `historic-import:retire-run` deletes the old sermon record, and nothing carries over by itself. On 12-23 the 54 runs held
-  20 structure answers (18 runs), 20 hand-set preachers, 18 sections with content holds and 1 operator edge. Prove this on
-  1132 before the other five.
+  20 structure answers (18 runs), 20 hand-set preachers, 18 sections with content holds and 1 operator edge. Built
+  25 December; 1187 proves it in the trial of six, because 1132 has no hand decisions.
 - [ ] Group F: check the right to publish it before release. Part of it shows a choir in another building, with subtitles, so it may be
   someone else's film. The email plan for that evening may say.
 - [ ] Check free space first. On 12-24: Sonnics 69 GiB (after the new recordings were copied), this Mac 28 GiB, Staging 176 GiB.
-- [ ] Trial of six, heard by the operator: 1132, 1187, 1185, 1332, 1049 and 1308.
-- [ ] Price the whole batch from the trial. Known so far: about $0.10 a service for structure draws. The K16 votes
+- [ ] Trial of six, heard by the operator: 1132, 1187, 1185, 1332, 1049 and 1308. Put off to another session (operator, 25 December); it still needs a yes.
+- [ ] Price the whole batch from the trial. Known so far: the five-service trial used about $0.06 in all, or 1.2 cents a service (64 calls, all on flex;
+  prices of 12-02), so about $0.08 for the trial of six. The earlier figure here was about $0.10 a service for structure draws. The K16 votes
   (about 90 sermons) and other calls are not priced.
 - [ ] Repeat the replay behind group C (two small changes came after it), prepare edge evidence and K16 answers, then
   judge the 17 faults that had no plan or an unknown ending (`line_up.py`).
@@ -3530,7 +3538,7 @@ or listening. **Verdict: close to ready for the trial of six, not for the whole 
 3. **Done 25 December (R24).** Five unseen services were run with nothing published, and every sermon, talk and song was heard. See
    "The five-service trial" below.
 4. Listen to a sample of songs, and build the check on finished cuts.
-5. Build and prove the carry-over of hand decisions on 1132, then the trial of six, then the price, then the batch.
+5. Prove the carry-over of hand decisions on 1187 in the trial of six (built 25 December), then the price, then the batch.
 6. Time one whole service on production before weekly restarts.
 
 **New recordings (checked 12-24).** 32 GB, one folder a date, with the OpenLP service files. All 24 recordings over 100 MB were read to the
@@ -3549,10 +3557,10 @@ end with no errors. Lengths and sound levels were measured; nobody has listened 
 
 | Fault | Fix | Effect on the archive |
 |---|---|---|
-| A sermon lost its closing prayer: two of three answers named it, but the votes were miscounted ([#1541](https://github.com/GarethClarridge/crockenhill/issues/1541)) | A last line named by two of three answers stands | **Not replayed yet.** Three sermons may be affected: 1 September 2024, 9 May 2021 and 28 July 2024 |
+| A sermon lost its closing prayer: two of three answers named it, but the votes were miscounted ([#1541](https://github.com/GarethClarridge/crockenhill/issues/1541)) | A last line named by two of three answers stands | No other ending moves. One sermon may gain a few seconds: 31 May 2026 (below) |
 | A sermon opened on a reading it never mentions | K6 as amended: only readings the sermon refers to are kept | 1002 loses John 14 |
 | A sermon and a talk opened in the wrong place, under one stretched word ([#1542](https://github.com/GarethClarridge/crockenhill/issues/1542)) | E37 | Four other starts move: 1234, 1206, 951 and 1319 |
-| Three songs lost their last notes ([#1543](https://github.com/GarethClarridge/crockenhill/issues/1543)) | E36 | 145 of 484 song ends move, mostly by 0.3 to 3 s; three of them also have talking taken out |
+| Three songs lost their last notes ([#1543](https://github.com/GarethClarridge/crockenhill/issues/1543)) | E36 | 168 songs on 114 runs end later, by 1.0 s at the median and 5.9 s at most; none ends sooner and no start moves |
 | An answer was refused because a song had been renamed after the question was asked | The check no longer counts the new name | Four older recordings waiting for answers had the same problem |
 
 All 13 songs on the song-ending page were approved, one after talking was taken out, and so were the corrected sermons and talk. The archive
@@ -3560,7 +3568,47 @@ moves above are planned only: **nothing in the archive has been re-cut**, and th
 ([#1544](https://github.com/GarethClarridge/crockenhill/issues/1544)), orders of service filed under the wrong service ([#1536](https://github.com/GarethClarridge/crockenhill/issues/1536)), and no preacher named for 15 November (voice match 0.80).
 The trial tested the cuts, not the weekly publishing step.
 
-**Before step 5:** replay the closing-prayer fix over the archive, then add the moves above to `BATCH-PLAN.md`.
+**Replayed over the archive (25 December, on `75bc30300`).** All 463 current runs, 2,711 outputs, nothing written. The moves are group G in
+`BATCH-PLAN.md`.
+
+- **Closing prayers.** No sermon ending moves. The three sermons first suspected are unaffected: 1 September 2024 already runs to the time set by
+  hand, 9 May 2021 is already past its "Amen", and 28 July 2024 does not change. On 31 May 2026 (run 1001) two of three saved answers ended on an
+  "Amen" 8 s after the finished file stops. Its question has changed since, so it is asked again in the batch and compared by ear.
+- **Run 942 would lose 84 s if it were re-cut today** (its plan ends at 2077, its file at 2161). It stops for composition review, and is one of
+  the 33 sermons to compare with their finished files first.
+- **Not covered.** 126 songs and 100 sermons cannot be planned until their edge evidence is prepared, so their moves are unknown. 1002's loss of
+  John 14 is one of them.
+
+**Carry-over ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)), built 25 December.** `historic-import:apply-carried-decisions` puts saved decisions on the run that
+replaces an old one. It reports unless given `--apply`, never overwrites a later decision, and refuses anything it cannot match. The file is
+`storage/scratch/carry-over-20261225/decisions.json`: 34 of the 54 services, with 20 preachers, 8 edges, one talk speaker and 3 content holds, all timed on the new
+recording. The 20 structure answers are only shown for comparison. **1132 has no hand decisions, so 1187 proves the carry-over in the trial of six**
+(a preacher and a sermon start).
+
+**Check on finished cuts ([#1469](https://github.com/GarethClarridge/crockenhill/issues/1469)): built, tested and taken out again, 25 December.** It held a
+finished sermon or talk whose start or end fell inside a sound. On old cuts it looked useful: 60 of 118 known faults found, 18 of 210 good cuts stopped. On cuts
+the present rules make it is not. The operator heard 36 starts and ends without knowing which it had picked:
+
+| | Heard | Rejected |
+|---|---|---|
+| Cuts it would have stopped | 24 | 3 (1306 sermon start, 1308 sermon start, 981 talk end), only the first for a sound at the cut |
+| Cuts it would have passed | 12 | 2 (1059 sermon start, 1348 talk end); a third, 1240, is "as good as it can get" |
+
+It would have added about 74 questions across the archive, most of them about good cuts. The code is saved in `storage/scratch/finished-cut-check-20261225/removed-hold/`.
+**So nothing checks a finished cut unattended yet, and #1469 stays open.** Not tried, because it costs money: a second audio model listening to each cut, as in the
+December audit.
+
+**The five faults that page found:**
+
+- **1306:** opens on the song's end and "Good. Please be seated". Known (E35): set by hand.
+- **1308:** leaves out the reading's announcement. Known (K19). It is in the trial of six, from a better source.
+- **1059:** opens inside "Bibles". The recording is silent until that moment, so its first sound is the middle of a word.
+- **981 and 1348:** end on a song announcement. Three more endings were accepted with "ideally wouldn't have" the same thing (1038, 1064, 1327), and four that
+  announce a song were accepted without comment (1229, 1287, 1300, 18433). Of 278 talks, roughly a third end on one. E34 lets a finished talk do that, but does not say
+  where a new cut goes. **Built 25 December (E39), waiting on the local branch `claude/talk-end-announcement`:** a talk that ends on a bare "let's sing
+  again" ends at the sentence before it. 18 talks move, 1348 among them. 981 does not: "we're going to sing about the scriptures" is not bare, so its rejected end needs
+  setting by hand. Before it merges: the operator hears the 18 ("Talk Endings Check"), then 30 ruled-endings captures need the words around the new ends added, and the
+  older rulings that passed those ends with the announcement on need replacing.
 
 23 August evening has no service record in the local database, so the historic import seems to have missed it.
 

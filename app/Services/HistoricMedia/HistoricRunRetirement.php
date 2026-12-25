@@ -13,9 +13,12 @@ use App\Enums\ServiceSectionPublicationStatus;
 use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
+use App\Models\SermonProcessingStep;
 use App\Models\ServiceSection;
 use App\Services\Processing\ProcessingNotificationRouter;
 use App\Services\Sermon\WeeklyPublicationGate;
+use App\Support\ChurchServiceProcessingTimeline;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
@@ -356,7 +359,8 @@ class HistoricRunRetirement
         if ($recorded === null && ! in_array($sermon->id, $this->boundSermonIds($run), true)) {
             $weeklyGateRun = $sermon->recording_metadata[WeeklyPublicationGate::KEY]['processing_id'] ?? null;
             if (in_array($sermon->id, (array) ($metadata['created_sermon_ids'] ?? []), true)
-                || ($run->historic_import_operation_id === null && $weeklyGateRun === $run->processing_id)) {
+                || ($run->historic_import_operation_id === null && $weeklyGateRun === $run->processing_id)
+                || $this->eventsProveCreation($run, $sermon)) {
                 return null;
             }
 
@@ -376,6 +380,42 @@ class HistoricRunRetirement
         }
 
         return $recorded['attributes'];
+    }
+
+    /**
+     * Runs from before 2 December 2026 kept no `created_sermon_ids`. The run still created the row if
+     * the row appeared after the run began cutting its sermon and names only that run, and no earlier
+     * run of the service existed to have made it. Anything less is not proof, so the row stays.
+     */
+    private function eventsProveCreation(MediaProcessingLog $run, Sermon $sermon): bool
+    {
+        if ($run->historic_import_operation_id === null
+            || $run->extracted_date === null
+            || $run->extracted_service === null
+            || $sermon->created_at === null
+            || $sermon->livestream_processing_id !== $run->processing_id
+            || $sermon->historic_import_operation_id !== $run->historic_import_operation_id) {
+            return false;
+        }
+
+        $cutBegan = SermonProcessingStep::query()
+            ->where('processing_id', $run->processing_id)
+            ->where('step', ChurchServiceProcessingTimeline::EXTRACT_SERMON)
+            ->min('created_at');
+
+        if ($cutBegan === null || $sermon->created_at->lt($cutBegan)) {
+            return false;
+        }
+
+        return ! MediaProcessingLog::query()
+            ->whereKeyNot($run->id)
+            ->where(static fn (Builder $other): Builder => $other
+                ->where('sermon_id', $sermon->id)
+                ->orWhere(static fn (Builder $rival): Builder => $rival
+                    ->whereDate('extracted_date', $run->extracted_date)
+                    ->where('extracted_service', $run->extracted_service)
+                    ->where('created_at', '<=', $sermon->created_at)))
+            ->exists();
     }
 
     /**

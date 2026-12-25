@@ -29,6 +29,54 @@ use Tests\TestCase;
 /** Saved C1 inputs heard on 14 November: real planner path, without database or media access. */
 class SongEndFadeSpeechTest extends TestCase
 {
+    /** Section 2794, heard 25 December: the removal began partway through "Gents, are we having…", so half of it was left. */
+    #[Test]
+    #[TestWith(['spoken', 418.3])]
+    #[TestWith(['loud', 418.3])]
+    #[TestWith(['breath', 418.3])]
+    #[TestWith(['sung', 420.0])]
+    #[TestWith(['no_lyrics', 420.0])]
+    #[TestWith(['long_before', 420.0])]
+    #[TestWith(['last_lyric_later', 420.0])]
+    #[TestWith(['missing_stems', 420.0])]
+    public function talking_is_taken_out_from_where_it_began(string $case, float $from): void
+    {
+        $quietUntil = $case === 'long_before' ? 63 : 83;
+        $stems = [
+            'start' => 410.0, 'frame_seconds' => 0.1,
+            'voice_db' => [...array_fill(0, 40, -25.0), ...array_fill(0, $quietUntil - 40, -85.0), ...array_fill(0, 140 - $quietUntil, in_array($case, ['loud', 'breath'], true) ? -22.0 : -48.0)],
+            'instruments_db' => array_fill(0, 140, -45.0), 'instruments' => ['disk' => 'local', 'path' => 'tail.flac'],
+        ];
+        if ($case === 'breath') {
+            array_splice($stems['voice_db'], 73, 7, array_fill(0, 7, -53.0));
+        }
+        $lyrics = $this->mock(SongTailLastLyric::class);
+        $lyrics->shouldReceive('heardSinging')->andReturn($case === 'sung');
+        $decision = ['time' => 422.3, 'reason' => EdgeReason::SongEndTailSpeechOnset->value, 'fade_out' => 2.3,
+            'voice_removal' => ['from' => 420.0, 'instruments' => $stems['instruments'], 'instruments_start' => 410.0],
+            ...($case === 'last_lyric_later' ? ['last_lyric' => ['end' => 419.0]] : [])];
+
+        $result = app(VoiceLeftAtEnd::class)->fromWhereItBegan(new OutputEdgeEvidence(new MediaProcessingLog, sections: []), 300.0,
+            $case === 'no_lyrics' ? null : 'We are here to praise you', $decision, $case === 'missing_stems' ? null : $stems);
+
+        if ($from === 420.0) {
+            $this->assertSame($decision, $result);
+
+            return;
+        }
+        if ($case === 'spoken') {
+            $this->assertEqualsWithDelta($from, $result['voice_removal']['from'], 0.001);
+            $this->assertEqualsWithDelta(422.3 - $from, $result['fade_out'], 0.001, 'The fade starts with the talking.');
+            $this->assertSame(422.3, $result['time']);
+
+            return;
+        }
+        // Section 216555: a trace of loud talking would be heard at once, so the song stops before it and the speaker's breath.
+        $this->assertArrayNotHasKey('voice_removal', $result);
+        $this->assertEqualsWithDelta($case === 'breath' ? 417.3 : 418.0, $result['time'], 0.001);
+        $this->assertSame(422.3, (float) SongEnding::cutBeforeTheMove($result)['time']);
+    }
+
     /** Section 3265: the speaker starts before the timed line the cut already avoids. */
     #[Test]
     #[TestWith(['speech'])]

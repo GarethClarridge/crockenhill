@@ -18,6 +18,7 @@ use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\SermonAudioFingerprint;
+use App\Models\SermonProcessingStep;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\ChurchServiceProjector;
 use App\Services\HistoricMedia\HistoricVideoPassStatus;
@@ -25,6 +26,7 @@ use App\Services\Sermon\SuspectRecordingHold;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
@@ -684,6 +686,81 @@ class RetireHistoricRunCommandTest extends TestCase
 
         $this->assertModelExists($sermon);
         Storage::disk('historic_quarantine')->assertExists($sermon->video_file_path);
+    }
+
+    /**
+     * A run from before 2 December 2026 kept no note of the sermons it created. The order of events
+     * proves it instead, the shape 1132 has: the run cut its sermon, then the row appeared.
+     *
+     * @return array{0: MediaProcessingLog, 1: Sermon}
+     */
+    private function runFromBeforeCreationWasNoted(): array
+    {
+        [$run, $sermon] = $this->completedRunWithSermon();
+        $run->writeProcessingMetadata(static function (array $metadata): array {
+            unset($metadata['created_sermon_ids']);
+
+            return $metadata;
+        });
+        $run->forceFill(['created_at' => '2026-09-04 13:36:49'])->save();
+        SermonProcessingStep::factory()->create(['processing_id' => $run->processing_id, 'step' => 'extract_sermon', 'created_at' => '2026-09-05 00:12:03']);
+        $sermon->forceFill([
+            'livestream_processing_id' => $run->processing_id, 'historic_import_operation_id' => $this->operation->id,
+            'date' => '2024-07-28', 'service' => 'morning', 'created_at' => '2026-09-05 00:12:45',
+        ])->save();
+
+        return [$run, $sermon];
+    }
+
+    #[Test]
+    public function it_retires_a_run_whose_order_of_events_proves_it_created_the_sermon(): void
+    {
+        [$run, $sermon] = $this->runFromBeforeCreationWasNoted();
+
+        $this->artisan('historic-import:retire-run', $this->applyArgs($run))->assertSuccessful();
+
+        $this->assertModelMissing($sermon);
+        $this->assertTrue($run->fresh()?->isRetired());
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function eventsThatProveNothing(): array
+    {
+        return [
+            'the row is older than the cut' => ['older'],
+            'the run has no record of its cut' => ['no_cut'],
+            'the row names another run' => ['other_owner'],
+            'the row belongs to another operation' => ['other_operation'],
+            'another run of the service came first' => ['earlier_run'],
+            'another run points at the row' => ['shared'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('eventsThatProveNothing')]
+    public function it_refuses_a_legacy_row_whose_order_of_events_proves_nothing(string $doubt): void
+    {
+        [$run, $sermon] = $this->runFromBeforeCreationWasNoted();
+
+        match ($doubt) {
+            'older' => $sermon->forceFill(['created_at' => '2026-09-05 00:12:02'])->save(),
+            'no_cut' => SermonProcessingStep::query()->delete(),
+            'other_owner' => $sermon->forceFill(['livestream_processing_id' => MediaProcessingLog::factory()->create(['extracted_date' => '2020-01-05'])->processing_id])->save(),
+            'other_operation' => $sermon->forceFill(['historic_import_operation_id' => null])->save(),
+            'earlier_run' => MediaProcessingLog::factory()->create([
+                'extracted_date' => '2024-07-28', 'extracted_service' => 'morning', 'sermon_id' => null, 'created_at' => '2026-07-10 00:00:00',
+            ]),
+            'shared' => MediaProcessingLog::factory()->create([
+                'extracted_date' => '2024-08-04', 'extracted_service' => 'morning', 'sermon_id' => $sermon->id, 'created_at' => '2026-10-01 00:00:00',
+            ]),
+        };
+
+        $this->artisan('historic-import:retire-run', $this->applyArgs($run))
+            ->expectsOutputToContain('no evidence that it created')
+            ->assertFailed();
+
+        $this->assertModelExists($sermon);
+        $this->assertFalse($run->fresh()?->isRetired());
     }
 
     /** A released re-cut is public; undoing it is release's business, not retirement's. */

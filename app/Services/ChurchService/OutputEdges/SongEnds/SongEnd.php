@@ -60,7 +60,8 @@ class SongEnd
         }
         if ($decision === null || $stems === null || (! $direction && (($decision['fade_out'] ?? 0.0) <= 0.1 + 1e-6 || isset($decision['voice_removal'])))
             || EdgeReason::of($decision)?->endsAtSpeech() !== true) {
-            return $decision === null ? null : $this->soundDiesAway->after($evidence, $end, $decision);
+            return $decision === null ? null : $this->soundDiesAway->after($evidence, $end,
+                $this->voiceLeftAtEnd->fromWhereItBegan($evidence, $start, $lyrics, $decision, $stems));
         }
 
         $earlier = $outro->beforeFadeSpeech($stems, $decision,
@@ -75,6 +76,7 @@ class SongEnd
             }
         }
 
-        return $this->soundDiesAway->after($evidence, $end, $earlier ?? $decision);
+        return $this->soundDiesAway->after($evidence, $end,
+            $this->voiceLeftAtEnd->fromWhereItBegan($evidence, $start, $lyrics, $earlier ?? $decision, $stems));
     }
 }

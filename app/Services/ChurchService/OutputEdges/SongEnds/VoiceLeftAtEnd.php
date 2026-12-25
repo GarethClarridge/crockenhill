@@ -67,4 +67,25 @@ class VoiceLeftAtEnd
 
         return $removal['from'] < $cut - 1e-6 ? [...$decision, 'voice_removal' => $removal] : $decision;
     }
+
+    /**
+     * Talking taken out only from partway through is taken out from where it began ({@see SongEndOutro::talkingBeganBefore()}),
+     * unless two decodes hear the song's own words there (E28). Without lyrics nothing tells the two apart.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, ...}|null  $stems
+     * @param  array<string, mixed>  $decision
+     * @return array<string, mixed>
+     */
+    public function fromWhereItBegan(OutputEdgeEvidence $evidence, float $start, ?string $lyrics, array $decision, ?array $stems): array
+    {
+        $from = $decision['voice_removal']['from'] ?? null;
+        if ($from === null || $stems === null || $lyrics === null || trim($lyrics) === '') {
+            return $decision;
+        }
+        $began = $this->songEndOutro->talkingBeganBefore($stems, (float) $from);
+
+        return $began === null || $began <= max($start, $decision['last_lyric']['end'] ?? 0.0)
+            || $this->songTailLastLyric->heardSinging($evidence, $began, (float) $from, $lyrics)
+            ? $decision : $this->songEndOutro->takenOutFrom($stems, $decision, $began);
+    }
 }
