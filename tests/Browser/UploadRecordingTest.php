@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Browser;
 
 use App\Enums\MediaType;
+use App\Enums\ProcessingStatus;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
 use App\Services\Processing\MediaValidationService;
@@ -379,6 +380,139 @@ class UploadRecordingTest extends DuskTestCase
         });
     }
 
+    public function test_the_bar_moves_without_asking_the_server_for_anything(): void
+    {
+        $this->browseWithAudioFile(function (Browser $browser, string $uploadPath): void {
+            $this->recordServerCalls($browser);
+            $this->countUploadProgressEvents($browser);
+            $this->emulateNetwork($browser, uploadThroughput: 256 * 1024);
+
+            try {
+                $browser->attach('#media-file', $uploadPath);
+                $this->waitForUploadProgress($browser);
+                $browser->assertSeeIn('[data-upload-file-name]', basename($uploadPath))
+                    ->script('window.serverCalls = [];');
+
+                $browser->waitUntil('Number(document.querySelector("[data-upload-progress-value]").textContent) >= 10', 15)
+                    ->assertScript('document.querySelector("[data-upload-progress-bar]").getAttribute("aria-valuenow") === document.querySelector("[data-upload-progress-value]").textContent')
+                    ->assertScript('document.querySelector("[data-upload-progress-bar]").style.width === document.querySelector("[data-upload-progress-value]").textContent + "%"')
+                    ->assertScript('window.uploadProgressEvents > 1')
+                    ->assertScript('window.serverCalls.length', 0)
+                    ->click('@cancel-upload')
+                    ->waitUntilMissing('@cancel-upload', 10);
+            } finally {
+                $this->emulateNetwork($browser);
+            }
+        }, megabytes: 10);
+    }
+
+    public function test_processing_updates_are_shown_one_request_at_a_time_and_stop_when_the_run_ends(): void
+    {
+        $run = MediaProcessingLog::factory()->create(['status' => ProcessingStatus::Processing, 'current_step' => 'transcription']);
+
+        $this->browseWithAudioFile(function (Browser $browser) use ($run): void {
+            $this->fakeProcessingUpdates($browser);
+            $this->recordServerCalls($browser);
+            $this->showRun($browser, $run);
+
+            // A burst while the first request is away costs one more request, not one each.
+            $browser->script(<<<'JS'
+                window.serverCalls = [];
+                [10, 20, 30, 40, 50].forEach((progress) => window.sendUpdate({ status: 'processing', current_step: 'transcription', progress_percentage: progress }));
+            JS);
+            $browser->waitUntil('window.serverCalls.filter((body) => body.includes("checkProcessingStatus")).length === 2', 10)
+                ->pause(1000)
+                ->assertScript('window.serverCalls.length', 2)
+                ->assertScript('window.streams.length', 1)
+                ->assertScript('window.streams[0].readyState', 1);
+
+            // The same news again, as after a reconnection, is not worth a request.
+            $browser->script("window.sendUpdate({ status: 'processing', current_step: 'transcription', progress_percentage: 50 });");
+            $browser->pause(500)->assertScript('window.serverCalls.length', 2);
+
+            $run->update(['status' => ProcessingStatus::Completed, 'completed_at' => now()]);
+            $browser->script("window.sendUpdate({ status: 'completed', current_step: 'completed', progress_percentage: 100 });");
+
+            $browser->waitForText('Processing completed successfully!', 10)
+                ->assertScript('window.streams.length', 1)
+                ->assertScript('window.streams[0].readyState', 2)
+                ->press('Upload Another File')
+                ->waitForText('Drop your file here', 10)
+                ->assertEnabled('#media-file')
+                ->assertMissing('@cancel-upload');
+
+            // The next run is followed afresh.
+            $this->showRun($browser, MediaProcessingLog::factory()->create(['status' => ProcessingStatus::Processing]));
+            $browser->assertScript('window.streams.length', 2);
+        });
+    }
+
+    public function test_a_refused_processing_stream_is_opened_again(): void
+    {
+        $run = MediaProcessingLog::factory()->create(['status' => ProcessingStatus::Processing]);
+
+        $this->browseWithAudioFile(function (Browser $browser) use ($run): void {
+            $this->fakeProcessingUpdates($browser);
+            $this->showRun($browser, $run);
+
+            // The browser is already reconnecting by itself here, so a second stream would be one too many.
+            $browser->script(<<<'JS'
+                const wait = window.setTimeout;
+                window.setTimeout = (callback, delay) => wait(callback, delay === 30000 ? 50 : delay);
+                window.streams[0].readyState = 0;
+                window.streams[0].onerror();
+            JS);
+            $browser->pause(500)->assertScript('window.streams.length', 1);
+
+            $browser->script('window.streams[0].readyState = 2; window.streams[0].onerror();');
+            $browser->waitUntil('window.streams.length === 2', 5);
+        });
+    }
+
+    public function test_leaving_during_an_upload_asks_first_and_then_stops_the_transfer(): void
+    {
+        $this->browseWithAudioFile(function (Browser $browser, string $uploadPath): void {
+            $browser->script(<<<'JS'
+                window.startedTransfers = 0;
+                window.stoppedTransfers = 0;
+                XMLHttpRequest.prototype.send = () => window.startedTransfers++;
+                XMLHttpRequest.prototype.abort = () => window.stoppedTransfers++;
+            JS);
+
+            $browser->attach('#media-file', $uploadPath)
+                ->waitUntil('window.startedTransfers === 1', 10)
+                ->clickLink('Back to services')
+                ->waitForDialog()
+                ->assertDialogOpened('Upload in progress. Are you sure you want to leave?')
+                ->dismissDialog()
+                ->pause(1000)
+                ->assertPathIs('/admin/services/upload-recording')
+                ->assertVisible('@cancel-upload')
+                ->assertScript('window.stoppedTransfers', 0)
+                ->clickLink('Back to services')
+                ->waitForDialog()
+                ->acceptDialog()
+                ->waitForLocation('/admin/services', 10)
+                ->waitUntil('window.stoppedTransfers === 1', 5);
+        });
+
+        $this->assertSame(0, MediaProcessingLog::query()->count());
+    }
+
+    public function test_leaving_while_a_run_is_processing_closes_its_stream_without_asking(): void
+    {
+        $run = MediaProcessingLog::factory()->create(['status' => ProcessingStatus::Processing]);
+
+        $this->browseWithAudioFile(function (Browser $browser) use ($run): void {
+            $this->fakeProcessingUpdates($browser);
+            $this->showRun($browser, $run);
+
+            $browser->clickLink('Back to services')
+                ->waitForLocation('/admin/services', 10)
+                ->waitUntil('window.streams[0].readyState === 2', 5);
+        });
+    }
+
     /**
      * Opens the upload page as an administrator with "Audio only" chosen, and a file ready to attach.
      *
@@ -403,6 +537,53 @@ class UploadRecordingTest extends DuskTestCase
         } finally {
             @unlink($uploadPath);
         }
+    }
+
+    /**
+     * Lists the body of every request the page makes to Livewire.
+     */
+    private function recordServerCalls(Browser $browser): void
+    {
+        $browser->script(<<<'JS'
+            window.serverCalls = [];
+            const sendToServer = window.fetch;
+            window.fetch = (...request) => {
+                window.serverCalls.push(String(request[1]?.body));
+
+                return sendToServer(...request);
+            };
+        JS);
+    }
+
+    /**
+     * Stands in for the server's stream, so that a test decides what arrives and when.
+     */
+    private function fakeProcessingUpdates(Browser $browser): void
+    {
+        $browser->script(<<<'JS'
+            window.streams = [];
+            window.EventSource = class extends EventTarget {
+                static CLOSED = 2;
+                readyState = 1;
+                constructor(url) { super(); this.url = url; window.streams.push(this); }
+                close() { this.readyState = 2; }
+            };
+            window.sendUpdate = (update) => window.streams.at(-1)
+                .dispatchEvent(new MessageEvent('progress', { data: JSON.stringify(update) }));
+        JS);
+    }
+
+    private function showRun(Browser $browser, MediaProcessingLog $run): void
+    {
+        $browser->script(<<<JS
+            const root = document.querySelector('[x-data^="mediaUploadController"]').closest('[wire\\\\:id]');
+            const wire = Livewire.find(root.getAttribute('wire:id'));
+            wire.processingId = '{$run->processing_id}';
+            wire.status = 'processing';
+            wire.\$commit();
+        JS);
+        $browser->waitForText('Processing Status', 10)
+            ->waitUntil("window.streams.at(-1)?.url === '/api/media/processing/{$run->processing_id}/stream'", 5);
     }
 
     private function limitInBytes(MediaType $type): int

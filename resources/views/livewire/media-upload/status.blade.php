@@ -8,6 +8,12 @@
             </div>
         @endif
 
+        @if($status === \App\Enums\UploadState::Processing && $existingProcessingId !== null)
+            <x-alert type="info" title="This file is already being processed" class="mb-6">
+                <p class="mt-1">It was not started again. This is how far it has got.</p>
+            </x-alert>
+        @endif
+
         <div class="mb-6">
             <div class="mb-2 flex items-center justify-between">
                 <span class="text-sm font-medium text-gray-700">{{ $currentStep ?: 'Initializing...' }}</span>

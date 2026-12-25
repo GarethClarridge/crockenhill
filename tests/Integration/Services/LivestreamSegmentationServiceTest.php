@@ -270,7 +270,7 @@ class LivestreamSegmentationServiceTest extends TestCase
     }
 
     #[Test]
-    public function it_cleans_up_temp_files_from_metadata_on_cancel(): void
+    public function it_keeps_a_cancelled_runs_files_for_a_retry(): void
     {
         MediaProcessingLog::factory()->livestream()->processing()->create([
             'processing_id' => 'cancel-cleanup-123',
@@ -282,11 +282,7 @@ class LivestreamSegmentationServiceTest extends TestCase
             ],
         ]);
 
-        $this->storageService->shouldReceive('cleanupTemporaryFiles')
-            ->once()
-            ->with(Mockery::on(function (array $files) {
-                return count($files) === 4; // source + 3 metadata paths
-            }));
+        $this->storageService->shouldNotReceive('cleanupTemporaryFiles');
 
         $log = MediaProcessingLog::query()->where('processing_id', 'cancel-cleanup-123')->sole();
 

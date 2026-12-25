@@ -35,7 +35,6 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\SerializableClosure\SerializableClosure;
-use Mockery;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\AlwaysFailingJob;
 use Tests\TestCase;
@@ -162,9 +161,7 @@ class ProcessingRunOrchestratorTest extends TestCase
             ->andReturn([new AlwaysFailingJob]);
 
         $storageService = $this->mock(VideoStorageService::class);
-        $storageService->shouldReceive('cleanupTemporaryFiles')
-            ->once()
-            ->with(Mockery::type('array'));
+        $storageService->shouldNotReceive('cleanupTemporaryFiles');
 
         $this->app->forgetInstance(ProcessingRunFailureHandler::class);
         $this->app->forgetInstance(ProcessingRunOrchestrator::class);
@@ -182,7 +179,7 @@ class ProcessingRunOrchestratorTest extends TestCase
     }
 
     #[Test]
-    public function it_cancels_livestream_runs_and_cleans_up_temporary_files(): void
+    public function it_cancels_livestream_runs_and_keeps_their_files_for_a_retry(): void
     {
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
             'source_file_path' => 'livestreams/source.mp4',
@@ -194,14 +191,7 @@ class ProcessingRunOrchestratorTest extends TestCase
         ]);
 
         $storageService = $this->mock(VideoStorageService::class);
-        $storageService->shouldReceive('cleanupTemporaryFiles')
-            ->once()
-            ->with([
-                'livestreams/source.mp4',
-                'livestreams/segment.mp4',
-                'livestreams/segment.mp3',
-                'livestreams/temp.mp4',
-            ]);
+        $storageService->shouldNotReceive('cleanupTemporaryFiles');
 
         $this->app->forgetInstance(ProcessingRunOrchestrator::class);
 
@@ -383,9 +373,7 @@ class ProcessingRunOrchestratorTest extends TestCase
             ->andReturn([new AlwaysFailingJob]);
 
         $storageService = $this->mock(VideoStorageService::class);
-        $storageService->shouldReceive('cleanupTemporaryFiles')
-            ->once()
-            ->with(Mockery::type('array'));
+        $storageService->shouldNotReceive('cleanupTemporaryFiles');
 
         $this->app->forgetInstance(ProcessingRunFailureHandler::class);
         $this->app->forgetInstance(ProcessingRunOrchestrator::class);
@@ -436,7 +424,7 @@ class ProcessingRunOrchestratorTest extends TestCase
     }
 
     #[Test]
-    public function it_cancels_auto_trim_video_runs_and_cleans_up_segmentation_files(): void
+    public function it_cancels_auto_trim_video_runs_and_keeps_their_files_for_a_retry(): void
     {
         $processingLog = MediaProcessingLog::factory()->video()->processing()->create([
             'source_file_path' => 'temp/video-processing/sermon.mp4',
@@ -449,13 +437,7 @@ class ProcessingRunOrchestratorTest extends TestCase
         ]);
 
         $storageService = $this->mock(VideoStorageService::class);
-        $storageService->shouldReceive('cleanupTemporaryFiles')
-            ->once()
-            ->with([
-                'temp/video-processing/sermon.mp4',
-                'temp/video-processing/segment.mp4',
-                'temp/video-processing/segment.mp3',
-            ]);
+        $storageService->shouldNotReceive('cleanupTemporaryFiles');
 
         $this->app->forgetInstance(ProcessingRunOrchestrator::class);
 

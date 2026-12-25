@@ -1,19 +1,23 @@
-const PROGRESS_THROTTLE_MS = 500; // 2 updates per second
 const STALL_LIMIT_MS = 60 * 1000;
 const ARRIVAL_LIMIT_MS = 15 * 60 * 1000; // Every byte is sent, and the server is still copying the file
+const REFUSED_STREAM_RETRY_MS = 30 * 1000;
+const FINISHED_STATUSES = ['completed', 'failed', 'cancelled', 'manual_review'];
+const LEAVING_QUESTION = 'Upload in progress. Are you sure you want to leave?';
 
 const hasMediaFileDetail = (event, componentId) => {
     return event?.detail?.id === componentId && event?.detail?.property === 'mediaFile';
 };
 
+/**
+ * The only owner of what the browser knows about an upload: the progress bar, cancelling the transfer, and the
+ * live processing updates. Livewire keeps the rest: checking the file, the processing ID and the run's status.
+ */
 export const mediaUploadController = (config = {}) => {
     return {
         isDragOver: false,
         fileModifiedDate: null,
         componentId: config.componentId ?? null,
         maxFileSizeBytes: Number(config.maxFileSizeBytes ?? 0),
-        lastProgressUpdate: 0,
-        progressThrottleMs: PROGRESS_THROTTLE_MS,
         processingTriggered: false,
         uploadCancelled: false,
         uploadInProgress: false,
@@ -26,17 +30,33 @@ export const mediaUploadController = (config = {}) => {
         currentFileName: null,
         listeners: [],
         stopWatchingRequests: [],
+        stopTransfer: null,
+        followedProcessingId: null,
+        processingUpdates: null,
+        refusedStreamTimer: null,
+        lastUpdateShown: null,
+        waitingUpdate: null,
+        showingUpdate: false,
 
         init() {
             if (! this.componentId && this.$wire?.__instance?.id) {
                 this.componentId = this.$wire.__instance.id;
             }
 
+            // Kept, because Livewire has already let go of the component by the time destroy() runs.
+            this.stopTransfer = this.$wire.$cancelUpload;
+
             this.registerUploadListeners();
             this.watchUploadRequests();
         },
 
         destroy() {
+            this.stopFollowingProcessing();
+
+            if (this.uploadInProgress) {
+                this.stopTransfer('mediaFile');
+            }
+
             this.stopWatchingForStall();
             this.removeUploadListeners();
             this.stopWatchingRequests.forEach((stopWatching) => stopWatching());
@@ -53,28 +73,6 @@ export const mediaUploadController = (config = {}) => {
                 window.removeEventListener(eventName, handler);
             });
             this.listeners = [];
-        },
-
-        setUploadProgressVisibility(isVisible) {
-            const progress = this.$root.querySelector('[data-upload-progress]');
-
-            if (progress) {
-                progress.hidden = ! isVisible;
-            }
-        },
-
-        updateUploadProgressDisplay(progress) {
-            const progressBar = this.$root.querySelector('[data-upload-progress-bar]');
-            const progressValue = this.$root.querySelector('[data-upload-progress-value]');
-
-            if (progressBar) {
-                progressBar.style.width = `${progress}%`;
-                progressBar.setAttribute('aria-valuenow', String(progress));
-            }
-
-            if (progressValue) {
-                progressValue.textContent = String(progress);
-            }
         },
 
         /**
@@ -96,7 +94,6 @@ export const mediaUploadController = (config = {}) => {
             this.processingTriggered = false;
             this.uploadInProgress = false;
             this.uploadProblem = 'failed';
-            this.setUploadProgressVisibility(false);
         },
 
         /**
@@ -170,8 +167,6 @@ export const mediaUploadController = (config = {}) => {
                 this.uploadProblem = null;
                 this.uploadInProgress = true;
                 this.uploadProgressValue = 0;
-                this.setUploadProgressVisibility(true);
-                this.updateUploadProgressDisplay(0);
                 this.watchForStall();
             });
 
@@ -182,21 +177,7 @@ export const mediaUploadController = (config = {}) => {
 
                 this.uploadProblem = null;
                 this.uploadProgressValue = Math.round(event.detail.progress);
-                this.updateUploadProgressDisplay(this.uploadProgressValue);
                 this.watchForStall();
-
-                if (this.$wire.status !== 'uploading') {
-                    return;
-                }
-
-                const now = Date.now();
-
-                if (now - this.lastProgressUpdate < this.progressThrottleMs) {
-                    return;
-                }
-
-                this.lastProgressUpdate = now;
-                this.$wire.call('updateUploadProgress', this.uploadProgressValue);
             });
 
             this.registerListener('livewire-upload-finish', (event) => {
@@ -212,7 +193,6 @@ export const mediaUploadController = (config = {}) => {
                 this.processingTriggered = true;
                 this.uploadInProgress = false;
                 this.uploadProblem = null;
-                this.setUploadProgressVisibility(false);
                 this.$wire.call('uploadComplete');
             });
 
@@ -230,9 +210,16 @@ export const mediaUploadController = (config = {}) => {
                 }
 
                 event.preventDefault();
-                event.returnValue = 'Upload in progress. Are you sure you want to leave?';
+                event.returnValue = LEAVING_QUESTION;
 
                 return event.returnValue;
+            });
+
+            // Links inside the site change the page without unloading it, so the browser does not ask.
+            this.registerListener('livewire:navigate', (event) => {
+                if (this.uploadInProgress && ! window.confirm(LEAVING_QUESTION)) {
+                    event.preventDefault();
+                }
             });
         },
 
@@ -263,11 +250,6 @@ export const mediaUploadController = (config = {}) => {
 
             const modifiedDate = new Date(file.lastModified);
             this.currentFileName = file.name;
-            const fileName = this.$root.querySelector('[data-upload-file-name]');
-
-            if (fileName) {
-                fileName.textContent = file.name;
-            }
             this.fileModifiedDate = modifiedDate.toISOString().split('T')[0];
             this.$wire.set('fileModifiedDate', this.fileModifiedDate);
         },
@@ -278,7 +260,6 @@ export const mediaUploadController = (config = {}) => {
             this.processingTriggered = false;
             this.uploadInProgress = false;
             this.uploadProblem = null;
-            this.setUploadProgressVisibility(false);
             this.$wire.$cancelUpload('mediaFile', () => {
                 this.$wire.call('cancelUpload');
             });
@@ -297,6 +278,109 @@ export const mediaUploadController = (config = {}) => {
             input.dispatchEvent(new Event('change', { bubbles: true }));
         },
 
+        /**
+         * Runs whenever Livewire's processing ID or status changes, so there is one stream for each run and none
+         * once the run has ended, been cancelled or been put aside for another upload.
+         */
+        followProcessing(processingId, status) {
+            if (! processingId || FINISHED_STATUSES.includes(status)) {
+                this.stopFollowingProcessing();
+
+                return;
+            }
+
+            if (processingId === this.followedProcessingId) {
+                return;
+            }
+
+            this.stopFollowingProcessing();
+            this.followedProcessingId = processingId;
+            this.openProcessingUpdates();
+        },
+
+        openProcessingUpdates() {
+            const updates = new EventSource(`/api/media/processing/${this.followedProcessingId}/stream`);
+            this.processingUpdates = updates;
+
+            updates.addEventListener('progress', (event) => this.receiveProcessingUpdate(event.data));
+
+            // The browser reopens a dropped connection itself. It gives up only when the server refuses, as it
+            // does for a moment during a deployment.
+            updates.onerror = () => {
+                if (updates.readyState !== EventSource.CLOSED) {
+                    return;
+                }
+
+                this.closeProcessingUpdates();
+                this.refusedStreamTimer = window.setTimeout(() => this.openProcessingUpdates(), REFUSED_STREAM_RETRY_MS);
+            };
+        },
+
+        closeProcessingUpdates() {
+            window.clearTimeout(this.refusedStreamTimer);
+            this.processingUpdates?.close();
+            this.processingUpdates = null;
+        },
+
+        stopFollowingProcessing() {
+            this.closeProcessingUpdates();
+            this.followedProcessingId = null;
+            this.lastUpdateShown = null;
+            this.waitingUpdate = null;
+        },
+
+        receiveProcessingUpdate(data) {
+            let update;
+
+            try {
+                update = JSON.parse(data);
+            } catch {
+                return; // The marker that ends each stream. The browser opens another if the run is not over.
+            }
+
+            this.waitingUpdate = { status: update.status, step: update.current_step, progress: update.progress_percentage };
+            this.showWaitingUpdate();
+        },
+
+        /**
+         * One request at a time. Updates that arrive meanwhile replace each other, so a burst costs one more.
+         */
+        async showWaitingUpdate() {
+            if (this.showingUpdate) {
+                return;
+            }
+
+            this.showingUpdate = true;
+
+            while (this.waitingUpdate) {
+                const update = this.waitingUpdate;
+                const processingId = this.followedProcessingId;
+                const fingerprint = JSON.stringify(update);
+                this.waitingUpdate = null;
+
+                if (fingerprint === this.lastUpdateShown) {
+                    continue;
+                }
+
+                try {
+                    await this.$wire.checkProcessingStatus();
+                } catch {
+                    continue; // Not marked as shown, so the next stream shows it.
+                }
+
+                if (processingId !== this.followedProcessingId) {
+                    continue;
+                }
+
+                this.lastUpdateShown = fingerprint;
+
+                if (FINISHED_STATUSES.includes(update.status)) {
+                    this.closeProcessingUpdates();
+                }
+            }
+
+            this.showingUpdate = false;
+        },
     };
 };
 

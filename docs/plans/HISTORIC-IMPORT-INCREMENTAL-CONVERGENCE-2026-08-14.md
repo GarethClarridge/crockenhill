@@ -621,10 +621,16 @@ pipeline change. Start each item with a failing test.
   `preacher_source = manual`, which the admin form sets on save, or a "Sermon updated by admin" line
   in the old `storage/logs/laravel.log` (only logged since April 2026). The operator marks what to
   keep, and those values enter the binding as corrections, as 727's did. **Listed and answered
-  23 December** (X20): 10 of the 36 rows need corrections. Still to do: enter them in the binding.
+  23 December** (X20): 10 of the 36 rows need corrections. Still to do: enter them in the binding, as
+  [action 12](PROD-ACTIONS-PENDING.md#for-a-batch-that-replaces-a-pipeline-made-sermon) says.
 - [ ] Rehearse a signed round with at least one pipeline-made row and one such correction.
   *Done when* apply, audit, replay and release pass on the release revision, and the row's
   text matches the agreed list.
+  **Rehearsed on made-up rows 25 December**, now a test:
+  `HistoricAudioReleaseRehearsalTest::a_signed_round_leaves_every_pipeline_made_row_with_the_agreed_text`. It puts four
+  rows (corrected, partly blank locally, preacher set by hand, series kept) through the real commands, signed
+  approvals, audit, replay, closeout and release. It found no fault in the import. Still owed: the same round on the
+  restored database, with real rows and the agreed corrections.
 
 **D. Before the bulk rounds.**
 

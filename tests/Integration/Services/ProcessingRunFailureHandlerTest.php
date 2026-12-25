@@ -15,7 +15,9 @@ use App\Services\Processing\ProcessingNotificationRouter;
 use App\Services\Processing\ProcessingRunFailureHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
 
@@ -109,41 +111,32 @@ class ProcessingRunFailureHandlerTest extends TestCase
         Mail::assertQueued(LivestreamProcessingFailed::class, fn (LivestreamProcessingFailed $mail): bool => $mail->processingId === $log->processing_id);
     }
 
+    /** #1504: a retry resumes partway, so it needs the run's working files as well as its recording. */
     #[Test]
-    public function it_extracts_temp_file_paths_from_metadata_for_cleanup(): void
+    #[TestWith([ProcessingRunFailureHandler::PROFILE_LIVESTREAM])]
+    #[TestWith([ProcessingRunFailureHandler::PROFILE_VIDEO_AUTO_TRIM])]
+    public function a_failed_run_keeps_its_recording_and_working_files_for_a_retry(string $profile): void
     {
         Mail::fake();
-        config(['media-processing.email.admin_email' => 'admin@example.com']);
+        Storage::fake('local');
+        $files = ['livestream/temp/source.mp4', 'temp/segment.mp4', 'temp/segment.mp3'];
+
+        foreach ($files as $file) {
+            Storage::disk('local')->put($file, 'media');
+        }
 
         $log = MediaProcessingLog::factory()->livestream()->processing()->create([
-            'source_file_path' => 'livestreams/source.mp4',
+            'source_file_path' => $files[0],
             'processing_metadata' => [
-                'extracted_segment_path' => 'livestreams/segment.mp4',
-                'extracted_audio_path' => 'livestreams/segment.mp3',
-                'temp_video_path' => 'livestreams/temp.mp4',
+                'extracted_segment_path' => $files[1],
+                'extracted_audio_path' => $files[2],
             ],
         ]);
 
-        $storageService = $this->mock(VideoStorageService::class);
-        $storageService->shouldReceive('cleanupTemporaryFiles')
-            ->once()
-            ->with([
-                'livestreams/source.mp4',
-                'livestreams/segment.mp4',
-                'livestreams/segment.mp3',
-                'livestreams/temp.mp4',
-            ]);
+        $this->handler->handle($log->processing_id, new \RuntimeException('boom'), $profile);
 
-        $transitionService = $this->mock(MediaProcessingRunTransitionService::class);
-        $transitionService->shouldReceive('markAsFailed')->once();
-
-        $this->app->forgetInstance(ProcessingRunFailureHandler::class);
-
-        app(ProcessingRunFailureHandler::class)->handle(
-            $log->processing_id,
-            new \RuntimeException('boom'),
-            ProcessingRunFailureHandler::PROFILE_LIVESTREAM
-        );
+        $this->assertSame(ProcessingStatus::Failed, $log->refresh()->status);
+        Storage::disk('local')->assertExists($files);
     }
 
     #[Test]

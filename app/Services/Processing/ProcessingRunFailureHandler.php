@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Processing;
 
+use App\Console\Commands\CleanupOrphanedTempFiles;
 use App\Contracts\ProvidesSafeMessage;
 use App\Enums\ProcessingStatus;
 use App\Mail\LivestreamProcessingFailed;
 use App\Models\MediaProcessingLog;
-use App\Services\Media\Video\VideoStorageService;
 use App\Traits\SanitizesLogData;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -16,10 +16,10 @@ use Illuminate\Support\Facades\Mail;
 /**
  * Terminal error handler for the media processing pipeline.
  *
- * This service orchestrates the cleanup and state transitions required when a
- * background media processing run fails. It ensures that temporary files are
- * removed (to prevent disk exhaustion) and that administrators are notified
- * of critical failures via email.
+ * This service makes the state transitions required when a background media
+ * processing run fails, and notifies administrators of critical failures via
+ * email. It deletes nothing: the run's recording is what a retry starts from, and
+ * {@see CleanupOrphanedTempFiles} removes it once it has been kept long enough.
  */
 class ProcessingRunFailureHandler
 {
@@ -38,12 +38,11 @@ class ProcessingRunFailureHandler
     public const PROFILE_LIVESTREAM = 'livestream';
 
     public function __construct(
-        private readonly VideoStorageService $storageService,
         private readonly MediaProcessingRunTransitionService $processingRunTransitions,
     ) {}
 
     /**
-     * Handle a processing run failure by transitioning state and performing cleanup.
+     * Handle a processing run failure by transitioning state and notifying the operator.
      *
      * Identifies the related MediaProcessingLog and dispatches the failure
      * logic appropriate for the given profile. If the run has already been
@@ -116,33 +115,11 @@ class ProcessingRunFailureHandler
             $processingLog,
             "Video auto-trim processing failed: {$message}"
         );
-
-        if ($processingLog->historicImportJobKey() !== null) {
-            return;
-        }
-
-        $tempFiles = $this->segmentationTempFiles($processingLog);
-
-        if ($tempFiles !== []) {
-            $this->storageService->cleanupTemporaryFiles($tempFiles);
-        }
     }
 
     private function markLivestreamFailure(MediaProcessingLog $processingLog, \Throwable $exception, string $message): void
     {
         $this->processingRunTransitions->markAsFailed($processingLog, $message);
-
-        if ($processingLog->historicImportJobKey() !== null) {
-            $this->suppressHistoricFailureNotification($processingLog, $exception, $message);
-
-            return;
-        }
-
-        $tempFiles = $this->segmentationTempFiles($processingLog);
-
-        if ($tempFiles !== []) {
-            $this->storageService->cleanupTemporaryFiles($tempFiles);
-        }
 
         if ($this->suppressHistoricFailureNotification($processingLog, $exception, $message)) {
             return;
@@ -204,13 +181,5 @@ class ProcessingRunFailureHandler
             self::PROFILE_LIVESTREAM => 'An internal error occurred during livestream processing.',
             default => 'An internal error occurred during processing.',
         };
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function segmentationTempFiles(MediaProcessingLog $processingLog): array
-    {
-        return $processingLog->temporaryFilePaths();
     }
 }

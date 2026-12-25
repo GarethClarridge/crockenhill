@@ -7,9 +7,12 @@ namespace Tests\Feature\Console;
 use App\Enums\ProcessingStatus;
 use App\Models\MediaProcessingLog;
 use App\Services\Media\Audio\ServiceArtifactStorage;
+use App\Services\Processing\MediaProcessingRunTransitionService;
+use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class CleanupOrphanedTempFilesCommandTest extends TestCase
@@ -215,5 +218,109 @@ class CleanupOrphanedTempFilesCommandTest extends TestCase
             ->assertSuccessful();
 
         Storage::disk('local')->assertExists($filePath);
+    }
+
+    /** #1504: the sweep used to take a failed run's recording once the file was a day old. */
+    #[Test]
+    #[TestWith([ProcessingStatus::Failed])]
+    #[TestWith([ProcessingStatus::Cancelled])]
+    public function it_keeps_what_a_stopped_run_needs_for_a_retry_for_fourteen_days(ProcessingStatus $status): void
+    {
+        $this->travelTo('2026-12-25 12:00:00');
+        [$source, $cut] = $this->stoppedRunFiles($status, now()->subDays(13));
+
+        $this->artisan('media:cleanup-temp-files')->assertSuccessful();
+
+        Storage::disk('local')->assertExists([$source, $cut]);
+    }
+
+    #[Test]
+    #[TestWith([ProcessingStatus::Failed])]
+    #[TestWith([ProcessingStatus::Cancelled])]
+    public function it_removes_a_stopped_runs_files_after_fourteen_days(ProcessingStatus $status): void
+    {
+        $this->travelTo('2026-12-25 12:00:00');
+        [$source, $cut] = $this->stoppedRunFiles($status, now()->subDays(15));
+
+        $this->artisan('media:cleanup-temp-files', ['--dry-run' => true])->assertSuccessful();
+        Storage::disk('local')->assertExists([$source, $cut]);
+
+        $this->artisan('media:cleanup-temp-files')->assertSuccessful();
+        Storage::disk('local')->assertMissing([$source, $cut]);
+    }
+
+    /** The run leads to its files wherever they are, not only in the directories the sweep walks. */
+    #[Test]
+    public function it_removes_an_old_failed_runs_file_from_outside_the_swept_directories(): void
+    {
+        $this->stoppedRunFiles(ProcessingStatus::Failed, now()->subDays(15), ['video_file_path' => 'temp/elsewhere/cut.mp4']);
+        Storage::disk('local')->put('temp/elsewhere/cut.mp4', 'media');
+
+        $this->artisan('media:cleanup-temp-files')->assertSuccessful();
+
+        Storage::disk('local')->assertMissing('temp/elsewhere/cut.mp4');
+    }
+
+    #[Test]
+    public function it_keeps_an_old_failed_runs_files_while_a_retry_is_using_them(): void
+    {
+        $this->travelTo('2026-12-25 12:00:00');
+        [$source, $cut] = $this->stoppedRunFiles(ProcessingStatus::Failed, now()->subDays(15));
+        app(MediaProcessingRunTransitionService::class)->resetForRetry(MediaProcessingLog::query()->sole());
+
+        $this->artisan('media:cleanup-temp-files')->assertSuccessful();
+
+        Storage::disk('local')->assertExists([$source, $cut]);
+    }
+
+    #[Test]
+    public function it_keeps_an_old_cancelled_runs_files_while_cleanup_is_paused(): void
+    {
+        config(['media-processing.processing.pause_temporary_file_cleanup' => true]);
+        [$source, $cut] = $this->stoppedRunFiles(ProcessingStatus::Cancelled, now()->subDays(15));
+
+        $this->artisan('media:cleanup-temp-files')->assertSuccessful();
+
+        Storage::disk('local')->assertExists([$source, $cut]);
+    }
+
+    #[Test]
+    public function it_leaves_an_old_failed_historic_runs_source_to_the_import(): void
+    {
+        $this->stoppedRunFiles(ProcessingStatus::Failed, now()->subDays(15), [
+            'source_file_path' => 'staging/source.mp4',
+            'processing_metadata' => ['historic_import' => ['job_key' => str_repeat('a', 64)]],
+        ]);
+        Storage::disk('local')->put('staging/source.mp4', 'media');
+
+        $this->artisan('media:cleanup-temp-files')->assertSuccessful();
+
+        Storage::disk('local')->assertExists('staging/source.mp4');
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     * @return array{string, string} the recording and the sermon cut from it
+     */
+    private function stoppedRunFiles(ProcessingStatus $status, CarbonInterface $stoppedAt, array $attributes = []): array
+    {
+        Storage::fake('local');
+        $files = ['livestream/temp/recording.mp4', 'temp/sermon.mp4'];
+
+        foreach ($files as $file) {
+            Storage::disk('local')->put($file, 'media');
+            touch(Storage::disk('local')->path($file), $stoppedAt->getTimestamp());
+        }
+
+        MediaProcessingLog::factory()->livestream()->create([
+            'status' => $status,
+            'current_step' => 'extraction',
+            'completed_at' => $stoppedAt,
+            'source_file_path' => $files[0],
+            'video_file_path' => $files[1],
+            ...$attributes,
+        ]);
+
+        return $files;
     }
 }

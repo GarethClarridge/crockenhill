@@ -8,14 +8,18 @@ use App\Data\SourceMediaCapabilities;
 use App\Enums\ApiTokenAbility;
 use App\Enums\MediaType;
 use App\Enums\ProcessingIntent;
+use App\Enums\ProcessingStatus;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
 use App\Services\Media\SourceMediaCapabilityProbe;
 use App\Services\Processing\ProcessingInitiator;
+use App\Services\Processing\UnifiedMediaProcessor;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\MediaUploadScenario;
 use Tests\Support\ProcessingLogScenario;
@@ -102,26 +106,6 @@ class MediaUploadDeduplicationTest extends TestCase
     }
 
     #[Test]
-    public function it_creates_new_processing_run_when_previous_audio_processing_completed(): void
-    {
-        Bus::fake();
-
-        ProcessingLogScenario::audio()
-            ->completed()
-            ->state(['file_hash' => hash('sha256', self::AUDIO_CONTENT)])
-            ->create();
-
-        $file = MediaUploadScenario::withContent('sermon.mp3', self::AUDIO_CONTENT, 'audio/mpeg');
-
-        $response = $this->withToken($this->tokenFor($this->admin))
-            ->postJson('/api/media/audio', ['file' => $file])
-            ->assertStatus(202);
-
-        $this->assertDatabaseCount('media_processing_logs', 2);
-        $this->assertNotNull($response->json('processing_id'));
-    }
-
-    #[Test]
     public function it_creates_new_processing_run_when_previous_audio_processing_failed(): void
     {
         Bus::fake();
@@ -170,26 +154,6 @@ class MediaUploadDeduplicationTest extends TestCase
         $this->assertDatabaseCount('media_processing_logs', 1);
     }
 
-    #[Test]
-    public function it_creates_new_processing_run_when_previous_video_processing_completed(): void
-    {
-        Bus::fake();
-
-        ProcessingLogScenario::video()
-            ->completed()
-            ->state(['file_hash' => hash('sha256', self::VIDEO_CONTENT)])
-            ->create();
-
-        $file = MediaUploadScenario::withContent('sermon.mp4', self::VIDEO_CONTENT, 'video/mp4');
-
-        $response = $this->withToken($this->tokenFor($this->admin))
-            ->postJson('/api/media/video', ['file' => $file])
-            ->assertStatus(202);
-
-        $this->assertDatabaseCount('media_processing_logs', 2);
-        $this->assertNotNull($response->json('processing_id'));
-    }
-
     // -------------------------------------------------------------------------
     // Livestream deduplication
     // -------------------------------------------------------------------------
@@ -232,7 +196,7 @@ class MediaUploadDeduplicationTest extends TestCase
         ])->create();
 
         $this->withToken($this->tokenFor($this->admin))
-            ->postJson('/api/media/audio', ['file' => MediaUploadScenario::withContent('sermon.mp3', self::AUDIO_CONTENT, 'audio/mpeg')])
+            ->postJson('/api/media/audio', ['file' => MediaUploadScenario::withContent('sermon.mp3', self::AUDIO_CONTENT, 'audio/mpeg'), 'process_again' => true])
             ->assertStatus(202);
 
         $this->assertDatabaseCount('media_processing_logs', 2);
@@ -353,7 +317,7 @@ class MediaUploadDeduplicationTest extends TestCase
         $file = MediaUploadScenario::withContent('sermon.mp3', self::SHARED_CONTENT, 'audio/mpeg');
 
         $response = $this->withToken($this->tokenFor($this->admin))
-            ->postJson('/api/media/audio', ['file' => $file])
+            ->postJson('/api/media/audio', ['file' => $file, 'process_again' => true])
             ->assertStatus(202);
 
         $this->assertDatabaseCount('media_processing_logs', 2);
@@ -379,7 +343,7 @@ class MediaUploadDeduplicationTest extends TestCase
         $file = MediaUploadScenario::withContent('sermon.mp4', self::SHARED_CONTENT, 'video/mp4');
 
         $response = $this->withToken($this->tokenFor($this->admin))
-            ->postJson('/api/media/video', ['file' => $file])
+            ->postJson('/api/media/video', ['file' => $file, 'process_again' => true])
             ->assertStatus(202);
 
         $this->assertDatabaseCount('media_processing_logs', 2);
@@ -409,7 +373,7 @@ class MediaUploadDeduplicationTest extends TestCase
         $file = MediaUploadScenario::withContent('sermon.mp4', self::VIDEO_CONTENT, 'video/mp4');
 
         $response = $this->withToken($this->tokenFor($this->admin))
-            ->postJson('/api/media/video', ['file' => $file, 'video_processing_mode' => 'auto_trim'])
+            ->postJson('/api/media/video', ['file' => $file, 'process_again' => true, 'video_processing_mode' => 'auto_trim'])
             ->assertStatus(202);
 
         $this->assertDatabaseCount('media_processing_logs', 2);
@@ -440,7 +404,7 @@ class MediaUploadDeduplicationTest extends TestCase
         $file = MediaUploadScenario::withContent('sermon.mp3', self::AUDIO_CONTENT, 'audio/mpeg');
 
         $response = $this->withToken($this->tokenFor($secondAdmin))
-            ->postJson('/api/media/audio', ['file' => $file])
+            ->postJson('/api/media/audio', ['file' => $file, 'process_again' => true])
             ->assertStatus(202);
 
         $this->assertNotSame($existingLog->processing_id, $response->json('processing_id'));
@@ -464,13 +428,13 @@ class MediaUploadDeduplicationTest extends TestCase
         $hash = hash('sha256', self::AUDIO_CONTENT);
         $dedupKey = $this->dedupKey($hash, MediaType::Audio);
 
-        // Create the race winner's log without a dedup_key so the preflight
-        // check passes (simulating both requests reading null simultaneously).
+        // Create the race winner's log without its hash or dedup_key so both preflight
+        // checks pass (simulating both requests reading null simultaneously).
         $existingLog = ProcessingLogScenario::audio()
             ->pending()
             ->withOwner($this->admin)
             ->state([
-                'file_hash' => $hash,
+                'file_hash' => null,
                 'dedup_key' => null,
             ])
             ->create();
@@ -480,11 +444,11 @@ class MediaUploadDeduplicationTest extends TestCase
         // violation as our insert conflicts with that committed row.
         $this->partialMock(
             ProcessingInitiator::class,
-            function (MockInterface $mock) use ($existingLog, $dedupKey) {
+            function (MockInterface $mock) use ($existingLog, $hash, $dedupKey) {
                 $mock->shouldReceive('initiateProcessing')
                     ->once()
-                    ->andReturnUsing(function () use ($existingLog, $dedupKey) {
-                        $existingLog->update(['dedup_key' => $dedupKey]);
+                    ->andReturnUsing(function () use ($existingLog, $hash, $dedupKey) {
+                        $existingLog->update(['file_hash' => $hash, 'dedup_key' => $dedupKey]);
                         throw new UniqueConstraintViolationException('test', 'INSERT INTO `media_processing_logs`', [], new \RuntimeException('Duplicate entry'));
                     });
             }
@@ -501,11 +465,117 @@ class MediaUploadDeduplicationTest extends TestCase
     }
 
     // -------------------------------------------------------------------------
+    // A file that has been processed before (#1514)
+    // -------------------------------------------------------------------------
+
+    /**
+     * @return array<string, array{MediaType, string, string}>
+     */
+    public static function kindsOfUpload(): array
+    {
+        return [
+            'audio' => [MediaType::Audio, 'sermon.mp3', 'audio/mpeg'],
+            'video' => [MediaType::Video, 'sermon.mp4', 'video/mp4'],
+            'livestream' => [MediaType::Livestream, 'recording.mp4', 'video/mp4'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('kindsOfUpload')]
+    public function a_file_that_has_been_processed_is_not_processed_again(MediaType $type, string $name, string $mime): void
+    {
+        Bus::fake();
+
+        // Another person's, sent as another kind, and long finished: it is still the same recording.
+        $earlier = ProcessingLogScenario::livestream()
+            ->completed()
+            ->withOwner($this->createVerifiedAdmin())
+            ->state(['file_hash' => hash('sha256', self::SHARED_CONTENT), 'dedup_key' => null])
+            ->create();
+
+        $this->withToken($this->tokenFor($this->admin))
+            ->postJson("/api/media/{$type->value}", ['file' => MediaUploadScenario::withContent($name, self::SHARED_CONTENT, $mime)])
+            ->assertStatus(202)
+            ->assertJson(['processing_id' => $earlier->processing_id, 'existing_run' => true]);
+
+        $this->assertDatabaseCount('media_processing_logs', 1);
+        Bus::assertNothingDispatched();
+        Bus::assertNothingBatched();
+    }
+
+    #[Test]
+    public function a_file_that_is_still_being_processed_for_someone_else_is_not_started_again(): void
+    {
+        Bus::fake();
+
+        $running = ProcessingLogScenario::video()
+            ->processing()
+            ->withOwner($this->createVerifiedAdmin())
+            ->state(['file_hash' => hash('sha256', self::SHARED_CONTENT)])
+            ->create();
+
+        $this->withToken($this->tokenFor($this->admin))
+            ->postJson('/api/media/audio', ['file' => MediaUploadScenario::withContent('sermon.mp3', self::SHARED_CONTENT, 'audio/mpeg')])
+            ->assertStatus(202)
+            ->assertJson(['processing_id' => $running->processing_id, 'existing_run' => true]);
+
+        $this->assertDatabaseCount('media_processing_logs', 1);
+    }
+
+    #[Test]
+    public function the_latest_result_is_given_when_a_file_was_processed_more_than_once(): void
+    {
+        Bus::fake();
+        $hash = hash('sha256', self::AUDIO_CONTENT);
+        ProcessingLogScenario::audio()->completed()->state(['file_hash' => $hash])->create();
+        $latest = ProcessingLogScenario::audio()->completed()->state(['file_hash' => $hash])->create();
+        ProcessingLogScenario::audio()->failed()->state(['file_hash' => $hash])->create();
+
+        $this->withToken($this->tokenFor($this->admin))
+            ->postJson('/api/media/audio', ['file' => MediaUploadScenario::withContent('sermon.mp3', self::AUDIO_CONTENT, 'audio/mpeg')])
+            ->assertStatus(202)
+            ->assertJson(['processing_id' => $latest->processing_id]);
+
+        $this->assertDatabaseCount('media_processing_logs', 3);
+    }
+
+    #[Test]
+    public function a_cancelled_run_does_not_stop_its_file_from_being_uploaded_again(): void
+    {
+        Bus::fake();
+        ProcessingLogScenario::audio()->state(['file_hash' => hash('sha256', self::AUDIO_CONTENT), 'status' => ProcessingStatus::Cancelled])->create();
+
+        $this->withToken($this->tokenFor($this->admin))
+            ->postJson('/api/media/audio', ['file' => MediaUploadScenario::withContent('sermon.mp3', self::AUDIO_CONTENT, 'audio/mpeg')])
+            ->assertStatus(202)
+            ->assertJsonMissing(['existing_run' => true]);
+
+        $this->assertDatabaseCount('media_processing_logs', 2);
+    }
+
+    #[Test]
+    public function a_historic_import_is_not_stopped_by_an_earlier_run_of_the_same_file(): void
+    {
+        Bus::fake();
+        ProcessingLogScenario::audio()->completed()->state(['file_hash' => hash('sha256', self::AUDIO_CONTENT)])->create();
+        $jobKey = str_repeat('f', 64);
+
+        $result = app(UnifiedMediaProcessor::class)->process(
+            'audio',
+            MediaUploadScenario::withContent('sermon.mp3', self::AUDIO_CONTENT, 'audio/mpeg'),
+            options: ['dedup_key' => $jobKey],
+        );
+
+        $this->assertDatabaseCount('media_processing_logs', 2);
+        $this->assertDatabaseHas('media_processing_logs', ['processing_id' => $result->processingId, 'dedup_key' => $jobKey]);
+    }
+
+    // -------------------------------------------------------------------------
     // Terminal state frees the dedup slot
     // -------------------------------------------------------------------------
 
     #[Test]
-    public function it_creates_new_run_after_previous_run_completes_and_clears_dedup_key(): void
+    public function it_creates_new_run_when_asked_to_process_a_completed_file_again(): void
     {
         Bus::fake();
 
@@ -523,7 +593,7 @@ class MediaUploadDeduplicationTest extends TestCase
         $file = MediaUploadScenario::withContent('sermon.mp3', self::AUDIO_CONTENT, 'audio/mpeg');
 
         $response = $this->withToken($this->tokenFor($this->admin))
-            ->postJson('/api/media/audio', ['file' => $file])
+            ->postJson('/api/media/audio', ['file' => $file, 'process_again' => true])
             ->assertStatus(202);
 
         $this->assertDatabaseCount('media_processing_logs', 2);
@@ -539,34 +609,33 @@ class MediaUploadDeduplicationTest extends TestCase
     }
 
     // -------------------------------------------------------------------------
-    // Manual review frees the dedup slot (P2)
+    // A run waiting for a person has done its work
     // -------------------------------------------------------------------------
 
     #[Test]
-    public function it_creates_new_run_when_previous_run_is_awaiting_manual_review(): void
+    public function a_file_whose_run_is_waiting_for_a_person_is_processed_again_only_when_asked(): void
     {
         Bus::fake();
 
-        $hash = hash('sha256', self::LIVESTREAM_CONTENT);
-
-        // Manual-review run: dedup_key cleared when markForManualReview fires
-        ProcessingLogScenario::livestream()
+        $waiting = ProcessingLogScenario::livestream()
             ->failed()
             ->state([
-                'file_hash' => $hash,
+                'file_hash' => hash('sha256', self::LIVESTREAM_CONTENT),
                 'dedup_key' => null,
                 'current_step' => 'manual_review_required',
             ])
             ->create();
+        $upload = fn (array $extra = []): TestResponse => $this->withToken($this->tokenFor($this->admin))->postJson('/api/media/livestream', [
+            'file' => MediaUploadScenario::withContent('recording.mp4', self::LIVESTREAM_CONTENT, 'video/mp4'),
+            ...$extra,
+        ]);
 
-        $file = MediaUploadScenario::withContent('recording.mp4', self::LIVESTREAM_CONTENT, 'video/mp4');
+        $upload()->assertStatus(202)->assertJson(['processing_id' => $waiting->processing_id, 'existing_run' => true]);
+        $this->assertDatabaseCount('media_processing_logs', 1);
 
-        $response = $this->withToken($this->tokenFor($this->admin))
-            ->postJson('/api/media/livestream', ['file' => $file])
-            ->assertStatus(202);
-
+        $this->travel(2)->minutes(); // One large upload a minute is allowed.
+        $upload(['process_again' => true])->assertStatus(202)->assertJsonMissing(['existing_run' => true]);
         $this->assertDatabaseCount('media_processing_logs', 2);
-        $this->assertNotNull($response->json('processing_id'));
     }
 
     // -------------------------------------------------------------------------

@@ -281,8 +281,8 @@ class ProcessingPhaseRegistry
 
     /**
      * Resolve offsets against the exact chain shape that will be dispatched for
-     * this run. Historic livestreams have one additional wait gate; ordinary
-     * runs continue to use the cached live pipeline shape.
+     * this run: a historic chain has no publishing step. Ordinary runs continue to
+     * use the cached live pipeline shape.
      *
      * @return list<ProcessingPhase>
      */

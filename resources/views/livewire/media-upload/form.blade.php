@@ -3,7 +3,7 @@
         componentId: @js($this->getId()),
         maxFileSizeBytes: @js($maxFileSizeBytes ?? 0)
     })"
-    x-on:media-upload-cancel.window="cancelUpload"
+    x-effect="followProcessing($wire.processingId, $wire.status)"
 >
     <x-admin.form-shell title="Upload recording" description="Audio, sermon video, or full livestream — processing starts automatically.">
         <x-slot:actions>
@@ -253,9 +253,7 @@
                             @enderror
                         </div>
 
-                        @include('livewire.media-upload.progress', [
-                            'currentFileName' => $originalFileName ?? ($mediaFile ? $mediaFile->getClientOriginalName() : 'file'),
-                        ])
+                        @include('livewire.media-upload.progress')
 
                         <p class="text-sm text-gray-500">
                             Processing starts automatically after the upload finishes.
@@ -265,45 +263,13 @@
             </x-card>
         @endif
 
+        @if($status === \App\Enums\UploadState::AlreadyProcessed && ! $this->importIngressBlocked)
+            @include('livewire.media-upload.already-processed')
+        @endif
+
         {{-- Processing Status --}}
-        @if(! in_array($status, [\App\Enums\UploadState::Idle, \App\Enums\UploadState::Uploading], true))
-            <div
-                x-data="{
-                    source: null,
-                    terminalStatuses: ['completed', 'failed', 'cancelled', 'manual_review'],
-                    init() {
-                        if (! @js($processingId)) return;
-                        this.source = new EventSource('/api/media/processing/' + @js($processingId) + '/stream');
-                        this.source.addEventListener('progress', (event) => {
-                            if (event.data === '</stream>') {
-                                this.close();
-                                return;
-                            }
-                            $wire.checkProcessingStatus();
-                            try {
-                                const payload = JSON.parse(event.data);
-                                if (payload && this.terminalStatuses.includes(payload.status)) {
-                                    this.close();
-                                }
-                            } catch (e) {
-                                // Non-JSON keepalive — ignore.
-                            }
-                        });
-                        this.source.onerror = () => this.close();
-                    },
-                    close() {
-                        if (this.source) {
-                            this.source.close();
-                            this.source = null;
-                        }
-                    },
-                    destroy() {
-                        this.close();
-                    },
-                }"
-            >
-                @include('livewire.media-upload.status')
-            </div>
+        @if(! in_array($status, [\App\Enums\UploadState::Idle, \App\Enums\UploadState::Uploading, \App\Enums\UploadState::AlreadyProcessed], true))
+            @include('livewire.media-upload.status')
         @endif
 
         <x-slot:sidebar>
@@ -311,6 +277,7 @@
                 <div class="space-y-3 text-sm text-gray-600">
                     <p><strong>Audio only</strong> for a clean sermon recording, <strong>Sermon video</strong> for a pre-edited clip, <strong>Full livestream</strong> for the whole service.</p>
                     <p>Livestream filenames like <code class="rounded bg-gray-100 px-1">2026-02-22 AM.mp4</code> let the pipeline match the recording to its service automatically.</p>
+                    <p>If a file has been processed before, you are asked before it is processed again. Most older recordings can't be recognised this way.</p>
                     <p>You can leave this page once the upload finishes — processing continues in the background and progress is shown on the service page.</p>
                 </div>
             </x-card>
