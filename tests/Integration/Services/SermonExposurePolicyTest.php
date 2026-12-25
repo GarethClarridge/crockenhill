@@ -224,18 +224,14 @@ class SermonExposurePolicyTest extends TestCase
     }
 
     #[Test]
-    public function needs_review_videos_follow_hide_needs_review_configuration(): void
+    public function needs_review_videos_stay_visible(): void
     {
         $sermon = Sermon::factory()->create([
             'video_file_path' => 'sermons/video.mp4',
             'video_quality_status' => SermonVideoQualityStatus::NeedsReview,
         ]);
 
-        Config::set('media-processing.video_quality.hide_needs_review', false);
         $this->assertTrue($this->policy->shouldExposeVideo($sermon));
-
-        Config::set('media-processing.video_quality.hide_needs_review', true);
-        $this->assertFalse($this->policy->shouldExposeVideo($sermon));
     }
 
     #[Test]

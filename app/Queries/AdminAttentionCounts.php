@@ -43,17 +43,6 @@ class AdminAttentionCounts
      */
     public function counts(): array
     {
-        if (! (bool) config('service-tracking.enabled', true)) {
-            return [
-                'pending_emails' => 0,
-                'awaiting_segment_runs' => 0,
-                'flagged_sections' => 0,
-                'pending_publication_approvals' => 0,
-                'pending_merges' => 0,
-                'services_needing_review' => 0,
-            ];
-        }
-
         return [
             'pending_emails' => InboundEmail::query()
                 ->whereIn('status', [

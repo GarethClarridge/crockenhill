@@ -232,24 +232,6 @@ class AdminAttentionCountsTest extends TestCase
     }
 
     #[Test]
-    public function all_counts_are_zero_when_service_tracking_is_disabled(): void
-    {
-        config(['service-tracking.enabled' => false]);
-
-        InboundEmail::factory()->create(['status' => InboundEmailStatus::Pending->value]);
-        MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create();
-        ChurchService::factory()->create([
-            'needs_review' => true,
-        ]);
-
-        $counts = $this->query->counts();
-
-        $this->assertSame(0, $this->query->total($counts));
-        $this->assertSame(0, $counts['pending_emails']);
-        $this->assertSame(0, $counts['awaiting_segment_runs']);
-    }
-
-    #[Test]
     public function total_sums_every_count(): void
     {
         InboundEmail::factory()->create(['status' => InboundEmailStatus::Pending->value]);

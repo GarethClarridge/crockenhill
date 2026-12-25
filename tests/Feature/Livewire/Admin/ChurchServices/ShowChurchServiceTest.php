@@ -56,7 +56,6 @@ class ShowChurchServiceTest extends TestCase
     {
         parent::setUp();
 
-        config(['service-tracking.enabled' => true]);
         Storage::fake('local');
         Storage::fake('public');
         config([

@@ -80,7 +80,6 @@ class SongTitleResolver
     private ?self $currentCatalogue = null;
 
     private function __construct(
-        private bool $fuzzyEnabled,
         private float $fuzzyThreshold,
         private float $fuzzyMargin,
         private int $fuzzyMinProbeLength,
@@ -101,7 +100,6 @@ class SongTitleResolver
             ->all();
 
         return self::fromRows($rows, [
-            'fuzzy_enabled' => (bool) config('service-tracking.song_linking.fuzzy_enabled', true),
             'fuzzy_threshold' => (float) config('service-tracking.song_linking.fuzzy_threshold', self::DEFAULT_FUZZY_THRESHOLD),
             'fuzzy_margin' => (float) config('service-tracking.song_linking.fuzzy_margin', self::DEFAULT_FUZZY_MARGIN),
             'fuzzy_min_probe_length' => (int) config('service-tracking.song_linking.fuzzy_min_probe_length', self::DEFAULT_FUZZY_MIN_PROBE_LENGTH),
@@ -113,12 +111,11 @@ class SongTitleResolver
      * the archive evaluator's pure unit tests construct it this way.
      *
      * @param  iterable<array{id: int, canonical_key: string, title?: ?string, praise_number?: ?string, alternate_title?: ?string, first_line_key?: ?string}>  $rows
-     * @param  array{fuzzy_enabled?: bool, fuzzy_threshold?: float, fuzzy_margin?: float, fuzzy_min_probe_length?: int}  $options
+     * @param  array{fuzzy_threshold?: float, fuzzy_margin?: float, fuzzy_min_probe_length?: int}  $options
      */
     public static function fromRows(iterable $rows, array $options = []): self
     {
         $resolver = new self(
-            fuzzyEnabled: $options['fuzzy_enabled'] ?? true,
             fuzzyThreshold: $options['fuzzy_threshold'] ?? self::DEFAULT_FUZZY_THRESHOLD,
             fuzzyMargin: $options['fuzzy_margin'] ?? self::DEFAULT_FUZZY_MARGIN,
             fuzzyMinProbeLength: $options['fuzzy_min_probe_length'] ?? self::DEFAULT_FUZZY_MIN_PROBE_LENGTH,
@@ -607,10 +604,6 @@ class SongTitleResolver
 
     private function fuzzyMatch(string $fuzzyProbe, string $searchTitle): ?SongTitleMatch
     {
-        if (! $this->fuzzyEnabled) {
-            return null;
-        }
-
         $bestBySong = $this->fuzzyScoresBySong($fuzzyProbe, $searchTitle);
 
         if ($bestBySong === []) {

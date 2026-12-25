@@ -39,7 +39,6 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
         Storage::fake('public');
 
         Config::set('thumbnail-generation', [
-            'enabled' => true,
             'storage' => [
                 'disk' => 'public',
                 'path' => 'sermons/thumbnails',
@@ -53,7 +52,6 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
             'processing' => [
                 'temp_disk' => 'local',
                 'temp_path' => 'temp/thumbnails',
-                'cleanup_temp_files' => true,
             ],
             'ffmpeg' => [
                 'path' => '/usr/bin/ffmpeg',

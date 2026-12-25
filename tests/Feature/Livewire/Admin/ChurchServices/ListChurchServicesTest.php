@@ -221,16 +221,6 @@ class ListChurchServicesTest extends TestCase
     }
 
     #[Test]
-    public function hub_returns_404_when_service_tracking_is_disabled(): void
-    {
-        config(['service-tracking.enabled' => false]);
-
-        $this->actingAs($this->admin)
-            ->get(route('admin.services.index'))
-            ->assertNotFound();
-    }
-
-    #[Test]
     public function hub_service_type_chips_are_neutral(): void
     {
         $this->actingAs($this->admin);

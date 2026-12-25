@@ -106,9 +106,10 @@ class SongTitleHygieneTest extends TestCase
     public function it_normalises_decoration_into_something_the_resolver_can_match(): void
     {
         $hygiene = new SongTitleHygiene;
+        // A threshold no score can reach, so only the exact rungs answer.
         $resolver = SongTitleResolver::fromRows([
             ['id' => 1, 'canonical_key' => 'amazing grace', 'title' => 'Amazing Grace'],
-        ], ['fuzzy_enabled' => false]);
+        ], ['fuzzy_threshold' => 1.01]);
 
         foreach ([
             '*Hymn:* *Amazing Grace*',
@@ -137,7 +138,7 @@ class SongTitleHygieneTest extends TestCase
         $hygiene = new SongTitleHygiene;
         $resolver = SongTitleResolver::fromRows([
             ['id' => 2, 'canonical_key' => 'behold the lamb', 'title' => 'Behold the Lamb'],
-        ], ['fuzzy_enabled' => false]);
+        ], ['fuzzy_threshold' => 1.01]);
 
         foreach ([
             'Communion hymn – NIP ‘Behold the Lamb’',

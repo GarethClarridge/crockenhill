@@ -702,7 +702,6 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         config([
             'media-processing.section_publishing.enabled' => true,
             'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
-            'media-processing.section_publishing.require_high_confidence' => true,
         ]);
 
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create();

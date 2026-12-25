@@ -34,19 +34,6 @@ class PublicSongDetailTest extends TestCase
     }
 
     #[Test]
-    public function feature_returns_not_found_when_service_tracking_is_disabled(): void
-    {
-        config()->set('service-tracking.enabled', false);
-
-        $this->actingAs(User::factory()->create());
-
-        $song = Song::factory()->create();
-
-        $this->get(route('church.songs.show', $song->slug))
-            ->assertNotFound();
-    }
-
-    #[Test]
     public function detail_page_renders_for_song_slug(): void
     {
         $this->actingAs(User::factory()->create());

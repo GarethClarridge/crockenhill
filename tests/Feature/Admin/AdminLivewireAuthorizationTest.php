@@ -34,7 +34,6 @@ class AdminLivewireAuthorizationTest extends TestCase
         parent::setUp();
 
         config([
-            'service-tracking.enabled' => true,
             'media-processing.section_publishing.enabled' => true,
         ]);
 

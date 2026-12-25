@@ -1,8 +1,6 @@
 <?php
 
 return [
-    'enabled' => env('THUMBNAIL_GENERATION_ENABLED', true),
-
     'storage' => [
         'disk' => env('THUMBNAIL_STORAGE_DISK', 'public'),
         'path' => env('THUMBNAIL_STORAGE_PATH', 'sermons/thumbnails'),
@@ -32,7 +30,6 @@ return [
         'memory_limit' => env('THUMBNAIL_MEMORY_LIMIT', '512M'),
         'temp_disk' => env('THUMBNAIL_TEMP_DISK', 'local'),
         'temp_path' => env('THUMBNAIL_TEMP_PATH', 'temp/thumbnails'),
-        'cleanup_temp_files' => env('THUMBNAIL_CLEANUP_TEMP', true),
     ],
 
     'theme' => [
