@@ -31,10 +31,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
+use Tests\Concerns\NumbersSermonsPastHeldOnes;
 use Tests\TestCase;
 
 class ProductionSermonBindingTest extends TestCase
 {
+    use NumbersSermonsPastHeldOnes;
     use RefreshDatabase;
 
     private string $folder;
