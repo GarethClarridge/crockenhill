@@ -313,7 +313,6 @@ return [
 
     'speaker_identification' => [
         'enabled' => env('SPEAKER_IDENTIFICATION_ENABLED', false),
-        'mode' => env('SPEAKER_IDENTIFICATION_MODE', 'shadow'),
         'queue' => $speakerIdentificationQueue,
         'min_duration' => (int) env('SPEAKER_MIN_DURATION', 30),
         'python_path' => env('SPEAKER_PYTHON_PATH', 'python3'),

@@ -141,10 +141,8 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
 
             $verdict = $naming->verdictForSermon($sermon);
             $details = ['naming' => $verdict->toArray()];
-            $enforced = config('media-processing.speaker_identification.mode', 'shadow') === 'enforce';
-            $mode = $enforced ? 'enforce' : 'shadow';
 
-            if ($verdict->outcome === SpeakerNamingVerdict::NAMED && $enforced) {
+            if ($verdict->outcome === SpeakerNamingVerdict::NAMED) {
                 if ($applier->name($sermon, $verdict) === null) {
                     $this->storeDecision('stale', 'Preacher confirmed while identification ran; name not applied', $details);
                 } else {
@@ -158,15 +156,8 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
                         'voice_similarity' => $verdict->voiceSimilarity,
                     ]);
                 }
-            } elseif ($verdict->outcome === SpeakerNamingVerdict::NAMED) {
-                // Any mode but enforce only proposes: the verdict is evidence on the run and the
-                // sermon is not written, so its name, confidence and questions stand.
-                $this->storeDecision('shadow_match', 'Named by the naming rule (shadow mode, not applied)', $details);
             } else {
-                if ($enforced) {
-                    $applier->flagForReview($sermon, $verdict->voiceSimilarity);
-                }
-
+                $applier->flagForReview($sermon, $verdict->voiceSimilarity);
                 $this->storeDecision('no_match', $verdict->reason, $details);
 
                 Log::info('IdentifySpeaker: not named', [
@@ -177,7 +168,7 @@ class IdentifySpeaker extends ProcessingJob implements ShouldQueue
                 ]);
             }
 
-            $this->logStepComplete('identifying_speaker', "Speaker identification completed: {$mode}");
+            $this->logStepComplete('identifying_speaker', 'Speaker identification completed');
 
         } catch (\Throwable $e) {
             if ($this->isTransientException($e)) {

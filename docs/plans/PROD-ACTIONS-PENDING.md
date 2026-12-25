@@ -241,7 +241,7 @@ library has recordings in it.** Item 1 switches naming off first.
 4. **Measure it.** `php artisan speakers:name --measure` scores the naming against the confirmed names, and `php artisan speakers:name`
    shows who it would name. Neither writes anything. **Judge it on visiting preachers named wrongly**, not the overall figure.
    On the development machine it named 574 of 883 and got two wrong, but only five of those named were visitors.
-5. **Switch naming on:** `SPEAKER_IDENTIFICATION_ENABLED=true` and, until [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507) removes that setting, `SPEAKER_IDENTIFICATION_MODE=enforce`. Restart the
+5. **Switch naming on:** `SPEAKER_IDENTIFICATION_ENABLED=true`. There is no `SPEAKER_IDENTIFICATION_MODE` any more. Restart the
    app container.
 6. **Listen to the first few it names,** visitors above all. A wrong name is corrected on the sermon's admin page, and a name set by
    hand is never overwritten.
@@ -585,13 +585,14 @@ dc exec -T -u www app php artisan sermons:fix-title-ordinals --apply
 
 ---
 
-## 18. Remove the old voice settings ([#1508](https://github.com/GarethClarridge/crockenhill/issues/1508))
+## 18. Remove the old voice settings ([#1508](https://github.com/GarethClarridge/crockenhill/issues/1508), [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507))
 
-**Status:** not started · **Urgency:** low, once the release that carries #1508 is live. Nothing reads them after that
+**Status:** not started · **Urgency:** low, once the release that carries both is live. Nothing reads them after that
 
 Delete any of these lines that are in `/srv/crockenhill/.env.production`:
 
 ```
+SPEAKER_IDENTIFICATION_MODE
 SPEAKER_IDENTIFICATION_PROVIDER
 SPEAKER_MODEL_VERSION
 SPEAKER_ACCEPT_THRESHOLD

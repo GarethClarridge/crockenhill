@@ -31,7 +31,6 @@ class RecheckUnresolvedTalkSpeakersTest extends TestCase
         parent::setUp();
         config([
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
         ]);
         Storage::fake(MediaAssetPath::disk())->put('sections/talk.mp3', 'audio');
     }
@@ -86,15 +85,15 @@ class RecheckUnresolvedTalkSpeakersTest extends TestCase
     }
 
     #[Test]
-    public function enforcement_requires_current_audio_and_an_unambiguous_voice(): void
+    public function naming_requires_the_switch_current_audio_and_an_unambiguous_voice(): void
     {
         $subject = $this->talk();
         $this->commonSpeaker(Preacher::factory()->create());
-        config(['media-processing.speaker_identification.mode' => 'shadow']);
+        config(['media-processing.speaker_identification.enabled' => false]);
         RecheckUnresolvedTalkSpeakers::dispatchSync();
         $this->assertNull($subject->fresh()->reviewedTalkSpeaker());
 
-        config(['media-processing.speaker_identification.mode' => 'enforce']);
+        config(['media-processing.speaker_identification.enabled' => true]);
         Storage::disk(MediaAssetPath::disk())->put('sections/talk.mp3', 'different');
         RecheckUnresolvedTalkSpeakers::dispatchSync();
         $this->assertNull($subject->fresh()->reviewedTalkSpeaker());

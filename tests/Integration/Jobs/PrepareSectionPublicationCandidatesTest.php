@@ -519,7 +519,6 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
             'media-processing.section_publishing.retain_unpublished_hours' => 48,
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
         ]);
 
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
@@ -744,7 +743,6 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'media-processing.section_publishing.enabled' => true,
             'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
         ]);
 
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
@@ -821,7 +819,6 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
             'media-processing.section_publishing.handlers' => ['short_talk' => TalkPublicationHandler::class],
             'media-processing.section_publishing.retain_unpublished_hours' => 48,
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
         ]);
 
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([

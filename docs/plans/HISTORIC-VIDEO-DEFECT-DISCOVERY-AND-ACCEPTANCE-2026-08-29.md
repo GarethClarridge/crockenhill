@@ -2586,7 +2586,7 @@ Steps, in order:
      (automatic, never joins the library). 48 stayed unnamed (35 written names the voice does not
      back, 12 no evidence, 1 conflict). Undo files in `storage/scratch/speaker-naming-20261125/`.
    - **Weekly:** `IdentifySpeaker` embeds the sermon and applies the rule; `enforce` writes a named
-     verdict, `shadow` only records it (`shadow` is to be deleted: G32, 12-24). Talks go through `TalkSpeakerService` to the same rule, with
+     verdict, `shadow` only recorded it (deleted 12-25: G32, #1507). Talks go through `TalkSpeakerService` to the same rule, with
      embeddings on `speaker_embeddings.service_section_id`.
    - **Written names are not collected weekly:** `speakers:extract-names` is still a command only.
    - **Talks:** a section with no cut of its own is heard in its time window of the run's service
