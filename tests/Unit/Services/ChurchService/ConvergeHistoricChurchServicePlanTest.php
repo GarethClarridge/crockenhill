@@ -234,9 +234,9 @@ class ConvergeHistoricChurchServicePlanTest extends TestCase
         string $ledgerPath,
         ?array $mediaPlans = null,
     ): ConvergeHistoricChurchService {
-        $mediaBundles = $this->createMock(HistoricProcessingResultBundle::class);
+        $mediaBundles = $this->createStub(HistoricProcessingResultBundle::class);
         $mediaBundles->method('validate')->willReturnArgument(0);
-        $convergenceBundles = $this->createMock(ChurchServiceConvergenceBundle::class);
+        $convergenceBundles = $this->createStub(ChurchServiceConvergenceBundle::class);
         $convergenceBundles->method('validate')->willReturnArgument(0);
         $mediaImporter = $this->createMock(HistoricProcessingResultBundleImporter::class);
 
@@ -250,7 +250,7 @@ class ConvergeHistoricChurchServicePlanTest extends TestCase
         $convergenceImporter = $this->createMock(ChurchServiceConvergenceBundleImporter::class);
         $convergenceImporter->method('prepareServiceForHistoricImport')->willReturnOnConsecutiveCalls(...$convergencePlans);
         $convergenceImporter->expects($this->never())->method('persistPreparedService');
-        $assets = $this->createMock(HistoricProcessingResultAssetTransfer::class);
+        $assets = $this->createStub(HistoricProcessingResultAssetTransfer::class);
         $assets->method('storageIdentity')->willReturn([
             'staging' => ['name' => 'staging'],
             'production' => ['name' => 'production'],
@@ -262,10 +262,10 @@ class ConvergeHistoricChurchServicePlanTest extends TestCase
             $mediaImporter,
             $convergenceImporter,
             $assets,
-            $this->createMock(HistoricProcessingResultInventory::class),
-            $this->createMock(IngestChurchServiceSourceRevision::class),
+            $this->createStub(HistoricProcessingResultInventory::class),
+            $this->createStub(IngestChurchServiceSourceRevision::class),
             new HistoricConvergenceLedger($ledgerPath),
-            $this->createMock(ChurchServiceProposalIdentity::class),
+            $this->createStub(ChurchServiceProposalIdentity::class),
         );
     }
 }

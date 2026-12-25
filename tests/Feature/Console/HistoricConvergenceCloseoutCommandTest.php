@@ -239,7 +239,7 @@ class HistoricConvergenceCloseoutCommandTest extends TestCase
 
     private function fakePassingAudit(): void
     {
-        $auditor = $this->createMock(ChurchServiceConvergenceAuditor::class);
+        $auditor = $this->createStub(ChurchServiceConvergenceAuditor::class);
         $auditor->method('audit')->willReturn([
             'format' => 'crockenhill-service-convergence-audit',
             'version' => 1,
@@ -253,7 +253,7 @@ class HistoricConvergenceCloseoutCommandTest extends TestCase
 
     private function fakeFailingAudit(): void
     {
-        $auditor = $this->createMock(ChurchServiceConvergenceAuditor::class);
+        $auditor = $this->createStub(ChurchServiceConvergenceAuditor::class);
         $auditor->method('audit')->willReturn([
             'format' => 'crockenhill-service-convergence-audit',
             'version' => 1,

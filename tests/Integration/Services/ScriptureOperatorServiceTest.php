@@ -15,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use Tests\TestCase;
 
 class ScriptureOperatorServiceTest extends TestCase
@@ -47,20 +48,31 @@ class ScriptureOperatorServiceTest extends TestCase
     }
 
     /**
+     * @return Stub&ApiBibleClient
+     */
+    private function stubClientWithBudget(): Stub
+    {
+        $client = $this->createStub(ApiBibleClient::class);
+        $client->method('hasDailyBudget')->willReturn(true);
+
+        return $client;
+    }
+
+    /**
      * @param  array<string, string|null>  $normalizedReferences
      */
-    private function mockResolver(array $normalizedReferences): void
+    private function stubResolver(array $normalizedReferences): void
     {
-        $resolver = $this->createMock(ScriptureReferenceResolver::class);
+        $resolver = $this->createStub(ScriptureReferenceResolver::class);
         $resolver->method('normalize')
             ->willReturnCallback(static fn (string $reference): ?string => $normalizedReferences[$reference] ?? null);
 
         $this->app->instance(ScriptureReferenceResolver::class, $resolver);
     }
 
-    private function mockSanitizer(): void
+    private function stubSanitizer(): void
     {
-        $sanitizer = $this->createMock(ScriptureHtmlSanitizer::class);
+        $sanitizer = $this->createStub(ScriptureHtmlSanitizer::class);
         $sanitizer->method('sanitize')
             ->willReturnCallback(static fn (?string $html): ?string => $html);
 
@@ -79,11 +91,11 @@ class ScriptureOperatorServiceTest extends TestCase
         ]);
 
         $client = $this->mockClientWithBudget();
-        $this->mockResolver([
+        $this->stubResolver([
             'John 3:16' => 'John 3:16',
             'xyzzy 99:99' => null,
         ]);
-        $this->mockSanitizer();
+        $this->stubSanitizer();
         $client->expects($this->once())
             ->method('searchPassage')
             ->with('John 3:16')
@@ -114,9 +126,9 @@ class ScriptureOperatorServiceTest extends TestCase
         $older = Sermon::factory()->create(['reference' => 'xyzzy 99:99', 'scripture_passage_id' => null]);
         $newest = Sermon::factory()->create(['reference' => 'John 3:16', 'scripture_passage_id' => null]);
 
-        $client = $this->mockClientWithBudget();
-        $this->mockResolver(['John 3:16' => 'John 3:16', 'xyzzy 99:99' => null]);
-        $this->mockSanitizer();
+        $client = $this->stubClientWithBudget();
+        $this->stubResolver(['John 3:16' => 'John 3:16', 'xyzzy 99:99' => null]);
+        $this->stubSanitizer();
         $client->method('searchPassage')->willReturn(new ApiBiblePassageResult(
             passageId: 'JHN.3.16',
             displayReference: 'John 3:16',
@@ -142,9 +154,9 @@ class ScriptureOperatorServiceTest extends TestCase
         $older = Sermon::factory()->create(['reference' => 'John 3:16', 'scripture_passage_id' => null]);
         Sermon::factory()->create(['reference' => 'The Christmas story', 'scripture_passage_id' => null]);
 
-        $client = $this->mockClientWithBudget();
-        $this->mockResolver(['John 3:16' => 'John 3:16']);
-        $this->mockSanitizer();
+        $client = $this->stubClientWithBudget();
+        $this->stubResolver(['John 3:16' => 'John 3:16']);
+        $this->stubSanitizer();
         $client->method('searchPassage')->willReturn($this->johnThreeSixteen());
         $this->app->instance(ApiBibleClient::class, $client);
 
@@ -164,8 +176,8 @@ class ScriptureOperatorServiceTest extends TestCase
         $missed = Sermon::factory()->create(['reference' => 'Obadiah 1:30', 'scripture_passage_id' => null]);
 
         $client = $this->mockClientWithBudget();
-        $this->mockResolver(['John 3:16' => 'John 3:16', 'Obadiah 1:30' => 'Obadiah 1:30']);
-        $this->mockSanitizer();
+        $this->stubResolver(['John 3:16' => 'John 3:16', 'Obadiah 1:30' => 'Obadiah 1:30']);
+        $this->stubSanitizer();
         $client->expects($this->exactly(2))->method('searchPassage')
             ->willReturnCallback(fn (string $reference): ?ApiBiblePassageResult => $reference === 'John 3:16' ? $this->johnThreeSixteen() : null);
         $this->app->instance(ApiBibleClient::class, $client);
@@ -183,7 +195,7 @@ class ScriptureOperatorServiceTest extends TestCase
     {
         Sermon::factory()->count(3)->create(['reference' => 'John 3:16', 'scripture_passage_id' => null]);
         Sermon::factory()->create(['reference' => 'The Christmas story', 'scripture_passage_id' => null]);
-        $this->mockResolver(['John 3:16' => 'John 3:16']);
+        $this->stubResolver(['John 3:16' => 'John 3:16']);
 
         $service = app(ScriptureOperatorService::class);
 
@@ -210,8 +222,8 @@ class ScriptureOperatorServiceTest extends TestCase
             'scripture_passage_id' => null,
         ]);
 
-        $client = $this->mockClientWithBudget();
-        $this->mockSanitizer();
+        $client = $this->stubClientWithBudget();
+        $this->stubSanitizer();
         // api.bible renders JOS.4.1-JOS.5.1 as "Joshua 4:1-51" (chapter colon lost).
         $client->method('searchPassage')
             ->willReturn(new ApiBiblePassageResult(
@@ -242,8 +254,8 @@ class ScriptureOperatorServiceTest extends TestCase
             'scripture_passage_id' => $passage->id,
         ]);
 
-        $client = $this->mockClientWithBudget();
-        $this->mockSanitizer();
+        $client = $this->stubClientWithBudget();
+        $this->stubSanitizer();
         $client->method('fetchPassageById')
             ->willReturn(new ApiBiblePassageResult(
                 passageId: 'JOS.4.1-JOS.5.1',
@@ -268,7 +280,7 @@ class ScriptureOperatorServiceTest extends TestCase
         ]);
 
         $client = $this->mockClientWithBudget();
-        $this->mockSanitizer();
+        $this->stubSanitizer();
         $client->expects($this->once())
             ->method('fetchPassageById')
             ->with('JHN.3.16')

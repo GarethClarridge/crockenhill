@@ -68,7 +68,7 @@ class AutoPublishServiceSectionTest extends TestCase
         Queue::fake();
         config(['media-processing.storage.sermon_disk' => 'public']);
         if (str_starts_with($state, 'reason:')) {
-            $policy = $this->createMock(SongPublicationReviewPolicy::class);
+            $policy = $this->createStub(SongPublicationReviewPolicy::class);
             $policy->method('assess')->willReturn([
                 'reasons' => [['kind' => substr($state, 7), 'detail' => 'Fresh assessment, absent from stored metadata.']],
                 'boundary_evidence' => [],

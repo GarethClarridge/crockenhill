@@ -188,7 +188,7 @@ class ProcessTranscriptWithAITest extends TestCase
             'metadata' => ['sermon_reference' => 'Psalm 23', 'review_flags' => []],
         ]);
 
-        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn($this->createAnalysis());
 
         (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
@@ -214,7 +214,7 @@ class ProcessTranscriptWithAITest extends TestCase
             'transcript_file_path' => 'transcripts/1/transcript.txt',
         ]);
 
-        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn($this->createAnalysis());
 
         (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
@@ -241,7 +241,7 @@ class ProcessTranscriptWithAITest extends TestCase
             'transcript_file_path' => 'transcripts/1/transcript.txt',
         ]);
 
-        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn($this->createAnalysis());
 
         (new ProcessTranscriptWithAI($log))->handle($mockService, $this->app->make(SermonRepository::class));
@@ -273,7 +273,7 @@ class ProcessTranscriptWithAITest extends TestCase
 
         self::assertTrue($log->fresh()->analysisIsOwed(), 'A recorded transcript with no analysis behind it owes one.');
 
-        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn($this->createAnalysis());
 
         Log::shouldReceive('info')->atLeast()->once();
@@ -302,7 +302,7 @@ class ProcessTranscriptWithAITest extends TestCase
             'is_degraded_completion' => true,
         ]);
 
-        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn($this->createAnalysis());
 
         Log::shouldReceive('info')->atLeast()->once();
@@ -377,7 +377,7 @@ class ProcessTranscriptWithAITest extends TestCase
             'transcript_file_path' => 'transcripts/1/transcript.txt',
         ]);
 
-        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn($this->createAnalysis('Jesus is enough'));
 
         Log::shouldReceive('info')->atLeast()->once();
@@ -502,7 +502,7 @@ class ProcessTranscriptWithAITest extends TestCase
             'transcript_file_path' => 'transcripts/1/transcript.txt',
         ]);
 
-        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn($this->createAnalysis('The Good Shepherd'));
 
         Log::shouldReceive('info')->atLeast()->once();
@@ -527,7 +527,7 @@ class ProcessTranscriptWithAITest extends TestCase
     {
         $log = $this->historicRun($sermon);
 
-        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn(SermonAnalysis::create(
             title: 'Why we sing: Christ has defeated death',
             series: 'The Book of Exodus',
@@ -557,7 +557,7 @@ class ProcessTranscriptWithAITest extends TestCase
     {
         $log = $this->historicRun($sermon);
 
-        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn(SermonAnalysis::create(
             title: 'God provides a Lamb',
             series: 'Easter: Good Friday',
@@ -600,7 +600,7 @@ class ProcessTranscriptWithAITest extends TestCase
             'transcript_file_path' => 'transcripts/1/transcript.txt',
         ]);
 
-        $mockService = $this->createMock(SermonAnalysisInterface::class);
+        $mockService = $this->createStub(SermonAnalysisInterface::class);
         $mockService->method('analyzeSermon')->willReturn(SermonAnalysis::create(
             title: 'God provides a Lamb',
             series: 'Easter: Good Friday',
@@ -882,7 +882,7 @@ class ProcessTranscriptWithAITest extends TestCase
             ->method('analyzeSermon')
             ->willThrowException($this->wrappedFlexRefusal());
 
-        $queueJob = $this->createMock(Job::class);
+        $queueJob = $this->createStub(Job::class);
         $queueJob->method('attempts')->willReturn(3);
 
         $job = new ProcessTranscriptWithAI($log);

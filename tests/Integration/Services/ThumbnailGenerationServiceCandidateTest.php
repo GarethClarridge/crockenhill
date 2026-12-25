@@ -165,7 +165,7 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
             ->method('cleanupDownloadedVideo')
             ->with(null);
 
-        $service = $this->getMockBuilder(ThumbnailGenerationService::class)
+        $service = $this->getStubBuilder(ThumbnailGenerationService::class)
             ->setConstructorArgs([
                 $frameExtractionService,
                 app(StorageAdapterHelper::class),
@@ -174,7 +174,7 @@ class ThumbnailGenerationServiceCandidateTest extends TestCase
                 app(SermonExposurePolicy::class),
             ])
             ->onlyMethods(['createPlainThumbnail'])
-            ->getMock();
+            ->getStub();
 
         $plainCall = 0;
         $service->method('createPlainThumbnail')
