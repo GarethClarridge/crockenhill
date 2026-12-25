@@ -62,61 +62,7 @@ class FrameExtractionServiceTest extends TestCase
         $this->assertInstanceOf(FrameExtractionService::class, $this->service);
     }
 
-    // ---- calculateOptimalTimestamp ----
-
-    #[Test]
-    public function it_returns_start_offset_for_long_videos(): void
-    {
-        // Duration 3600s, start_offset=300, end_buffer=60
-        // maxTimestamp = 3600 - 60 = 3540, target = 300
-        // min(300, 3540) = 300
-        $result = $this->service->calculateOptimalTimestamp(3600.0);
-        $this->assertEquals(300.0, $result);
-    }
-
-    #[Test]
-    public function it_uses_fallback_position_for_very_short_videos(): void
-    {
-        // Duration 100s, start_offset(300) + end_buffer(60) = 360 > 100
-        // Falls back to duration * fallback_position = 100 * 0.5 = 50
-        $result = $this->service->calculateOptimalTimestamp(100.0);
-        $this->assertEquals(50.0, $result);
-    }
-
-    #[Test]
-    public function it_caps_at_max_timestamp_for_medium_videos(): void
-    {
-        // Duration 350s, start_offset(300) + end_buffer(60) = 360 > 350
-        // Falls back to 350 * 0.5 = 175
-        $result = $this->service->calculateOptimalTimestamp(350.0);
-        $this->assertEquals(175.0, $result);
-    }
-
-    #[Test]
-    public function it_handles_zero_duration(): void
-    {
-        $result = $this->service->calculateOptimalTimestamp(0.0);
-        $this->assertEquals(0.0, $result);
-    }
-
-    #[Test]
-    public function it_handles_duration_exactly_at_boundary(): void
-    {
-        // Duration 360s, start_offset(300) + end_buffer(60) = 360 == 360
-        // Falls back to 360 * 0.5 = 180
-        $result = $this->service->calculateOptimalTimestamp(360.0);
-        $this->assertEquals(180.0, $result);
-    }
-
-    #[Test]
-    public function it_returns_start_offset_when_less_than_max(): void
-    {
-        // Duration 400s, start_offset=300, end_buffer=60
-        // maxTimestamp = 400 - 60 = 340, target = 300
-        // min(300, 340) = 300
-        $result = $this->service->calculateOptimalTimestamp(400.0);
-        $this->assertEquals(300.0, $result);
-    }
+    // ---- calculateCandidateTimestamps ----
 
     #[Test]
     public function it_calculates_five_evenly_spaced_candidate_timestamps_for_long_videos(): void

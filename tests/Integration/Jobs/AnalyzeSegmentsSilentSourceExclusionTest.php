@@ -71,7 +71,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
         $this->assertTrue($processingLog->isExcludedSilentAudio());
         $this->assertEquals(
             ['frame_count' => 21012, 'rms_log_path' => 'temp/rms.log', 'source_path' => null, 'source_sha256' => null],
-            $processingLog->silentAudioExclusionEvidence(),
+            $processingLog->exclusionEvidence(),
         );
         $this->assertNull($processingLog->sermon_start_time);
         $this->assertNull($processingLog->sermon_end_time);
@@ -117,7 +117,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
 
         (new AnalyzeSegments($processingLog->fresh()))->handle($mockService);
 
-        $evidence = $processingLog->fresh()->silentAudioExclusionEvidence();
+        $evidence = $processingLog->fresh()->exclusionEvidence();
         $this->assertSame($map->sha256(), $evidence['source_map_sha256'] ?? null);
         $this->assertSame(['side-a', 'side-b'], array_column($evidence['source_parts'] ?? [], 'source_key'));
     }
@@ -156,7 +156,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
 
         $this->assertSame(
             str_repeat('d', 64),
-            $processingLog->silentAudioExclusionEvidence()['source_sha256'] ?? null,
+            $processingLog->exclusionEvidence()['source_sha256'] ?? null,
         );
 
         $this->assertDatabaseHas('historic_import_alerts', [
@@ -316,7 +316,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
         $processingLog->refresh();
 
         $this->assertFalse($processingLog->isExcludedSilentAudio());
-        $this->assertNull($processingLog->silentAudioExclusionEvidence());
+        $this->assertNull($processingLog->exclusionEvidence());
         $this->assertEqualsWithDelta(0.0, (float) $processingLog->sermon_start_time, 0.01);
         $this->assertEqualsWithDelta(600.0, (float) $processingLog->sermon_end_time, 0.01);
     }

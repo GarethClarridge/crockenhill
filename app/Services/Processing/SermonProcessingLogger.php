@@ -190,26 +190,6 @@ class SermonProcessingLogger
     }
 
     /**
-     * Log a non-terminal warning during media processing.
-     *
-     * @param  string  $processingId  The unique processing identifier
-     * @param  string  $step  The step where the warning was triggered
-     * @param  string  $message  The warning reason
-     * @param  array<string, mixed>  $context  Additional context for the warning
-     */
-    public function logWarning(string $processingId, string $step, string $message, array $context = []): void
-    {
-        $sanitizedStep = $this->sanitizeForLog($step);
-        Log::warning("Processing warning in step: {$sanitizedStep}", $this->sanitizeArrayForLog([
-            'processing_id' => $processingId,
-            'step' => $sanitizedStep,
-            'warning_message' => $message,
-            'timestamp' => now()->toISOString(),
-            'context' => $context,
-        ]));
-    }
-
-    /**
      * Get current execution time since request start.
      */
     private function getExecutionTime(): float

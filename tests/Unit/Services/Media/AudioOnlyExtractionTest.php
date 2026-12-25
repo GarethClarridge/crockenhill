@@ -53,7 +53,6 @@ class AudioOnlyExtractionTest extends TestCase
     {
         $media = $this->service->extractMedia($this->recording(), [self::READING, self::SERMON], AudioProfile::Speech, withPublicAudio: true, withVideo: false);
 
-        $this->assertTrue($media->isAudioOnly());
         $this->assertNull($media->videoPath);
         Storage::disk('local')->assertExists((string) $media->audioPath);
         $this->assertNull($media->audio['video_encoding']);

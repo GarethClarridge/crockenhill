@@ -95,25 +95,6 @@ class FrameExtractionService
     }
 
     /**
-     * Calculate optimal timestamp for frame extraction based on video duration
-     */
-    public function calculateOptimalTimestamp(float $duration): float
-    {
-        $startOffset = $this->extractionConfig['start_offset'];
-        $endBuffer = $this->extractionConfig['end_buffer'];
-        $fallbackPosition = $this->extractionConfig['fallback_position'];
-
-        if ($duration <= ((float) $startOffset + (float) $endBuffer)) {
-            return $duration * $fallbackPosition;
-        }
-
-        $maxTimestamp = $duration - $endBuffer;
-        $targetTimestamp = $startOffset;
-
-        return min($targetTimestamp, $maxTimestamp);
-    }
-
-    /**
      * Calculate evenly spaced candidate timestamps for multi-thumbnail extraction.
      *
      * @return list<float>

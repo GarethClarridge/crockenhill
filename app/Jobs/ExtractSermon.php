@@ -892,8 +892,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
      * SubmitToProcessing/SermonMetadataIntegration persist these fields on the sermon.
      *
      * The bounds stay the true source window — first span start to last span
-     * end — so segment_end_time remains a real livestream timestamp (it is
-     * surfaced as one by SermonMetadataIntegrationService::getLivestreamInfo).
+     * end — so segment_end_time remains a real livestream timestamp.
      * A concat plan joins several spans across a gap, so end minus start would
      * overstate the requested media duration. The planned sum remains available
      * through MediaProcessingLog::extractedSermonMediaDuration(); the emitted
