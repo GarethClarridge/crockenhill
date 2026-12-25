@@ -7,6 +7,7 @@ namespace Tests\Feature\Api;
 use App\Enums\ApiTokenAbility;
 use App\Enums\MediaType;
 use App\Enums\ProcessingIntent;
+use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
@@ -107,6 +108,24 @@ class WholeServicePartsUploadTest extends TestCase
 
         $this->assertStringEndsWith(':whole_service', (string) $first->dedup_key);
         $this->assertNotSame(hash_file('sha256', $a->getPathname()), $first->file_hash);
+    }
+
+    #[Test]
+    public function parts_that_have_been_processed_are_joined_again_only_when_asked(): void
+    {
+        Bus::fake();
+        $parts = fn (): array => [$this->wav('side-a.wav', 440, 1.0), $this->wav('side-b.wav', 880, 1.0)];
+        $this->upload(['parts' => $parts()])->assertStatus(202);
+        $first = MediaProcessingLog::query()->sole();
+        $first->update(['status' => ProcessingStatus::Completed, 'dedup_key' => null]);
+
+        $this->upload(['parts' => $parts()])
+            ->assertStatus(202)
+            ->assertJson(['processing_id' => $first->processing_id, 'existing_run' => true]);
+        $this->assertDatabaseCount('media_processing_logs', 1);
+
+        $this->upload(['parts' => $parts(), 'process_again' => true])->assertStatus(202);
+        $this->assertDatabaseCount('media_processing_logs', 2);
     }
 
     #[Test]

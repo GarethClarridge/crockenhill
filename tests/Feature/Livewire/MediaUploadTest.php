@@ -44,6 +44,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -415,6 +416,131 @@ class MediaUploadTest extends TestCase
             ->call('uploadComplete')
             ->assertSet('processingId', $expectedId)
             ->assertSet('status', UploadState::Processing);
+    }
+
+    #[Test]
+    public function a_file_that_has_been_processed_is_questioned_and_nothing_is_started(): void
+    {
+        Bus::fake();
+        $service = ChurchService::factory()->create(['date' => '2026-03-01', 'service' => SermonService::Morning]);
+        $earlier = $this->earlierRun(['church_service_id' => $service->id, 'extracted_date' => '2026-03-01', 'extracted_service' => SermonService::Morning]);
+
+        $component = $this->uploadTheSameFile()
+            ->assertSee('This file has already been processed')
+            ->assertSee('2026-03-01 AM.mp4')
+            ->assertSeeHtml(route('admin.services.show', $service))
+            ->assertSee('Process it again')
+            ->assertDontSeeHtml('id="media-file"')
+            ->assertDontSee('Processing Status')
+            ->assertSet('processingId', null);
+
+        $this->assertSame([$earlier->id], MediaProcessingLog::query()->pluck('id')->all());
+        Bus::assertNothingDispatched();
+
+        $held = $component->get('tempFilePath');
+        Storage::disk('local')->assertExists($held);
+
+        $component->call('retryUpload')
+            ->assertSet('status', UploadState::Idle)
+            ->assertSet('tempFilePath', null)
+            ->assertSeeHtml('id="media-file"');
+        Storage::disk('local')->assertMissing($held);
+    }
+
+    #[Test]
+    public function a_file_whose_run_is_waiting_for_a_person_links_to_the_question(): void
+    {
+        Bus::fake();
+        $earlier = $this->earlierRun(['status' => ProcessingStatus::Failed, 'current_step' => 'manual_review_required']);
+
+        $this->uploadTheSameFile()
+            ->assertSee('This file has been processed and is waiting for your review')
+            ->assertSeeHtml(route('admin.recordings.sermon-segment', $earlier->processing_id));
+    }
+
+    #[Test]
+    public function a_file_still_being_processed_for_someone_else_is_followed_instead_of_started_again(): void
+    {
+        Bus::fake();
+        $running = $this->earlierRun(['status' => ProcessingStatus::Processing, 'processing_type' => 'video', 'owner_user_id' => User::factory()->crockenhillAdmin()->create()->id]);
+
+        $this->uploadTheSameFile()
+            ->assertSee('This file is already being processed')
+            ->assertSet('processingId', $running->processing_id)
+            ->assertSet('status', UploadState::Processing);
+
+        $this->assertDatabaseCount('media_processing_logs', 1);
+    }
+
+    #[Test]
+    public function processing_a_file_again_is_a_deliberate_choice_that_needs_no_second_upload(): void
+    {
+        Bus::fake();
+        $this->earlierRun();
+        $component = $this->uploadTheSameFile();
+        $held = $component->get('tempFilePath');
+
+        $processor = $this->createMock(UnifiedMediaProcessor::class);
+        $processor->expects($this->once())
+            ->method('process')
+            ->willReturnCallback(function (string $type, UploadedFile $file, ?string $date, array $options) use ($held): ProcessingResult {
+                $this->assertSame('audio', $type);
+                $this->assertTrue($options['process_again']);
+                $this->assertSame('sermon.mp3', $file->getClientOriginalName());
+                $this->assertSame(Storage::disk('local')->path($held), $file->getPathname());
+
+                return ProcessingResult::success('second-run', 'Started');
+            });
+        $this->app->instance(UnifiedMediaProcessor::class, $processor);
+
+        $component->call('processAgain')
+            ->assertSet('processingId', 'second-run')
+            ->assertSet('status', UploadState::Processing)
+            ->call('processAgain');
+        Storage::disk('local')->assertMissing($held);
+    }
+
+    #[Test]
+    public function processing_a_file_again_says_so_when_the_held_file_has_gone(): void
+    {
+        Bus::fake();
+        $this->earlierRun();
+        $component = $this->uploadTheSameFile();
+        Storage::disk('local')->delete($component->get('tempFilePath'));
+
+        $component->call('processAgain')
+            ->assertSet('status', UploadState::Failed)
+            ->assertSet('tempFilePath', null)
+            ->assertSee('The file is no longer on the server. Please choose it again.')
+            ->assertSeeHtml('id="media-file"');
+        $this->assertDatabaseCount('media_processing_logs', 1);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function earlierRun(array $attributes = []): MediaProcessingLog
+    {
+        return MediaProcessingLog::factory()->livestream()->create([
+            'original_filename' => '2026-03-01 AM.mp4',
+            'status' => ProcessingStatus::Completed,
+            'file_hash' => hash('sha256', 'the same recording'),
+            'owner_user_id' => $this->admin->id,
+            ...$attributes,
+        ]);
+    }
+
+    /**
+     * @return Testable<MediaUpload>
+     */
+    private function uploadTheSameFile(): Testable
+    {
+        $this->actingAs($this->admin);
+
+        return Livewire::test(MediaUpload::class)
+            ->set('mediaType', 'audio')
+            ->set('mediaFile', UploadedFile::fake()->createWithContent('sermon.mp3', 'the same recording')->mimeType('audio/mpeg'))
+            ->call('uploadComplete');
     }
 
     #[Test]

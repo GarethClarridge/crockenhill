@@ -43,32 +43,7 @@ class MediaUploadAutoSubmitTest extends TestCase
         $this->actingAs($this->user);
 
         Livewire::test(MediaUpload::class)
-            ->assertSet('status', UploadState::Idle)
-            ->assertSet('uploadProgress', 0);
-    }
-
-    #[Test]
-    public function it_tracks_upload_progress(): void
-    {
-        $this->actingAs($this->user);
-
-        Livewire::test(MediaUpload::class)
-            ->set('mediaType', 'audio')
-            ->set('status', UploadState::Uploading)
-            ->call('updateUploadProgress', 50)
-            ->assertSet('uploadProgress', 50);
-    }
-
-    #[Test]
-    public function it_ignores_progress_updates_when_upload_is_not_active(): void
-    {
-        $this->actingAs($this->user);
-
-        Livewire::test(MediaUpload::class)
-            ->set('mediaType', 'audio')
-            ->set('status', UploadState::Processing)
-            ->call('updateUploadProgress', 50)
-            ->assertSet('uploadProgress', 0);
+            ->assertSet('status', UploadState::Idle);
     }
 
     #[Test]
@@ -79,10 +54,8 @@ class MediaUploadAutoSubmitTest extends TestCase
         Livewire::test(MediaUpload::class)
             ->set('mediaType', 'audio')
             ->set('status', UploadState::Uploading)
-            ->set('uploadProgress', 50)
             ->call('cancelUpload')
             ->assertSet('status', UploadState::Idle)
-            ->assertSet('uploadProgress', 0)
             ->assertSet('mediaFile', null)
             ->assertSet('statusMessageOverride', null);
     }
@@ -133,27 +106,12 @@ class MediaUploadAutoSubmitTest extends TestCase
         Livewire::test(MediaUpload::class)
             ->set('mediaType', 'audio')
             ->set('status', UploadState::Uploading)
-            ->set('uploadProgress', 75)
             ->set('tempFilePath', 'temp/livewire-upload/test.mp3')
             ->call('retryUpload')
             ->assertSet('status', UploadState::Idle)
-            ->assertSet('uploadProgress', 0)
             ->assertSet('tempFilePath', null)
             ->assertSet('mediaFile', null)
             ->assertSet('statusMessageOverride', null);
-    }
-
-    #[Test]
-    public function it_maintains_separate_upload_and_processing_progress(): void
-    {
-        $this->actingAs($this->user);
-
-        Livewire::test(MediaUpload::class)
-            ->set('mediaType', 'audio')
-            ->set('uploadProgress', 75)
-            ->set('progressPercentage', 25)
-            ->assertSet('uploadProgress', 75)
-            ->assertSet('progressPercentage', 25);
     }
 
     #[Test]
@@ -165,17 +123,5 @@ class MediaUploadAutoSubmitTest extends TestCase
             ->set('mediaType', 'audio')
             ->set('mediaType', 'video')
             ->assertSet('mediaFile', null);
-    }
-
-    #[Test]
-    public function it_updates_progress_with_realistic_values(): void
-    {
-        $this->actingAs($this->user);
-
-        Livewire::test(MediaUpload::class)
-            ->set('mediaType', 'livestream')
-            ->set('status', UploadState::Uploading)
-            ->call('updateUploadProgress', 75)
-            ->assertSet('uploadProgress', 75);
     }
 }

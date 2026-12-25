@@ -24,6 +24,11 @@ Multipart body: `file` (required). Video uploads may also send `auto_trim` (bool
 `video_processing_mode` — both are **prohibited** for other types (`ProcessMediaRequest` /
 `VideoProcessingOptions::validationRules()`).
 
+A file is recognised by its SHA-256. If a run that is under way, completed or waiting for review
+already has it, nothing is started: the `202` names that run and carries `existing_run: true`. Send
+`process_again` (bool) to process the file anyway. Runs with no stored `file_hash`, which is most
+older ones, are not recognised.
+
 Validation limits (from `config/media-processing.php`):
 
 | Type | Max size | Extensions |
