@@ -62,6 +62,7 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Livewire\Livewire;
 use RuntimeException;
+use Sentry\Laravel\ServiceProvider as SentryServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -121,6 +122,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(HistoricImportMutationFreeze::class);
 
         $this->registerDeterministicFakerForVisualRegression();
+        $this->registerErrorTracking();
 
         if ($this->app->runningInConsole()) {
             WorkerCode::recordBoot(RepositoryCommit::current());
@@ -128,6 +130,17 @@ class AppServiceProvider extends ServiceProvider
             if (WorkerCode::isQueueWorker()) {
                 WorkerCode::recordBootRevision(CodeRevision::compute(base_path()));
             }
+        }
+    }
+
+    /**
+     * Load Sentry only where it has a key. composer.json stops Laravel discovering the package, so
+     * everywhere else none of it runs, and its performance tracing is never loaded at all.
+     */
+    private function registerErrorTracking(): void
+    {
+        if (filled(config('sentry.dsn'))) {
+            $this->app->register(SentryServiceProvider::class);
         }
     }
 
