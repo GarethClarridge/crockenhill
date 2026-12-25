@@ -215,7 +215,7 @@ class TranscribeAudioTest extends TestCase
             'source_file_path' => null,
         ]);
 
-        $mockService = $this->createMock(TranscriptionServiceInterface::class);
+        $mockService = $this->createStub(TranscriptionServiceInterface::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('error')->atLeast()->once();

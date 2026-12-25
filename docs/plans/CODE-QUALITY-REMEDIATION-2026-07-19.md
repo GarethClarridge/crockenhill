@@ -19,12 +19,12 @@
 >
 > **Recommended delivery:** WP2's fail-closed bindings/signature/config fixes plus WP6.2 first;
 > WP3 and approved WP4 slices independently; level-9 sessions next; dependency refreshes in their
-> own maintenance PR, never mixed with behavioural remediation. WP4a was
-> approved on 24 December 2026; do it after [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508).
+> own maintenance PR, never mixed with behavioural remediation. WP4a is
+> done (25 December 2026, #1428).
 
 > **WP2 and WP6 are DONE (2026-12-24, #1427), except `podcast.enabled` in WP2.3, which waits for
-> Q3, and WP2.8, which WP1 owns.** The 2026-08-12 reconciliation above predates this. Next: WP3, the
-> approved WP4 slices and WP7 (#1428).
+> Q3, and WP2.8, which WP1 owns.** The 2026-08-12 reconciliation above predates this. Next: the
+> last two files of WP3, the approved WP4 slices and WP7 (#1428).
 
 > **WP2.1 and WP6.1 are DONE (2026-07-24).** The `#[Computed]` call-syntax bug is fixed and guarded
 > by a regression test that was proven to fail against the old code. See the completion notes in
@@ -60,12 +60,12 @@
 |---|---|---|---|
 | WP1 | Routine dependency refresh (includes medialibrary and the former WP2.8 list; no security emergency) | mechanical | dependency-change approval/review |
 | WP2 | **DONE 2026-12-24, except `podcast.enabled` (Q3).** Mechanical sweep: computed-property fix (2.1 DONE 2026-07-24), provider bindings, dead config, small idiom residue (F6.1, F2.3, F3.3, F2.6, F2.7, F2.2, F1.3, F5.3) | mechanical | — |
-| WP3 | PHPUnit mock-notice sweep, 124 sites (F4.2) | mechanical, wide | — |
+| WP3 | **DONE 2026-12-25, except two test files (see WP3).** PHPUnit mock-notice sweep (F4.2) | mechanical, wide | — |
 | WP4 | Judgment items: laravel-data removal, Eloquent strict-mode survey, test-env branch inversion, thumbnail test speed, js-yaml override, `validationRules()` relocation (F2.4, F6.2, F2.5, F4.3, F5.2, F2.2a) | design | per-item, see below |
 | WP5 | **Removed from this plan** — historic readiness G9/WP10 owns one-shot retirement | external | historic G9 |
 | WP6 | **DONE 2026-12-24.** Regression nets: query-count assertions (6.1 DONE 2026-07-24) + computed-call structural test (F6.1 guard, §5 opportunity) | mechanical | WP2 item 1 |
 | WP7 | PHPStan level-9 ratchet in clustered sessions (F1.1, F1.3 completion) | design | Q4 blocks only final config flip |
-| WP8 | Dead-code detector: one trial, then keep or drop ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517); added 2026-12-24) | trial | [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508)–[#1512](https://github.com/GarethClarridge/crockenhill/issues/1512) |
+| WP8 | Dead-code detector: one trial, then keep or drop ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517); added 2026-12-24) | trial | **Run 2026-12-25, nothing deleted.** Waits for the maintainer's decision |
 
 WP2+WP6 as one PR stack; WP3 and WP4 items independently as answers/approvals arrive; WP7 can
 start after that stack; WP1 is a separate maintenance PR and need not block the quality fixes.
@@ -245,6 +245,12 @@ Owned by WP1. Do not create a second lockfile PR from this section.
 
 ## WP3 — PHPUnit mock-notice sweep (F4.2)
 
+> **Status (2026-12-25, #1428):** 195 tests gave the notice; 19 still do, in two files. No opt-out
+> attribute was used. `tests/Feature/Api/MediaUploadTest.php` (8) waits for the upload work in
+> progress. `tests/Feature/Services/LegacySermonImporterTest.php` (11) is on the do-not-invest list
+> and goes when the importer does. After both, `failOnPhpunitNotice="true"` in `phpunit.xml` would
+> make the suite fail on a new one.
+
 124 PHPUnit 13 "mock without expectations" notices. Enumerate per directory (compact mode hides
 them): `vendor/bin/sail php vendor/bin/phpunit tests/<dir> --display-all-issues --no-progress`
 for `tests/Unit`, `tests/Integration`, `tests/Feature` (the last is large — run per subfolder if
@@ -267,10 +273,11 @@ Acceptance: full-suite notice count reported in the PR (target ≤ a handful of 
 
 ## WP4 — Judgment items (independent; each its own small PR)
 
-### 4a. Drop `spatie/laravel-data` (F2.4) — **approved 24 December 2026; after [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508)**
+### 4a. Drop `spatie/laravel-data` (F2.4) — **DONE 25 December 2026 ([#1428](https://github.com/GarethClarridge/crockenhill/issues/1428))**
 
 On 24 December there were nine classes: the eight below and `SongTitleHygieneReport`. [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508) deleted one of
-them, `SpeakerMatchResult`, on 25 December. [#1428](https://github.com/GarethClarridge/crockenhill/issues/1428) names a use of `toArray()` that searching for the class name misses.
+them, `SpeakerMatchResult`, on 25 December. [#1428](https://github.com/GarethClarridge/crockenhill/issues/1428) names a use of `toArray()` that searching for the class name misses;
+[#1509](https://github.com/GarethClarridge/crockenhill/issues/1509) deleted it. Only `SermonAnalysis` still needed its own `toArray()`.
 
 Evidence (July): 8/56 `app/Data/` classes extend `Spatie\LaravelData\Data` (`SermonAnalysis`,
 `SongTitleMatch`, `LivestreamSegment`, `LivestreamProcessingResult`, `SpeakerMatchResult`,
@@ -408,7 +415,7 @@ Tracked in [#1517](https://github.com/GarethClarridge/crockenhill/issues/1517). 
 
 `shipmonk/dead-code-detector` (1.6.1 that day) is a PHPStan extension that lists methods, constants and
 properties nothing uses. Laravel and Livewire support comes from `amarucci/phpstan-laravel-deadcode` (0.3.0: one
-author, four releases), so read its source before installing it. Neither has been run on this code.
+author, four releases), so read its source before installing it.
 
 1. Wait for [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508)–[#1512](https://github.com/GarethClarridge/crockenhill/issues/1512), which already list much of what it would find.
 2. Install both as development packages on a branch, outside an import round or re-cut batch. Run them from a
@@ -417,6 +424,27 @@ author, four releases), so read its source before installing it. Neither has bee
    Before deleting a method, look for uses in Blade, config, queue payloads and scheduled commands.
 4. Record the counts here. Keep the check only if the false alarms can be excluded by a few general rules, not
    a baseline: `phpstan-baseline.neon` stays empty. Otherwise remove both packages.
+
+**Result, 25 December 2026.** Both packages were run on a throwaway copy of the code, so neither was ever in this
+repository's `composer.json`. The add-on's source was read first: it only reads files, and runs nothing when installed.
+
+The run covered the app, routes, config, database, scripts and tests, and reported anything used only by tests. It gave
+339 findings. 42 are import or detector-evaluation tools, left out. That leaves 297, too many to be the small job
+agreed, so **nothing was deleted**. They were sorted by kind, not checked one by one:
+
+| Findings | What they are |
+|---|---|
+| 116 | False alarms of four kinds: `$tries`, `$timeout` and similar on queued jobs (46), Livewire form classes, which the add-on doesn't read (30), factory methods that tests use (38), and `$implicit` on validation rules (2) |
+| 55 | Probably real: the name appears nowhere else in the app, templates, JavaScript, routes, config or scripts. 34 are still used by tests, and at least three of those are test controls on mock services, so should stay |
+| 126 | Not judged. Includes unused factory and test helpers (26), `validationRules()` methods that only tests call (10), and at least one false alarm: `MediaUpload::checkProcessingStatus()` is called from JavaScript |
+
+**Time:** the normal check took 30 and 52 seconds in two runs on a shared machine. Adding the detector to it cost 7 to 9
+seconds, but then gave 694 findings, 356 of them constructors that Laravel calls. The run used above includes
+the tests, which removes those, and takes about 1 minute 45 seconds as a separate step.
+
+**Recommendation: don't keep it on every pull request.** General rules could remove most of the 116, but not the
+single cases like the JavaScript one, and those would need a list of exceptions. It does find real leftovers, so it is
+worth running by hand once in a while. The next step, if wanted, is to check the 55. **The maintainer decides both.**
 
 ## Closure
 

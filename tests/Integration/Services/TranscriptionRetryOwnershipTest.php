@@ -125,7 +125,7 @@ class TranscriptionRetryOwnershipTest extends TestCase
             'sermon_id' => $sermon->id,
         ]);
 
-        $mockService = $this->createMock(TranscriptionServiceInterface::class);
+        $mockService = $this->createStub(TranscriptionServiceInterface::class);
         $mockService->method('transcribe')
             ->willThrowException(new NonRetryableTranscriptionException('Payload too large'));
         $mockService->method('cleanupOnFailure');
@@ -151,7 +151,7 @@ class TranscriptionRetryOwnershipTest extends TestCase
             'source_file_path' => 'sermons/audio/test.mp3',
         ]);
 
-        $mockService = $this->createMock(TranscriptionServiceInterface::class);
+        $mockService = $this->createStub(TranscriptionServiceInterface::class);
         $mockService->method('transcribe')
             ->willThrowException(new TranscriptionException('Rate limit'));
 

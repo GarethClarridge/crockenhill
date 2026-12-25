@@ -134,7 +134,7 @@ class ExtractSermonTest extends TestCase
         ]);
         $video = [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]];
         $mp3 = [['start_time' => 300.0, 'end_time' => 990.0], ['start_time' => 1020.0, 'end_time' => 2100.0]];
-        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver = $this->createStub(SermonExtractionPlanResolver::class);
         $resolver->method('resolve')->willReturn([
             'mode' => 'concat_spans', 'source' => 'service_sections', 'segments' => $video, 'audio_segments' => $mp3,
             'metadata' => ['requires_review' => false, 'reason' => null, 'strategy' => 'identified_sections'],
@@ -217,7 +217,7 @@ class ExtractSermonTest extends TestCase
         ]);
         $video = [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]];
         $mp3 = [['start_time' => 300.0, 'end_time' => 990.0], ['start_time' => 1020.0, 'end_time' => 2100.0]];
-        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver = $this->createStub(SermonExtractionPlanResolver::class);
         $resolver->method('resolve')->willReturn([
             'mode' => 'concat_spans', 'source' => 'service_sections', 'segments' => $video, 'audio_segments' => $mp3,
             'metadata' => ['requires_review' => false, 'reason' => null, 'strategy' => 'identified_sections'],
@@ -293,7 +293,7 @@ class ExtractSermonTest extends TestCase
             'media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Sermon,
             'start_time' => 300.0, 'end_time' => 2100.0, 'duration' => 1800.0, 'needs_manual_review' => false,
         ]);
-        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver = $this->createStub(SermonExtractionPlanResolver::class);
         $resolver->method('resolve')->willReturn([
             'mode' => 'concat_spans', 'source' => 'service_sections',
             'segments' => [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]],
@@ -360,14 +360,14 @@ class ExtractSermonTest extends TestCase
             'media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Sermon,
             'start_time' => 300.0, 'end_time' => 2100.0, 'duration' => 1800.0, 'needs_manual_review' => false,
         ]);
-        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver = $this->createStub(SermonExtractionPlanResolver::class);
         $resolver->method('resolve')->willReturn([
             'mode' => 'concat_spans', 'source' => 'service_sections',
             'segments' => [['start_time' => 300.0, 'end_time' => 2100.0]],
             'audio_segments' => null,
             'metadata' => ['requires_review' => false, 'reason' => null, 'strategy' => 'identified_sections'],
         ]);
-        $extractor = $this->createMock(VideoExtractionService::class);
+        $extractor = $this->createStub(VideoExtractionService::class);
         // The chooser banks a window's transcript while the cut is made, through a model of its own.
         $extractor->method('extractMedia')->willReturnCallback(function () use ($log): ExtractedMedia {
             app(ServiceArtifactStorage::class)->putJson($log->processing_id, 'speech-check-banked-during-the-cut', ['text' => 'grace and peace']);
@@ -405,7 +405,7 @@ class ExtractSermonTest extends TestCase
             'media_processing_log_id' => $log->id, 'section_type' => ServiceSectionType::Sermon,
             'start_time' => 300.0, 'end_time' => 2100.0, 'duration' => 1800.0, 'needs_manual_review' => false,
         ]);
-        $resolver = $this->createMock(SermonExtractionPlanResolver::class);
+        $resolver = $this->createStub(SermonExtractionPlanResolver::class);
         $resolver->method('resolve')->willReturn([
             'mode' => 'concat_spans', 'source' => 'service_sections',
             'segments' => [['start_time' => 300.0, 'end_time' => 1000.0], ['start_time' => 1000.0, 'end_time' => 2100.0]],

@@ -7,31 +7,22 @@ namespace App\Data;
 use App\Enums\SermonService;
 use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
-use Spatie\LaravelData\Attributes\Validation\Max;
-use Spatie\LaravelData\Attributes\Validation\Required;
-use Spatie\LaravelData\Data;
 
-class SermonMetadata extends Data
+final readonly class SermonMetadata
 {
     public function __construct(
-        #[Required]
-        public readonly Carbon $date,
+        public Carbon $date,
 
-        #[Required]
-        public readonly SermonService $service,
+        public SermonService $service,
 
-        #[Required]
-        #[Max(255)]
-        public readonly string $filename,
+        public string $filename,
 
-        #[Required]
-        #[Max(255)]
-        public readonly string $originalName,
+        public string $originalName,
 
-        public readonly ?float $duration = null,
-        public readonly ?int $bitrate = null,
-        public readonly ?string $format = null,
-        public readonly ?int $filesize = null,
+        public ?float $duration = null,
+        public ?int $bitrate = null,
+        public ?string $format = null,
+        public ?int $filesize = null,
     ) {}
 
     /**

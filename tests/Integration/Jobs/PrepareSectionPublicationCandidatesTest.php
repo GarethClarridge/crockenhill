@@ -1621,7 +1621,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
         $expectedAudioPath = 'section-publications/'.$section->id.'-0123456789abcdef/'.$processingLog->processing_id.'_section_'.$section->id.'.mp3';
         Storage::disk('local')->put($expectedAudioPath, 'fresh-section-audio');
 
-        $videoExtractor = $this->createMock(VideoExtractionService::class);
+        $videoExtractor = $this->createStub(VideoExtractionService::class);
         $videoExtractor->method('extractMedia')->willReturn(new ExtractedMedia('temp/section-video.mp4', 'temp/section-audio.mp3'));
         $videoExtractor->method('storePublicAudio')->willReturn([
             'audio_path' => $expectedAudioPath,
@@ -1970,7 +1970,7 @@ class PrepareSectionPublicationCandidatesTest extends TestCase
 
     private function prepareInChain(PrepareSectionPublicationCandidates $job): void
     {
-        $videoExtractor = $this->createMock(VideoExtractionService::class);
+        $videoExtractor = $this->createStub(VideoExtractionService::class);
         $videoExtractor->method('extractMedia')->willReturn(new ExtractedMedia('temp/section-video.mp4', 'temp/section-audio.mp3'));
 
         $job->handle(

@@ -148,7 +148,7 @@ class AssessSermonVideoQualityTest extends TestCase
         $log->markAsReExtraction();
         app(RecordedVideoOutput::class)->record($log, 'sermon', 'historic_staging', $path, app(RecordedVideoOutput::class)->provenance($log));
         $observed = null;
-        $service = $this->createMock(SermonVideoQualityAssessmentService::class);
+        $service = $this->createStub(SermonVideoQualityAssessmentService::class);
         $service->method('assessAndRetainLocalPath')->willReturnCallback(function ($sermon, $videoPath, $disk) use (&$observed): array {
             $observed = Storage::disk($disk)->get($videoPath);
 
@@ -179,7 +179,7 @@ class AssessSermonVideoQualityTest extends TestCase
         ]);
         $this->recordAssessmentOutput($sermon, $owningRun);
 
-        $service = $this->createMock(SermonVideoQualityAssessmentService::class);
+        $service = $this->createStub(SermonVideoQualityAssessmentService::class);
         $service->method('assessAndRetainLocalPath')->willReturn([
             'result' => new SermonVideoQualityAssessmentResult(
                 status: SermonVideoQualityStatus::Rejected,
@@ -221,7 +221,7 @@ class AssessSermonVideoQualityTest extends TestCase
         ]);
         $this->recordAssessmentOutput($sermon, $owningRun);
 
-        $service = $this->createMock(SermonVideoQualityAssessmentService::class);
+        $service = $this->createStub(SermonVideoQualityAssessmentService::class);
         $service->method('assessAndRetainLocalPath')->willReturn([
             'result' => $this->approvedResult(),
             'localVideoPath' => null,
@@ -283,7 +283,7 @@ class AssessSermonVideoQualityTest extends TestCase
         $sermon = Sermon::factory()->create(['video_file_path' => 'sermons/video.mp4']);
         $this->recordAssessmentOutput($sermon);
 
-        $service = $this->createMock(SermonVideoQualityAssessmentService::class);
+        $service = $this->createStub(SermonVideoQualityAssessmentService::class);
         $service->method('assessAndRetainLocalPath')->willThrowException(new \RuntimeException('boom'));
 
         $frameExtractionService = $this->createStub(FrameExtractionService::class);
@@ -428,7 +428,7 @@ class AssessSermonVideoQualityTest extends TestCase
             'video_quality_assessed_at' => now()->subMonth(),
         ]);
 
-        $service = $this->createMock(SermonVideoQualityAssessmentService::class);
+        $service = $this->createStub(SermonVideoQualityAssessmentService::class);
         $this->recordAssessmentOutput($sermon);
         $service->method('assessAndRetainLocalPath')->willReturn([
             'result' => SermonVideoQualityAssessmentResult::failed('missing_video_file'),
@@ -455,7 +455,7 @@ class AssessSermonVideoQualityTest extends TestCase
             'video_quality_reason' => null,
         ]);
 
-        $service = $this->createMock(SermonVideoQualityAssessmentService::class);
+        $service = $this->createStub(SermonVideoQualityAssessmentService::class);
         $this->recordAssessmentOutput($sermon);
         $service->method('assessAndRetainLocalPath')->willReturn([
             'result' => SermonVideoQualityAssessmentResult::failed('missing_video_file'),

@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace App\Data;
 
-use Spatie\LaravelData\Data;
-
-class SongTitleMatch extends Data
+final readonly class SongTitleMatch
 {
     public const TYPE_EXACT = 'exact';
 
@@ -31,8 +29,8 @@ class SongTitleMatch extends Data
     public const TYPE_FUZZY = 'fuzzy';
 
     public function __construct(
-        public readonly int $songId,
-        public readonly string $matchType,
-        public readonly float $confidence = 1.0,
+        public int $songId,
+        public string $matchType,
+        public float $confidence = 1.0,
     ) {}
 }

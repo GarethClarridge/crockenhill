@@ -60,7 +60,7 @@ class SubmitToProcessingTest extends TestCase
             'audio_file_path' => null,
         ]);
 
-        $mockCreationService = $this->createMock(SermonCreationService::class);
+        $mockCreationService = $this->createStub(SermonCreationService::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('error')->atLeast()->once();
@@ -82,7 +82,7 @@ class SubmitToProcessingTest extends TestCase
             'audio_file_path' => 'sermons/audio/missing-file.mp3',
         ]);
 
-        $mockCreationService = $this->createMock(SermonCreationService::class);
+        $mockCreationService = $this->createStub(SermonCreationService::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('error')->atLeast()->once();

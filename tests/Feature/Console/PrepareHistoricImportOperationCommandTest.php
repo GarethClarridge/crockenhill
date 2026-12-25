@@ -21,7 +21,7 @@ class PrepareHistoricImportOperationCommandTest extends TestCase
     {
         $target = app(HistoricImportTargetFingerprint::class)->hash();
         $runtimeFingerprint = str_repeat('d', 64);
-        $runtime = $this->createMock(HistoricImportRuntimePreflight::class);
+        $runtime = $this->createStub(HistoricImportRuntimePreflight::class);
         $runtime->method('fingerprint')->willReturn($runtimeFingerprint);
         $this->app->instance(HistoricImportRuntimePreflight::class, $runtime);
         $runtimePath = tempnam(sys_get_temp_dir(), 'historic-runtime-evidence-');
