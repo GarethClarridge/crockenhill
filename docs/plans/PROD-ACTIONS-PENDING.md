@@ -613,6 +613,36 @@ dc exec -T -u www app php artisan sermons:fix-title-ordinals --apply
 
 ---
 
+## 18. Switch on error alerts ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432))
+
+**Status:** not started. The code sends nothing until this is done · **Urgency:** next. Nobody is told of an error today
+
+1. **Operator only.** Create an account at sentry.io. Choose the **European Union** as the data storage
+   location: it cannot be changed later. Create a project for **Laravel**, and an alert that emails you
+   about each new issue. In the project's Security & Privacy settings, turn on "Prevent Storing of IP
+   Addresses".
+2. Copy the project's DSN, its address for reports. An EU one contains `.de.sentry.io`. Add it to
+   `/srv/crockenhill/.env.production`, and nowhere else:
+
+   ```
+   SENTRY_LARAVEL_DSN=
+   ```
+
+3. Recreate the app container and rebuild the cached settings, as in steps 2 and 3 of
+   [action 15](#15-get-the-live-site-sending-email-again-1437).
+4. Send a test error. Do not use `sentry:test`: it skips the site's privacy filter.
+
+   ```bash
+   dc exec -T -u www app php artisan tinker --execute 'report(new RuntimeException("Testing error alerts"));'
+   ```
+
+**Verify:** the email arrives. In Sentry, the error names the release in `releases/running.env`, says "The
+full message is in the site's log" and shows no message, user or address.
+
+**To switch it off,** empty the value and repeat step 3.
+
+---
+
 ## Not on this list
 
 The old Resemblyzer profiles are not re-enrolled: the ECAPA library (item 9) replaced them.

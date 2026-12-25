@@ -1,9 +1,14 @@
 # Application error tracking — Sentry Cloud (EU region)
 
-> **Status (2026-12-24): dependency approved, not started ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432), `P2`).** The maintainer agreed to add
-> `sentry/sentry-laravel` on 24 December 2026. The EU account and project are still to be created, by the
-> maintainer. Resolve the current stable compatible version at implementation time: that day it was 4.32.0,
-> which supports Laravel 13, and 5.0 was a release candidate.
+> **Status (2026-12-25): Delivery 1 is built ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432), `P2`)** with `sentry/sentry-laravel` 4.32.0. It sends
+> nothing until the maintainer creates the EU account and adds its key:
+> [production action 18](PROD-ACTIONS-PENDING.md#18-switch-on-error-alerts-1432). Delivery 2 waits for [#1431](https://github.com/GarethClarridge/crockenhill/issues/1431).
+>
+> **Built differently from the steps below.** An alert is a new event made of allowed items, not a scrubbed
+> one (`App\Services\Monitoring\ErrorReport`), so it has no address, query string or free-text message. Only
+> `APP_ENV=production` reads the key, so there is no `SENTRY_ENVIRONMENT`, and the release is always
+> `APP_RELEASE_IDENTIFIER`, with no `SENTRY_RELEASE`. The refused email goes straight to Sentry rather than
+> through `report()`, and repeats of one exception are dropped there, so the site's log is unchanged.
 >
 > **Laravel Nightwatch was considered and not chosen.** It offers EU storage and a free plan, but it records
 > requests, queries and jobs as well as errors, which is more visitor data than this needs, and its agent
