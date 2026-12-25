@@ -51,8 +51,6 @@ class BackfillChurchServiceConvergenceCommand extends Command
             'shadow_only' => $shadowOnly,
             'summary' => [
                 'services' => count($services),
-                'expected_proposals' => collect($services)->sum('expected_proposals'),
-                'normalized_proposals' => collect($services)->sum('normalized_proposals'),
                 'expected_assertions' => collect($services)->sum('expected_assertions'),
                 'normalized_assertions' => collect($services)->sum('normalized_assertions'),
                 'duplicate_source_records' => collect($services)->sum('duplicate_source_records'),
@@ -63,7 +61,6 @@ class BackfillChurchServiceConvergenceCommand extends Command
             'services' => $services,
         ];
         $report['gates'] = [
-            'pending_proposals_preserved' => $report['summary']['expected_proposals'] === $report['summary']['normalized_proposals'],
             'source_assertions_preserved' => $report['summary']['expected_assertions'] === $report['summary']['normalized_assertions'],
             'no_duplicate_source_records' => $report['summary']['duplicate_source_records'] === 0,
             'all_differences_explained' => collect($services)
@@ -78,10 +75,8 @@ class BackfillChurchServiceConvergenceCommand extends Command
         $this->comment("Processed {$report['summary']['services']} church services.");
         $this->comment("Parity report: storage/app/{$reportPath}");
         $this->table(
-            ['Expected proposals', 'Normalized proposals', 'Expected assertions', 'Normalized assertions', 'Duplicates', 'Differences'],
+            ['Expected assertions', 'Normalized assertions', 'Duplicates', 'Differences'],
             [[
-                $report['summary']['expected_proposals'],
-                $report['summary']['normalized_proposals'],
                 $report['summary']['expected_assertions'],
                 $report['summary']['normalized_assertions'],
                 $report['summary']['duplicate_source_records'],

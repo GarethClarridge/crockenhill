@@ -94,36 +94,6 @@ class ListChurchServicesTest extends TestCase
     }
 
     #[Test]
-    public function list_component_rolls_pending_merge_into_the_needs_review_chip(): void
-    {
-        $this->actingAs($this->admin);
-
-        $this->churchServiceScenario()
-            ->livestream()
-            ->state([
-                'date' => '2026-03-23',
-                'service' => SermonService::Morning,
-                'needs_review' => true,
-                'pending_structure_merge_source' => 'UPLOAD',
-                'import_metadata' => [
-                    'pending_structure_merge' => [
-                        'created_at' => now()->toIso8601String(),
-                        'confidence' => ['current' => 'high', 'incoming' => 'high'],
-                        'conflicts' => [],
-                        'proposed_items' => [],
-                        'classification' => ['auto_merge' => [], 'review_required' => [], 'unmatched_incoming' => []],
-                    ],
-                ],
-            ])
-            ->create();
-
-        // needs_review flag + pending merge = 2 attention items rolled up
-        Livewire::test(ListChurchServices::class)
-            ->assertSee('Needs review (2)')
-            ->assertSee('1 plan conflict to resolve · 1 service needs checking');
-    }
-
-    #[Test]
     public function hub_shows_rollup_status_chips_for_services_without_runs(): void
     {
         $this->actingAs($this->admin);

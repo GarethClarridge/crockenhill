@@ -48,9 +48,6 @@ class CleanupReviewQueueNoiseCommandTest extends TestCase
                 'review_triggers' => ['ambiguous_sermon_detection'],
             ],
         ]);
-        $withPendingMerge = $this->bulkImportService([
-            'pending_structure_merge_source' => 'email',
-        ]);
         $reopened = $this->bulkImportService([
             'review_state' => ChurchServiceReviewState::Reopened,
             'manual_reviewed_at' => '2026-05-08 08:00:00',
@@ -80,7 +77,7 @@ class CleanupReviewQueueNoiseCommandTest extends TestCase
 
         $this->assertFalse($eligible->fresh()->needs_review);
 
-        foreach ([$withTrigger, $withPendingMerge, $reopened, $wrongDate, $wrongConfidence, $withFlaggedSection] as $preserved) {
+        foreach ([$withTrigger, $reopened, $wrongDate, $wrongConfidence, $withFlaggedSection] as $preserved) {
             $this->assertTrue($preserved->fresh()->needs_review, "Service {$preserved->id} should remain flagged.");
         }
     }
@@ -236,7 +233,6 @@ class CleanupReviewQueueNoiseCommandTest extends TestCase
         return ChurchService::factory()->create(array_replace([
             'source' => 'openlp',
             'needs_review' => true,
-            'pending_structure_merge_source' => null,
             'import_metadata' => ['confidence_score' => 0.5],
             'created_at' => '2026-05-08 09:00:00',
             'updated_at' => '2026-05-08 09:00:00',

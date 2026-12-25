@@ -324,7 +324,7 @@ class ShowChurchService extends Component
             }
             $checks += $publications;
         }
-        if ($this->churchService->needs_review || $this->churchService->pending_structure_merge_source !== null) {
+        if ($this->churchService->needs_review) {
             $checks['service'] = ['question' => 'Does the plan reflect what happened?'];
         }
 

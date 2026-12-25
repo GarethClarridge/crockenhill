@@ -164,10 +164,6 @@ class CleanupReviewQueueNoiseCommand extends Command
             return false;
         }
 
-        if ($service->pending_structure_merge_source !== null) {
-            return false;
-        }
-
         if ($service->review_state === ChurchServiceReviewState::Reopened) {
             return false;
         }
