@@ -105,7 +105,7 @@ class CreateSermonRecordTest extends TestCase
         $mockLogger->expects($this->once())
             ->method('logError');
 
-        $mockCreationService = $this->createMock(SermonCreationService::class);
+        $mockCreationService = $this->createStub(SermonCreationService::class);
 
         Log::shouldReceive('info')->zeroOrMoreTimes();
         Log::shouldReceive('error')->zeroOrMoreTimes();
@@ -142,7 +142,7 @@ class CreateSermonRecordTest extends TestCase
             'current_step' => 'cancelled',
         ]);
 
-        $mockLogger = $this->createMock(SermonProcessingLogger::class);
+        $mockLogger = $this->createStub(SermonProcessingLogger::class);
         $mockCreationService = $this->createMock(SermonCreationService::class);
 
         // The job checks isCancelled() which checks if status contains 'cancel'
@@ -262,7 +262,7 @@ class CreateSermonRecordTest extends TestCase
 
         $createdSermon = Sermon::factory()->create();
 
-        $mockLogger = $this->createMock(SermonProcessingLogger::class);
+        $mockLogger = $this->createStub(SermonProcessingLogger::class);
         $mockLogger->method('logProcessingStep');
 
         $mockCreationService = $this->createMock(SermonCreationService::class);

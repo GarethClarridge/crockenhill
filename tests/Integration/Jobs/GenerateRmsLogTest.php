@@ -41,7 +41,7 @@ class GenerateRmsLogTest extends TestCase
             'file_size' => 1024,
         ]);
 
-        $mockService = $this->createMock(VideoSegmentationService::class);
+        $mockService = $this->createStub(VideoSegmentationService::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('warning')->atLeast()->once(); // For file waiting attempts

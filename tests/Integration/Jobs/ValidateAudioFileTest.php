@@ -67,7 +67,7 @@ class ValidateAudioFileTest extends TestCase
             'stored_file_path' => null,
         ]);
 
-        $mockExtractor = $this->createMock(AudioExtractionService::class);
+        $mockExtractor = $this->createStub(AudioExtractionService::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('error')->once();
@@ -91,7 +91,7 @@ class ValidateAudioFileTest extends TestCase
             'original_filename' => 'test.mp3',
         ]);
 
-        $mockExtractor = $this->createMock(AudioExtractionService::class);
+        $mockExtractor = $this->createStub(AudioExtractionService::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('error')->once();
@@ -203,7 +203,7 @@ class ValidateAudioFileTest extends TestCase
             'original_filename' => 'missing.mp3',
         ]);
 
-        $mockExtractor = $this->createMock(AudioExtractionService::class);
+        $mockExtractor = $this->createStub(AudioExtractionService::class);
 
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('error')->once();
