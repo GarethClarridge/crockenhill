@@ -53,7 +53,7 @@ disagrees. To change a version, change the table and the files together.
 | Node | 26 | The live image's build, and GitHub's tests |
 | Node, local development | 22 | Sail |
 | Composer | 2 | The live image's build, and GitHub's tests |
-| Playwright | 1.66.0 | The npm package and the container it runs in, which must match exactly |
+| Playwright | 1.66.1 | The npm package and the container it runs in, which must match exactly |
 | MySQL client | 8.4 | The live image: `mysqldump` for backups, and `mysql` |
 | MySQL server | 8.0 | The live site, GitHub's tests and Sail |
 

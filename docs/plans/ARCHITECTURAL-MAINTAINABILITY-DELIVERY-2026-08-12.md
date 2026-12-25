@@ -696,7 +696,7 @@ From reading the code. Only the retry steps and the time limit were tested. Use 
 | Jobs mark a run as failed between their own attempts, so a retry can start a second chain beside the first. | [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) |
 | Many jobs save the whole `processing_metadata` column from an old copy, which can undo another job's change. | [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) |
 | `VideoExtractionService::runFfmpeg()` uses `exec()`, so its time limit cannot stop a stuck encode. This breaks invariant 3. | [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) |
-| For weekly runs nothing waits for the sermon video to be stored, a failed run deletes its recording, and a silent recording ends as Completed. | [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504), before weekly restarts |
+| For weekly runs nothing waited for the sermon video to be stored, a failed run deleted its recording, and a silent recording ended as Completed. | Fixed by [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) |
 | A service with no sermon never gets clips of its songs and talks. Run 978 is a real example of the G12 concern above. | [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505), before the re-cut batch |
 
 [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) and [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505) do not wait for AM8's gate. Both change shared code for every run, as invariant 12 asks.

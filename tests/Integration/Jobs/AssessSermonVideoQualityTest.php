@@ -73,7 +73,7 @@ class AssessSermonVideoQualityTest extends TestCase
         $jobs = app(ProcessingPipelineBuilder::class)->buildLivestreamPostReviewChainJobs($log);
         $assessment = collect($jobs)->first(fn ($job): bool => $job instanceof AssessSermonVideoQuality);
 
-        Bus::chain([new StoreSermonVideo($log, $sermon->id), $assessment])->dispatch();
+        Bus::chain([new StoreSermonVideo($log), $assessment])->dispatch();
 
         $this->assertFalse($log->refresh()->isReExtraction());
         $this->assertTrue($log->permitsPromotionVideoReplacement());

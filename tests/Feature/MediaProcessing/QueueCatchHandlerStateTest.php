@@ -288,14 +288,8 @@ class QueueCatchHandlerStateTest extends TestCase
                 'file_size' => 50000,
                 'mime_type' => 'video/mp4',
             ]);
-        $storageService->expects($this->once())
-            ->method('cleanupTemporaryFiles')
-            ->with([
-                'livestreams/source.mp4',
-                'livestreams/segment.mp4',
-                'livestreams/audio.mp3',
-                'livestreams/temp.mp4',
-            ]);
+        $storageService->expects($this->never())
+            ->method('cleanupTemporaryFiles');
 
         $segmentationService = $this->createMock(VideoSegmentationService::class);
         $segmentationService->expects($this->once())
@@ -326,7 +320,6 @@ class QueueCatchHandlerStateTest extends TestCase
             ->method('initiateProcessing')
             ->willReturn($processingLog);
 
-        // Bind the storage mock so the orchestrator/failure handler cleanup path uses it.
         $this->app->instance(VideoStorageService::class, $storageService);
         $this->app->instance(ProcessingPipelineBuilder::class, $pipelineBuilder);
         $this->app->forgetInstance(ProcessingRunFailureHandler::class);

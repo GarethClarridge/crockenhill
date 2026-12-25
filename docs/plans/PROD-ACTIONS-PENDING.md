@@ -380,6 +380,42 @@ recorded here: check step 1 on the server.
    dc exec -T -u root app chown -R www:www "$private/historic-convergence" "$private/historic-import"
    ```
 
+### For a batch that replaces a pipeline-made sermon
+
+Do this on your own computer while preparing the batch. The agreed wording for the 36 such sermons is in
+`storage/scratch/overnight-20261223/list36/corrections.json`. No command reads that file. The binding takes
+corrections from its mapping, one entry per run:
+
+1. For each sermon in this batch that has an agreed correction, put it in that run's entry. Only `title`,
+   `service`, `reference`, `series`, `summary` and `meta_description` can be corrected. Entries that only repeat the
+   website's series can be left out.
+
+   ```json
+   [
+     {"processing_key": "<run>", "target_sermon_id": 730, "corrections": {"title": "<agreed title>", "series": "<agreed series>"}},
+     {"processing_key": "<run>", "target_sermon_id": 733}
+   ]
+   ```
+
+2. Bind, with a census taken from production for this batch, then export Bundle B against the bound file.
+
+   ```bash
+   vendor/bin/sail artisan historic-import:bind-production-sermons --bundle=<bundle A> \
+     --census=<census.jsonl> --mapping=<mapping.json> --output=<new bound A, under storage/scratch>
+   ```
+
+   A misspelt field, a run or sermon that does not match, a blank value or an unreadable reference is refused and
+   nothing is written. **A correction you leave out is not noticed, and neither is a typing mistake in the wording
+   itself**, so check the result against the agreed list:
+
+   ```bash
+   jq '.production_binding.entries[] | select(.corrections != []) | {target_sermon_id, corrections}' <bound A>
+   ```
+
+3. After publishing a corrected reference, look at the sermon's page. If the Bible passage is missing, production
+   had not stored it: `sermons:enrich-scripture --dry-run` lists what it would fetch, and the same command
+   without `--dry-run` fetches it.
+
 ### For every batch
 
 1. **Hold releases.** Check that no Deploy run is in progress, then

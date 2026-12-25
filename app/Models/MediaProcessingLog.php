@@ -513,7 +513,13 @@ class MediaProcessingLog extends Model
                 ->orWhere(function (Builder $query): void {
                     $query
                         ->where('status', ProcessingStatus::Failed->value)
-                        ->where('current_step', 'manual_review_required');
+                        ->where('current_step', 'manual_review_required')
+                        // A silent recording has nothing to recut, so its hold keeps it no longer than a failure.
+                        ->where(function (Builder $query): void {
+                            $query
+                                ->whereNull('processing_metadata->manual_review->reason_code')
+                                ->orWhere('processing_metadata->manual_review->reason_code', '!=', self::EXCLUSION_REASON_SOURCE_AUDIO_SILENT);
+                        });
                 })
                 ->orWhere(function (Builder $query): void {
                     $query
@@ -1439,7 +1445,8 @@ class MediaProcessingLog extends Model
             $reasons[] = 'video_quality_needs_review';
         }
 
-        if ($this->status === ProcessingStatus::Failed && $this->current_step === 'manual_review_required') {
+        if ($this->status === ProcessingStatus::Failed && $this->current_step === 'manual_review_required'
+            && ($this->manualReviewMetadata()['reason_code'] ?? null) !== self::EXCLUSION_REASON_SOURCE_AUDIO_SILENT) {
             $reasons[] = 'manual_review_required';
         }
 
