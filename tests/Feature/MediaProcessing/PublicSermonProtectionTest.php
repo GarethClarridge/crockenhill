@@ -110,9 +110,11 @@ class PublicSermonProtectionTest extends TestCase
     }
 
     #[Test]
-    public function a_sermon_that_a_running_job_is_about_to_publish_is_protected(): void
+    #[TestWith([ProcessingStatus::Pending])]
+    #[TestWith([ProcessingStatus::Processing])]
+    public function a_sermon_that_a_running_job_is_about_to_publish_is_protected(ProcessingStatus $status): void
     {
-        $first = MediaProcessingLog::factory()->livestream()->processing()->create();
+        $first = MediaProcessingLog::factory()->livestream()->state(['status' => $status])->create();
         $this->publicSermon([
             'publication_state' => SermonPublicationState::Quarantined,
             'recording_metadata' => ['publication_gate' => ['state' => 'awaiting', 'processing_id' => $first->processing_id]],

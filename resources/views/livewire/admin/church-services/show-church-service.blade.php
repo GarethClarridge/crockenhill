@@ -141,6 +141,24 @@
         </x-card>
     </section>
 
+    @if(count($recordings) > 1)
+        <section class="space-y-3" aria-labelledby="recordings-heading">
+            <h2 id="recordings-heading" class="font-display text-2xl text-gray-900">Recordings used</h2>
+            <x-card>
+                <ul class="divide-y divide-gray-200">
+                    @foreach($recordings as $recording)
+                        <li wire:key="recording-{{ $recording['id'] }}" class="py-3 first:pt-0 last:pb-0">
+                            <p @class(['text-sm', 'font-medium text-gray-900' => $recording['unused'] === null, 'text-gray-600' => $recording['unused'] !== null])>
+                                {{ $recording['unused'] ?? implode(' · ', $recording['used_for']) }}
+                            </p>
+                            <p class="mt-1 break-words text-sm text-gray-600">{{ $recording['filename'] ?? 'Unnamed file' }} · Uploaded {{ $recording['uploaded'] }}</p>
+                        </li>
+                    @endforeach
+                </ul>
+            </x-card>
+        </section>
+    @endif
+
     <details id="service-plan" class="rounded-lg bg-white p-4">
         <summary class="min-h-11 cursor-pointer py-2 font-semibold">{{ $primaryProcessingRunView ? 'Compare with the service plan' : 'About the plan' }}</summary>
         <p>{{ $planSourceLabel }} · {{ $planSourceNote }}</p>

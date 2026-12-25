@@ -31,6 +31,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\User;
 use App\Presenters\ChurchServiceShowPresenter;
+use App\Queries\ServiceRecordingsQuery;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
@@ -173,6 +174,50 @@ class ShowChurchServiceTest extends TestCase
             ->assertSee('Order of service')
             ->assertDontSee('Jump to first attention row')
             ->assertDontSee('Classified livestream runs');
+    }
+
+    #[Test]
+    public function it_shows_which_recording_the_sermon_and_the_songs_came_from(): void
+    {
+        [$service, $songs] = $this->workbenchServiceWithRun();
+        $songs->update(['original_filename' => 'whole-service.mp4', 'superseded_at' => now()]);
+        ChurchServiceItem::factory()->count(2)->sequence(['position' => 1], ['position' => 2])->create([
+            'church_service_id' => $service->id,
+            'type' => 'song',
+            'section_type' => ServiceSectionType::Song,
+            'livestream_processing_id' => $songs->processing_id,
+        ]);
+        $page = Livewire::actingAs($this->admin)->test(ShowChurchService::class, ['churchService' => $service]);
+        $page->assertDontSee('Recordings used');
+
+        $identity = ['extracted_date' => '2026-06-07', 'extracted_service' => SermonService::Morning];
+        $sermon = Sermon::factory()->create(['date' => '2026-06-07', 'service' => SermonService::Morning, 'title' => 'Living Water', 'audio_file_path' => 'sermons/second.mp3']);
+        MediaProcessingLog::factory()->audio()->completed()->create([...$identity, 'original_filename' => 'first.mp3', 'sermon_id' => $sermon->id]);
+        MediaProcessingLog::factory()->audio()->completed()->create([...$identity, 'original_filename' => 'second.mp3', 'sermon_id' => $sermon->id, 'source_file_path' => $sermon->audio_file_path]);
+        MediaProcessingLog::factory()->audio()->failed()->create([...$identity, 'original_filename' => 'failed.mp3', 'sermon_id' => $sermon->id]);
+
+        $used = fn (): array => collect(app(ServiceRecordingsQuery::class)->forService($service->fresh()))
+            ->mapWithKeys(fn (array $recording): array => [$recording['filename'] => $recording['unused'] ?? implode(' · ', $recording['used_for'])])
+            ->sortKeys()->all();
+        $this->assertSame([
+            'failed.mp3' => 'Not used for the sermon or songs',
+            'first.mp3' => 'Not used for the sermon or songs',
+            'second.mp3' => 'The sermon “Living Water”',
+            'whole-service.mp4' => '2 songs',
+        ], $used());
+        $page->call('$refresh')->assertSeeInOrder(['Recordings used', 'Living Water', 'second.mp3', 'whole-service.mp4']);
+
+        MediaProcessingLog::query()->where('original_filename', 'failed.mp3')->update(['source_file_path' => 'sermons/replacement.mp3']);
+        $sermon->update(['audio_file_path' => 'sermons/replacement.mp3']);
+        $this->assertSame('The sermon “Living Water”', $used()['failed.mp3'], 'It failed after its sound had replaced the sermon’s.');
+        $this->assertSame('Not used for the sermon or songs', $used()['second.mp3']);
+
+        MediaProcessingLog::factory()->audio()->pending()->create([...$identity, 'original_filename' => 'queued.mp3']);
+        $this->assertSame('Waiting to be processed', $used()['queued.mp3']);
+
+        $sermon->update(['livestream_processing_id' => $songs->processing_id]);
+        $this->assertSame('The sermon “Living Water” · 2 songs', $used()['whole-service.mp4']);
+        $this->assertSame('Not used for the sermon or songs', $used()['second.mp3']);
     }
 
     #[Test]
