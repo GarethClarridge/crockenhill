@@ -157,7 +157,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
             'display' => ['updatedName'],
         ],
         ListPreachers::class => ['changes' => ['delete']],
-        SermonSegmentReview::class => ['changes' => ['confirmSegment']],
+        SermonSegmentReview::class => ['changes' => ['confirmSegment', 'replaceSermon', 'keepSermon']],
         EditSermon::class => [
             'changes' => [
                 'save', 'confirmRecordingReview', 'publish', 'setVideoVisibilityOverride', 'rerunVideoQualityAssessment',
