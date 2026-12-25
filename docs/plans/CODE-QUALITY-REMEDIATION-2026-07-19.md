@@ -65,7 +65,7 @@
 | WP5 | **Removed from this plan** — historic readiness G9/WP10 owns one-shot retirement | external | historic G9 |
 | WP6 | **DONE 2026-12-24.** Regression nets: query-count assertions (6.1 DONE 2026-07-24) + computed-call structural test (F6.1 guard, §5 opportunity) | mechanical | WP2 item 1 |
 | WP7 | PHPStan level-9 ratchet in clustered sessions (F1.1, F1.3 completion) | design | Q4 blocks only final config flip |
-| WP8 | Dead-code detector: one trial, then keep or drop ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517); added 2026-12-24) | trial | [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508)–[#1512](https://github.com/GarethClarridge/crockenhill/issues/1512) |
+| WP8 | Dead-code detector: one trial, then keep or drop ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517); added 2026-12-24) | trial | **Run 2026-12-25, nothing deleted.** Waits for the maintainer's decision |
 
 WP2+WP6 as one PR stack; WP3 and WP4 items independently as answers/approvals arrive; WP7 can
 start after that stack; WP1 is a separate maintenance PR and need not block the quality fixes.
@@ -409,7 +409,7 @@ Tracked in [#1517](https://github.com/GarethClarridge/crockenhill/issues/1517). 
 
 `shipmonk/dead-code-detector` (1.6.1 that day) is a PHPStan extension that lists methods, constants and
 properties nothing uses. Laravel and Livewire support comes from `amarucci/phpstan-laravel-deadcode` (0.3.0: one
-author, four releases), so read its source before installing it. Neither has been run on this code.
+author, four releases), so read its source before installing it.
 
 1. Wait for [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508)–[#1512](https://github.com/GarethClarridge/crockenhill/issues/1512), which already list much of what it would find.
 2. Install both as development packages on a branch, outside an import round or re-cut batch. Run them from a
@@ -418,6 +418,27 @@ author, four releases), so read its source before installing it. Neither has bee
    Before deleting a method, look for uses in Blade, config, queue payloads and scheduled commands.
 4. Record the counts here. Keep the check only if the false alarms can be excluded by a few general rules, not
    a baseline: `phpstan-baseline.neon` stays empty. Otherwise remove both packages.
+
+**Result, 25 December 2026.** Both packages were run on a throwaway copy of the code, so neither was ever in this
+repository's `composer.json`. The add-on's source was read first: it only reads files, and runs nothing when installed.
+
+The run covered the app, routes, config, database, scripts and tests, and reported anything used only by tests. It gave
+339 findings. 42 are import or detector-evaluation tools, left out. That leaves 297, too many to be the small job
+agreed, so **nothing was deleted**. They were sorted by kind, not checked one by one:
+
+| Findings | What they are |
+|---|---|
+| 116 | False alarms of four kinds: `$tries`, `$timeout` and similar on queued jobs (46), Livewire form classes, which the add-on doesn't read (30), factory methods that tests use (38), and `$implicit` on validation rules (2) |
+| 55 | Probably real: the name appears nowhere else in the app, templates, JavaScript, routes, config or scripts. 34 are still used by tests, and at least three of those are test controls on mock services, so should stay |
+| 126 | Not judged. Includes unused factory and test helpers (26), `validationRules()` methods that only tests call (10), and at least one false alarm: `MediaUpload::checkProcessingStatus()` is called from JavaScript |
+
+**Time:** the normal check took 30 and 52 seconds in two runs on a shared machine. Adding the detector to it cost 7 to 9
+seconds, but then gave 694 findings, 356 of them constructors that Laravel calls. The run used above includes
+the tests, which removes those, and takes about 1 minute 45 seconds as a separate step.
+
+**Recommendation: don't keep it on every pull request.** General rules could remove most of the 116, but not the
+single cases like the JavaScript one, and those would need a list of exceptions. It does find real leftovers, so it is
+worth running by hand once in a while. The next step, if wanted, is to check the 55. **The maintainer decides both.**
 
 ## Closure
 
