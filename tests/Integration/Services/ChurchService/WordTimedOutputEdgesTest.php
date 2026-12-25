@@ -16,6 +16,10 @@ use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
+use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SongEndSpeechOnset;
@@ -298,7 +302,7 @@ class WordTimedOutputEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 10.0, 'end_time' => 5000.0]]);
 
         $this->assertLessThanOrEqual(9.5, $plan['segments'][0]['start_time']);
-        $this->assertSame(CueSafeExtractionPlan::AMBIGUOUS_CUE_ANCHOR, $plan['cue_edge_widening'][0]['reason']);
+        $this->assertSame(EdgeReason::AmbiguousCueAnchor->value, $plan['cue_edge_widening'][0]['reason']);
         $this->assertSame([['span_index' => 0, 'edge' => 'start', 'original_time' => 10.0]], CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
     }
 
@@ -383,8 +387,8 @@ class WordTimedOutputEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [$span]);
 
         $this->assertEqualsWithDelta($expected, $plan['segments'][0][$edge.'_time'], 0.001);
-        $this->assertEqualsWithDelta($expected, app(CueSafeExtractionPlan::class)
-            ->wordPauseEdge($log->fresh(), app(OutputEdgeWordTimings::class)->cues($log), $original, $edge)['time'], 0.001);
+        $this->assertEqualsWithDelta($expected, app(WordPlacedEdge::class)
+            ->read($log->fresh(), app(OutputEdgeWordTimings::class)->cues($log), $original, $edge)['time'], 0.001);
     }
 
     public static function canary13MisplacedEdges(): array
@@ -612,7 +616,7 @@ class WordTimedOutputEdgesTest extends TestCase
         foreach (explode(' ', $decoded) as $i => $word) {
             $words[] = ['start' => 100.0 + $i * 0.2, 'end' => 100.2 + $i * 0.2, 'word' => $word];
         }
-        $window = app(DependentSongOpening::class)->window($log, [$cue], 100.2);
+        $window = app(DependentSongOpening::class)->window(OutputEdgeEvidence::of($log), [$cue], 100.2);
         if ($bankFollowOn && $window !== null) {
             $evidence = app(OutputEdgeWordTimings::class);
             $identity = $evidence->identity($log, $window);
@@ -1088,7 +1092,7 @@ class WordTimedOutputEdgesTest extends TestCase
         $this->assertEqualsWithDelta($expected, $plan['segments'][0]['end_time'], 0.001);
         // The sentence check is asked about the cut the plan makes, or its answer is never found
         // (Codex review, 2026-10-13); the plan's tail comes after the check.
-        $asked = $plans->wordPauseEdge($log->fresh(), app(OutputEdgeWordTimings::class)->cues($log->fresh()), 4180.0, 'end');
+        $asked = app(WordPlacedEdge::class)->read($log->fresh(), app(OutputEdgeWordTimings::class)->cues($log->fresh()), 4180.0, 'end');
         $this->assertEqualsWithDelta($plan['cue_edge_widening'][0]['time'] - ($expected === 4180.0 ? 0.0 : 0.3), $asked['time'], 0.001);
     }
 
@@ -1261,6 +1265,26 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     /**
+     * 1233's handover (operator, 11-06): the timing decode stopped at "that.", inside a cue that goes on with "Thank you,
+     * Tobias.", so the reading opened on the thanks. The wide decode heard them, and the reading starts after them.
+     */
+    #[Test]
+    #[TestWith([true, 2999.0])]
+    #[TestWith([false, 2994.0])]
+    public function a_spoken_start_goes_past_a_sentence_only_the_wide_decode_heard(bool $wideHeardIt, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 2990.0, 'end' => 2996.5, 'text' => 'I would love that. Thank you, Tobias.'], ['start' => 2999.0, 'end' => 3004.0, 'text' => 'So our scripture reading this morning is from Luke.']]);
+        $this->withLevels($log, [[2993.0, 2994.0, -60.0], [2996.5, 2999.0, -60.0]]);
+        $heard = [['start' => 2990.0, 'end' => 2991.0, 'word' => ' I'], ['start' => 2991.0, 'end' => 2992.0, 'word' => ' would love'], ['start' => 2992.0, 'end' => 2993.0, 'word' => ' that.']];
+        $this->bankWindow($log, 2994.0, $wideHeardIt ? [...$heard, ['start' => 2994.0, 'end' => 2995.0, 'word' => ' Thank you,'], ['start' => 2995.0, 'end' => 2996.5, 'word' => ' Tobias.'], ['start' => 2999.0, 'end' => 2999.4, 'word' => ' So'], ['start' => 2999.4, 'end' => 3000.0, 'word' => ' our']] : $heard);
+        $this->bankStart($log, 2994.0, $heard);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2994.0, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /**
      * Waiting for the dropped word to stop must not look like a cue the cut skipped: 1005's talk starts after "Please be
      * seated." (its cue ends 0.08 s after the decoded word), and waiting past the cue's end had the whole line put back.
      */
@@ -1392,7 +1416,7 @@ class WordTimedOutputEdgesTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSection($talk->fresh());
 
         $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
-        $trimmed = array_values(array_filter($plan['cue_edge_widening'], static fn (array $entry): bool => $entry['reason'] === CueSafeExtractionPlan::TALK_LEADING_QUIET));
+        $trimmed = array_values(array_filter($plan['cue_edge_widening'], static fn (array $entry): bool => $entry['reason'] === EdgeReason::TalkLeadingQuiet->value));
         $this->assertCount($expected === 2600.0 ? 1 : 0, $trimmed);
     }
 
@@ -1911,8 +1935,13 @@ class WordTimedOutputEdgesTest extends TestCase
         $service = new PrepareOutputEdgeWordTimings(app(OutputEdgeWordTimings::class), $whisper, $extractor, app(ServiceArtifactStorage::class), $storage);
         $song = [['start_time' => 300.0, 'end_time' => 350.0]];
         $planner = app(CueSafeExtractionPlan::class);
-        self::assertSame([], $planner->songEndSpeechEdges($log->fresh(), $song));
-        self::assertSame([351.62], $planner->songEndSpeechEdges($log->fresh(), $song, $candidate));
+        $speechAfter = static function (?ChurchServiceTranscript $transcript) use ($log): ?float {
+            $evidence = OutputEdgeEvidence::of($log->fresh(), $transcript);
+
+            return app(SpeechAfterSong::class)->after($evidence, $evidence->cues(), 350.0, $evidence->levels(), $evidence->timeline())['start'] ?? null;
+        };
+        self::assertNull($speechAfter(null));
+        self::assertSame(351.62, $speechAfter($candidate));
         try {
             $planner->forSpans($log->fresh(), $song, songEnds: true, transcript: $candidate);
             self::fail('A new prayer edge must require its exact word evidence.');

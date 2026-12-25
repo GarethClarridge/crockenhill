@@ -12,6 +12,7 @@ use App\Exceptions\OutputSpanCrossesHeldSection;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\SongEndOutro;
 use App\Services\ChurchService\SongEndStems;
 use App\Services\Media\Audio\AudioTimeline;
@@ -880,7 +881,7 @@ final class SongPublicationBoundaryEvidenceService
             'end_time' => $segments[array_key_last($segments)]['end_time'],
             'end_reason' => $reason,
         ], 'voice_removal_from' => is_numeric($removalFrom) ? (float) $removalFrom : null,
-            'stems' => $reason === CueSafeExtractionPlan::SONG_END_VOICE_TRACK_TALKING
+            'stems' => $reason === EdgeReason::SongEndVoiceTrackTalking->value
                 ? null
                 : app(SongEndStems::class)->forPlannedEnd($section->processingLog, $planned['cue_edge_widening'])];
     }
@@ -916,7 +917,7 @@ final class SongPublicationBoundaryEvidenceService
     {
         $cut = $selection['cut'];
         $stems = $selection['stems'] ?? null;
-        if ($cut === null || $stems === null || $cut['end_reason'] === CueSafeExtractionPlan::SONG_END_VOICE_TRACK_TALKING) {
+        if ($cut === null || $stems === null || $cut['end_reason'] === EdgeReason::SongEndVoiceTrackTalking->value) {
             return null;
         }
 
@@ -982,7 +983,7 @@ final class SongPublicationBoundaryEvidenceService
         $cutGaps = $this->wordlessGaps($cutCues, $cut['start_time'], $cut['end_time']);
         $published = $this->trailingObservation($inputs, $cutCues, $cutGaps, $cut['end_time'], $end);
 
-        if ($cut['end_reason'] === CueSafeExtractionPlan::SONG_END_VOICE_TRACK_TALKING && ($stored['risk'] ?? false) === true) {
+        if ($cut['end_reason'] === EdgeReason::SongEndVoiceTrackTalking->value && ($stored['risk'] ?? false) === true) {
             return [($published['risk'] ?? false) === true ? $published : $stored, self::GUARD_CLASS_B_VOICE_TRACK_TALKING];
         }
 

@@ -11,6 +11,7 @@ use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
@@ -46,9 +47,9 @@ class UnresolvedIntervalInBothOutputsTest extends TestCase
         $prayerPlan = $plans->forSection($prayer);
 
         $this->assertLessThanOrEqual(615.0, $songPlan['segments'][0]['end_time']);
-        $this->assertNull(collect($songPlan['cue_edge_widening'])->firstWhere('reason', CueSafeExtractionPlan::UNRESOLVED_INTERVAL));
+        $this->assertNull(collect($songPlan['cue_edge_widening'])->firstWhere('reason', EdgeReason::UnresolvedInterval->value));
         $this->assertLessThanOrEqual(615.0, $prayerPlan['segments'][0]['start_time']);
-        $audit = collect($prayerPlan['cue_edge_widening'])->firstWhere('reason', CueSafeExtractionPlan::UNRESOLVED_INTERVAL);
+        $audit = collect($prayerPlan['cue_edge_widening'])->firstWhere('reason', EdgeReason::UnresolvedInterval->value);
         $this->assertSame([615.0, 630.8], $audit['interval']);
         $this->assertSame($prayer->id, $audit['section_id']);
         $this->assertSame([['start' => 615.0, 'end' => 630.8, 'words' => 0]], $audit['recovery']);

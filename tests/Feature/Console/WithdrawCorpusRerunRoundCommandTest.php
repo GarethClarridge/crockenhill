@@ -276,7 +276,7 @@ class WithdrawCorpusRerunRoundCommandTest extends TestCase
             'media_processing_log_id' => $run->id, 'section_type' => ServiceSectionType::Sermon, 'start_time' => 600.0, 'end_time' => 2400.0,
             'created_at' => '2026-10-11 09:00:00', 'updated_at' => '2026-10-11 09:00:00',
         ]);
-        app(SermonExtractionPlanResolver::class)->compose($run);
+        app(SermonExtractionPlanResolver::class)->persistComposition($run);
         $this->snapshot([$run->id]);
         $run->putCorpusRerunStamp($this->stamp([
             'media' => 'extracted',

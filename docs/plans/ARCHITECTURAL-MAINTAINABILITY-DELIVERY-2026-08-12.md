@@ -21,7 +21,7 @@
 >
 > **AM15 added 2026-11-11** (verified against `52906772a`): the cut planner that turns a service's
 > sections into talk and song outputs, from the code review the maintainer asked for that day.
-> The last corpus-wide round closed on 9 December. All of AM15 is the next coding job, before the re-cut batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471);
+> The last corpus-wide round closed on 9 December. AM15 is built and waits to be merged, before the re-cut batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471);
 > AM-D5, answered 24 December).
 >
 > **AM3 Delivery 1 landed on 2026-12-21 (`86aaca642`), before the first six-service apply. Logs did not yet outlast a
@@ -56,7 +56,7 @@ listed have not started.
 | AM11 | **Built ([#1415](https://github.com/GarethClarridge/crockenhill/issues/1415)).** A skipped event fails the run and one sync runs at a time. The observation of a real scheduled run is owed after deployment. |
 | AM12 | **Partly done.** Playwright's package and image match, and production PHP is pinned. The image and CI share PHP 8.5 and Node 26, and `VersionMatrixTest` reports drift from the table in `docs/operations/production.md`. Still open: Caddy, MySQL and Redis float on major tags. |
 | AM14 | **Closed 2026-12-23.** The owner approved removing AM14d's two unused packages the same day. See [the decisions](#am14-decisions-2026-12-23-1435). |
-| AM15 | **Not started. All of it is next** ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), before the re-cut batch (AM-D5). AM15.0's snapshot did not land before the last round, so it must come first. `CueSafeExtractionPlan.php` was 6,124 lines on 2026-12-24. |
+| AM15 | **Built 2026-12-25 on a branch, not merged** ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)). All eight steps are done and no cut moved. See [the final replay](#am15-final-replay-25-december-2026). It must reach `master` before the re-cut batch (AM-D5). |
 | EX-J | **Closed 2026-12-23.** R14 and R15 are done and the July plan is archived, so AM6 and AM14a no longer wait for it. |
 
 ## Outcome
@@ -180,7 +180,7 @@ a soak, observation window or waiting period that silently blocks everything dow
 | AM12 | Runtime/build versions are explicit and enforced | M | AM-D3 |
 | AM13 | Container startup cost is independent of retained data size | M | AM3; preferably AM12 |
 | AM14 | Low-priority residue is deleted, fixed or explicitly kept | S slices | Per slice |
-| AM15 | The cut planner is ordered, typed rules over evidence loaded once, with no change to any cut | S + L slices | None left. Land all of it before the re-cut batch (AM-D5, register G31) |
+| AM15 | The cut planner is ordered, typed rules over evidence loaded once, with no change to any cut | S + L slices | None left. Built 25 December; merge it before the re-cut batch (AM-D5, register G31) |
 | EX-H | Historic hooks/compatibility architecture retire | L | External G9/WP10 owner |
 | EX-J | July R13–R15 close and agent guidance is current | M | External July owner |
 
@@ -1073,9 +1073,8 @@ six rules in one declared order, each its own class. The cut-time planner has no
    had a fade and a voice removal, earlier and later than the planner's end, and one later than the
    separated-audio window (`SongEndStems`: the cut − 8 s to the cut + 16 s). It records what happens
    today. AM-D6 decides what should.
-4. **Corpus baseline.** Keep the per-run planned cuts from the complete pre-freeze replay
-   (video §4.1f row 1) as AM15's corpus baseline. This needs no extra machine time. After the round,
-   the baseline is the round's recorded executed cuts, fades and voice removals.
+4. **Corpus baseline.** The plan of every output of every current run, replayed read-only at the
+   commit before AM15.1. The final replay is compared with it.
 
 **Before the freeze this also helps the round.** Video §4.1f row 1 is done when "every moved edge
 [is] accounted for"; the snapshot shows each row 3 rule change as an exact list of moved edges.
@@ -1085,6 +1084,29 @@ the commit message.
 **Acceptance:** snapshot test green on the current planner; mutation check fails it; reason coverage
 listed; operator-set-end test records present behaviour; ruled endings unchanged (659/659 at the
 last recorded count).
+
+**Done 24 December 2026.** `tests/Fixtures/RuledEndingPlans` holds the plans of 612 captures
+(2.4 MB; `RuledEndingPlanSnapshots`). `SONG_END_REACH` 30 → 5 moved the plans of 123 of 305 captures
+and broke 37 rulings; `ANCHOR_REACH` 2 → 0.2 moved 225 of 307. The set takes 5:02 with the
+snapshots and took 2:36 without them; AM15.2 is to win that back.
+
+Reasons, by the number of snapshot plans that reach them: `word_pause` 2,586, `song_end_fade` 586,
+`song_end_speech` 470, `no_words_whole_cue` 360, `song_end_silence` 342, `song_start_sentence` 159,
+`song_start_dependent` 75, `spoken_end_thought_unresolved` 36, `sentence_check` 34,
+`operator_set_edge` 33, `song_change_dip` 30, `spoken_start_after_last_note` 24, `after_song_sound`
+24, `dead_feed` 21, `song_end_speech_over_music` 20, `spoken_start_off_window_start` 19,
+`spoken_start_sentence_unresolved` 19, `talk_leading_quiet` 17, `song_start_digital_silence` 16,
+`spoken_start_sentence` 14, `song_end_onset_unresolved` 9, `song_end_agreed_speech_onset` 8,
+`spoken_start_first_word` 8, `recording_joins_sentence` 6, `song_end_tail_speech_onset` 6,
+`operator_edge_refused` 1, `source_end` 1, `ambiguous_cue_anchor` 1. No snapshot reaches the six
+`SongMusicEdges` reasons (no capture holds a notes track), `split_join_edge`,
+`unresolved_interval_in_both`, `operator_answered_edge` or `song_end_voice_track_talking`; each has
+a focused planner test.
+
+The corpus baseline is two replays at `1da809cb1`, about ten minutes each: every output of the 458
+current runs as banked, and the 272 runs measured on 23 December with their notes tracks supplied,
+which is the only place the music-edge rules meet the corpus. The operator-set song end was already
+characterised by five tests in `SongEndEdgesTest`.
 
 ### AM15.1 — Planning a sermon's cut writes nothing
 
@@ -1108,6 +1130,9 @@ last recorded count).
 **Acceptance:** a test asserts `resolve()` and `hasAutoExtractableSermonSection()` issue no
 `insert`, `update` or `delete`; snapshot unchanged; a replay of the corpus with the transaction
 guard still on commits nothing and its binlog check is clean.
+
+**Done 24 December 2026.** Recording a sermon's composition is now its own call; planning issues no
+insert, update or delete.
 
 ### AM15.2 — Evidence loaded once
 
@@ -1137,6 +1162,16 @@ guard still on commits nothing and its binlog check is clean.
 **Acceptance:** fixture snapshot and corpus baseline unchanged; no `app()` call or query remains
 inside a rule; ruled-endings time recorded before and after.
 
+**Done 24 December 2026; the corpus replay is still to come, at the end of AM15.** `OutputEdgeEvidence`
+reads a run once per plan and `SoundLevels` holds the level helpers. `OutputEdgeEvidenceTest` fails if
+the planner, a song-edge rule or anything in `OutputEdges/` reads the database or storage for itself.
+The planner still looks up its collaborating rules with `app()`: that finds code, not evidence. The
+ruled-endings set took 1:53 before its songs, talks and readings were planned from one reading, and 1:25
+after. Each capture's run is still rebuilt in the database, because the sermon's plan is composed from it.
+
+A candidate transcript is still not used by the K16 question, a talk's opening trim or the plan of the
+song before a dip. That is how it was, and `recordedCues()` and `onRecordedTranscript()` now say so.
+
 ### AM15.3 — Typed decisions and one way to amend the audit
 
 **Size: M. The stored `cue_edge_widening` shape is read by the review screens and commands.**
@@ -1154,6 +1189,12 @@ inside a rule; ruled-endings time recorded before and after.
 
 **Acceptance:** snapshot unchanged, byte for byte in the stored arrays; Dusk for the service review
 screens, since they read these entries.
+
+**Done 24 December 2026.** `EdgeReason` holds every reason and the questions asked of one;
+`EdgeDecision` builds an entry and amends one. A rule still hands its choice to the next rule as an
+array until it becomes an entry, with the reason's stored value in it. One set differs from the plan:
+the music rule leaves alone only two of the four unresolved reasons, so it still names those two.
+Dusk found a browser test that relied on the write AM15.1 removed; it now records the composition itself.
 
 ### AM15.4 — Four edge planners, each an ordered list of rules
 
@@ -1176,6 +1217,16 @@ screens, since they read these entries.
 
 **Acceptance:** fixture snapshot and corpus baseline unchanged after each commit; `forSpans()` holds
 no rule logic; every rule has a test that names it.
+
+**Done 24 December 2026, in two commits rather than five.** The first only moves: each rule has a class, with its docblock
+and constants unchanged. The second adds the four planners, `OutputPasses` and `OutputToPlan`, where the order is stated.
+The moves were made by script in five steps, each needing the one before, so they were tested and committed together.
+`CueSafeExtractionPlan.php` went from 5,575 lines to under 400. An operator's edge is now refused or applied, then an end past the recording is
+brought back to it, in that order as before.
+
+Each of the 52 rule classes was then switched off in turn and the planner's tests run. 50 made a test fail. Nothing in those tests
+noticed `SoundDiesAway` or `DroppedSentence`, so each has a test of its own now. `EveryCutRuleHasATestTest` lists every rule with a test
+proven to fail without it, and fails when a new rule has none.
 
 ### AM15.5 — One measurement of each song's ending, read by every output beside it
 
@@ -1203,6 +1254,13 @@ has to be taught to the neighbours.
 **Acceptance:** snapshot and corpus baseline unchanged; no rule re-runs another output's plan; the
 variant count is recorded.
 
+**Done 24 December 2026.** `SongEnding` holds a song's clip end and the cut the next item is judged from. A section's plan
+is made once per evidence object and kept, so a dip reads the song before it from that plan, and the sound's end for a
+spoken item is measured once per song instead of up to three times. Where a dip's own evidence object has not planned the
+song before it, that plan is still made, once. **The variant stays (step 4):** 448 spoken starts on this machine's 458
+runs sit beside a song whose end is known, and 13 differ between the two measures. Two of them are prayers, which are no
+output. Run and section: 967 §1079, 1057 §1636, 1073 §267201, 1104 §164576, 1119 §1987, 1135 §461855, 1212 §2909, 1262 §3281, 1287 §3604, 1314 §3990, 1322 §4090, 1326 §4135, 18424 §335951.
+
 ### AM15.6 — Rules say what evidence they need
 
 **Size: L. This is the code that decides which decodes and model questions are paid for.**
@@ -1223,6 +1281,22 @@ variant count is recorded.
 asks for equals the set the present passes ask for, with no extra and none missing. A second run of
 the edge step on a prepared run gathers nothing and makes no provider call.
 
+**Done 24 December 2026.** `PrepareOutputEdgeEvidence` plans every output, gathers the first kind of evidence still
+outstanding (`EvidenceStage` states the order) and plans again, for at most 30 passes. `EvidenceNeeds` holds what was asked for.
+One refinement of step 1: a missing window is recorded and *still* raised, so a rule takes the same branch as when it is
+cutting. The sentence check runs once, after the loop settles, and a move it agrees to starts a second gathering.
+
+Compared on the 381 of this machine's 458 runs that the old step could finish from banked evidence, with that evidence hidden
+until it was asked for: 376 ask for the same set. **Five differ (1109, 1185, 1242, 1259, 1283).** The old step gathered each kind
+once, so evidence it gathered later could move a cut whose own evidence it had already gathered. Run twice, it asks for
+everything the loop does on 1109, 1185 and 1242, and for the stems the loop asks for on 1283. On 1259 the loop asks for one more
+window, already banked, which the old step's second run does not ask for. No planned cut moved in the sample of 39 runs.
+
+Two gaps in what is asked for were found and left as they are, because closing them could move a cut: the opening of a
+talk or reading in a dead feed is never decoded for its own check, only a sermon's is; and `AgreedSpeech` reads at a cut that
+`beforeSplitLine()` may then replace, and no window is decoded there (runs 1215 and 18429).
+They are [#1523](https://github.com/GarethClarridge/crockenhill/issues/1523) and [#1524](https://github.com/GarethClarridge/crockenhill/issues/1524).
+
 ### AM15.7 — Say which layer owns a song's bounds
 
 **Size: S. Docblocks and one audit; no behaviour.**
@@ -1240,6 +1314,17 @@ the edge step on a prepared run gathers nothing and makes no provider call.
 
 **Acceptance:** the ownership note is in code beside the chain; the reader check has a result for
 each reader.
+
+**Done 24 December 2026.** The ownership note, with the two planner rules that act like detection corrections, is on
+`ProcessingPipelineBuilder::buildLivestreamChainJobs()`. On this machine 461 of the 496 runs with sections agree with their banked
+structure on count and bounds, 17 have moved rows, 3 have a different number of rows and 15 banked no structure. The readers:
+
+| Reader | After rows have moved |
+|---|---|
+| `SectionStructureFlagRederiver` | Copes. It compares count and bounds (0.5 s), and where they differ it works from the rows and withholds the chapter-marker flag. It did not compare types, so a section retyped without moving was judged as its old type; no such row existed here, and [#1521](https://github.com/GarethClarridge/crockenhill/issues/1521) fixed it the same day |
+| `LivestreamChurchServiceProjectionService` | Copes. It copies the summary, notices and chapter markers and compares nothing with the rows. The markers keep detection's times |
+| `BankedRunInputs` | Copes. It only reads. `MusicRuleReplay` compares the structure with itself; `SoundStageFlagRecompute` hands its findings to `SoundStageFlagWriter`, which refuses a row whose bounds differ by more than 1 s |
+| `RedetectHistoricServiceStructure` | Copes. It reads whether the structure names a sermon or says there is none, and no bounds |
 
 ### Operator-set song ends (AM-D6)
 
@@ -1269,10 +1354,26 @@ its own commit with the AM15.0 test turned from "records" to "requires".
 - Publication handlers and review policy, talk-type detection (video §4.1f row 7) and speaker
   identification (video §4.1e).
 
+### AM15 final replay, 25 December 2026
+
+Every plan on this machine was made before AM15.1 and again after the last step, from evidence already saved, in a read-only
+database session. **0 of 2,711 outputs differ over 458 runs, and 0 of 2,237 over the 272 runs replayed with measured notes** (that half
+covers the music-edge rules, whose notes are not yet saved for every run). 234 and 169 of them are refused for missing word
+times, the same ones both times. Only the order of the fields inside an audit entry changed, since AM15.3 builds them all one way;
+nothing hashes or compares a whole entry. A replay takes about seven minutes with seven workers.
+
+The replay shows that saved evidence gives the same cuts. It does not show the new gathering loop fetching evidence for a new
+recording. The five new services ([#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)) are the first real use of that.
+
+On the finished code the full suite passes (14,035 tests, 1 skipped), as do Dusk (96) and PHPStan (0 errors).
+
 ### Machine and operator time
 
-- Each corpus comparison is one replay: 44 minutes for 452 runs on 11-07. AM15.1, AM15.2, AM15.4,
-  AM15.5 and AM15.6 each need one, so about four hours unattended in total, never during a data pass.
+- **Two corpus replays, not one per package** (maintainer, 24 December): one before AM15.1 and one
+  after the last package, never during a data pass. Every commit is still checked against the plan
+  snapshots. If the final replay differs, only the recordings that differ are replayed at each
+  package's commit, to find the one that moved them. A replay is also needed before the batch if the
+  work stops partway. Where a package below says "corpus baseline unchanged", the final replay shows it.
 - The operator's time is reviewing each package. No listening is needed: a package
   that moves an edge has failed.
 

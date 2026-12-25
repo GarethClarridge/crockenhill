@@ -33,6 +33,7 @@ use App\Models\User;
 use App\Presenters\ChurchServiceShowPresenter;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use App\Support\ChurchServiceProcessingTimeline;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -2120,7 +2121,7 @@ class ShowChurchServiceTest extends TestCase
         $this->partialMock(CueSafeExtractionPlan::class, function ($mock) use ($edge, $time): void {
             $mock->shouldReceive('forSection')->andReturn(['segments' => [], 'cue_edge_widening' => [[
                 'span_index' => 0, 'edge' => $edge, 'original_time' => $edge === 'start' ? 600.0 : 680.0, 'time' => $time,
-                'reason' => $edge === 'start' ? CueSafeExtractionPlan::SPOKEN_START_UNRESOLVED : CueSafeExtractionPlan::SPOKEN_END_UNRESOLVED,
+                'reason' => $edge === 'start' ? EdgeReason::SpokenStartUnresolved->value : EdgeReason::SpokenEndUnresolved->value,
             ]]]);
         });
 

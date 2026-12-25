@@ -46,6 +46,9 @@ abstract class RuledEndingsTestCase extends TestCase
     /** @var list<array<string, mixed>>|null */
     private static ?array $edgeRulings = null;
 
+    /** @var array<string, array<string, mixed>|Throwable> */
+    private array $planned = [];
+
     /**
      * Check every ruling even if another ruling on the same capture fails. Plans and their
      * failures are local to this capture; they must never survive a database rollback.
@@ -60,6 +63,7 @@ abstract class RuledEndingsTestCase extends TestCase
         $log = $this->prepareCapture($capture);
         $plans = [];
         $failures = [];
+        $this->planned = [];
 
         foreach ($entries as $entry) {
             $fixture = [...$capture, ...$entry];
@@ -84,9 +88,34 @@ abstract class RuledEndingsTestCase extends TestCase
             }
         }
 
+        $this->planned = $plans;
+        try {
+            $this->afterRulings($log);
+        } catch (Throwable $exception) {
+            $failures[] = $exception->getMessage();
+        }
+
         if ($failures !== []) {
             throw new AssertionFailedError(implode("\n\n", $failures));
         }
+    }
+
+    /** More checks on a capture while its run is rebuilt; the shards compare its whole plans. */
+    protected function afterRulings(MediaProcessingLog $log): void {}
+
+    /**
+     * An output's plan, reusing the one its rulings were checked against.
+     *
+     * @return array<string, mixed>
+     */
+    protected function plannedOutput(MediaProcessingLog $log, ?int $sectionId): array
+    {
+        $plan = $this->planned[$sectionId === null ? 'sermon' : 'section:'.$sectionId] ?? $this->planForRuling($log, $sectionId);
+        if ($plan instanceof Throwable) {
+            throw $plan;
+        }
+
+        return $plan;
     }
 
     /** @param array<string, mixed> $fixture */
@@ -104,8 +133,7 @@ abstract class RuledEndingsTestCase extends TestCase
     /** @return array<string, mixed> */
     protected function planForRuling(MediaProcessingLog $log, ?int $sectionId): array
     {
-        // Sermon composition writes metadata and section review flags. Roll those writes back
-        // before another output is planned, while retaining the expensive fixture rebuild.
+        // Planning writes nothing; should a change to it ever write, one output's plan must not alter the next.
         $connection = $log->getConnection();
         $connection->beginTransaction();
         try {
@@ -397,7 +425,10 @@ abstract class RuledEndingsTestCase extends TestCase
         $log->forceFill([
             'id' => $run['id'],
             'processing_id' => $run['processing_id'],
-            ...($source === null ? [] : ['source_file_path' => $source['path'], 'file_size' => $source['size'], 'file_hash' => $source['sha256']]),
+            // Older captures name no source file; a fixed one keeps the factory's random file out of the plan's identities.
+            'source_file_path' => $source['path'] ?? 'livestreams/ruled-endings.mp4',
+            'file_size' => $source['size'] ?? 1,
+            'file_hash' => $source['sha256'] ?? str_repeat('0', 64),
             'status' => $run['status'],
             'duration' => $run['duration'],
             'extracted_date' => $run['extracted_date'],

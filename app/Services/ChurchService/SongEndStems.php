@@ -6,6 +6,7 @@ namespace App\Services\ChurchService;
 
 use App\Jobs\ClassifyServiceAudio;
 use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\OutputEdges\SongEnds\PlannedSongEvidence;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Support\MediaProcessingVersion;
@@ -80,7 +81,7 @@ class SongEndStems
 
     /**
      * The separation banked for a planned clip's last song end, under the identity evidence preparation banked it by
-     * ({@see PrepareOutputEdgeEvidence::songEndCuts()}); null when the plan has no song end or none is banked.
+     * ({@see PlannedSongEvidence::endCuts()}); null when the plan has no song end or none is banked.
      *
      * @param  list<array<string, mixed>>  $audit  The plan's `cue_edge_widening`
      * @return array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}}|null
@@ -91,7 +92,7 @@ class SongEndStems
         if ($ends === []) {
             return null;
         }
-        foreach (PrepareOutputEdgeEvidence::songEndCuts([$ends[array_key_last($ends)]]) as $cut) {
+        foreach (PlannedSongEvidence::endCuts([$ends[array_key_last($ends)]]) as $cut) {
             $stems = $this->read($log, $cut['cut'], $cut['tail_end'] ?? null);
             if ($stems !== null) {
                 return $stems;

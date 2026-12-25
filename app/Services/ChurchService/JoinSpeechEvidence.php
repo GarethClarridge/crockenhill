@@ -9,6 +9,7 @@ use App\Exceptions\DenoiserUnavailableException;
 use App\Exceptions\TranscriptionCapabilityUnavailable;
 use App\Jobs\ClassifyServiceAudio;
 use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\Media\Audio\DeepFilterDenoiser;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Audio\ServiceAudioWindowExtractor;
@@ -81,7 +82,7 @@ class JoinSpeechEvidence
     {
         $split = static fn (string $edge, float $time): ?int => array_find_key(
             $audit,
-            static fn (array $entry): bool => ($entry['reason'] ?? null) === CueSafeExtractionPlan::SPLIT_JOIN_EDGE && ($entry['edge'] ?? null) === $edge
+            static fn (array $entry): bool => ($entry['reason'] ?? null) === EdgeReason::SplitJoinEdge->value && ($entry['edge'] ?? null) === $edge
                 && abs((float) ($entry['time'] ?? -1.0) - $time) < 0.001,
         );
         /** @var array<int, float> $endsAt index of the span whose end goes back to the cut */

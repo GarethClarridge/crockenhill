@@ -1,0 +1,70 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\ChurchService\OutputEdges\SongEnds;
+
+use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\PrepareOutputEdgeEvidence;
+use App\Services\ChurchService\SongEndOutro;
+use App\Services\ChurchService\SongTailLastLyric;
+use App\Services\Media\Audio\AudioTimeline;
+
+/** Talking left in a song's last sound, taken out of it. */
+class VoiceLeftAtEnd
+{
+    public function __construct(
+        private readonly SongEndOutro $songEndOutro,
+        private readonly SongTailLastLyric $songTailLastLyric,
+    ) {}
+
+    /**
+     * A song that ends at a silence keeps its cut, but voice left before it is taken out (journey 4, heard
+     * 12-12: 3430 and 1725 kept "please sit down" under the dying outro). The stems are those banked for the
+     * cut with the tail's window ({@see PrepareOutputEdgeEvidence}), so a later tail reading of the same end
+     * reads the same separation. A last sung word its lyrics place is never taken out (E28).
+     *
+     * For cuts placed before a spoken line, use the separation already read for the tail.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}}|null  $tailStems
+     * @param  array<string, mixed>|null  $decision
+     * @return array<string, mixed>|null
+     */
+    public function without(OutputEdgeEvidence $evidence, float $end, float $start, ?string $lyrics, ?AudioTimeline $timeline, ?array $decision, ?array $tailStems): ?array
+    {
+        $reason = $decision['reason'] ?? null;
+        $splitTail = $reason === EdgeReason::SongEndTailSpeechOnset->value && isset($decision['split_line']);
+        $silence = $reason === EdgeReason::SongEndSilence->value && ! isset($decision['split_line']);
+        if (! isset($decision['time']) || (! $silence && ! $splitTail) || isset($decision['voice_removal'])) {
+            return $decision;
+        }
+
+        $cut = (float) $decision['time'];
+        $stems = $splitTail ? $tailStems : $evidence->stems($cut, $end);
+        if ($stems === null) {
+            return $decision;
+        }
+
+        $outro = $this->songEndOutro;
+        if ($splitTail) {
+            if ($lyrics === null || trim($lyrics) === '') {
+                return $decision;
+            }
+            $removal = $outro->voiceBeforeSpokenLine($stems, $cut, $decision['speech_onset'] ?? null,
+                $evidence->decodedWindows(), $lyrics);
+        } else {
+            $removal = $outro->voiceLeftBeforeTheCut($stems, $cut);
+        }
+        if ($removal === null || $this->songTailLastLyric->singsBetween($evidence, $end, $removal['from'], $cut, $lyrics)) {
+            return $decision;
+        }
+        $lyric = $this->songTailLastLyric->protect($evidence, $end, $cut, $cut - $removal['from'], $lyrics,
+            $decision['speech_cue']['text'] ?? null, $timeline, $start);
+        if ($lyric !== null) {
+            $removal['from'] = max($removal['from'], $lyric['last_lyric']['end']);
+        }
+
+        return $removal['from'] < $cut - 1e-6 ? [...$decision, 'voice_removal' => $removal] : $decision;
+    }
+}

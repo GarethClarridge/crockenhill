@@ -1113,7 +1113,7 @@ class SaveServiceSectionTest extends TestCase
         $sermon = ServiceSection::factory()->create(['media_processing_log_id' => $log->id,
             'section_type' => ServiceSectionType::Sermon, 'start_time' => 100, 'end_time' => 300,
             'needs_manual_review' => true]);
-        app(SermonExtractionPlanResolver::class)->compose($log);
+        app(SermonExtractionPlanResolver::class)->persistComposition($log);
 
         $this->action->execute($sermon->fresh(), [$sermon->id => ['section_type' => ServiceSectionType::Other->value, 'title' => 'Introduction']], [], $this->admin->id);
 
