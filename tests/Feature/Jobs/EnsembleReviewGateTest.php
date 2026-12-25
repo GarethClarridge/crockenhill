@@ -13,6 +13,7 @@ use App\Models\ChurchServiceItemAssertion;
 use App\Models\ChurchServiceSourceRecord;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Models\Song;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -209,6 +210,59 @@ class EnsembleReviewGateTest extends TestCase
         $this->assertFalse($gate->inputIsCurrent($log, $evidence));
         ChurchServiceItem::factory()->for($service)->create(['position' => 12, 'title' => 'Reading 2', 'metadata' => null]);
         $this->assertFalse($gate->inputIsCurrent($log, $evidence));
+    }
+
+    /**
+     * 32791 (2026-12-25): the run's own processing renamed the linked song "Rejoice" to "Rejoice in
+     * the Lord, now and always" after its bundle was banked, so its question could not be answered.
+     * The link says which song an item is; its title is evidence only where there is no link.
+     */
+    #[Test]
+    public function a_new_title_for_the_same_linked_song_does_not_make_the_input_stale(): void
+    {
+        Config::set('media-processing.storage.service_artifact_disk', 'local');
+        Storage::fake('local');
+        $service = ChurchService::factory()->create();
+        $song = Song::factory()->create(['title' => 'Rejoice']);
+        $otherSong = Song::factory()->create(['title' => 'Rejoice, the Lord is King']);
+        $item = ChurchServiceItem::factory()->for($service)->create([
+            'position' => 1,
+            'type' => 'songs',
+            'section_type' => 'song',
+            'title' => 'Rejoice',
+            'song_id' => $song->id,
+            'metadata' => null,
+        ]);
+        $log = MediaProcessingLog::factory()->livestream()->create(['church_service_id' => $service->id]);
+        $inputPath = 'service-transcripts/renamed-song.input.json';
+        $input = json_encode([
+            'source' => [
+                'church_service_id' => $service->id,
+                'transcript_path' => null,
+                'audio_timeline_path' => null,
+                'rms_log_path' => null,
+                'transcript_hash' => null,
+                'audio_timeline_hash' => null,
+                'rms_log_hash' => null,
+            ],
+            'validation_context' => ['recording_omits_songs' => false],
+            'oos_items' => [
+                ['id' => $item->id, 'position' => 1, 'type' => 'song', 'title' => 'Rejoice', 'song_id' => $song->id],
+            ],
+        ], JSON_THROW_ON_ERROR);
+        Storage::disk('local')->put($inputPath, $input);
+        $evidence = ['artifact_disk' => 'local', 'input_path' => $inputPath, 'input_hash' => hash('sha256', $input)];
+        $gate = app(EnsembleReviewGate::class);
+        $this->assertTrue($gate->inputIsCurrent($log, $evidence));
+
+        ChurchServiceItem::query()->whereKey($item->id)->update(['title' => 'Rejoice in the Lord, now and always']);
+        $this->assertTrue($gate->inputIsCurrent($log, $evidence));
+
+        ChurchServiceItem::query()->whereKey($item->id)->update(['song_id' => $otherSong->id]);
+        $this->assertFalse($gate->inputIsCurrent($log, $evidence), 'a different song is new evidence');
+
+        ChurchServiceItem::query()->whereKey($item->id)->update(['song_id' => null]);
+        $this->assertFalse($gate->inputIsCurrent($log, $evidence), 'a lost link is new evidence');
     }
 
     /**

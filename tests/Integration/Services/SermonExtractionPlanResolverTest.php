@@ -1295,6 +1295,40 @@ class SermonExtractionPlanResolverTest extends TestCase
         $this->assertSame([$deuteronomy->id, $matthew5->id, $matthew19->id, $sermon->id], $composition['selected_section_ids']);
     }
 
+    /**
+     * Run 32789, Remembrance Sunday (operator, 2026-12-25): Philippians 4 closed the two-minute
+     * silence with "Amen. Do please be seated.", then Ephesians 2 was read for the sermon. An Amen
+     * ends the act of worship its reading belongs to, so the reading is not read with the next one.
+     */
+    #[Test]
+    #[DataProvider('itemsBetweenTheReadingAndTheSermon')]
+    public function a_reading_closed_by_an_amen_is_not_read_with_the_one_after_it(ServiceSectionType $between): void
+    {
+        $log = $this->logWithTranscript([
+            ['start' => 1899.3, 'end' => 1901.8, 'text' => 'In Christ Jesus.'],
+            ['start' => 1903.2, 'end' => 1903.8, 'text' => 'Amen.'],
+            ['start' => 1906.3, 'end' => 1907.6, 'text' => 'Do please be seated.'],
+            ['start' => 1918.4, 'end' => 1922.7, 'text' => "Our Bible reading for this morning is from Paul's letter to the Ephesians, chapter 2."],
+            ['start' => 2127.3, 'end' => 2129.1, 'text' => 'lives by his spirit. Amen.'],
+        ]);
+        $this->section($log, ServiceSectionType::Other, 1, 1742.4, 1862.3);
+        $this->reading($log, 2, 1862.4, 1903.9, reference: 'Philippians 4:4-7');
+        $ephesians = $this->reading($log, 3, 1918.3, 2129.1, reference: 'Ephesians 2:1-22');
+        $this->section($log, $between, 4, 2130.0, 2200.0);
+        $sermon = $this->sermon($log, 5, 2205.0, 4000.0, 'Ephesians 2:11-13');
+
+        $this->assertSame([$ephesians->id, $sermon->id], $this->resolver->compose($log)['selected_section_ids']);
+    }
+
+    /** @return array<string, array{0: ServiceSectionType}> */
+    public static function itemsBetweenTheReadingAndTheSermon(): array
+    {
+        return [
+            'a song, so the passage chooses the reading' => [ServiceSectionType::Song],
+            'a short notice, so the readings are directly before the sermon' => [ServiceSectionType::Other],
+        ];
+    }
+
     /** A carol service's lessons stay lessons: its passage reading is cut alone (960). */
     #[Test]
     public function a_carol_services_passage_reading_does_not_take_the_other_lessons(): void

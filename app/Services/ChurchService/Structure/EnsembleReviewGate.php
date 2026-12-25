@@ -620,6 +620,11 @@ class EnsembleReviewGate
 
             unset($currentItem['projected_by_run']);
 
+            // The link says which song it is; processing may rename a linked item after the bundle is banked (32791).
+            if (is_int($item['song_id'] ?? null) && $item['song_id'] === $currentItem['song_id']) {
+                unset($item['title'], $currentItem['title']);
+            }
+
             if ($item !== $currentItem) {
                 return false;
             }

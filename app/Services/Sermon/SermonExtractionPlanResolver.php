@@ -18,6 +18,7 @@ use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\ServiceSectionSyncService;
 use App\Services\ChurchService\Structure\SermonContinuationScreen;
 use App\Services\ChurchService\Structure\ServiceStructureValidator;
+use App\Services\ChurchService\TranscriptCueEvidence;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Scripture\ScriptureReferenceResolver;
 use App\Services\Scripture\SpokenPassage;
@@ -173,7 +174,8 @@ class SermonExtractionPlanResolver
             // A reading running into a selected part is already partly in the cut: taking it as a
             // span of its own would cut its overlap twice, so whether it belongs is asked.
             $overlapsSelected = static fn (ServiceSection $reading): bool => array_any($selected, static fn (ServiceSection $part): bool => $reading->end_time > $part->start_time + 0.001 && $reading->start_time < $part->end_time - 0.001);
-            $readingsBefore = $this->readingsDirectlyBefore($sections, $first);
+            $closedByAmen = $this->readingsClosedByAnAmen($log, $readings, $transcript);
+            $readingsBefore = $this->readingsDirectlyBefore($sections, $first, $closedByAmen);
             // A group reading without a passage, with another reading further back that nothing
             // chose, leaves which is the sermon's open (a "let us turn to…" typed as a reading).
             $undecided = array_any($readingsBefore, static fn (ServiceSection $reading): bool => $reading->metadata?->readingReference === null)
@@ -191,7 +193,7 @@ class SermonExtractionPlanResolver
                 $selectedReadings = array_map(static fn (int $index): ServiceSection => $readings[$index], $membership['selected']);
             }
             if (! $this->isServiceOfLessons($log, $readings)) {
-                $selectedReadings = $this->withTheReadingsReadAlongside($sections, $readings, $selectedReadings, $overlapsSelected);
+                $selectedReadings = $this->withTheReadingsReadAlongside($sections, $readings, $selectedReadings, $overlapsSelected, $closedByAmen);
             }
             if ($selectedReadings !== [] && ! array_any($selectedReadings, $overlapsSelected)) {
                 // One reading holding the passage, or several reading it in parts (1250).
@@ -666,12 +668,14 @@ class SermonExtractionPlanResolver
      * the sermon's first part back over the prayers and short items between them (936: a notice
      * and the prayer before the sermon), then on through readings and the short comments between
      * them (930's "500 years after Isaiah…"). Anything else ends it: a song, a talk, a prayer
-     * between readings, or more than half a minute no section accounts for.
+     * between readings, a reading an Amen closed ({@see readingsClosedByAnAmen()}), or more than half a
+     * minute no section accounts for.
      *
      * @param  list<ServiceSection>|array<int, ServiceSection>  $sections  The run's sections in time order
+     * @param  list<ServiceSection>  $closedByAmen
      * @return list<ServiceSection>
      */
-    private function readingsDirectlyBefore(array $sections, ServiceSection $first): array
+    private function readingsDirectlyBefore(array $sections, ServiceSection $first, array $closedByAmen): array
     {
         $preceding = array_reverse(array_values(array_filter($sections, static fn (ServiceSection $section): bool => $section->end_time <= $first->start_time + 0.001)));
         $short = static fn (ServiceSection $section): bool => $section->end_time - $section->start_time <= self::BETWEEN_READINGS_SECONDS;
@@ -686,6 +690,9 @@ class SermonExtractionPlanResolver
             $after = (float) $section->start_time;
 
             if ($section->section_type === ServiceSectionType::BibleReading) {
+                if ($group !== [] && in_array($section, $closedByAmen, true)) {
+                    break;
+                }
                 $group[] = $section;
 
                 continue;
@@ -704,20 +711,40 @@ class SermonExtractionPlanResolver
     }
 
     /**
+     * The readings whose last words are an Amen, which closes the act of worship they belong to: 32789's
+     * Philippians 4 ended the two-minute silence and was not read with the sermon's Ephesians 2 after it
+     * (operator, 2026-12-25).
+     *
+     * @param  list<ServiceSection>  $readings
+     * @return list<ServiceSection>
+     */
+    private function readingsClosedByAnAmen(MediaProcessingLog $log, array $readings, ?ChurchServiceTranscript $candidate): array
+    {
+        $cues = count($readings) < 2 ? [] : ($this->transcript($log, $candidate)->cues ?? []);
+
+        return array_values(array_filter($readings, static function (ServiceSection $reading) use ($cues): bool {
+            $last = array_find(array_reverse($cues), static fn (array $cue): bool => $cue['start'] < $reading->end_time && TranscriptCueEvidence::hasWords($cue));
+
+            return $last !== null && $last['start'] >= $reading->start_time && array_last(TranscriptCueEvidence::tokens($last['text'])) === 'amen';
+        }));
+    }
+
+    /**
      * The selected readings and those read back to back with them, in time order (post-round audit
      * class scan, 2026-10-23: 1270's Job 11 before the passage's Job 12, 1302's Deuteronomy 24 and
      * Matthew 19 either side of its Matthew 5). Readings separated only by short comments, with no
      * more than half a minute no section accounts for, are one reading, as they are directly before
      * the sermon ({@see readingsDirectlyBefore()}); a song, prayer or talk between them parts them
-     * (1250). A neighbour running into a selected part is already partly in the cut and is left out.
+     * (1250), as does an Amen ({@see readingsClosedByAnAmen()}). A neighbour running into a selected part is already partly in the cut and is left out.
      *
      * @param  list<ServiceSection>|array<int, ServiceSection>  $sections  The run's sections in time order
      * @param  list<ServiceSection>  $readings  The readings before the sermon, in time order
      * @param  list<ServiceSection>  $selectedReadings
      * @param  callable(ServiceSection): bool  $overlapsSelected
+     * @param  list<ServiceSection>  $closedByAmen
      * @return list<ServiceSection>
      */
-    private function withTheReadingsReadAlongside(array $sections, array $readings, array $selectedReadings, callable $overlapsSelected): array
+    private function withTheReadingsReadAlongside(array $sections, array $readings, array $selectedReadings, callable $overlapsSelected, array $closedByAmen): array
     {
         if ($selectedReadings === []) {
             return [];
@@ -735,6 +762,10 @@ class SermonExtractionPlanResolver
                 }
                 $group[] = $section;
                 $groupEnd = (float) $section->end_time;
+                if (in_array($section, $closedByAmen, true)) {
+                    $groups[] = $group;
+                    $group = [];
+                }
 
                 continue;
             }
