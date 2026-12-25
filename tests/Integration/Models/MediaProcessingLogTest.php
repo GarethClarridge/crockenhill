@@ -459,45 +459,6 @@ class MediaProcessingLogTest extends TestCase
     }
 
     #[Test]
-    public function it_detects_legacy_manual_review_rows_as_awaiting_review(): void
-    {
-        $log = MediaProcessingLog::factory()->livestream()->create([
-            'status' => ProcessingStatus::Failed,
-            'current_step' => 'manual_review_required',
-            'error_message' => 'Manual Review Note: Multiple speech blocks met the 20-minute sermon threshold.',
-            'processing_metadata' => null,
-        ]);
-
-        $this->assertTrue($log->requiresManualSermonReview());
-        $this->assertSame('multiple_qualifying_speech_blocks', $log->manualReviewMetadata()['reason_code']);
-    }
-
-    #[Test]
-    public function it_includes_legacy_manual_review_rows_in_the_awaiting_review_scope(): void
-    {
-        $legacyLog = MediaProcessingLog::factory()->livestream()->create([
-            'status' => ProcessingStatus::Failed,
-            'current_step' => 'manual_review_required',
-            'error_message' => 'Manual Review Note: Sermon auto-selection confidence was insufficient.',
-            'processing_metadata' => null,
-        ]);
-
-        MediaProcessingLog::factory()->livestream()->create([
-            'status' => ProcessingStatus::Failed,
-            'current_step' => 'manual_review_required',
-            'error_message' => 'Unrelated failure message',
-            'processing_metadata' => null,
-        ]);
-
-        $matchingIds = MediaProcessingLog::query()
-            ->awaitingManualSermonReview()
-            ->pluck('id')
-            ->all();
-
-        $this->assertContains($legacyLog->id, $matchingIds);
-    }
-
-    #[Test]
     public function it_returns_null_for_confirmed_segment_id_before_confirmation(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->create();

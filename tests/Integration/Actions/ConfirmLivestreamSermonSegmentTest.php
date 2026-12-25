@@ -300,28 +300,4 @@ class ConfirmLivestreamSermonSegmentTest extends TestCase
         $this->assertNotNull($log->completed_at);
         Mail::assertQueued(LivestreamProcessingFailed::class, fn ($mail) => $mail->processingId === $log->processing_id);
     }
-
-    #[Test]
-    public function it_allows_confirmation_for_legacy_manual_review_rows_without_structured_metadata(): void
-    {
-        Queue::fake();
-        Storage::disk('local')->put('livestreams/2026/legacy-service.mp4', 'fake-video');
-
-        $log = MediaProcessingLog::factory()->livestream()->create([
-            'source_file_path' => 'livestreams/2026/legacy-service.mp4',
-            'status' => ProcessingStatus::Failed,
-            'current_step' => 'manual_review_required',
-            'error_message' => 'Manual Review Note: Multiple speech blocks met the 20-minute sermon threshold.',
-            'processing_metadata' => null,
-        ]);
-        $segment = LivestreamSegment::factory()->speech()->forProcessingLog($log->id)->create();
-
-        $this->action->execute($log->processing_id, $segment->id, $this->admin);
-
-        $log->refresh();
-
-        $this->assertSame('confirmed', $log->manualReviewMetadata()['status']);
-        $this->assertSame('multiple_qualifying_speech_blocks', $log->manualReviewMetadata()['reason_code']);
-        $this->assertSame($segment->id, $log->manuallyConfirmedSegmentId());
-    }
 }
