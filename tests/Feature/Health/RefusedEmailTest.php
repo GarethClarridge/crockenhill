@@ -7,6 +7,7 @@ namespace Tests\Feature\Health;
 use App\Models\MediaProcessingLog;
 use App\Models\User;
 use App\Services\Media\TempDiskSpace;
+use App\Services\Monitoring\ErrorReport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
@@ -20,6 +21,7 @@ use Spatie\Health\ResultStores\ResultStore;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\AbstractTransport;
+use Tests\Concerns\RecordsErrorReports;
 use Tests\TestCase;
 use Throwable;
 
@@ -29,6 +31,7 @@ use Throwable;
  */
 class RefusedEmailTest extends TestCase
 {
+    use RecordsErrorReports;
     use RefreshDatabase;
 
     private ?Throwable $refusal = null;
@@ -132,6 +135,31 @@ class RefusedEmailTest extends TestCase
             ->once();
     }
 
+    /** Sentry sends its own email, so it can say that the website's email is refused. */
+    #[Test]
+    public function each_outage_is_reported_to_sentry_once(): void
+    {
+        $this->recordErrorReports();
+
+        $this->checkTwice();
+        $this->travel(61)->minutes();
+        $this->checkTwice();
+
+        file_put_contents('/tmp/claude-0/s/450202343868/scratchpad/health.txt', json_encode(array_map(fn ($r) => array_column($r['exception']['values'], 'type'), $this->errorReports()), JSON_PRETTY_PRINT));
+        $this->assertSame(['code 401. '.ErrorReport::WITHHELD], $this->reportedRefusals());
+        $this->assertSame('failed', $this->latestStatus('EmailDelivery'));
+
+        $this->refusal = null;
+        $this->travel(61)->minutes();
+        $this->checkTwice();
+        $this->refusal = new TransportException('Unable to send an email to admin@example.org: Forbidden (code 401).');
+        $this->travel(61)->minutes();
+        $this->checkTwice();
+
+        $this->assertCount(2, $this->reportedRefusals(), 'A new outage is a new report.');
+        $this->assertStringNotContainsString('admin@example.org', implode('', $this->sentToSentry()));
+    }
+
     #[Test]
     public function a_stopped_recording_is_emailed_once_however_long_the_email_is_delayed(): void
     {
@@ -222,6 +250,21 @@ class RefusedEmailTest extends TestCase
             ->get('/church/members')
             ->assertOk()
             ->assertDontSeeText('Something on the website needs fixing');
+    }
+
+    /**
+     * Without Redis, as here, checks of it report errors of their own.
+     *
+     * @return list<string>
+     */
+    private function reportedRefusals(): array
+    {
+        return collect($this->errorReports())
+            ->map($this->errorIn(...))
+            ->where('type', TransportException::class)
+            ->pluck('value')
+            ->values()
+            ->all();
     }
 
     private function stoppedRecording(): void
