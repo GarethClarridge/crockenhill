@@ -15,6 +15,7 @@ use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\MockObject\Stub;
 use Tests\TestCase;
 
 class ProcessingInitiatorTest extends TestCase
@@ -23,14 +24,19 @@ class ProcessingInitiatorTest extends TestCase
 
     private ProcessingInitiator $initiator;
 
-    private MetadataExtractionService $metadataService;
+    private MetadataExtractionService&Stub $metadataService;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->metadataService = $this->createMock(MetadataExtractionService::class);
-        $this->initiator = new ProcessingInitiator($this->metadataService);
+        $this->useMetadataService($this->createStub(MetadataExtractionService::class));
+    }
+
+    private function useMetadataService(MetadataExtractionService&Stub $metadataService): void
+    {
+        $this->metadataService = $metadataService;
+        $this->initiator = new ProcessingInitiator($metadataService);
     }
 
     #[Test]
@@ -70,6 +76,7 @@ class ProcessingInitiatorTest extends TestCase
     #[Test]
     public function it_uses_time_based_service_detection_when_time_is_not_midnight(): void
     {
+        $this->useMetadataService($this->createMock(MetadataExtractionService::class));
         $file = UploadedFile::fake()->create('sermon.mp4', 2048);
         $extractedDateTime = Carbon::create(2026, 1, 15, 10, 30, 0);
 
@@ -86,6 +93,7 @@ class ProcessingInitiatorTest extends TestCase
     #[Test]
     public function it_falls_back_to_filename_detection_when_time_is_midnight(): void
     {
+        $this->useMetadataService($this->createMock(MetadataExtractionService::class));
         $file = UploadedFile::fake()->create('evening-sermon.mp4', 2048);
         $extractedDateTime = Carbon::create(2026, 1, 15, 0, 0, 0);
 
@@ -104,6 +112,7 @@ class ProcessingInitiatorTest extends TestCase
     #[Test]
     public function it_passes_client_file_date_to_metadata_service(): void
     {
+        $this->useMetadataService($this->createMock(MetadataExtractionService::class));
         $file = UploadedFile::fake()->create('sermon.mp4', 2048);
         $clientFileDate = '2026-02-01';
         $extractedDateTime = Carbon::create(2026, 2, 1, 10, 0, 0);
@@ -232,6 +241,7 @@ class ProcessingInitiatorTest extends TestCase
     #[Test]
     public function pre_extracted_metadata_skips_service_detection_but_still_dates_the_run(): void
     {
+        $this->useMetadataService($this->createMock(MetadataExtractionService::class));
         $file = UploadedFile::fake()->create('sermon.mp3', 1024, 'audio/mpeg');
 
         $this->metadataService->method('extractDateFromVideo')->willReturn(Carbon::create(2026, 1, 11));
@@ -291,6 +301,7 @@ class ProcessingInitiatorTest extends TestCase
     #[Test]
     public function service_override_wins_over_timestamp_detection(): void
     {
+        $this->useMetadataService($this->createMock(MetadataExtractionService::class));
         // A morning recording whose video creation_time was an evening export.
         $file = UploadedFile::fake()->create('Sunday 7th June 2026.mp4', 2048);
         $extractedDateTime = Carbon::create(2026, 6, 7, 22, 49, 27);
@@ -317,6 +328,7 @@ class ProcessingInitiatorTest extends TestCase
     #[Test]
     public function service_date_override_wins_over_a_contradictory_filename(): void
     {
+        $this->useMetadataService($this->createMock(MetadataExtractionService::class));
         $file = UploadedFile::fake()->create('2025-12-14-evening-service.mp4', 2048);
 
         $this->metadataService->method('extractDateFromVideo')->willReturn(Carbon::create(2026, 1, 11));
@@ -361,6 +373,7 @@ class ProcessingInitiatorTest extends TestCase
     #[Test]
     public function service_date_override_sets_the_date_on_the_pre_extracted_audio_path(): void
     {
+        $this->useMetadataService($this->createMock(MetadataExtractionService::class));
         $file = UploadedFile::fake()->create('2025-12-14-evening-sermon.mp3', 1024, 'audio/mpeg');
 
         $this->metadataService->expects($this->never())->method('extractDateFromVideo');

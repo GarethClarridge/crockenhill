@@ -16,7 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use Tests\TestCase;
 
 class PublicMeetingReadModelCacheTest extends TestCase
@@ -25,18 +25,24 @@ class PublicMeetingReadModelCacheTest extends TestCase
 
     private PublicMeetingReadModelCache $service;
 
-    /** @var MockObject&MeetingShowPresenter */
-    private MeetingShowPresenter $meetingShowPresenter;
+    private Stub&MeetingShowPresenter $meetingShowPresenter;
 
-    /** @var MockObject&PublicPageReadModelCache */
-    private PublicPageReadModelCache $publicPageReadModelCache;
+    private Stub&PublicPageReadModelCache $publicPageReadModelCache;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->meetingShowPresenter = $this->createMock(MeetingShowPresenter::class);
-        $this->publicPageReadModelCache = $this->createMock(PublicPageReadModelCache::class);
+        $this->useDoubles();
+    }
+
+    /** The collaborators are stubs unless the test passes a mock to set expectations on. */
+    private function useDoubles(
+        (MeetingShowPresenter&Stub)|null $meetingShowPresenter = null,
+        (PublicPageReadModelCache&Stub)|null $publicPageReadModelCache = null,
+    ): void {
+        $this->meetingShowPresenter = $meetingShowPresenter ?? $this->createStub(MeetingShowPresenter::class);
+        $this->publicPageReadModelCache = $publicPageReadModelCache ?? $this->createStub(PublicPageReadModelCache::class);
 
         $this->service = new PublicMeetingReadModelCache(
             $this->meetingShowPresenter,
@@ -69,6 +75,7 @@ class PublicMeetingReadModelCacheTest extends TestCase
     #[Test]
     public function it_assembles_read_model_with_page(): void
     {
+        $this->useDoubles(publicPageReadModelCache: $this->createMock(PublicPageReadModelCache::class));
         $page = Page::factory()->create([
             'heading' => 'Page Heading',
             'description' => 'Page Description',
@@ -149,6 +156,7 @@ class PublicMeetingReadModelCacheTest extends TestCase
     #[Test]
     public function it_caches_the_result(): void
     {
+        $this->useDoubles(meetingShowPresenter: $this->createMock(MeetingShowPresenter::class));
         $meeting = Meeting::factory()->create(['slug' => 'cached-meeting']);
 
         // Expect exactly one call to the presenter, even if we call the service twice
@@ -199,6 +207,7 @@ class PublicMeetingReadModelCacheTest extends TestCase
     #[Test]
     public function it_can_forget_by_id(): void
     {
+        $this->useDoubles(meetingShowPresenter: $this->createMock(MeetingShowPresenter::class));
         $meeting = Meeting::factory()->create(['id' => 123]);
 
         // Expect exactly two calls: one for initial cache, one after forget()
@@ -222,6 +231,7 @@ class PublicMeetingReadModelCacheTest extends TestCase
     #[Test]
     public function it_can_forget_by_model(): void
     {
+        $this->useDoubles(meetingShowPresenter: $this->createMock(MeetingShowPresenter::class));
         $meeting = Meeting::factory()->create(['id' => 456]);
 
         $this->meetingShowPresenter->expects($this->exactly(2))
@@ -244,6 +254,7 @@ class PublicMeetingReadModelCacheTest extends TestCase
     #[Test]
     public function it_can_forget_by_slug(): void
     {
+        $this->useDoubles(meetingShowPresenter: $this->createMock(MeetingShowPresenter::class));
         $meeting = Meeting::factory()->create(['id' => 789, 'slug' => 'forget-me']);
 
         $this->meetingShowPresenter->expects($this->exactly(2))
