@@ -576,7 +576,7 @@ class UploadRecordingTest extends DuskTestCase
     private function showRun(Browser $browser, MediaProcessingLog $run): void
     {
         $browser->script(<<<JS
-            const root = document.querySelector('[x-data^="mediaUploadController"]').closest('[wire\\:id]');
+            const root = document.querySelector('[x-data^="mediaUploadController"]').closest('[wire\\\\:id]');
             const wire = Livewire.find(root.getAttribute('wire:id'));
             wire.processingId = '{$run->processing_id}';
             wire.status = 'processing';
