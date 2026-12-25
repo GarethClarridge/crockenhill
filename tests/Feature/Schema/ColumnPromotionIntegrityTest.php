@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Feature\Schema;
 
 use App\Enums\ServiceSectionType;
-use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
@@ -17,20 +16,6 @@ use Tests\TestCase;
 class ColumnPromotionIntegrityTest extends TestCase
 {
     use RefreshDatabase;
-
-    #[Test]
-    public function pending_merge_source_column_is_nullable_string(): void
-    {
-        $service = ChurchService::factory()->create([
-            'pending_structure_merge_source' => null,
-        ]);
-
-        $this->assertNull($service->fresh()->pending_structure_merge_source);
-
-        $service->update(['pending_structure_merge_source' => 'UPLOAD']);
-
-        $this->assertSame('UPLOAD', $service->fresh()->pending_structure_merge_source);
-    }
 
     #[Test]
     public function livestream_columns_are_nullable(): void

@@ -369,13 +369,6 @@ class IngestChurchServiceSourceRevision
             ];
         }
 
-        if ($churchService->pending_structure_merge_source !== null) {
-            $reasons[] = [
-                'kind' => 'pending_structure_merge',
-                'reason' => 'An earlier structure merge is still awaiting resolution.',
-            ];
-        }
-
         if ($hasUnnormalizedLegacyItems) {
             $reasons[] = [
                 'kind' => 'unnormalized_legacy_items',

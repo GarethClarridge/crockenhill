@@ -65,11 +65,10 @@ class ReviewInboxQueryTest extends TestCase
             'extracted_service' => $serviceValue,
         ]);
 
-        // 4. Church Service with pending merge AND flagged for review
+        // 4. Church Service flagged for review
         ChurchService::factory()->create([
             'date' => $date,
             'service' => SermonService::Morning,
-            'pending_structure_merge_source' => 'openlp',
             'needs_review' => true,
         ]);
 
@@ -84,7 +83,6 @@ class ReviewInboxQueryTest extends TestCase
         $this->assertContains('email', $kinds);
         $this->assertContains('section_review', $kinds);
         $this->assertContains('segment', $kinds);
-        $this->assertContains('merge', $kinds);
         $this->assertContains('service_flag', $kinds);
     }
 

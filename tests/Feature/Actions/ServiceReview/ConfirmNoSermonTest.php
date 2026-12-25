@@ -36,7 +36,6 @@ class ConfirmNoSermonTest extends TestCase
     {
         parent::setUp();
 
-        config(['service-tracking.enabled' => true]);
     }
 
     #[Test]

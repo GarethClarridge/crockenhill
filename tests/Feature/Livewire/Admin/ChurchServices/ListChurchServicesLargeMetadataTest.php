@@ -30,7 +30,6 @@ class ListChurchServicesLargeMetadataTest extends TestCase
     {
         parent::setUp();
 
-        config(['service-tracking.enabled' => true]);
         $this->actingAs(User::factory()->create(['is_admin' => true, 'email_verified_at' => now()]));
     }
 

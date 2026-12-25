@@ -33,7 +33,7 @@ final class ServiceReviewCohortQuery
      *     awaiting_segment_runs: list<array{id: int, church_service_id: int|null, reason_code: string|null}>,
      *     flagged_sections: list<int>,
      *     pending_publication_approvals: list<int>,
-     *     pending_merges: list<array{church_service_id: int, date: string, parked_structure_merge_source: string|null, pending_proposal_ids: list<int>}>,
+     *     pending_merges: list<array{church_service_id: int, date: string, pending_proposal_ids: list<int>}>,
      *     services_needing_review: list<int>,
      *     historic_services_needing_review: list<int>
      * }
@@ -109,21 +109,20 @@ final class ServiceReviewCohortQuery
     }
 
     /**
-     * Counted once per service, as the badge counts them, keeping every pending proposal and any
-     * older parked structure merge so a retired proposal cannot hide another on the same service.
+     * Counted once per service, as the badge counts them, keeping every pending proposal so
+     * a retired one cannot hide another on the same service.
      *
-     * @return list<array{church_service_id: int, date: string, parked_structure_merge_source: string|null, pending_proposal_ids: list<int>}>
+     * @return list<array{church_service_id: int, date: string, pending_proposal_ids: list<int>}>
      */
     private function pendingMerges(): array
     {
         return array_values($this->dashboard->pendingMergeServicesQuery()
             ->with(['mergeProposals' => fn ($query) => $query->where('status', ChurchServiceProposalStatus::Pending)->orderBy('id')->select(['id', 'church_service_id'])])
             ->orderBy('id')
-            ->get(['id', 'date', 'pending_structure_merge_source'])
+            ->get(['id', 'date'])
             ->map(fn (ChurchService $service): array => [
                 'church_service_id' => $service->id,
                 'date' => $service->date->toDateString(),
-                'parked_structure_merge_source' => $service->pending_structure_merge_source,
                 'pending_proposal_ids' => array_values($service->mergeProposals->map(fn (ChurchServiceMergeProposal $proposal): int => $proposal->id)->all()),
             ])->all());
     }

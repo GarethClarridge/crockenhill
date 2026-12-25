@@ -52,10 +52,6 @@ class ChurchServiceProcessingRunQuery
 
     public function matchedServiceUrl(MediaProcessingLog $processingLog): ?string
     {
-        if (! config('service-tracking.enabled')) {
-            return null;
-        }
-
         $service = $processingLog->church_service_id !== null
             ? ChurchService::find($processingLog->church_service_id)
             : null;

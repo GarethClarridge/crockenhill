@@ -394,31 +394,6 @@ class ChurchServiceSongLinkerTest extends TestCase
     }
 
     #[Test]
-    public function it_does_not_fuzzy_link_when_disabled_by_config(): void
-    {
-        config(['service-tracking.song_linking.fuzzy_enabled' => false]);
-
-        Song::factory()->create([
-            'canonical_key' => 'from the breaking of the dawn',
-            'title' => 'From The Breaking Of The Dawn',
-            'alternate_title' => null,
-        ]);
-
-        $item = ChurchServiceItem::factory()->create([
-            'type' => 'songs',
-            'source' => ChurchServiceItemSource::Email->value,
-            'source_title' => "NIP 'From the braking of the dawn'",
-            'openlp_search_title' => null,
-            'song_id' => null,
-        ]);
-
-        $metrics = $this->linker->linkAll();
-
-        $this->assertNull($item->refresh()->song_id);
-        $this->assertSame(1, $metrics['unmatched']);
-    }
-
-    #[Test]
     public function it_removes_the_audit_trail_when_a_link_clears(): void
     {
         $staleSong = Song::factory()->create([

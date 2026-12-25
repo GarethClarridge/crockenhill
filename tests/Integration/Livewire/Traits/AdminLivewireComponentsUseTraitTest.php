@@ -283,7 +283,6 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
     public function a_non_admin_cannot_run_an_action_that_changes_something(string $component, string $action): void
     {
         config([
-            'service-tracking.enabled' => true,
             'media-processing.section_publishing.enabled' => true,
         ]);
 

@@ -124,7 +124,7 @@ class ReviewInventoryCommandTest extends TestCase
         $this->assertNotNull($cohort['code_revision']);
         $this->assertSame($flagged, $cohort['flagged_sections']);
         $this->assertSame([$pendingClip->id], $cohort['pending_publication_approvals']);
-        $this->assertSame([['church_service_id' => $service->id, 'date' => '2024-03-03', 'parked_structure_merge_source' => null, 'pending_proposal_ids' => $proposals]], $cohort['pending_merges']);
+        $this->assertSame([['church_service_id' => $service->id, 'date' => '2024-03-03', 'pending_proposal_ids' => $proposals]], $cohort['pending_merges']);
         $this->assertSame([$service->id], $cohort['services_needing_review']);
         $this->assertSame([$historic->id], $cohort['historic_services_needing_review']);
         $this->assertSame([$awaiting->id], array_column($cohort['awaiting_segment_runs'], 'id'));

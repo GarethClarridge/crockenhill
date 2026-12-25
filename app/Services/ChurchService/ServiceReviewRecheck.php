@@ -59,10 +59,6 @@ class ServiceReviewRecheck
             $reasons[] = sprintf('pending proposal #%d (%s)', $proposal->id, $kinds === [] ? 'no conflicts' : implode(', ', $kinds));
         }
 
-        if (filled($churchService->pending_structure_merge_source)) {
-            $reasons[] = 'pending structure merge';
-        }
-
         $flagged = ServiceSection::query()->forService($churchService)->notSuperseded()->where('needs_manual_review', true)->count();
         if ($flagged > 0) {
             $reasons[] = sprintf('%d %s flagged for review', $flagged, $flagged === 1 ? 'section' : 'sections');
@@ -81,15 +77,14 @@ class ServiceReviewRecheck
 
     /**
      * Recompute the flag after proposals were settled. The projection reason is withdrawn only when
-     * no proposal or structure merge still waits; every other reason keeps the service flagged.
+     * no proposal still waits; every other reason keeps the service flagged.
      * Returns whether the service is still flagged.
      */
     public function afterProposalsSettled(ChurchService $churchService): bool
     {
         $churchService->refresh();
 
-        $stillWaiting = filled($churchService->pending_structure_merge_source)
-            || $churchService->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->exists();
+        $stillWaiting = $churchService->mergeProposals()->where('status', ChurchServiceProposalStatus::Pending)->exists();
 
         if ($stillWaiting || ! self::isProjectionOwned($churchService->review_reason)) {
             return (bool) $churchService->needs_review;

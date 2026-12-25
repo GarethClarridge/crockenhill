@@ -25,7 +25,6 @@ class ChurchServiceIntegrityTest extends TestCase
         // String length overflow
         $longString = str_repeat('a', 256);
         $this->assertTrue(Validator::make(['original_filename' => $longString], ['original_filename' => $rules['original_filename']])->fails());
-        $this->assertTrue(Validator::make(['pending_structure_merge_source' => $longString], ['pending_structure_merge_source' => $rules['pending_structure_merge_source']])->fails());
     }
 
     #[Test]
