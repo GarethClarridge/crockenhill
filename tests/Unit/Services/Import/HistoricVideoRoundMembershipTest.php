@@ -69,6 +69,7 @@ class HistoricVideoRoundMembershipTest extends TestCase
             'extracted_service' => 'morning',
             'processing_metadata' => [
                 'manual_review' => [
+                    'status' => 'required',
                     'reason_code' => 'llm_structure_validation_failed',
                     'reason_message' => 'Detected structure needs review.',
                 ],

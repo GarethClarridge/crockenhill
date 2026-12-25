@@ -115,6 +115,17 @@ class InboundEmailImportServiceTest extends TestCase
             'openlp_search_title' => 'in christ alone@',
             'metadata' => ['source' => 'email'],
         ];
+        $plan = new OosEmailServicePlan(
+            service: SermonService::Morning,
+            date: '2025-03-09',
+            items: [$item],
+            confidence: 0.92,
+            needsReview: false,
+            shouldImport: true,
+            disposition: OosEmailParseDisposition::AutoImportable,
+            dispositionRecorded: true,
+            contentScope: OosEmailContentScope::Full,
+        );
         $parseResult = new OosEmailParseResult(
             date: '2025-03-09',
             service: SermonService::Morning,
@@ -122,18 +133,8 @@ class InboundEmailImportServiceTest extends TestCase
             confidenceScore: 0.92,
             needsReview: false,
             shouldImport: true,
-            importMetadata: ['confidence_score' => 0.92],
-            servicePlans: [new OosEmailServicePlan(
-                service: SermonService::Morning,
-                date: '2025-03-09',
-                items: [$item],
-                confidence: 0.92,
-                needsReview: false,
-                shouldImport: true,
-                disposition: OosEmailParseDisposition::AutoImportable,
-                dispositionRecorded: true,
-                contentScope: OosEmailContentScope::Full,
-            )],
+            importMetadata: ['confidence_score' => 0.92, 'service_plans' => [$plan->toMetadataArray()]],
+            servicePlans: [$plan],
             disposition: OosEmailParseDisposition::AutoImportable,
         );
 
@@ -357,6 +358,19 @@ class InboundEmailImportServiceTest extends TestCase
                     'confidence_score' => 0.92,
                     'needs_review' => false,
                     'should_import' => true,
+                    'service_plans' => [
+                        [
+                            'plan_key' => 'morning:2025-03-09',
+                            'service' => 'morning',
+                            'date' => '2025-03-09',
+                            'items' => [
+                                ['position' => 1, 'type' => 'songs', 'title' => 'In Christ Alone', 'source_title' => null, 'openlp_search_title' => null, 'metadata' => null],
+                            ],
+                            'confidence' => 0.92,
+                            'needs_review' => false,
+                            'should_import' => true,
+                        ],
+                    ],
                 ],
             ],
         ]);

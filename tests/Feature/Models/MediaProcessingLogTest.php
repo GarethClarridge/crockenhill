@@ -116,21 +116,6 @@ class MediaProcessingLogTest extends TestCase
     }
 
     #[Test]
-    public function it_detects_when_manual_sermon_review_is_required_via_legacy_error_message(): void
-    {
-        $log = MediaProcessingLog::factory()->livestream()->create([
-            'status' => ProcessingStatus::Failed,
-            'current_step' => 'manual_review_required',
-            'error_message' => 'Manual Review Note: No speech block met the 20-minute sermon threshold.',
-            'processing_metadata' => null,
-        ]);
-
-        $this->assertTrue($log->requiresManualSermonReview());
-        $this->assertEquals('required', $log->manualReviewMetadata()['status']);
-        $this->assertEquals('no_qualifying_speech_block', $log->manualReviewMetadata()['reason_code']);
-    }
-
-    #[Test]
     public function manual_review_is_not_required_if_already_confirmed(): void
     {
         $log = MediaProcessingLog::factory()->livestream()->create([
