@@ -26,13 +26,9 @@
                     'changedSinceLoad' => $evidenceChangedSinceLoad,
                 ])
             @elseif($key === 'service')
-                @if($churchService->pending_structure_merge_source !== null)
-                    <p>Two versions of this plan need reconciling. Leave this for the service administrator.</p>
-                @else
-                    <p>Check the order below. Edit the plan if it needs correcting. Confirming the plan won’t publish a recording.</p>
-                    <a href="#service-record" class="inline-flex min-h-11 items-center text-cbc-teal-dark underline">Read the order of service</a>
-                    <x-form-button type="button" variant="primary" wire:click="markServiceReviewed({{ $churchService->id }})">The plan is correct</x-form-button>
-                @endif
+                <p>Check the order below. Edit the plan if it needs correcting. Confirming the plan won’t publish a recording.</p>
+                <a href="#service-record" class="inline-flex min-h-11 items-center text-cbc-teal-dark underline">Read the order of service</a>
+                <x-form-button type="button" variant="primary" wire:click="markServiceReviewed({{ $churchService->id }})">The plan is correct</x-form-button>
             @elseif(isset($check['groupSignature']))
                 <ol class="list-decimal space-y-2 pl-5">
                     @foreach($check['talks'] as $talk)

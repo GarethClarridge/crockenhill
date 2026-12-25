@@ -36,7 +36,6 @@ class AddToServiceTest extends TestCase
     {
         parent::setUp();
 
-        config(['service-tracking.enabled' => true]);
         Storage::fake('local');
 
         $this->admin = User::factory()->admin()->create([
@@ -217,17 +216,6 @@ class AddToServiceTest extends TestCase
         Livewire::test(AddToService::class)
             ->call('importPlan')
             ->assertForbidden();
-    }
-
-    #[Test]
-    public function add_page_is_disabled_with_service_tracking_but_recording_upload_remains_available(): void
-    {
-        config(['service-tracking.enabled' => false]);
-
-        $this->actingAs($this->admin);
-
-        $this->get(route('admin.services.add'))->assertNotFound();
-        $this->get(route('admin.services.upload-recording'))->assertOk();
     }
 
     #[Test]

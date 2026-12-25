@@ -18,8 +18,8 @@ use Illuminate\Support\Carbon;
 
 /**
  * One chronological review queue for everything that needs a human:
- * inbound emails, flagged sections, paused sermon-segment runs, pending
- * structure merges, and service-level review flags — grouped by service.
+ * inbound emails, flagged sections, paused sermon-segment runs,
+ * evidence proposals, and service-level review flags — grouped by service.
  *
  * Sections reuse ServiceReviewDashboardQuery::reviewGroups() (the
  * seven-reason predicate, contract C1); segment rows inherit the
@@ -230,10 +230,10 @@ class ReviewInboxQuery
     }
 
     /**
-     * Pending structure merges and service-level review flags. Each source is
+     * Pending evidence proposals and service-level review flags. Each source is
      * capped independently so a backlog of review flags can never push a
-     * pending merge out of the queue (the hub's merge chip counts them all);
-     * a service with both produces two entries in the same group.
+     * proposal out of the queue; a service with both produces two entries in
+     * the same group.
      *
      * @param  array<string, InboxGroup>  $groups
      */
@@ -245,22 +245,14 @@ class ReviewInboxQuery
          * and DB I/O in the capped inbox view.
          */
         /**
-         * Both queries are current-era only. A historic round imports hundreds of services
+         * Current era only. A historic round imports hundreds of services
          * flagged `needs_review` on purpose (REV-D2), and the date ordering below would not keep
          * them out on its own once the current-era back-fill runs — those belong to the per-round
          * proposal census. See {@see ChurchService::scopeInCurrentEra()}.
          */
-        $merges = ChurchService::query()
-            ->inCurrentEra()
-            ->select(['id', 'date', 'service', 'pending_structure_merge_source', 'needs_review'])
-            ->whereNotNull('pending_structure_merge_source')
-            ->orderByDesc('date')
-            ->limit(self::SOURCE_CAP)
-            ->get();
-
         $flagged = ChurchService::query()
             ->inCurrentEra()
-            ->select(['id', 'date', 'service', 'pending_structure_merge_source', 'needs_review'])
+            ->select(['id', 'date', 'service', 'needs_review'])
             ->where('needs_review', true)
             ->orderByDesc('date')
             ->limit(self::SOURCE_CAP)
@@ -272,13 +264,6 @@ class ReviewInboxQuery
             ->orderByDesc('created_at')
             ->limit(self::SOURCE_CAP)
             ->get();
-
-        foreach ($merges as $service) {
-            $this->push($groups, $service->date->toDateString(), $service->service, [
-                'kind' => 'merge',
-                'service' => $service,
-            ], $service);
-        }
 
         foreach ($flagged as $service) {
             $this->push($groups, $service->date->toDateString(), $service->service, [
@@ -300,7 +285,7 @@ class ReviewInboxQuery
             ], $service);
         }
 
-        return $merges->count() + $flagged->count() + $proposals->count();
+        return $flagged->count() + $proposals->count();
     }
 
     /**

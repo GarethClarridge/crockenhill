@@ -89,7 +89,7 @@ Route::get('/christ/sermons/{path?}', [LegacyTalkRedirectController::class, 'ser
 Route::get('/church', [LandingPageController::class, 'church'])->name('pages.church');
 Route::get('/community', [LandingPageController::class, 'community'])->name('pages.community');
 
-Route::middleware(['service-tracking.enabled', 'auth', 'verified'])->prefix('church/services')->name('church.services.')->group(function () {
+Route::middleware(['auth', 'verified'])->prefix('church/services')->name('church.services.')->group(function () {
     Route::get('', [PublicChurchServiceController::class, 'index'])->name('index');
     Route::get('{date}/{service}', [PublicChurchServiceController::class, 'show'])
         ->where([
@@ -216,32 +216,29 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
         ->where('variant', 'overlay|card|plain')
         ->name('sermons.thumbnails.preview');
 
-    // Recording upload remains available when service tracking is disabled. The media-upload
-    // component or the /api/media/{type} API handles the submission, not a POST route here.
+    // The media-upload component or the /api/media/{type} API handles the submission, not a POST route here.
     Route::get('/services/upload-recording', MediaUpload::class)->name('services.upload-recording');
 
     // Church Services
-    Route::middleware('service-tracking.enabled')->group(function () {
-        Route::get('/services', ListChurchServices::class)->name('services.index');
-        Route::get('/services/held', ListHeldSermonRuns::class)->name('services.held');
-        Route::get('/services/proposals', ReviewChurchServiceProposalQueue::class)->name('services.proposals');
-        Route::get('/services/add', AddToService::class)->name('services.add');
-        Route::get('/services/create', ManageChurchService::class)->name('services.create');
-        Route::get('/recordings/{processingLog:processing_id}/sermon-segment', SermonSegmentReview::class)
-            ->name('recordings.sermon-segment');
-        Route::get('/services/processing/{processingLog}/review', function (MediaProcessingLog $processingLog) {
-            return redirect()->route('admin.recordings.sermon-segment', $processingLog->processing_id);
-        })->name('services.processing.review');
-        Route::get('/services/songs', ListSongs::class)->name('services.songs.index');
-        Route::get('/services/songs/{song}', ShowSong::class)->name('services.songs.show');
-        Route::get('/recordings/{processingLog:processing_id}/service-audio', ServiceArtifactAudioController::class)
-            ->name('recordings.service-audio');
-        Route::get('/services/section-publications/{serviceSection}/preview/audio', [ServiceSectionCandidateMediaController::class, 'serveAudio'])
-            ->name('services.section-publications.preview-audio');
-        Route::get('/services/section-publications/{serviceSection}/preview/video', [ServiceSectionCandidateMediaController::class, 'serveVideo'])
-            ->name('services.section-publications.preview-video');
-        Route::get('/services/{churchService}', ShowChurchService::class)->name('services.show');
-    });
+    Route::get('/services', ListChurchServices::class)->name('services.index');
+    Route::get('/services/held', ListHeldSermonRuns::class)->name('services.held');
+    Route::get('/services/proposals', ReviewChurchServiceProposalQueue::class)->name('services.proposals');
+    Route::get('/services/add', AddToService::class)->name('services.add');
+    Route::get('/services/create', ManageChurchService::class)->name('services.create');
+    Route::get('/recordings/{processingLog:processing_id}/sermon-segment', SermonSegmentReview::class)
+        ->name('recordings.sermon-segment');
+    Route::get('/services/processing/{processingLog}/review', function (MediaProcessingLog $processingLog) {
+        return redirect()->route('admin.recordings.sermon-segment', $processingLog->processing_id);
+    })->name('services.processing.review');
+    Route::get('/services/songs', ListSongs::class)->name('services.songs.index');
+    Route::get('/services/songs/{song}', ShowSong::class)->name('services.songs.show');
+    Route::get('/recordings/{processingLog:processing_id}/service-audio', ServiceArtifactAudioController::class)
+        ->name('recordings.service-audio');
+    Route::get('/services/section-publications/{serviceSection}/preview/audio', [ServiceSectionCandidateMediaController::class, 'serveAudio'])
+        ->name('services.section-publications.preview-audio');
+    Route::get('/services/section-publications/{serviceSection}/preview/video', [ServiceSectionCandidateMediaController::class, 'serveVideo'])
+        ->name('services.section-publications.preview-video');
+    Route::get('/services/{churchService}', ShowChurchService::class)->name('services.show');
 
     // Preachers
     Route::get('/preachers', ListPreachers::class)->name('preachers.index');
@@ -264,14 +261,12 @@ Route::middleware(['auth', 'verified'])->prefix('church/members')->group(functio
 });
 
 Route::get('church/song-videos/{songVideo}', SongVideoController::class)
-    ->middleware(['auth', 'verified', 'service-tracking.enabled'])
+    ->middleware(['auth', 'verified'])
     ->name('church.song-videos.show');
 
 Route::middleware(['auth', 'verified'])->prefix('church/songs')->name('church.songs.')->group(function () {
-    Route::middleware('service-tracking.enabled')->group(function () {
-        Route::get('', [PublicSongListController::class, 'index'])->name('index');
-        Route::get('{song:slug}', [PublicSongListController::class, 'show'])->name('show');
-    });
+    Route::get('', [PublicSongListController::class, 'index'])->name('index');
+    Route::get('{song:slug}', [PublicSongListController::class, 'show'])->name('show');
 });
 
 // Sitemap route

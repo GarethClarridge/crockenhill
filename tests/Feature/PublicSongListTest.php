@@ -21,17 +21,6 @@ class PublicSongListTest extends TestCase
     }
 
     #[Test]
-    public function feature_returns_not_found_when_service_tracking_is_disabled(): void
-    {
-        config()->set('service-tracking.enabled', false);
-
-        $this->actingAs(User::factory()->create());
-
-        $this->get(route('church.songs.index'))
-            ->assertNotFound();
-    }
-
-    #[Test]
     public function authenticated_users_can_see_the_songs_page(): void
     {
         $this->actingAs(User::factory()->create());

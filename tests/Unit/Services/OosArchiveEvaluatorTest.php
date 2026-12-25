@@ -894,7 +894,7 @@ class OosArchiveEvaluatorTest extends TestCase
     {
         return SongTitleResolver::fromRows([
             ['id' => 1, 'canonical_key' => 'amazing grace', 'title' => 'Amazing Grace'],
-        ], ['fuzzy_enabled' => false]);
+        ]);
     }
 
     /** @return array{position:int,type:string,section_type:string,title:string,source_title:null,openlp_search_title:null,metadata:array{section_type:string}} */

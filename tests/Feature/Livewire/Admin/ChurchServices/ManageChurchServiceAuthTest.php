@@ -18,7 +18,6 @@ class ManageChurchServiceAuthTest extends TestCase
     #[Test]
     public function it_relies_on_route_middleware_for_access_control(): void
     {
-        config(['service-tracking.enabled' => true]);
         $user = User::factory()->create(['is_admin' => false]);
         $this->actingAs($user);
 

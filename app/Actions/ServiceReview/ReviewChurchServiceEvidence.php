@@ -258,12 +258,10 @@ class ReviewChurchServiceEvidence
             }
 
             $freshService = $lockedService->fresh() ?? $lockedService;
-            $hasPendingProposals = $freshService->mergeProposals()
+            $isPartialReview = $freshService->mergeProposals()
                 ->where('status', ChurchServiceProposalStatus::Pending->value)
                 ->exists();
-            $isBlockedByLegacyMerge = $freshService->pending_structure_merge_source !== null;
             $hadCompletedReview = $freshService->manual_reviewed_at !== null;
-            $isPartialReview = $hasPendingProposals || $isBlockedByLegacyMerge;
 
             $freshService->forceFill([
                 'reviewed_canonical_revision' => $isPartialReview

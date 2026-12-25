@@ -156,8 +156,8 @@ Same procedure as the slice 3 rehearsal (`storage/scratch/service-review-openlp-
   `thin_anchor_coverage`, `song_substitution_suspected`, `unexpected_detected_song`). The projector
   keeps what each source says; 225 services still carry the sticky "Incoming service data
   conflicted with existing items." reason from them, which this plan does not clear.
-- The `pending_structure_merge_*` columns are still read by the guard and queries; a later
-  contract release drops them with those reads.
+- The app stopped reading `pending_structure_merge_source` and its JSON key on 2026-12-25 (#1433).
+  A later contract release drops the column.
 
 ### Step 4: rehearsal (isolated copy, `storage/scratch/remove-item-sync-20261210/`)
 

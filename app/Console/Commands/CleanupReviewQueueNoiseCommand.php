@@ -26,6 +26,9 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
  * Delete this command and its tests after B1/B2 have been executed in every
  * deployed environment, the local July 2026 corpus has been re-synchronised,
  * and a final dry run reports zero candidates (target: 2026 Q4 debt review).
+ *
+ * Deletion trigger: #1509. On 24 December 2026 a dry run still listed 10 sections
+ * on the development copy; delete this once they are fixed or left on purpose.
  */
 class CleanupReviewQueueNoiseCommand extends Command
 {
@@ -158,10 +161,6 @@ class CleanupReviewQueueNoiseCommand extends Command
         }
 
         if (is_array($reviewTriggers) && $reviewTriggers !== []) {
-            return false;
-        }
-
-        if ($service->pending_structure_merge_source !== null) {
             return false;
         }
 

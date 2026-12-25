@@ -6,12 +6,10 @@ namespace App\Services\ChurchService;
 
 use App\Enums\ChurchServiceEvidenceKind;
 use App\Enums\ChurchServiceOccurrenceState;
-use App\Enums\ChurchServiceProposalStatus;
 use App\Enums\ChurchServiceReviewState;
 use App\Enums\ChurchServiceSource;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
-use App\Models\ChurchServiceMergeProposal;
 use App\Models\ChurchServiceSourceRecord;
 use App\Support\CanonicalJson;
 use Illuminate\Support\Carbon;
@@ -38,8 +36,6 @@ class ChurchServiceConvergenceBackfillService
                 ->firstOrFail();
 
             $expectedAssertions = $this->backfillLegacyEvidence($service);
-            $proposalBackfill = $this->backfillLegacyProposals($service);
-            $expectedAssertions += $proposalBackfill['assertions'];
 
             if (! $shadowOnly) {
                 $this->initializeCanonicalState($service);
@@ -57,10 +53,6 @@ class ChurchServiceConvergenceBackfillService
 
             return [
                 'church_service_id' => $service->id,
-                'expected_proposals' => $proposalBackfill['proposals'],
-                'normalized_proposals' => $service->mergeProposals()
-                    ->whereIn('trigger_source_record_id', $legacyRecords->pluck('id'))
-                    ->count(),
                 'expected_assertions' => $expectedAssertions,
                 'normalized_assertions' => $legacyRecords->sum(fn (ChurchServiceSourceRecord $record): int => $record->assertions->count()),
                 'duplicate_source_records' => $this->duplicateSourceRecordCount($service),
@@ -136,74 +128,6 @@ class ChurchServiceConvergenceBackfillService
             'type' => $item->type,
             'title' => $title,
         ]], $evidenceKind)[0];
-    }
-
-    /**
-     * @return array{proposals: int, assertions: int}
-     */
-    private function backfillLegacyProposals(ChurchService $service): array
-    {
-        $pending = $service->import_metadata?->toArray()['pending_structure_merge'] ?? null;
-
-        if (! is_array($pending)) {
-            return ['proposals' => 0, 'assertions' => 0];
-        }
-
-        $superseded = is_array($pending['superseded_proposals'] ?? null)
-            ? array_values(array_filter($pending['superseded_proposals'], 'is_array'))
-            : [];
-        unset($pending['superseded_proposals']);
-
-        $assertionCount = 0;
-
-        foreach ([...$superseded, $pending] as $index => $legacyProposal) {
-            $sourceValue = $legacyProposal['incoming_source']
-                ?? ($index === count($superseded) ? $service->pending_structure_merge_source : null);
-            $source = ChurchServiceSource::tryFrom(is_string($sourceValue) ? $sourceValue : '')
-                ?? ChurchServiceSource::Livestream;
-            $proposedItems = is_array($legacyProposal['proposed_items'] ?? null)
-                ? array_values(array_filter($legacyProposal['proposed_items'], 'is_array'))
-                : [];
-            $assertions = $this->assertionNormalizer->normalize(
-                $proposedItems,
-                $source === ChurchServiceSource::Livestream
-                    ? ChurchServiceEvidenceKind::Observed
-                    : ChurchServiceEvidenceKind::Planned,
-            );
-            $assertionCount += count($assertions);
-            $legacyHash = CanonicalJson::hash($legacyProposal);
-            $record = $this->createLegacySourceRecord(
-                service: $service,
-                source: $source,
-                sourceKey: "legacy-proposal:{$service->id}:{$legacyHash}",
-                assertions: $assertions,
-                capturedAt: $this->capturedAt($legacyProposal, $service),
-                payloadComplete: false,
-            );
-            $proposedHash = CanonicalJson::hash($proposedItems);
-
-            ChurchServiceMergeProposal::query()->firstOrCreate(
-                [
-                    'church_service_id' => $service->id,
-                    'trigger_source_record_id' => $record->id,
-                    'proposed_hash' => $proposedHash,
-                ],
-                [
-                    'base_canonical_revision' => $service->canonical_revision,
-                    'base_canonical_hash' => $service->canonical_hash,
-                    'included_source_hashes' => [$record->revision_hash],
-                    'proposed_items' => $proposedItems,
-                    'field_decisions' => [],
-                    'conflicts' => $this->legacyConflicts($legacyProposal),
-                    'status' => ChurchServiceProposalStatus::Pending,
-                ],
-            );
-        }
-
-        return [
-            'proposals' => count($superseded) + 1,
-            'assertions' => $assertionCount,
-        ];
     }
 
     /**
@@ -423,36 +347,6 @@ class ChurchServiceConvergenceBackfillService
             ->get()
             ->groupBy(fn (ChurchServiceSourceRecord $record): string => "{$record->source->value}\0{$record->source_key}\0{$record->revision_hash}")
             ->sum(fn ($records): int => max(0, $records->count() - 1));
-    }
-
-    /**
-     * @param  array<string, mixed>  $proposal
-     */
-    private function capturedAt(array $proposal, ChurchService $service): ?Carbon
-    {
-        $value = $proposal['created_at'] ?? $proposal['superseded_at'] ?? null;
-
-        return is_string($value) ? Carbon::parse($value) : $service->updated_at;
-    }
-
-    /**
-     * @param  array<string, mixed>  $proposal
-     * @return list<array<string, mixed>>
-     */
-    private function legacyConflicts(array $proposal): array
-    {
-        $conflicts = is_array($proposal['conflicts'] ?? null)
-            ? array_values(array_filter($proposal['conflicts'], 'is_array'))
-            : [];
-
-        if ($conflicts !== []) {
-            return $conflicts;
-        }
-
-        return [[
-            'reason' => 'ambiguous_legacy_proposal',
-            'explanation' => 'Legacy proposal did not record a complete deterministic match decision.',
-        ]];
     }
 
     private function sourceSummary(ChurchService $service): string
