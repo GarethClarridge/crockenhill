@@ -57,7 +57,6 @@ class ListChurchServices extends Component
      */
     protected const LIST_COLUMNS = [
         'id', 'date', 'service', 'source', 'original_filename', 'needs_review', 'updated_at',
-        'pending_structure_merge_source',
     ];
 
     /** Days either side of today considered for the "This Sunday" hero. */
@@ -192,7 +191,6 @@ class ListChurchServices extends Component
                 $this->summaryPart($kindCounts['section_review'] ?? 0, 'processing decision to review', 'processing decisions to review'),
                 $this->summaryPart($kindCounts['publication_approval'] ?? 0, 'publication awaiting approval', 'publications awaiting approval'),
                 $this->summaryPart($kindCounts['segment'] ?? 0, 'sermon segment needs choosing', 'sermon segments need choosing'),
-                $this->summaryPart($kindCounts['merge'] ?? 0, 'plan conflict to resolve', 'plan conflicts to resolve'),
                 $this->summaryPart($kindCounts['proposal'] ?? 0, 'evidence proposal to review', 'evidence proposals to review'),
                 $this->summaryPart($kindCounts['service_flag'] ?? 0, 'service needs checking', 'service flags need checking'),
             ])->filter()->implode(' · ');

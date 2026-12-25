@@ -9,6 +9,7 @@ use App\Enums\SermonService;
 use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionType;
 use App\Models\ChurchService;
+use App\Models\ChurchServiceMergeProposal;
 use App\Models\InboundEmail;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
@@ -158,12 +159,12 @@ class AdminAttentionCountsTest extends TestCase
             'service' => SermonService::Morning,
             'needs_review' => true,
         ]);
-        ChurchService::factory()->create([
+        $withProposal = ChurchService::factory()->create([
             'date' => '2026-05-31',
             'service' => SermonService::Evening,
             'needs_review' => false,
-            'pending_structure_merge_source' => 'openlp',
         ]);
+        ChurchServiceMergeProposal::factory()->for($withProposal)->create();
 
         $counts = $this->query->counts();
 
@@ -239,7 +240,6 @@ class AdminAttentionCountsTest extends TestCase
         MediaProcessingLog::factory()->livestream()->manualReviewRequired()->create();
         ChurchService::factory()->create([
             'needs_review' => true,
-            'pending_structure_merge_source' => 'openlp',
         ]);
 
         $counts = $this->query->counts();

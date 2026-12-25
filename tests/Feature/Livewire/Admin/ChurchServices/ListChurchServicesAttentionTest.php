@@ -44,7 +44,6 @@ class ListChurchServicesAttentionTest extends TestCase
             'date' => '2026-06-07',
             'service' => SermonService::Morning,
             'needs_review' => true,
-            'pending_structure_merge_source' => 'openlp',
         ]);
         $run = MediaProcessingLog::factory()->livestream()->completed()->create([
             'church_service_id' => $service->id,
@@ -63,7 +62,7 @@ class ListChurchServicesAttentionTest extends TestCase
 
         Livewire::test(ListChurchServices::class)
             ->assertSee('7 Jun 2026 — Morning')
-            ->assertSee('2 processing decisions to review · 1 sermon segment needs choosing · 1 plan conflict to resolve · 1 service needs checking')
+            ->assertSee('2 processing decisions to review · 1 sermon segment needs choosing · 1 service needs checking')
             ->assertSeeHtml(route('admin.services.show', $service))
             ->assertDontSee('Choose segment')
             ->assertDontSee('Mark reviewed');
