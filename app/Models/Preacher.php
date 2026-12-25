@@ -154,14 +154,6 @@ class Preacher extends Model
     }
 
     /**
-     * @return HasMany<SpeakerProfile, $this>
-     */
-    public function speakerProfiles(): HasMany
-    {
-        return $this->hasMany(SpeakerProfile::class);
-    }
-
-    /**
      * @param  Builder<Preacher>  $query
      * @return Builder<Preacher>
      */

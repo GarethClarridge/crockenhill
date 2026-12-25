@@ -2002,18 +2002,6 @@ class MediaProcessingLog extends Model
     }
 
     /**
-     * The evidence recorded alongside a silent-audio exclusion — frame count,
-     * the RMS log path, and (when available) the source file's historic-import
-     * provenance — or null when the run was not excluded.
-     *
-     * @return array<string, mixed>|null
-     */
-    public function silentAudioExclusionEvidence(): ?array
-    {
-        return $this->exclusionEvidence();
-    }
-
-    /**
      * Withdraw this run's exclusion on an operator's word, keeping what was rescinded and why
      * beside the earlier rescissions, so the decision and its reversal both stay on record.
      */

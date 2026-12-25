@@ -7,13 +7,11 @@ namespace App\Services\Processing;
 use App\Enums\SermonSourceType;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
-use App\Presenters\SermonViewPresenter;
 use App\Services\Media\RecordedVideoOutput;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Number;
 
 /**
  * Service for integrating livestream video processing with sermon metadata
@@ -22,7 +20,6 @@ class SermonMetadataIntegrationService
 {
     public function __construct(
         private readonly StorageAdapterHelper $storageHelper,
-        private readonly SermonViewPresenter $sermonViewPresenter,
     ) {}
 
     /**
@@ -330,223 +327,6 @@ class SermonMetadataIntegrationService
         ]);
 
         return $finalPath;
-    }
-
-    /**
-     * Get the segment duration for a livestream sermon in seconds
-     */
-    public function getSegmentDuration(Sermon $sermon): ?float
-    {
-        if (! $sermon->isFromLivestream() || ! $sermon->segment_start_time || ! $sermon->segment_end_time) {
-            return null;
-        }
-
-        // A concat cut spans a gap between source segments, so its planned
-        // duration is the sum of the extracted spans recorded on the processing
-        // log — not segment_end_time - segment_start_time, which would count the
-        // gap. Only trust the recorded duration while the plan still describes
-        // the Sermon's current bounds: an operator editing segment_start_time /
-        // segment_end_time (SaveSermonDetails) makes the plan stale, so fall
-        // back to the continuous span there and for single-span/legacy runs.
-        $recorded = $sermon->livestreamProcessing?->recordedSermonExtraction();
-
-        if ($recorded !== null
-            && $this->boundsMatch($recorded['start'], (float) $sermon->segment_start_time)
-            && $this->boundsMatch($recorded['end'], (float) $sermon->segment_end_time)) {
-            return $recorded['duration'];
-        }
-
-        return $sermon->segment_end_time - $sermon->segment_start_time;
-    }
-
-    /**
-     * Whether two segment timestamps are the same bound, tolerating the
-     * sub-millisecond drift of a decimal(10,3) round-trip.
-     */
-    private function boundsMatch(float $left, float $right): bool
-    {
-        return abs($left - $right) < 0.001;
-    }
-
-    /**
-     * Get formatted segment duration (e.g. "45m 30s")
-     */
-    public function getSegmentDurationFormatted(Sermon $sermon): ?string
-    {
-        $duration = $this->getSegmentDuration($sermon);
-
-        if ($duration === null) {
-            return null;
-        }
-
-        $minutes = floor($duration / 60);
-        $seconds = $duration % 60;
-
-        return sprintf('%dm %ds', $minutes, $seconds);
-    }
-
-    /**
-     * Get livestream metadata for a sermon
-     *
-     * @return array{
-     *     processing_id: string|null,
-     *     original_filename: string|null,
-     *     segment_start_time: float|null,
-     *     segment_end_time: float|null,
-     *     segment_duration: float|null,
-     *     segment_duration_formatted: string|null,
-     *     has_video: bool,
-     *     video_url: string|null
-     * }|array<empty, empty>
-     */
-    public function getLivestreamInfo(Sermon $sermon): array
-    {
-        if (! $sermon->isFromLivestream()) {
-            return [];
-        }
-
-        return [
-            'processing_id' => $sermon->livestream_processing_id,
-            'original_filename' => optional($sermon->livestreamProcessing)->original_filename,
-            'segment_start_time' => $sermon->segment_start_time,
-            'segment_end_time' => $sermon->segment_end_time,
-            'segment_duration' => $this->getSegmentDuration($sermon),
-            'segment_duration_formatted' => $this->getSegmentDurationFormatted($sermon),
-            'has_video' => $sermon->hasVideo(),
-            'video_url' => $this->sermonViewPresenter->videoUrl($sermon),
-        ];
-    }
-
-    /**
-     * Get video information for a sermon
-     *
-     * @param  int  $sermonId  The sermon ID
-     * @return array{
-     *     has_video: bool,
-     *     source_type?: SermonSourceType|null,
-     *     video_url?: string|null,
-     *     video_path?: string|null,
-     *     livestream_info?: array{
-     *         processing_id: string|null,
-     *         original_filename: string|null,
-     *         segment_start_time: float|null,
-     *         segment_end_time: float|null,
-     *         segment_duration: float|null,
-     *         segment_duration_formatted: string|null,
-     *         has_video: bool,
-     *         video_url: string|null
-     *     }|array<empty, empty>
-     * } Video information
-     */
-    public function getVideoInfo(int $sermonId): array
-    {
-        $sermon = Sermon::query()->with('livestreamProcessing.segments')->find($sermonId);
-
-        if (! $sermon) {
-            return ['has_video' => false];
-        }
-
-        $hasVideo = ! empty($sermon->video_file_path);
-
-        $info = [
-            'has_video' => $hasVideo,
-            'source_type' => $sermon->source_type,
-        ];
-
-        if ($hasVideo) {
-            $info['video_url'] = $this->sermonViewPresenter->videoUrl($sermon);
-            $info['video_path'] = $sermon->video_file_path;
-
-            // Add livestream-specific information
-            if ($sermon->isFromLivestream()) {
-                $info['livestream_info'] = $this->getLivestreamInfo($sermon);
-            }
-        }
-
-        return $info;
-    }
-
-    /**
-     * Get video preview data for administrative interface
-     *
-     * @param  int  $sermonId  The sermon ID
-     * @return array{
-     *     has_video: bool,
-     *     video_url?: string|null,
-     *     format?: string,
-     *     file_size?: int,
-     *     file_size_formatted?: string,
-     *     duration?: float,
-     *     duration_formatted?: string|null
-     * } Preview data
-     */
-    public function getVideoPreviewData(int $sermonId): array
-    {
-        $sermon = Sermon::query()->find($sermonId);
-
-        if (! $sermon || ! $sermon->hasVideo()) {
-            return ['has_video' => false];
-        }
-
-        $sermonDisk = Storage::disk(config('media-processing.storage.sermon_disk', 'public'));
-        $videoPath = $sermon->video_file_path;
-
-        if (! is_string($videoPath) || $videoPath === '') {
-            return ['has_video' => false];
-        }
-
-        $previewData = [
-            'has_video' => true,
-            'video_url' => $this->sermonViewPresenter->videoUrl($sermon),
-            'format' => pathinfo($videoPath, PATHINFO_EXTENSION),
-        ];
-
-        // Add file size if accessible
-        if ($sermonDisk->exists($videoPath)) {
-            $previewData['file_size'] = $sermonDisk->size($videoPath);
-            $previewData['file_size_formatted'] = $this->formatFileSize($previewData['file_size']);
-        }
-
-        // Add duration if available from livestream metadata
-        if ($sermon->isFromLivestream()) {
-            $duration = $this->getSegmentDuration($sermon);
-            if ($duration) {
-                $previewData['duration'] = $duration;
-                $previewData['duration_formatted'] = $this->getSegmentDurationFormatted($sermon);
-            }
-        }
-
-        return $previewData;
-    }
-
-    /**
-     * Format file size in human-readable format
-     *
-     * @param  int  $bytes  File size in bytes
-     * @return string Formatted file size
-     */
-    private function formatFileSize(int $bytes): string
-    {
-        return Number::fileSize($bytes, precision: 2);
-    }
-
-    /**
-     * Clean up temporary video files after successful processing
-     *
-     * @param  string  $processingId  The processing ID
-     */
-    public function cleanupTemporaryVideoFiles(string $processingId): void
-    {
-        $tempDirectory = "temp/livestreams/{$processingId}";
-
-        if (Storage::exists($tempDirectory)) {
-            Storage::deleteDirectory($tempDirectory);
-
-            Log::info('Cleaned up temporary video files', [
-                'processing_id' => $processingId,
-                'temp_directory' => $tempDirectory,
-            ]);
-        }
     }
 
     /**

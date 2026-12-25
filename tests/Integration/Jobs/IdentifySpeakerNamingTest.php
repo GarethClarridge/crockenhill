@@ -37,13 +37,12 @@ class IdentifySpeakerNamingTest extends TestCase
         config([
             'media-processing.storage.sermon_disk' => 'staging',
             'media-processing.speaker_identification.enabled' => true,
-            'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
         ]);
     }
 
     #[Test]
-    public function enforce_names_a_common_speaker_by_voice_alone_as_an_automatic_name(): void
+    public function it_names_a_common_speaker_by_voice_alone_as_an_automatic_name(): void
     {
         $brian = $this->commonSpeaker('Brian Hassler');
         [$sermon, $log] = $this->newRecording([0.99, 0.141]);
@@ -72,22 +71,6 @@ class IdentifySpeakerNamingTest extends TestCase
 
         $this->assertSame($visitor->id, $sermon->fresh()->preacher_id);
         $this->assertSame('text_and_voice', $this->decision($log)['naming']['basis']);
-    }
-
-    #[Test]
-    public function shadow_mode_records_the_verdict_and_writes_no_name(): void
-    {
-        config(['media-processing.speaker_identification.mode' => 'shadow']);
-        $this->commonSpeaker('Brian Hassler');
-        [$sermon, $log] = $this->newRecording([0.99, 0.141]);
-
-        $this->identify($log);
-
-        $fresh = $sermon->fresh();
-        $this->assertNull($fresh->preacher_id);
-        $this->assertSame(PreacherSource::Default, $fresh->preacher_source);
-        $this->assertSame('shadow_match', $this->decision($log)['outcome']);
-        $this->assertSame('named', $this->decision($log)['naming']['outcome']);
     }
 
     #[Test]

@@ -269,8 +269,8 @@ Acceptance: full-suite notice count reported in the PR (target ≤ a handful of 
 
 ### 4a. Drop `spatie/laravel-data` (F2.4) — **approved 24 December 2026; after [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508)**
 
-On 24 December there were nine classes: the eight below and `SongTitleHygieneReport`. [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508) deletes one of
-them. [#1428](https://github.com/GarethClarridge/crockenhill/issues/1428) names a use of `toArray()` that searching for the class name misses.
+On 24 December there were nine classes: the eight below and `SongTitleHygieneReport`. [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508) deleted one of
+them, `SpeakerMatchResult`, on 25 December. [#1428](https://github.com/GarethClarridge/crockenhill/issues/1428) names a use of `toArray()` that searching for the class name misses.
 
 Evidence (July): 8/56 `app/Data/` classes extend `Spatie\LaravelData\Data` (`SermonAnalysis`,
 `SongTitleMatch`, `LivestreamSegment`, `LivestreamProcessingResult`, `SpeakerMatchResult`,

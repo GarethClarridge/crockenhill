@@ -57,14 +57,13 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
         curl ca-certificates zip unzip \
         supervisor nginx ffmpeg libncurses6 \
         python3 python3-pip \
-        $PHPIZE_DEPS build-essential python3-dev \
+        $PHPIZE_DEPS \
         libcurl4-openssl-dev libfreetype6-dev libicu-dev libjpeg62-turbo-dev \
         libonig-dev libpng-dev libsqlite3-dev libwebp-dev libxml2-dev libzip-dev \
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j"$(nproc)" \
         bcmath curl exif gd intl mbstring mysqli pcntl \
         pdo_mysql pdo_sqlite soap sockets zip \
-    # Build tools required for resemblyzer's native extension (webrtcvad)
     # Debian's pip (23.0.1) compares a requested name against the wheel's
     # metadata Name without PEP 503 normalisation, so it rejects every wheel
     # published as typing_extensions when asked for typing-extensions, falls
@@ -75,12 +74,13 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
     # Install PyTorch from the CPU-only wheel index first; default Linux wheels
     # include multi-GB CUDA libraries that are not needed on the production
     # server. torchaudio comes from the same index so its build matches torch.
+    # numpy and soundfile are pinned because our own scripts import them.
     && pip3 install --no-cache-dir --break-system-packages \
         --index-url https://download.pytorch.org/whl/cpu \
         torch==2.15.0 torchaudio==2.11.1 \
-    && pip3 install --no-cache-dir --break-system-packages resemblyzer transformers==5.17.0 demucs==4.0.1 speechbrain==1.1.2 \
+    && pip3 install --no-cache-dir --break-system-packages numpy==2.4.6 soundfile==0.14.0 transformers==5.17.0 demucs==4.0.1 speechbrain==1.1.2 \
     && ! python3 -m pip freeze | grep -E '^nvidia-' \
-    && apt-get purge -y --auto-remove $PHPIZE_DEPS build-essential python3-dev \
+    && apt-get purge -y --auto-remove $PHPIZE_DEPS \
     # Cleanup
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 

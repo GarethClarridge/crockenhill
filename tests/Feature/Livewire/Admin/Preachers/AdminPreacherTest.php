@@ -4,18 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Livewire\Admin\Preachers;
 
-use App\Contracts\SpeakerIdentificationInterface;
 use App\Livewire\Admin\Preachers\CreatePreacher;
 use App\Livewire\Admin\Preachers\EditPreacher;
 use App\Livewire\Admin\Preachers\ListPreachers;
 use App\Models\Preacher;
 use App\Models\PreacherAlias;
-use App\Models\SpeakerProfile;
-use App\Models\SpeakerSample;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
-use Mockery;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -270,60 +266,6 @@ class AdminPreacherTest extends TestCase
             ->set('newAlias', str_repeat('a', 256))
             ->call('addAlias')
             ->assertHasErrors(['newAlias' => 'max']);
-    }
-
-    #[Test]
-    public function it_can_deactivate_a_speaker_profile(): void
-    {
-        $preacher = Preacher::factory()->create();
-        $profile = SpeakerProfile::factory()->create(['preacher_id' => $preacher->id, 'is_active' => true]);
-
-        $this->actingAs($this->admin);
-
-        Livewire::test(EditPreacher::class, ['preacher' => $preacher])
-            ->call('removeProfile', $profile->id)
-            ->assertDispatched('notify', type: 'success');
-
-        $this->assertFalse($profile->fresh()->is_active);
-    }
-
-    #[Test]
-    public function it_can_recompute_a_speaker_profile(): void
-    {
-        $preacher = Preacher::factory()->create();
-        $profile = SpeakerProfile::factory()->create(['preacher_id' => $preacher->id]);
-        SpeakerSample::factory()->create([
-            'speaker_profile_id' => $profile->id,
-            'approved' => true,
-            'embedding' => [0.1, 0.2, 0.3],
-        ]);
-
-        $mock = Mockery::mock(SpeakerIdentificationInterface::class);
-        $mock->shouldReceive('updateProfile')
-            ->once()
-            ->with(Mockery::on(fn ($p) => $p->id === $profile->id), [[0.1, 0.2, 0.3]])
-            ->andReturn($profile);
-
-        $this->app->instance(SpeakerIdentificationInterface::class, $mock);
-
-        $this->actingAs($this->admin);
-
-        Livewire::test(EditPreacher::class, ['preacher' => $preacher])
-            ->call('recomputeProfile', $profile->id)
-            ->assertDispatched('notify', type: 'success');
-    }
-
-    #[Test]
-    public function it_shows_error_when_recomputing_profile_with_no_approved_samples(): void
-    {
-        $preacher = Preacher::factory()->create();
-        $profile = SpeakerProfile::factory()->create(['preacher_id' => $preacher->id]);
-
-        $this->actingAs($this->admin);
-
-        Livewire::test(EditPreacher::class, ['preacher' => $preacher])
-            ->call('recomputeProfile', $profile->id)
-            ->assertDispatched('notify', type: 'error', message: 'No approved samples to recompute from.');
     }
 
     #[Test]

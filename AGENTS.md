@@ -56,7 +56,7 @@ in the pull request that finishes an issue.
 - **Page** — Static content with `PageArea` enum (christ, church, community, members, sermons).
 - **Meeting** — Events with `MeetingFrequency` enum (daily, weekly, monthly, annually).
 - **User** — Authentication for members area.
-- **Preacher**, **PreacherAlias**, **SpeakerProfile**, **SpeakerSample** — preacher identity and voice-fingerprinting.
+- **Preacher**, **PreacherAlias**, **SpeakerEmbedding** — preacher identity and voice-fingerprinting.
 - **MediaProcessingLog**, **LivestreamSegment** — pipeline state.
 - **CalendarEvent** — Google-synced calendar entries.
 

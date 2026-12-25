@@ -41,7 +41,6 @@ class RequiredMediaOutputsTest extends TestCase
         $outputs = app(RequiredMediaOutputs::class);
 
         $this->assertSame(MediaOutputKind::Video, $outputs->mainOutputKind(MediaProcessingLog::factory()->livestream()->create()));
-        $this->assertTrue($outputs->requiresVideoThumbnail(MediaProcessingLog::factory()->video()->create()));
     }
 
     #[Test]
@@ -54,7 +53,6 @@ class RequiredMediaOutputsTest extends TestCase
 
         $this->assertSame(MediaOutputKind::Audio, $outputs->mainOutputKind($run->fresh()));
         $this->assertFalse($outputs->requiresMainVideo($run->fresh()));
-        $this->assertFalse($outputs->requiresVideoThumbnail($run->fresh()));
     }
 
     #[Test]

@@ -148,44 +148,6 @@ class ThumbnailGenerationServiceTest extends TestCase
     }
 
     #[Test]
-    public function it_can_calculate_responsive_font_sizes()
-    {
-        $helper = new ThumbnailTextHelper;
-
-        // Test scaling up (but limited)
-        $scaledSize = $helper->calculateResponsiveFontSize(48, 2560, 1280);
-        $this->assertEquals(96, $scaledSize); // 2x scale
-
-        // Test scaling down (but limited)
-        $scaledSize = $helper->calculateResponsiveFontSize(48, 320, 1280);
-        $this->assertEquals(24, $scaledSize); // 0.5x scale (minimum)
-    }
-
-    #[Test]
-    public function it_calculates_optimal_timestamp_for_frame_extraction()
-    {
-        // Test long video (30 minutes)
-        $timestamp = $this->frameExtractionService->calculateOptimalTimestamp(1800.0);
-        $this->assertEquals(300.0, $timestamp); // Should be 300 seconds in (5 minutes)
-
-        // Test medium video (10 minutes)
-        $timestamp = $this->frameExtractionService->calculateOptimalTimestamp(600.0);
-        $this->assertEquals(300.0, $timestamp); // Should be 300 seconds in (5 minutes)
-
-        // Test short video (7 minutes) - above threshold (300+60=360)
-        $timestamp = $this->frameExtractionService->calculateOptimalTimestamp(420.0);
-        $this->assertEquals(300.0, $timestamp); // Should be 300 seconds in (start_offset)
-
-        // Test very short video (6 minutes) - at threshold (300+60=360)
-        $timestamp = $this->frameExtractionService->calculateOptimalTimestamp(360.0);
-        $this->assertEquals(180.0, $timestamp); // Should be midpoint (50% of 360)
-
-        // Test very short video (5 minutes) - below threshold
-        $timestamp = $this->frameExtractionService->calculateOptimalTimestamp(300.0);
-        $this->assertEquals(150.0, $timestamp); // Should be midpoint
-    }
-
-    #[Test]
     public function it_handles_frame_extraction_errors_gracefully()
     {
         // Create a temporary file that's not a valid video
@@ -307,13 +269,12 @@ class ThumbnailGenerationServiceTest extends TestCase
             'date' => now(),
         ]);
 
-        $result = $service->createBrandedThumbnail($sermon, $this->storeBaseFrame());
+        $metadata = $this->renderCandidate($service, $sermon);
 
-        $this->assertIsArray($result);
-        $this->assertSame('layered_subject', $result['composition_metadata']['composition_mode']);
-        $this->assertSame('pixian_api', $result['composition_metadata']['foreground_extraction_method']);
-        $this->assertSame(['x' => 340, 'y' => 110, 'width' => 600, 'height' => 520], $result['composition_metadata']['foreground_bounds']);
-        $this->assertSame(0.16, $result['composition_metadata']['foreground_coverage']);
+        $this->assertSame('layered_subject', $metadata['composition_mode']);
+        $this->assertSame('pixian_api', $metadata['foreground_extraction_method']);
+        $this->assertSame(['x' => 340, 'y' => 110, 'width' => 600, 'height' => 520], $metadata['foreground_bounds']);
+        $this->assertSame(0.16, $metadata['foreground_coverage']);
     }
 
     #[Test]
@@ -325,11 +286,10 @@ class ThumbnailGenerationServiceTest extends TestCase
             'date' => now(),
         ]);
 
-        $result = $service->createBrandedThumbnail($sermon, $this->storeBaseFrame());
+        $metadata = $this->renderCandidate($service, $sermon);
 
-        $this->assertIsArray($result);
-        $this->assertSame('flat_fallback', $result['composition_metadata']['composition_mode']);
-        $this->assertArrayNotHasKey('foreground_bounds', $result['composition_metadata']);
+        $this->assertSame('flat_fallback', $metadata['composition_mode']);
+        $this->assertArrayNotHasKey('foreground_bounds', $metadata);
     }
 
     #[Test]
@@ -343,8 +303,8 @@ class ThumbnailGenerationServiceTest extends TestCase
         ]);
 
         $fallbackService = $this->makeThumbnailServiceWithExtractorResult(null);
-        $fallbackThumbnail = $fallbackService->createBrandedThumbnail($sermon, $this->storeBaseFrame());
-        $fallbackImage = Image::decode(Storage::disk('local')->path($fallbackThumbnail['path']));
+        $fallbackMetadata = $this->renderCandidate($fallbackService, $sermon);
+        $fallbackImage = Image::decode(Storage::disk('public')->path($fallbackMetadata['overlay_thumbnail_path']));
 
         $backgroundPixel = $this->getImagePixel($fallbackImage, 1180, 80);
         $logoPixel = $this->findDarkPixelInRegion($fallbackImage, 40, 40, 260, 240);
@@ -359,8 +319,8 @@ class ThumbnailGenerationServiceTest extends TestCase
         $this->assertNotNull($metadataPixel);
 
         $layeredService = $this->makeThumbnailServiceWithExtractorResult($this->makeForegroundExtractionResult());
-        $layeredThumbnail = $layeredService->createBrandedThumbnail($sermon, $this->storeBaseFrame());
-        $layeredImage = Image::decode(Storage::disk('local')->path($layeredThumbnail['path']));
+        $layeredMetadata = $this->renderCandidate($layeredService, $sermon);
+        $layeredImage = Image::decode(Storage::disk('public')->path($layeredMetadata['overlay_thumbnail_path']));
 
         $subjectPixel = $this->findGreenPixelInRegion($layeredImage, 820, 160, 1210, 680);
 
@@ -408,6 +368,21 @@ class ThumbnailGenerationServiceTest extends TestCase
         $this->assertSame('pixian_api', $result->metadata['foreground_extraction_method']);
         $this->assertArrayHasKey('card_path', $result->metadata['thumbnail_candidates'][0]);
         $this->assertArrayHasKey('overlay_path', $result->metadata['thumbnail_candidates'][0]);
+    }
+
+    /** @return array<string, mixed> The metadata of a stored plain frame rendered with its branding */
+    private function renderCandidate(ThumbnailGenerationService $service, Sermon $sermon): array
+    {
+        $plainPath = 'sermons/thumbnails/candidate-1-plain.png';
+        Storage::disk('public')->put($plainPath, Storage::disk('local')->get($this->storeBaseFrame()));
+        $sermon->update(['thumbnail_metadata' => ['thumbnail_candidates' => [
+            ['id' => 'candidate-1', 'timestamp' => 180.0, 'score' => 0.91, 'plain_path' => $plainPath],
+        ]]]);
+
+        $result = $service->renderSelectedThumbnailCandidate($sermon, 'candidate-1');
+        $this->assertTrue($result->isSuccess());
+
+        return $result->metadata;
     }
 
     private function makeThumbnailServiceWithExtractorResult(?array $extractorResult): ThumbnailGenerationService

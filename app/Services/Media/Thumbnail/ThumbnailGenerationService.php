@@ -268,38 +268,6 @@ class ThumbnailGenerationService
         }
     }
 
-    /**
-     * Create a standalone branded thumbnail from a single frame.
-     *
-     * Resizes the frame, extracts the subject (foreground), and composes it onto
-     * a branded background with text.
-     *
-     * @param  Sermon  $sermon  The sermon record for branding text
-     * @param  string  $baseFramePath  Absolute path to the extracted source frame
-     * @return array{path: string, composition_metadata: CompositionMetadata}|null
-     */
-    public function createBrandedThumbnail(Sermon $sermon, string $baseFramePath): ?array
-    {
-        try {
-            $image = $this->createResizedBaseImage($baseFramePath);
-            $foreground = $this->extractForegroundLayer($image);
-            $mainImage = $this->buildOverlayCanvas($sermon, $foreground);
-
-            return [
-                'path' => $this->saveTemporaryThumbnail($mainImage, 'thumbnail_overlay'),
-                'composition_metadata' => $this->buildCompositionMetadata($foreground),
-            ];
-        } catch (\Throwable $e) {
-            Log::error('Branded thumbnail creation failed', [
-                'sermon_id' => $sermon->id,
-                'base_frame_path' => $baseFramePath,
-                'error' => $e->getMessage(),
-            ]);
-
-            return null;
-        }
-    }
-
     /** @return ThumbnailCandidate|null */
     private function extractCandidate(Sermon $sermon, string $localVideoPath, string $candidateId, float $timestamp): ?array
     {

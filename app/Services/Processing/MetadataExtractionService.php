@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Processing;
 
-use App\Data\SermonMetadata;
 use App\Enums\SermonService;
 use App\Services\Sermon\SermonFilenameParser;
 use App\Traits\SanitizesLogData;
@@ -12,7 +11,6 @@ use Carbon\Carbon;
 use FFMpeg\FFProbe;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 use Owenoj\LaravelGetId3\GetId3;
 
 /**
@@ -27,12 +25,6 @@ use Owenoj\LaravelGetId3\GetId3;
  * and client-provided timestamps with cascading fallbacks to ensure metadata
  * is populated even when source data is incomplete.
  *
- * @phpstan-type AudioInfo array{
- *     duration: float|null,
- *     bitrate: int|null,
- *     format: string|null,
- *     filesize: int|null
- * }
  * @phpstan-type Id3Metadata array{
  *     title: string|null,
  *     preacher: string|null,
@@ -57,37 +49,6 @@ class MetadataExtractionService
     ) {}
 
     /**
-     * Extract comprehensive sermon metadata from an uploaded file.
-     *
-     * Combines filename parsing, file modification timestamps, and ID3 tag
-     * extraction to build a complete SermonMetadata DTO.
-     *
-     * @param  UploadedFile  $file  The uploaded audio or video file
-     * @return SermonMetadata The extracted metadata record
-     */
-    public function extractFromUploadedFile(UploadedFile $file): SermonMetadata
-    {
-        $originalName = $file->getClientOriginalName();
-        $filename = $file->hashName();
-        $date = $this->extractDateFromFilename($originalName);
-        $service = $this->determineServiceFromFile($file);
-
-        // Extract audio metadata using GetID3
-        $audioInfo = $this->extractAudioInfo($file);
-
-        return SermonMetadata::create(
-            $date,
-            $service,
-            $filename,
-            $originalName,
-            $this->toNullableFloat($audioInfo['duration'] ?? null),
-            $this->toNullableInt($audioInfo['bitrate'] ?? null),
-            $this->toNullableString($audioInfo['format'] ?? null),
-            $this->toNullableInt($audioInfo['filesize'] ?? null)
-        );
-    }
-
-    /**
      * Extract a sermon date from a filename using multiple regex patterns.
      *
      * @param  string  $filename  The filename to parse
@@ -96,35 +57,6 @@ class MetadataExtractionService
     public function extractDateFromFilename(string $filename): Carbon
     {
         return $this->filenameParser->extractDateFromFilename($filename);
-    }
-
-    /**
-     * Determine the sermon service (Morning/Evening) from an uploaded file.
-     *
-     * First attempts to use the file's modification timestamp (mtime). If the
-     * timestamp is unavailable or fails, it falls back to filename patterns.
-     *
-     * @param  UploadedFile  $file  The uploaded file
-     * @return SermonService The identified service
-     */
-    public function determineServiceFromFile(UploadedFile $file): SermonService
-    {
-        try {
-            $filePath = $file->getRealPath();
-
-            if ($filePath && file_exists($filePath)) {
-                $timestamp = filectime($filePath);
-                if ($timestamp !== false) {
-                    $fileTime = Carbon::createFromTimestamp($timestamp);
-
-                    return $this->determineServiceFromTime($fileTime);
-                }
-            }
-        } catch (\Exception $e) {
-            // Fall through to filename-based detection
-        }
-
-        return $this->determineServiceFromFilename($file->getClientOriginalName());
     }
 
     /**
@@ -163,108 +95,6 @@ class MetadataExtractionService
     }
 
     /**
-     * Extract sermon metadata from a local filesystem path.
-     *
-     * Similar to extractFromUploadedFile but designed for files already
-     * present on the local or S3-compatible filesystem.
-     *
-     * @param  string  $filePath  The path to the file
-     * @return SermonMetadata The extracted metadata record
-     */
-    public function extractFromFilePath(string $filePath): SermonMetadata
-    {
-        $filename = basename($filePath);
-        $date = $this->extractDateFromFilename($filename);
-        $service = $this->determineServiceFromFilename($filename);
-
-        // Extract audio info from file path if possible
-        $audioInfo = $this->extractAudioInfoFromPath($filePath);
-
-        return SermonMetadata::create(
-            $date,
-            $service,
-            $filename,
-            $filename,
-            $this->toNullableFloat($audioInfo['duration'] ?? null),
-            $this->toNullableInt($audioInfo['bitrate'] ?? null),
-            $this->toNullableString($audioInfo['format'] ?? null),
-            $this->toNullableInt($audioInfo['filesize'] ?? null)
-        );
-    }
-
-    /**
-     * Extract audio stream information using GetID3.
-     *
-     * @param  UploadedFile  $file  The uploaded audio file
-     * @return AudioInfo Technical audio metadata
-     */
-    public function extractAudioInfo(UploadedFile $file): array
-    {
-        try {
-            $track = new GetId3($file);
-            $info = $track->extractInfo();
-
-            // getID3 signals file-open failures via an 'error' key rather than throwing
-            if (! empty($info['error'])) {
-                Log::warning('Failed to extract audio info from uploaded file', $this->sanitizeArrayForLog([
-                    'filename' => $file->getClientOriginalName(),
-                    'error' => implode('; ', (array) $info['error']),
-                ]));
-
-                return $this->getDefaultAudioInfo($file);
-            }
-
-            $format = $this->extractFormat($info);
-
-            return [
-                'duration' => $this->extractDuration($info),
-                'bitrate' => $this->extractBitrate($info),
-                'format' => $format ?? $this->guessFormatFromExtension($file->getClientOriginalExtension()),
-                'filesize' => $this->extractFilesize($info, $file),
-            ];
-        } catch (\Exception $e) {
-            // Log the error but don't fail the entire process
-            Log::warning('Failed to extract audio info from uploaded file', $this->sanitizeArrayForLog([
-                'filename' => $file->getClientOriginalName(),
-                'error' => $e->getMessage(),
-            ]));
-
-            return $this->getDefaultAudioInfo($file);
-        }
-    }
-
-    /**
-     * Extract audio stream information from a file path using GetID3.
-     *
-     * @param  string  $filePath  Path to the audio file
-     * @return AudioInfo Technical audio metadata
-     */
-    public function extractAudioInfoFromPath(string $filePath): array
-    {
-        try {
-            $track = new GetId3($filePath);
-            $info = $track->extractInfo();
-
-            $format = $this->extractFormat($info);
-
-            return [
-                'duration' => $this->extractDuration($info),
-                'bitrate' => $this->extractBitrate($info),
-                'format' => $format ?? $this->guessFormatFromExtension(pathinfo($filePath, PATHINFO_EXTENSION)),
-                'filesize' => $this->extractFilesizeFromPath($info, $filePath),
-            ];
-        } catch (\Exception $e) {
-            // Log the error but don't fail the entire process
-            Log::warning('Failed to extract audio info from file path', $this->sanitizeArrayForLog([
-                'filepath' => $filePath,
-                'error' => $e->getMessage(),
-            ]));
-
-            return $this->getDefaultAudioInfoFromPath($filePath);
-        }
-    }
-
-    /**
      * Extract duration from GetID3 info array
      *
      * @param  array<string, mixed>  $info
@@ -281,137 +111,6 @@ class MetadataExtractionService
         }
 
         return null;
-    }
-
-    /**
-     * Extract bitrate from GetID3 info array
-     *
-     * @param  array<string, mixed>  $info
-     */
-    private function extractBitrate(array $info): ?int
-    {
-        // Try different possible locations for bitrate
-        if (isset($info['audio']['bitrate']) && is_numeric($info['audio']['bitrate'])) {
-            return (int) $info['audio']['bitrate'];
-        }
-
-        if (isset($info['bitrate']) && is_numeric($info['bitrate'])) {
-            return (int) $info['bitrate'];
-        }
-
-        return null;
-    }
-
-    /**
-     * Extract format from GetID3 info array
-     *
-     * @param  array<string, mixed>  $info
-     */
-    private function extractFormat(array $info): ?string
-    {
-        // Try different possible locations for format
-        if (isset($info['fileformat']) && is_string($info['fileformat'])) {
-            return strtoupper($info['fileformat']);
-        }
-
-        if (isset($info['audio']['dataformat']) && is_string($info['audio']['dataformat'])) {
-            return strtoupper($info['audio']['dataformat']);
-        }
-
-        return null;
-    }
-
-    /**
-     * Extract filesize from GetID3 info array or UploadedFile
-     *
-     * @param  array<string, mixed>  $info
-     */
-    private function extractFilesize(array $info, UploadedFile $file): ?int
-    {
-        // Try GetID3 info first (but only if it's a valid non-zero size)
-        if (isset($info['filesize']) && is_numeric($info['filesize']) && $info['filesize'] > 0) {
-            return (int) $info['filesize'];
-        }
-
-        // Fall back to UploadedFile size
-        try {
-            return $file->getSize();
-        } catch (\Exception $e) {
-            return null;
-        }
-    }
-
-    /**
-     * Extract filesize from GetID3 info array or file path
-     *
-     * @param  array<string, mixed>  $info
-     */
-    private function extractFilesizeFromPath(array $info, string $filePath): ?int
-    {
-        // Try GetID3 info first
-        if (isset($info['filesize']) && is_numeric($info['filesize'])) {
-            return (int) $info['filesize'];
-        }
-
-        // Fall back to file system (S3-aware)
-        try {
-            return $this->getFileSize($filePath);
-        } catch (\Exception $e) {
-            return null;
-        }
-    }
-
-    /**
-     * Get default audio info when extraction fails
-     *
-     * @return array{duration: float|null, bitrate: int|null, format: string|null, filesize: int|null}
-     */
-    private function getDefaultAudioInfo(UploadedFile $file): array
-    {
-        return [
-            'duration' => null,
-            'bitrate' => null,
-            'format' => $this->guessFormatFromExtension($file->getClientOriginalExtension()),
-            'filesize' => $file->getSize(),
-        ];
-    }
-
-    /**
-     * Get default audio info from file path when extraction fails
-     *
-     * @return array{duration: float|null, bitrate: int|null, format: string|null, filesize: int|null}
-     */
-    private function getDefaultAudioInfoFromPath(string $filePath): array
-    {
-        $extension = pathinfo($filePath, PATHINFO_EXTENSION);
-        $filesize = $this->getFileSize($filePath);
-
-        return [
-            'duration' => null,
-            'bitrate' => null,
-            'format' => $this->guessFormatFromExtension($extension),
-            'filesize' => $filesize,
-        ];
-    }
-
-    /**
-     * Guess audio format from file extension
-     */
-    private function guessFormatFromExtension(?string $extension): ?string
-    {
-        if (! $extension) {
-            return null;
-        }
-
-        return match (strtolower($extension)) {
-            'mp3' => 'MP3',
-            'wav' => 'WAV',
-            'flac' => 'FLAC',
-            'aac' => 'AAC',
-            'm4a' => 'M4A',
-            'ogg' => 'OGG',
-            default => strtoupper($extension),
-        };
     }
 
     /**
@@ -587,56 +286,6 @@ class MetadataExtractionService
     }
 
     /**
-     * Get file size (S3-aware) - handles both local paths and storage paths
-     */
-    private function getFileSize(string $filePath): ?int
-    {
-        // For local file paths, use filesize
-        if (str_starts_with($filePath, '/') || str_contains($filePath, ':\\')) {
-            if (! file_exists($filePath)) {
-                return null;
-            }
-
-            $fileSize = filesize($filePath);
-
-            return $fileSize === false ? null : $fileSize;
-        }
-
-        // For storage paths, check if it's a storage-based path
-        try {
-            // Try to determine which disk this might be on
-            $sermonDisk = config('media-processing.storage.sermon_disk', 'public');
-            if (Storage::disk($sermonDisk)->exists($filePath)) {
-                return Storage::disk($sermonDisk)->size($filePath);
-            }
-
-            $tempDisk = config('media-processing.storage.temp_disk', 'local');
-            if (Storage::disk($tempDisk)->exists($filePath)) {
-                return Storage::disk($tempDisk)->size($filePath);
-            }
-
-            // Try public disk as fallback
-            if (Storage::disk('public')->exists($filePath)) {
-                return Storage::disk('public')->size($filePath);
-            }
-        } catch (\Exception $e) {
-            Log::debug('Failed to get file size from storage', $this->sanitizeArrayForLog([
-                'file_path' => $filePath,
-                'error' => $e->getMessage(),
-            ]));
-        }
-
-        // Final fallback - might be a local path without leading slash
-        if (! file_exists($filePath)) {
-            return null;
-        }
-
-        $fileSize = filesize($filePath);
-
-        return $fileSize === false ? null : $fileSize;
-    }
-
-    /**
      * Extract ID3 metadata tags from audio file (title, artist/preacher, album/series, reference).
      *
      * @param  UploadedFile  $file  The uploaded audio file
@@ -728,29 +377,6 @@ class MetadataExtractionService
                 'duration' => null,
             ];
         }
-    }
-
-    private function toNullableFloat(mixed $value): ?float
-    {
-        if (is_numeric($value)) {
-            return (float) $value;
-        }
-
-        return null;
-    }
-
-    private function toNullableInt(mixed $value): ?int
-    {
-        if (is_numeric($value)) {
-            return (int) $value;
-        }
-
-        return null;
-    }
-
-    private function toNullableString(mixed $value): ?string
-    {
-        return filled($value) && is_string($value) ? $value : null;
     }
 
     /**

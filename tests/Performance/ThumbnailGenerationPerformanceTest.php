@@ -93,23 +93,6 @@ class ThumbnailGenerationPerformanceTest extends TestCase
     }
 
     #[Test]
-    public function responsive_font_size_calculation_performance(): void
-    {
-        $iterations = 1000;
-
-        $startTime = microtime(true);
-
-        for ($i = 0; $i < $iterations; $i++) {
-            $this->textHelper->calculateResponsiveFontSize(48, 1920, 1280);
-        }
-
-        $avgTime = (microtime(true) - $startTime) / $iterations;
-
-        $this->assertLessThan(0.001, $avgTime,
-            "Average responsive font-size calculation took {$avgTime}s — should be under 1ms");
-    }
-
-    #[Test]
     public function color_conversion_performance(): void
     {
         $colors = ['#FFFFFF', '#000000', '#FF0000', '#00FF00', '#0000FF', '#FFFF00', '#FF00FF', '#00FFFF'];
