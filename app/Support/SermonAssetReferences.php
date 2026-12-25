@@ -11,31 +11,12 @@ use App\Models\Sermon;
  * The single enumeration of every asset a sermon row references, paired with the
  * disk that kind is configured to live on.
  *
- * This exists because two separate readers of the same set is how the disk
- * migration stayed invisible for months. `audit:sermon-assets` reports what is
- * missing and `media:restore-stranded-thumbnails` copies it back, and the second
- * can only be verified by the first if both agree, asset for asset, on what the
- * thumbnail family contains. A candidate path enumerated by one and not the
- * other would show up as a restore that never closes the audit's gap.
+ * Every audit reads the set from here, so that no two of them can disagree about
+ * what a sermon owns: separate readers of the same set is how the disk migration
+ * stayed invisible for months.
  */
 final class SermonAssetReferences
 {
-    /**
-     * The thumbnail family: every kind whose disk is
-     * `thumbnail-generation.storage.disk` rather than a sermon-media disk.
-     *
-     * @var list<string>
-     */
-    public const array THUMBNAIL_KINDS = [
-        'thumbnail',
-        'plain_thumbnail',
-        'card_thumbnail',
-        'overlay_thumbnail',
-        'candidate_plain',
-        'candidate_card',
-        'candidate_overlay',
-    ];
-
     /**
      * Every non-empty asset reference on the sermon row.
      *
@@ -79,19 +60,6 @@ final class SermonAssetReferences
         }
 
         return $references;
-    }
-
-    /**
-     * The thumbnail-family references only, in the same order as {@see self::for()}.
-     *
-     * @return list<array{kind: string, disk: string, path: string}>
-     */
-    public static function thumbnailsFor(Sermon $sermon): array
-    {
-        return array_values(array_filter(
-            self::for($sermon),
-            fn (array $reference): bool => in_array($reference['kind'], self::THUMBNAIL_KINDS, true),
-        ));
     }
 
     public static function sermonDisk(): string
