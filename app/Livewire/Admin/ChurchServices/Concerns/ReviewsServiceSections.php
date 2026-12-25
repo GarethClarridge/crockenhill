@@ -138,7 +138,7 @@ trait ReviewsServiceSections
             return;
         }
 
-        $speakers = collect($this->preacherOptions())->whereStrict('name', trim($value));
+        $speakers = collect($this->preacherOptions)->whereStrict('name', trim($value));
         $this->speakerEdits[(int) $matches[1]]['preacher_id'] = $speakers->count() === 1
             ? $speakers->sole()['id']
             : '';

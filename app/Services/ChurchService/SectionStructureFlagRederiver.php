@@ -373,8 +373,8 @@ class SectionStructureFlagRederiver
      * Why the banked structure cannot be trusted to describe these rows, or null when it can.
      *
      * `toClassifiedSections()` writes one row per structure section in structure order with
-     * the section's own timings, so agreement on both is what proves the two are still the
-     * same reading. All 48 live runs agreed exactly when this was built; a run that stops
+     * the section's own type and timings, so agreement on all of them is what proves the two are
+     * still the same reading. All 48 live runs agreed exactly when this was built; a run that stops
      * agreeing has been edited by something else and is not this pass's to re-derive.
      *
      * @param  list<ServiceSection>  $rows
@@ -395,6 +395,10 @@ class SectionStructureFlagRederiver
             if (abs((float) $row->start_time - $section->startTime) > self::TIMING_TOLERANCE_SECONDS
                 || abs((float) $row->end_time - $section->endTime) > self::TIMING_TOLERANCE_SECONDS) {
                 return sprintf('section %d has drifted from the banked structure', $index + 1);
+            }
+
+            if ($row->section_type !== $section->type) {
+                return sprintf('section %d has a different type from the banked structure', $index + 1);
             }
         }
 

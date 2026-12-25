@@ -389,6 +389,42 @@ class ProductionSermonBindingTest extends TestCase
         Bus::assertNothingDispatched();
     }
 
+    /** @return iterable<string, array{array<string, mixed>, string}> */
+    public static function mistypedCorrections(): iterable
+    {
+        yield 'a field name' => [['corrections' => ['title' => 'Agreed title', 'titel' => 'Agreed title']], 'not allowed: titel'];
+        yield 'the key itself' => [['correction' => ['title' => 'Agreed title']], 'Invalid or doubly mapped'];
+        yield 'a run that is not in the bundle' => [['processing_key' => 'aproved-run', 'corrections' => ['title' => 'Agreed title']], 'Unmapped production binding run'];
+        yield 'a sermon of another service' => [['target_sermon_id' => 9001, 'corrections' => ['title' => 'Agreed title']], 'identity differs from census'];
+        yield 'a reference that is not one' => [['corrections' => ['reference' => 'Romanss 5']], 'not allowed: reference'];
+        yield 'a list instead of fields' => [['corrections' => ['Agreed title']], 'Invalid production binding corrections'];
+    }
+
+    /**
+     * The operator's agreed corrections reach the binding only through the mapping, so an entry that
+     * matches nothing has to stop the command rather than leave the row with the local text.
+     *
+     * @param  array<string, mixed>  $entry
+     */
+    #[Test]
+    #[DataProvider('mistypedCorrections')]
+    public function the_command_refuses_a_correction_it_cannot_place(array $entry, string $message): void
+    {
+        [$target, $bundle] = $this->fixture(occupants: [
+            ['id' => 9001, 'slug' => 'another-service', 'date' => '2026-08-09', 'service' => 'morning', 'audio_file_path' => null],
+        ]);
+        file_put_contents($this->folder.'/bundle.json', CanonicalJson::encodeReadable($bundle));
+        file_put_contents($this->folder.'/mapping.json', CanonicalJson::encodeReadable([
+            ['processing_key' => 'approved-run', 'target_sermon_id' => $target->id, ...$entry],
+        ]));
+
+        $this->artisan('historic-import:bind-production-sermons', [
+            '--bundle' => $this->folder.'/bundle.json', '--census' => $this->folder.'/census.jsonl',
+            '--mapping' => $this->folder.'/mapping.json', '--output' => $this->folder.'/bound.json',
+        ])->expectsOutputToContain($message)->assertFailed();
+        $this->assertFileDoesNotExist($this->folder.'/bound.json');
+    }
+
     #[Test]
     public function an_explicit_create_with_no_census_match_creates_and_reruns(): void
     {

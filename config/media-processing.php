@@ -105,6 +105,9 @@ return [
         // its source working copy, so restaged historic sources survive the repair
         // passes. Remove this switch once those passes are done.
         'pause_temporary_file_cleanup' => (bool) env('MEDIA_PAUSE_TEMP_FILE_CLEANUP', false),
+        // How long a failed or cancelled run keeps its recording, so that it can be retried
+        // without uploading again (#1504). media:cleanup-temp-files then removes it.
+        'failed_recording_retention_days' => 14,
     ],
 
     /*

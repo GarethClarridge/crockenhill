@@ -9,7 +9,6 @@ use App\Enums\ProcessingIntent;
 use App\Enums\ProcessingStatus;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
-use App\Jobs\AwaitHistoricSermonVideoStorage;
 use App\Jobs\ClassifyServiceAudio;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\CreateSermonRecord;
@@ -29,6 +28,7 @@ use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\ProposeSectionTalkTypes;
 use App\Jobs\PublishWeeklySermon;
 use App\Jobs\SendCompletionNotification;
+use App\Jobs\StoreSermonVideo;
 use App\Jobs\SubmitToProcessing;
 use App\Jobs\TranscribeAudio;
 use App\Jobs\TranscribeFullService;
@@ -40,6 +40,7 @@ use App\Services\Processing\ProcessingPipelineBuilder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
 
@@ -122,7 +123,7 @@ class ProcessingPhaseRegistryTest extends TestCase
         $this->assertSame([
             'action' => 'dispatch_livestream_chain',
             'pipeline' => 'livestream',
-            'job_offset' => 15,
+            'job_offset' => 16,
             'rerun_strategy' => 'safe_to_rerun',
             'reset_scope' => 'none',
         ], $registry->retryPlanFor($processingLog));
@@ -145,7 +146,7 @@ class ProcessingPhaseRegistryTest extends TestCase
         $this->assertSame([
             'action' => 'dispatch_livestream_chain',
             'pipeline' => 'livestream',
-            'job_offset' => 19,
+            'job_offset' => 20,
             'rerun_strategy' => 'safe_to_rerun',
             'reset_scope' => 'none',
         ], $registry->retryPlanFor($processingLog));
@@ -270,15 +271,16 @@ class ProcessingPhaseRegistryTest extends TestCase
                     9 => MarkPlayedRecordings::class,
                     12 => ExtractSermon::class,
                     13 => SubmitToProcessing::class,
-                    15 => CreateSermonTranscriptFromService::class,
-                    16 => ProcessTranscriptWithAI::class,
-                    17 => AssessSermonVideoQuality::class,
-                    18 => GenerateThumbnail::class,
-                    19 => PrepareSectionPublicationCandidates::class,
-                    20 => PublishWeeklySermon::class,
-                    21 => SendCompletionNotification::class,
-                    22 => PromoteHistoricAssets::class,
-                    23 => CleanupTemporaryFiles::class,
+                    14 => StoreSermonVideo::class,
+                    16 => CreateSermonTranscriptFromService::class,
+                    17 => ProcessTranscriptWithAI::class,
+                    18 => AssessSermonVideoQuality::class,
+                    19 => GenerateThumbnail::class,
+                    20 => PrepareSectionPublicationCandidates::class,
+                    21 => PublishWeeklySermon::class,
+                    22 => SendCompletionNotification::class,
+                    23 => PromoteHistoricAssets::class,
+                    24 => CleanupTemporaryFiles::class,
                 ],
             ],
         ];
@@ -296,24 +298,23 @@ class ProcessingPhaseRegistryTest extends TestCase
         }
     }
 
+    /** #1504: a run whose video was never stored must not resume past the step that stores it. */
     #[Test]
-    public function historic_retry_offsets_include_the_video_storage_wait_gate(): void
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function a_run_that_stopped_storing_its_video_resumes_before_that_step(bool $historic): void
     {
-        $operation = $this->createHistoricImportOperation();
         $log = MediaProcessingLog::factory()->livestream()->failed()->create([
-            'historic_import_operation_id' => $operation->id,
-            'current_step' => 'assessing_video_quality',
+            'historic_import_operation_id' => $historic ? $this->createHistoricImportOperation()->id : null,
+            'current_step' => 'sermon_submitted',
         ]);
 
         $plan = app(ProcessingPhaseRegistry::class)->retryPlanFor($log);
+        $remaining = array_slice(app(ProcessingPipelineBuilder::class)->buildLivestreamChainJobs($log), $plan['job_offset']);
 
         $this->assertSame('dispatch_livestream_chain', $plan['action']);
-        $this->assertSame(18, $plan['job_offset']);
-        $this->assertSame(
-            AwaitHistoricSermonVideoStorage::class,
-            app(ProcessingPipelineBuilder::class)
-                ->buildLivestreamChainJobs($log)[17]::class,
-        );
+        $this->assertSame(SubmitToProcessing::class, $remaining[0]::class);
+        $this->assertSame(StoreSermonVideo::class, $remaining[1]::class);
     }
 
     /**

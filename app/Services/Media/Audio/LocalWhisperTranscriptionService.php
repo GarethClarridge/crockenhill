@@ -37,7 +37,7 @@ class LocalWhisperTranscriptionService implements TranscriptionServiceInterface
      *
      * @throws TranscriptionException When transcription fails
      */
-    public function transcribe(string $audioFilePath, string $processingId = 'unknown', ?string $disk = null): string
+    public function transcribe(string $audioFilePath, string $processingId, ?string $disk = null): string
     {
         $diskName = $disk ?? config('media-processing.storage.sermon_disk', 'public');
         $isAbsolutePath = $this->isAbsolutePath($audioFilePath);

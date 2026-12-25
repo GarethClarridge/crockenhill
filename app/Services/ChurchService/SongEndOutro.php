@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
+use App\Services\ChurchService\OutputEdges\EdgeReason;
+
 /**
  * @phpstan-import-type Ownership from SongEndSpokenWords
  *
@@ -369,7 +371,7 @@ class SongEndOutro
         $pause = $decision['chosen_pause'] ?? null;
         $cut = $decision['time'];
         $step = $stems['frame_seconds'];
-        if (($decision['reason'] ?? null) !== CueSafeExtractionPlan::SONG_END_FADE || $step <= 0.0
+        if (($decision['reason'] ?? null) !== EdgeReason::SongEndFade->value || $step <= 0.0
             || ! isset($pause['start'], $pause['end'], $decision['speech_cue']['start'], $stems['instruments_db'], $stems['instruments'])
             || isset($decision['voice_removal']) || $decision['speech_cue']['start'] < $cut
             || $cut - $pause['start'] < self::WORDLESS_PAUSE || $pause['end'] < $cut) {

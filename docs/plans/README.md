@@ -29,7 +29,7 @@ Weekly processing remains paused. No further whole-video pass.
 **Edge faults and better sources, 22 December.** [Video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22)
 owns the one re-cut batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)): fixes live, new source files ready for 55 services, nothing
 re-processed. The trial of six waits for the operator's go. Part 6 holds the 23 December readiness review and its order.
-**Next, 24 December:** the recordings made since 30 August are on Sonnics and checked. Do the whole cut-planner tidy-up, AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31), then try five of them with nothing published (R24; the list waits for the operator's yes).
+**Next, 25 December:** the recordings made since 30 August are on Sonnics and checked. The cut-planner tidy-up, AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31), was built on 25 December and waits to be merged. Then do [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505), and try five of them with nothing published (R24; the list waits for the operator's yes).
 
 **The import only orchestrates the weekly logic (operator, 24 December, register G30).** There should be as little separate logic as
 possible, so a fix goes into the code both use. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists where the code falls short: [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) is needed before weekly
@@ -146,7 +146,7 @@ ARCHITECTURE AM8-AM10 permanent processing ──> waits for historic closeout u
 ARCHITECTURE AM15 cut planner (#1471) ──> five new services ──> trial of six ──> re-cut batch (#1467) ──> weekly
 SHARED CODE (G30) #1505 before the re-cut batch; #1504 before weekly
 
-CODE QUALITY WP2/WP6 ─> WP3 / independent WP4 slices ─> PHPStan level-9 sessions/flip
+CODE QUALITY WP3 / independent WP4 slices ─> PHPStan level-9 sessions/flip
 ```
 
 None of these lanes blocks public product work except where a plan explicitly says so.
@@ -182,7 +182,7 @@ start from it. What is still owed from it is carried by video §4.0 (W15) and §
 
 **Cut-planner refactor (planned 2026-11-11):** [architecture AM15](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am15--cut-planner-ordered-typed-rules-over-evidence-loaded-once)
 owns the restructuring of the code that places each talk's and song's cut. It changes no cut. All of it
-([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) is the next coding job, before the re-cut batch, so that the batch tests it (G31). Outputs may still
+([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) is built and must be merged before the re-cut batch, so that the batch tests it (G31). Outputs may still
 overlap (E27, E28).
 
 The [post-round audit work package](HISTORIC-VIDEO-POST-ROUND-AUDIT-2026-10-22.md)
@@ -196,7 +196,7 @@ changed hashes invalidate dependent checks.
 | H0 | [Historic incremental convergence](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md) | Six 2024 evenings applied, closed out and published on production, 21 December. Observation passed 22 December. 703 held for real review. G21 stands; the pipeline freeze is lifted (G27); weekly remains paused. | The [import review](HISTORIC-IMPORT-INCREMENTAL-CONVERGENCE-2026-08-14.md#21-december-import-review-findings-and-plan): part B is live and its proof on the host is owed; part C's list and rehearsal come before any pipeline-made replacement; part D before the bulk rounds. |
 | M0 | [Architectural maintainability delivery](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) | AM3 Delivery 1 landed 12-21 and Delivery 1b (logs that outlast a release) 12-23; 1b's proof on the host is owed before the second historic round. AM2, AM4a, AM4b, AM5, AM6 and AM14 are done, AM11 is built and AM12 is partly done; the rest is not started. The immediate safety lane and post-G9 permanent-core lane are explicitly separated. AM8–AM10 were reviewed 12-24 ([#1506](https://github.com/GarethClarridge/crockenhill/issues/1506), [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507)). **AM15 (cut planner)** is planned; nothing built | All of AM15, starting with AM15.0 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), before the re-cut batch. Only AM-D1 is still to be decided |
 | H1 | [Sentry error tracking](SENTRY-ERROR-TRACKING.md) | Dependency approved 2026-12-24; not installed ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)) | Create the EU account (maintainer), then install errors-only capture and report refused email; sequence caught terminal processing reporting after architecture AM8 |
-| M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2.1/WP6.1 done; other items open; level 8 | WP2's small fail-closed/config/signature fixes plus the computed-call structural guard ([#1427](https://github.com/GarethClarridge/crockenhill/issues/1427)), then WP3, WP4 and WP7 ([#1428](https://github.com/GarethClarridge/crockenhill/issues/1428)), and the WP8 dead-code trial ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517)) |
+| M1 | [Code-quality remediation](CODE-QUALITY-REMEDIATION-2026-07-19.md) | WP2 and WP6 done, except `podcast.enabled` (Q3); other items open; level 8 | WP3, WP4 and WP7 ([#1428](https://github.com/GarethClarridge/crockenhill/issues/1428)), and the WP8 dead-code trial ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517)) |
 | Product | [Google Analytics enhancement](GOOGLE-ANALYTICS-ENHANCEMENT-2026-06-19.md) | GA1-GA4 shipped; GA6 manual; GA5 optional | Register dimensions/key events in GA4; decide GA5 separately |
 | Product | [Talks acceptance and production follow-up](TALKS-AND-SHORT-TALK-DETECTION-2026-09-18.md) | PR1–PR4 recorded landed 09-23/24; separate PR3 evaluation/PR5 transferred to historic work. Implementation history archived 11-06. | Verify remaining visual baselines and production actions; reconcile current talk-type/identity candidates and historic detection acceptance. Do not rebuild the feature from its old plan ([#1414](https://github.com/GarethClarridge/crockenhill/issues/1414)) |
 | Product | [Service workbench redesign](SERVICE-WORKBENCH-REDESIGN-2026-07-23.md) | A-D shipped. Orphan partial deleted and the main actions covered by Dusk 2026-12-24 ([#1424](https://github.com/GarethClarridge/crockenhill/issues/1424)) | Visual fixture after design refresh ([#1413](https://github.com/GarethClarridge/crockenhill/issues/1413)) |

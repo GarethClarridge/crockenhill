@@ -27,6 +27,7 @@ use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\ProposeSectionTalkTypes;
 use App\Jobs\PublishWeeklySermon;
 use App\Jobs\SendCompletionNotification;
+use App\Jobs\StoreSermonVideo;
 use App\Jobs\SubmitToProcessing;
 use App\Jobs\TranscribeFullService;
 use App\Jobs\TranscribeOutputEdges;
@@ -197,6 +198,7 @@ class LivestreamProcessingIntegrationTest extends TestCase
             TranscribeOutputEdges::class,
             ExtractSermon::class,
             SubmitToProcessing::class,
+            StoreSermonVideo::class,
             IdentifySpeaker::class,
             CreateSermonTranscriptFromService::class,
             ProcessTranscriptWithAI::class,

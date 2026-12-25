@@ -134,15 +134,15 @@ class GoogleCalendarSyncService
                 continue;
             }
 
-            /** @phpstan-ignore-next-line */
+            /** @phpstan-ignore property.notFound (read through Event::__get) */
             $seenUpstreamIds[] = $googleEvent->id;
             try {
                 $this->syncSingleEvent($googleEvent);
-                /** @phpstan-ignore-next-line */
+                /** @phpstan-ignore property.notFound (read through Event::__get) */
                 $processedEventIds[] = $googleEvent->id;
             } catch (\Throwable $e) {
                 Log::warning('Failed to sync single event', $this->sanitizeArrayForLog([
-                    /** @phpstan-ignore-next-line */
+                    /** @phpstan-ignore property.notFound (read through Event::__get) */
                     'event_id' => (string) $googleEvent->id,
                     'error' => $e->getMessage(),
                 ]));
@@ -256,23 +256,23 @@ class GoogleCalendarSyncService
         $extendedProperties = $googleEvent->googleEvent->getExtendedProperties();
         $speaker = null;
 
-        /** @phpstan-ignore-next-line */
+        /** @phpstan-ignore if.alwaysTrue (Google types this as always set, but an event can have none) */
         if ($extendedProperties) {
             $speaker = $extendedProperties['private']['speaker_name'] ?? null;
         }
 
         $attributes = [
             'meeting_slug' => $meetingSlug,
-            /** @phpstan-ignore-next-line */
+            /** @phpstan-ignore property.notFound (read through Event::__get) */
             'title' => $googleEvent->name,
-            /** @phpstan-ignore-next-line */
+            /** @phpstan-ignore property.notFound (read through Event::__get) */
             'description' => $googleEvent->description,
             'speaker' => $speaker,
-            /** @phpstan-ignore-next-line */
+            /** @phpstan-ignore property.notFound (read through Event::__get) */
             'location' => $googleEvent->location,
-            /** @phpstan-ignore-next-line */
+            /** @phpstan-ignore property.notFound (read through Event::__get) */
             'start_datetime' => $googleEvent->startDateTime,
-            /** @phpstan-ignore-next-line */
+            /** @phpstan-ignore property.notFound (read through Event::__get) */
             'end_datetime' => $googleEvent->endDateTime,
             'status' => $googleEvent->status ?? 'confirmed',
             'is_categorized_automatically' => true,
@@ -287,7 +287,7 @@ class GoogleCalendarSyncService
         // first (in which case the locked read sees the manual flag).
         return DB::transaction(function () use ($googleEvent, $attributes): CalendarEvent {
             $existingEvent = CalendarEvent::query()
-                /** @phpstan-ignore-next-line */
+                /** @phpstan-ignore property.notFound (read through Event::__get) */
                 ->where('google_event_id', $googleEvent->id)
                 ->lockForUpdate()
                 ->first();
@@ -297,7 +297,7 @@ class GoogleCalendarSyncService
             }
 
             return CalendarEvent::query()->updateOrCreate(
-                /** @phpstan-ignore-next-line */
+                /** @phpstan-ignore property.notFound (read through Event::__get) */
                 ['google_event_id' => $googleEvent->id],
                 $attributes
             );
@@ -306,7 +306,7 @@ class GoogleCalendarSyncService
 
     private function determineMeetingSlug(Event $googleEvent): ?string
     {
-        /** @phpstan-ignore-next-line */
+        /** @phpstan-ignore property.notFound (read through Event::__get) */
         $title = strtolower($googleEvent->name);
         $patterns = config('calendar.meeting_patterns');
 

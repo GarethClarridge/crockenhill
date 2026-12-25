@@ -98,6 +98,23 @@ class TranscriptionServiceIntegrationTest extends TestCase
         $this->assertInstanceOf(MockTranscriptionService::class, $service);
     }
 
+    public function test_transcribing_always_requires_a_processing_id(): void
+    {
+        $services = [
+            TranscriptionServiceInterface::class,
+            MockTranscriptionService::class,
+            LocalWhisperTranscriptionService::class,
+            AudioTranscriptionService::class,
+        ];
+
+        foreach ($services as $service) {
+            $processingId = (new \ReflectionMethod($service, 'transcribe'))->getParameters()[1];
+
+            $this->assertSame('processingId', $processingId->getName());
+            $this->assertFalse($processingId->isOptional(), "{$service} must not default the processing ID.");
+        }
+    }
+
     public function test_interface_methods_are_consistent_between_implementations()
     {
         $methods = [

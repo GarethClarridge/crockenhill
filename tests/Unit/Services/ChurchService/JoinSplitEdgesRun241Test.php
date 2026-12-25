@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\ChurchService;
 
-use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\JoinSpeechMeasure;
+use App\Services\ChurchService\OutputEdges\WordEdges\SplitJoin;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -45,7 +45,7 @@ class JoinSplitEdgesRun241Test extends TestCase
     public function without_the_denoised_measure_the_start_follows_the_words(): void
     {
         $fixture = $this->fixture();
-        $edge = app(CueSafeExtractionPlan::class)->splitEdgeFrom($this->words($fixture), $this->window($fixture), null, $fixture['join']['start'], 'start');
+        $edge = app(SplitJoin::class)->splitEdgeFrom($this->words($fixture), $this->window($fixture), null, $fixture['join']['start'], 'start');
 
         $this->assertLessThan(3020.0, $edge['time']);
     }
@@ -74,7 +74,7 @@ class JoinSplitEdgesRun241Test extends TestCase
         $fixture = $this->fixture();
         $join = JoinSpeechMeasure::measure($fixture['join']['end'], $fixture['join']['start'], $fixture['stretches']);
 
-        return app(CueSafeExtractionPlan::class)->splitEdgeFrom($this->words($fixture), $this->window($fixture), $join, $fixture['join']['start'], $edge)
+        return app(SplitJoin::class)->splitEdgeFrom($this->words($fixture), $this->window($fixture), $join, $fixture['join']['start'], $edge)
             ?? $this->fail('no pause around the cut');
     }
 }

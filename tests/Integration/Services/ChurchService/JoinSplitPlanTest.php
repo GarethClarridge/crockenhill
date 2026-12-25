@@ -10,6 +10,7 @@ use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\AudioSpanPair;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\JoinSpeechEvidence;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -33,6 +34,18 @@ class JoinSplitPlanTest extends TestCase
         $this->expectException(OutputEdgeTimingsMissing::class);
 
         app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
+    }
+
+    #[Test]
+    public function an_audio_join_with_dead_air_is_cut_out_and_both_edges_say_so(): void
+    {
+        $log = $this->logWith(video: false, deadBoth: 28.14);
+        $this->bankWords([['start' => 97.5, 'end' => 97.9, 'word' => 'end'], ['start' => 120.0, 'end' => 120.4, 'word' => 'Now']]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log, self::SPANS, transcript: $this->transcript());
+
+        $this->assertSame([['start_time' => 50.0, 'end_time' => 98.2], ['start_time' => 119.5, 'end_time' => 150.0]], $plan['segments']);
+        $this->assertSame([EdgeReason::SplitJoinEdge->value, EdgeReason::SplitJoinEdge->value], array_column($plan['cue_edge_widening'], 'reason'));
     }
 
     #[Test]

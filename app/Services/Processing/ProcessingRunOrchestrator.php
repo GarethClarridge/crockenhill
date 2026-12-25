@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Processing;
 
 use App\Actions\RedetectForCorpusRerun;
+use App\Console\Commands\CleanupOrphanedTempFiles;
 use App\Contracts\ProvidesSafeMessage;
 use App\Data\HistoricStagingContext;
 use App\Data\ProcessingResult;
@@ -12,17 +13,16 @@ use App\Enums\HistoricImportOperationState;
 use App\Enums\ProcessingStatus;
 use App\Enums\ProcessingStep;
 use App\Enums\StructureRedetectionGrounds;
-use App\Jobs\AwaitHistoricSermonVideoStorage;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\ExtractSermon;
 use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\StoreSermonVideo;
 use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
 use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\HistoricMedia\HistoricPassInFlightProbe;
 use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
-use App\Services\Media\Video\VideoStorageService;
 use Carbon\CarbonInterface;
 use Illuminate\Bus\Batch;
 use Illuminate\Support\Facades\Bus;
@@ -59,7 +59,6 @@ class ProcessingRunOrchestrator
         private readonly ProcessingPhaseRegistry $phaseRegistry,
         private readonly ProcessingPhaseResetService $phaseResetService,
         private readonly MediaProcessingRunTransitionService $processingRunTransitions,
-        private readonly VideoStorageService $videoStorageService,
         private readonly HistoricProcessingThroughput $historicProcessingThroughput,
         private readonly HistoricStagingContextRegistry $stagingContextRegistry,
     ) {}
@@ -332,7 +331,7 @@ class ProcessingRunOrchestrator
 
                     // The run failed under its own claim, so that attempt has
                     // settled and nothing is in flight. Re-claiming is what makes
-                    // AwaitHistoricSermonVideoStorage's promise true: it fails a
+                    // StoreSermonVideo's promise true: it fails a
                     // run precisely so that the tail stays recoverable.
                     $this->processingRunTransitions->markAsReopened(
                         $lockedLog,
@@ -353,8 +352,8 @@ class ProcessingRunOrchestrator
                 $pipeline = $lockedLog->processingPipelineProfile();
                 $this->dispatchChain(
                     [
-                        // A run that made no sermon stored no video, and the wait fails a run with none registered.
-                        ...($lockedLog->makesNoSermonOfItsOwn() ? [] : [new AwaitHistoricSermonVideoStorage($lockedLog)]),
+                        // A run that made no sermon has no video to store, and storage fails a run with none registered.
+                        ...($lockedLog->makesNoSermonOfItsOwn() ? [] : [new StoreSermonVideo($lockedLog)]),
                         new PromoteHistoricAssets($lockedLog),
                         new CleanupTemporaryFiles($lockedLog),
                     ],
@@ -829,10 +828,10 @@ class ProcessingRunOrchestrator
             ];
         }
 
-        // AwaitHistoricSermonVideoStorage is the tail's first link and records
+        // StoreSermonVideo is the tail's first link and records
         // SermonSubmitted when it fails, so a run failed under its own tail claim
         // sits there rather than at the step it reached. Treating that as off-tail
-        // would mean the gate's failure destroyed the state its own recovery needs.
+        // would mean its failure destroyed the state its own recovery needs.
         $tailSteps = $allowFailedRetry
             ? [...self::HistoricTailSteps, ProcessingStep::SermonSubmitted->value]
             : self::HistoricTailSteps;
@@ -917,8 +916,8 @@ class ProcessingRunOrchestrator
     /**
      * Terminate an active processing run.
      *
-     * Marks the run as cancelled and, for segmentation-style pipelines,
-     * triggers a cleanup of associated temporary files.
+     * Its files are kept, because a cancelled run can be retried and a job may
+     * still be reading them; {@see CleanupOrphanedTempFiles} removes them later.
      *
      * @param  MediaProcessingLog  $processingLog  The log record for the run to cancel
      * @return bool True if the cancellation transition was successful
@@ -929,20 +928,10 @@ class ProcessingRunOrchestrator
             return false;
         }
 
-        $cancelled = $this->processingRunTransitions->markAsCancelled(
+        return $this->processingRunTransitions->markAsCancelled(
             $processingLog,
             'Processing cancelled by user'
         );
-
-        if (! $cancelled) {
-            return false;
-        }
-
-        if ($processingLog->usesSegmentationPipeline()) {
-            $this->cleanupSegmentationFiles($processingLog->fresh() ?? $processingLog);
-        }
-
-        return true;
     }
 
     /**
@@ -1141,15 +1130,6 @@ class ProcessingRunOrchestrator
         }
 
         return $this->markForManualReview($processingLog, $reasonCode, $reasonMessage);
-    }
-
-    private function cleanupSegmentationFiles(MediaProcessingLog $processingLog): void
-    {
-        $tempFiles = $processingLog->temporaryFilePaths();
-
-        if ($tempFiles !== []) {
-            $this->videoStorageService->cleanupTemporaryFiles($tempFiles);
-        }
     }
 
     private function audioQueue(): string

@@ -4,7 +4,7 @@
 faults are fixed in code (live since 22 December, `9b9dc9cba`), and better source files are built for 54 services.
 Nothing has been re-cut or re-processed. A trial of six services comes before the batch; the operator said not yet.
 That trial is not the six services published on 21 December.
-**Next, from 24 December:** the whole cut-planner tidy-up ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31), then five new services with nothing
+**Next, from 25 December:** merge the cut-planner tidy-up ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31; built, no cut moved), then [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505), then five new services with nothing
 published (R24). The full order is in §4.9 part 6. Fixes go into the code weekly services use (register G30).
 
 **21 December 2026.** The local processing round closed on 9 December. Six automatic evening
@@ -3145,8 +3145,8 @@ in the [record](../archived-plans/HISTORIC-VIDEO-EXECUTION-RECORD-THROUGH-2026-1
   held-sermon recuts and talk–reading answers. Carry Q1's shared review-question/consequence pattern,
   durable answers and common publication predicate; talks stay ask-only. Verify implementation before
   assuming the old “not built” status still holds.
-- [ ] Give weekly runs the protections that only historic runs have now ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504)): wait for the sermon video to be stored, keep
-  a failed run's recording, and report a silent one. Read from code on 12-24, not reproduced on a weekly run. Register G30.
+- [x] Give weekly runs the protections that only historic runs had ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504)): wait for the sermon video to be stored, keep
+  a failed run's recording, and report a silent one. Done 12-25; not yet seen on a real weekly run. Register G30.
 - [ ] Make clips for a service that has no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)). Weekly takes the same path, so a carol service would lose them.
 - [ ] Land architecture AM15 (cut planner, [#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) before the re-cut batch (G31), so that the batch tests it and the take-over check
   below runs on the planner weekly will use. AM15
@@ -3523,8 +3523,7 @@ or listening. **Verdict: close to ready for the trial of six, not for the whole 
 
 1. **Copied and checked 12-24.** The recordings are in `/Volumes/Sonnics/ChurchPC-Dec2026/` ("New recordings", below). Still missing: some
    services the operator is not sure exist. Delete nothing from the laptop or USB drive until someone has looked there.
-2. **Next, in its own session.** Land all of AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), AM15.0 first, each step proved by an exact replay. Each stands alone, so
-   if one stalls the batch can go after the last finished one. Any `app/` change gives
+2. **Built 25 December, to be merged.** All of AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)): the replay of every recording before and after gives the same cuts. Any `app/` change gives
    `CodeRevision` a new value and voids evidence bound to the old one, so finish code changes before the batch. The batch
    also needs [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505). [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) is for weekly services and must land before they restart; [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) and the rest of [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507) can wait until after
    the batch.

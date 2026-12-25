@@ -59,9 +59,15 @@ class CleanupTemporaryFiles implements ShouldQueue
 
         $this->processingLog = $processingLog;
 
-        // Snapshot cancellation state before cleanup runs — cleanup proceeds either way,
-        // but markAsCompleted() must not revive a cancelled run.
-        $isCancelled = $this->processingLog->isCancelled();
+        // The rest of a cancelled run's chain still reaches this job. Its files are kept for a
+        // retry, and media:cleanup-temp-files removes them later.
+        if ($this->processingLog->isCancelled()) {
+            Log::info('Keeping the files of a cancelled run', [
+                'processing_id' => $this->processingLog->processing_id,
+            ]);
+
+            return;
+        }
 
         try {
             Log::info('Starting temporary file cleanup', [
@@ -113,9 +119,7 @@ class CleanupTemporaryFiles implements ShouldQueue
                 'processing_id' => $this->processingLog->processing_id,
             ]);
 
-            // Do not mark as completed when the run was cancelled — the CANCELLED
-            // status must be preserved so nothing can revive it after cleanup.
-            if (! $isCancelled && ! $this->isManualReviewRun()) {
+            if (! $this->isManualReviewRun()) {
                 // Preserve a non-fatal notification failure signal while still
                 // marking the run as completed after cleanup.
                 $processingRunTransitions->markAsCompleted(
@@ -131,8 +135,8 @@ class CleanupTemporaryFiles implements ShouldQueue
                 'error' => $e->getMessage(),
             ]);
 
-            // Still mark as complete even if cleanup had issues, but not for cancelled runs.
-            if (! $isCancelled && ! $this->isManualReviewRun()) {
+            // Still mark as complete even if cleanup had issues.
+            if (! $this->isManualReviewRun()) {
                 $processingRunTransitions->markAsCompleted(
                     $this->processingLog,
                     step: $this->completionStep(),

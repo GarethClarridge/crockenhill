@@ -8,7 +8,6 @@ use App\Enums\MediaType;
 use App\Enums\ProcessingIntent;
 use App\Jobs\AnalyzeSegments;
 use App\Jobs\AssessSermonVideoQuality;
-use App\Jobs\AwaitHistoricSermonVideoStorage;
 use App\Jobs\ClassifyServiceAudio;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\CreateSermonRecord;
@@ -33,6 +32,7 @@ use App\Jobs\PublishWeeklySermon;
 use App\Jobs\RecordCorpusRerunTranscription;
 use App\Jobs\RecordDeferredCorpusRerunMedia;
 use App\Jobs\SendCompletionNotification;
+use App\Jobs\StoreSermonVideo;
 use App\Jobs\SubmitToProcessing;
 use App\Jobs\TranscribeAudio;
 use App\Jobs\TranscribeFullService;
@@ -40,6 +40,9 @@ use App\Jobs\TranscribeOutputEdges;
 use App\Jobs\ValidateAudioFile;
 use App\Jobs\ValidateVideoFile;
 use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\OutputPasses\SongChangeDip;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\SermonBesideSong;
 use App\Services\Sermon\BetterSermonRecording;
 
 /**
@@ -139,6 +142,25 @@ class ProcessingPipelineBuilder
     /**
      * Sequential jobs that run after the parallel phase completes.
      *
+     * **Which step owns a song's bounds.** Three layers in turn, each reading evidence the one before did not have:
+     *
+     *  1. Detection ({@see DetectServiceStructure}) decides which stretch of the recording is which item, from the
+     *     transcript, the sound levels and the audio timeline. It may add, remove, retype and move any section. What it
+     *     decided is banked on the run as `service_structure`, and is not rewritten by the layers below.
+     *  2. The jobs after the first projection correct a song's extent, once song matching has named it.
+     *     {@see MergeSongContinuations} joins a song split in two. {@see ExtendSongsOverOwnLyrics} moves an edge out over
+     *     the song's own lyrics in the transcript, then a start back over the music or quiet singing that opens it. They
+     *     move song rows only, never a neighbour, and leave a section an operator has decided alone. The rows can then
+     *     differ from the banked structure, so whatever reads the two together must check that they still agree.
+     *  3. The cut planner ({@see CueSafeExtractionPlan}) places the exact cut of each output, from decoded words, sound
+     *     levels, separated voice and held notes ({@see TranscribeOutputEdges} gathers them). It moves no row: a cut is
+     *     recorded on the clip, and two outputs may overlap.
+     *
+     * Two of the planner's rules act like corrections of what layer 1 decided. {@see SongChangeDip} moves the change
+     * between two songs by 5 s or more where the transcript broke down across it, and {@see SermonBesideSong} leaves out a
+     * sermon's trailing part when the sermon is found to end before it. The rows keep detection's bounds in both.
+     * Whether either belongs in an earlier layer has not been decided.
+     *
      * @return non-empty-list<object>
      */
     public function buildLivestreamChainJobs(MediaProcessingLog $log, bool $resuming = false): array
@@ -167,12 +189,12 @@ class ProcessingPipelineBuilder
             new TranscribeOutputEdges($log),
             new ExtractSermon($log),
             new SubmitToProcessing($log),
+            ...$this->sermonVideoStorage($log),
             // No EnhanceAudio: only TranscribeAudio reads its output, and the sermon's transcript
             // comes from the service transcript here.
             new IdentifySpeaker($log),
             new CreateSermonTranscriptFromService($log),
             new ProcessTranscriptWithAI($log),
-            ...$this->historicSermonVideoStorageGate($log),
             ...$this->sermonVideoJobs($log),
             new PrepareSectionPublicationCandidates($log),
             ...$this->weeklyPublicationGate($log),
@@ -300,10 +322,10 @@ class ProcessingPipelineBuilder
             new TranscribeOutputEdges($log),
             new ExtractSermon($log),
             new SubmitToProcessing($log),
+            ...$this->sermonVideoStorage($log),
             new IdentifySpeaker($log),
             new CreateSermonTranscriptFromService($log),
             new ProcessTranscriptWithAI($log),
-            ...$this->historicSermonVideoStorageGate($log),
             ...$this->sermonVideoJobs($log),
             new PrepareSectionPublicationCandidates($log),
             ...$this->weeklyPublicationGate($log),
@@ -394,19 +416,13 @@ class ProcessingPipelineBuilder
     }
 
     /**
-     * Keep the detached video copy out of the live chain while making every
-     * historic media-output step wait for its operation-owned completion row.
+     * The sermon's video goes to permanent storage before anything reads, publishes or deletes it,
+     * and a run that cannot store it stops there. A sermon cut as audio has none to store.
      *
      * @return list<object>
      */
-    private function historicSermonVideoStorageGate(MediaProcessingLog $log): array
+    private function sermonVideoStorage(MediaProcessingLog $log): array
     {
-        // No video is stored for a sermon cut as audio, so there is nothing to wait for:
-        // the producer in SubmitToProcessing is omitted on the same decision.
-        if ($log->historic_import_operation_id === null || ! app(RequiredMediaOutputs::class)->requiresMainVideo($log)) {
-            return [];
-        }
-
-        return [new AwaitHistoricSermonVideoStorage($log)];
+        return app(RequiredMediaOutputs::class)->requiresMainVideo($log) ? [new StoreSermonVideo($log)] : [];
     }
 }

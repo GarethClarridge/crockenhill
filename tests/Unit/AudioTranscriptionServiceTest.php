@@ -150,7 +150,7 @@ class AudioTranscriptionServiceTest extends TestCase
         $this->expectException(Exception::class);
         $this->expectExceptionMessage('Audio file not found');
 
-        $this->service->transcribe('nonexistent/file.mp3');
+        $this->service->transcribe('nonexistent/file.mp3', 'test-id');
     }
 
     #[Test]
@@ -163,7 +163,7 @@ class AudioTranscriptionServiceTest extends TestCase
         $this->expectException(Exception::class);
         $this->expectExceptionMessage('Audio file too large');
 
-        $this->service->transcribe($largeFilePath);
+        $this->service->transcribe($largeFilePath, 'test-id');
     }
 
     #[Test]

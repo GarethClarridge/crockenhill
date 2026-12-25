@@ -33,7 +33,6 @@ class FrameExtractionServiceTest extends TestCase
             ],
             'ffmpeg' => [
                 'path' => '/usr/bin/ffmpeg',
-                'probe_path' => '/usr/bin/ffprobe',
                 'timeout' => 300,
                 'threads' => 2,
             ],

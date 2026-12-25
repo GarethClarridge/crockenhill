@@ -170,11 +170,12 @@ class SubmitToProcessing implements ShouldQueue
                 ]);
             }
 
-            // Keep video upload independent so it does not block transcription, but make
-            // historic uploads operation-owned so the downstream historic chain can await it.
-            // A sermon cut as audio has no video to store, and its chain has no waiter for one.
-            if (app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog)) {
-                $this->dispatchSermonVideo($sermonId);
+            // A sermon cut as audio has no video to store.
+            $storesVideo = app(RequiredMediaOutputs::class)->requiresMainVideo($this->processingLog);
+
+            if ($storesVideo) {
+                $this->registerHistoricVideoStorage();
+                $this->ensureVideoStorageFollows();
             }
 
             // Validate that the sermon record has a valid audio file path
@@ -194,7 +195,8 @@ class SubmitToProcessing implements ShouldQueue
 
             $processingRunTransitions->updateRunFields($this->processingLog, [
                 'sermon_id' => $sermonId,
-                'current_step' => ProcessingStep::Transcription->value,
+                // The run stays at this step until StoreSermonVideo finishes, so a retry stores the video.
+                'current_step' => $storesVideo ? ProcessingStep::SermonSubmitted->value : ProcessingStep::Transcription->value,
                 'processing_metadata' => array_merge(
                     $this->processingLog->processing_metadata?->toArray() ?? [],
                     ['sermon_creation_completed_at' => now()->toISOString()]
@@ -330,14 +332,34 @@ class SubmitToProcessing implements ShouldQueue
             ->first();
     }
 
-    private function dispatchSermonVideo(int $sermonId): void
+    /**
+     * A chain queued before #1504 was deployed has no storage step, so put one next. Delete this
+     * once every run queued before that release has finished.
+     */
+    private function ensureVideoStorageFollows(): void
     {
-        $videoJob = new StoreSermonVideo($this->processingLog, $sermonId);
+        foreach ($this->chained as $job) {
+            if (str_contains($job, StoreSermonVideo::class)) {
+                return;
+            }
+        }
+
+        $videoJob = new StoreSermonVideo($this->processingLog);
+        $historicQueue = app(HistoricProcessingThroughput::class)->historicQueueFor(StoreSermonVideo::class);
+
+        if ($historicQueue !== null) {
+            $videoJob->onQueue($historicQueue);
+        }
+
+        $this->prependToChain($videoJob);
+    }
+
+    /** Record the storage step as the operation's own work, so its audit waits for it. */
+    private function registerHistoricVideoStorage(): void
+    {
         $operationId = $this->processingLog->historic_import_operation_id;
 
         if ($operationId === null) {
-            dispatch($videoJob);
-
             return;
         }
 
@@ -356,11 +378,6 @@ class SubmitToProcessing implements ShouldQueue
         }
 
         if ($nestedJob->exists && $nestedJob->state === 'completed' && ! $this->processingLog->isReExtraction()) {
-            Log::info('Historic sermon video storage already completed, skipping duplicate dispatch', [
-                'processing_id' => $this->processingLog->processing_id,
-                'sermon_id' => $sermonId,
-            ]);
-
             return;
         }
 
@@ -384,13 +401,5 @@ class SubmitToProcessing implements ShouldQueue
             'dispatched_at' => now(),
             'settled_at' => null,
         ])->save();
-
-        $pendingDispatch = dispatch($videoJob);
-        $historicQueue = app(HistoricProcessingThroughput::class)
-            ->historicQueueFor(StoreSermonVideo::class);
-
-        if ($historicQueue !== null) {
-            $pendingDispatch->onQueue($historicQueue);
-        }
     }
 }

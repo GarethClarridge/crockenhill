@@ -7,7 +7,6 @@ namespace Tests\Feature\Console;
 use App\Actions\RetranscribeForCorpusRerun;
 use App\Data\HistoricStagingContext;
 use App\Jobs\AssessSermonVideoQuality;
-use App\Jobs\AwaitHistoricSermonVideoStorage;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\CreateSermonTranscriptFromService;
 use App\Jobs\DetectServiceStructure;
@@ -18,6 +17,7 @@ use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\SendCompletionNotification;
+use App\Jobs\StoreSermonVideo;
 use App\Jobs\SubmitToProcessing;
 use App\Jobs\TranscribeOutputEdges;
 use App\Models\MediaProcessingLog;
@@ -137,10 +137,10 @@ class ExtractForCorpusRerunCommandTest extends TestCase
             TranscribeOutputEdges::class,
             ExtractSermon::class,
             SubmitToProcessing::class,
+            StoreSermonVideo::class,
             IdentifySpeaker::class,
             CreateSermonTranscriptFromService::class,
             ProcessTranscriptWithAI::class,
-            AwaitHistoricSermonVideoStorage::class,
             AssessSermonVideoQuality::class,
             GenerateThumbnail::class,
             PrepareSectionPublicationCandidates::class,

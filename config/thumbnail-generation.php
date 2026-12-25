@@ -10,7 +10,6 @@ return [
 
     'ffmpeg' => [
         'path' => env('FFMPEG_PATH', '/usr/bin/ffmpeg'),
-        'probe_path' => env('FFPROBE_PATH', '/usr/bin/ffprobe'),
         'timeout' => env('THUMBNAIL_FFMPEG_TIMEOUT', 300),
         'threads' => env('THUMBNAIL_FFMPEG_THREADS', 2),
     ],
@@ -29,7 +28,6 @@ return [
     ],
 
     'processing' => [
-        'memory_limit' => env('THUMBNAIL_MEMORY_LIMIT', '512M'),
         'temp_disk' => env('THUMBNAIL_TEMP_DISK', 'local'),
         'temp_path' => env('THUMBNAIL_TEMP_PATH', 'temp/thumbnails'),
         'cleanup_temp_files' => env('THUMBNAIL_CLEANUP_TEMP', true),

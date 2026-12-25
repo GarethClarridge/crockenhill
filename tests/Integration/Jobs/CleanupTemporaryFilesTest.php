@@ -302,16 +302,14 @@ class CleanupTemporaryFilesTest extends TestCase
     }
 
     #[Test]
-    public function it_runs_cleanup_but_does_not_overwrite_cancelled_status(): void
+    public function it_keeps_a_cancelled_runs_files_and_status(): void
     {
         $log = MediaProcessingLog::factory()->audio()->cancelled()->create([
             'source_file_path' => 'temp/source-audio.mp3',
         ]);
 
         $mockStorage = $this->createMock(VideoStorageService::class);
-        $mockStorage->expects($this->once())
-            ->method('cleanupTemporaryFiles')
-            ->with($this->callback(fn (array $files) => in_array('temp/source-audio.mp3', $files, true)));
+        $mockStorage->expects($this->never())->method('cleanupTemporaryFiles');
 
         Log::shouldReceive('info')->atLeast()->once();
 

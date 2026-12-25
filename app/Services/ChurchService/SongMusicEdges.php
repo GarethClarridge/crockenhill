@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\SustainedNotesTrack;
 
@@ -24,19 +25,6 @@ use App\Services\Media\Audio\SustainedNotesTrack;
  */
 final class SongMusicEdges
 {
-    public const string END_PLAYS_ON = 'song_end_music_plays_on';
-
-    public const string END_NO_MUSIC_LEFT = 'song_end_no_music_left';
-
-    public const string START_INTRODUCTION = 'song_start_music_introduction';
-
-    public const string START_BEFORE_ANY_MUSIC = 'song_start_before_any_music';
-
-    public const string START_AFTER_TALKING = 'song_start_after_talking';
-
-    /** The start was on the music already, but partway through the last word before it ({@see SongStartGap}). */
-    public const string START_AFTER_LAST_WORD = 'song_start_after_last_word';
-
     /** What a song keeps after its last note, and the length its sound fades over. */
     public const float TAIL = 0.3;
 
@@ -108,7 +96,7 @@ final class SongMusicEdges
     /**
      * @param  \Closure(): ?SustainedNotesTrack  $notes  Read only when the windows say the cut misses the music
      * @param  float|null  $nextSong  Where the next song starts
-     * @return array{time: float, reason: string}|null
+     * @return array{time: float, reason: EdgeReason}|null
      */
     public function end(AudioTimeline $timeline, \Closure $notes, float $cut, ?float $nextSong): ?array
     {
@@ -127,7 +115,7 @@ final class SongMusicEdges
      * @param  \Closure(): ?SustainedNotesTrack  $notes
      * @param  list<array{start: float, end: float}>  $songsBefore  Songs that start before this one
      * @param  list<array{start: float, end: float, text: string}>  $cues
-     * @return array{time: float, reason: string}|null
+     * @return array{time: float, reason: EdgeReason}|null
      */
     public function start(AudioTimeline $timeline, \Closure $notes, float $cut, array $songsBefore, array $cues): ?array
     {
@@ -169,7 +157,7 @@ final class SongMusicEdges
 
     /**
      * @param  \Closure(): ?SustainedNotesTrack  $notes
-     * @return array{time: float, reason: string}|null
+     * @return array{time: float, reason: EdgeReason}|null
      */
     private function endOfTheOutro(AudioTimeline $timeline, \Closure $notes, float $cut, int $at, ?float $nextSong): ?array
     {
@@ -194,12 +182,12 @@ final class SongMusicEdges
         $stops = $notes()?->musicStopsAfter($until - 4.5, $limit);
         $time = $stops === null ? null : min($stops + self::TAIL, $limit);
 
-        return $time === null || $time - $cut < self::MISSED_ENDING ? null : ['time' => $time, 'reason' => self::END_PLAYS_ON];
+        return $time === null || $time - $cut < self::MISSED_ENDING ? null : ['time' => $time, 'reason' => EdgeReason::SongEndMusicPlaysOn];
     }
 
     /**
      * @param  \Closure(): ?SustainedNotesTrack  $notes
-     * @return array{time: float, reason: string}|null
+     * @return array{time: float, reason: EdgeReason}|null
      */
     private function endOfTheMusicBefore(AudioTimeline $timeline, \Closure $notes, float $cut, int $at): ?array
     {
@@ -218,14 +206,14 @@ final class SongMusicEdges
         $stops = $track?->musicStopsAfter($window['start'] + 0.5, $limit) ?? $track?->musicStopsAfter($window['start'] - 4.5, $limit);
 
         return $stops === null || $cut - $stops - self::TAIL < self::KEPT_SILENCE ? null
-            : ['time' => $stops + self::TAIL, 'reason' => self::END_NO_MUSIC_LEFT];
+            : ['time' => $stops + self::TAIL, 'reason' => EdgeReason::SongEndNoMusicLeft];
     }
 
     /**
      * The whole introduction, whoever talks over it (D6).
      *
      * @param  \Closure(): ?SustainedNotesTrack  $notes
-     * @return array{time: float, reason: string}|null
+     * @return array{time: float, reason: EdgeReason}|null
      */
     private function introductionBefore(AudioTimeline $timeline, \Closure $notes, float $cut, int $at, float $floor): ?array
     {
@@ -255,7 +243,7 @@ final class SongMusicEdges
         }
         $time = max(0.0, $begins - self::LEAD);
 
-        return $cut - $time < self::MISSED_INTRODUCTION ? null : ['time' => $time, 'reason' => self::START_INTRODUCTION];
+        return $cut - $time < self::MISSED_INTRODUCTION ? null : ['time' => $time, 'reason' => EdgeReason::SongStartMusicIntroduction];
     }
 
     /**
@@ -293,7 +281,7 @@ final class SongMusicEdges
      *
      * @param  \Closure(): ?SustainedNotesTrack  $notes
      * @param  list<array{start: float, end: float, text: string}>  $cues
-     * @return array{time: float, reason: string}|null
+     * @return array{time: float, reason: EdgeReason}|null
      */
     private function firstMusicAfter(AudioTimeline $timeline, \Closure $notes, float $cut, int $at, ?int $talk, array $cues): ?array
     {
@@ -326,7 +314,7 @@ final class SongMusicEdges
             && ! in_array(mb_strtolower(trim($cue['text'])), self::FILLER, true));
 
         return $begins - self::LEAD - $cut < ($said ? self::KEPT_TALKING : self::KEPT_WAIT) ? null
-            : ['time' => $begins - self::LEAD, 'reason' => $said ? self::START_AFTER_TALKING : self::START_BEFORE_ANY_MUSIC];
+            : ['time' => $begins - self::LEAD, 'reason' => $said ? EdgeReason::SongStartAfterTalking : EdgeReason::SongStartBeforeAnyMusic];
     }
 
     /**
@@ -351,8 +339,8 @@ final class SongMusicEdges
 
     /**
      * @param  \Closure(): ?SustainedNotesTrack  $notes
-     * @param  array{time: float, reason: string}|null  $move
-     * @return array{time: float, reason: string}|null
+     * @param  array{time: float, reason: EdgeReason}|null  $move
+     * @return array{time: float, reason: EdgeReason}|null
      */
     private function takingInMusic(\Closure $notes, float $cut, ?array $move): ?array
     {
@@ -361,12 +349,12 @@ final class SongMusicEdges
 
     /**
      * @param  \Closure(): ?SustainedNotesTrack  $notes
-     * @param  array{time: float, reason: string}|null  $move
-     * @return array{time: float, reason: string}|null
+     * @param  array{time: float, reason: EdgeReason}|null  $move
+     * @return array{time: float, reason: EdgeReason}|null
      */
     private function leavingOutNoMusic(\Closure $notes, float $cut, ?array $move): ?array
     {
-        $most = ($move['reason'] ?? null) === self::START_AFTER_TALKING ? self::MOST_MUSIC_UNDER_TALKING : self::MOST_MUSIC_LEFT_OUT;
+        $most = ($move['reason'] ?? null) === EdgeReason::SongStartAfterTalking ? self::MOST_MUSIC_UNDER_TALKING : self::MOST_MUSIC_LEFT_OUT;
 
         return $move !== null && $this->musicBetween($notes, $cut, $move['time']) <= $most ? $move : null;
     }
