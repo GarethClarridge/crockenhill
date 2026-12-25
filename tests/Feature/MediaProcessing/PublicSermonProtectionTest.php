@@ -63,7 +63,7 @@ class PublicSermonProtectionTest extends TestCase
     {
         $sermon = $this->publicSermon();
 
-        $run = $this->run($this->upload($type));
+        $run = $this->runOf($this->upload($type));
 
         Bus::assertNothingDispatched();
         $this->assertHeld($run);
@@ -96,7 +96,7 @@ class PublicSermonProtectionTest extends TestCase
         $this->publicSermon(['publication_state' => SermonPublicationState::Quarantined]);
         $this->publicSermon(['service' => SermonService::Evening]);
 
-        $this->assertSame(ProcessingStatus::Pending, $this->run($this->upload())->status);
+        $this->assertSame(ProcessingStatus::Pending, $this->runOf($this->upload())->status);
         Bus::assertDispatched(ValidateAudioFile::class);
     }
 
@@ -109,7 +109,7 @@ class PublicSermonProtectionTest extends TestCase
             'recording_metadata' => ['publication_gate' => ['state' => 'awaiting', 'processing_id' => $first->processing_id]],
         ]);
 
-        $this->assertHeld($this->run($this->upload()));
+        $this->assertHeld($this->runOf($this->upload()));
     }
 
     /** The archive import names its own job key, and its manifest decides what replaces what. */
@@ -118,7 +118,7 @@ class PublicSermonProtectionTest extends TestCase
     {
         $this->publicSermon();
 
-        $run = $this->run($this->upload(options: ['dedup_key' => 'its-own-key']));
+        $run = $this->runOf($this->upload(options: ['dedup_key' => 'its-own-key']));
 
         $this->assertSame(ProcessingStatus::Pending, $run->status);
         $this->assertArrayNotHasKey('sermon_replacement', $run->processing_metadata?->toArray() ?? []);
@@ -130,21 +130,21 @@ class PublicSermonProtectionTest extends TestCase
     {
         $this->publicSermon();
 
-        $this->assertSame(ProcessingStatus::Pending, $this->run($this->upload(options: ['process_again' => true]))->status);
+        $this->assertSame(ProcessingStatus::Pending, $this->runOf($this->upload(options: ['process_again' => true]))->status);
     }
 
     #[Test]
     public function a_retry_is_a_choice_unless_there_are_two_sermons_to_choose_between(): void
     {
         $this->publicSermon();
-        $run = $this->run($this->upload());
+        $run = $this->runOf($this->upload());
 
         $this->assertTrue(app(ProcessingRunOrchestrator::class)->retry($run)->success);
         $this->assertSame(ProcessingStatus::Pending, $run->refresh()->status);
         Bus::assertDispatched(ValidateAudioFile::class);
 
         $this->publicSermon(['title' => 'The Second Sermon']);
-        $this->assertHeld($other = $this->run($this->upload(content: 'another file')));
+        $this->assertHeld($other = $this->runOf($this->upload(content: 'another file')));
         app(ProcessingRunOrchestrator::class)->retry($other);
         $this->assertHeld($other);
         $this->assertStringContainsString('The Second Sermon', (string) $other->error_message);
@@ -155,7 +155,7 @@ class PublicSermonProtectionTest extends TestCase
     {
         $first = $this->publicSermon(['title' => 'The First Sermon']);
         $second = $this->publicSermon(['title' => 'The Second Sermon']);
-        $run = $this->run($this->upload());
+        $run = $this->runOf($this->upload());
 
         $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $run])
             ->assertSee('Choose which recording to use')
@@ -179,7 +179,7 @@ class PublicSermonProtectionTest extends TestCase
     public function a_person_can_keep_the_sermon_the_website_has(): void
     {
         $sermon = $this->publicSermon();
-        $run = $this->run($this->upload());
+        $run = $this->runOf($this->upload());
 
         $page = $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $run])
             ->call('keepSermon')
@@ -199,7 +199,7 @@ class PublicSermonProtectionTest extends TestCase
     public function a_sound_only_recording_cannot_be_chosen_over_a_sermon_with_video(): void
     {
         $sermon = $this->publicSermon(['video_file_path' => 'sermons/public.mp4']);
-        $run = $this->run($this->upload());
+        $run = $this->runOf($this->upload());
 
         $this->asAdmin(SermonSegmentReview::class, ['processingLog' => $run])
             ->assertSee('so it cannot replace it')
@@ -214,7 +214,7 @@ class PublicSermonProtectionTest extends TestCase
     #[Test]
     public function a_sermon_published_while_the_run_was_working_is_still_not_replaced(): void
     {
-        $audio = $this->run($this->upload());
+        $audio = $this->runOf($this->upload());
         $livestream = $this->newRun('livestream', ['audio_file_path' => 'sermons/new.mp3', 'sermon_start_time' => 100, 'sermon_end_time' => 1900]);
         $sermon = $this->publicSermon();
 
@@ -258,7 +258,7 @@ class PublicSermonProtectionTest extends TestCase
         return app(UnifiedMediaProcessor::class)->process($type, $file, null, $options, SermonService::Morning, self::DATE);
     }
 
-    private function run(ProcessingResult $result): MediaProcessingLog
+    private function runOf(ProcessingResult $result): MediaProcessingLog
     {
         $this->assertTrue($result->success, $result->message);
 
