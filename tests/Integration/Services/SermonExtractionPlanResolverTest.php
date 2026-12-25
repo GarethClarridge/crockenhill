@@ -1296,36 +1296,42 @@ class SermonExtractionPlanResolverTest extends TestCase
     }
 
     /**
-     * Run 32789, Remembrance Sunday (operator, 2026-12-25): Philippians 4 closed the two-minute
-     * silence with "Amen. Do please be seated.", then Ephesians 2 was read for the sermon. An Amen
-     * ends the act of worship its reading belongs to, so the reading is not read with the next one.
+     * Run 32789, Remembrance Sunday (operator, 25 December): Philippians 4 ended the two minutes'
+     * silence and Ephesians 2 was read next, for the sermon. A second reading is cut with the sermon
+     * only if the sermon refers to it, whatever stood between the readings and the sermon.
      */
     #[Test]
-    #[DataProvider('itemsBetweenTheReadingAndTheSermon')]
-    public function a_reading_closed_by_an_amen_is_not_read_with_the_one_after_it(ServiceSectionType $between): void
+    #[DataProvider('sermonsAfterTwoReadings')]
+    public function a_second_reading_is_cut_with_the_sermon_only_if_the_sermon_refers_to_it(ServiceSectionType $between, string $said, bool $used): void
     {
         $log = $this->logWithTranscript([
-            ['start' => 1899.3, 'end' => 1901.8, 'text' => 'In Christ Jesus.'],
-            ['start' => 1903.2, 'end' => 1903.8, 'text' => 'Amen.'],
-            ['start' => 1906.3, 'end' => 1907.6, 'text' => 'Do please be seated.'],
+            ['start' => 1870.0, 'end' => 1880.0, 'text' => 'And the peace of God, which transcends all understanding, will guard your hearts.'],
             ['start' => 1918.4, 'end' => 1922.7, 'text' => "Our Bible reading for this morning is from Paul's letter to the Ephesians, chapter 2."],
-            ['start' => 2127.3, 'end' => 2129.1, 'text' => 'lives by his spirit. Amen.'],
+            ['start' => 2210.0, 'end' => 2220.0, 'text' => $said],
         ]);
         $this->section($log, ServiceSectionType::Other, 1, 1742.4, 1862.3);
-        $this->reading($log, 2, 1862.4, 1903.9, reference: 'Philippians 4:4-7');
+        $philippians = $this->reading($log, 2, 1862.4, 1903.9, reference: 'Philippians 4:4-7');
         $ephesians = $this->reading($log, 3, 1918.3, 2129.1, reference: 'Ephesians 2:1-22');
         $this->section($log, $between, 4, 2130.0, 2200.0);
         $sermon = $this->sermon($log, 5, 2205.0, 4000.0, 'Ephesians 2:11-13');
 
-        $this->assertSame([$ephesians->id, $sermon->id], $this->resolver->compose($log)['selected_section_ids']);
+        $composition = $this->resolver->compose($log);
+
+        $this->assertSame([], $composition['risks']);
+        $this->assertSame($used ? [$philippians->id, $ephesians->id, $sermon->id] : [$ephesians->id, $sermon->id], $composition['selected_section_ids']);
     }
 
-    /** @return array<string, array{0: ServiceSectionType}> */
-    public static function itemsBetweenTheReadingAndTheSermon(): array
+    /** @return array<string, array{0: ServiceSectionType, 1: string, 2: bool}> */
+    public static function sermonsAfterTwoReadings(): array
     {
+        $unused = 'Paul tells these Gentiles to remember that they were once far away.';
+        $quoted = 'We heard of the peace of God, which transcends all understanding, and here is how it was made.';
+
         return [
-            'a song, so the passage chooses the reading' => [ServiceSectionType::Song],
-            'a short notice, so the readings are directly before the sermon' => [ServiceSectionType::Other],
+            'not referred to, a song between' => [ServiceSectionType::Song, $unused, false],
+            'not referred to, a short notice between' => [ServiceSectionType::Other, $unused, false],
+            'quoted, a song between' => [ServiceSectionType::Song, $quoted, true],
+            'quoted, a short notice between' => [ServiceSectionType::Other, $quoted, true],
         ];
     }
 

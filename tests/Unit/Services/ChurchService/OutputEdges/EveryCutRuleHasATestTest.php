@@ -20,6 +20,7 @@ use App\Services\ChurchService\OutputEdges\OutputPasses\SongChangeDip;
 use App\Services\ChurchService\OutputEdges\OutputPasses\SongsMusic;
 use App\Services\ChurchService\OutputEdges\OutputPasses\UnresolvedIntervals;
 use App\Services\ChurchService\OutputEdges\SongEnds\AgreedSpeech;
+use App\Services\ChurchService\OutputEdges\SongEnds\LastNote;
 use App\Services\ChurchService\OutputEdges\SongEnds\PlannedSongEvidence;
 use App\Services\ChurchService\OutputEdges\SongEnds\SilenceOrSpeech;
 use App\Services\ChurchService\OutputEdges\SongEnds\SongCutBefore;
@@ -102,6 +103,7 @@ class EveryCutRuleHasATestTest extends TestCase
         SongsMusic::class => [SongEndEdgesTest::class, 'a_song_opens_on_the_introduction_its_start_left_out'],
         UnresolvedIntervals::class => [UnresolvedIntervalInBothOutputsTest::class, 'an_interval_recovery_left_without_words_is_in_the_neighbouring_output_but_not_the_song'],
         AgreedSpeech::class => [SongEndEdgesTest::class, 'a_song_whose_outro_runs_under_the_talking_ends_when_the_outro_dies_with_the_talking_taken_out'],
+        LastNote::class => [SongEndEdgesTest::class, 'a_song_keeps_its_last_note_up_to_the_talking'],
         PlannedSongEvidence::class => [PrepareOutputEdgeEvidenceTest::class, 'song_end_cuts_include_a_tail_ends_replaced_cut'],
         SilenceOrSpeech::class => [SongEndEdgesTest::class, 'speech_already_begun_keeps_the_earlier_end_even_with_tail_stems'],
         SongCutBefore::class => [SongEndEdgesTest::class, 'a_spoken_part_after_a_song_starts_once_the_songs_sound_stops'],

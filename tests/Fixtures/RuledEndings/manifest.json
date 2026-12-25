@@ -1,5 +1,5 @@
 {
-    "_comment": "Operator-ruled endings captured as regression fixtures for RuledEndingsRegressionTest (plan \u00a74.5, 2026-10-14). Rulings: the 2026-10 endings listening (340 endings, 274 right / 39 clips_word / 25 cut_sentence / 2 defer). Sample: settled runs only (outside follow-up round snapshot 20261013d), current code at 04f68ef04; every clips_word ending the code now fixes, plus 12 sermon and 10 section endings ruled right, drawn round-robin across listening groups with seed 20261014. Captured with scripts/ruled-endings/capture.php, RMS_WINDOW=35.",
+    "_comment": "Operator-ruled endings captured as regression fixtures for RuledEndingsRegressionTest (plan \u00a74.5, 2026-10-14). Rulings: the 2026-10 endings listening (340 endings, 274 right / 39 clips_word / 25 cut_sentence / 2 defer). Sample: settled runs only (outside follow-up round snapshot 20261013d), current code at 04f68ef04; every clips_word ending the code now fixes, plus 12 sermon and 10 section endings ruled right, drawn round-robin across listening groups with seed 20261014. Captured with scripts/ruled-endings/capture.php, RMS_WINDOW=35. 2026-12-25 (register K6): the sermon plans of 1002 and 1307 leave out the reading their sermon never refers to (John 14, Psalm 119).",
     "captured": [
         "end-1036-1476",
         "end-1040-sermon",

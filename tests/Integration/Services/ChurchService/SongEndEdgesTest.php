@@ -32,6 +32,7 @@ use App\Services\Media\Audio\SustainedNotes;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\AudioTimelineFixture;
@@ -96,6 +97,52 @@ class SongEndEdgesTest extends TestCase
 
         $this->assertLessThanOrEqual(3631.4 - SongEndSpeechOnset::LEAD + 0.001, $plan['segments'][0]['end_time']);
         $this->assertGreaterThan(3630.0, $plan['segments'][0]['end_time']);
+    }
+
+    /**
+     * Operator, 25 December: "We always want to include the last notes, unless they overlap with speech that we can't
+     * remove." The words put the end early, on a first spoken word stretched back over the chord (504522, 504523).
+     *
+     * @param  list<array{0: float|int, 1: float|int, 2: float}>  $voice
+     */
+    #[Test]
+    #[DataProvider('voicesAfterALastNote')]
+    public function a_song_keeps_its_last_note_up_to_the_talking(array $voice, float $moved, ?float $fade): void
+    {
+        $section = $this->outroIntoPrayer();
+        $before = app(CueSafeExtractionPlan::class)->forSection($section);
+        $cut = $before['segments'][0]['end_time'];
+        $this->bankNotes($section, [[4300.0, round($cut + 2.0, 1)]]);
+        $this->bankStems($section, $cut, $voice, instruments: [[-100, 2.0, -30.0], [2.0, 100, -80.0]]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $this->assertEqualsWithDelta($cut + $moved, $plan['segments'][0]['end_time'], 0.16, json_encode($this->endEdge($plan), JSON_THROW_ON_ERROR));
+        $this->assertSame($moved > 0.0, $this->endEdge($plan)['reason'] === EdgeReason::SongEndLastNote->value);
+        $this->assertSame($fade ?? $before['audio_fade_out'], $plan['audio_fade_out']);
+    }
+
+    /** @return array<string, array{0: list<array{0: float|int, 1: float|int, 2: float}>, 1: float, 2: float|null}> */
+    public static function voicesAfterALastNote(): array
+    {
+        return [
+            'nobody talks over it' => [[[-100, 100, -75.0]], 2.3, SongMusicEdges::TAIL],
+            'someone talks over it' => [[[-100, 1.2, -75.0], [1.2, 100, -35.0]], 1.1, 1.5],
+            'a click is not talking' => [[[-100, 1.2, -75.0], [1.2, 1.4, -35.0], [1.4, 100, -75.0]], 2.3, SongMusicEdges::TAIL],
+            'a voice is already up' => [[[-100, 100, -35.0]], 0.0, null],
+        ];
+    }
+
+    #[Test]
+    public function a_song_with_no_separated_voice_keeps_its_end_and_asks_for_one(): void
+    {
+        $section = $this->outroIntoPrayer();
+        $cut = app(CueSafeExtractionPlan::class)->forSection($section)['segments'][0]['end_time'];
+        $this->bankNotes($section, [[4300.0, round($cut + 2.0, 1)]]);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $this->assertSame($cut, $plan['segments'][0]['end_time']);
     }
 
     #[Test]

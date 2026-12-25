@@ -22,6 +22,9 @@ final class SustainedNotesTrack
     /** A silence between notes longer than this ends the music. */
     private const float LONGEST_REST = 1.0;
 
+    /** A gap in one note longer than this ends it: talking breaks a held note within it, and a chord dying away does not. */
+    private const float LONGEST_BREAK = 0.3;
+
     /** Hum is recognised over this long: a last chord can hold still for a second or two. */
     private const float HUM_SECONDS = 5.0;
 
@@ -70,6 +73,16 @@ final class SustainedNotesTrack
     }
 
     /**
+     * Where the note sounding at a time stops; null when none is sounding there, or it is still held at `$until`.
+     */
+    public function noteHeldAtStops(float $time, float $until): ?float
+    {
+        $stops = $this->follow($time - self::LONGEST_BREAK, $until, 1, self::LONGEST_BREAK);
+
+        return $stops === null || $stops <= $time || $stops >= $until - self::LONGEST_BREAK ? null : $stops;
+    }
+
+    /**
      * Where the music playing around a time began, looking no earlier than `$until`; null when none is heard.
      * Straight after hum it began where the hum ends: a first chord takes a moment to read as held notes.
      */
@@ -108,7 +121,7 @@ final class SustainedNotesTrack
         return $frames === 0 ? 0.0 : $heard / $frames;
     }
 
-    private function follow(float $from, float $until, int $step): ?float
+    private function follow(float $from, float $until, int $step, ?float $longestRest = null): ?float
     {
         $last = null;
         $rest = 0;
@@ -118,7 +131,7 @@ final class SustainedNotesTrack
             if ($this->isHeard($frame)) {
                 $last = $frame;
                 $rest = 0;
-            } elseif (++$rest * $this->frameSeconds > self::LONGEST_REST + 0.001 && $last !== null) {
+            } elseif (++$rest * $this->frameSeconds > ($longestRest ?? self::LONGEST_REST) + 0.001 && ($last !== null || $longestRest !== null)) {
                 break;
             }
         }

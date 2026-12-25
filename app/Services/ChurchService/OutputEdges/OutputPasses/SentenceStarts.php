@@ -108,6 +108,9 @@ class SentenceStarts
                 $result = $waited['time'] > $time + 0.001 ? [...$waited, 'kind' => 'moved'] : $result;
             }
             if ($result['kind'] === 'kept') {
+                $result = $this->smearedStart->whereTheSpeechBegins($evidence, $payload['words'], $result, $time, $floor);
+            }
+            if ($result['kind'] === 'kept') {
                 if ($result['word_after'] === null || ! DecodedWords::stackedAfter($words, (float) $result['word_after']['start'])) {
                     $result = $this->onFirstHeardWord($evidence, $result, $time);
                 }

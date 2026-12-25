@@ -110,6 +110,9 @@ enum EdgeReason: string
     /** A song's end moved on while its music plays past the cut ({@see SongMusicEdges}). */
     case SongEndMusicPlaysOn = 'song_end_music_plays_on';
 
+    /** A song's end moved on to where its last note stopped, or to the talking over it. */
+    case SongEndLastNote = 'song_end_last_note';
+
     /** A song's end moved back to where its music stopped. */
     case SongEndNoMusicLeft = 'song_end_no_music_left';
 

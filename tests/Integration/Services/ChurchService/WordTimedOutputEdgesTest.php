@@ -1184,6 +1184,46 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     /**
+     * One word decoded across the start says nothing of where the speech begins, so the sound does (operator, 25
+     * December). 15 November's sermon opened on "some very familiar verses", its first 5 s all timed as " This"; that
+     * morning's family talk opened on the end of a name called from across the room.
+     *
+     * @param  list<array{start: float, end: float, word: string}>  $atTheCue
+     * @param  list<array{start: float, end: float, word: string}>  $leadIn
+     * @param  list<array{0: float, 1: float, 2: float|null}>  $stretches
+     */
+    #[Test]
+    #[DataProvider('startsUnderOneStretchedWord')]
+    public function a_start_under_one_stretched_word_opens_where_the_speech_begins(array $atTheCue, array $leadIn, array $stretches, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 2970.0, 'end' => 2999.98, 'text' => 'Thank you.'], ['start' => 3000.0, 'end' => 3004.0, 'text' => 'familiar verses from the letter to the']]);
+        $this->withLevels($log, $stretches);
+        $this->bankStart($log, 3000.0, $atTheCue, $leadIn);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 3000.0, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.11, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /** @return array<string, array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>, 2: list<array{0: float, 1: float, 2: float|null}>, 3: float}> */
+    public static function startsUnderOneStretchedWord(): array
+    {
+        $calledOut = [['start' => 2996.55, 'end' => 2997.06, 'word' => ' Amen'], ['start' => 2997.2, 'end' => 3000.5, 'word' => ' Gareth'],
+            ['start' => 3000.7, 'end' => 3001.35, 'word' => ' well'], ['start' => 3001.35, 'end' => 3001.8, 'word' => ' we'], ['start' => 3001.8, 'end' => 3002.6, 'word' => ' come']];
+        $quietAround = static fn (float $level): array => [[2997.0, 2999.9, null], [2999.9, 3000.4, $level], [3000.4, 3002.0, null], [3002.0, 3010.0, -20.0]];
+
+        return [
+            '32790 §504727: the speech was already running' => [
+                [['start' => 2999.34, 'end' => 2999.52, 'word' => ' very'], ['start' => 2999.69, 'end' => 3000.38, 'word' => ' familiar'], ['start' => 3000.38, 'end' => 3000.9, 'word' => ' verses'],
+                    ['start' => 3000.9, 'end' => 3001.4, 'word' => ' from'], ['start' => 3001.4, 'end' => 3002.2, 'word' => ' the'], ['start' => 3002.2, 'end' => 3003.1, 'word' => ' letter'], ['start' => 3003.1, 'end' => 3003.5, 'word' => ' to'], ['start' => 3003.5, 'end' => 3004.0, 'word' => ' the']],
+                [['start' => 2994.86, 'end' => 3004.9, 'word' => ' This'], ...array_map(static fn (string $word): array => ['start' => 3004.9, 'end' => 3004.9, 'word' => $word], [' morning,', ' we', ' will', ' be', ' looking', ' at'])], [[2985.0, 2995.0, null]], 2994.5,
+            ],
+            '32790 §504723: a name called from across the room, a pause, then the talk' => [[], $calledOut, $quietAround(-40.0), 3001.5],
+            "a pause after a word as loud as the rest is the speaker's own" => [[], $calledOut, $quietAround(-25.0), 3000.0],
+        ];
+    }
+
+    /**
      * F4 where the words are badly timed: the decoder places the next item's first words in the quiet after the Amen,
      * so the start by words still opens on it. The sound shows the quiet, and the part begins as it ends (operator
      * listening, "Talk Edges Check", 11-26: all three ruled as opening with the prayer's end).
@@ -2406,13 +2446,14 @@ class WordTimedOutputEdgesTest extends TestCase
      * The two decodes a spoken start reads: the words around its cue edge and the lead-in before it.
      *
      * @param  list<array{start: float, end: float, word: string}>  $words
+     * @param  list<array{start: float, end: float, word: string}>|null  $leadIn  What the lead-in decode heard, where it differs
      */
-    private function bankStart(MediaProcessingLog $log, float $start, array $words): void
+    private function bankStart(MediaProcessingLog $log, float $start, array $words, ?array $leadIn = null): void
     {
         $evidence = app(OutputEdgeWordTimings::class);
-        foreach ([$evidence->timingWindow($evidence->cues($log), $start, 5000.0), $evidence->leadInWindow($evidence->cues($log), $start, 5000.0)] as $window) {
+        foreach ([[$evidence->timingWindow($evidence->cues($log), $start, 5000.0), $words], [$evidence->leadInWindow($evidence->cues($log), $start, 5000.0), $leadIn ?? $words]] as [$window, $heard]) {
             $identity = $evidence->identity($log, $window);
-            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => $words, 'compute_seconds' => 1.0]);
+            app(ServiceArtifactStorage::class)->putJson($log->processing_id, $evidence->kind($identity), ['identity' => $identity, 'words' => $heard, 'compute_seconds' => 1.0]);
         }
     }
 

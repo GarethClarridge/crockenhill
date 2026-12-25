@@ -11,6 +11,7 @@ use App\Services\ChurchService\OutputEdges\EdgeDecision;
 use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdges\EdgeTimings;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\LastNote;
 use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongMusicEdges;
@@ -23,6 +24,7 @@ class SongsMusic
 {
     public function __construct(
         private readonly AgreedEdgeWords $agreedEdgeWords,
+        private readonly LastNote $lastNote,
         private readonly SongEndSpeechOnset $songEndSpeechOnset,
         private readonly SongMusicEdges $songMusicEdges,
         private readonly SongStartGap $songStartGap,
@@ -82,6 +84,10 @@ class SongsMusic
                     $music = $rule->end($timeline, $notes, $placed, $after === [] ? null : min($after));
                 }
                 if ($music === null) {
+                    if ($edge === 'end') {
+                        [$spans[$index], $audit] = $this->lastNote->keep($evidence, $index, $sectionSpans[$index], $spans[$index], $audit);
+                    }
+
                     continue;
                 }
                 $time = $edge === 'start' ? $opens : $this->beforeTalkingOverTheLastNotes($evidence, $timeline, $music['time']);

@@ -34,6 +34,7 @@ use App\Services\Media\Audio\SustainedNotes;
 use App\Services\Processing\StorageAdapterHelper;
 use App\Services\Scripture\ScriptureReferenceResolver;
 use App\Services\Scripture\SpokenPassage;
+use App\Services\Sermon\ReadingsReferredTo;
 use App\Services\Sermon\SermonExposurePolicy;
 use App\Services\Sermon\SermonExtractionPlanResolver;
 use Faker\Factory;
@@ -147,7 +148,7 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         $references->shouldReceive('sermonReadingMembership')->andReturn(['selected' => [0], 'review' => false, 'could_be_cut' => []]);
         $references->shouldReceive('normalizeAll')->andReturn('John 3:1-16');
         $resolver = new SermonExtractionPlanResolver($references, new SermonContinuationScreen,
-            Mockery::mock(PublicationPlanValidator::class), new SpokenPassage($references), new SermonExposurePolicy);
+            Mockery::mock(PublicationPlanValidator::class), new SpokenPassage($references), new SermonExposurePolicy, new ReadingsReferredTo($references));
 
         $composition = $resolver->compose($run, $transcript);
 
