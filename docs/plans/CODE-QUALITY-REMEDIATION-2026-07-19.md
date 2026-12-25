@@ -19,8 +19,8 @@
 >
 > **Recommended delivery:** WP2's fail-closed bindings/signature/config fixes plus WP6.2 first;
 > WP3 and approved WP4 slices independently; level-9 sessions next; dependency refreshes in their
-> own maintenance PR, never mixed with behavioural remediation. WP4a was
-> approved on 24 December 2026; do it after [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508).
+> own maintenance PR, never mixed with behavioural remediation. WP4a is
+> done (25 December 2026, #1428).
 
 > **WP2 and WP6 are DONE (2026-12-24, #1427), except `podcast.enabled` in WP2.3, which waits for
 > Q3, and WP2.8, which WP1 owns.** The 2026-08-12 reconciliation above predates this. Next: WP3, the
@@ -267,10 +267,11 @@ Acceptance: full-suite notice count reported in the PR (target ≤ a handful of 
 
 ## WP4 — Judgment items (independent; each its own small PR)
 
-### 4a. Drop `spatie/laravel-data` (F2.4) — **approved 24 December 2026; after [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508)**
+### 4a. Drop `spatie/laravel-data` (F2.4) — **DONE 25 December 2026 ([#1428](https://github.com/GarethClarridge/crockenhill/issues/1428))**
 
 On 24 December there were nine classes: the eight below and `SongTitleHygieneReport`. [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508) deleted one of
-them, `SpeakerMatchResult`, on 25 December. [#1428](https://github.com/GarethClarridge/crockenhill/issues/1428) names a use of `toArray()` that searching for the class name misses.
+them, `SpeakerMatchResult`, on 25 December. [#1428](https://github.com/GarethClarridge/crockenhill/issues/1428) names a use of `toArray()` that searching for the class name misses;
+[#1509](https://github.com/GarethClarridge/crockenhill/issues/1509) deleted it. Only `SermonAnalysis` still needed its own `toArray()`.
 
 Evidence (July): 8/56 `app/Data/` classes extend `Spatie\LaravelData\Data` (`SermonAnalysis`,
 `SongTitleMatch`, `LivestreamSegment`, `LivestreamProcessingResult`, `SpeakerMatchResult`,

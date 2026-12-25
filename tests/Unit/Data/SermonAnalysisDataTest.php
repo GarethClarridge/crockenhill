@@ -6,6 +6,7 @@ namespace Tests\Unit\Data;
 
 use App\Data\SermonAnalysis;
 use App\Data\SermonAnalysisCast;
+use App\Models\MediaProcessingLog;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 use PHPUnit\Framework\Attributes\Test;
@@ -296,5 +297,46 @@ class SermonAnalysisDataTest extends TestCase
         $this->assertSame($original->title, $restored->title);
         $this->assertSame($original->series, $restored->series);
         $this->assertSame($original->reference, $restored->reference);
+    }
+
+    // ── Stored form ───────────────────────────────────────────────────────────
+
+    #[Test]
+    public function its_array_and_json_forms_keep_every_key_in_stored_order(): void
+    {
+        $full = SermonAnalysis::create('Grâce & Truth', 'John', 'John 1:14', ['One/Two', 'Three'], 'A summary', 'Words');
+        $sparse = SermonAnalysis::fromAiAnalysis([]);
+
+        $this->assertSame([
+            'title' => 'Grâce & Truth',
+            'series' => 'John',
+            'reference' => 'John 1:14',
+            'points' => ['One/Two', 'Three'],
+            'summary' => 'A summary',
+            'transcript' => 'Words',
+        ], $full->toArray());
+
+        $sparseJson = '{"title":"Untitled Sermon","series":null,"reference":null,"points":[],"summary":null,"transcript":""}';
+        $model = new MediaProcessingLog(['ai_analysis' => $sparse]);
+
+        $this->assertSame($sparseJson, $model->getAttributes()['ai_analysis']);
+        $this->assertSame($sparseJson, json_encode($sparse));
+        $this->assertSame('{"ai_analysis":'.$sparseJson.'}', $model->toJson());
+        $this->assertSame(
+            '{"title":"Gr\\u00e2ce & Truth","series":"John","reference":"John 1:14","points":["One\\/Two","Three"],"summary":"A summary","transcript":"Words"}',
+            (new SermonAnalysisCast)->set($model, 'ai_analysis', $full, []),
+        );
+    }
+
+    #[Test]
+    public function a_serialized_processing_log_holds_the_stored_json_and_not_the_object(): void
+    {
+        $model = new MediaProcessingLog(['ai_analysis' => SermonAnalysis::create('Title', null, null, [], null, 'Words')]);
+        $this->assertSame('Title', $model->ai_analysis?->title);
+
+        $payload = serialize($model);
+
+        $this->assertStringNotContainsString('"'.SermonAnalysis::class.'"', $payload);
+        $this->assertSame('Title', unserialize($payload)->ai_analysis?->title);
     }
 }

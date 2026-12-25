@@ -163,4 +163,13 @@ class LivestreamSegmentDataTest extends TestCase
 
         $this->assertNull($segment->metadata);
     }
+
+    #[Test]
+    public function its_json_form_keeps_every_key_in_order(): void
+    {
+        $this->assertSame(
+            '[{"startTime":0,"endTime":600,"duration":600,"classification":"speech","avgRms":0.05,"peakRms":0.2,"isSermonCandidate":false,"segmentOrder":0,"metadata":null}]',
+            json_encode([$this->makeSegment()]),
+        );
+    }
 }
