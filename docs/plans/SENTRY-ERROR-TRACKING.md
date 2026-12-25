@@ -2,7 +2,7 @@
 
 > **Status (2026-12-25): Delivery 1 is built ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432), `P2`)** with `sentry/sentry-laravel` 4.32.0. It sends
 > nothing until the maintainer creates the EU account and adds its key:
-> [production action 18](PROD-ACTIONS-PENDING.md#18-switch-on-error-alerts-1432). Delivery 2 waits for [#1431](https://github.com/GarethClarridge/crockenhill/issues/1431).
+> [production action 19](PROD-ACTIONS-PENDING.md#19-switch-on-error-alerts-1432). Delivery 2 waits for [#1431](https://github.com/GarethClarridge/crockenhill/issues/1431).
 >
 > **Built differently from the steps below.** An alert is a new event made of allowed items, not a scrubbed
 > one (`App\Services\Monitoring\ErrorReport`), so it has no address, query string or free-text message. Only

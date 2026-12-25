@@ -135,7 +135,7 @@ that the `ScheduleCheck` health check verifies.
   - `releases/logs/` on the host holds the Docker log of each of the last five containers a release or
     rollback replaced. Recreating the container by hand saves nothing.
 - Error tracking: Sentry ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)), **off until `SENTRY_LARAVEL_DSN` is set**
-  (`docs/plans/PROD-ACTIONS-PENDING.md`, action 18). Alerts leave out the message, which is in the log above.
+  (`docs/plans/PROD-ACTIONS-PENDING.md`, action 19). Alerts leave out the message, which is in the log above.
 - One outstanding one-time task: `docs/operations/horizon-staging-smoke-test.md`.
 
 ## Deploy and rollback

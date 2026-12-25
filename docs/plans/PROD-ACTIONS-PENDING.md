@@ -649,7 +649,7 @@ dc exec -T -u www app php artisan sermons:fix-title-ordinals --apply
 
 ---
 
-## 18. Switch on error alerts ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432))
+## 19. Switch on error alerts ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432))
 
 **Status:** not started. The code sends nothing until this is done · **Urgency:** next. Nobody is told of an error today
 
