@@ -45,9 +45,10 @@ class SongsMusic
      * @param  list<array{start_time: float, end_time: float}>  $sectionSpans
      * @param  list<array{start_time: float, end_time: float}>  $spans
      * @param  list<array<string, mixed>>  $audit
+     * @param  string|null  $lyrics  The song's own lyrics
      * @return list<array{start_time: float, end_time: float}>
      */
-    public function apply(OutputEdgeEvidence $evidence, array $cues, array $sectionSpans, array $spans, array &$audit, ?AudioTimeline $timeline): array
+    public function apply(OutputEdgeEvidence $evidence, array $cues, array $sectionSpans, array $spans, array &$audit, ?AudioTimeline $timeline, ?string $lyrics = null): array
     {
         // Measured once for the whole recording, so asked for by every song.
         $evidence->sustainedNotes();
@@ -85,7 +86,7 @@ class SongsMusic
                 }
                 if ($music === null) {
                     if ($edge === 'end') {
-                        [$spans[$index], $audit] = $this->lastNote->keep($evidence, $index, $sectionSpans[$index], $spans[$index], $audit);
+                        [$spans[$index], $audit] = $this->lastNote->keep($evidence, $index, $sectionSpans[$index], $spans[$index], $audit, $lyrics);
                     }
 
                     continue;

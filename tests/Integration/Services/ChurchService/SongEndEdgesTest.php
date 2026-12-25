@@ -133,6 +133,29 @@ class SongEndEdgesTest extends TestCase
         ];
     }
 
+    /**
+     * 504522: the leader's "please remain standing" ran on from the singing at one level while the last chord died away
+     * under it, so the voice never came up. The operator: right place, but take the talking out (E29).
+     */
+    #[Test]
+    #[TestWith([false, true], 'talking')]
+    #[TestWith([true, false], 'the last sung line, which no removal takes out (E28)')]
+    public function talking_left_bare_by_a_dying_last_note_is_taken_out(bool $sung, bool $removed): void
+    {
+        $section = $this->outroIntoPrayer();
+        $this->bindSong($section, Song::factory()->create(['lyrics_plain' => 'Glory to you, there is no greater thing']));
+        $cut = app(CueSafeExtractionPlan::class)->forSection($section)['segments'][0]['end_time'];
+        $this->bankNotes($section, [[4300.0, round($cut + 2.0, 1)]]);
+        $this->bankStems($section, $cut, [[-100, 100, -42.0]], instruments: [[-100, 1.0, -26.0], [1.0, 2.0, -46.0], [2.0, 100, -80.0]]);
+        $this->bankCut($section, $cut, $this->spokenWords($cut + 0.2, $sung ? ['is', 'no', 'greater'] : ['please', 'remain', 'standing']));
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $this->assertEqualsWithDelta($cut + 2.3, $plan['segments'][0]['end_time'], 0.16);
+        $this->assertSame($removed ? $cut : null, $plan['audio_voice_removal']['from'] ?? null, json_encode($this->endEdge($plan), JSON_THROW_ON_ERROR));
+        $this->assertEqualsWithDelta($removed ? $plan['segments'][0]['end_time'] - $cut : SongMusicEdges::TAIL, $plan['audio_fade_out'], 0.001);
+    }
+
     #[Test]
     public function a_song_with_no_separated_voice_keeps_its_end_and_asks_for_one(): void
     {

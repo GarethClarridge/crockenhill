@@ -77,7 +77,7 @@ class OutputPasses
             $spans = $this->songChangeDip->at($evidence, $cues, $detected, $spans, $audit, $output->levels);
             $spans = $this->songChangeDip->at($evidence, $cues, $detected, $spans, $audit, $output->levels, start: true);
             $spans = $this->dependentOpening->apply($output, $spans, $audit);
-            $spans = $this->songsMusic->apply($evidence, $cues, $detected, $spans, $audit, $output->timeline);
+            $spans = $this->songsMusic->apply($evidence, $cues, $detected, $spans, $audit, $output->timeline, $output->lyrics);
         } else {
             $spans = $this->afterSongSound->apply($evidence, $cues, $detected, $spans, $audit);
             $spans = $this->sentenceTheRecordingJoins->apply($evidence, $cues, $detected, $spans, $audit);

@@ -10,6 +10,7 @@ use App\Services\ChurchService\OutputEdges\EdgeTimings;
 use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\SongEndOutro;
 use App\Services\ChurchService\SongMusicEdges;
+use App\Services\ChurchService\SongTailLastLyric;
 
 /**
  * A song keeps its last note: an end placed while a note is still sounding moves to where the note stops, or to just
@@ -19,6 +20,9 @@ use App\Services\ChurchService\SongMusicEdges;
  * The other rules read an end off the words, and a decode stretches the next speaker's first word back over the last
  * chord. So the talking is taken from the separated voice, not from the words. In the finished songs the note and
  * the voice agreed: the note stopped as the voice came up.
+ *
+ * Talking can also run on from the singing at one level while the note dies away under it, so that no voice comes up
+ * (504522's "please remain standing"). Left bare by the note, it is taken out from the cut on, as E29 does.
  */
 class LastNote
 {
@@ -35,7 +39,7 @@ class LastNote
     /** The quietest a voice is heard at. */
     private const VOICE_HEARD_DB = -62.0;
 
-    /** A voice at least this loud, and no further below the instruments, is already up at the cut. */
+    /** A voice at least this loud, and no further below the instruments, is up: heard clear of the music. */
     private const VOICE_UP_DB = -52.0;
 
     private const VOICE_UP_BELOW_THE_INSTRUMENTS = 8.0;
@@ -48,6 +52,7 @@ class LastNote
 
     public function __construct(
         private readonly SongEndOutro $songEndOutro,
+        private readonly SongTailLastLyric $songTailLastLyric,
     ) {}
 
     /**
@@ -58,9 +63,10 @@ class LastNote
      * @param  array{start_time: float, end_time: float}  $detected
      * @param  array{start_time: float, end_time: float}  $span
      * @param  list<array<string, mixed>>  $audit
+     * @param  string|null  $lyrics  The song's own lyrics, whose words are never taken out (E28)
      * @return array{array{start_time: float, end_time: float}, list<array<string, mixed>>}
      */
-    public function keep(OutputEdgeEvidence $evidence, int $index, array $detected, array $span, array $audit): array
+    public function keep(OutputEdgeEvidence $evidence, int $index, array $detected, array $span, array $audit, ?string $lyrics = null): array
     {
         $cut = (float) $span['end_time'];
         $entry = array_find($audit, static fn (array $entry): bool => $entry['span_index'] === $index && $entry['edge'] === 'end') ?? [];
@@ -83,10 +89,15 @@ class LastNote
             return [$span, $audit];
         }
 
+        $takesOut = $this->voiceUp($stems, $cut, $end)
+            && ! $this->songTailLastLyric->heardSinging($evidence, $cut, $end, $lyrics);
+        $fade = $overTalking ? EdgeTimings::SONG_END_FADE_MIN : SongMusicEdges::TAIL;
+
         return [['start_time' => $span['start_time'], 'end_time' => $end], EdgeDecision::amend($audit, $index, 'end', (float) $detected['end_time'], $end, EdgeReason::SongEndLastNote, [
             'song_music_edge' => ['placed_time' => $cut, 'placed_reason' => $entry['reason'] ?? null, 'placed_fade_out' => $entry['fade_out'] ?? null, 'music_time' => $end],
             'last_note' => ['stops' => $stops, 'talking_from' => $talking],
-            'fade_out' => $overTalking ? EdgeTimings::SONG_END_FADE_MIN : SongMusicEdges::TAIL,
+            'fade_out' => $takesOut ? round(min(SongEndOutro::LEAD_IN, $end - $cut), 3) : $fade,
+            ...($takesOut ? ['voice_removal' => ['from' => $cut, 'instruments' => $stems['instruments'], 'instruments_start' => $stems['start']]] : []),
         ])];
     }
 
@@ -94,7 +105,7 @@ class LastNote
      * The separation banked for this end, under whichever cut asked for it; asked for at this one when there is none.
      *
      * @param  array<string, mixed>  $entry
-     * @return array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, ...}|null
+     * @return array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}, ...}|null
      */
     private function stems(OutputEdgeEvidence $evidence, float $cut, float $detected, array $entry): ?array
     {
@@ -107,7 +118,7 @@ class LastNote
      * When someone starts talking after a cut, by the separated voice; the cut itself where a voice is already up,
      * since nothing then tells a sung word from a spoken one (336013).
      *
-     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, ...}  $stems
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, instruments: array{disk: string, path: string}, ...}  $stems
      */
     private function talkingFrom(array $stems, float $cut): ?float
     {
@@ -116,7 +127,7 @@ class LastNote
         $first = max(0, (int) round(($cut - $stems['start']) / $step));
         $before = array_filter(range(max(0, $first - $held), $first), static fn (int $frame): bool => isset($voice[$frame], $instruments[$frame]));
 
-        if ($before === [] || array_all($before, static fn (int $frame): bool => $voice[$frame] >= max(self::VOICE_UP_DB, $instruments[$frame] - self::VOICE_UP_BELOW_THE_INSTRUMENTS))) {
+        if ($before === [] || array_all($before, fn (int $frame): bool => $this->isUp($stems, $frame))) {
             return $cut;
         }
         $quietest = min(array_map(static fn (int $frame): float => $voice[$frame], $before));
@@ -136,5 +147,34 @@ class LastNote
         }
 
         return null;
+    }
+
+    /**
+     * Whether a voice is heard clear of the music for long enough between two times.
+     *
+     * @param  array{start: float, frame_seconds: float, voice_db: list<float>, instruments_db: list<float>, ...}  $stems
+     */
+    private function voiceUp(array $stems, float $from, float $to): bool
+    {
+        [$start, $step] = [$stems['start'], $stems['frame_seconds']];
+        $held = max(1, (int) round(self::VOICE_HELD / $step));
+        $up = 0;
+
+        for ($frame = max(0, (int) round(($from - $start) / $step)); $frame < (int) round(($to - $start) / $step); $frame++) {
+            $up = $this->isUp($stems, $frame) ? $up + 1 : 0;
+
+            if ($up >= $held) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param  array{voice_db: list<float>, instruments_db: list<float>, ...}  $stems */
+    private function isUp(array $stems, int $frame): bool
+    {
+        return isset($stems['voice_db'][$frame], $stems['instruments_db'][$frame])
+            && $stems['voice_db'][$frame] >= max(self::VOICE_UP_DB, $stems['instruments_db'][$frame] - self::VOICE_UP_BELOW_THE_INSTRUMENTS);
     }
 }

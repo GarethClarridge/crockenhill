@@ -120,7 +120,7 @@ class SongEndOutro
     private const SOUND_GONE_FADE = 0.5;
 
     /** The fade starts no earlier than this before the speech (operator, 11-08). */
-    private const LEAD_IN = 4.0;
+    public const LEAD_IN = 4.0;
 
     /** Enough fade to avoid a click at a silence. */
     private const CLICK = 0.1;
