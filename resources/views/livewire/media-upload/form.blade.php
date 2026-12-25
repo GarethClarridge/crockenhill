@@ -3,7 +3,7 @@
         componentId: @js($this->getId()),
         maxFileSizeBytes: @js($maxFileSizeBytes ?? 0)
     })"
-    x-on:media-upload-cancel.window="cancelUpload"
+    x-effect="followProcessing($wire.processingId, $wire.status)"
 >
     <x-admin.form-shell title="Upload recording" description="Audio, sermon video, or full livestream — processing starts automatically.">
         <x-slot:actions>
@@ -253,9 +253,7 @@
                             @enderror
                         </div>
 
-                        @include('livewire.media-upload.progress', [
-                            'currentFileName' => $originalFileName ?? ($mediaFile ? $mediaFile->getClientOriginalName() : 'file'),
-                        ])
+                        @include('livewire.media-upload.progress')
 
                         <p class="text-sm text-gray-500">
                             Processing starts automatically after the upload finishes.
@@ -267,43 +265,7 @@
 
         {{-- Processing Status --}}
         @if(! in_array($status, [\App\Enums\UploadState::Idle, \App\Enums\UploadState::Uploading], true))
-            <div
-                x-data="{
-                    source: null,
-                    terminalStatuses: ['completed', 'failed', 'cancelled', 'manual_review'],
-                    init() {
-                        if (! @js($processingId)) return;
-                        this.source = new EventSource('/api/media/processing/' + @js($processingId) + '/stream');
-                        this.source.addEventListener('progress', (event) => {
-                            if (event.data === '</stream>') {
-                                this.close();
-                                return;
-                            }
-                            $wire.checkProcessingStatus();
-                            try {
-                                const payload = JSON.parse(event.data);
-                                if (payload && this.terminalStatuses.includes(payload.status)) {
-                                    this.close();
-                                }
-                            } catch (e) {
-                                // Non-JSON keepalive — ignore.
-                            }
-                        });
-                        this.source.onerror = () => this.close();
-                    },
-                    close() {
-                        if (this.source) {
-                            this.source.close();
-                            this.source = null;
-                        }
-                    },
-                    destroy() {
-                        this.close();
-                    },
-                }"
-            >
-                @include('livewire.media-upload.status')
-            </div>
+            @include('livewire.media-upload.status')
         @endif
 
         <x-slot:sidebar>

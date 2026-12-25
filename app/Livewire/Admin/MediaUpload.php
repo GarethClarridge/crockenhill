@@ -59,8 +59,6 @@ class MediaUpload extends Component
      */
     private ChurchService|false|null $contextChurchService = false;
 
-    public int $uploadProgress = 0;
-
     public ?string $processingId = null;
 
     public ?string $tempFilePath = null;
@@ -160,7 +158,6 @@ class MediaUpload extends Component
 
         $this->status = UploadState::Uploading;
         $this->statusMessageOverride = null;
-        $this->uploadProgress = 0;
     }
 
     public function uploadComplete(): void
@@ -184,8 +181,6 @@ class MediaUpload extends Component
 
             return;
         }
-
-        $this->uploadProgress = 100;
 
         try {
             $this->applyChurchServiceContext();
@@ -227,20 +222,8 @@ class MediaUpload extends Component
         }
 
         $this->status = UploadState::Idle;
-        $this->uploadProgress = 0;
         $this->mediaFile = null;
         $this->statusMessageOverride = null;
-    }
-
-    public function updateUploadProgress(int $progress): void
-    {
-        $this->authorizeAdmin();
-
-        if ($this->status !== UploadState::Uploading) {
-            return;
-        }
-
-        $this->uploadProgress = max(0, min(100, $progress));
     }
 
     public function startProcessing(): void
@@ -521,7 +504,6 @@ class MediaUpload extends Component
 
     private function resetUploadState(): void
     {
-        $this->uploadProgress = 0;
         $this->mediaFile = null;
 
         if ($this->mediaType !== MediaType::Video->value) {
