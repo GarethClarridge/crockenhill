@@ -4,8 +4,8 @@
 faults are fixed in code (live since 22 December, `9b9dc9cba`), and better source files are built for 54 services.
 Nothing has been re-cut or re-processed. A trial of six services comes before the batch; the operator said not yet.
 That trial is not the six services published on 21 December.
-**Next, from 25 December:** the cut-planner tidy-up is merged ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31; no cut moved). Finish [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505), then five new services with nothing
-published (R24). The full order is in §4.9 part 6. Fixes go into the code weekly services use (register G30).
+**Next, from 25 December:** the cut-planner tidy-up is merged ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31; no cut moved). [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505) is merged, and the five new services (R24) were
+processed and heard the same day, with nothing published. Results, and the next step, are in §4.9 part 6. Fixes go into the code weekly services use (register G30).
 
 **21 December 2026.** The local processing round closed on 9 December. Six automatic evening
 services are now published on production. Exact audit passed 6/6. Keep 703 out pending real
@@ -3147,8 +3147,8 @@ in the [record](../archived-plans/HISTORIC-VIDEO-EXECUTION-RECORD-THROUGH-2026-1
   assuming the old “not built” status still holds.
 - [x] Give weekly runs the protections that only historic runs had ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504)): wait for the sermon video to be stored, keep
   a failed run's recording, and report a silent one. Done 12-25; not yet seen on a real weekly run. Register G30.
-- [ ] Make clips for a service that has no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)). Weekly takes the same path, so a carol service would lose them.
-- [ ] Land architecture AM15 (cut planner, [#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) before the re-cut batch (G31), so that the batch tests it and the take-over check
+- [x] Make clips for a service that has no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)). Merged 12-25. Weekly takes the same path, so a carol service would have lost them.
+- [x] **Merged 12-25.** Land architecture AM15 (cut planner, [#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) before the re-cut batch (G31), so that the batch tests it and the take-over check
   below runs on the planner weekly will use. AM15
   changes no cut; its acceptance is the round's recorded cuts replayed unchanged.
 - [ ] Run the services recorded from 2026-08-30 through the production weekly path at take-over (R16, §4.1f W17; a few run earlier under R24), measuring time,
@@ -3449,7 +3449,7 @@ its finished file before cutting. Per-run detail is in
 `BATCH-PLAN.md`, `batch-notes.md` and `HANDOVER.md` in `storage/scratch/edge-fixes-20261222/`.
 
 - [x] Fix the faults; build and check the sources.
-- [ ] Make clips for services with no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)) before the batch, so that none is processed twice. Of the runs on this Mac, 978 and 1144
+- [x] **Merged 12-25.** Make clips for services with no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)) before the batch, so that none is processed twice. Of the runs on this Mac, 978 and 1144
   have songs or talks and no sermon. Group F is a carol service, so it may be a third.
 - [ ] Operator's go for the trial and its spend.
 - [ ] Importer dry run on `manifest-draft.json`, on the operator's go. It has never been run.
@@ -3527,8 +3527,8 @@ or listening. **Verdict: close to ready for the trial of six, not for the whole 
    `CodeRevision` a new value and voids evidence bound to the old one, so finish code changes before the batch. The batch
    also needs [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505). [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) is for weekly services and must land before they restart; [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) and the rest of [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507) can wait until after
    the batch.
-3. Run a few unseen services with nothing published, and listen. **Agreed 12-24 (R24).** The five proposed are below. The operator has not
-   yet said yes to the list or to starting. Run them after step 2, so they also test the tidied planner.
+3. **Done 25 December (R24).** Five unseen services were run with nothing published, and every sermon, talk and song was heard. See
+   "The five-service trial" below.
 4. Listen to a sample of songs, and build the check on finished cuts.
 5. Build and prove the carry-over of hand decisions on 1132, then the trial of six, then the price, then the batch.
 6. Time one whole service on production before weekly restarts.
@@ -3543,6 +3543,24 @@ end with no errors. Lengths and sound levels were measured; nobody has listened 
 | Evenings with sound (13), 20 to 35 minutes | 23 and 30 Aug, 13 and 27 Sep, 4, 11, 18 and 25 Oct, 1, 8, 15 (two files), 22 and 29 Nov |
 | Evening with no sound | 6 Sep: silent throughout |
 | Not in the folder | Mornings of 30 Aug, 6 Sep, 20 Sep, 4 Oct and 18 Oct; 20 Sep evening; everything after 29 Nov |
+
+**The five-service trial (25 December).** Runs 32788 to 32792, on this Mac, held privately on `historic_staging`. They made 5 sermons, 4 talks and
+13 songs. Of the first 22 answers, 13 were right as they were. The faults, all fixed in the code weekly services share:
+
+| Fault | Fix | Effect on the archive |
+|---|---|---|
+| A sermon lost its closing prayer: two of three answers named it, but the votes were miscounted ([#1541](https://github.com/GarethClarridge/crockenhill/issues/1541)) | A last line named by two of three answers stands | **Not replayed yet.** Three sermons may be affected: 1 September 2024, 9 May 2021 and 28 July 2024 |
+| A sermon opened on a reading it never mentions | K6 as amended: only readings the sermon refers to are kept | 1002 loses John 14 |
+| A sermon and a talk opened in the wrong place, under one stretched word ([#1542](https://github.com/GarethClarridge/crockenhill/issues/1542)) | E37 | Four other starts move: 1234, 1206, 951 and 1319 |
+| Three songs lost their last notes ([#1543](https://github.com/GarethClarridge/crockenhill/issues/1543)) | E36 | 145 of 484 song ends move, mostly by 0.3 to 3 s; three of them also have talking taken out |
+| An answer was refused because a song had been renamed after the question was asked | The check no longer counts the new name | Four older recordings waiting for answers had the same problem |
+
+All 13 songs on the song-ending page were approved, one after talking was taken out, and so were the corrected sermons and talk. The archive
+moves above are planned only: **nothing in the archive has been re-cut**, and they belong in the batch (part 4). Still open: a recorded message too quiet to follow
+([#1544](https://github.com/GarethClarridge/crockenhill/issues/1544)), orders of service filed under the wrong service ([#1536](https://github.com/GarethClarridge/crockenhill/issues/1536)), and no preacher named for 15 November (voice match 0.80).
+The trial tested the cuts, not the weekly publishing step.
+
+**Before step 5:** replay the closing-prayer fix over the archive, then add the moves above to `BATCH-PLAN.md`.
 
 23 August evening has no service record in the local database, so the historic import seems to have missed it.
 

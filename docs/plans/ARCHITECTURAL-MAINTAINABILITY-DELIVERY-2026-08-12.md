@@ -1363,7 +1363,7 @@ times, the same ones both times. Only the order of the fields inside an audit en
 nothing hashes or compares a whole entry. A replay takes about seven minutes with seven workers.
 
 The replay shows that saved evidence gives the same cuts. It does not show the new gathering loop fetching evidence for a new
-recording. The five new services ([#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)) are the first real use of that.
+recording. The five new services ([#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)) were the first real use of that: all five finished on 25 December with no failed jobs.
 
 On the finished code the full suite passes (14,035 tests, 1 skipped), as do Dusk (96) and PHPStan (0 errors).
 

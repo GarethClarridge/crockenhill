@@ -720,7 +720,7 @@ read its "applied" and "held" lines.
    review is still open. Record evidence and outstanding exceptions.
    *Done when* every round is applied and audited and every era is released or held.
 7. [ ] **Prove weekly take-over** ([#1409](https://github.com/GarethClarridge/crockenhill/issues/1409)). Preserve originals from 30 August 2026 onward (those found are
-   on Sonnics, with some services missing, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468); a few are tried first, R24). Resolve
+   on Sonnics, with some services missing, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468); five were tried on 25 December, R24). Resolve
    production actions 1–4, 9 and 10 in their stated order, including wrong recordings before
    voice enrolment, and measuring the naming before it is switched on (G32). Verify actual provider, model
    migration and worker capacity (video §4.2, R21). **Check memory on the production server:**

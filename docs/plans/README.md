@@ -29,11 +29,11 @@ Weekly processing remains paused. No further whole-video pass.
 **Edge faults and better sources, 22 December.** [Video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22)
 owns the one re-cut batch ([#1467](https://github.com/GarethClarridge/crockenhill/issues/1467)): fixes live, new source files ready for 55 services, nothing
 re-processed. The trial of six waits for the operator's go. Part 6 holds the 23 December readiness review and its order.
-**Next, 25 December:** the recordings made since 30 August are on Sonnics and checked. The cut-planner tidy-up, AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31), was merged on 25 December. Finish [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505), and try five of them with nothing published (R24; the list waits for the operator's yes).
+**Next, 25 December:** the recordings made since 30 August are on Sonnics and checked. The cut-planner tidy-up, AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31), and clips for services with no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)) were merged on 25 December. Five of the new recordings were then processed and heard with nothing published (R24), and the faults they showed are fixed. Next: replay the closing-prayer fix ([#1541](https://github.com/GarethClarridge/crockenhill/issues/1541)), listen to a sample of songs ([#1470](https://github.com/GarethClarridge/crockenhill/issues/1470)) and check finished cuts automatically ([#1469](https://github.com/GarethClarridge/crockenhill/issues/1469)), then the trial of six on the operator's go.
 
 **The import only orchestrates the weekly logic (operator, 24 December, register G30).** There should be as little separate logic as
-possible, so a fix goes into the code both use. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists where the code falls short: [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) is needed before weekly
-services restart, and [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505) before the re-cut batch.
+possible, so a fix goes into the code both use. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists where the code falls short: [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) (done 25 December) was needed before weekly
+services restart, and [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505) (also done) before the re-cut batch.
 
 **Post-round service review (2026-12-09).** The [service review backlog plan](SERVICE-REVIEW-BACKLOG-2026-12-09.md) owns the weekly pipeline and workbench changes to bring the local backlog of 1,948 attention entries below 100 outstanding human decisions. Its follow-on, [remove the old item sync](REMOVE-CHURCH-SERVICE-ITEM-SYNC-2026-12-10.md), routes livestream runs and admin saves through the evidence projector so that no new item is written without evidence.
 
@@ -143,8 +143,8 @@ OOS PARSER D0-D5 deterministic build ──> D6 paid evaluation ──> D7 appro
 
 ARCHITECTURE AM1-AM5/AM11 safety ────────────────────────────────────────────> independent value
 ARCHITECTURE AM8-AM10 permanent processing ──> waits for historic closeout unless a gate requires it
-ARCHITECTURE AM15 cut planner (#1471) ──> five new services ──> trial of six ──> re-cut batch (#1467) ──> weekly
-SHARED CODE (G30) #1505 before the re-cut batch; #1504 before weekly
+ARCHITECTURE AM15 cut planner (#1471, done) ──> five new services (done) ──> trial of six ──> re-cut batch (#1467) ──> weekly
+SHARED CODE (G30) #1505 before the re-cut batch (done); #1504 before weekly (done)
 
 CODE QUALITY WP3 / independent WP4 slices ─> PHPStan level-9 sessions/flip
 ```
