@@ -314,15 +314,9 @@ return [
     'speaker_identification' => [
         'enabled' => env('SPEAKER_IDENTIFICATION_ENABLED', false),
         'mode' => env('SPEAKER_IDENTIFICATION_MODE', 'shadow'),
-        'provider' => env('SPEAKER_IDENTIFICATION_PROVIDER', 'null'),
-        'model_version' => env('SPEAKER_MODEL_VERSION', 'v1.0'),
         'queue' => $speakerIdentificationQueue,
-        'accept_threshold' => (float) env('SPEAKER_ACCEPT_THRESHOLD', 0.75),
-        'margin_threshold' => (float) env('SPEAKER_MARGIN_THRESHOLD', 0.10),
         'min_duration' => (int) env('SPEAKER_MIN_DURATION', 30),
-        'extraction_duration' => (int) env('SPEAKER_EXTRACTION_DURATION', 60),
         'python_path' => env('SPEAKER_PYTHON_PATH', 'python3'),
-        'script_path' => env('SPEAKER_SCRIPT_PATH', base_path('scripts/extract_embedding.py')),
         'ecapa_script_path' => base_path('scripts/extract_ecapa_embedding.py'),
         'ecapa_model_dir' => env('SPEAKER_ECAPA_MODEL_DIR', '/opt/speechbrain/spkrec-ecapa-voxceleb'),
 

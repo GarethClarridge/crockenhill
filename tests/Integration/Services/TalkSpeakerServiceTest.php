@@ -107,7 +107,6 @@ class TalkSpeakerServiceTest extends TestCase
         Log::spy();
         config([
             'media-processing.speaker_identification.enabled' => false,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $this->encoderMustNotRun();
@@ -172,7 +171,6 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.mode' => 'shadow',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $preacher = Preacher::factory()->create(['name' => 'Shadow Talk Speaker']);
@@ -217,7 +215,6 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.mode' => 'shadow',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $this->commonSpeaker(Preacher::factory()->create());
@@ -253,7 +250,6 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $preacher = Preacher::factory()->create(['name' => 'Jane Smith']);
@@ -297,7 +293,6 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $preacher = Preacher::factory()->create(['name' => 'Jane Smith']);
@@ -347,7 +342,6 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $preacher = Preacher::factory()->create(['name' => 'Jane Smith']);
@@ -394,7 +388,6 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $this->commonSpeaker(Preacher::factory()->create());
@@ -428,7 +421,6 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
         $this->encoderMustNotRun();
         $this->stageSectionAudio();
@@ -495,7 +487,6 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         // The library is the point: before 2026-09-03 an eligible library sent every
@@ -535,7 +526,6 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $this->encoderMustNotRun();
@@ -570,7 +560,6 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
         ]);
 
         $first = Preacher::factory()->create(['name' => 'Mark Drury']);
@@ -617,7 +606,6 @@ class TalkSpeakerServiceTest extends TestCase
             'media-processing.speaker_identification.enabled' => true,
             'media-processing.speaker_identification.mode' => 'enforce',
             'media-processing.speaker_identification.min_duration' => 30,
-            'media-processing.speaker_identification.provider' => 'null',
             'media-processing.storage.sermon_disk' => 'detached_volume',
             'filesystems.disks.detached_volume' => [
                 'driver' => 'local',

@@ -4,11 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
-use App\Models\Preacher;
-use App\Models\SpeakerProfile;
 use App\Services\Preacher\EcapaSpeakerIdentificationService;
 use App\Services\Preacher\ScriptSpeakerIdentificationService;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
@@ -146,30 +143,40 @@ class EcapaSpeakerIdentificationServiceTest extends TestCase
     }
 
     #[Test]
-    public function identify_ranks_profiles_by_cosine_on_the_ecapa_embedding(): void
+    public function it_reads_the_json_after_informational_lines(): void
     {
         Process::fake([
-            '*' => Process::result('{"embedding":[1.0,0.0],"duration_used":300.0,"window_count":5}'),
+            '*' => Process::result("Loaded the voice encoder model on cpu in 0.02 seconds.\n{\"embedding\":[0.1,0.2],\"duration_used\":60.0}\n"),
         ]);
 
-        $near = SpeakerProfile::factory()->create([
-            'preacher_id' => Preacher::factory()->create()->id,
-            'provider' => EcapaSpeakerIdentificationService::PROVIDER,
-            'model_version' => EcapaSpeakerIdentificationService::MODEL_VERSION,
-            'centroid_embedding' => [0.95, 0.31],
-            'accept_threshold' => 0.9,
-            'margin_threshold' => 0.1,
-        ]);
-        SpeakerProfile::factory()->create([
-            'preacher_id' => Preacher::factory()->create()->id,
-            'provider' => EcapaSpeakerIdentificationService::PROVIDER,
-            'model_version' => EcapaSpeakerIdentificationService::MODEL_VERSION,
-            'centroid_embedding' => [0.2, 0.98],
+        $result = $this->service->extractEmbedding('sermons/audio/talk.mp3');
+
+        $this->assertTrue($result->success);
+        $this->assertSame([0.1, 0.2], $result->embedding);
+        $this->assertSame(60.0, $result->durationUsed);
+        $this->assertNull($result->errorMessage);
+    }
+
+    #[Test]
+    public function output_without_json_is_a_failure(): void
+    {
+        Process::fake([
+            '*' => Process::result("Loaded the voice encoder model on cpu in 0.02 seconds.\n"),
         ]);
 
-        $result = $this->service->identify('sermons/audio/talk.mp3', Collection::make(SpeakerProfile::all()->all()));
+        $result = $this->service->extractEmbedding('sermons/audio/talk.mp3');
 
-        $this->assertTrue($result->matched);
-        $this->assertSame($near->id, $result->matchedProfileId);
+        $this->assertFalse($result->success);
+        $this->assertNull($result->embedding);
+        $this->assertSame('Invalid extraction script output', $result->errorMessage);
+    }
+
+    #[Test]
+    public function missing_audio_is_a_failure(): void
+    {
+        $result = $this->service->extractEmbedding('sermons/audio/nonexistent.mp3');
+
+        $this->assertFalse($result->success);
+        $this->assertStringContainsString('not found', (string) $result->errorMessage);
     }
 }

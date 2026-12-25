@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Log;
 /**
  * Service for automating speaker identification for short-talk service sections.
  *
- * This service leverages voice fingerprinting (via SpeakerIdentificationInterface)
+ * This service leverages voice fingerprinting (via SpeakerNaming)
  * to predict the speaker of a short talk. It handles automatic acceptance
  * of high-confidence matches and manages the lifecycle of manual review flags
  * when identification is ambiguous or fails.

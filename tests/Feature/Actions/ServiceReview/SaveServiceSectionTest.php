@@ -8,6 +8,7 @@ use App\Actions\HoldSectionForContentReview;
 use App\Actions\ProposeTalkType;
 use App\Actions\ServiceReview\SaveServiceSection;
 use App\Data\TalkTypeProposal;
+use App\Enums\PreacherSource;
 use App\Enums\SectionReviewQuestion;
 use App\Enums\SermonPublicationState;
 use App\Enums\SermonService;
@@ -20,10 +21,11 @@ use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
 use App\Models\Preacher;
+use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Models\SongVideo;
-use App\Models\SpeakerProfile;
+use App\Models\SpeakerEmbedding;
 use App\Models\User;
 use App\Queries\ServiceReviewDashboardQuery;
 use App\Queries\ServiceReviewInventoryQuery;
@@ -798,8 +800,7 @@ class SaveServiceSectionTest extends TestCase
     #[Test]
     public function naming_the_speaker_settles_both_speaker_reasons_and_the_type_and_placement_are_separate_answers(): void
     {
-        config(['media-processing.speaker_identification.provider' => 'resemblyzer', 'media-processing.speaker_identification.model_version' => 'v1.0']);
-        SpeakerProfile::factory()->create(['provider' => 'resemblyzer', 'model_version' => 'v1.0']);
+        $this->confirmedVoiceInLibrary();
         $section = $this->shortTalk([
             'review_flags' => ['talk_speaker_review', 'structure_ensemble_disagrees'],
             'talk_speaker' => ['predicted' => ['outcome' => 'no_match']],
@@ -850,7 +851,7 @@ class SaveServiceSectionTest extends TestCase
     #[Test]
     public function not_a_talk_is_saved_without_a_speaker_beside_an_unnamed_family_talk_that_still_needs_one(): void
     {
-        $this->activeSpeakerProfiles();
+        $this->confirmedVoiceInLibrary();
         $notATalk = $this->shortTalk([
             'review_flags' => ['talk_speaker_review'],
             'talk_speaker' => ['predicted' => ['outcome' => 'no_match']],
@@ -899,7 +900,7 @@ class SaveServiceSectionTest extends TestCase
     #[Test]
     public function an_automatic_not_a_talk_settles_only_the_speaker_question(): void
     {
-        $this->activeSpeakerProfiles();
+        $this->confirmedVoiceInLibrary();
         $section = $this->shortTalk([
             'review_flags' => ['transcript_repetition_suspect', 'talk_speaker_review'],
             'review_reason' => 'talk_speaker_no_match',
@@ -947,7 +948,7 @@ class SaveServiceSectionTest extends TestCase
     #[Test]
     public function a_stored_talk_under_a_minute_is_withheld_but_still_asked_whether_it_is_whole(): void
     {
-        $this->activeSpeakerProfiles();
+        $this->confirmedVoiceInLibrary();
         $metadata = [
             'review_flags' => [ServiceStructureValidator::FLAG_TALK_FRAGMENT, 'talk_speaker_review'],
             'talk_speaker' => ['predicted' => ['outcome' => 'no_match']],
@@ -1122,10 +1123,12 @@ class SaveServiceSectionTest extends TestCase
         $this->assertTrue($current['requires_review']);
     }
 
-    private function activeSpeakerProfiles(): void
+    private function confirmedVoiceInLibrary(): void
     {
-        config(['media-processing.speaker_identification.provider' => 'resemblyzer', 'media-processing.speaker_identification.model_version' => 'v1.0']);
-        SpeakerProfile::factory()->create(['provider' => 'resemblyzer', 'model_version' => 'v1.0']);
+        SpeakerEmbedding::factory()->for(Sermon::factory()->state([
+            'preacher_id' => Preacher::factory(),
+            'preacher_source' => PreacherSource::Manual,
+        ]))->create();
     }
 
     private function isCandidate(ServiceSection $section): bool

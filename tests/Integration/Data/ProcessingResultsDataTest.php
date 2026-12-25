@@ -7,8 +7,6 @@ namespace Tests\Integration\Data;
 use App\Data\ApiBiblePassageResult;
 use App\Data\PodcastFeedItemReadModel;
 use App\Data\SpeakerEmbeddingResult;
-use App\Data\SpeakerMatchResult;
-use App\Models\SpeakerProfile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -127,70 +125,5 @@ class ProcessingResultsDataTest extends TestCase
         $this->assertNull($result->embedding);
         $this->assertNull($result->durationUsed);
         $this->assertSame('Audio too short', $result->errorMessage);
-    }
-
-    // ── SpeakerMatchResult ────────────────────────────────────────────────────
-
-    #[Test]
-    public function speaker_match_result_matched_factory(): void
-    {
-        $profile = SpeakerProfile::factory()->create();
-
-        $result = SpeakerMatchResult::matched(
-            profile: $profile,
-            topScore: 0.92,
-            secondScore: 0.71,
-            allScores: [$profile->id => 0.92],
-        );
-
-        $this->assertTrue($result->matched);
-        $this->assertFalse($result->errored);
-        $this->assertSame($profile->id, $result->matchedProfileId);
-        $this->assertSame(0.92, $result->topScore);
-        $this->assertSame(0.71, $result->secondScore);
-        $this->assertEqualsWithDelta(0.21, $result->margin, 0.001);
-    }
-
-    #[Test]
-    public function speaker_match_result_no_match_factory(): void
-    {
-        $result = SpeakerMatchResult::noMatch(topScore: 0.4, reason: 'Below threshold');
-
-        $this->assertFalse($result->matched);
-        $this->assertFalse($result->errored);
-        $this->assertSame(0.4, $result->topScore);
-        $this->assertSame('Below threshold', $result->reason);
-    }
-
-    #[Test]
-    public function speaker_match_result_no_profiles_factory(): void
-    {
-        $result = SpeakerMatchResult::noProfiles();
-
-        $this->assertFalse($result->matched);
-        $this->assertSame('No active speaker profiles', $result->reason);
-    }
-
-    #[Test]
-    public function speaker_match_result_error_factory(): void
-    {
-        $result = SpeakerMatchResult::error('Service unavailable');
-
-        $this->assertFalse($result->matched);
-        $this->assertTrue($result->errored);
-        $this->assertSame('Service unavailable', $result->reason);
-    }
-
-    #[Test]
-    public function speaker_match_result_to_log_array_has_expected_keys(): void
-    {
-        $result = SpeakerMatchResult::noMatch();
-
-        $log = $result->toLogArray();
-
-        foreach (['matched', 'errored', 'matched_profile_id', 'matched_preacher_id', 'matched_preacher_name', 'top_score', 'second_score', 'margin', 'reason'] as $key) {
-            $this->assertArrayHasKey($key, $log, "Missing key: {$key}");
-        }
-
     }
 }

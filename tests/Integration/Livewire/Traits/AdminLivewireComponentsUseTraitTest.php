@@ -153,7 +153,7 @@ class AdminLivewireComponentsUseTraitTest extends TestCase
         ListPages::class => ['changes' => ['delete', 'deleteSelected']],
         CreatePreacher::class => ['changes' => ['save'], 'display' => ['updatedName']],
         EditPreacher::class => [
-            'changes' => ['save', 'addAlias', 'removeAlias', 'recomputeProfile', 'removeProfile'],
+            'changes' => ['save', 'addAlias', 'removeAlias'],
             'display' => ['updatedName'],
         ],
         ListPreachers::class => ['changes' => ['delete']],

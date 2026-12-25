@@ -112,34 +112,6 @@ cd /srv/crockenhill && docker compose -f docker-compose.prod.yml --env-file .env
 Expect `false`. `IdentifySpeaker`'s first gate then records `outcome=skipped` and returns,
 so no job chain changes and nothing else is affected.
 
-## 2. Retire the 21 zero-vector speaker profiles (from `619634926`)
-
-**Status:** not yet applied · **Urgency:** low — tidying, not a fault
-
-Production carries 25 active speaker profiles of which **21 are literal zero vectors**,
-left behind by the old bootstrap command when every extraction for a preacher failed. They
-are inert (cosine similarity against a zero-norm vector is 0.0, so they sort below every
-real candidate and never distort a match or a margin) but they misreport 21 preachers as
-identifiable when they can never be identified.
-
-Dry run first — it lists what it would change and makes no writes:
-
-```bash
-cd /srv/crockenhill && docker compose -f docker-compose.prod.yml --env-file .env.production \
-  exec -T app php artisan speaker-profiles:deactivate-empty
-```
-
-Then apply:
-
-```bash
-cd /srv/crockenhill && docker compose -f docker-compose.prod.yml --env-file .env.production \
-  exec -T app php artisan speaker-profiles:deactivate-empty --apply
-```
-
-**Expect 21 rows.** Four real profiles (Mark Drury, Gareth Clarridge, Peter Clarridge,
-Laurie Everest) must remain active. The bootstrap command no longer creates profiles in
-this state, so this is a one-off cleanup of rows predating the fix.
-
 ## 3. Correct the 53 "Visiting Speaker" sermons
 
 **Status:** not started · **Urgency:** low · **Needs a person, not a command**
@@ -613,6 +585,26 @@ dc exec -T -u www app php artisan sermons:fix-title-ordinals --apply
 
 ---
 
+## 18. Remove the old voice settings ([#1508](https://github.com/GarethClarridge/crockenhill/issues/1508))
+
+**Status:** not started · **Urgency:** low, once the release that carries #1508 is live. Nothing reads them after that
+
+Delete any of these lines that are in `/srv/crockenhill/.env.production`:
+
+```
+SPEAKER_IDENTIFICATION_PROVIDER
+SPEAKER_MODEL_VERSION
+SPEAKER_ACCEPT_THRESHOLD
+SPEAKER_MARGIN_THRESHOLD
+SPEAKER_EXTRACTION_DURATION
+SPEAKER_SCRIPT_PATH
+```
+
+Keep `SPEAKER_IDENTIFICATION_ENABLED` and any `SPEAKER_NAMING_…` line.
+
+---
+
 ## Not on this list
 
-The old Resemblyzer profiles are not re-enrolled: the ECAPA library (item 9) replaced them.
+The old Resemblyzer profiles are not re-enrolled: the ECAPA library (item 9) replaced them. Item 2, which retired the empty ones,
+was dropped on 25 December: #1508 removed the code that read them, and a later release drops their tables.
