@@ -93,6 +93,8 @@ class OosParserSurfaceFingerprint
         // Whether a failed call is asked again or abandons the parse, and how long it waits. A
         // retry that does not happen changes what an arm extracts as surely as a prompt does.
         'app/Support/OpenAiTransientFailure.php',
+        // Whether a refusal for want of flex capacity is sent again at the normal price.
+        'app/Support/OpenAiFlexFallback.php',
         // Display titles, which are part of the extraction signature.
         'app/Services/ChurchService/ServiceItemTitleCleaner.php',
     ];

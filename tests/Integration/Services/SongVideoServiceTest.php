@@ -17,7 +17,6 @@ use App\Models\SongVideo;
 use App\Services\ChurchService\Structure\SongMusicalIntroduction;
 use App\Services\Song\SongVideoService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
@@ -171,44 +170,6 @@ class SongVideoServiceTest extends TestCase
 
         $section->refresh();
         $this->assertEquals(ServiceSectionPublicationStatus::NotApplicable, $section->publication_status);
-    }
-
-    #[Test]
-    public function it_creates_a_video_from_upload_with_ulid_path(): void
-    {
-        Storage::fake('public');
-        Storage::fake('local');
-        config(['media-processing.storage.sermon_disk' => 'public']);
-
-        $song = Song::factory()->create();
-        $file = UploadedFile::fake()->create('my-song.mp4', 5000, 'video/mp4');
-
-        $video = $this->service->createFromUpload($song, $file);
-
-        $this->assertEquals($song->id, $video->song_id);
-        $this->assertFalse($video->is_featured);
-        $this->assertNull($video->service_section_id);
-        $this->assertStringStartsWith('sermons/songs/'.$song->id.'/', $video->video_file_path);
-        $this->assertStringEndsWith('.mp4', $video->video_file_path);
-        $this->assertSame('local', $video->asset_disk);
-        Storage::disk('local')->assertExists($video->video_file_path);
-        Storage::disk('public')->assertMissing($video->video_file_path);
-        $this->assertSame('private', Storage::disk('local')->getVisibility($video->video_file_path));
-    }
-
-    #[Test]
-    public function uploads_to_a_cloud_disk_explicitly_use_private_visibility(): void
-    {
-        Storage::fake('song_cloud');
-        config(['media-processing.storage.sermon_disk' => 'song_cloud']);
-
-        $video = $this->service->createFromUpload(
-            Song::factory()->create(),
-            UploadedFile::fake()->create('song.mp4', 1, 'video/mp4'),
-        );
-
-        $this->assertSame('song_cloud', $video->asset_disk);
-        $this->assertSame('private', Storage::disk('song_cloud')->getVisibility($video->video_file_path));
     }
 
     #[Test]

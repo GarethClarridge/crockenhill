@@ -94,10 +94,6 @@ class MediaUploadTest extends TestCase
     #[Test]
     public function it_requires_authentication_and_admin_permissions()
     {
-        // Unauthenticated — both the legacy redirect and the new page bounce to login
-        $this->get(route('admin.sermon-upload.create'))
-            ->assertRedirect(route('login'));
-
         $this->get(route('admin.services.upload-recording'))
             ->assertRedirect(route('login'));
     }

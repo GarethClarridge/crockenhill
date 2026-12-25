@@ -65,6 +65,22 @@ class WeeklyPublicationGateTest extends TestCase
         $this->assertTrue($this->gate->awaits($sermon));
     }
 
+    /** #1505: a retry can bring a run whose service held no sermon to this step. */
+    #[Test]
+    public function a_sermon_left_by_an_earlier_pass_is_not_published_for_a_service_that_held_none(): void
+    {
+        [$run, $sermon] = $this->awaitingRun();
+        $run->update(['processing_metadata' => ['service_structure' => [
+            'sections' => [],
+            'sermon_absence' => ['occasion' => 'carol_service', 'explanation' => 'Carols by candlelight.'],
+        ]]]);
+
+        (new PublishWeeklySermon($run))->handle($this->gate);
+
+        $this->assertSame(SermonPublicationState::Quarantined, $sermon->refresh()->publication_state);
+        $this->assertTrue($this->gate->awaits($sermon));
+    }
+
     #[Test]
     public function a_review_flag_alone_does_not_hold_publication(): void
     {

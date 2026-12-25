@@ -21,9 +21,6 @@ final readonly class SearchTerms
 
     public const int MAX_TERMS = 5;
 
-    /** Emoji and the like, which a utf8mb3 column cannot hold or be compared with. */
-    private const string BEYOND_UTF8MB3 = '/[\x{10000}-\x{10FFFF}]/u';
-
     /**
      * @param  list<string>  $terms
      */
@@ -88,17 +85,37 @@ final readonly class SearchTerms
      * One "contains this word" pattern for each word.
      *
      * Straight and curly apostrophes match each other, because phones type the curly one and
-     * most titles have the straight one. Characters outside the utf8mb3 range (emoji) become
-     * U+FFFD: MySQL raises an error when it compares them with a utf8mb3 column.
+     * most titles have the straight one.
      *
      * @return list<string>
      */
     public function likePatterns(): array
     {
-        return array_map(function (string $term): string {
-            $pattern = str_replace(["'", '‘', '’'], '_', $this->escapeLike($term));
+        return array_map(
+            fn (string $term): string => '%'.str_replace(["'", '‘', '’'], '_', $this->escapeLike($term)).'%',
+            $this->terms,
+        );
+    }
 
-            return '%'.preg_replace(self::BEYOND_UTF8MB3, "\u{FFFD}", $pattern).'%';
-        }, $this->terms);
+    /**
+     * Whether every word is in this text, for lists already in memory. The same rules as
+     * likePatterns(): capitals and the kind of apostrophe make no difference.
+     */
+    public function matches(string $text): bool
+    {
+        $text = self::comparable($text);
+
+        foreach ($this->terms as $term) {
+            if (! str_contains($text, self::comparable($term))) {
+                return false;
+            }
+        }
+
+        return ! $this->isEmpty();
+    }
+
+    private static function comparable(string $text): string
+    {
+        return mb_strtolower(str_replace(['‘', '’'], "'", $text));
     }
 }

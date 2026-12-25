@@ -14,6 +14,10 @@ use App\Models\SermonScriptureFilter;
 use App\Services\Public\SermonRepository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use LogicException;
+use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -110,6 +114,36 @@ class SermonRepositoryTest extends TestCase
 
         $this->assertContains('Sermon Series', $result);
         $this->assertNotContains('Children Series', $result);
+    }
+
+    #[Test]
+    public function it_returns_no_series_when_the_database_query_fails(): void
+    {
+        $connection = DB::connection();
+        $prefix = $connection->getTablePrefix();
+        $connection->setTablePrefix('missing_');
+        Log::spy();
+
+        try {
+            $this->assertSame([], $this->repository->getExistingSeries());
+        } finally {
+            $connection->setTablePrefix($prefix);
+        }
+
+        Log::shouldHaveReceived('warning')->with('Failed to retrieve existing series', Mockery::type('array'))->once();
+    }
+
+    #[Test]
+    public function it_does_not_hide_an_error_that_is_not_from_the_database(): void
+    {
+        DB::connection()->beforeExecuting(static function (): never {
+            throw new LogicException('A fault in our own code');
+        });
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('A fault in our own code');
+
+        $this->repository->getExistingSeries();
     }
 
     // ── Preacher & Service Retrieval ─────────────────────────────────────────
@@ -214,6 +248,41 @@ class SermonRepositoryTest extends TestCase
         $this->assertContains(1, $chapters);
         $this->assertContains(3, $chapters);
         $this->assertNotContains(5, $chapters);
+    }
+
+    /**
+     * Anybody can put a name in the address, so what it finds must be kept apart from the real list.
+     */
+    #[Test]
+    #[DataProvider('seriesNamesThatMatchNothing')]
+    public function a_series_name_that_matches_nothing_does_not_change_the_real_lists(string $unknown): void
+    {
+        $sermon = Sermon::factory()->create(['series' => 'Paul in Rome', 'content_type' => TalkType::Sermon, 'reference' => null]);
+        SermonScriptureFilter::factory()->create(['sermon_id' => $sermon->id, 'bible_book' => 'Acts', 'bible_chapter' => 28]);
+
+        $this->assertSame([], $this->repository->getScriptureBooks(series: $unknown)->all());
+        $this->assertSame([], $this->repository->getScriptureChapters('Acts', series: $unknown)->all());
+
+        foreach (['Paul in Rome', null] as $series) {
+            $this->assertSame(['Acts'], $this->repository->getScriptureBooks(series: $series)->all());
+            $this->assertSame([28], $this->repository->getScriptureChapters('Acts', series: $series)->all());
+        }
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function seriesNamesThatMatchNothing(): iterable
+    {
+        yield 'misspelt' => ['Paul in Rome!'];
+        yield 'the word used for no series' => ['all'];
+    }
+
+    #[Test]
+    public function a_book_name_that_matches_nothing_does_not_change_the_real_chapters(): void
+    {
+        SermonScriptureFilter::factory()->create(['bible_book' => 'Acts', 'bible_chapter' => 28]);
+
+        $this->assertSame([], $this->repository->getScriptureChapters('Acts!')->all());
+        $this->assertSame([28], $this->repository->getScriptureChapters('Acts')->all());
     }
 
     // ── Caching & Invalidation ───────────────────────────────────────────────

@@ -351,17 +351,6 @@ class ShowChurchServiceTest extends TestCase
             ->assertNoRedirect();
     }
 
-    #[Test]
-    public function the_retired_edit_url_redirects_to_the_service_page_in_edit_mode(): void
-    {
-        config(['service-tracking.enabled' => true]);
-        $service = ChurchService::factory()->create();
-
-        $this->actingAs($this->admin)
-            ->get(route('admin.services.edit', $service))
-            ->assertRedirect(route('admin.services.show', $service).'?edit=1');
-    }
-
     // -------------------------------------------------------------------------
     // Failure parity
     // -------------------------------------------------------------------------

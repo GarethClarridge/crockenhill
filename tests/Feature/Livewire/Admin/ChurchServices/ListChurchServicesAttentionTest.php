@@ -280,16 +280,22 @@ class ListChurchServicesAttentionTest extends TestCase
     }
 
     #[Test]
-    public function retired_inbox_urls_redirect_to_the_services_hub(): void
+    public function the_retired_admin_addresses_are_gone(): void
     {
+        $service = ChurchService::factory()->create();
+
         foreach ([
-            'admin.services.inbox',
-            'admin.services.review',
-            'admin.services.inbound-emails',
-            'admin.services.section-publications',
-            'admin.services.processing.review.index',
-        ] as $routeName) {
-            $this->get(route($routeName))->assertRedirect(route('admin.services.index'));
+            '/admin/sermon-upload',
+            '/admin/services/inbox',
+            '/admin/services/upload',
+            '/admin/services/submit-email',
+            '/admin/services/review',
+            '/admin/services/inbound-emails',
+            '/admin/services/section-publications',
+            '/admin/services/processing/review',
+            "/admin/services/{$service->id}/edit",
+        ] as $address) {
+            $this->assertSame(404, $this->get($address)->getStatusCode(), $address);
         }
     }
 

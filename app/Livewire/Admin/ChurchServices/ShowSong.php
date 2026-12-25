@@ -8,6 +8,7 @@ use App\Enums\MediaOutputKind;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Models\Song;
 use App\Models\SongVideo;
+use App\Services\Song\SongFamiliarityQuery;
 use App\Services\Song\SongUsageQuery;
 use App\Services\Song\SongVideoService;
 use App\Traits\SanitizesLogData;
@@ -31,7 +32,7 @@ class ShowSong extends Component
         ]);
     }
 
-    public function render(SongVideoService $songVideoService, SongUsageQuery $songUsageQuery): View
+    public function render(SongVideoService $songVideoService, SongUsageQuery $songUsageQuery, SongFamiliarityQuery $songFamiliarityQuery): View
     {
         $importMetadata = is_array($this->song->import_metadata ?? null) ? $this->song->import_metadata : [];
         $parseWarnings = is_array($importMetadata['lyrics_parse_warnings'] ?? null) ? $importMetadata['lyrics_parse_warnings'] : [];
@@ -70,6 +71,7 @@ class ShowSong extends Component
             'usageCount' => $usageCount,
             'lastUsedDate' => $lastUsedDate,
             'usageByYear' => $usageByYear,
+            'familiarity' => $songFamiliarityQuery->forSong($this->song),
             'videos' => $videos,
         ])->layout('layouts.admin', [
             'title' => $this->song->title,

@@ -97,7 +97,7 @@ class ListCalendarEvents extends Component
          * Performance Optimization: Limits retrieved columns for calendar events and eager-loaded
          * meeting/page to required fields to reduce memory usage and DB I/O.
          */
-        $escapedSearch = $this->escapeLike(trim($this->search));
+        $escapedSearch = $this->escapeLike(trim($this->search), columnsHoldEmoji: true);
 
         $events = CalendarEvent::query()
             ->select(['id', 'meeting_slug', 'title', 'speaker', 'location', 'start_datetime', 'end_datetime', 'status', 'is_categorized_automatically'])

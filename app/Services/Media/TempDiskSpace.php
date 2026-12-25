@@ -56,24 +56,4 @@ class TempDiskSpace
     {
         return (bool) config('media-processing.storage.temp_disk_unmeasurable', false);
     }
-
-    /**
-     * Whether the temp disk has room for `$requiredBytes` of work without dropping
-     * below the configured free-space floor. Returns true when free space cannot be
-     * measured (e.g. unsupported filesystem) so an unmeasurable disk never blocks.
-     */
-    public static function hasSpaceFor(int $requiredBytes): bool
-    {
-        if (self::checksDisabled()) {
-            return true;
-        }
-
-        $freeBytes = @disk_free_space(self::path());
-
-        if ($freeBytes === false) {
-            return true;
-        }
-
-        return $freeBytes >= max(self::minFreeBytes(), $requiredBytes);
-    }
 }

@@ -220,22 +220,6 @@ class AddToServiceTest extends TestCase
     }
 
     #[Test]
-    public function retired_intake_urls_redirect_to_the_plan_intent(): void
-    {
-        $this->actingAs($this->admin);
-
-        $destination = route('admin.services.add', ['intent' => 'plan']);
-
-        $this->get(route('admin.services.upload'))
-            ->assertStatus(302)
-            ->assertRedirect($destination);
-
-        $this->get(route('admin.services.submit-email'))
-            ->assertStatus(302)
-            ->assertRedirect($destination);
-    }
-
-    #[Test]
     public function add_page_is_disabled_with_service_tracking_but_recording_upload_remains_available(): void
     {
         config(['service-tracking.enabled' => false]);

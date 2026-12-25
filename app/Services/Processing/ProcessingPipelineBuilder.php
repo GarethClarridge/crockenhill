@@ -360,41 +360,28 @@ class ProcessingPipelineBuilder
     }
 
     /**
-     * The tail a run takes when its service genuinely held no sermon.
+     * The tail a run takes when it makes no sermon of its own: its service genuinely held none
+     * (D1, 2026-09-03), or a better recording of the service already holds it
+     * ({@see BetterSermonRecording}).
      *
-     * Everything between extraction and notification is sermon-shaped — there is
-     * no media to enhance, no sermon row to create, nothing to transcribe,
-     * analyse or thumbnail — so those stages are not skipped so much as
-     * inapplicable. What remains is the custody transition, and it remains in
-     * full: a sermon-less service still has song sections whose videos live in
-     * staging, and {@see PromoteHistoricAssets} is what moves them and records
-     * the byte accounting the pass-level measures are summed from. Cleanup then
-     * marks the run completed, which is the point — the run produced a real
-     * service, just not a sermon (D1, 2026-09-03).
+     * Everything sermon-shaped between extraction and notification is inapplicable, not skipped.
+     * The run's songs and talks are still the service's, so their clips are prepared under the
+     * checks any other service meets (#1505: run 978's "Amazing Grace" was matched and never cut).
+     * The custody transition then runs in full, and cleanup marks the run completed: it produced a
+     * real service, just not a sermon.
      *
-     * @return non-empty-list<object>
-     */
-    public function buildSermonlessServiceChainJobs(MediaProcessingLog $log): array
-    {
-        return [
-            new PromoteHistoricAssets($log),
-            new CleanupTemporaryFiles($log),
-        ];
-    }
-
-    /**
-     * The tail a run takes when a better recording of its service already holds the sermon
-     * ({@see BetterSermonRecording}). The run's structure and songs are the service's, so
-     * their clips are still prepared; everything sermon-shaped is the other recording's, and
-     * the custody transition and cleanup run as for a service with no sermon.
+     * The jobs keep the order they have in the main chain, because a retry resumes that chain from
+     * the step this one stopped at.
      *
      * @return non-empty-list<object>
      */
-    public function buildAdoptedSermonServiceChainJobs(MediaProcessingLog $log): array
+    public function buildServiceWithoutOwnSermonChainJobs(MediaProcessingLog $log): array
     {
         return [
             new PrepareSectionPublicationCandidates($log),
-            ...$this->buildSermonlessServiceChainJobs($log),
+            new SendCompletionNotification($log),
+            new PromoteHistoricAssets($log),
+            new CleanupTemporaryFiles($log),
         ];
     }
 

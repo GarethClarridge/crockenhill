@@ -76,6 +76,29 @@ class RecoverHistoricProcessingTailCommandTest extends TestCase
         Bus::assertNotDispatched(ProcessTranscriptWithAI::class);
     }
 
+    /** #1505: it stored no sermon video, and waiting for one that was never registered fails the run. */
+    #[Test]
+    public function it_waits_for_no_sermon_video_when_the_service_held_no_sermon(): void
+    {
+        Bus::fake();
+
+        $operation = $this->createHistoricImportOperation();
+        $processingLog = $this->staleHistoricRun($operation);
+        $processingLog->writeProcessingMetadata(static fn (array $metadata): array => [...$metadata, 'service_structure' => [
+            'sections' => [],
+            'sermon_absence' => ['occasion' => 'mission_presentation', 'explanation' => 'A visiting mission spoke.'],
+        ]]);
+        MediaProcessingLog::query()->whereKey($processingLog->id)->toBase()->update(['updated_at' => Carbon::now()->subHours(2)]);
+
+        $this->artisan('historic-import:recover-processing-tail', [
+            'processing_id' => $processingLog->processing_id,
+            '--operation' => $operation->operation_id,
+        ])->assertSuccessful();
+
+        Bus::assertChained([PromoteHistoricAssets::class, CleanupTemporaryFiles::class]);
+        Bus::assertNotDispatched(AwaitHistoricSermonVideoStorage::class);
+    }
+
     #[Test]
     public function repeating_recovery_is_a_no_op_after_the_first_atomic_claim(): void
     {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Processing;
 
+use App\Enums\TalkType;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 
@@ -58,6 +59,8 @@ class ProcessingPhaseResetService
         if (! $existingSermon instanceof Sermon) {
             $existingSermon = Sermon::query()
                 ->where('livestream_processing_id', $processingLog->processing_id)
+                // A talk the run published carries its processing id too, and is never its sermon.
+                ->where('content_type', TalkType::Sermon)
                 ->latest('id')
                 ->first();
         }

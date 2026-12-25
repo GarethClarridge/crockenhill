@@ -13,6 +13,7 @@ use App\Models\Sermon;
 use App\Models\SermonScriptureFilter;
 use App\Support\SearchTerms;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -263,6 +264,8 @@ class SermonRepository
     /**
      * Get all distinct sermon series from database.
      *
+     * A failed query gives an empty list; any other error is a fault and propagates.
+     *
      * @return array<int, string>
      */
     public function getExistingSeries(): array
@@ -277,7 +280,7 @@ class SermonRepository
                 ->orderBy('series')
                 ->pluck('series')
                 ->all();
-        } catch (\Exception $e) {
+        } catch (QueryException $e) {
             Log::warning('Failed to retrieve existing series', [
                 'error' => $e->getMessage(),
             ]);
@@ -336,6 +339,15 @@ class SermonRepository
     }
 
     /**
+     * A name taken from the address, for a cache key. A slug would give a misspelt name the same
+     * key as the real one, and the misspelt name's empty list would then be shown for both.
+     */
+    private function exactKeyPart(?string $name): string
+    {
+        return $name === null ? 'all' : hash('sha256', $name);
+    }
+
+    /**
      * Get distinct Bible books that have associated sermons, optionally filtered by preacher or series.
      *
      * Performance Optimization: Caches the book list for 24 hours using flexible cache.
@@ -347,7 +359,7 @@ class SermonRepository
         $preacherId = (int) $preacherId ?: null;
         $series = filled($series) ? (string) $series : null;
 
-        $cacheKey = 'sermon_scripture_books_'.($preacherId ?? 'all').'_'.($series ? Str::slug($series) : 'all');
+        $cacheKey = 'sermon_scripture_books_'.($preacherId ?? 'all').'_'.$this->exactKeyPart($series);
 
         return Cache::flexible($cacheKey, [300, 86400], function () use ($preacherId, $series): Collection {
             if ($preacherId === null && $series === null) {
@@ -376,7 +388,7 @@ class SermonRepository
         $preacherId = (int) $preacherId ?: null;
         $series = filled($series) ? (string) $series : null;
 
-        $cacheKey = 'sermon_scripture_chapters_'.Str::slug($book).'_'.($preacherId ?? 'all').'_'.($series ? Str::slug($series) : 'all');
+        $cacheKey = 'sermon_scripture_chapters_'.$this->exactKeyPart($book).'_'.($preacherId ?? 'all').'_'.$this->exactKeyPart($series);
 
         return Cache::flexible($cacheKey, [300, 86400], function () use ($book, $preacherId, $series): Collection {
             $query = $this->releasedScriptureFilterQuery()->where('bible_book', $book);

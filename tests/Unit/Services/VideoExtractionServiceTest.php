@@ -46,7 +46,6 @@ class VideoExtractionServiceTest extends TestCase
         Config::set('media-processing.s3_processing', [
             'retry_attempts' => 3,
             'retry_delay' => 1,
-            'upload_timeout' => 300,
         ]);
 
         $this->storageHelper = app(StorageAdapterHelper::class);

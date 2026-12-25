@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Livewire\Admin\ChurchServices;
 
 use App\Enums\SermonService;
+use App\Enums\SongFamiliarity;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Livewire\Traits\WithFilterableListing;
 use App\Livewire\Traits\WithSortableListing;
 use App\Models\Song;
+use App\Services\Song\SongFamiliarityQuery;
 use App\Services\Song\SongUsageQuery;
 use App\Traits\EscapesLikeWildcards;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,6 +41,9 @@ class ListSongs extends Component
     #[Url(except: null)]
     public ?string $serviceFilter = null;
 
+    #[Url(except: '')]
+    public string $familiarityFilter = '';
+
     #[Url(except: null)]
     public ?string $dateFrom = null;
 
@@ -57,12 +62,13 @@ class ListSongs extends Component
         return [
             'search' => '',
             'serviceFilter' => null,
+            'familiarityFilter' => '',
             'dateFrom' => null,
             'dateTo' => null,
         ];
     }
 
-    public function render(SongUsageQuery $songUsageQuery): View
+    public function render(SongUsageQuery $songUsageQuery, SongFamiliarityQuery $songFamiliarityQuery): View
     {
         $this->sanitizeSorting();
         $this->computeHasFilters();
@@ -76,6 +82,8 @@ class ListSongs extends Component
 
         $escapedSearch = $this->escapeLike($search);
         $escapedCanonicalSearch = $this->escapeLike($canonicalSearch);
+
+        $familiarity = SongFamiliarity::tryFrom($this->familiarityFilter);
 
         $usageSubQuery = $this->usageBaseQuery($songUsageQuery)->selectRaw('COUNT(*)');
         $servicesCountSubQuery = $this->usageBaseQuery($songUsageQuery)->selectRaw('COUNT(DISTINCT service_identity)');
@@ -94,6 +102,10 @@ class ListSongs extends Component
             ->selectSub($usageSubQuery, 'usage_count')
             ->selectSub($servicesCountSubQuery, 'services_count')
             ->selectSub($lastUsedDateSubQuery, 'last_used_date')
+            ->tap(fn (Builder $query): Builder => $songFamiliarityQuery->addCounts($query))
+            ->tap(fn (Builder $query): Builder => $familiarity === null
+                ? $query
+                : $songFamiliarityQuery->whereFamiliarity($query, $familiarity))
             ->when($search !== '', function (Builder $query) use ($escapedSearch, $escapedCanonicalSearch): void {
                 $query->where(function (Builder $searchQuery) use ($escapedSearch, $escapedCanonicalSearch): void {
                     $searchQuery->where('songs.title', 'like', "%{$escapedSearch}%")
@@ -109,6 +121,7 @@ class ListSongs extends Component
         return view('livewire.admin.church-services.list-songs', [
             'songs' => $songs,
             'services' => SermonService::cases(),
+            'familiarities' => SongFamiliarity::cases(),
         ])->layout('layouts.admin', ['title' => 'Songs', 'heading' => 'Songs']);
     }
 

@@ -17,6 +17,7 @@ use App\Services\ChurchService\ServiceSectionPublicationTransitionService;
 use App\Services\ChurchService\TalkReadingPairing;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
 use App\Services\Preacher\TalkSpeakerService;
+use App\Support\MediaAssetPath;
 use App\Support\PublicationCandidate;
 
 class ApproveSectionForPublication
@@ -95,6 +96,12 @@ class ApproveSectionForPublication
      */
     public function approvalBlocker(ServiceSection $section): ?string
     {
+        // Publishing would copy its files to the public disk outside the signed release. A sermon disk
+        // that only holds media publishes nothing, so review on the processing machine is unaffected.
+        if (MediaAssetPath::holdingDisk() === null && $section->processingLog->isImportedFromHistoricBundle()) {
+            return 'This recording was imported from the archive. It goes out in a release, so it cannot be approved here.';
+        }
+
         if (! $this->mediaChecker->hasExtractedMedia($section)) {
             return 'Section media is missing. Reclassify and prepare candidates again.';
         }

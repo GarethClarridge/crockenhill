@@ -51,6 +51,9 @@ jobs:
       - name: Setup Laravel
         uses: ./.github/actions/setup-laravel
 
+      - name: Guard shipped stylesheet
+        run: node scripts/check-shipped-stylesheet.mjs
+
       # Security audits run on every PR (previously nightly-only — see D2 of
       # docs/archived-plans/TECHNICAL-DEBT-REMEDIATION-2026-06-18.md). Placed before the
       # test run so a vulnerable dependency fails fast. Both are scoped to
@@ -113,6 +116,7 @@ jobs:
             echo "- Bootstrap safety guard"
             echo "- Deploy view-cache safety guard"
             echo "- Frontend build"
+            echo "- Shipped stylesheet guard"
             echo "- Security audit (Composer + npm)"
             echo "- Schema dump freshness"
             echo "- Pint"

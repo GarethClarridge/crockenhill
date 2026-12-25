@@ -52,30 +52,6 @@ class PageListCacheTest extends TestCase
     }
 
     #[Test]
-    public function get_links_for_area_slugs_returns_ordered_pages_and_caches_them(): void
-    {
-        $area = PageArea::Church;
-        $pageA = Page::factory()->create(['area' => $area, 'slug' => 'slug-a', 'admin' => 'no']);
-        $pageB = Page::factory()->create(['area' => $area, 'slug' => 'slug-b', 'admin' => 'no']);
-        $pageC = Page::factory()->create(['area' => $area, 'slug' => 'slug-c', 'admin' => 'no']);
-
-        $slugs = ['slug-c', 'slug-a'];
-        $cacheKey = 'test_cache_key_area_slugs';
-
-        $results = $this->service->getLinksForAreaSlugs($area, $slugs, $cacheKey);
-
-        $this->assertCount(2, $results);
-        $this->assertEquals('slug-c', $results[0]->slug);
-        $this->assertEquals('slug-a', $results[1]->slug);
-
-        // Test flexible caching.
-        DB::enableQueryLog();
-        $this->service->getLinksForAreaSlugs($area, $slugs, $cacheKey);
-        $this->assertEmpty(DB::getQueryLog());
-        DB::disableQueryLog();
-    }
-
-    #[Test]
     public function get_links_by_slugs_returns_ordered_pages_across_areas_and_caches_them(): void
     {
         $page1 = Page::factory()->create(['area' => PageArea::Church, 'slug' => 'slug-1', 'admin' => 'no']);

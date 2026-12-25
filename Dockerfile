@@ -10,6 +10,8 @@ RUN npm ci
 
 COPY vite.config.mjs ./
 COPY resources/ ./resources/
+# Tailwind reads app/ too: some badge colours are named there.
+COPY app/ ./app/
 
 RUN npm run build
 

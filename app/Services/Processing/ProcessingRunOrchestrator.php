@@ -201,36 +201,21 @@ class ProcessingRunOrchestrator
     }
 
     /**
-     * Finish a run whose service genuinely held no sermon.
+     * Finish a run that makes no sermon of its own, because its service genuinely held none or
+     * because a better recording of the same service already holds it.
      *
-     * The detector asserted the absence and the deterministic gate accepted the
-     * structure, so the sections are real and the run has done its work; it just
-     * has no sermon to extract. Dispatching the custody tail through the same
-     * machinery as every other chain keeps the historic per-stage queue routing
-     * and the failure handler intact, which a bare `dispatch()` would lose.
+     * The run's sections are real and its song and talk clips are still prepared. Dispatching this
+     * tail through the same machinery as every other chain keeps the historic per-stage queue
+     * routing and the failure handler intact, which a bare `dispatch()` would lose.
      *
-     * The service is still held unconfirmed: the run keeps its source until an
-     * operator approves the occasion, and nothing about the absence reaches a
+     * Where the detector asserted the absence, the service is still held unconfirmed: the run keeps
+     * its source until an operator approves the occasion, and nothing about the absence reaches a
      * public surface before then (D1, 2026-09-03).
      */
-    public function concludeWithoutSermon(MediaProcessingLog $processingLog): void
+    public function concludeWithoutOwnSermon(MediaProcessingLog $processingLog): void
     {
         $this->dispatchChain(
-            $this->pipelineBuilder->buildSermonlessServiceChainJobs($processingLog),
-            $this->queueForPipeline($processingLog->processingPipelineProfile()),
-            $processingLog,
-            $this->failureProfileForPipeline($processingLog->processingPipelineProfile()),
-        );
-    }
-
-    /**
-     * Finish a run whose sermon a better recording of the same service already holds: its
-     * song clips are prepared and its custody tail runs, but no sermon of its own is made.
-     */
-    public function concludeWithAdoptedSermon(MediaProcessingLog $processingLog): void
-    {
-        $this->dispatchChain(
-            $this->pipelineBuilder->buildAdoptedSermonServiceChainJobs($processingLog),
+            $this->pipelineBuilder->buildServiceWithoutOwnSermonChainJobs($processingLog),
             $this->queueForPipeline($processingLog->processingPipelineProfile()),
             $processingLog,
             $this->failureProfileForPipeline($processingLog->processingPipelineProfile()),
@@ -368,7 +353,8 @@ class ProcessingRunOrchestrator
                 $pipeline = $lockedLog->processingPipelineProfile();
                 $this->dispatchChain(
                     [
-                        new AwaitHistoricSermonVideoStorage($lockedLog),
+                        // A run that made no sermon stored no video, and the wait fails a run with none registered.
+                        ...($lockedLog->makesNoSermonOfItsOwn() ? [] : [new AwaitHistoricSermonVideoStorage($lockedLog)]),
                         new PromoteHistoricAssets($lockedLog),
                         new CleanupTemporaryFiles($lockedLog),
                     ],

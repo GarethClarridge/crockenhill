@@ -19,6 +19,7 @@ use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\ExtractSermon;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\SendCompletionNotification;
 use App\Jobs\SubmitToProcessing;
 use App\Mail\ManualReviewRequired;
 use App\Models\ChurchService;
@@ -1912,9 +1913,8 @@ class ExtractSermonTest extends TestCase
         $this->assertFalse($log->isFailed());
         $this->assertNull($log->processing_metadata?->manualReview?->status);
 
-        // The custody tail still runs: a sermon-less service has song videos to
-        // promote and working copies to release.
-        Bus::assertChained([PromoteHistoricAssets::class, CleanupTemporaryFiles::class]);
+        // A service with no sermon still has clips to cut and promote, and working copies to release.
+        Bus::assertChained([PrepareSectionPublicationCandidates::class, SendCompletionNotification::class, PromoteHistoricAssets::class, CleanupTemporaryFiles::class]);
     }
 
     /**
@@ -1968,7 +1968,7 @@ class ExtractSermonTest extends TestCase
             ['sermon_id' => $held->id, 'holder_processing_id' => $capture->processing_id],
             array_intersect_key($log->processing_metadata?->toArray()['sermon_adopted'] ?? [], array_flip(['sermon_id', 'holder_processing_id'])),
         );
-        Bus::assertChained([PrepareSectionPublicationCandidates::class, PromoteHistoricAssets::class, CleanupTemporaryFiles::class]);
+        Bus::assertChained([PrepareSectionPublicationCandidates::class, SendCompletionNotification::class, PromoteHistoricAssets::class, CleanupTemporaryFiles::class]);
     }
 
     #[Test]

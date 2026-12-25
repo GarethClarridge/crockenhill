@@ -48,22 +48,29 @@ class AiServiceProvider extends ServiceProvider
         $this->app->alias(ClientContract::class, 'openai');
         $this->app->singleton(SermonAnalysisEvaluationTelemetry::class);
         $this->app->bind(SermonAnalysisInterface::class, function ($app): SermonAnalysisInterface {
-            $serviceType = config('media-processing.analysis.service', 'openai');
+            $serviceType = (string) config('media-processing.analysis.service', 'openai');
 
-            if ($serviceType === 'mock') {
-                return $app->make(MockSermonAnalysisService::class);
-            }
-
-            return $app->make(SermonAnalysisService::class);
+            // A blank setting has always meant OpenAI; only an unknown name is refused.
+            return match ($serviceType) {
+                'mock' => $app->make(MockSermonAnalysisService::class),
+                'openai', '' => $app->make(SermonAnalysisService::class),
+                default => throw new InvalidArgumentException(
+                    "Unknown sermon analysis service [{$serviceType}]; expected mock or openai."
+                ),
+            };
         });
 
         $this->app->bind(TranscriptionServiceInterface::class, function ($app): TranscriptionServiceInterface {
-            $serviceType = config('media-processing.transcription.service', 'openai');
+            $serviceType = (string) config('media-processing.transcription.service', 'openai');
 
+            // A blank setting has always meant OpenAI; only an unknown name is refused.
             return match ($serviceType) {
                 'mock' => $app->make(MockTranscriptionService::class),
                 'local' => $app->make(LocalWhisperTranscriptionService::class),
-                default => $app->make(AudioTranscriptionService::class),
+                'openai', '' => $app->make(AudioTranscriptionService::class),
+                default => throw new InvalidArgumentException(
+                    "Unknown transcription service [{$serviceType}]; expected mock, local or openai."
+                ),
             };
         });
 
