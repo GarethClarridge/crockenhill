@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Processing;
 
 use App\Actions\RedetectForCorpusRerun;
+use App\Console\Commands\CleanupOrphanedTempFiles;
 use App\Contracts\ProvidesSafeMessage;
 use App\Data\HistoricStagingContext;
 use App\Data\ProcessingResult;
@@ -22,7 +23,6 @@ use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\HistoricMedia\HistoricPassInFlightProbe;
 use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
-use App\Services\Media\Video\VideoStorageService;
 use Carbon\CarbonInterface;
 use Illuminate\Bus\Batch;
 use Illuminate\Support\Facades\Bus;
@@ -59,7 +59,6 @@ class ProcessingRunOrchestrator
         private readonly ProcessingPhaseRegistry $phaseRegistry,
         private readonly ProcessingPhaseResetService $phaseResetService,
         private readonly MediaProcessingRunTransitionService $processingRunTransitions,
-        private readonly VideoStorageService $videoStorageService,
         private readonly HistoricProcessingThroughput $historicProcessingThroughput,
         private readonly HistoricStagingContextRegistry $stagingContextRegistry,
     ) {}
@@ -917,8 +916,8 @@ class ProcessingRunOrchestrator
     /**
      * Terminate an active processing run.
      *
-     * Marks the run as cancelled and, for segmentation-style pipelines,
-     * triggers a cleanup of associated temporary files.
+     * Its files are kept, because a cancelled run can be retried and a job may
+     * still be reading them; {@see CleanupOrphanedTempFiles} removes them later.
      *
      * @param  MediaProcessingLog  $processingLog  The log record for the run to cancel
      * @return bool True if the cancellation transition was successful
@@ -929,20 +928,10 @@ class ProcessingRunOrchestrator
             return false;
         }
 
-        $cancelled = $this->processingRunTransitions->markAsCancelled(
+        return $this->processingRunTransitions->markAsCancelled(
             $processingLog,
             'Processing cancelled by user'
         );
-
-        if (! $cancelled) {
-            return false;
-        }
-
-        if ($processingLog->usesSegmentationPipeline()) {
-            $this->cleanupSegmentationFiles($processingLog->fresh() ?? $processingLog);
-        }
-
-        return true;
     }
 
     /**
@@ -1141,15 +1130,6 @@ class ProcessingRunOrchestrator
         }
 
         return $this->markForManualReview($processingLog, $reasonCode, $reasonMessage);
-    }
-
-    private function cleanupSegmentationFiles(MediaProcessingLog $processingLog): void
-    {
-        $tempFiles = $processingLog->temporaryFilePaths();
-
-        if ($tempFiles !== []) {
-            $this->videoStorageService->cleanupTemporaryFiles($tempFiles);
-        }
     }
 
     private function audioQueue(): string
