@@ -8,6 +8,7 @@ enum UploadState: string
 {
     case Idle = 'idle';
     case Uploading = 'uploading';
+    case AlreadyProcessed = 'already_processed';
     case Processing = 'processing';
     case Completed = 'completed';
     case Failed = 'failed';
@@ -31,7 +32,7 @@ enum UploadState: string
     {
         return match ($this) {
             self::Completed, self::Failed, self::Cancelled, self::ManualReview => true,
-            self::Idle, self::Uploading, self::Processing => false,
+            self::Idle, self::Uploading, self::AlreadyProcessed, self::Processing => false,
         };
     }
 }

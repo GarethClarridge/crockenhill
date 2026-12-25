@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -62,6 +63,10 @@ class MediaUpload extends Component
     public ?string $processingId = null;
 
     public ?string $tempFilePath = null;
+
+    /** The run that already has this file, while the page asks what to do about it. */
+    #[Locked]
+    public ?string $existingProcessingId = null;
 
     public UploadState $status = UploadState::Idle;
 
@@ -229,7 +234,39 @@ class MediaUpload extends Component
     public function startProcessing(): void
     {
         $this->authorizeAdmin();
+        $this->submitHeldFile();
+    }
 
+    /**
+     * The person has been told that this file has been processed, and wants it processed anyway.
+     */
+    public function processAgain(): void
+    {
+        $this->authorizeAdmin();
+
+        if ($this->status !== UploadState::AlreadyProcessed || $this->tempFilePath === null) {
+            return;
+        }
+
+        if (! Storage::disk('local')->exists($this->tempFilePath)) {
+            $this->resetProcessingState();
+            $this->handleUploadError('The file is no longer on the server. Please choose it again.');
+
+            return;
+        }
+
+        if ($this->refuseWhileImportIngressBlocked()) {
+            $this->discardHeldFile();
+
+            return;
+        }
+
+        $this->existingProcessingId = null;
+        $this->submitHeldFile(processAgain: true);
+    }
+
+    private function submitHeldFile(bool $processAgain = false): void
+    {
         if ($this->refuseWhileImportIngressBlocked()) {
             return;
         }
@@ -257,12 +294,22 @@ class MediaUpload extends Component
                 $this->mediaType,
                 $originalFile,
                 $this->fileModifiedDate,
-                $this->processingOptions(),
+                [...$this->processingOptions(), ...($processAgain ? ['process_again' => true] : [])],
                 $churchService instanceof ChurchService
                     ? $churchService->service
                     : SermonService::tryFrom($this->serviceOverride),
                 $churchService?->date->toDateString(),
             );
+
+            if ($result->existingRun) {
+                $this->existingProcessingId = $result->processingId;
+
+                if (! $this->isStillRunning($result->processingId)) {
+                    $this->status = UploadState::AlreadyProcessed;
+
+                    return;
+                }
+            }
 
             $this->processingId = $result->processingId;
 
@@ -297,7 +344,7 @@ class MediaUpload extends Component
             $this->status = UploadState::Failed;
             $this->statusMessageOverride = 'Processing failed: '.$exception->getMessage();
         } finally {
-            if (file_exists($fullTempPath)) {
+            if ($this->status !== UploadState::AlreadyProcessed && file_exists($fullTempPath)) {
                 try {
                     unlink($fullTempPath);
                 } catch (\Throwable $exception) {
@@ -313,8 +360,30 @@ class MediaUpload extends Component
     public function retryUpload(): void
     {
         $this->authorizeAdmin();
+
+        if ($this->status === UploadState::AlreadyProcessed) {
+            $this->discardHeldFile();
+        }
+
         $this->resetProcessingState();
         $this->resetUploadState();
+    }
+
+    private function discardHeldFile(): void
+    {
+        if ($this->tempFilePath !== null) {
+            Storage::disk('local')->delete($this->tempFilePath);
+        }
+
+        $this->tempFilePath = null;
+        $this->existingProcessingId = null;
+    }
+
+    private function isStillRunning(string $processingId): bool
+    {
+        $log = $this->findAccessibleProcessingLog($processingId);
+
+        return $log !== null && UploadState::fromProcessingStatus($log->status) === UploadState::Processing;
     }
 
     public function cancelProcessing(): void
@@ -415,6 +484,7 @@ class MediaUpload extends Component
         return match ($this->status) {
             UploadState::Idle => null,
             UploadState::Uploading => 'Uploading…',
+            UploadState::AlreadyProcessed => 'This file has already been processed.',
             UploadState::Processing => 'Processing is still running.',
             UploadState::Completed => 'Processing completed successfully!',
             UploadState::Failed => 'Processing failed',
@@ -440,6 +510,40 @@ class MediaUpload extends Component
         }
 
         return $this->runQuery->matchedServiceUrl($log);
+    }
+
+    /**
+     * What the page says about the run that already has the file it was given.
+     *
+     * @return array{filename: string, uploaded: string|null, service: string|null, waiting: bool, url: string|null}|null
+     */
+    private function existingRunDetails(): ?array
+    {
+        $log = $this->status === UploadState::AlreadyProcessed && $this->existingProcessingId !== null
+            ? $this->findAccessibleProcessingLog($this->existingProcessingId)
+            : null;
+
+        if ($log === null) {
+            return null;
+        }
+
+        $waiting = $log->status->isFailed();
+        $serviceUrl = $this->runQuery->matchedServiceUrl($log);
+
+        return [
+            'filename' => $log->original_filename,
+            'uploaded' => $log->created_at?->format('j F Y'),
+            'service' => $log->extracted_date !== null && $log->extracted_service !== null
+                ? $log->extracted_date->format('j F Y').', '.lcfirst($log->extracted_service->label())
+                : null,
+            'waiting' => $waiting,
+            'url' => match (true) {
+                $waiting && ($serviceUrl === null || $log->offersSermonSegmentConfirmation()) => route('admin.recordings.sermon-segment', $log->processing_id),
+                $serviceUrl !== null => $serviceUrl,
+                $log->sermon !== null => route('admin.sermons.edit', $log->sermon),
+                default => null,
+            },
+        ];
     }
 
     /**
@@ -519,6 +623,7 @@ class MediaUpload extends Component
     {
         $this->processingId = null;
         $this->tempFilePath = null;
+        $this->existingProcessingId = null;
         $this->status = UploadState::Idle;
         $this->currentStep = '';
         $this->progressPercentage = 0;
@@ -612,6 +717,7 @@ class MediaUpload extends Component
             'maxFileSizeBytes' => $mediaType ? $this->validation->maxFileSizeBytes($mediaType) : null,
             'acceptAttribute' => $mediaType ? $this->validation->acceptAttribute($mediaType) : '',
             'contextChurchService' => $this->contextChurchService(),
+            'existingRun' => $this->existingRunDetails(),
         ])->layout('layouts.admin', [
             'title' => 'Upload recording',
             'heading' => 'Upload recording',

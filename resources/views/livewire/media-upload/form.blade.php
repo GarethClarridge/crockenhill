@@ -263,8 +263,12 @@
             </x-card>
         @endif
 
+        @if($status === \App\Enums\UploadState::AlreadyProcessed && ! $this->importIngressBlocked)
+            @include('livewire.media-upload.already-processed')
+        @endif
+
         {{-- Processing Status --}}
-        @if(! in_array($status, [\App\Enums\UploadState::Idle, \App\Enums\UploadState::Uploading], true))
+        @if(! in_array($status, [\App\Enums\UploadState::Idle, \App\Enums\UploadState::Uploading, \App\Enums\UploadState::AlreadyProcessed], true))
             @include('livewire.media-upload.status')
         @endif
 
@@ -273,6 +277,7 @@
                 <div class="space-y-3 text-sm text-gray-600">
                     <p><strong>Audio only</strong> for a clean sermon recording, <strong>Sermon video</strong> for a pre-edited clip, <strong>Full livestream</strong> for the whole service.</p>
                     <p>Livestream filenames like <code class="rounded bg-gray-100 px-1">2026-02-22 AM.mp4</code> let the pipeline match the recording to its service automatically.</p>
+                    <p>If a file has been processed before, you are asked before it is processed again. Most older recordings can't be recognised this way.</p>
                     <p>You can leave this page once the upload finishes — processing continues in the background and progress is shown on the service page.</p>
                 </div>
             </x-card>

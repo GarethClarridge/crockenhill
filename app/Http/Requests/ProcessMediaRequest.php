@@ -69,6 +69,8 @@ class ProcessMediaRequest extends MediaProcessingRequest
                 Rule::enum(ProcessingIntent::class),
                 Rule::prohibitedIf($mediaType !== MediaType::Audio),
             ],
+            // "I know this file has been processed": without it, the earlier run is returned instead.
+            'process_again' => ['nullable', 'boolean'],
         ];
     }
 
