@@ -10,6 +10,7 @@ use App\Enums\SermonPublicationState;
 use App\Enums\SermonSourceType;
 use App\Enums\TalkType;
 use App\Jobs\CleanupTemporaryFiles;
+use App\Jobs\IdentifySpeaker;
 use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Jobs\PromoteHistoricAssets;
 use App\Jobs\SendCompletionNotification;
@@ -148,11 +149,8 @@ class SubmitToProcessingTest extends TestCase
 
         $log->refresh();
         $this->assertEquals($createdSermon->id, $log->sermon_id);
-        $this->assertEquals('transcription', $log->current_step);
-
-        Queue::assertPushed(StoreSermonVideo::class, function (StoreSermonVideo $job) use ($createdSermon): bool {
-            return $job->sermonId === $createdSermon->id;
-        });
+        $this->assertEquals('sermon_submitted', $log->current_step);
+        $this->assertStoresTheVideoNext($job);
     }
 
     /**
@@ -228,10 +226,10 @@ class SubmitToProcessingTest extends TestCase
         $this->assertSame($sermon->id, $log->sermon_id);
         $this->assertSame('sermons/audio/refreshed-audio.mp3', $sermon->audio_file_path);
         $this->assertSame($log->processing_id, $sermon->livestream_processing_id);
-        $this->assertSame('transcription', $log->current_step);
+        $this->assertSame('sermon_submitted', $log->current_step);
         $this->assertSame(1, Sermon::query()->where('livestream_processing_id', $log->processing_id)->count());
 
-        Queue::assertPushed(StoreSermonVideo::class);
+        $this->assertStoresTheVideoNext($job);
     }
 
     #[Test]
@@ -254,12 +252,14 @@ class SubmitToProcessingTest extends TestCase
         $mockCreationService = $this->createMock(SermonCreationService::class);
         $mockCreationService->expects($this->never())->method('createSermon');
 
-        (new SubmitToProcessing($log))->handle($mockCreationService);
+        $job = new SubmitToProcessing($log);
+        $job->handle($mockCreationService);
 
         $sermon->refresh();
         $this->assertSame('sermons/audio/service-recut.mp3', $sermon->audio_file_path);
         $this->assertSame(SermonSourceType::AudioService, $sermon->source_type);
-        Queue::assertNotPushed(StoreSermonVideo::class);
+        $this->assertSame([], $job->chained);
+        $this->assertSame('transcription', $log->refresh()->current_step);
         $this->assertSame(0, HistoricImportNestedJob::query()->count());
     }
 
@@ -423,7 +423,7 @@ class SubmitToProcessingTest extends TestCase
         $this->assertSame($log->processing_id, $sermon->livestream_processing_id);
         $this->assertSame(1, Sermon::query()->where('livestream_processing_id', $log->processing_id)->count());
 
-        Queue::assertPushed(StoreSermonVideo::class);
+        $this->assertStoresTheVideoNext($job);
     }
 
     #[Test]
@@ -450,7 +450,8 @@ class SubmitToProcessingTest extends TestCase
         Log::shouldReceive('info')->atLeast()->once();
         Log::shouldReceive('warning')->zeroOrMoreTimes();
 
-        (new SubmitToProcessing($log))->handle($mockCreationService);
+        $job = new SubmitToProcessing($log);
+        $job->handle($mockCreationService);
 
         $nested = HistoricImportNestedJob::query()->sole();
         $this->assertSame($operation->id, $nested->historic_import_operation_id);
@@ -460,7 +461,7 @@ class SubmitToProcessingTest extends TestCase
         $this->assertSame('queued', $nested->state);
         $this->assertSame(0, $nested->attempts);
         $this->assertNotNull($nested->dispatched_at);
-        Queue::assertPushed(StoreSermonVideo::class);
+        $this->assertStoresTheVideoNext($job);
     }
 
     #[Test]
@@ -492,5 +493,30 @@ class SubmitToProcessingTest extends TestCase
         $this->assertSame(SermonPublicationState::Quarantined, $sermon->publication_state);
         $this->assertSame('historic_staging', $sermon->asset_disk);
         $this->assertSame($operation->id, $sermon->historic_import_operation_id);
+    }
+
+    /** #1504: a chain queued by this release already stores the video next, so nothing is added. */
+    #[Test]
+    public function it_adds_no_second_storage_step_to_a_chain_that_has_one(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('sermons/audio/chained.mp3', 'fake-audio-content');
+        config(['media-processing.storage.sermon_disk' => 'public']);
+        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'sermon_id' => Sermon::factory()->create()->id,
+            'audio_file_path' => 'sermons/audio/chained.mp3',
+        ]);
+        $job = (new SubmitToProcessing($log))->chain([new StoreSermonVideo($log), new IdentifySpeaker($log)]);
+
+        $job->handle($this->createStub(SermonCreationService::class));
+
+        $this->assertCount(2, $job->chained);
+        Queue::assertNotPushed(StoreSermonVideo::class);
+    }
+
+    private function assertStoresTheVideoNext(SubmitToProcessing $job): void
+    {
+        $this->assertInstanceOf(StoreSermonVideo::class, unserialize($job->chained[0] ?? serialize(null)));
+        Queue::assertNotPushed(StoreSermonVideo::class);
     }
 }

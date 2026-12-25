@@ -16,13 +16,11 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Hold the historic pipeline at the media-output boundary until its detached
- * sermon video storage job has settled.
+ * Held historic chains until their detached sermon video storage job had settled.
  *
- * Storage remains detached from the serial chain so transcription can continue
- * while the potentially slow copy runs. This gate is only added to historic
- * chains and therefore makes quality, thumbnailing, promotion and cleanup
- * operation-owned without changing live livestream timing.
+ * Storage is now an ordinary step of the chain ({@see StoreSermonVideo}), so no new chain has this
+ * one. Chains queued before #1504 was deployed still name it, and a job cannot run without its class.
+ * Delete it, and its test, once every historic run queued before that release has finished.
  */
 class AwaitHistoricSermonVideoStorage implements ShouldQueue
 {

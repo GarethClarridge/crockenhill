@@ -11,22 +11,29 @@ use App\Enums\ProcessingStatus;
 use App\Enums\SermonService;
 use App\Enums\TalkType;
 use App\Jobs\AnalyzeSegments;
+use App\Jobs\TranscribeFullService;
+use App\Livewire\Admin\ChurchServices\ListHeldSermonRuns;
+use App\Mail\ManualReviewRequired;
 use App\Models\HistoricImportAlert;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Models\SermonProcessingStep;
+use App\Models\User;
 use App\Services\HistoricMedia\HistoricProcessingResultReadinessService;
 use App\Services\Media\Video\VideoSegmentationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
 use Mockery;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\CreatesHistoricImportOperations;
 use Tests\TestCase;
 
 /**
- * A source recording with no usable audio is a first-class, terminal
- * exclusion — not a failure. AnalyzeSegments must record the evidence,
+ * An uploaded recording with no usable audio is kept and held for the operator (#1504).
+ *
+ * A historic one is a first-class, terminal exclusion — not a failure. AnalyzeSegments must record the evidence,
  * skip TranscribeFullService and DetectServiceStructure (there is nothing
  * for them to read), and still release the run's staging bytes rather than
  * stranding them the way a thrown exception would.
@@ -46,6 +53,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
 
         $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
             'rms_log_path' => 'temp/rms.log',
+            'historic_import_operation_id' => $this->createHistoricImportOperation()->id,
             'source_file_path' => 'temp/source-silent.mp4',
             'sermon_start_time' => null,
             'sermon_end_time' => null,
@@ -94,12 +102,49 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
         Storage::disk('local')->assertMissing('temp/source-silent.mp4');
     }
 
+    /** #1504: it used to be deleted, and the run listed as finished, with nobody told. */
+    #[Test]
+    public function an_uploaded_silent_recording_is_kept_and_held_and_the_operator_is_told_once(): void
+    {
+        Mail::fake();
+        Storage::fake('local');
+        Storage::disk('local')->put('livestream/temp/silent.mp4', 'silent recording');
+        $processingLog = MediaProcessingLog::factory()->livestream()->processing()->create([
+            'rms_log_path' => 'temp/rms.log',
+            'source_file_path' => 'livestream/temp/silent.mp4',
+        ]);
+        $job = (new AnalyzeSegments($processingLog))->chain([new TranscribeFullService($processingLog)]);
+
+        $job->handle($this->silentAnalysis());
+
+        $processingLog->refresh();
+        Storage::disk('local')->assertExists('livestream/temp/silent.mp4');
+        $this->assertSame(ProcessingStatus::Failed, $processingLog->status);
+        $this->assertStringContainsString('silent from start to end', (string) $processingLog->error_message);
+        $this->assertSame([], $job->chained);
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(ManualReviewRequired::class);
+
+        $this->actingAs(User::factory()->admin()->create());
+        Livewire::test(ListHeldSermonRuns::class)
+            ->assertSee('Silent recording')
+            ->assertSee('silent from start to end');
+
+        // Nothing can be cut from it, so the hold keeps it no longer than a failed run's recording.
+        $this->artisan('media:cleanup-temp-files')->assertSuccessful();
+        Storage::disk('local')->assertExists('livestream/temp/silent.mp4');
+        $this->travel(15)->days();
+        $this->artisan('media:cleanup-temp-files')->assertSuccessful();
+        Storage::disk('local')->assertMissing('livestream/temp/silent.mp4');
+    }
+
     #[Test]
     public function a_service_recorded_in_parts_names_every_part_in_its_silence_evidence(): void
     {
         Storage::fake('local');
         $processingLog = MediaProcessingLog::factory()->audio()->processing()->create([
             'processing_intent' => ProcessingIntent::WholeService,
+            'historic_import_operation_id' => $this->createHistoricImportOperation()->id,
             'rms_log_path' => 'temp/rms.log',
         ]);
         $map = new ServiceSourceMap([
@@ -254,6 +299,7 @@ class AnalyzeSegmentsSilentSourceExclusionTest extends TestCase
         Storage::fake('local');
         $processingLog = MediaProcessingLog::factory()->audio()->processing()->create([
             'processing_intent' => ProcessingIntent::WholeService,
+            'historic_import_operation_id' => $this->createHistoricImportOperation()->id,
             'rms_log_path' => 'temp/rms.log',
             'extracted_date' => '2009-06-21',
             'extracted_service' => SermonService::Evening,

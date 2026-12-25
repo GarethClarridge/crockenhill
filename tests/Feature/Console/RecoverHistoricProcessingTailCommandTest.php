@@ -6,10 +6,10 @@ namespace Tests\Feature\Console;
 
 use App\Enums\ProcessingStatus;
 use App\Jobs\AnalyzeSegments;
-use App\Jobs\AwaitHistoricSermonVideoStorage;
 use App\Jobs\CleanupTemporaryFiles;
 use App\Jobs\ProcessTranscriptWithAI;
 use App\Jobs\PromoteHistoricAssets;
+use App\Jobs\StoreSermonVideo;
 use App\Models\HistoricImportOperation;
 use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricStagingGuard;
@@ -68,7 +68,7 @@ class RecoverHistoricProcessingTailCommandTest extends TestCase
             ->assertSuccessful();
 
         Bus::assertChained([
-            AwaitHistoricSermonVideoStorage::class,
+            StoreSermonVideo::class,
             PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,
         ]);
@@ -96,7 +96,7 @@ class RecoverHistoricProcessingTailCommandTest extends TestCase
         ])->assertSuccessful();
 
         Bus::assertChained([PromoteHistoricAssets::class, CleanupTemporaryFiles::class]);
-        Bus::assertNotDispatched(AwaitHistoricSermonVideoStorage::class);
+        Bus::assertNotDispatched(StoreSermonVideo::class);
     }
 
     #[Test]
@@ -123,7 +123,7 @@ class RecoverHistoricProcessingTailCommandTest extends TestCase
             $operation->operation_id,
             data_get($processingLog->processing_metadata?->toArray(), 'historic_tail_recovery.operation_id'),
         );
-        self::assertCount(1, Bus::dispatched(AwaitHistoricSermonVideoStorage::class));
+        self::assertCount(1, Bus::dispatched(StoreSermonVideo::class));
     }
 
     #[Test]
@@ -274,7 +274,7 @@ class RecoverHistoricProcessingTailCommandTest extends TestCase
             ->assertSuccessful();
 
         Bus::assertChained([
-            AwaitHistoricSermonVideoStorage::class,
+            StoreSermonVideo::class,
             PromoteHistoricAssets::class,
             CleanupTemporaryFiles::class,
         ]);

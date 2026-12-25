@@ -9,6 +9,8 @@ use App\Models\MediaProcessingLog;
 use App\Services\HistoricMedia\HistoricReviewSourceReclaimer;
 use App\Services\Media\Thumbnail\ThumbnailGenerationService;
 use App\Services\Media\Video\VideoExtractionService;
+use App\Services\Media\Video\VideoStorageService;
+use App\Support\Path;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
@@ -33,7 +35,7 @@ class CleanupOrphanedTempFiles extends Command
     /**
      * Execute the console command.
      */
-    public function handle(HistoricReviewSourceReclaimer $historicReviewSourceReclaimer): int
+    public function handle(HistoricReviewSourceReclaimer $historicReviewSourceReclaimer, VideoStorageService $videoStorage): int
     {
         if (config('media-processing.processing.pause_temporary_file_cleanup')) {
             $this->warn('Temporary file cleanup is paused (MEDIA_PAUSE_TEMP_FILE_CLEANUP); nothing was deleted.');
@@ -122,6 +124,12 @@ class CleanupOrphanedTempFiles extends Command
         $totalSize += $size;
 
         $this->info('');
+        $this->info('Removing the recordings of runs that failed or were cancelled too long ago...');
+        [$deleted, $size] = $this->removeExpiredRecordings($videoStorage, $dryRun, $protectedPaths);
+        $totalDeleted += $deleted;
+        $totalSize += $size;
+
+        $this->info('');
         $this->info('Reclaiming resolved historic review sources...');
         $historicReviewSources = $historicReviewSourceReclaimer->sweep($dryRun);
         $totalDeleted += $historicReviewSources['deleted'];
@@ -177,7 +185,8 @@ class CleanupOrphanedTempFiles extends Command
 
     /**
      * Build a set of file paths that must not be deleted because they are
-     * referenced by active processing logs or any unresolved review obligation.
+     * referenced by active processing logs, by a run that stopped recently enough
+     * to be retried, or by any unresolved review obligation.
      *
      * @return array<string, true>
      */
@@ -185,22 +194,95 @@ class CleanupOrphanedTempFiles extends Command
     {
         /** @var array<string, true> $paths */
         $paths = MediaProcessingLog::query()
-            ->where(function (Builder $query): void {
-                $query->whereIn('status', [
-                    ProcessingStatus::Pending->value,
-                    ProcessingStatus::Started->value,
-                    ProcessingStatus::Processing->value,
-                ])->orWhere(function (Builder $query): void {
-                    $query->withUnresolvedReviewObligation();
-                });
-            })
+            ->withUnresolvedReviewObligation()
             ->whereNotNull('source_file_path')
             ->pluck('source_file_path')
             ->filter()
             ->mapWithKeys(fn (string $path): array => [$path => true])
             ->all();
 
+        // A retry can resume partway and read any of the run's working files, not only its recording.
+        $retryable = MediaProcessingLog::query()
+            ->where(function (Builder $query): void {
+                $query->whereIn('status', [
+                    ProcessingStatus::Pending->value,
+                    ProcessingStatus::Started->value,
+                    ProcessingStatus::Processing->value,
+                ])->orWhere(fn (Builder $query): Builder => $this->stoppedRuns($query, '>='));
+            })
+            ->lazyById(100);
+
+        foreach ($retryable as $run) {
+            $paths += array_fill_keys($run->temporaryFilePaths(), true);
+        }
+
         return $paths;
+    }
+
+    /**
+     * Failed and cancelled runs that stopped before or since the retention cutoff. A hold and an
+     * audio or direct video failure record no finish time, so their last change stands in for it.
+     *
+     * @param  Builder<MediaProcessingLog>  $query
+     * @param  '>='|'<'  $operator
+     * @return Builder<MediaProcessingLog>
+     */
+    private function stoppedRuns(Builder $query, string $operator): Builder
+    {
+        return $query
+            ->whereIn('status', [ProcessingStatus::Failed->value, ProcessingStatus::Cancelled->value])
+            ->whereRaw("COALESCE(completed_at, updated_at) {$operator} ?", [
+                now()->subDays((int) config('media-processing.processing.failed_recording_retention_days')),
+            ]);
+    }
+
+    /**
+     * Remove what a stopped service run kept for a retry, once that is no longer likely. It works from
+     * the runs, because their files can lie outside the directories swept above. Historic sources have
+     * their own custody rules ({@see HistoricReviewSourceReclaimer}).
+     *
+     * @param  array<string, true>  $protectedPaths
+     * @return array{0: int, 1: int} [files_deleted, total_size_bytes]
+     */
+    private function removeExpiredRecordings(VideoStorageService $videoStorage, bool $dryRun, array $protectedPaths): array
+    {
+        $disk = Storage::disk((string) config('media-processing.storage.temp_disk', 'local'));
+        $deletedCount = 0;
+        $totalSize = 0;
+
+        /** @return Builder<MediaProcessingLog> */
+        $expired = fn (): Builder => $this->stoppedRuns(MediaProcessingLog::query(), '<')
+            ->segmentationPipeline()
+            ->whereNull('historic_import_operation_id')
+            ->whereNull('processing_metadata->historic_import->job_key')
+            ->whereNotIn('id', MediaProcessingLog::query()->withUnresolvedReviewObligation()->select('id'));
+
+        foreach ($expired()->pluck('id') as $id) {
+            // Read again here: a retry may have started since the list was made.
+            $run = $expired()->whereKey($id)->first();
+
+            foreach ($run?->temporaryFilePaths() ?? [] as $path) {
+                if (isset($protectedPaths[$path]) || Path::isUnsafe($path) || ! $disk->exists($path)) {
+                    continue;
+                }
+
+                $size = $disk->size($path);
+                $totalSize += $size;
+                $display = Number::fileSize($size, precision: 2);
+
+                if ($dryRun) {
+                    $this->line("  [DRY RUN] Would delete: {$path} ({$display})");
+
+                    continue;
+                }
+
+                $videoStorage->cleanupTemporaryFiles([$path]);
+                $deletedCount++;
+                $this->line("  Deleted: {$path} ({$display})");
+            }
+        }
+
+        return [$deletedCount, $totalSize];
     }
 
     /**
