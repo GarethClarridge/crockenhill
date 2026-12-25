@@ -83,19 +83,26 @@ class ServiceRecordingsQuery
             ->where('service', $service->service)
             ->where('content_type', TalkType::Sermon)
             ->orderBy('id')
-            ->get(['id', 'title', 'livestream_processing_id']);
+            ->get(['id', 'title', 'livestream_processing_id', 'audio_file_path', 'video_file_path']);
     }
 
     /**
-     * A sermon from a video or a whole service names its run. One from a sound file does not, so it is the last
-     * run to finish making it. A run that finished without replacing the sermon can only have been a video.
+     * A sermon cut from a whole service names its run. Any other holds a file that its run holds too, whether or
+     * not that run finished. An old one whose files have moved is taken to come from the last run to make it.
      */
     private function sermonRunId(Sermon $sermon): ?int
     {
-        $runs = MediaProcessingLog::query();
+        if (filled($sermon->livestream_processing_id)) {
+            return MediaProcessingLog::query()->where('processing_id', $sermon->livestream_processing_id)->value('id');
+        }
 
-        return filled($sermon->livestream_processing_id)
-            ? $runs->where('processing_id', $sermon->livestream_processing_id)->value('id')
-            : $runs->where('sermon_id', $sermon->id)->completed()->latest('id')->value('id');
+        $runs = MediaProcessingLog::query()->where('sermon_id', $sermon->id)->latest('id')
+            ->get(['id', 'source_file_path', 'audio_file_path', 'video_file_path']);
+        $files = array_filter([$sermon->audio_file_path, $sermon->video_file_path]);
+
+        return ($runs->first(fn (MediaProcessingLog $run): bool => array_intersect(
+            $files,
+            array_filter([$run->source_file_path, $run->audio_file_path, $run->video_file_path]),
+        ) !== []) ?? $runs->first())?->id;
     }
 }

@@ -191,9 +191,9 @@ class ShowChurchServiceTest extends TestCase
         $page->assertDontSee('Recordings used');
 
         $identity = ['extracted_date' => '2026-06-07', 'extracted_service' => SermonService::Morning];
-        $sermon = Sermon::factory()->create(['date' => '2026-06-07', 'service' => SermonService::Morning, 'title' => 'Living Water']);
+        $sermon = Sermon::factory()->create(['date' => '2026-06-07', 'service' => SermonService::Morning, 'title' => 'Living Water', 'audio_file_path' => 'sermons/second.mp3']);
         MediaProcessingLog::factory()->audio()->completed()->create([...$identity, 'original_filename' => 'first.mp3', 'sermon_id' => $sermon->id]);
-        MediaProcessingLog::factory()->audio()->completed()->create([...$identity, 'original_filename' => 'second.mp3', 'sermon_id' => $sermon->id]);
+        MediaProcessingLog::factory()->audio()->completed()->create([...$identity, 'original_filename' => 'second.mp3', 'sermon_id' => $sermon->id, 'source_file_path' => $sermon->audio_file_path]);
         MediaProcessingLog::factory()->audio()->failed()->create([...$identity, 'original_filename' => 'failed.mp3', 'sermon_id' => $sermon->id]);
 
         $used = fn (): array => collect(app(ServiceRecordingsQuery::class)->forService($service->fresh()))
@@ -206,6 +206,11 @@ class ShowChurchServiceTest extends TestCase
             'whole-service.mp4' => '2 songs',
         ], $used());
         $page->call('$refresh')->assertSeeInOrder(['Recordings used', 'Living Water', 'second.mp3', 'whole-service.mp4']);
+
+        MediaProcessingLog::query()->where('original_filename', 'failed.mp3')->update(['source_file_path' => 'sermons/replacement.mp3']);
+        $sermon->update(['audio_file_path' => 'sermons/replacement.mp3']);
+        $this->assertSame('The sermon “Living Water”', $used()['failed.mp3'], 'It failed after its sound had replaced the sermon’s.');
+        $this->assertSame('Not used for the sermon or songs', $used()['second.mp3']);
 
         $sermon->update(['livestream_processing_id' => $songs->processing_id]);
         $this->assertSame('The sermon “Living Water” · 2 songs', $used()['whole-service.mp4']);
