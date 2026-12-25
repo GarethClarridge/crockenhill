@@ -40,17 +40,12 @@ class ListSermonsTest extends TestCase
     }
 
     #[Test]
-    public function recording_actions_use_the_add_page_when_service_tracking_is_enabled(): void
+    public function recording_actions_use_the_add_page(): void
     {
         $this->actingAs($this->admin);
 
         Livewire::test(ListSermons::class)
             ->assertSeeHtml(route('admin.services.add', ['intent' => 'recording']));
-
-        config(['service-tracking.enabled' => false]);
-
-        Livewire::test(ListSermons::class)
-            ->assertSeeHtml(route('admin.services.upload-recording'));
     }
 
     // -------------------------------------------------------------------------

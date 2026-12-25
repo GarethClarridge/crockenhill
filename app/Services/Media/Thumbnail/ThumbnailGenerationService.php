@@ -117,10 +117,6 @@ class ThumbnailGenerationService
         $tempVideoPath = null;
 
         try {
-            if (! config('thumbnail-generation.enabled')) {
-                return ThumbnailResult::skipped('Thumbnail generation is disabled');
-            }
-
             if (! $this->videoThumbnailAllowed($sermon)) {
                 return ThumbnailResult::skipped('Video quality verdict does not allow public thumbnail generation');
             }
@@ -874,9 +870,7 @@ class ThumbnailGenerationService
     private function cleanupTempFile(string $tempPath): void
     {
         try {
-            if (config('thumbnail-generation.processing.cleanup_temp_files')) {
-                Storage::disk($this->tempDisk)->delete($tempPath);
-            }
+            Storage::disk($this->tempDisk)->delete($tempPath);
         } catch (\Throwable $e) {
             Log::warning('Failed to cleanup temp file', [
                 'temp_path' => $tempPath,

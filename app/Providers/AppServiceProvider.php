@@ -155,10 +155,9 @@ class AppServiceProvider extends ServiceProvider
         // there only for the middleware it is told about, and of ours it knows only `auth`.
         Livewire::addPersistentMiddleware([EnsureEmailIsVerified::class, EnsureUserIsAdmin::class]);
 
-        if (config('thumbnail-generation.enabled') && ! extension_loaded('gd')) {
+        if (! extension_loaded('gd')) {
             throw new RuntimeException(
-                'Thumbnail generation requires the GD PHP extension. '.
-                'Install php-gd or disable thumbnail generation via THUMBNAIL_GENERATION_ENABLED=false.'
+                'Thumbnail generation requires the GD PHP extension. Install php-gd.'
             );
         }
 

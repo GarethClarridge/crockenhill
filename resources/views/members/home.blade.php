@@ -45,7 +45,6 @@
             </h2>
           </div>
           <div class="p-4 grid grid-cols-2 gap-2">
-            @if($serviceTrackingEnabled ?? true)
             <x-button link="{{ route('admin.services.index') }}" icon="queue-list" iconStyle="solid">
               Services
             </x-button>
@@ -62,23 +61,14 @@
               </span>
               @endif
             </x-button>
-            @else
-            {{-- Recording upload is gated only by the Sermon create Gate, so it
-                 stays reachable when service tracking is switched off. --}}
-            <x-button link="{{ route('admin.services.upload-recording') }}" icon="arrow-up-tray" iconStyle="solid">
-              Upload sermon
-            </x-button>
-            @endif
 
             <x-button link="{{ route('admin.sermons.index') }}" icon="pencil-square" iconStyle="solid">
               Manage sermons
             </x-button>
 
-            @if($serviceTrackingEnabled ?? true)
             <x-button link="{{ route('admin.services.songs.index') }}" icon="musical-note" iconStyle="solid">
               Song catalogue
             </x-button>
-            @endif
           </div>
         </div>
         @endif

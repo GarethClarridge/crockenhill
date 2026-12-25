@@ -32,7 +32,6 @@ class EvidenceReviewTest extends TestCase
     {
         parent::setUp();
 
-        config(['service-tracking.enabled' => true]);
         $this->admin = User::factory()->create(['is_admin' => true]);
     }
 

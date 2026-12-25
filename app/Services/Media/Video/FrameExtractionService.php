@@ -214,8 +214,6 @@ class FrameExtractionService
             return;
         }
 
-        if (config('thumbnail-generation.processing.cleanup_temp_files')) {
-            $this->storageHelper->cleanupTempFile($tempVideoPath);
-        }
+        $this->storageHelper->cleanupTempFile($tempVideoPath);
     }
 }

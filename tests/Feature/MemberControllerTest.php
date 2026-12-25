@@ -124,29 +124,6 @@ class MemberControllerTest extends TestCase
     }
 
     #[Test]
-    public function members_home_hides_service_buttons_but_keeps_uploads_when_service_tracking_is_disabled(): void
-    {
-        config(['service-tracking.enabled' => false]);
-
-        $admin = User::factory()->admin()->create([
-            'email_verified_at' => now(),
-        ]);
-
-        $this->actingAs($admin);
-        $response = $this->get(route('members.home'));
-
-        $response->assertOk();
-        $response->assertDontSeeText('Needs attention');
-        // Exact-URL check: the upload button's /admin/services/upload-recording
-        // URL shares this prefix but is gated by the Sermon create Gate, not
-        // service tracking, so it must stay.
-        $response->assertDontSee(route('admin.services.index').'"', false);
-        $response->assertSeeText('Upload sermon');
-        $response->assertSee(route('admin.services.upload-recording'));
-        $response->assertSeeText('Manage sermons');
-    }
-
-    #[Test]
     public function admin_dashboard_route_requires_authentication(): void
     {
         $response = $this->get(route('admin.dashboard'));
