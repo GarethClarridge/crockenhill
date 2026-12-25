@@ -23,6 +23,7 @@ use App\Services\ChurchService\Structure\EnsembleReviewGate;
 use App\Services\HistoricMedia\HistoricPassInFlightProbe;
 use App\Services\HistoricMedia\HistoricProcessingThroughput;
 use App\Services\HistoricMedia\HistoricStagingContextRegistry;
+use App\Services\Sermon\PublicSermonProtection;
 use Carbon\CarbonInterface;
 use Illuminate\Bus\Batch;
 use Illuminate\Support\Facades\Bus;
@@ -84,6 +85,10 @@ class ProcessingRunOrchestrator
      */
     public function start(MediaProcessingLog $processingLog, bool $resuming = false): void
     {
+        if (app(PublicSermonProtection::class)->hold($processingLog)) {
+            return;
+        }
+
         try {
             match ($processingLog->processingPipelineProfile()) {
                 'audio' => $this->dispatchChain(
@@ -641,6 +646,7 @@ class ProcessingRunOrchestrator
                 // The store step refuses to overwrite a published video unless the run
                 // says it is deliberately re-cutting one.
                 $processingLog->markAsReExtraction($corpusRerun);
+                app(PublicSermonProtection::class)->allowOnRequest($processingLog);
 
                 return $this->retryWithChainFromPlan($processingLog, $plan);
             });
@@ -732,6 +738,31 @@ class ProcessingRunOrchestrator
                 errorCode: 'PROCESSING_NOT_FAILED'
             );
         }
+
+        // A retry never answers whether a public sermon is replaced: a script can ask for one.
+        $protection = app(PublicSermonProtection::class);
+        $held = PublicSermonProtection::isHeldForChoice($processingLog);
+        $restart = $held || $protection->reopen($processingLog);
+
+        if ($protection->awaitingChoice($processingLog)->isNotEmpty()) {
+            if (! $held) {
+                $this->processingRunTransitions->resetForRetry($processingLog);
+                $protection->hold($processingLog);
+            }
+
+            return ProcessingResult::failure(
+                processingId: $processingLog->processing_id,
+                message: 'Nothing has been processed. This service already has a sermon from another recording. Choose which recording to use: '
+                    .route('admin.recordings.sermon-segment', $processingLog->processing_id),
+                errorCode: 'SERMON_CHOICE_REQUIRED'
+            );
+        }
+
+        if ($restart) {
+            return $this->restartHeldRun($processingLog);
+        }
+
+        $protection->resumeFromSermon($processingLog);
 
         /** @var RetryPlan $retryPlan */
         $retryPlan = $this->phaseRegistry->retryPlanFor($processingLog);
@@ -928,10 +959,17 @@ class ProcessingRunOrchestrator
             return false;
         }
 
-        return $this->processingRunTransitions->markAsCancelled(
+        $alreadyCancelled = $processingLog->isCancelled();
+        $cancelled = $this->processingRunTransitions->markAsCancelled(
             $processingLog,
             'Processing cancelled by user'
         );
+
+        if (! $alreadyCancelled) {
+            app(PublicSermonProtection::class)->giveBack($processingLog, stepMayBeRunning: true);
+        }
+
+        return $cancelled;
     }
 
     /**
@@ -1081,6 +1119,15 @@ class ProcessingRunOrchestrator
         $this->phaseResetService->resetForRetry($processingLog, $retryPlan);
 
         return $this->retryWithChain($processingLog, $pipeline, $jobOffset, $detectionOnly);
+    }
+
+    /**
+     * Start a run again from the beginning, keeping what an earlier attempt left that can be used.
+     * A run held for {@see PublicSermonProtection} has usually done nothing yet, whatever its kind.
+     */
+    public function restartHeldRun(MediaProcessingLog $processingLog): ProcessingResult
+    {
+        return $this->restartLivestream($processingLog);
     }
 
     private function restartLivestream(MediaProcessingLog $processingLog): ProcessingResult

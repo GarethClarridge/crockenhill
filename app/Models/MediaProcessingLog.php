@@ -140,6 +140,9 @@ class MediaProcessingLog extends Model
      */
     public const EXCLUSION_REASON_SOURCE_AUDIO_SILENT = 'source_audio_silent';
 
+    /** Held until a person chooses whether the recording replaces the sermon its service already has (#1514). */
+    public const REVIEW_REASON_SERMON_REPLACEMENT = 'sermon_replacement_choice';
+
     /**
      * The source recording holds no sermon at all — it captured a different part
      * of the service, or too little of it. Unlike a silent source this cannot be
@@ -502,7 +505,7 @@ class MediaProcessingLog extends Model
      */
     public function scopeWithUnresolvedReviewObligation(Builder $query): Builder
     {
-        return $query->whereNull('superseded_at')->where(function (Builder $query): void {
+        return $query->where(self::notSupersededUnlessAskingToReplace(...))->where(function (Builder $query): void {
             $query
                 ->whereHas('serviceSections', function (Builder $query): void {
                     $query
@@ -558,13 +561,26 @@ class MediaProcessingLog extends Model
     }
 
     /**
+     * A run waiting to replace its service's sermon gives way to the recording in use, but still has to be answered.
+     *
+     * @param  Builder<MediaProcessingLog>  $query
+     */
+    private static function notSupersededUnlessAskingToReplace(Builder $query): void
+    {
+        $query->whereNull('superseded_at')
+            ->orWhere(fn (Builder $query): Builder => $query
+                ->where('status', ProcessingStatus::Failed->value)
+                ->where('processing_metadata->manual_review->reason_code', self::REVIEW_REASON_SERMON_REPLACEMENT));
+    }
+
+    /**
      * @param  Builder<MediaProcessingLog>  $query
      * @return Builder<MediaProcessingLog>
      */
     public function scopeAwaitingManualSermonReview(Builder $query): Builder
     {
         return $query
-            ->whereNull('superseded_at')
+            ->where(self::notSupersededUnlessAskingToReplace(...))
             // An excluded run is terminal: its hold is settled by the exclusion (plan §4.8, F2).
             ->whereNull('processing_metadata->exclusion->reason')
             ->where('status', ProcessingStatus::Failed->value)

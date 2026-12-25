@@ -77,6 +77,11 @@ final readonly class SermonCreationOptions
         public ?float $audioDuration = null,
     ) {}
 
+    public function withoutVideo(): self
+    {
+        return new self(...[...get_object_vars($this), 'videoFilePath' => null]);
+    }
+
     /**
      * Curated facts describe the service's sermon, so they must not be applied
      * to a children's talk extracted from the same recording.

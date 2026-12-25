@@ -15,6 +15,7 @@ use App\Services\Processing\MediaProcessingRunTransitionService;
 use App\Services\Processing\ProcessingRunOrchestrator;
 use App\Services\Processing\RequiredMediaOutputs;
 use App\Services\Sermon\BetterSermonRecording;
+use App\Services\Sermon\PublicSermonProtection;
 use App\Services\Sermon\SermonCreationService;
 use App\Traits\ChecksCancellation;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -55,7 +56,17 @@ class SubmitToProcessing implements ShouldQueue
                 'audio_path' => $this->processingLog->audio_file_path,
             ]);
 
-            if ($this->concludeWithoutSermon() || $this->concludeWithAdoptedSermon()) {
+            if ($this->concludeWithoutSermon()) {
+                return;
+            }
+
+            if (app(PublicSermonProtection::class)->hold($this->processingLog)) {
+                $this->chained = [];
+
+                return;
+            }
+
+            if ($this->concludeWithAdoptedSermon()) {
                 return;
             }
 

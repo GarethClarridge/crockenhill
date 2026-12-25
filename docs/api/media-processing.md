@@ -26,8 +26,9 @@ Multipart body: `file` (required). Video uploads may also send `auto_trim` (bool
 
 A file is recognised by its SHA-256. If a run that is under way, completed or waiting for review
 already has it, nothing is started: the `202` names that run and carries `existing_run: true`. Send
-`process_again` (bool) to process the file anyway. Runs with no stored `file_hash`, which is most
-older ones, are not recognised.
+`process_again` (bool) to process the file anyway. It does not choose to replace a public sermon: if
+the service already has one from another recording, the run waits for a person to choose. Runs with no
+stored `file_hash`, which is most older ones, are not recognised.
 
 Validation limits (from `config/media-processing.php`):
 
@@ -58,7 +59,8 @@ POST   /api/media/processing/{processingId}/confirm-segment   throttle: api
   status snapshot changes; closes on a terminal status (`completed` / `failed` / `cancelled`) or
   after one hour (`config/media-processing.php` → `sse`).
 - **cancel** — `200` on success, `400` if the run cannot be cancelled.
-- **retry** — re-runs a failed run; `202` on success, `422` otherwise.
+- **retry** — re-runs a failed run; `202` on success, `422` otherwise. It never chooses to replace a
+  public sermon: a run that would do so waits, and the `422` names the page where a person chooses.
 - **confirm-segment** — body `segment_id` (int). Resolves a livestream run parked in manual
   review (status `Failed` + current step `manual_review_required`) by confirming which detected
   segment is the sermon; resumes processing and returns `202`.
