@@ -245,11 +245,10 @@ Owned by WP1. Do not create a second lockfile PR from this section.
 
 ## WP3 — PHPUnit mock-notice sweep (F4.2)
 
-> **Status (2026-12-25, #1428):** 195 tests gave the notice; 19 still do, in two files. No opt-out
-> attribute was used. `tests/Feature/Api/MediaUploadTest.php` (8) waits for the upload work in
-> progress. `tests/Feature/Services/LegacySermonImporterTest.php` (11) is on the do-not-invest list
-> and goes when the importer does. After both, `failOnPhpunitNotice="true"` in `phpunit.xml` would
-> make the suite fail on a new one.
+> **Status (2026-12-25, #1428):** 195 tests gave the notice; 11 still do, all in
+> `tests/Feature/Services/LegacySermonImporterTest.php`, which is on the do-not-invest list and goes
+> when the importer does. No opt-out attribute was used. After that, `failOnPhpunitNotice="true"` in
+> `phpunit.xml` would make the suite fail on a new one.
 
 124 PHPUnit 13 "mock without expectations" notices. Enumerate per directory (compact mode hides
 them): `vendor/bin/sail php vendor/bin/phpunit tests/<dir> --display-all-issues --no-progress`

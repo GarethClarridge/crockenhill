@@ -150,7 +150,7 @@ class MediaUploadTest extends TestCase
     {
         $mockResult = ProcessingResult::failure('proc-1', 'Transcription error', 'ERR_TRANSCRIPTION');
 
-        $mock = $this->createMock(UnifiedMediaProcessor::class);
+        $mock = $this->createStub(UnifiedMediaProcessor::class);
         $mock->method('process')->willReturn($mockResult);
         $this->app->instance(UnifiedMediaProcessor::class, $mock);
 
@@ -173,7 +173,7 @@ class MediaUploadTest extends TestCase
         $processingId = 'aaaaaaaa-0000-0000-0000-000000000099';
 
         $mock = $this->createMock(UnifiedMediaProcessor::class);
-        $mock->method('getStatus')
+        $mock->expects($this->once())->method('getStatus')
             ->willReturn(StandardProcessingResponse::notFound($processingId));
         $this->app->instance(UnifiedMediaProcessor::class, $mock);
 
@@ -190,7 +190,7 @@ class MediaUploadTest extends TestCase
         $processingId = 'aaaaaaaa-0000-0000-0000-000000000002';
 
         $mock = $this->createMock(UnifiedMediaProcessor::class);
-        $mock->method('getStatus')
+        $mock->expects($this->once())->method('getStatus')
             ->willReturn(StandardProcessingResponse::found(
                 processingId: $processingId,
                 status: 'processing',
@@ -227,7 +227,7 @@ class MediaUploadTest extends TestCase
         $processingId = 'aaaaaaaa-0000-0000-0000-000000000003';
 
         $mock = $this->createMock(UnifiedMediaProcessor::class);
-        $mock->method('cancel')->willReturn(['success' => true, 'message' => 'Cancelled']);
+        $mock->expects($this->once())->method('cancel')->with($processingId)->willReturn(['success' => true, 'message' => 'Cancelled']);
         $this->app->instance(UnifiedMediaProcessor::class, $mock);
 
         $token = $this->tokenFor($this->admin);
@@ -243,7 +243,7 @@ class MediaUploadTest extends TestCase
     {
         $processingId = 'aaaaaaaa-0000-0000-0000-000000000004';
 
-        $mock = $this->createMock(UnifiedMediaProcessor::class);
+        $mock = $this->createStub(UnifiedMediaProcessor::class);
         $mock->method('cancel')->willReturn(['success' => false, 'message' => 'Processing ID not found']);
         $this->app->instance(UnifiedMediaProcessor::class, $mock);
 
@@ -276,7 +276,7 @@ class MediaUploadTest extends TestCase
         $mockResult = ProcessingResult::success($processingId, 'Retry initiated');
 
         $mock = $this->createMock(UnifiedMediaProcessor::class);
-        $mock->method('retry')->willReturn($mockResult);
+        $mock->expects($this->once())->method('retry')->with($processingId)->willReturn($mockResult);
         $this->app->instance(UnifiedMediaProcessor::class, $mock);
 
         $token = $this->tokenFor($this->admin);
@@ -293,7 +293,7 @@ class MediaUploadTest extends TestCase
         $processingId = 'aaaaaaaa-0000-0000-0000-000000000006';
         $mockResult = ProcessingResult::failure($processingId, 'Processing ID not found', 'NOT_FOUND');
 
-        $mock = $this->createMock(UnifiedMediaProcessor::class);
+        $mock = $this->createStub(UnifiedMediaProcessor::class);
         $mock->method('retry')->willReturn($mockResult);
         $this->app->instance(UnifiedMediaProcessor::class, $mock);
 
@@ -340,7 +340,7 @@ class MediaUploadTest extends TestCase
     #[Test]
     public function it_returns_500_when_processor_throws_an_exception(): void
     {
-        $mock = $this->createMock(UnifiedMediaProcessor::class);
+        $mock = $this->createStub(UnifiedMediaProcessor::class);
         $mock->method('process')->willThrowException(new \RuntimeException('Unexpected failure'));
         $this->app->instance(UnifiedMediaProcessor::class, $mock);
 
