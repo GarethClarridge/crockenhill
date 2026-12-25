@@ -11,7 +11,6 @@ use App\Actions\RetranscribeForCorpusRerun;
 use App\Actions\WithdrawCorpusRerunRound;
 use App\Data\ChurchServiceTranscript;
 use App\Data\HistoricStagingContext;
-use App\Data\ProcessingManualReviewMetadata;
 use App\Data\ProcessingMetadata;
 use App\Data\ProcessingMetadataCast;
 use App\Data\SermonAnalysis;
@@ -538,8 +537,7 @@ class MediaProcessingLog extends Model
 
     /**
      * Held runs whose segment page has a choice to offer — the SQL twin of
-     * {@see offersSermonSegmentConfirmation()}. A legacy row has no stored reason code, and every
-     * legacy message maps to a segment reason. Other holds (composition, ensemble, content) ask
+     * {@see offersSermonSegmentConfirmation()}. Other holds (composition, ensemble, content) ask
      * their questions on the service page.
      *
      * @param  Builder<MediaProcessingLog>  $query
@@ -552,12 +550,14 @@ class MediaProcessingLog extends Model
             ->where(function (Builder $query): void {
                 $query
                     ->whereIn('processing_metadata->manual_review->reason_code', self::SEGMENT_CONFIRMATION_REASONS)
-                    ->orWhereNull('processing_metadata->manual_review->reason_code')
                     ->orWhereRaw("JSON_LENGTH(processing_metadata, '$.manual_review.speech_segments') > 0");
             });
     }
 
     /**
+     * Every held run, including one whose hold recorded no reason: the held-runs page lists it as
+     * "Held (older run)" rather than letting it drop out of sight.
+     *
      * @param  Builder<MediaProcessingLog>  $query
      * @return Builder<MediaProcessingLog>
      */
@@ -568,19 +568,7 @@ class MediaProcessingLog extends Model
             // An excluded run is terminal: its hold is settled by the exclusion (plan §4.8, F2).
             ->whereNull('processing_metadata->exclusion->reason')
             ->where('status', ProcessingStatus::Failed->value)
-            ->where('current_step', 'manual_review_required')
-            ->where(function (Builder $query): void {
-                $query->whereNotNull('processing_metadata->manual_review->reason_code');
-
-                foreach (self::legacyManualReviewReasonPatterns() as $pattern) {
-                    $query->orWhere(function (Builder $query) use ($pattern): void {
-                        // Legacy fallback rows only ever existed for livestream runs.
-                        $query
-                            ->where('processing_type', MediaType::Livestream->value)
-                            ->where('error_message', 'like', '%'.$pattern.'%');
-                    });
-                }
-            });
+            ->where('current_step', 'manual_review_required');
     }
 
     /**
@@ -1203,13 +1191,7 @@ class MediaProcessingLog extends Model
      */
     public function manualReviewMetadata(): array
     {
-        $manualReview = $this->processing_metadata?->manualReview;
-
-        if ($manualReview instanceof ProcessingManualReviewMetadata) {
-            return $manualReview->toArray();
-        }
-
-        return $this->legacyManualReviewMetadata();
+        return $this->processing_metadata?->manualReview?->toArray() ?? [];
     }
 
     public function manuallyConfirmedSegmentId(): ?int
@@ -1387,22 +1369,10 @@ class MediaProcessingLog extends Model
             return false;
         }
 
-        $manualReviewStatus = $this->processing_metadata?->manualReview?->status;
-
-        if ($manualReviewStatus === 'required') {
-            return $this->canUseManualSermonReview()
-                && $this->status === ProcessingStatus::Failed
-                && $this->current_step === 'manual_review_required';
-        }
-
-        if ($manualReviewStatus === 'confirmed') {
-            return false;
-        }
-
-        return $this->legacyManualReviewReasonCode() !== null
+        return $this->processing_metadata?->manualReview?->status === 'required'
+            && $this->canUseManualSermonReview()
             && $this->status === ProcessingStatus::Failed
-            && $this->current_step === 'manual_review_required'
-            && $this->processing_type === MediaType::Livestream;
+            && $this->current_step === 'manual_review_required';
     }
 
     /**
@@ -2371,56 +2341,6 @@ class MediaProcessingLog extends Model
     }
 
     /**
-     * @return array<string, mixed>
-     */
-    private function legacyManualReviewMetadata(): array
-    {
-        $reasonCode = $this->legacyManualReviewReasonCode();
-        if ($reasonCode === null) {
-            return [];
-        }
-
-        return [
-            'status' => 'required',
-            'reason_code' => $reasonCode,
-            'reason_message' => $this->legacyManualReviewReasonMessage(),
-            'flagged_at' => $this->updated_at?->toIso8601String(),
-            'speech_segments' => [],
-        ];
-    }
-
-    private function legacyManualReviewReasonCode(): ?string
-    {
-        $message = $this->legacyManualReviewReasonMessage();
-
-        return match (true) {
-            $message !== null && str_contains($message, 'No speech block met the 20-minute sermon threshold.') => 'no_qualifying_speech_block',
-            $message !== null && str_contains($message, 'Multiple speech blocks met the 20-minute sermon threshold.') => 'multiple_qualifying_speech_blocks',
-            $message !== null && str_contains($message, 'The longest speech block was not at least 1.5x longer than the next-longest speech block.') => 'ratio_below_threshold',
-            $message !== null && str_contains($message, 'The recording is of the sermon alone, but the sermon is shorter than this service usually runs.') => 'sermon_shorter_than_typical',
-            $message !== null && str_contains($message, 'Sermon auto-selection confidence was insufficient.') => 'manual_confidence_review',
-            default => null,
-        };
-    }
-
-    private function legacyManualReviewReasonMessage(): ?string
-    {
-        if (
-            $this->processing_type !== MediaType::Livestream
-            || $this->status !== ProcessingStatus::Failed
-            || $this->current_step !== 'manual_review_required'
-            || ! is_string($this->error_message)
-            || $this->error_message === ''
-        ) {
-            return null;
-        }
-
-        return str_starts_with($this->error_message, 'Manual Review Note: ')
-            ? substr($this->error_message, strlen('Manual Review Note: '))
-            : $this->error_message;
-    }
-
-    /**
      * Get all temporary file paths associated with this processing run.
      *
      * @return list<string>
@@ -2501,19 +2421,6 @@ class MediaProcessingLog extends Model
             'dedup_key' => ['nullable', 'string', 'max:128'],
             'attempt_count' => ['nullable', 'integer', 'min:0', 'max:65535'],
             'is_degraded_completion' => ['nullable', 'boolean'],
-        ];
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function legacyManualReviewReasonPatterns(): array
-    {
-        return [
-            'No speech block met the 20-minute sermon threshold.',
-            'Multiple speech blocks met the 20-minute sermon threshold.',
-            'The longest speech block was not at least 1.5x longer than the next-longest speech block.',
-            'Sermon auto-selection confidence was insufficient.',
         ];
     }
 }

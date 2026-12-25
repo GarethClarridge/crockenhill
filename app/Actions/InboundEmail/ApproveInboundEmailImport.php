@@ -38,12 +38,6 @@ class ApproveInboundEmailImport
                 $this->importService->storeParseResult($inboundEmail, $parseResult);
             }
 
-            // A parse stored before multi-service support has only a flattened item list, which
-            // could import a morning+evening blob as a single service — require a re-parse first.
-            if ($parseResult->isLegacyFlattened) {
-                return 'This email was parsed before multi-service support was added. Re-parse it before approving.';
-            }
-
             if ($parseResult->importablePlans() === []) {
                 return 'This email still needs manual editing before it can be approved.';
             }
