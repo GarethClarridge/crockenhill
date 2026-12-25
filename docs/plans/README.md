@@ -122,7 +122,7 @@ These are technical dependencies, not priorities.
   weekly content (N4).
 - **Sentry** ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432)): built on 25 December. It sends nothing until the maintainer creates the EU account and adds the key. Do
   not merge it during an import round or re-cut batch, because adding a package changes the code revision.
-- **Unused-code check** ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517)): waits for [#1508](https://github.com/GarethClarridge/crockenhill/issues/1508) to [#1512](https://github.com/GarethClarridge/crockenhill/issues/1512), which delete what is already known.
+- **Unused-code check** ([#1517](https://github.com/GarethClarridge/crockenhill/issues/1517)): tried on 25 December; nothing deleted. Waits for the maintainer to decide whether to keep it.
 - **Issues that start with a decision:** a second step at admin sign-in ([#1516](https://github.com/GarethClarridge/crockenhill/issues/1516), which has no plan), live captions ([#1421](https://github.com/GarethClarridge/crockenhill/issues/1421)) and how long to keep
   original recordings ([#1408](https://github.com/GarethClarridge/crockenhill/issues/1408)).
 
