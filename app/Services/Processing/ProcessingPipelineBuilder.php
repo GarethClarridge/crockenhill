@@ -40,6 +40,9 @@ use App\Jobs\TranscribeOutputEdges;
 use App\Jobs\ValidateAudioFile;
 use App\Jobs\ValidateVideoFile;
 use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\OutputPasses\SongChangeDip;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\SermonBesideSong;
 use App\Services\Sermon\BetterSermonRecording;
 
 /**
@@ -138,6 +141,25 @@ class ProcessingPipelineBuilder
 
     /**
      * Sequential jobs that run after the parallel phase completes.
+     *
+     * **Which step owns a song's bounds.** Three layers in turn, each reading evidence the one before did not have:
+     *
+     *  1. Detection ({@see DetectServiceStructure}) decides which stretch of the recording is which item, from the
+     *     transcript, the sound levels and the audio timeline. It may add, remove, retype and move any section. What it
+     *     decided is banked on the run as `service_structure`, and is not rewritten by the layers below.
+     *  2. The jobs after the first projection correct a song's extent, once song matching has named it.
+     *     {@see MergeSongContinuations} joins a song split in two. {@see ExtendSongsOverOwnLyrics} moves an edge out over
+     *     the song's own lyrics in the transcript, then a start back over the music or quiet singing that opens it. They
+     *     move song rows only, never a neighbour, and leave a section an operator has decided alone. The rows can then
+     *     differ from the banked structure, so whatever reads the two together must check that they still agree.
+     *  3. The cut planner ({@see CueSafeExtractionPlan}) places the exact cut of each output, from decoded words, sound
+     *     levels, separated voice and held notes ({@see TranscribeOutputEdges} gathers them). It moves no row: a cut is
+     *     recorded on the clip, and two outputs may overlap.
+     *
+     * Two of the planner's rules act like corrections of what layer 1 decided. {@see SongChangeDip} moves the change
+     * between two songs by 5 s or more where the transcript broke down across it, and {@see SermonBesideSong} leaves out a
+     * sermon's trailing part when the sermon is found to end before it. The rows keep detection's bounds in both.
+     * Whether either belongs in an earlier layer has not been decided.
      *
      * @return non-empty-list<object>
      */

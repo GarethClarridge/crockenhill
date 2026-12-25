@@ -223,7 +223,7 @@ class ResumeAnsweredSermonCompositionTest extends TestCase
         app(ConfirmServiceSection::class)->execute($this->sermon->fresh(), SectionReviewQuestion::SermonParts, User::factory()->create()->id);
 
         $run = $this->run->fresh();
-        $this->assertFalse(app(SermonExtractionPlanResolver::class)->compose($run, persist: false)['requires_review']);
+        $this->assertFalse(app(SermonExtractionPlanResolver::class)->compose($run)['requires_review']);
         $this->assertTrue($run->requiresManualSermonReview());
         $this->assertStringContainsString("Section {$reading->id} (bible reading) is flagged for review", $run->manualReviewMetadata()['reason_message']);
         $this->assertSame($reading->id, $run->manualReviewMetadata()['blockers'][0]['section_id'] ?? null);

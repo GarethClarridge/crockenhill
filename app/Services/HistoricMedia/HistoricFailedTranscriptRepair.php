@@ -12,6 +12,8 @@ use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\Media\Audio\LocalWhisperServiceTranscriptionService;
@@ -269,13 +271,15 @@ class HistoricFailedTranscriptRepair
             $report = $proposal['report'];
             $current = $this->reader->read($run);
             $candidate = $this->candidates->materialize($current, $report, $proposal['listening_candidate_ids']);
+            $candidateEvidence = OutputEdgeEvidence::of($run, $candidate);
             $spans = [];
             foreach ($sections as $section) {
                 $span = ['start_time' => (float) $section->start_time, 'end_time' => (float) $section->end_time];
                 $spans[] = $span;
                 if ($section->section_type === ServiceSectionType::Song) {
-                    foreach ($this->planner->songEndSpeechEdges($run, [$span], $candidate) as $edge) {
-                        $spans[] = ['start_time' => $edge, 'end_time' => $edge];
+                    $speech = app(SpeechAfterSong::class)->after($candidateEvidence, $candidate->cues, $span['end_time'], $candidateEvidence->levels(), $candidateEvidence->timeline());
+                    if ($speech !== null) {
+                        $spans[] = ['start_time' => $speech['start'], 'end_time' => $speech['start']];
                     }
                 }
             }

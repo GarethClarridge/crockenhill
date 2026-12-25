@@ -12,6 +12,7 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
 use App\Services\ChurchService\OutputEdgeCheck;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
@@ -55,7 +56,7 @@ class OperatorOutputEdgeTest extends TestCase
 
         $this->assertSame(4007.6, $answered['segments'][0]['end_time']);
         $entry = collect($answered['cue_edge_widening'])->firstWhere('edge', 'end');
-        $this->assertSame(CueSafeExtractionPlan::OPERATOR_SET_EDGE, $entry['reason']);
+        $this->assertSame(EdgeReason::OperatorSetEdge->value, $entry['reason']);
         $this->assertEqualsWithDelta($planned['segments'][0]['end_time'], $entry['planned_time'], 0.001, 'the planner\'s own edge is kept beside the answer');
         $this->assertSame($sermon->id, $entry['operator_edge']['section_id']);
         $this->assertSame([], CueSafeExtractionPlan::refusedOperatorEdges($answered['cue_edge_widening']));
@@ -94,7 +95,7 @@ class OperatorOutputEdgeTest extends TestCase
         $answered = $this->plans()->forSpans($log->fresh(), $spans, sermonEnd: true, edgeAnswers: OutputEdgeAnswers::of($sermon->fresh(), [$sermon]));
 
         $this->assertSame(12.0, $answered['segments'][0]['start_time']);
-        $this->assertSame(CueSafeExtractionPlan::OPERATOR_SET_EDGE, collect($answered['cue_edge_widening'])->firstWhere('edge', 'start')['reason']);
+        $this->assertSame(EdgeReason::OperatorSetEdge->value, collect($answered['cue_edge_widening'])->firstWhere('edge', 'start')['reason']);
     }
 
     /** A sermon output starting with its reading: "start here" moves the output's start, the reading's. */

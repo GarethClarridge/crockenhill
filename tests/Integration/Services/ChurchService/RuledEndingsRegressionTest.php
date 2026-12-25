@@ -9,6 +9,9 @@ use App\Jobs\PrepareSectionPublicationCandidates;
 use App\Models\ServiceSection;
 use App\Models\User;
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\SpeechAfterSong;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
 use App\Services\ChurchService\SpokenEdgeSentenceCheck;
@@ -175,7 +178,7 @@ class RuledEndingsRegressionTest extends RuledEndingsTestCase
         $after = $planner->forSection($log->serviceSections()->findOrFail(3404));
 
         $this->assertEqualsWithDelta(882.98, end($before['segments'])['end_time'], self::FIDELITY_TOLERANCE);
-        $this->assertSame(CueSafeExtractionPlan::SONG_END_SPEECH_OVER_MUSIC, collect($before['cue_edge_widening'])->last(static fn (array $entry): bool => $entry['edge'] === 'end')['reason']);
+        $this->assertSame(EdgeReason::SongEndSpeechOverMusic->value, collect($before['cue_edge_widening'])->last(static fn (array $entry): bool => $entry['edge'] === 'end')['reason']);
         $this->assertEqualsWithDelta(885.5, $after['segments'][0]['start_time'], self::FIDELITY_TOLERANCE);
         $this->assertContains('song_change_dip', array_column($after['cue_edge_widening'], 'reason'));
     }
@@ -190,9 +193,9 @@ class RuledEndingsRegressionTest extends RuledEndingsTestCase
      */
     #[Test]
     #[TestWith(['guard-20261031-992-s163678-end', 163678, 1580.74, 'song_end_silence'])]
-    #[TestWith(['guard-20261031-971-s1086-end', 1086, 605.00, CueSafeExtractionPlan::SONG_END_SPEECH_OVER_MUSIC])]
-    #[TestWith(['guard-20261031-1259-s3243-end', 3243, 4370.80, CueSafeExtractionPlan::SONG_END_SPEECH_OVER_MUSIC])]
-    #[TestWith(['guard-20261031-1363-s215989-end', 215989, 3275.11, CueSafeExtractionPlan::SONG_END_SPEECH_OVER_MUSIC])]
+    #[TestWith(['guard-20261031-971-s1086-end', 1086, 605.00, EdgeReason::SongEndSpeechOverMusic->value])]
+    #[TestWith(['guard-20261031-1259-s3243-end', 3243, 4370.80, EdgeReason::SongEndSpeechOverMusic->value])]
+    #[TestWith(['guard-20261031-1363-s215989-end', 215989, 3275.11, EdgeReason::SongEndSpeechOverMusic->value])]
     public function speech_ends_a_song_at_its_line_only_over_music(string $name, int $sectionId, float $expected, string $reason): void
     {
         $fixture = json_decode((string) gzdecode((string) file_get_contents(dirname(__DIR__, 3)."/Fixtures/RuledEndings/{$name}.json.gz")), true, flags: JSON_THROW_ON_ERROR);
@@ -210,6 +213,7 @@ class RuledEndingsRegressionTest extends RuledEndingsTestCase
         $fixture = json_decode((string) gzdecode((string) file_get_contents(dirname(__DIR__, 3).'/Fixtures/RuledEndings/run-1215-2026-10-23.json.gz')), true, flags: JSON_THROW_ON_ERROR);
         $log = $this->rebuild($fixture);
         $planner = \Mockery::mock(CueSafeExtractionPlan::class)->makePartial();
+        $this->app->instance(CueSafeExtractionPlan::class, $planner);
         $planner->shouldReceive('forSection')->withArgs(static fn (ServiceSection $section): bool => $section->id === 2639)
             ->andReturn(['segments' => [['start_time' => 1400.0, 'end_time' => 1578.0]],
                 'cue_edge_widening' => [['edge' => 'end', 'reason' => 'song_end_speech', 'time' => 1578.0]], 'audio_fade_out' => null]);
@@ -461,9 +465,10 @@ class RuledEndingsRegressionTest extends RuledEndingsTestCase
         $fixture = json_decode((string) gzdecode((string) file_get_contents(dirname(__DIR__, 3).'/Fixtures/RuledEndings/listening-last-20261019-1291-start.json.gz')), true, flags: JSON_THROW_ON_ERROR);
         $log = $this->rebuild($fixture);
 
-        $edges = app(CueSafeExtractionPlan::class)->songEndSpeechEdges($log, [['start_time' => 950.494, 'end_time' => 1115.54]]);
+        $evidence = OutputEdgeEvidence::of($log);
+        $speech = app(SpeechAfterSong::class)->after($evidence, $evidence->cues(), 1115.54, $evidence->levels(), $evidence->timeline());
 
-        $this->assertSame([1119.86], $edges, 'decode the reading cue, rather than anchoring it on the preceding sung lyric');
+        $this->assertSame(1119.86, $speech['start'] ?? null, 'decode the reading cue, rather than anchoring it on the preceding sung lyric');
     }
 
     #[Test]

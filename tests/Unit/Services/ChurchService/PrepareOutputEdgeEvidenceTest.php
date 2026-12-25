@@ -15,6 +15,9 @@ use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DeadFeedExcision;
 use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeDecodeWindow;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\PlannedSongEvidence;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeEvidence;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
@@ -22,12 +25,9 @@ use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
 use App\Services\ChurchService\SongEndSpeechOnset;
 use App\Services\ChurchService\SongEndStems;
-use App\Services\ChurchService\SongMusicEdges;
 use App\Services\ChurchService\SongStartGap;
-use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\ChurchService\SpokenEdgeSentenceCheck;
 use App\Services\ChurchService\Structure\SermonContinuationScreen;
-use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Media\Audio\ServiceAudioWindowExtractor;
 use App\Services\Media\Audio\SustainedNotes;
@@ -39,9 +39,12 @@ use App\Services\Sermon\SermonExtractionPlanResolver;
 use Faker\Factory;
 use Faker\Generator;
 use Illuminate\Config\Repository;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Filesystem\FilesystemManager;
 use Illuminate\Foundation\Application;
+use Illuminate\Support\Facades\Facade;
 use Mockery;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
@@ -68,6 +71,8 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         Mockery::close();
         $this->app->flush();
         Application::setInstance(null);
+        Facade::clearResolvedInstances();
+        Facade::setFacadeApplication(null);
 
         parent::tearDown();
     }
@@ -76,20 +81,18 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
     #[Test]
     public function song_end_cuts_include_a_tail_ends_replaced_cut(): void
     {
-        $reader = (new \ReflectionClass(PrepareOutputEdgeEvidence::class))->newInstanceWithoutConstructor();
-        $method = new \ReflectionMethod($reader, 'songEndCuts');
-        $entry = ['edge' => 'end', 'reason' => SongTailSpeechOnset::REASON,
+        $entry = ['edge' => 'end', 'reason' => EdgeReason::SongEndTailSpeechOnset->value,
             'time' => 3775.26, 'original_time' => 3779.0,
             'replaced' => ['time' => 3772.51, 'reason' => 'song_end_silence']];
 
-        self::assertSame([['cut' => 3772.51, 'tail_end' => 3779.0, 'faded' => true]], $method->invoke($reader, [$entry]));
+        self::assertSame([['cut' => 3772.51, 'tail_end' => 3779.0, 'faded' => true]], PlannedSongEvidence::endCuts([$entry]));
         $entry['time'] = 3773.8;
         $entry['song_end_outro'] = 'silence';
-        self::assertSame([['cut' => 3772.51, 'tail_end' => 3779.0, 'faded' => true]], $method->invoke($reader, [$entry]));
+        self::assertSame([['cut' => 3772.51, 'tail_end' => 3779.0, 'faded' => true]], PlannedSongEvidence::endCuts([$entry]));
         $entry['replaced'] = null;
-        self::assertSame([['cut' => 3779.0, 'tail_end' => 3779.0, 'faded' => true]], $method->invoke($reader, [$entry]));
+        self::assertSame([['cut' => 3779.0, 'tail_end' => 3779.0, 'faded' => true]], PlannedSongEvidence::endCuts([$entry]));
         $entry['edge'] = 'start';
-        self::assertSame([], $method->invoke($reader, [$entry]));
+        self::assertSame([], PlannedSongEvidence::endCuts([$entry]));
     }
 
     /**
@@ -99,13 +102,11 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
     #[Test]
     public function song_end_cuts_separate_every_song_end_with_the_tail_window(): void
     {
-        $reader = (new \ReflectionClass(PrepareOutputEdgeEvidence::class))->newInstanceWithoutConstructor();
-        $method = new \ReflectionMethod($reader, 'songEndCuts');
 
-        self::assertSame([['cut' => 734.407, 'tail_end' => 742.16]], $method->invoke($reader, [
+        self::assertSame([['cut' => 734.407, 'tail_end' => 742.16]], PlannedSongEvidence::endCuts([
             ['edge' => 'end', 'reason' => 'song_end_silence', 'time' => 734.407, 'original_time' => 742.16],
         ]));
-        self::assertSame([['cut' => 417.91, 'faded' => true]], $method->invoke($reader, [
+        self::assertSame([['cut' => 417.91, 'faded' => true]], PlannedSongEvidence::endCuts([
             ['edge' => 'end', 'reason' => 'song_end_speech', 'time' => 417.91, 'original_time' => 421.0],
         ]));
     }
@@ -137,7 +138,6 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         ], 1000.0, ChurchServiceTranscript::SOURCE_MOCK);
         $cutPlans = Mockery::mock(CueSafeExtractionPlan::class);
         $cutPlans->shouldReceive('audioTimeline')->andReturnNull();
-        $cutPlans->shouldReceive('spokenEndsBesideSongs')->andReturn([]);
         $this->app->instance(CueSafeExtractionPlan::class, $cutPlans);
         $deadFeed = Mockery::mock(DeadFeedExcision::class);
         $deadFeed->shouldReceive('identity')->andReturnNull();
@@ -192,7 +192,6 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         $run->shouldReceive('refresh', 'fresh')->andReturnSelf();
         $resolver = Mockery::mock(SermonExtractionPlanResolver::class)->makePartial();
         $cutPlans = Mockery::mock(CueSafeExtractionPlan::class);
-        $cutPlans->shouldReceive('spokenEndsBesideSongs')->andReturn([]);
         $deadFeed = Mockery::mock(DeadFeedExcision::class);
         $deadFeed->shouldReceive('prepare')->once();
         $transcript = ChurchServiceTranscript::fromCues(array_map(static fn (array $cue): array => [
@@ -221,7 +220,6 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         $run->shouldReceive('serviceSections')->andReturn($query);
         $run->shouldReceive('refresh', 'fresh')->andReturnSelf();
         $cutPlans = Mockery::mock(CueSafeExtractionPlan::class);
-        $cutPlans->shouldReceive('spokenEndsBesideSongs')->andReturn([]);
         $deadFeed = Mockery::mock(DeadFeedExcision::class);
         $deadFeed->shouldReceive('prepare')->once();
 
@@ -246,6 +244,11 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         $query->shouldReceive('get')->andReturn(new Collection([$song]));
         $run = Mockery::mock(MediaProcessingLog::class)->makePartial();
         $run->setRawAttributes(MediaProcessingLog::factory()->livestream()->make(['duration' => 1000.0])->getAttributes());
+        $run->audio_timeline_path = 'timeline.json';
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('get')->andReturn(AudioTimelineFixture::json([[0, 135, 0.01, 0.9], [135, 1000, 0.8, 0.02]], 1000.0));
+        Facade::setFacadeApplication($this->app);
+        $this->app->instance('filesystem', tap(Mockery::mock(FilesystemManager::class), static fn (MockInterface $mock) => $mock->shouldReceive('disk')->andReturn($disk)));
         $run->setRelation('churchService', null);
         $run->shouldReceive('serviceSections')->andReturn($query);
         $run->shouldReceive('refresh', 'fresh')->andReturnSelf();
@@ -257,37 +260,43 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
         $timings->shouldReceive('cues')->andReturn($cues);
         $this->app->instance(OutputEdgeWordTimings::class, $timings);
         $this->app->instance(OutputEdgeDecodeWindow::class, $decodeWindows);
-        $planned = app(DependentSongOpening::class)->window($run, $cues, 100.0);
+        $planned = app(DependentSongOpening::class)->window(OutputEdgeEvidence::of($run), $cues, 100.0);
         self::assertNotNull($planned, 'The plan reviewed the cut at 100.0, where a linking announcement opens the song.');
         $cutPlans = Mockery::mock(CueSafeExtractionPlan::class);
-        $cutPlans->shouldReceive('spokenEndsBesideSongs', 'songEndSpeechEdges')->andReturn([]);
-        $cutPlans->shouldReceive('audioTimeline')->andReturn(AudioTimeline::fromArray(json_decode(AudioTimelineFixture::json([[0, 135, 0.01, 0.9], [135, 1000, 0.8, 0.02]], 1000.0), true)));
-        $cutPlans->shouldReceive('forSpans')->andReturn(['segments' => [['start_time' => 130.0, 'end_time' => 400.0]],
+        $plan = ['segments' => [['start_time' => 130.0, 'end_time' => 400.0]],
             'cue_edge_widening' => [['span_index' => 0, 'edge' => 'start', 'original_time' => 100.0, 'time' => 130.0,
                 'reason' => 'song_start_dependent', 'dependent_opening' => ['window' => $planned]],
-                ['span_index' => 0, 'edge' => 'end', 'original_time' => 400.0, 'time' => 411.7, 'reason' => SongMusicEdges::END_PLAYS_ON,
-                    'song_music_edge' => ['placed_time' => 398.0, 'placed_reason' => 'word_pause', 'placed_fade_out' => null, 'music_time' => 412.0]]]]);
+                ['span_index' => 0, 'edge' => 'end', 'original_time' => 400.0, 'time' => 411.7, 'reason' => EdgeReason::SongEndMusicPlaysOn->value,
+                    'song_music_edge' => ['placed_time' => 398.0, 'placed_reason' => 'word_pause', 'placed_fade_out' => null, 'music_time' => 412.0]]]];
+        // As a song's rules do: the opening they review, the held notes, and the evidence of the cuts they placed.
+        $cutPlans->shouldReceive('forSpans')->andReturnUsing(static function (OutputEdgeEvidence $evidence) use ($plan, $planned): array {
+            $evidence->ask([$planned]);
+            $evidence->sustainedNotes();
+            app(PlannedSongEvidence::class)->ask($evidence, $plan);
+
+            return $plan;
+        });
         $notes = Mockery::mock(SustainedNotes::class);
+        $notes->shouldReceive('read')->andReturnNull();
         $notes->shouldReceive('prepare')->once()->andReturn(['measured' => true, 'compute_seconds' => 1.0]);
         $this->app->instance(SustainedNotes::class, $notes);
         $transcription = Mockery::mock(ServiceTranscriptionInterface::class);
         $transcription->shouldReceive('alignedEdgeWordTiming')->andReturn(SongEndSpeechOnset::WORD_TIMING);
         $this->app->instance(ServiceTranscriptionInterface::class, $transcription);
-        $stems = Mockery::mock(SongEndStems::class);
+        $stems = Mockery::mock(SongEndStems::class)->makePartial();
+        $stems->shouldReceive('read')->andReturnNull();
         $stems->shouldReceive('prepare')->once()->with($run, [398.0], 400.0)->andReturn(['cuts' => 1, 'separated' => 1, 'compute_seconds' => 1.0]);
         $this->app->instance(SongEndStems::class, $stems);
         $deadFeed = Mockery::mock(DeadFeedExcision::class);
         $deadFeed->shouldReceive('prepare')->once();
         $resolver = Mockery::mock(SermonExtractionPlanResolver::class)->makePartial();
-        $resolver->shouldReceive('compose')->andReturn(['selected_section_ids' => []]);
+        $resolver->shouldReceive('persistComposition')->andReturn(['selected_section_ids' => []]);
         $introductionCheck = Mockery::mock(SermonSongIntroductionCheck::class);
         $introductionCheck->shouldReceive('prepare')->andReturn([]);
         $introductionCheck->shouldReceive('innerParts')->andReturn([]);
         $sentenceCheck = Mockery::mock(SpokenEdgeSentenceCheck::class);
-        $sentenceCheck->shouldReceive('outputEdges')->andReturn([]);
-        $sentenceCheck->shouldReceive('prepare')->andReturn([]);
+        $sentenceCheck->shouldReceive('prepare')->andReturn(['edges' => 0, 'asked' => 0, 'agreed_moves' => 0, 'unchecked' => 0]);
         $prepare = Mockery::mock(PrepareOutputEdgeWordTimings::class);
-        $prepare->shouldReceive('prepare')->andReturn([]);
         $asked = [];
         $prepare->shouldReceive('prepareWindows')->andReturnUsing(function (MediaProcessingLog $log, array $windows) use (&$asked): array {
             array_push($asked, ...array_values($windows));
@@ -313,14 +322,17 @@ class PrepareOutputEdgeEvidenceTest extends TestCase
     private function captureSpans(MediaProcessingLog $run, SermonExtractionPlanResolver $resolver, array $composition, CueSafeExtractionPlan $cutPlans, DeadFeedExcision $deadFeed): array
     {
         $preparedResolver = $resolver instanceof MockInterface ? $resolver : Mockery::mock($resolver)->makePartial();
-        $preparedResolver->shouldReceive('compose')->once()->with($run)->andReturn($composition);
+        $preparedResolver->shouldReceive('persistComposition')->once()->with($run)->andReturn($composition);
         $introductionCheck = Mockery::mock(SermonSongIntroductionCheck::class);
         $introductionCheck->shouldReceive('prepare')->andReturn([]);
         $introductionCheck->shouldReceive('innerParts')->andReturn([]);
         $enumerated = [];
         $prepare = Mockery::mock(PrepareOutputEdgeWordTimings::class);
-        $prepare->shouldReceive('prepare')->once()->andReturnUsing(function (MediaProcessingLog $log, array $spans) use (&$enumerated): never {
-            $enumerated = $spans;
+        $cutPlans->shouldReceive('askAtEdges')->andReturnUsing(function (OutputEdgeEvidence $evidence, array $spans) use (&$enumerated): void {
+            array_push($enumerated, ...$spans);
+        });
+        $cutPlans->shouldReceive('forSpans')->once()->andReturnUsing(function (OutputEdgeEvidence $evidence, array $spans) use (&$enumerated): never {
+            array_push($enumerated, ...$spans);
 
             throw new RuntimeException('Enumeration captured; no evidence is written.');
         });

@@ -9,6 +9,9 @@ use App\Enums\SoundClass;
 use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\OutputEdges\DecodedWords;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\Media\Audio\ServiceArtifactStorage;
 use App\Services\Sermon\SermonExtractionPlanResolver;
@@ -16,7 +19,6 @@ use App\Support\MediaProcessingVersion;
 use App\Support\OpenAiChatPayload;
 use App\Support\OpenAiFlexFallback;
 use App\Support\OpenAiUsageLogger;
-use Illuminate\Support\Facades\Storage;
 use OpenAI\Laravel\Facades\OpenAI;
 
 /**
@@ -79,7 +81,7 @@ TXT;
      */
     public function prepare(MediaProcessingLog $log, array $sermonSectionIds = [], ?array $introduction = null): array
     {
-        $plans = app(CueSafeExtractionPlan::class);
+        $placement = app(WordPlacedEdge::class);
         $evidence = app(OutputEdgeWordTimings::class);
         $cues = $evidence->cues($log);
         $summary = ['edges' => 0, 'asked' => 0, 'agreed_moves' => 0, 'unchecked' => 0];
@@ -103,7 +105,7 @@ TXT;
                 continue;
             }
 
-            $placed = $plans->wordPauseEdge($log, $cues, $original, $edge);
+            $placed = $placement->read($log, $cues, $original, $edge);
 
             if ($placed === null) {
                 $summary['unchecked']++;
@@ -117,7 +119,7 @@ TXT;
                 $placed['words'] = app(OutputEdgeWordTimings::class)->read($log, $wide)['words'];
                 $placed['window'] = $wide;
             }
-            $prompt = $this->prompt($log, $cues, $placed['words'], $placed['window'], $placed['time'], $edge, $deadFeedOpening);
+            $prompt = $this->prompt(OutputEdgeEvidence::of($log), $cues, $placed['words'], $placed['window'], $placed['time'], $edge, $deadFeedOpening);
             $identity = $this->identity($log, $placed['window'], $original, $edge, $placed['time'], $prompt, $deadFeedOpening);
 
             if ($this->read($log, $identity) !== null) {
@@ -232,12 +234,13 @@ TXT;
      *
      * @return array{before: ServiceSection, after: ServiceSection}|null
      */
-    public function spokenSides(MediaProcessingLog $log, float $time): ?array
+    public function spokenSides(MediaProcessingLog|OutputEdgeEvidence $run, float $time): ?array
     {
+        $evidence = OutputEdgeEvidence::of($run);
         $before = null;
         $after = null;
 
-        foreach ($log->serviceSections()->orderBy('start_time')->get() as $section) {
+        foreach ($evidence->sections() as $section) {
             $start = (float) $section->start_time;
             $end = (float) $section->end_time;
 
@@ -262,20 +265,21 @@ TXT;
      * An edge between two spoken items, or an opening the dead-feed rule exposes in the speech of
      * a sermon, reading or short talk (957), which has no spoken neighbour to be between.
      */
-    public function canCheck(MediaProcessingLog $log, float $time, string $edge, bool $deadFeedOpening = false): bool
+    public function canCheck(MediaProcessingLog|OutputEdgeEvidence $run, float $time, string $edge, bool $deadFeedOpening = false): bool
     {
-        if ($this->spokenSides($log, $time) !== null) {
+        $evidence = OutputEdgeEvidence::of($run);
+        if ($this->spokenSides($evidence, $time) !== null) {
             return true;
         }
         if (! $deadFeedOpening || $edge !== 'start') {
             return false;
         }
-        $timeline = app(CueSafeExtractionPlan::class)->audioTimeline($log);
+        $timeline = $evidence->timeline();
         $window = $timeline?->windowAt($time);
 
         return $window !== null && $timeline->classOf($window) === SoundClass::Speech
-            && $log->serviceSections()->whereIn('section_type', [ServiceSectionType::Sermon->value, ServiceSectionType::BibleReading->value, ServiceSectionType::ShortTalk->value])
-                ->where('start_time', '<=', $time + self::NEIGHBOUR_TOLERANCE)->where('end_time', '>', $time)->exists();
+            && $evidence->sections()->contains(static fn (ServiceSection $section): bool => in_array($section->section_type, [ServiceSectionType::Sermon, ServiceSectionType::BibleReading, ServiceSectionType::ShortTalk], true)
+                && (float) $section->start_time <= $time + self::NEIGHBOUR_TOLERANCE && (float) $section->end_time > $time);
     }
 
     /**
@@ -286,10 +290,12 @@ TXT;
      * @param  array{start: float, end: float}  $window
      * @return array<string, mixed>
      */
-    public function identity(MediaProcessingLog $log, array $window, float $original, string $edge, float $cut, string $prompt, bool $deadFeedOpening = false): array
+    public function identity(MediaProcessingLog|OutputEdgeEvidence $run, array $window, float $original, string $edge, float $cut, string $prompt, bool $deadFeedOpening = false): array
     {
+        $evidence = OutputEdgeEvidence::of($run);
+
         return [
-            'processing_id' => $log->processing_id,
+            'processing_id' => $evidence->processingId,
             'window' => [round($window['start'], 3), round($window['end'], 3)],
             'original' => round($original, 3),
             'edge' => $edge,
@@ -311,9 +317,11 @@ TXT;
      * @param  array{start: float, end: float}  $window
      * @return array<string, mixed>
      */
-    public function identityFor(MediaProcessingLog $log, array $cues, array $words, array $window, float $original, string $edge, float $cut, bool $deadFeedOpening = false): array
+    public function identityFor(MediaProcessingLog|OutputEdgeEvidence $run, array $cues, array $words, array $window, float $original, string $edge, float $cut, bool $deadFeedOpening = false): array
     {
-        return $this->identity($log, $window, $original, $edge, $cut, $this->prompt($log, $cues, $words, $window, $cut, $edge, $deadFeedOpening), $deadFeedOpening);
+        $evidence = OutputEdgeEvidence::of($run);
+
+        return $this->identity($evidence, $window, $original, $edge, $cut, $this->prompt($evidence, $cues, $words, $window, $cut, $edge, $deadFeedOpening), $deadFeedOpening);
     }
 
     /**
@@ -322,22 +330,11 @@ TXT;
      * @param  array<string, mixed>  $identity
      * @return array{agreed: bool, decision: string|null, words_to_move: string|null}|null
      */
-    public function read(MediaProcessingLog $log, array $identity): ?array
+    public function read(MediaProcessingLog|OutputEdgeEvidence $run, array $identity): ?array
     {
-        $kind = $this->kind($identity);
-
-        foreach (ServiceArtifactStorage::recordedFor($log) as $entry) {
-            if ($entry['kind'] !== $kind) {
-                continue;
-            }
-
-            try {
-                $payload = json_decode((string) Storage::disk($entry['disk'])->get($entry['path']), true);
-            } catch (\Throwable) {
-                continue;
-            }
-
-            if (is_array($payload) && ($payload['identity'] ?? null) == $identity && is_bool($payload['agreed'] ?? null)) {
+        $evidence = OutputEdgeEvidence::of($run);
+        foreach ($evidence->banked($this->kind($identity)) as $payload) {
+            if (($payload['identity'] ?? null) == $identity && is_bool($payload['agreed'] ?? null)) {
                 return ['agreed' => $payload['agreed'], 'decision' => $payload['decision'] ?? null, 'words_to_move' => $payload['words_to_move'] ?? null];
             }
         }
@@ -359,12 +356,12 @@ TXT;
      * @param  list<array{start: float, end: float, word: string}>  $words
      * @param  array{start: float, end: float}  $window
      */
-    private function prompt(MediaProcessingLog $log, array $cues, array $words, array $window, float $cut, string $edge, bool $deadFeedOpening = false): string
+    private function prompt(OutputEdgeEvidence $evidence, array $cues, array $words, array $window, float $cut, string $edge, bool $deadFeedOpening = false): string
     {
         $before = [];
         $after = [];
 
-        foreach (CueSafeExtractionPlan::tokens($cues, $words, $window, $cut - self::CONTEXT_SECONDS, $cut + self::CONTEXT_SECONDS) as $token) {
+        foreach (DecodedWords::tokens($cues, $words, $window, $cut - self::CONTEXT_SECONDS, $cut + self::CONTEXT_SECONDS) as $token) {
             if (($token['start'] + $token['end']) / 2 < $cut) {
                 $before[] = $token['word'];
             } else {
@@ -372,7 +369,7 @@ TXT;
             }
         }
 
-        $sides = $this->spokenSides($log, $cut) ?? $this->spokenSides($log, $edge === 'start' ? $cut + 0.1 : $cut - 0.1);
+        $sides = $this->spokenSides($evidence, $cut) ?? $this->spokenSides($evidence, $edge === 'start' ? $cut + 0.1 : $cut - 0.1);
         $video = $edge === 'start' ? ($sides['after'] ?? null) : ($sides['before'] ?? null);
         $neighbour = $edge === 'start' ? ($sides['before'] ?? null) : ($sides['after'] ?? null);
 

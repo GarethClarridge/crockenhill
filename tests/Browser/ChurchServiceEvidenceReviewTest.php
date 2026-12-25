@@ -169,7 +169,7 @@ class ChurchServiceEvidenceReviewTest extends DuskTestCase
             'section_type' => ServiceSectionType::BibleReading, 'title' => 'Separate reading', 'start_time' => 10, 'end_time' => 60, 'needs_manual_review' => false]);
         $sermon = ServiceSection::factory()->create(['media_processing_log_id' => $log->id,
             'section_type' => ServiceSectionType::Sermon, 'title' => 'Reviewed sermon', 'start_time' => 100, 'end_time' => 300, 'needs_manual_review' => false]);
-        $composition = app(SermonExtractionPlanResolver::class)->compose($log);
+        $composition = app(SermonExtractionPlanResolver::class)->persistComposition($log);
         $this->assertTrue($composition['requires_review']);
 
         $this->browse(function (Browser $browser) use ($admin, $service, $reading, $sermon): void {

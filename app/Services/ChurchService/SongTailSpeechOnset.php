@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\ChurchService;
 
 use App\Exceptions\OutputEdgeTimingsMissing;
-use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\Media\Audio\AudioTimeline;
 
 /**
@@ -28,8 +28,6 @@ use App\Services\Media\Audio\AudioTimeline;
 class SongTailSpeechOnset
 {
     public const RULE = 'song-tail-slide-12-step-3-v1';
-
-    public const REASON = 'song_end_tail_speech_onset';
 
     /** The sliding windows' starts, from the song's end. */
     private const SLIDES = [-22.0, -19.0, -16.0, -13.0, -10.0, -7.0, -4.0];
@@ -114,9 +112,9 @@ class SongTailSpeechOnset
      * The song's cut where its tail holds speech, from the banked decodes; null when the rule does
      * not apply or a decode is not banked, which leaves the planned cut.
      */
-    public function cut(MediaProcessingLog $log, float $end, float $planned, ?AudioTimeline $timeline, float $start = 0.0): ?float
+    public function cut(OutputEdgeEvidence $evidence, float $end, float $planned, ?AudioTimeline $timeline, float $start = 0.0): ?float
     {
-        return $this->locate($log, $end, $planned, $timeline, $start)['time'] ?? null;
+        return $this->locate($evidence, $end, $planned, $timeline, $start)['time'] ?? null;
     }
 
     /**
@@ -125,25 +123,26 @@ class SongTailSpeechOnset
      *
      * @return array{time: float, speech_onset: float}|null
      */
-    public function locate(MediaProcessingLog $log, float $end, float $planned, ?AudioTimeline $timeline, float $start = 0.0, ?string $lyrics = null): ?array
+    public function locate(OutputEdgeEvidence $evidence, float $end, float $planned, ?AudioTimeline $timeline, float $start = 0.0, ?string $lyrics = null): ?array
     {
+        $windows = $this->windows($end, $evidence->duration);
+        $evidence->ask($windows);
         if ($timeline === null) {
             return null;
         }
 
-        $evidence = app(OutputEdgeWordTimings::class);
         $words = [];
 
         try {
-            foreach ($this->windows($end, $log->duration) as $name => $window) {
-                $words[$name] = $evidence->read($log, $window)['tokens'];
+            foreach ($windows as $name => $window) {
+                $words[$name] = $evidence->decode($window)['tokens'];
             }
         } catch (OutputEdgeTimingsMissing) {
             return null;
         }
 
-        $located = $this->locateFrom($words, $end, $planned, $timeline, $log->duration, $start);
-        $decodes = array_values(array_filter($evidence->bankedWindows($log, includeWide: true),
+        $located = $this->locateFrom($words, $end, $planned, $timeline, $evidence->duration, $start);
+        $decodes = array_values(array_filter($evidence->decodedWindows(),
             static fn (array $decode): bool => $decode['end'] - $decode['start'] <= self::OUTRO_DECODE_SECONDS));
         $said = $this->spokenOverOutro($decodes, max($start, $planned - self::OUTRO_LOOKBACK), $planned - self::OUTRO_FADE, $timeline, $lyrics);
         if ($said === null || $said - self::AGREED_MARGIN <= $start || ($located !== null && $located['speech_onset'] <= $said)) {
@@ -326,19 +325,18 @@ class SongTailSpeechOnset
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return array{time: float, line: string, first_word: float, from: float}|null
      */
-    public function beforeSplitLine(MediaProcessingLog $log, float $end, float $cut, array $cues, ?string $lyrics, float $start): ?array
+    public function beforeSplitLine(OutputEdgeEvidence $evidence, float $end, float $cut, array $cues, ?string $lyrics, float $start): ?array
     {
         if ($lyrics === null || trim($lyrics) === '') {
             return null;
         }
 
-        $evidence = app(OutputEdgeWordTimings::class);
-        $windows = $this->windows($end, $log->duration);
+        $windows = $this->windows($end, $evidence->duration);
         $words = [];
 
         try {
             foreach ($windows as $name => $window) {
-                $words[$name] = $evidence->read($log, $window)['tokens'];
+                $words[$name] = $evidence->decode($window)['tokens'];
             }
         } catch (OutputEdgeTimingsMissing) {
             return null;

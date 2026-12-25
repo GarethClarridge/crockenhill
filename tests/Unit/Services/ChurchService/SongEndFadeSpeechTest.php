@@ -6,22 +6,24 @@ namespace Tests\Unit\Services\ChurchService;
 
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
-use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SongEnds\SongEnd;
+use App\Services\ChurchService\OutputEdges\SongEnds\SongEnding;
+use App\Services\ChurchService\OutputEdges\SongEnds\TailSpeech;
+use App\Services\ChurchService\OutputEdges\SongEnds\VoiceLeftAtEnd;
+use App\Services\ChurchService\OutputEdges\SoundLevels;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SongEndOutro;
 use App\Services\ChurchService\SongEndSpokenWords;
 use App\Services\ChurchService\SongEndStems;
 use App\Services\ChurchService\SongTailLastLyric;
-use App\Services\ChurchService\SongTailSpeechOnset;
 use App\Services\Media\Audio\AudioTimeline;
-use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
-use ReflectionMethod;
 use Tests\TestCase;
 
 /** Saved C1 inputs heard on 14 November: real planner path, without database or media access. */
@@ -55,13 +57,13 @@ class SongEndFadeSpeechTest extends TestCase
         $lyrics = $this->mock(SongTailLastLyric::class);
         $lyrics->shouldReceive('singsBetween')->andReturn($case === 'sung');
         $lyrics->shouldReceive('protect')->andReturnNull();
-        $decision = ['time' => 424.0, 'reason' => SongTailSpeechOnset::REASON, 'fade_out' => 1.5,
+        $decision = ['time' => 424.0, 'reason' => EdgeReason::SongEndTailSpeechOnset->value, 'fade_out' => 1.5,
             'split_line' => ['time' => 424.0], 'replaced' => ['time' => 424.71]];
         if ($case === 'quiet_speech' || $case === 'earlier_singing') {
             $decision['speech_onset'] = $case === 'quiet_speech' ? 421.2 : 420.0;
         }
-        $result = (new ReflectionMethod(CueSafeExtractionPlan::class, 'withVoiceLeftAtEnd'))->invoke(
-            app(CueSafeExtractionPlan::class), $log, 426.3, 339.64, $case === 'no_lyrics' ? null : 'Throughout eternity', null, $decision, $case === 'missing_stems' ? null : $stems,
+        $result = app(VoiceLeftAtEnd::class)->without(
+            new OutputEdgeEvidence($log, sections: []), 426.3, 339.64, $case === 'no_lyrics' ? null : 'Throughout eternity', null, $decision, $case === 'missing_stems' ? null : $stems,
         );
 
         if (! in_array($case, ['speech', 'quiet_speech'], true)) {
@@ -89,7 +91,7 @@ class SongEndFadeSpeechTest extends TestCase
 
         $this->assertNotNull($ending);
         $this->assertSame((float) $row['expected'], $ending['time']);
-        $this->assertSame(CueSafeExtractionPlan::cutBeforeTheMove($row['before'])['time'], CueSafeExtractionPlan::cutBeforeTheMove($ending)['time']);
+        $this->assertSame(SongEnding::cutBeforeTheMove($row['before'])['time'], SongEnding::cutBeforeTheMove($ending)['time']);
         $this->assertSame($row['fade'], $ending['fade_out']);
         $this->assertArrayNotHasKey('voice_removal', $ending);
     }
@@ -202,7 +204,7 @@ class SongEndFadeSpeechTest extends TestCase
         $this->assertNotNull($ending);
         $this->assertSame(99.7, $ending['time']);
         $this->assertArrayNotHasKey('voice_removal', $ending);
-        $this->assertSame(104.0, CueSafeExtractionPlan::cutBeforeTheMove($ending)['time']);
+        $this->assertSame(104.0, SongEnding::cutBeforeTheMove($ending)['time']);
     }
 
     #[Test]
@@ -254,7 +256,7 @@ class SongEndFadeSpeechTest extends TestCase
         $this->assertSame(99.7, $ending['time']);
         $this->assertSame(0.8, $ending['fade_out']);
         $this->assertArrayNotHasKey('voice_removal', $ending);
-        $this->assertSame(105.0, CueSafeExtractionPlan::cutBeforeTheMove($ending)['time']);
+        $this->assertSame(105.0, SongEnding::cutBeforeTheMove($ending)['time']);
     }
 
     #[Test]
@@ -290,21 +292,10 @@ class SongEndFadeSpeechTest extends TestCase
     private function ending(array $row, string $method = 'songEnd'): ?array
     {
         DB::shouldReceive('connection')->never();
-        $log = new class extends MediaProcessingLog
-        {
-            public HasMany $fixtureSections;
-
-            public function serviceSections(): HasMany
-            {
-                return $this->fixtureSections;
-            }
-        };
+        $log = new MediaProcessingLog;
         $log->setRawAttributes($row['attributes']);
-        $sections = new Collection(array_map(static fn (array $attributes): ServiceSection => (new ServiceSection)->setRawAttributes($attributes), $row['sections']));
-        $relation = Mockery::mock(HasMany::class);
-        $relation->shouldReceive('orderBy')->andReturnSelf();
-        $relation->shouldReceive('get')->andReturn($sections->sortBy('start_time'));
-        $log->fixtureSections = $relation;
+        $sections = array_map(static fn (array $attributes): ServiceSection => (new ServiceSection)->setRawAttributes($attributes), $row['sections']);
+        usort($sections, static fn (ServiceSection $a, ServiceSection $b): int => $a->start_time <=> $b->start_time);
         foreach ($row['files'] as $disk => $files) {
             $reader = Mockery::mock();
             foreach ($files as $path => $content) {
@@ -313,9 +304,12 @@ class SongEndFadeSpeechTest extends TestCase
             Storage::shouldReceive('disk')->with($disk)->andReturn($reader);
         }
         $args = $this->timingFloats($row['args']);
+        $args[3] = $args[3] === null ? null : new SoundLevels($args[3]['samples'], $args[3]['threshold']);
         $args[4] = AudioTimeline::fromArray($args[4]);
 
-        return (new ReflectionMethod(CueSafeExtractionPlan::class, $method))->invoke(app(CueSafeExtractionPlan::class), $log, ...$args);
+        $evidence = new OutputEdgeEvidence($log, sections: $sections);
+
+        return $method === 'songEnd' ? app(SongEnd::class)->place($evidence, ...$args) : app(TailSpeech::class)->before($evidence, ...$args);
     }
 
     /** Restore whole-second timing floats, which JSON otherwise reads as integers. */

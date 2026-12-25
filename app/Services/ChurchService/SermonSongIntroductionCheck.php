@@ -7,6 +7,7 @@ namespace App\Services\ChurchService;
 use App\Enums\ServiceSectionType;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\ChurchService\SectionPublication\SectionPublicationHandlerFactory;
 use App\Services\Media\Audio\AudioTimeline;
 use App\Services\Media\Audio\ServiceArtifactStorage;
@@ -14,7 +15,6 @@ use App\Support\MediaProcessingVersion;
 use App\Support\OpenAiChatPayload;
 use App\Support\OpenAiFlexFallback;
 use App\Support\OpenAiUsageLogger;
-use Illuminate\Support\Facades\Storage;
 use OpenAI\Laravel\Facades\OpenAI;
 
 /**
@@ -131,11 +131,12 @@ TXT;
      * @param  list<array{start_time: float, end_time: float}>  $sermonSpans  The sermon output's parts, as detected
      * @return list<int> Their indexes in $sermonSpans
      */
-    public function innerParts(MediaProcessingLog $log, array $sermonSpans): array
+    public function innerParts(MediaProcessingLog|OutputEdgeEvidence $run, array $sermonSpans): array
     {
+        $evidence = OutputEdgeEvidence::of($run);
         $parts = [];
         foreach (array_keys($sermonSpans) as $index) {
-            if ($index !== array_key_last($sermonSpans) && $this->join($log, $sermonSpans, $index) !== null) {
+            if ($index !== array_key_last($sermonSpans) && $this->join($evidence, $sermonSpans, $index) !== null) {
                 $parts[] = $index;
             }
         }
@@ -175,7 +176,7 @@ TXT;
      */
     public function answerQuestion(MediaProcessingLog $log, array $question): array
     {
-        $banked = $this->answer($log, $question['identity']);
+        $banked = $this->answer(OutputEdgeEvidence::of($log), $question['identity']);
 
         if ($banked !== null) {
             return ['asked' => false, 'end' => $banked['end'], 'ties_to_sermon' => $banked['ties_to_sermon']];
@@ -208,7 +209,7 @@ TXT;
             return null;
         }
 
-        $payload = $this->bankedPayload($log, $question['identity']);
+        $payload = $this->bankedPayload(OutputEdgeEvidence::of($log), $question['identity']);
 
         if ($payload === null) {
             return null;
@@ -217,7 +218,7 @@ TXT;
         $calls = $this->bankedCalls($payload);
 
         if (count($calls) !== 2 || ! $this->needsThirdAnswer($calls)) {
-            $banked = $this->answer($log, $question['identity']);
+            $banked = $this->answer(OutputEdgeEvidence::of($log), $question['identity']);
 
             return ['asked' => false, 'end' => $banked['end'] ?? null, 'ties_to_sermon' => $banked['ties_to_sermon'] ?? null];
         }
@@ -258,9 +259,10 @@ TXT;
      *
      * @param  list<array{start_time: float, end_time: float}>  $sermonSpans
      */
-    public function songStart(MediaProcessingLog $log, array $sermonSpans): ?float
+    public function songStart(MediaProcessingLog|OutputEdgeEvidence $run, array $sermonSpans): ?float
     {
-        $join = $this->join($log, $sermonSpans);
+        $evidence = OutputEdgeEvidence::of($run);
+        $join = $this->join($evidence, $sermonSpans);
 
         return ($join['song'] ?? null) !== null ? (float) $join['song']->start_time : null;
     }
@@ -274,14 +276,15 @@ TXT;
      * @param  int|null  $part  An earlier part's index; null for the output's end
      * @return array{end: float|null, ties_to_sermon: bool|null, line: string|null}|null
      */
-    public function read(MediaProcessingLog $log, array $sermonSpans, ?int $part = null): ?array
+    public function read(MediaProcessingLog|OutputEdgeEvidence $run, array $sermonSpans, ?int $part = null): ?array
     {
-        $question = $this->question($log, $sermonSpans, $part);
+        $evidence = OutputEdgeEvidence::of($run);
+        $question = $this->question($evidence, $sermonSpans, $part);
 
         return match (true) {
             $question === null => null,
             $question['lines'] === [] => ['end' => $question['end'], 'ties_to_sermon' => null, 'line' => null],
-            default => $this->answer($log, $question['identity']),
+            default => $this->answer($evidence, $question['identity']),
         };
     }
 
@@ -294,8 +297,9 @@ TXT;
      * @param  int|null  $part  An earlier part's index; null for the output's end
      * @return array{song: ServiceSection|null, end: float}|null
      */
-    public function join(MediaProcessingLog $log, array $sermonSpans, ?int $part = null): ?array
+    public function join(MediaProcessingLog|OutputEdgeEvidence $run, array $sermonSpans, ?int $part = null): ?array
     {
+        $evidence = OutputEdgeEvidence::of($run);
         if ($sermonSpans === []) {
             return null;
         }
@@ -306,7 +310,7 @@ TXT;
         $nextPart = isset($sermonSpans[$index + 1]) ? (float) $sermonSpans[$index + 1]['start_time'] : null;
         $handlers = app(SectionPublicationHandlerFactory::class);
 
-        foreach ($log->serviceSections()->orderBy('start_time')->orderBy('id')->get() as $section) {
+        foreach ($evidence->sections() as $section) {
             // What comes after the sermon, including a section that overlaps its end: 1251's song
             // starts 0.11 s before the detected end (as e32b13e0d found for the prayer walk).
             if ((float) $section->end_time <= $end + 0.05 || (float) $section->start_time <= $start) {
@@ -331,7 +335,7 @@ TXT;
             return null;
         }
 
-        $cues = app(OutputEdgeWordTimings::class)->cues($log);
+        $cues = $evidence->recordedCues();
         $recordingEnd = $cues === [] ? null : (float) $cues[array_key_last($cues)]['end'];
 
         if ($recordingEnd === null || $recordingEnd <= $start || $recordingEnd < $end - self::SONG_REACH || $recordingEnd > $end + self::SONG_REACH) {
@@ -350,30 +354,31 @@ TXT;
      * @param  int|null  $part  An earlier part's index; null for the output's end
      * @return array{end: float, lines: list<array{n: int, start: float, end: float, text: string, music: 'no'|'may'|'yes'}>, prompt: string, identity: array<string, mixed>}|null
      */
-    public function question(MediaProcessingLog $log, array $sermonSpans, ?int $part = null): ?array
+    public function question(MediaProcessingLog|OutputEdgeEvidence $run, array $sermonSpans, ?int $part = null): ?array
     {
+        $evidence = OutputEdgeEvidence::of($run);
         $last = $part ?? array_key_last($sermonSpans);
-        $join = $this->join($log, $sermonSpans, $part);
+        $join = $this->join($evidence, $sermonSpans, $part);
 
         if ($last === null || $join === null) {
             return null;
         }
 
         $end = (float) $sermonSpans[$last]['end_time'];
-        $partType = $part === null || $part === array_key_last($sermonSpans) ? null : $this->partType($log, (float) $sermonSpans[$last]['start_time'], $end);
+        $partType = $part === null || $part === array_key_last($sermonSpans) ? null : $this->partType($evidence, (float) $sermonSpans[$last]['start_time'], $end);
         // An earlier part never runs into the next detected item outside the output (1233's prayer before the song).
-        $nextItem = $partType === null ? null : $this->nextItemStart($log, $end, $join['end']);
+        $nextItem = $partType === null ? null : $this->nextItemStart($evidence, $end, $join['end']);
         $song = $join['song'];
-        if ($song === null && $log->duration !== null && $end > $log->duration && $end <= $log->duration + 1.0) {
-            $end = (float) $log->duration;
+        if ($song === null && $evidence->duration !== null && $end > $evidence->duration && $end <= $evidence->duration + 1.0) {
+            $end = (float) $evidence->duration;
         }
         $songStart = $join['end'];
-        $timeline = app(CueSafeExtractionPlan::class)->audioTimeline($log);
+        $timeline = $evidence->timeline();
         $music = $this->firstMusicWindow($timeline, $end - self::MUSIC_LEAD);
         $lines = [];
         $afterMusic = 0;
 
-        foreach (app(OutputEdgeWordTimings::class)->cues($log) as $cue) {
+        foreach ($evidence->recordedCues() as $cue) {
             if (! TranscriptCueEvidence::isEvidence($cue, $timeline) || $cue['end'] <= $end - self::SERMON_CONTEXT_SECONDS) {
                 continue;
             }
@@ -398,11 +403,11 @@ TXT;
 
         $lines = $this->sentenceLines($lines, $end);
 
-        $prompt = $this->prompt($log, $song, $songStart, $end, $lines, $partType);
+        $prompt = $this->prompt($evidence, $song, $songStart, $end, $lines, $partType);
 
         return ['end' => $end, 'lines' => $lines, 'prompt' => $prompt, 'identity' => [
             ...($partType === null ? [] : ['part' => $partType->value]),
-            'processing_id' => $log->processing_id,
+            'processing_id' => $evidence->processingId,
             'sermon_end' => round($end, 3),
             'song_start' => $song === null ? null : round($songStart, 3),
             ...($song === null ? ['recording_end' => round($songStart, 3)] : []),
@@ -477,23 +482,22 @@ TXT;
      * The type of the section an earlier part is: the one spanning it (1271's reading, not the
      * introduction section overlapping its last second).
      */
-    private function partType(MediaProcessingLog $log, float $start, float $end): ServiceSectionType
+    private function partType(OutputEdgeEvidence $evidence, float $start, float $end): ServiceSectionType
     {
-        $section = $log->serviceSections()->where('start_time', '<=', $start + 0.05)->where('end_time', '>=', $end - 0.05)
-            ->orderByDesc('start_time')->first()
+        $section = $evidence->sections()->last(static fn (ServiceSection $section): bool => (float) $section->start_time <= $start + 0.05 && (float) $section->end_time >= $end - 0.05)
             // A part opening on its reading's introduction (K18) starts before any section does:
             // it is the section it ends with.
-            ?? $log->serviceSections()->where('start_time', '<', $end)->whereBetween('end_time', [$end - 0.05, $end + 0.05])
-                ->orderByDesc('start_time')->first();
+            ?? $evidence->sections()->last(static fn (ServiceSection $section): bool => (float) $section->start_time < $end
+                && (float) $section->end_time >= $end - 0.05 && (float) $section->end_time <= $end + 0.05);
 
         return $section->section_type ?? ServiceSectionType::Sermon;
     }
 
     /** The start of the first detected item after an earlier part, before its song, other than an unnamed stretch. */
-    private function nextItemStart(MediaProcessingLog $log, float $end, float $songStart): ?float
+    private function nextItemStart(OutputEdgeEvidence $evidence, float $end, float $songStart): ?float
     {
-        $section = $log->serviceSections()->where('start_time', '>=', $end - 0.05)->where('start_time', '<', $songStart)
-            ->whereNotIn('section_type', [ServiceSectionType::Other, ServiceSectionType::Song])->orderBy('start_time')->first();
+        $section = $evidence->sections()->first(static fn (ServiceSection $section): bool => (float) $section->start_time >= $end - 0.05 && (float) $section->start_time < $songStart
+            && ! in_array($section->section_type, [ServiceSectionType::Other, ServiceSectionType::Song], true));
 
         return $section === null ? null : (float) $section->start_time;
     }
@@ -521,12 +525,12 @@ TXT;
     /**
      * @param  list<array{n: int, start: float, end: float, text: string, music: 'no'|'may'|'yes'}>  $lines
      */
-    private function prompt(MediaProcessingLog $log, ?ServiceSection $song, float $joinEnd, float $end, array $lines, ?ServiceSectionType $partType = null): string
+    private function prompt(OutputEdgeEvidence $evidence, ?ServiceSection $song, float $joinEnd, float $end, array $lines, ?ServiceSectionType $partType = null): string
     {
-        $between = $log->serviceSections()->where('start_time', '>=', $end - 0.05)->where('start_time', '<', $joinEnd)->orderBy('start_time')->get()
+        $between = $evidence->sections()->filter(static fn (ServiceSection $section): bool => (float) $section->start_time >= $end - 0.05 && (float) $section->start_time < $joinEnd)
             ->map(static fn (ServiceSection $section): string => sprintf('%s "%s"', str_replace('_', ' ', $section->section_type->value), $section->title))->all();
         $asPart = in_array($partType, self::PART_TYPES, true);
-        $sermon = $log->serviceSections()->where('section_type', $asPart ? $partType : ServiceSectionType::Sermon)->where('start_time', '<', $end)->orderByDesc('start_time')->first();
+        $sermon = $evidence->sections()->last(static fn (ServiceSection $section): bool => $section->section_type === ($asPart ? $partType : ServiceSectionType::Sermon) && (float) $section->start_time < $end);
         $text = '';
         $marked = false;
 
@@ -749,9 +753,9 @@ TXT;
      * @param  array<string, mixed>  $identity
      * @return array{end: float|null, ties_to_sermon: bool|null, line: string|null}|null
      */
-    private function answer(MediaProcessingLog $log, array $identity): ?array
+    private function answer(OutputEdgeEvidence $evidence, array $identity): ?array
     {
-        $payload = $this->bankedPayload($log, $identity);
+        $payload = $this->bankedPayload($evidence, $identity);
 
         if ($payload === null) {
             return null;
@@ -783,22 +787,10 @@ TXT;
      * @param  array<string, mixed>  $identity
      * @return array<string, mixed>|null
      */
-    private function bankedPayload(MediaProcessingLog $log, array $identity): ?array
+    private function bankedPayload(OutputEdgeEvidence $evidence, array $identity): ?array
     {
-        $kind = $this->kind($identity);
-
-        foreach (ServiceArtifactStorage::recordedFor($log) as $entry) {
-            if ($entry['kind'] !== $kind) {
-                continue;
-            }
-
-            try {
-                $payload = json_decode((string) Storage::disk($entry['disk'])->get($entry['path']), true);
-            } catch (\Throwable) {
-                continue;
-            }
-
-            if (is_array($payload) && ($payload['identity'] ?? null) == $identity && array_key_exists('end', $payload)) {
+        foreach ($evidence->banked($this->kind($identity)) as $payload) {
+            if (($payload['identity'] ?? null) == $identity && array_key_exists('end', $payload)) {
                 // Older null answers may have swallowed a transport failure; ask again once.
                 if ($payload['end'] === null && ($payload['calls_completed'] ?? false) !== true) {
                     continue;

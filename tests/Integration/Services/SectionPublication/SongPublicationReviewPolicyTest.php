@@ -17,6 +17,7 @@ use App\Models\ServiceSection;
 use App\Models\Song;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\OutputEdgeAnswers;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\SectionPublication\SongLoopedTranscript;
 use App\Services\ChurchService\SectionPublication\SongPublicationBoundaryEvidenceService;
 use App\Services\ChurchService\SectionPublication\SongPublicationReviewPolicy;
@@ -1013,7 +1014,7 @@ class SongPublicationReviewPolicyTest extends TestCase
     {
         $section = $this->recordCandidate($this->spokenTailSection(), 100.0, 250.0, 'song_end_silence');
         $plan = $section->metadata->raw['publication_candidate_extraction'];
-        foreach ([CueSafeExtractionPlan::OPERATOR_EDGE_REFUSED, CueSafeExtractionPlan::AMBIGUOUS_CUE_ANCHOR] as $reason) {
+        foreach ([EdgeReason::OperatorEdgeRefused->value, EdgeReason::AmbiguousCueAnchor->value] as $reason) {
             $current = $plan;
             array_unshift($current['cue_edge_widening'], [
                 'span_index' => 0, 'edge' => 'start', 'reason' => $reason,

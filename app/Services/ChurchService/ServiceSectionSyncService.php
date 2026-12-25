@@ -268,7 +268,7 @@ class ServiceSectionSyncService
             }
         });
 
-        app(SermonExtractionPlanResolver::class)->compose($processingLog);
+        app(SermonExtractionPlanResolver::class)->persistComposition($processingLog);
     }
 
     /**

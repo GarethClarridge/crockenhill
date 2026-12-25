@@ -124,7 +124,7 @@ class ConfirmServiceSectionTest extends TestCase
             'section_type' => ServiceSectionType::Song, 'start_time' => 45, 'end_time' => 60]);
         ServiceSection::factory()->create(['media_processing_log_id' => $log->id,
             'section_type' => ServiceSectionType::BibleReading, 'start_time' => 65, 'end_time' => 90]);
-        app(SermonExtractionPlanResolver::class)->compose($log);
+        app(SermonExtractionPlanResolver::class)->persistComposition($log);
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('Resolve the sermon membership');
         $this->action->execute($sermon->fresh(), SectionReviewQuestion::SermonParts, $this->admin->id);
