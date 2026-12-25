@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services\HistoricMedia;
 
+use App\Actions\Publication\ApproveSectionForPublication;
 use App\Data\HistoricProcessingResultImportPlan;
+use App\Enums\AudioProfile;
 use App\Enums\MediaType;
 use App\Enums\ProcessingStatus;
 use App\Enums\SermonPublicationState;
@@ -16,6 +18,7 @@ use App\Enums\ServiceSectionPublicationStatus;
 use App\Enums\ServiceSectionStatus;
 use App\Enums\ServiceSectionType;
 use App\Enums\TalkType;
+use App\Jobs\PublishApprovedServiceSection;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\MediaProcessingLog;
@@ -24,19 +27,23 @@ use App\Models\ScripturePassage;
 use App\Models\Sermon;
 use App\Models\ServiceSection;
 use App\Models\Song;
+use App\Models\User;
 use App\Services\HistoricMedia\HistoricMediaGraphPersister;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionMethod;
 use RuntimeException;
+use Tests\Concerns\CreatesHistoricImportOperations;
+use Tests\Support\PublicationCandidateFixture;
 use Tests\TestCase;
 
 class HistoricMediaGraphPersisterTest extends TestCase
 {
-    use RefreshDatabase;
+    use CreatesHistoricImportOperations, RefreshDatabase;
 
     #[Test]
     public function it_creates_the_run_before_linked_publications(): void
@@ -384,6 +391,68 @@ class HistoricMediaGraphPersisterTest extends TestCase
     }
 
     #[Test]
+    public function an_imported_talk_awaiting_approval_can_be_heard_but_not_approved(): void
+    {
+        Queue::fake();
+        Storage::fake('historic_staging');
+        Storage::fake('historic_quarantine');
+        Storage::fake('public');
+        $assets = [];
+        foreach (['video' => 'mp4', 'audio' => 'mp3'] as $kind => $extension) {
+            Storage::disk('historic_staging')->put("staged/section.{$extension}", $kind);
+            $assets[] = [
+                'path' => "staged/section.{$extension}",
+                'size' => strlen($kind),
+                'sha256' => hash('sha256', $kind),
+                'kind' => $kind,
+                'roles' => ["section:talk:extracted_{$kind}_path"],
+            ];
+        }
+
+        app(HistoricMediaGraphPersister::class)->persist($this->planWithGraph(
+            processingId: '00000000-0000-0000-0000-000000000015',
+            sections: [$this->section('talk', [
+                'section_type' => ServiceSectionType::ShortTalk->value,
+                'publication_status' => ServiceSectionPublicationStatus::PendingApproval->value,
+                'published_at' => null,
+                'metadata' => [
+                    'talk_speaker' => ['reviewed' => ['preacher_name' => 'Reviewed speaker', 'source' => 'manual']],
+                    'talk_type' => ['reviewed' => ['value' => 'childrens_talk', 'source' => 'manual']],
+                    'publication_candidate_extraction' => PublicationCandidateFixture::current(AudioProfile::Speech),
+                ],
+            ])],
+            assets: $assets,
+            historicImportOperationId: $this->createHistoricImportOperation()->id,
+        ));
+        $section = ServiceSection::query()->sole();
+        $files = Storage::disk('historic_quarantine')->allFiles();
+        $this->assertCount(2, $files);
+
+        $this->actingAs(User::factory()->crockenhillAdmin()->create());
+        foreach (['audio', 'video'] as $kind) {
+            $response = $this->get(route("admin.services.section-publications.preview-{$kind}", $section))->assertOk();
+            $this->assertSame($kind, $response->streamedContent());
+        }
+
+        // Its disk makes no difference: approval waits for the release either way.
+        foreach ([null, 'historic_quarantine'] as $disk) {
+            $section->update(['asset_disk' => $disk]);
+            $this->assertStringContainsString('goes out in a release', (string) app(ApproveSectionForPublication::class)->execute($section));
+            $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->refresh()->publication_status);
+        }
+
+        // One approved before this rule returns to approval when its queued job runs.
+        $section->update(['publication_status' => ServiceSectionPublicationStatus::Approved]);
+        app()->call([new PublishApprovedServiceSection($section->id), 'handle']);
+
+        $this->assertSame(ServiceSectionPublicationStatus::PendingApproval, $section->refresh()->publication_status);
+        $this->assertSame($files, Storage::disk('historic_quarantine')->allFiles());
+        $this->assertSame([], Storage::disk('public')->allFiles());
+        $this->assertSame(0, Sermon::query()->count());
+        Queue::assertNothingPushed();
+    }
+
+    #[Test]
     public function it_names_the_section_when_a_published_state_has_no_extraction_media(): void
     {
         Storage::fake('historic_staging');
@@ -646,6 +715,7 @@ class HistoricMediaGraphPersisterTest extends TestCase
         array $sections = [],
         array $assets = [],
         array $metadata = [],
+        ?int $historicImportOperationId = null,
     ): HistoricProcessingResultImportPlan {
         $date = '2026-08-02';
 
@@ -691,6 +761,7 @@ class HistoricMediaGraphPersisterTest extends TestCase
                 ],
             ],
             assets: $assets,
+            historicImportOperationId: $historicImportOperationId,
         );
     }
 

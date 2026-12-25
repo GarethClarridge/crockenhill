@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Services;
 
-use App\Data\LivestreamProcessingResult;
 use App\Data\ProcessingResult;
-use App\Data\StandardProcessingResponse;
 use App\Enums\MediaType;
 use App\Enums\ProcessingIntent;
 use App\Jobs\CleanupTemporaryFiles;
@@ -245,7 +243,7 @@ class LivestreamSegmentationServiceTest extends TestCase
         $this->assertTrue($result->success);
     }
 
-    // ---- retryProcessing ----
+    // ---- retry and cancel, through the orchestrator ----
 
     #[Test]
     public function it_retries_a_failed_service_recorded_as_sound(): void
@@ -264,96 +262,11 @@ class LivestreamSegmentationServiceTest extends TestCase
         $this->pipelineBuilder->shouldReceive('buildLivestreamChainJobs')
             ->andReturnUsing(fn (MediaProcessingLog $log, bool $resuming = false): array => (new ProcessingPipelineBuilder)->buildLivestreamChainJobs($log, $resuming));
 
-        $this->assertSame('pending', $this->service->retryProcessing('retry-audio-service')->status);
-    }
+        $log = MediaProcessingLog::query()->where('processing_id', 'retry-audio-service')->sole();
 
-    #[Test]
-    public function it_retries_failed_processing(): void
-    {
-        MediaProcessingLog::factory()->livestream()->failed()->create([
-            'processing_id' => 'retry-test-123',
-            'file_size' => 50000000,
-            'original_filename' => 'livestream.mp4',
-            'processing_metadata' => ['file_format' => 'mp4'],
-        ]);
+        app(ProcessingRunOrchestrator::class)->retry($log);
 
-        $dummyLog = MediaProcessingLog::factory()->livestream()->pending()->make();
-        $this->pipelineBuilder->shouldReceive('buildLivestreamParallelJobs')
-            ->andReturn([new CleanupTemporaryFiles($dummyLog)]);
-        $this->pipelineBuilder->shouldReceive('buildLivestreamChainJobs')
-            ->andReturn([new CleanupTemporaryFiles($dummyLog)]);
-
-        $result = $this->service->retryProcessing('retry-test-123');
-
-        $this->assertInstanceOf(LivestreamProcessingResult::class, $result);
-        $this->assertEquals('pending', $result->status);
-    }
-
-    #[Test]
-    public function it_throws_when_retrying_nonexistent_processing(): void
-    {
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('Processing record not found');
-
-        $this->service->retryProcessing('nonexistent-id');
-    }
-
-    #[Test]
-    public function it_throws_when_retrying_non_failed_processing(): void
-    {
-        MediaProcessingLog::factory()->livestream()->pending()->create([
-            'processing_id' => 'pending-test-123',
-        ]);
-
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('Only failed or cancelled processing can be retried');
-
-        $this->service->retryProcessing('pending-test-123');
-    }
-
-    // ---- cancelProcessing ----
-
-    #[Test]
-    public function it_cancels_pending_processing(): void
-    {
-        MediaProcessingLog::factory()->livestream()->pending()->create([
-            'processing_id' => 'cancel-test-123',
-            'source_file_path' => 'livestream/temp/video.mp4',
-        ]);
-
-        $this->storageService->shouldReceive('cleanupTemporaryFiles')
-            ->once()
-            ->with(Mockery::type('array'));
-
-        $result = $this->service->cancelProcessing('cancel-test-123');
-
-        $this->assertTrue($result);
-        $this->assertDatabaseHas('media_processing_logs', [
-            'processing_id' => 'cancel-test-123',
-            'status' => 'cancelled',
-        ]);
-    }
-
-    #[Test]
-    public function it_throws_when_cancelling_nonexistent_processing(): void
-    {
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('Processing record not found');
-
-        $this->service->cancelProcessing('nonexistent-id');
-    }
-
-    #[Test]
-    public function it_throws_when_cancelling_completed_processing(): void
-    {
-        MediaProcessingLog::factory()->livestream()->completed()->create([
-            'processing_id' => 'completed-test-123',
-        ]);
-
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('Cannot cancel completed processing');
-
-        $this->service->cancelProcessing('completed-test-123');
+        $this->assertSame('pending', $log->fresh()->status->value);
     }
 
     #[Test]
@@ -375,131 +288,8 @@ class LivestreamSegmentationServiceTest extends TestCase
                 return count($files) === 4; // source + 3 metadata paths
             }));
 
-        $result = $this->service->cancelProcessing('cancel-cleanup-123');
+        $log = MediaProcessingLog::query()->where('processing_id', 'cancel-cleanup-123')->sole();
 
-        $this->assertTrue($result);
-    }
-
-    // ---- getProcessingStatus (formerly LivestreamStatusService) ----
-
-    #[Test]
-    public function it_returns_processing_status_for_existing_record(): void
-    {
-        $log = MediaProcessingLog::factory()->livestream()->processing()->create();
-
-        $response = $this->service->getProcessingStatus($log->processing_id);
-
-        $this->assertInstanceOf(StandardProcessingResponse::class, $response);
-        $this->assertEquals($log->processing_id, $response->processingId);
-    }
-
-    #[Test]
-    public function it_throws_exception_for_nonexistent_processing_id(): void
-    {
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('Processing record not found');
-
-        $this->service->getProcessingStatus('nonexistent-processing-id');
-    }
-
-    #[Test]
-    public function it_returns_processing_result_for_existing_record(): void
-    {
-        $log = MediaProcessingLog::factory()->livestream()->processing()->create([
-            'original_filename' => 'livestream-2026-01-15.mp4',
-            'file_size' => 1073741824,
-            'processing_metadata' => ['file_format' => 'mp4'],
-        ]);
-
-        $result = $this->service->getProcessingResult($log->processing_id);
-
-        $this->assertEquals($log->processing_id, $result->processingId);
-        $this->assertEquals('livestream-2026-01-15.mp4', $result->originalFilename);
-    }
-
-    #[Test]
-    public function it_throws_exception_when_getting_result_for_nonexistent_record(): void
-    {
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('Processing record not found');
-
-        $this->service->getProcessingResult('nonexistent-processing-id');
-    }
-
-    #[Test]
-    public function it_returns_processing_summary_with_correct_counts(): void
-    {
-        MediaProcessingLog::factory()->livestream()->pending()->count(2)->create();
-        MediaProcessingLog::factory()->livestream()->processing()->count(3)->create();
-        MediaProcessingLog::factory()->livestream()->completed()->count(4)->create();
-        MediaProcessingLog::factory()->livestream()->failed()->count(1)->create();
-
-        $summary = $this->service->getProcessingSummary();
-
-        $this->assertEquals(10, $summary['total_processing_requests']);
-        $this->assertEquals(2, $summary['pending']);
-        $this->assertEquals(3, $summary['processing']);
-        $this->assertEquals(4, $summary['completed']);
-        $this->assertEquals(1, $summary['failed']);
-    }
-
-    #[Test]
-    public function it_calculates_success_rate_correctly(): void
-    {
-        MediaProcessingLog::factory()->livestream()->completed()->count(8)->create();
-        MediaProcessingLog::factory()->livestream()->failed()->count(2)->create();
-
-        $summary = $this->service->getProcessingSummary();
-
-        $this->assertEquals(80.0, $summary['success_rate']);
-    }
-
-    #[Test]
-    public function it_returns_zero_success_rate_when_no_records(): void
-    {
-        $summary = $this->service->getProcessingSummary();
-
-        $this->assertEquals(0, $summary['success_rate']);
-        $this->assertEquals(0, $summary['total_processing_requests']);
-    }
-
-    #[Test]
-    public function processing_summary_excludes_non_livestream_logs(): void
-    {
-        MediaProcessingLog::factory()->audio()->completed()->count(5)->create();
-        MediaProcessingLog::factory()->livestream()->completed()->count(2)->create();
-
-        $summary = $this->service->getProcessingSummary();
-
-        $this->assertEquals(2, $summary['total_processing_requests']);
-        $this->assertEquals(2, $summary['completed']);
-    }
-
-    #[Test]
-    public function it_returns_processing_result_with_error_message_when_failed(): void
-    {
-        $log = MediaProcessingLog::factory()->livestream()->failed()->create([
-            'error_message' => 'RMS generation failed',
-            'file_size' => 1073741824,
-            'processing_metadata' => ['file_format' => 'mp4'],
-        ]);
-
-        $result = $this->service->getProcessingResult($log->processing_id);
-
-        $this->assertEquals('failed', $result->status);
-        $this->assertEquals('RMS generation failed', $result->errorMessage);
-    }
-
-    #[Test]
-    public function processing_summary_structure_has_required_keys(): void
-    {
-        $summary = $this->service->getProcessingSummary();
-
-        $this->assertArrayHasKey('total_processing_requests', $summary);
-        $this->assertArrayHasKey('pending', $summary);
-        $this->assertArrayHasKey('processing', $summary);
-        $this->assertArrayHasKey('completed', $summary);
-        $this->assertArrayHasKey('failed', $summary);
-        $this->assertArrayHasKey('success_rate', $summary);
+        $this->assertTrue(app(ProcessingRunOrchestrator::class)->cancel($log));
     }
 }

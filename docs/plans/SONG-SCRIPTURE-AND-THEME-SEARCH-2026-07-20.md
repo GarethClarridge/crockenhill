@@ -57,7 +57,8 @@ behaviour and must not make Site Search depend on song work.
 - Theme names/descriptors are maintainer-authored. The LLM performs closed-set assignment only and
   cannot invent themes.
 - Keyword search remains the fallback whenever semantic search is disabled, limited, or fails.
-- MySQL JSON vectors plus bounded PHP cosine ranking; no vector database or new dependency.
+- MySQL JSON vectors plus bounded PHP cosine ranking; no vector database. The only new dependency to
+  consider is `laravel/ai`, for fetching embeddings ([Delivery 3](#delivery-3--generic-embedding-foundation)).
 - Separate feature flags for scripture, themes, semantic search, related songs, and optional Bible
   similarity.
 
@@ -145,6 +146,7 @@ soon as this table/vocabulary contract is stable; it does not wait for song sema
 **Shared infrastructure; start after the two simpler discovery releases unless sermon semantic
 work needs it earlier.** This delivery itself stays dark.
 
+- Choose the client first (below) and record the choice here.
 - Add `EmbeddingServiceInterface` with single and batch operations, an OpenAI implementation, and a
   deterministic dimension-correct mock. Reconfirm the current supported embedding model and
   optional-dimensions API at implementation time.
@@ -157,6 +159,33 @@ work needs it earlier.** This delivery itself stays dark.
 
 Tests cover binding, deterministic mock parity, batch ordering, dimensions, retryable/non-retryable
 errors, cosine/centroid correctness, and speaker-identification regression.
+
+### Choose the client: `laravel/ai` or the installed `openai-php`
+
+The maintainer agreed on 24 December 2026 to consider Laravel's AI package here. It is not approved yet.
+Compare it with calling `openai-php`, already installed, behind the same interface. Either way this plan still
+owns the interface, `VectorMath`, the stored vectors and the ranking.
+
+What reading v1.7.0 showed. Check it again against the version current at the time:
+
+- It generates embeddings in batches at a chosen size, can cache each input separately, and has test fakes
+  that can refuse unplanned calls.
+- Its default fake vectors are **random**. The repeatable mock above still has to be written, as a closure
+  given to `Embeddings::fake()`. Fakes are for tests, so local development needs its own mock binding too.
+- Merge it outside an import round or re-cut batch: it changes `composer.lock`, and so the code revision.
+
+**Do not move the existing AI calls to it as part of this.** That was reviewed the same day and turned down:
+
+- It reports OpenAI's "flex is full" refusal as an ordinary rate limit, and its failover changes provider or
+  model, not price tier. `OpenAiFlexFallback` would still be needed.
+- Its OpenAI driver always asks for plain `json` transcripts. The cuts need `verbose_json` word timings, which
+  only its OpenAI-compatible driver can request, and then only the raw response holds the words.
+- Its OpenAI driver uses the Responses API. All but one of the text calls here use Chat Completions, so every
+  prompt would need evaluating again, and over 100 `OpenAI::fake()` calls in 24 test files would be rewritten.
+
+Look at that again if a second AI provider is needed, or a feature that would otherwise be hand-built, such as
+tool calls or streaming. The [June review](../archived-plans/JUNE-2026-REVIEW-IMPLEMENTATION-2026-06-03.md)
+set those triggers (its Phase P5).
 
 ## Delivery 4 — song embeddings and semantic lyric search
 

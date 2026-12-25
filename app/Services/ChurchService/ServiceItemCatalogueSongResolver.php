@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\ChurchService;
 
 use App\Data\SongTitleMatch;
-use App\Enums\ChurchServiceItemSource;
 use App\Services\Song\SongTitleResolver;
 
 /**
@@ -33,25 +32,6 @@ class ServiceItemCatalogueSongResolver
         SongTitleMatch::TYPE_FUZZY,
         SongTitleMatch::TYPE_HYMNBOOK_ABSENT,
     ];
-
-    /**
-     * SongTitleResolver is used rather than a second matcher because it is already
-     * calibrated against this corpus — including the truncated titles emails
-     * routinely carry. A detected run is excluded: MatchSongsFromTranscript resolves
-     * those from lyrics and OCR, which is stronger evidence than the heard title,
-     * and it has already run by the refining projection.
-     *
-     * @param  array<int, array<string, mixed>>  $items
-     * @return array<int, array<string, mixed>>
-     */
-    public function resolveAll(array $items, ChurchServiceItemSource $incomingSource): array
-    {
-        if ($incomingSource->isDetected()) {
-            return $items;
-        }
-
-        return $this->resolveItems($items);
-    }
 
     /**
      * The same resolution without the incoming-source gate, for callers that have

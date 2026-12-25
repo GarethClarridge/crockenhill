@@ -121,44 +121,6 @@ class SaveSermonDetailsTest extends TestCase
         $this->assertSame(0, $sermon->scriptureFilters()->count());
     }
 
-    #[Test]
-    #[TestWith(['John 3:16'])]
-    #[TestWith([null])]
-    public function correct_reference_marks_an_unchanged_value_curated(?string $reference): void
-    {
-        $sermon = Sermon::factory()->create(['reference' => $reference, 'reference_provenance' => null]);
-        $this->mock(QueueScriptureEnrichment::class)->shouldReceive('dispatch')->never();
-        $this->action = app(SaveSermonDetails::class);
-
-        $this->action->correctReference($sermon, $reference, false);
-
-        $sermon->refresh();
-        $this->assertSame($reference === '' ? null : $reference, $sermon->reference);
-        $this->assertSame(SermonReferenceProvenance::Curated, $sermon->reference_provenance);
-        $this->assertFalse($sermon->referenceMayBeFilledByAnalysis());
-    }
-
-    #[Test]
-    public function a_reference_only_correction_keeps_preacher_review_and_other_editorial_details(): void
-    {
-        $sermon = Sermon::factory()->create([
-            'reference' => '3 John 1:10-11', 'preacher_source' => PreacherSource::Default,
-            'needs_preacher_review' => true, 'title' => 'Curated title', 'title_provenance' => 'curated',
-        ]);
-        $before = $sermon->refresh()->getRawOriginal();
-        $this->mock(QueueScriptureEnrichment::class)->shouldReceive('dispatch')->once();
-        $this->action = app(SaveSermonDetails::class);
-        $this->action->correctReference($sermon, '2 John 1:10-11', true);
-        $sermon->refresh();
-        $this->assertSame('2 John 1:10-11', $sermon->reference);
-        $this->assertSame('curated', $sermon->reference_provenance?->value);
-        $this->assertTrue($sermon->partial_recording);
-        $this->assertSame(['2 John'], $sermon->scriptureFilters()->pluck('bible_book')->all());
-        foreach (['title', 'title_provenance', 'slug', 'series', 'preacher', 'preacher_id', 'preacher_source', 'needs_preacher_review'] as $field) {
-            $this->assertSame($before[$field], $sermon->getRawOriginal($field), $field);
-        }
-    }
-
     /** X18: a title changed by hand is kept by analysis and by a historic replacement. */
     #[Test]
     #[TestWith([null])]

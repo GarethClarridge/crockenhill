@@ -131,7 +131,7 @@ class HistoricImportFreezeRefusalTest extends TestCase
     public function a_browser_request_renders_the_reason_in_place_of_the_generic_maintenance_copy(): void
     {
         $response = app(ExceptionHandler::class)->render(
-            Request::create('/admin/services/inbox', 'POST'),
+            Request::create('/admin/services', 'POST'),
             new HistoricImportFrozen('historic-window-4', new DateTimeImmutable('+2 hours')),
         );
 

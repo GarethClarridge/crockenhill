@@ -93,11 +93,9 @@ return [
     |--------------------------------------------------------------------------
     */
     's3_processing' => [
-        'upload_timeout' => 300,
         'retry_attempts' => 3,
         'retry_delay' => 5,
         'cleanup_temp_files' => true,
-        'multipart_threshold' => 100 * 1024 * 1024,
     ],
 
     'processing' => [
@@ -219,7 +217,6 @@ return [
         // Adopted 2026-08-28 (IC5 item 6d).
         'model' => env('ANALYSIS_MODEL', 'gpt-5.6-luna'),
         'reasoning_effort' => env('ANALYSIS_REASONING_EFFORT', 'low'),
-        'debug_http_responses' => env('OPENAI_DEBUG_HTTP_RESPONSES', false),
     ],
 
     /*
@@ -950,11 +947,6 @@ return [
             'bitrate' => 32,
             'sample_rate' => 16000,
             'channels' => 1,
-        ],
-        'validation' => [
-            'max_duration_minutes' => 150,
-            'size_check_enabled' => true,
-            'quality_check_enabled' => true,
         ],
     ],
 

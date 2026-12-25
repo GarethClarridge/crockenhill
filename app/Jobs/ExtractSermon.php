@@ -471,7 +471,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
 
     /**
      * Stop before extraction when the accepted structure says this service held
-     * no sermon, handing the run to the custody tail that completes it.
+     * no sermon, handing the run to the tail that cuts its clips and completes it.
      *
      * Absence is a content fact and the projection is the instrument that reads
      * content; the confidence service reads RMS speech duration, which cannot
@@ -504,11 +504,11 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             'explanation' => $absence->explanation,
         ]);
 
-        // The remaining chained jobs are all sermon-shaped; the orchestrator
-        // dispatches the custody tail that still applies in their place.
+        // Most of the remaining chained jobs are sermon-shaped; the orchestrator
+        // dispatches the ones that still apply in their place.
         $this->chained = [];
 
-        app(ProcessingRunOrchestrator::class)->concludeWithoutSermon($this->processingLog);
+        app(ProcessingRunOrchestrator::class)->concludeWithoutOwnSermon($this->processingLog);
 
         return true;
     }
@@ -540,7 +540,7 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
         ]);
 
         $this->chained = [];
-        app(ProcessingRunOrchestrator::class)->concludeWithAdoptedSermon($this->processingLog);
+        app(ProcessingRunOrchestrator::class)->concludeWithoutOwnSermon($this->processingLog);
 
         return true;
     }

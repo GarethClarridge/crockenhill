@@ -61,6 +61,18 @@ class ServiceSectionCandidateMediaController extends Controller
             abort(404, 'Candidate media not found.');
         }
 
+        $quarantine = (string) config('media-processing.storage.historic_quarantine_disk', '');
+
+        // An import records no disk on its sections, but it always writes their files to quarantine.
+        if (! request()->has('release') && blank($serviceSection->asset_disk)
+            && $serviceSection->processingLog->isImportedFromHistoricBundle()) {
+            $disk = $quarantine;
+        }
+
+        if ($quarantine !== '' && $disk === $quarantine && $disk !== config('media-processing.storage.historic_staging_disk')) {
+            return $this->streamFromQuarantine($disk, $path);
+        }
+
         /**
          * While a historic batch has the media disks pointed at private
          * staging, candidates are unpromoted output under keys that belong to
@@ -86,5 +98,21 @@ class ServiceSectionCandidateMediaController extends Controller
         return redirect()
             ->to(Storage::disk($disk)->url($path))
             ->withHeaders(['Cache-Control' => 'private, no-store']);
+    }
+
+    /**
+     * Imported recordings wait in quarantine for their release, and an administrator may hear them
+     * there. They have no URL, so the file is sent from this guarded route instead.
+     */
+    private function streamFromQuarantine(string $disk, string $path): BinaryFileResponse
+    {
+        abort_unless(
+            config("filesystems.disks.{$disk}.driver") === 'local' && Storage::disk($disk)->exists($path),
+            404,
+            'Candidate media not found.',
+        );
+
+        return response()->file(Storage::disk($disk)->path($path), ['Cache-Control' => 'private, no-store'])
+            ->setPrivate();
     }
 }

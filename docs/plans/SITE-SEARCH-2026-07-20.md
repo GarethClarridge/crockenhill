@@ -1,17 +1,17 @@
 # Site search — keyword discovery
 
-> **Status (2026-12-23): Delivery 1 is built**
+> **Status (2026-12-24): Both deliveries are built. Delivery 1 was first**
 > ([#1411](https://github.com/GarethClarridge/crockenhill/issues/1411)). Delivery 2
-> ([#1412](https://github.com/GarethClarridge/crockenhill/issues/1412)) has not started: deliver the
-> site-wide page and its navigation entry together as one complete feature. No Scout, external search
+> ([#1412](https://github.com/GarethClarridge/crockenhill/issues/1412)) was built on 2026-12-24: the
+> site-wide page and its navigation entry, together. No Scout, external search
 > engine, AI call, transcript search, or new dependency is required.
 >
 > **Path change (noted 2026-12-22):** the sermon archive moved to `/christ/talks` in September 2026, and
 > `/christ/sermons` redirects there. Read `/christ/sermons` below as `/christ/talks`.
 >
 > **Sequencing dependency:**
-> [architectural maintainability](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) **AM5 must
-> land before Delivery 1.** AM5 establishes the single server/reactive document-head contract
+> [architectural maintainability](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md) **AM5 had to
+> land before Delivery 1; both were done on 2026-12-23.** AM5 establishes the single server/reactive document-head contract
 > (title, description, canonical, robots). Delivery 1 consumes that shared event for its `q`/robots
 > behaviour and **must not add a second metadata updater**; this plan owns search semantics, not
 > head management.

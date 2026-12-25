@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\Contracts\HistoricReleaseObjectStore;
 use App\Contracts\HistoricSourceFilesystemInspector;
+use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Models\ChurchService;
 use App\Models\ChurchServiceItem;
 use App\Models\ChurchServiceMergeProposal;
@@ -49,6 +50,7 @@ use App\Support\WorkerCode;
 use Closure;
 use Faker\Factory as FakerFactory;
 use Faker\Generator as FakerGenerator;
+use Illuminate\Auth\Middleware\EnsureEmailIsVerified;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
@@ -58,6 +60,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Livewire\Livewire;
 use RuntimeException;
 
 class AppServiceProvider extends ServiceProvider
@@ -134,6 +137,10 @@ class AppServiceProvider extends ServiceProvider
         $this->registerStaleWorkerExit();
         $this->registerHistoricStagingQueueContext();
         $this->registerHistoricImportMutationFreeze();
+
+        // An open page's requests go to Livewire's own address. Livewire repeats the page's checks
+        // there only for the middleware it is told about, and of ours it knows only `auth`.
+        Livewire::addPersistentMiddleware([EnsureEmailIsVerified::class, EnsureUserIsAdmin::class]);
 
         if (config('thumbnail-generation.enabled') && ! extension_loaded('gd')) {
             throw new RuntimeException(

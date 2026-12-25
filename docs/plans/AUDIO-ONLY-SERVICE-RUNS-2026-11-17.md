@@ -34,7 +34,8 @@ audio clips (Q2); `partial_recording` set where the recording stops short (R1); 
 is no usable recording (R2); the published speech treatment, with `deep-filter` as its denoiser (Q4); and a
 full-service transcript. Already-public sermons are re-cut in place (Q3).
 
-**No historic-only behaviour.** Everything except the selection and release tooling (§4.11) must be what
+**No historic-only behaviour** (register G2, strengthened 24 December by G30: the import only orchestrates the weekly logic). Everything
+except the selection and release tooling (§4.11) must be what
 an ordinary weekly upload of an audio-only service would get, e.g. a week the camera fails.
 
 ## 2. Evidence
@@ -114,7 +115,7 @@ export/import and rollback.
 service, audio-only service, and evidenced no recording (R2). Today submission always dispatches
 `StoreSermonVideo` and registers a historic nested job whose waiter fails closed when it is missing
 (`SubmitToProcessing.php:302–317`, `AwaitHistoricSermonVideoStorage.php:75–96`), so omit producer and waiter
-together. Historic readiness demands main video and transcript, and a thumbnail for a video-less sermon
+together. ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) is to give every run the same wait and may delete that waiter, so check this again before building.) Historic readiness demands main video and transcript, and a thumbnail for a video-less sermon
 (`HistoricProcessingResultReadinessService.php:65–98,223–228`); import requires an extracted video even for
 an approved section (`HistoricMediaGraphPersister.php:1698–1724`); promotion, bundle roles and release
 authorisation name song videos. A branded thumbnail must be a stored asset if readiness requires one.
@@ -178,7 +179,7 @@ before replacing it, with an absolute and a relative threshold calibrated on rul
 excluded spans. Separately hold any dropped substantive speech even below that threshold: a removed
 closing hymn can be right, a lost closing prayer can pass a duration check (K16). Weekly too.
 
-**4.11 Historic tooling (allowed under G2; must stay out of weekly behaviour).** The 808-row manifest
+**4.11 Historic tooling (allowed under G2 and G30 if it only orchestrates; must stay out of weekly behaviour).** The 808-row manifest
 (`q6q7-20261118/hashes.json` is its first draft: path, base, sha256, bytes, seconds), the
 identity bindings (4.1), archive verification (Q3a), historic queue routing (bound per operation, manifest
 and stage, `ProcessingRunOrchestrator.php:747–780,1174–1198`), the clone and the release. The retiring

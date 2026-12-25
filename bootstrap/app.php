@@ -9,6 +9,7 @@ use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\EnsureValidMailgunWebhookSignature;
 use App\Http\Middleware\RefuseBlockedImportIngress;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\TidyUnusableAddressValues;
 use App\Jobs\RecheckUnresolvedTalkSpeakers;
 use App\Services\Import\HistoricImportMutationFreeze;
 use App\Services\Import\ImportIngressGate;
@@ -139,6 +140,7 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->append(SecurityHeaders::class);
+        $middleware->append(TidyUnusableAddressValues::class);
 
         // Run Sanctum's stateful middleware on the API group so same-origin
         // browser requests authenticate via the session cookie, not just a

@@ -123,7 +123,7 @@ class PublicSongCatalogService
 
             // Boolean mode token: prefix with + to require the word, wrap in double-quotes
             // to treat it as a literal phrase rather than a full-text operator.
-            $booleanToken = '+"'.str_replace('"', '', $token).'"';
+            $booleanToken = '+"'.str_replace('"', '', $this->comparableText($token)).'"';
 
             $query->where(function (Builder $q) use ($pattern, $booleanToken): void {
                 $q->where('songs.title', 'like', $pattern)

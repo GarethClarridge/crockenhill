@@ -2,8 +2,10 @@
 
 **22 December 2026: start at [§4.9](#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22).** Every sermon and talk edge was listened to, the
 faults are fixed in code (live since 22 December, `9b9dc9cba`), and better source files are built for 54 services.
-Nothing has been re-cut or re-processed. **Next is a trial of six services; the operator said not yet.** A review on
-23 December lists what to settle around it: §4.9 part 6. That trial is not the six services published on 21 December.
+Nothing has been re-cut or re-processed. A trial of six services comes before the batch; the operator said not yet.
+That trial is not the six services published on 21 December.
+**Next, from 24 December:** the whole cut-planner tidy-up ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31), then five new services with nothing
+published (R24). The full order is in §4.9 part 6. Fixes go into the code weekly services use (register G30).
 
 **21 December 2026.** The local processing round closed on 9 December. Six automatic evening
 services are now published on production. Exact audit passed 6/6. Keep 703 out pending real
@@ -203,10 +205,9 @@ these 57 plus 60 outside historic operations. Do not add the two lists together.
 §4.1a is the pre-freeze sequence; §4.1b separates remaining repairs from post-round verification.
 The outcome-review follow-up in §4.1c informs that work without making a broad architecture
 refactor a new prerequisite. The cut-planner refactor from the 11-11 code review is
-[architecture AM15](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am15--cut-planner-ordered-typed-rules-over-evidence-loaded-once):
-only its test-only plan snapshot (AM15.0) may land before the freeze, and the rest follows the
-round. §4.1e proposes speaker-identification repair and a bounded proposal
-pass before the next run; execution and re-enabling remain undecided. §4.1f (11-10) orders all of
+[architecture AM15](ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md#am15--cut-planner-ordered-typed-rules-over-evidence-loaded-once).
+The round has closed, and the refactor is the next coding job, before the re-cut batch ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), G31). §4.1e proposed
+speaker-identification repair and a bounded proposal pass; the last round then ran with identification on (P14). §4.1f (11-10) orders all of
 this so that the next round can be the last corpus-wide one. Preserve accepted limitations
 and specific operator rulings.
 
@@ -506,7 +507,7 @@ below has already been implemented. Broader orchestration work stays with archit
 | Competing boundaries (E27) | Exercise speech over a musical introduction and speech over an outro using actual rendered transitions. Compare with named rulings, preserve complete content, and report compromises; do not claim a fade removes speech selectively. | This plan / edge planning; audit owns audible acceptance |
 | Generalisation and operator effort (D24/Q15) | Report source-first completeness and unflagged errors on fresh recordings alongside questions/review minutes per service. Preserve the distinction between known-case regression evidence and independent evaluation. | Post-round audit §0 |
 | Bounded repeated work (G8) | Full corpus comparison yields explicit reuse/reprocess/unassessable dispositions and affected stages. A round names the defect classes/evidence gaps it addresses and its stopping condition; unchanged valid evidence is reused. | Round runbook §6; audit stopping rule |
-| Independent outputs (G12) | Characterise sermon enrichment failures delaying song preparation; propose the smallest orchestration change that isolates outputs while preserving shared provenance, retries, custody and per-output publication checks. | Architectural maintainability AM8, at its existing gate |
+| Independent outputs (G12) | Characterise sermon enrichment failures delaying song preparation; propose the smallest orchestration change that isolates outputs while preserving shared provenance, retries, custody and per-output publication checks. **One case found 12-24:** a service with no sermon never gets clips of its songs and talks. That is fixed separately and sooner, in [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505). | Architectural maintainability AM8, at its existing gate |
 
 **K21 banked-vote inventory (2026-11-10).** Checked the 450 non-excluded historic runs in the
 11-07 replay membership against the current question identities. The edge-preparation and cut
@@ -2585,7 +2586,7 @@ Steps, in order:
      (automatic, never joins the library). 48 stayed unnamed (35 written names the voice does not
      back, 12 no evidence, 1 conflict). Undo files in `storage/scratch/speaker-naming-20261125/`.
    - **Weekly:** `IdentifySpeaker` embeds the sermon and applies the rule; `enforce` writes a named
-     verdict, `shadow` only records it. Talks go through `TalkSpeakerService` to the same rule, with
+     verdict, `shadow` only records it (`shadow` is to be deleted: G32, 12-24). Talks go through `TalkSpeakerService` to the same rule, with
      embeddings on `speaker_embeddings.service_section_id`.
    - **Written names are not collected weekly:** `speakers:extract-names` is still a command only.
    - **Talks:** a section with no cut of its own is heard in its time window of the run's service
@@ -3144,13 +3145,16 @@ in the [record](../archived-plans/HISTORIC-VIDEO-EXECUTION-RECORD-THROUGH-2026-1
   held-sermon recuts and talk–reading answers. Carry Q1's shared review-question/consequence pattern,
   durable answers and common publication predicate; talks stay ask-only. Verify implementation before
   assuming the old “not built” status still holds.
-- [ ] Land architecture AM15 (cut planner) between the last round's close and the take-over check
-  below, if AM-D5 is answered that way, so the check runs on the planner weekly will use. AM15
+- [ ] Give weekly runs the protections that only historic runs have now ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504)): wait for the sermon video to be stored, keep
+  a failed run's recording, and report a silent one. Read from code on 12-24, not reproduced on a weekly run. Register G30.
+- [ ] Make clips for a service that has no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)). Weekly takes the same path, so a carol service would lose them.
+- [ ] Land architecture AM15 (cut planner, [#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)) before the re-cut batch (G31), so that the batch tests it and the take-over check
+  below runs on the planner weekly will use. AM15
   changes no cut; its acceptance is the round's recorded cuts replayed unchanged.
-- [ ] Run the services recorded from 2026-08-30 through the production weekly path at take-over (R16, §4.1f W17), measuring time,
+- [ ] Run the services recorded from 2026-08-30 through the production weekly path at take-over (R16, §4.1f W17; a few run earlier under R24), measuring time,
   CPU and cost, with all questions answerable and outputs accepted under the audit procedure.
-- [ ] Preserve originals for the backlog from 2026-08-30 onward and process oldest first after take-over. **Not found on 12-23:**
-  a Spotlight search of this Mac, Sonnics and Staging gave no recording of a service after 2026-08-23 ([#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)).
+- [ ] Preserve originals for the backlog from 2026-08-30 onward and process oldest first after take-over. **12-24:** those found are
+  on Sonnics in `ChurchPC-Dec2026/`; five mornings, one evening and everything after 29 November are not (§4.9 part 6, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)).
 - [ ] Accept a service recorded in more than one part ([#1473](https://github.com/GarethClarridge/crockenhill/issues/1473)). The upload page takes one file; only the historic importer joins
   clips. Read from code on 12-23, not tried. 43 archive mornings were split like this.
 - [ ] Extend the source-reviewed evaluation set beyond deterministic cut fixtures to structure and
@@ -3422,34 +3426,40 @@ The ruling check is clean (1,605). The full suite has since passed with all thre
 | A. First half missing: the run used only the sermon clip | 43 mornings | 40 are camera clips the importer joins itself; 3 (1066, 1372, 1011) are one converted file each |
 | B. YouTube's copy skips words inside the sermon | 10 | One mended file each: the camera's recording over the skips, YouTube's for the songs |
 | B. 1332, 14 March 2021 | 1 | The local 1080p recording |
+| F. Never imported: Carols by Candlelight, 20 December 2020 (G29, added 12-24) | 1 evening | The only copy found, 720p. It has no old run, so there is nothing to retire or carry over |
 
 - **Group B's losses.** 118 skips, 226 s in all, inside finished sermons and talks: 1185 57.7 s, 1203 45.5, 1129 32.4,
   1164 28.4, 1133 24.6, 18430 22.2, 1167 7.2, 1135 5.1, 1118 1.7, 1100 1.4. YouTube closes up a dropped stream, so
   words vanish with no silence to show it.
-- **Files.** 160 files, 60.2 GB, at `/Volumes/Staging/HistoricWork/better-sources-20261222/Services/`. That folder may hold
+- **Files.** 161 files, 60.7 GB, at `/Volumes/Staging/HistoricWork/better-sources-20261222/Services/`. That folder may hold
   only listed recordings. The draft manifest is `storage/scratch/better-sources-20261222/manifest-draft.json`, rule
-  `better-sources-g26-20261222`, **not in force**; never edit the frozen manifest in place.
+  `better-sources-g26-20261222` (`better-sources-g29-20261224` for group F), 55 services, **not in force**; never edit the frozen manifest in place.
 - **Checks passed.** Copies match by SHA-256. All 40 joins keep every packet, with sound in place. The 13 built files
   keep sound in place, picture and sound agree to a frame, and in the ten mended ones the words at the longest skips are back.
-  The importer's own dry run has not been done; it needs the operator's go.
+  The importer's own dry run has not been done; it needs the operator's go. Group F's copy matches by SHA-256 and decodes to the end
+  without errors; the other 54 entries did not change when it was added.
 - **Left out.** 1142's 10:05 clip (practice), 1172's 12:11 clip (after the service) and 1372's two greeting videos
   (order unknown). 1055 has a separate ten-minute opening clip; it is outside the 43 and not built.
 - **Hand-set times.** The seven on these services carry over (`hand-set-times-carried.json`).
 
-**4. The batch.** Groups A and B are new runs. Group C is about 95 runs re-cut from the same source with the fixes,
+**4. The batch.** Groups A, B and F are new runs. Group C is about 95 runs re-cut from the same source with the fixes,
 hand-set times, K24, K25 and noise removal turned off where it silenced words (952, 1229). Separately, 33 recordings
 would change content, not only edges. Two of them (1183, 18431) are in group A; compare each of the rest with
 its finished file before cutting. Per-run detail is in
 `BATCH-PLAN.md`, `batch-notes.md` and `HANDOVER.md` in `storage/scratch/edge-fixes-20261222/`.
 
 - [x] Fix the faults; build and check the sources.
+- [ ] Make clips for services with no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)) before the batch, so that none is processed twice. Of the runs on this Mac, 978 and 1144
+  have songs or talks and no sermon. Group F is a carol service, so it may be a third.
 - [ ] Operator's go for the trial and its spend.
 - [ ] Importer dry run on `manifest-draft.json`, on the operator's go. It has never been run.
 - [ ] Save the old runs' titles, speaker names and review answers, **and build a way to put them back**.
   `historic-import:retire-run` deletes the old sermon record, and nothing carries over by itself. On 12-23 the 54 runs held
   20 structure answers (18 runs), 20 hand-set preachers, 18 sections with content holds and 1 operator edge. Prove this on
   1132 before the other five.
-- [ ] Check free space first. On 12-23: Sonnics 4.3 GiB, this Mac 23 GiB, Staging 176 GiB.
+- [ ] Group F: check the right to publish it before release. Part of it shows a choir in another building, with subtitles, so it may be
+  someone else's film. The email plan for that evening may say.
+- [ ] Check free space first. On 12-24: Sonnics 69 GiB (after the new recordings were copied), this Mac 28 GiB, Staging 176 GiB.
 - [ ] Trial of six, heard by the operator: 1132, 1187, 1185, 1332, 1049 and 1308.
 - [ ] Price the whole batch from the trial. Known so far: about $0.10 a service for structure draws. The K16 votes
   (about 90 sermons) and other calls are not priced.
@@ -3479,15 +3489,21 @@ during the songs of the ten mended services cannot be seen either.
 **Custody.** Both scratch folders and a bundle of the three local commits are copied to
 `/Volumes/Staging/crockenhill-edge-listening-backup-20261222/`. No recording on Sonnics was deleted or changed.
 
-**Two Sonnics folders were renamed on 12-22 (operator), because the old names hid real recordings.** Older documents
-use the old names. Every file kept its place inside, size and date, and each folder has a `READ ME FIRST.txt`.
+**Three Sonnics folders were renamed (operator; two on 12-22, `_Duplicates` on 12-24), because the old names misdescribed them.** Older
+documents use the old names. Every file kept its place inside, size and date, and each folder has a `READ ME FIRST.txt`.
 
 | Old name | New name | Holds |
 |---|---|---|
 | `_Rejected` | `_OtherServiceRecordings` | 510 files: the other clips of over 100 services, from the 31 July sort |
 | `Services Quarantine` | `_OtherServiceRecordings-2026-08-26` | 11 recordings that overlap another of the same service |
+| `_Duplicates` | `_LowerQualityCopies-plus-8-others` | 162 files, none byte-identical to one in `Services/`: 154 the same length as a copy there (146 at lower resolution), and 8 that differ, each explained in its note. One was the only copy of a service (group F) |
 
 Do not move clips from them into `Services/`: the importer refuses a root holding unlisted recordings.
+
+**Space cleared on Sonnics, 12-24 (operator approved).** 426 files (88 GiB) were deleted after a full SHA-256 comparison with the copy kept.
+The old `HistoricWork/staging` and `HistoricWork/calibration-corpus` files (58 GiB) are now only on Staging; the other 30 GiB are second
+copies of recordings still on Sonnics. The log is `storage/scratch/sonnics-space-20261224/deleted.jsonl`. Keep
+`HistoricWork/reclaimed-20260826`: it holds the 2003–13 audio, and most of it has only one other local copy that was found.
 
 **6. Readiness review (12-23).** Read-only: plans, code, the local database and the December audit files. No tests, dry run
 or listening. **Verdict: close to ready for the trial of six, not for the whole batch.**
@@ -3503,17 +3519,45 @@ or listening. **Verdict: close to ready for the trial of six, not for the whole 
 | Production has not run today's pipeline on a whole service, or timed one. | Its 18 completed whole services are all older; the last was on 1 March 2026. One CPU and 1,968 MiB; the voice library is empty ([#1456](https://github.com/GarethClarridge/crockenhill/issues/1456)); email is refused ([#1437](https://github.com/GarethClarridge/crockenhill/issues/1437)) | [#1409](https://github.com/GarethClarridge/crockenhill/issues/1409) |
 | 223 of the 456 current historic runs are stopped or have a flagged section. | 57 failed. Many flags clear by machine, so this is not a count of questions | §4.8, [#1407](https://github.com/GarethClarridge/crockenhill/issues/1407) |
 
-**Proposed order. Only G28 and R23 are decided:**
+**Order. G28, G30, G31 (steps 2, 3 and 5), R23 and R24 (step 3) are decided; the rest is proposed:**
 
-1. Find the originals from 2026-08-30 and copy them somewhere safe.
-2. Land AM15.0 and AM15.1. Any `app/` change gives `CodeRevision` a new value and voids evidence bound to the old one, so
-   finish code changes before the batch.
-3. Run a few unseen services with nothing published, and listen. **This needs the operator to change R16,** which puts that
-   trial after the round. Asked on 12-23, not answered.
+1. **Copied and checked 12-24.** The recordings are in `/Volumes/Sonnics/ChurchPC-Dec2026/` ("New recordings", below). Still missing: some
+   services the operator is not sure exist. Delete nothing from the laptop or USB drive until someone has looked there.
+2. **Next, in its own session.** Land all of AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), AM15.0 first, each step proved by an exact replay. Each stands alone, so
+   if one stalls the batch can go after the last finished one. Any `app/` change gives
+   `CodeRevision` a new value and voids evidence bound to the old one, so finish code changes before the batch. The batch
+   also needs [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505). [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) is for weekly services and must land before they restart; [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) and the rest of [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507) can wait until after
+   the batch.
+3. Run a few unseen services with nothing published, and listen. **Agreed 12-24 (R24).** The five proposed are below. The operator has not
+   yet said yes to the list or to starting. Run them after step 2, so they also test the tidied planner.
 4. Listen to a sample of songs, and build the check on finished cuts.
 5. Build and prove the carry-over of hand decisions on 1132, then the trial of six, then the price, then the batch.
-6. Do the rest of AM15 after the batch, before weekly restarts (AM-D5, not answered).
-7. Time one whole service on production before weekly restarts.
+6. Time one whole service on production before weekly restarts.
+
+**New recordings (checked 12-24).** 32 GB, one folder a date, with the OpenLP service files. All 24 recordings over 100 MB were read to the
+end with no errors. Lengths and sound levels were measured; nobody has listened to them.
+
+| | Services |
+|---|---|
+| Whole mornings (6) | 27 Sep, 11 Oct, 1 Nov (720p), 8 Nov, 15 Nov, 22 Nov |
+| Part mornings (3) | 13 Sep (starts 10:57), 25 Oct (starts 10:49), 29 Nov (two files, four to five minutes missing between them; the first was never closed properly but reads) |
+| Evenings with sound (13), 20 to 35 minutes | 23 and 30 Aug, 13 and 27 Sep, 4, 11, 18 and 25 Oct, 1, 8, 15 (two files), 22 and 29 Nov |
+| Evening with no sound | 6 Sep: silent throughout |
+| Not in the folder | Mornings of 30 Aug, 6 Sep, 20 Sep, 4 Oct and 18 Oct; 20 Sep evening; everything after 29 Nov |
+
+23 August evening has no service record in the local database, so the historic import seems to have missed it.
+
+**Proposed for the trial, chosen unheard:** mornings 11 Oct (ordinary), 8 Nov (Remembrance; silent start and a 30-second silence) and
+15 Nov (two slide presentations); evenings 18 Oct (ordinary) and 22 Nov (three-minute silence near the start). That is about 22 items to hear.
+The rest stay unheard for the take-over check (R16).
+
+- **What it can show.** If 1 item in 10 were faulty, 22 items have about a 90% chance of including one; at 1 in 30, about even. It finds common faults, not rare ones.
+- **Time.** 2 to 3½ hours one after another, from the recorded stage times. An estimated 1½ hours if queued together with two cuts at a time, the most
+  this Mac has done reliably (runbook, host ffmpeg row). `HISTORIC_MEDIA_WORKERS_FFMPEG` is 1 now. It can run overnight, with the Mac awake and both drives
+  attached. No tests or commits while it runs.
+- **Cost.** About $0.10 a service for structure draws; the other calls are not priced.
+- **Before starting.** Prove nothing can be published. `SERMON_STORAGE_DISK` is `historic_staging` here, which turns off
+  `WeeklyPublicationGate`, so check what state a sermon is created in. The trial therefore tests the cuts, not the weekly publishing step.
 
 **7. Songs and earlier answers (12-23).** An audio model heard 164 song starts and ends, then every finished edge that could be
 measured was compared with the operator's saved answers and with the recording. Nothing was cut.

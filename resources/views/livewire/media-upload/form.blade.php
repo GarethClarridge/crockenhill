@@ -1,8 +1,7 @@
 <div
     x-data="mediaUploadController({
         componentId: @js($this->getId()),
-        maxFileSizeBytes: @js($maxFileSizeBytes ?? 0),
-        maxFileSizeLabel: @js($maxFileSize ?? 'N/A')
+        maxFileSizeBytes: @js($maxFileSizeBytes ?? 0)
     })"
     x-on:media-upload-cancel.window="cancelUpload"
 >
@@ -183,8 +182,18 @@
                                 </p>
                             </x-alert>
 
+                            <x-alert type="error" title="Your recording is too big." class="mb-4" x-show="uploadProblem === 'oversized'" x-cloak>
+                                <p class="mt-1">
+                                    <span class="break-all font-medium" data-oversized-file x-text="currentFileName"></span> is over the limit of {{ $maxFileSize ?? 'N/A' }}, so none of it was uploaded.
+                                </p>
+                                <p class="mt-1">
+                                    Choose a smaller file, or check that you have picked the right media type.
+                                </p>
+                            </x-alert>
+
                             {{-- Drag and Drop Area --}}
                             <div
+                                x-on:change.capture="refuseOversizedFile($event)"
                                 x-on:dragover.prevent="isDragOver = true"
                                 x-on:dragleave.prevent="isDragOver = false"
                                 x-on:drop.prevent="isDragOver = false; handleDrop($event)"

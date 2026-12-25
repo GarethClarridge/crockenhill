@@ -79,7 +79,7 @@ in the pull request that finishes an issue.
 ### Processing Pipelines
 1. **Audio** — `UnifiedMediaProcessor` initialises the run; the queued chain validates and enhances audio, creates the sermon, identifies the speaker, transcribes, analyses, and cleans up.
 2. **Video** — Direct uploads extract audio and follow the sermon chain; auto-trim uploads first undergo segmentation and service classification while that pipeline awaits its LLM-first migration.
-3. **Livestream** — RMS analysis runs, then `ProcessingPipelineBuilder` selects the configured service-structure path. `primary` derives the service structure from a full-service transcript before projection, matching, sermon extraction, and publication preparation; `shadow` additionally persists a non-mutating LLM proposal to run metadata without replacing sections. **Production runs `primary`** (promoted 2026-07-19). The `off`/heuristic path and the visual-analysis stack were deleted by R9/R10 — `ServiceStructureMode` now has only `Shadow` and `Primary`. Whether runtime `shadow` still earns its place is open as AM-D4 in the [architectural maintainability plan](docs/plans/ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md).
+3. **Livestream** — RMS analysis runs, then `ProcessingPipelineBuilder` selects the configured service-structure path. `primary` derives the service structure from a full-service transcript before projection, matching, sermon extraction, and publication preparation; `shadow` additionally persists a non-mutating LLM proposal to run metadata without replacing sections. **Production runs `primary`** (promoted 2026-07-19). The `off`/heuristic path and the visual-analysis stack were deleted by R9/R10 — `ServiceStructureMode` now has only `Shadow` and `Primary`. Runtime `shadow` is to be deleted (AM-D4 in the [architectural maintainability plan](docs/plans/ARCHITECTURAL-MAINTAINABILITY-DELIVERY-2026-08-12.md), decided 2026-12-24, #1507); do not build on it.
 
 ### Storage Architecture
 - **Hybrid processing**: S3-compatible disks process locally then upload; local disks process directly.
@@ -295,10 +295,10 @@ It encodes the project-specific design system (brand tokens, component selection
 
 ## Admin Livewire Authorisation (deliberate safety net)
 
-- All admin pages are behind the `auth`, `verified`, `admin` middleware group in `routes/web.php`. That covers initial page loads and Livewire AJAX.
+- All admin pages are behind the `auth`, `verified`, `admin` middleware group in `routes/web.php`. That covers page loads. For the requests an open page then makes, Livewire repeats only the middleware it knows: `auth`, plus the two `AppServiceProvider` adds with `addPersistentMiddleware()`. `OpenAdminPageBoundaryTest` pins this.
 - **On top of that**, every Livewire component under `App\Livewire\Admin` MUST `use WithAdminAuthorization`. This is intentional defence-in-depth — each component takes responsibility for its own admin check, so a future route-group misconfiguration cannot silently open the surface.
-- Every mutating Livewire action on an admin component MUST call `$this->authorizeAdmin()` before mutating state. `mount()` calls are optional (route middleware already covers the initial render).
-- Pinned by `tests/Integration/Livewire/Traits/AdminLivewireComponentsUseTraitTest.php` — adding a new admin Livewire component without the trait fails that test.
+- Every Livewire action that changes something (writes to the database or a file, deletes, queues a job, sends a message, calls an outside service) MUST start with `$this->authorizeAdmin()`, before it validates or returns early. Actions that only alter the open page do not need it. `mount()` calls are optional (route middleware already covers the initial render).
+- Pinned by `tests/Integration/Livewire/Traits/AdminLivewireComponentsUseTraitTest.php` — adding a new admin Livewire component without the trait fails that test. Its `ACTIONS` list records every action as `changes` or `display`: add each new one there, or the test fails.
 
 ### Admin list component recipe
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Data\ServiceSermonAbsence;
 use App\Models\MediaProcessingLog;
 use App\Models\Sermon;
 use App\Services\Sermon\WeeklyPublicationGate;
@@ -54,7 +55,11 @@ class PublishWeeklySermon extends ProcessingJob implements ShouldQueue
 
         $sermon = $processingLog->sermon;
 
-        if (! $sermon instanceof Sermon || $processingLog->historic_import_operation_id !== null) {
+        // A retry can reach this step on a run whose service held no sermon; one an earlier pass of the
+        // run created was never the service's, so it stays unpublished.
+        if (! $sermon instanceof Sermon
+            || $processingLog->historic_import_operation_id !== null
+            || $processingLog->assertedSermonAbsence() instanceof ServiceSermonAbsence) {
             $this->logStepSkipped(self::STEP, 'The run has no weekly sermon to publish.');
 
             return;

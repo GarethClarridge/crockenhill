@@ -152,6 +152,60 @@ class ServiceSectionCandidateMediaControllerTest extends TestCase
         $response->assertStatus(404);
     }
 
+    #[Test]
+    public function an_admin_can_seek_within_a_talk_held_in_quarantine(): void
+    {
+        $path = 'historic-import/operation/sermons/sections/1/audio.mp3';
+        $section = $this->quarantinedSection($path, 'historic_quarantine');
+
+        $this->get(route('admin.services.section-publications.preview-audio', $section))->assertRedirect(route('login'));
+        $this->actingAs(User::factory()->create(['is_admin' => false]))
+            ->get(route('admin.services.section-publications.preview-audio', $section))->assertForbidden();
+
+        $response = $this->actingAs(User::factory()->crockenhillAdmin()->create())
+            ->get(route('admin.services.section-publications.preview-audio', $section), ['Range' => 'bytes=2-4']);
+
+        $response->assertStatus(206)->assertHeader('Content-Range', 'bytes 2-4/5');
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+        $this->assertStringContainsString('private', (string) $response->headers->get('Cache-Control'));
+    }
+
+    #[Test]
+    public function a_staging_recording_is_refused_even_when_quarantine_holds_the_same_path(): void
+    {
+        Storage::fake('historic_staging');
+        $path = 'section-publications/1-abcdef0123456789/audio.mp3';
+        Storage::disk('historic_staging')->put($path, 'audio');
+        $section = $this->quarantinedSection($path, 'historic_staging');
+
+        $this->actingAs(User::factory()->crockenhillAdmin()->create())
+            ->get(route('admin.services.section-publications.preview-audio', $section))
+            ->assertNotFound();
+    }
+
+    #[Test]
+    public function a_section_processed_here_does_not_look_in_quarantine(): void
+    {
+        $section = $this->quarantinedSection('section-publications/1-abcdef0123456789/audio.mp3', null);
+
+        $this->actingAs(User::factory()->crockenhillAdmin()->create())
+            ->get(route('admin.services.section-publications.preview-audio', $section))
+            ->assertNotFound();
+    }
+
+    private function quarantinedSection(string $path, ?string $disk): ServiceSection
+    {
+        Storage::fake(self::CANDIDATE_DISK);
+        Storage::fake('historic_quarantine');
+        Storage::disk('historic_quarantine')->put($path, 'audio');
+
+        return ServiceSection::factory()->create([
+            'publication_status' => ServiceSectionPublicationStatus::PendingApproval,
+            'extracted_audio_path' => $path,
+            'asset_disk' => $disk,
+        ]);
+    }
+
     // ── published sections blocked ─────────────────────────────────────────
 
     #[Test]

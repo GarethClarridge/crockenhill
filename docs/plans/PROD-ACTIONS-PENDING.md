@@ -32,7 +32,7 @@ before proceeding. Preserve Docker logs before container replacement, capture co
 privately and copy the ledger and closeout evidence to the host after closeout.
 
 **After publication.** `storage/app/private/historic-staging`, `historic-convergence` and
-`historic-import` get a volume, and logs outlast a release, with #1406 (built, not yet live). Test
+`historic-import` have a volume, and logs outlast a release, since #1406's code went live on 23 December. Test
 ownership and recovery across replacement as in [action 12](#12-prepare-the-container-for-the-first-historic-batch).
 Retain the separate host transfer and local originals until custody and recovery are verified. Check
 the copy off-site before treating the volume as backed up.
@@ -87,14 +87,12 @@ The dated dispositions below supersede the earlier counts and statuses where the
 
 ---
 
-## 1. Disable speaker identification (from `619634926`)
+## 1. Switch speaker identification off while the voice library is built
 
-**Status:** not yet applied · **Urgency:** before the next historic video processing run
+**Status:** not yet applied · **Urgency:** first step of [item 9](#9-set-up-the-new-speaker-naming-1456-video-plan-41f-w12)
 
-Speaker identification is disabled in the repository's `.env` but production reads its own.
-Until this is set, production keeps scoring against four profiles built from a single
-four-month window, on an encoder measured at 28% EER on this corpus, gated by a threshold
-calibrated in one acoustic domain.
+Written in September for the old method, which the live code no longer uses. It matters now for another reason: with
+naming on, the site names new sermons as soon as the library holds any voices, before anyone has measured it.
 
 In `/srv/crockenhill/.env.production`:
 
@@ -253,38 +251,28 @@ manifest matches the listing exactly, with the manifest kept beside the copy. Se
 
 ---
 
-## 9. Turn on the new speaker naming in shadow (video plan §4.1f W12)
+## 9. Set up the new speaker naming ([#1456](https://github.com/GarethClarridge/crockenhill/issues/1456), video plan §4.1f W12)
 
-**Status:** not started · **Urgency:** with or after the deploy that ships `b0c5d67aa` and later
+**Status:** not started. Rewritten 24 December: there is no trial (`shadow`) period any more (register G32) ·
+**Urgency:** before weekly services restart ([#1409](https://github.com/GarethClarridge/crockenhill/issues/1409))
 
-The W10 refresh found the two November 26 migrations and baked ECAPA weights already present
-on production. The restored snapshot has zero `speaker_embeddings` rows and 698 manually named
-sermons, including 28 "Mark Drury" labels dated 2025 onward. Review those labels before enrolling
-them. The effective setting is already `enforce` with speaker identification enabled.
+The code and the ECAPA weights are live. The voice library is empty, so each new sermon records `skipped_no_library` and is
+left unnamed. On 20 December the settings were on, in `enforce` mode, so **the site would start naming sermons as soon as the
+library has recordings in it.** Item 1 switches naming off first.
 
-This replaces the profile matching that item 1 switches off. The weekly job now embeds the recording with
-ECAPA and applies the naming rule (register P9–P11). Until step 4 passes, `enforce` is not allowed.
-
-1. **Before the deploy:** make sure `.env.production` does not have both
-   `SPEAKER_IDENTIFICATION_ENABLED=true` and `SPEAKER_IDENTIFICATION_MODE=enforce`. The deployed setting was
-   enabled on 11-17 (item 1) and its mode was not recorded; with both, the new code names sermons at once.
-2. **Deploy.** The pipeline migrates before the container swap, which covers
-   `2026_11_26_090000_add_service_section_id_to_speaker_embeddings_table` and
-   `2026_11_26_150000_add_audible_share_to_speaker_embeddings_table`. The image bakes in the ECAPA
-   weights, so check its size fits the droplet.
-3. **Build the voice library on production.** `speaker_embeddings` starts empty there, and an empty library
-   names nobody. The library counts only sermons whose `preacher_source` is `id3` or `manual`, so first
-   count production's rows by `preacher_source`, and review any 2025-or-later "Mark Drury" labels in that
-   set (the operator doubts those: the old pipeline sometimes defaulted to Mark). Then preview
-   `php artisan speakers:embed`, and run it with `--apply` (about 9 s a recording on the development
-   machine; production capacity is unmeasured). Check with `php artisan speakers:name --measure`.
-4. **Enable in shadow:** `SPEAKER_IDENTIFICATION_ENABLED=true`, `SPEAKER_IDENTIFICATION_MODE=shadow`;
-   restart the app and queue containers. Shadow records each verdict on the run
-   (`processing_metadata.speaker_identification`) and in the talk's `predicted` entry, and names nothing.
-   Check the first weeks by ear, then decide on `enforce`.
-   **Decide it on the visitor false-name rate**, not the overall figure: unnamed weekly sermons are mostly
-   visitors, and the measurement has only 5 voice-named visitor recordings: 3 right, and the other 2 are
-   faults in the data, not in the voice (video plan §4.1f W12, 11-26). With an empty library the weekly job records `skipped_no_library` and flags nothing.
+1. **Do item 1.** The commands below work with naming switched off.
+2. **Check the names the library would learn from.** It counts only sermons whose `preacher_source` is `id3` or `manual`. Count
+   production's rows by `preacher_source`, and listen to the "Mark Drury" ones from 2025 on (28 on 3 December): the old
+   process sometimes put Mark's name in by default. Do item 10 first, so that audio filed under the wrong sermon is left out.
+3. **Build the library.** Preview `php artisan speakers:embed`, then run it with `--apply`. It took about 9 seconds a recording on the
+   development machine. The server has one processor and 2 GB of memory, so try a few recordings first.
+4. **Measure it.** `php artisan speakers:name --measure` scores the naming against the confirmed names, and `php artisan speakers:name`
+   shows who it would name. Neither writes anything. **Judge it on visiting preachers named wrongly**, not the overall figure.
+   On the development machine it named 574 of 883 and got two wrong, but only five of those named were visitors.
+5. **Switch naming on:** `SPEAKER_IDENTIFICATION_ENABLED=true` and, until [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507) removes that setting, `SPEAKER_IDENTIFICATION_MODE=enforce`. Restart the
+   app container.
+6. **Listen to the first few it names,** visitors above all. A wrong name is corrected on the sermon's admin page, and a name set by
+   hand is never overwritten.
 
 **Known limit:** the weekly pipeline does not collect written names. `speakers:extract-names` is a command
 only, so on a new recording only the voice-alone bar can name; a speaker with fewer than ten confirmed
@@ -348,7 +336,7 @@ backup, a failed post-swap canary and a confirmed rollback against the migrated 
 ## 12. Prepare the container for the first historic batch
 
 **Status:** first batch published 2026-12-21. Rewritten 23 December for the release that carries
-[#1406](https://github.com/GarethClarridge/crockenhill/issues/1406), which is built and not yet live ·
+[#1406](https://github.com/GarethClarridge/crockenhill/issues/1406), which went live that morning (`475efa3f8`, 10:18 UTC) ·
 **Urgency:** before the next batch
 
 Reasons and evidence: findings IR3–IR9 and IR11 in the
@@ -362,6 +350,9 @@ private=/var/www/html/storage/app/private
 ```
 
 ### Once, with the release that carries #1406
+
+The release is out, so step 3 is done. Steps 4 and 5 are owed before the next batch. Whether steps 1 and 2 were done is not
+recorded here: check step 1 on the server.
 
 1. **Name the weekly transcription provider.** `SERVICE_TRANSCRIPTION_SERVICE` in `.env.production`
    must be the real one, not `mock` or missing. Runtime evidence is refused otherwise.
@@ -603,6 +594,22 @@ Cancel them one at a time. Cancelling does not touch the sermon or its published
    ```bash
    dc exec -T -u www app php artisan tinker --execute 'dump(app(App\Services\Processing\UnifiedMediaProcessor::class)->cancel("<processing_id>"));'
    ```
+
+---
+
+## 17. Repair stored titles such as "28Th June" ([#1370](https://github.com/GarethClarridge/crockenhill/issues/1370))
+
+**Status:** not started. The code is live; the plan for it is [design system 1.1](DESIGN-SYSTEM-REFRESH-2026-07-20.md) ·
+**Urgency:** low. Wrong capitals in some sermon and talk titles
+
+Do not apply it between a historic production census and its batch: the census is bound to each whole sermon row, so the batch
+would refuse a repaired sermon. Read the dry run first, because it does not show everything a save can change (the command's docblock
+lists the rest). `dc` is defined in [action 12](#12-prepare-the-container-for-the-first-historic-batch).
+
+```bash
+dc exec -T -u www app php artisan sermons:fix-title-ordinals            # dry run
+dc exec -T -u www app php artisan sermons:fix-title-ordinals --apply
+```
 
 ---
 

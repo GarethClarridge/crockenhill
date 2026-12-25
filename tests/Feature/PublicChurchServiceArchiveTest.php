@@ -63,6 +63,16 @@ class PublicChurchServiceArchiveTest extends TestCase
     }
 
     #[Test]
+    public function a_page_number_no_list_could_reach_opens_the_first_page(): void
+    {
+        [$service] = $this->processedService();
+
+        $this->get(route('church.services.index', ['page' => PHP_INT_MAX]))
+            ->assertOk()
+            ->assertSee($this->showUrl($service));
+    }
+
+    #[Test]
     public function unverified_users_must_verify_before_viewing_services(): void
     {
         [$service] = $this->processedService();
@@ -352,6 +362,23 @@ class PublicChurchServiceArchiveTest extends TestCase
             ->assertDontSee($evening->date->format('j F Y').' — Evening service')
             ->assertDontSee($otherYear->date->format('j F Y'))
             ->assertDontSee($future->date->format('j F Y'));
+    }
+
+    #[Test]
+    public function archive_pages_are_numbered_and_keep_the_chosen_filters(): void
+    {
+        foreach (range(1, 25) as $day) {
+            $this->serviceWithScripture(sprintf('2026-05-%02d', $day), SermonService::Morning, 'Psalm 1:1-6');
+        }
+
+        $page = fn (int $number): string => route('church.services.index', ['year' => 2026, 'page' => $number]);
+
+        $this->get($page(2))
+            ->assertOk()
+            ->assertSeeInOrder(['Previous', 'Page 1', 'Page 2', 'Page 3', 'Next'], false)
+            ->assertSee('href="'.e($page(1)).'"', false)
+            ->assertSee('href="'.e($page(3)).'"', false)
+            ->assertDontSee('Page 4', false);
     }
 
     #[Test]

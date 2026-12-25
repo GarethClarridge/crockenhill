@@ -4,8 +4,7 @@
 > correction.** The homepage already states the 10:30am/6:00pm service times and has a “What to
 > expect on Sunday mornings” CTA. Phase 2 must reuse or reposition that journey, not add duplicate
 > service copy or a second CTA. O16/O20/O21 remain production-data/content checks; O17 and the
-> newcomer-labelled route remain open in code. `RelatedPagePresenter` still exists, so O19 is now
-> an independent small slice rather than a backlog-gated final phase.
+> newcomer-labelled route remain open in code. O19 was built on 2026-12-23 ([#1369](https://github.com/GarethClarridge/crockenhill/issues/1369)).
 >
 > Site Search owns its search icon; this plan owns the single “New here?” information-architecture
 > entry. The design refresh owns any shared header extraction/tokens. Land header changes
@@ -15,7 +14,7 @@
 This plan owns verified issues O16–O21 and opportunities N1–N5. Their priority is in GitHub:
 O16 is [#1398](https://github.com/GarethClarridge/crockenhill/issues/1398), O17/O20/O21 [#1368](https://github.com/GarethClarridge/crockenhill/issues/1368), O18 [#1401](https://github.com/GarethClarridge/crockenhill/issues/1401), O19 [#1369](https://github.com/GarethClarridge/crockenhill/issues/1369) and N1/N2/N5 [#1400](https://github.com/GarethClarridge/crockenhill/issues/1400).
 The original evidence is in the [archived tracker](../archived-plans/OPEN-ISSUES-TRACKER-2026-12-22.md).
-O16, O20, O21, O17, O19 and the N1/N2 newcomer path can start independently. O18, N3 and N4
+O16, O20, O21, O17 and the N1/N2 newcomer path can start independently. O18, N3 and N4
 remain blocked on the maintainer inputs listed below.
 
 Do not invent course dates, publish identifiable photographs/video without consent, promise weekly
@@ -129,7 +128,7 @@ These decisions do not block Phases 0–2.
    cause).
 2. O20 + O21 copy/data consistency, with regression coverage for the rendered 10:30am detail.
 3. O17 address + directions link.
-4. O19 deterministic related-page relevance.
+4. O19 deterministic related-page relevance. **Built 2026-12-23.**
 5. N1 + N2 + N5 newcomer page, navigation entry, and reuse of the homepage path.
 6. Approved N3 assets.
 7. O18 and/or N4 after their maintainer decisions.

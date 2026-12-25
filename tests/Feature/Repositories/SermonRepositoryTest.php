@@ -250,6 +250,41 @@ class SermonRepositoryTest extends TestCase
         $this->assertNotContains(5, $chapters);
     }
 
+    /**
+     * Anybody can put a name in the address, so what it finds must be kept apart from the real list.
+     */
+    #[Test]
+    #[DataProvider('seriesNamesThatMatchNothing')]
+    public function a_series_name_that_matches_nothing_does_not_change_the_real_lists(string $unknown): void
+    {
+        $sermon = Sermon::factory()->create(['series' => 'Paul in Rome', 'content_type' => TalkType::Sermon, 'reference' => null]);
+        SermonScriptureFilter::factory()->create(['sermon_id' => $sermon->id, 'bible_book' => 'Acts', 'bible_chapter' => 28]);
+
+        $this->assertSame([], $this->repository->getScriptureBooks(series: $unknown)->all());
+        $this->assertSame([], $this->repository->getScriptureChapters('Acts', series: $unknown)->all());
+
+        foreach (['Paul in Rome', null] as $series) {
+            $this->assertSame(['Acts'], $this->repository->getScriptureBooks(series: $series)->all());
+            $this->assertSame([28], $this->repository->getScriptureChapters('Acts', series: $series)->all());
+        }
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function seriesNamesThatMatchNothing(): iterable
+    {
+        yield 'misspelt' => ['Paul in Rome!'];
+        yield 'the word used for no series' => ['all'];
+    }
+
+    #[Test]
+    public function a_book_name_that_matches_nothing_does_not_change_the_real_chapters(): void
+    {
+        SermonScriptureFilter::factory()->create(['bible_book' => 'Acts', 'bible_chapter' => 28]);
+
+        $this->assertSame([], $this->repository->getScriptureChapters('Acts!')->all());
+        $this->assertSame([28], $this->repository->getScriptureChapters('Acts')->all());
+    }
+
     // ── Caching & Invalidation ───────────────────────────────────────────────
 
     #[Test]

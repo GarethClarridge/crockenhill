@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Unit\Config;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
 /**
@@ -93,13 +95,8 @@ class ProductionReleaseWorkflowTest extends TestCase
     {
         $jobs = $this->workflow('deploy')['jobs'];
 
-        foreach (['promote-latest', 'deploy'] as $job) {
-            $needs = $jobs[$job]['needs'];
-            sort($needs);
-            $gates = self::GATES;
-            sort($gates);
-
-            $this->assertSame($gates, $needs, "{$job} must need every gate.");
+        foreach (['promote-latest', 'newest-commit', 'deploy'] as $job) {
+            $this->assertSame([], array_diff(self::GATES, $jobs[$job]['needs']), "{$job} must need every gate.");
         }
 
         $buildStep = $this->step($jobs['build'], 'Build and push');
@@ -167,6 +164,91 @@ class ProductionReleaseWorkflowTest extends TestCase
         }
     }
 
+    /**
+     * GitHub keeps one run waiting per concurrency group and cancels it when another joins, so an older
+     * commit in the queue can cancel the newest one's release (issue 1454). It must drop out first.
+     */
+    #[Test]
+    public function an_outdated_commit_drops_out_before_it_joins_the_production_queue(): void
+    {
+        $workflow = $this->workflow('deploy');
+        $early = $workflow['jobs']['newest-commit'] ?? null;
+        $deploy = $workflow['jobs']['deploy'];
+
+        $this->assertIsArray($early, 'deploy.yml must check for a newer commit before the deploy job.');
+
+        // First check: after the gates, which take minutes, and outside every queue.
+        $this->assertSame(self::GATES, $early['needs']);
+        $this->assertArrayNotHasKey('concurrency', $workflow);
+        $this->assertArrayNotHasKey('concurrency', $early);
+        $this->assertArrayNotHasKey('environment', $early);
+        $this->assertSame('${{ steps.candidate.outputs.current }}', $early['outputs']['current']);
+
+        // The deploy job, which joins the queue, is skipped unless that check passed.
+        $this->assertContains('newest-commit', $deploy['needs']);
+        $this->assertSame("needs.newest-commit.outputs.current == 'true'", $deploy['if'] ?? null);
+        $this->assertSame(['group' => 'production', 'cancel-in-progress' => false], $deploy['concurrency']);
+
+        // Second check: inside the queue, because a newer commit can arrive while this one waits.
+        $this->assertSame('candidate', $deploy['steps'][1]['id'] ?? null);
+    }
+
+    /**
+     * Pull requests merged together once moved `latest` back to an older commit three times (issue 1498).
+     * The queue keeps a newer commit from tagging between this one's check and its tag.
+     */
+    #[Test]
+    public function an_outdated_commit_cannot_move_latest(): void
+    {
+        $promote = $this->workflow('deploy')['jobs']['promote-latest'];
+
+        // First check: an outdated commit never joins the queue, where it could cancel the newest one.
+        $this->assertContains('newest-commit', $promote['needs']);
+        $this->assertSame("needs.newest-commit.outputs.current == 'true'", $promote['if'] ?? null);
+        $this->assertSame(['group' => 'latest-tag', 'cancel-in-progress' => false], $promote['concurrency'] ?? null);
+
+        // Second check: inside the queue, for a newer commit that arrived meanwhile or a re-run of an old job.
+        $steps = array_column($promote['steps'], null, 'name');
+        $check = $steps['Confirm the candidate is the master tip'] ?? [];
+        $tag = $steps['Point latest at the tested digest'];
+        $names = array_keys($steps);
+
+        $this->assertSame('candidate', $check['id'] ?? null);
+        $this->assertSame("steps.candidate.outputs.current == 'true'", $tag['if'] ?? null);
+        $this->assertLessThan(array_search($tag['name'], $names, true), array_search($check['name'], $names, true));
+
+        // Reading the tip needs the checkout, and nothing else in the workflow may move the tag.
+        $this->assertStringStartsWith('actions/checkout@', $promote['steps'][0]['uses'] ?? '');
+        $this->assertSame('read', $promote['permissions']['contents'] ?? null);
+        $this->assertSame(1, substr_count((string) file_get_contents($this->path('.github/workflows/deploy.yml')), ':latest"'));
+    }
+
+    #[Test]
+    #[TestWith(['newest-commit'])]
+    #[TestWith(['promote-latest'])]
+    #[TestWith(['deploy'])]
+    public function each_check_lets_only_the_newest_master_commit_through(string $job): void
+    {
+        $newest = str_repeat('a', 40);
+        $older = str_repeat('b', 40);
+
+        [$exitCode, $output] = $this->runCandidateCheck($job, $newest, "{$newest}\trefs/heads/master");
+        $this->assertSame(0, $exitCode);
+        $this->assertStringContainsString("current=true\n", $output);
+
+        [$exitCode, $output] = $this->runCandidateCheck($job, $older, "{$newest}\trefs/heads/master");
+        $this->assertSame(0, $exitCode);
+        $this->assertSame("current=false\n", $output);
+
+        [$exitCode, $output] = $this->runCandidateCheck($job, $newest, '');
+        $this->assertNotSame(0, $exitCode, 'An unreadable tip must fail the job.');
+        $this->assertSame('', $output);
+
+        [$exitCode, $output] = $this->runCandidateCheck($job, $newest, "{$newest}\trefs/heads/master", 'refs/heads/other');
+        $this->assertNotSame(0, $exitCode, 'A run from another branch must fail the job.');
+        $this->assertSame('', $output);
+    }
+
     /** D6: both workflows run the one release script and share the production lock. */
     #[Test]
     public function deploy_and_rollback_share_the_release_script_and_lock(): void
@@ -202,6 +284,37 @@ class ProductionReleaseWorkflowTest extends TestCase
             'RELEASE_HOLD_OVERRIDE',
             (string) file_get_contents($this->path('.github/workflows/deploy.yml')),
         );
+    }
+
+    /**
+     * Runs a job's master-tip check with a stand-in for `git` that prints the given `ls-remote` answer.
+     *
+     * @return array{int, string} The exit code, and what the step wrote to GITHUB_OUTPUT.
+     */
+    private function runCandidateCheck(string $job, string $commit, string $remoteTip, string $ref = 'refs/heads/master'): array
+    {
+        $step = $this->step($this->workflow('deploy')['jobs'][$job] ?? ['steps' => []], 'Confirm the candidate is the master tip');
+        $this->assertSame(['CANDIDATE_SHA' => '${{ github.sha }}'], $step['env']);
+
+        $outputFile = (string) tempnam(sys_get_temp_dir(), 'candidate-check-');
+
+        try {
+            $process = new Process(
+                ['bash', '-c', 'git() { printf "%s\n" "$REMOTE_TIP"; }'."\n".$step['run']],
+                $this->path(''),
+                [
+                    'CANDIDATE_SHA' => $commit,
+                    'GITHUB_OUTPUT' => $outputFile,
+                    'GITHUB_REF' => $ref,
+                    'GITHUB_STEP_SUMMARY' => '/dev/null',
+                    'REMOTE_TIP' => $remoteTip,
+                ],
+            );
+
+            return [$process->run(), (string) file_get_contents($outputFile)];
+        } finally {
+            unlink($outputFile);
+        }
     }
 
     /** @param array<string, mixed> $job */

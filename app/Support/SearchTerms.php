@@ -54,6 +54,23 @@ final readonly class SearchTerms
         return is_string($input) ? mb_substr(mb_scrub($input, 'UTF-8'), 0, self::MAX_LENGTH) : '';
     }
 
+    /**
+     * The value of a filter that must match a whole column, or null when it is not one value a
+     * utf8mb3 column could hold: a list, broken text or an emoji. Nothing is repaired, because a
+     * changed value would be a different filter.
+     */
+    public static function exactValue(mixed $input): ?string
+    {
+        if (! is_string($input) && ! is_int($input)) {
+            return null;
+        }
+
+        $value = (string) $input;
+
+        // Broken text makes this false rather than 0.
+        return preg_match(self::BEYOND_UTF8MB3, $value) === 0 ? $value : null;
+    }
+
     public function isEmpty(): bool
     {
         return $this->terms === [];
@@ -68,17 +85,37 @@ final readonly class SearchTerms
      * One "contains this word" pattern for each word.
      *
      * Straight and curly apostrophes match each other, because phones type the curly one and
-     * most titles have the straight one. Characters outside the utf8mb3 range (emoji) become
-     * U+FFFD: MySQL raises an error when it compares them with a utf8mb3 column.
+     * most titles have the straight one.
      *
      * @return list<string>
      */
     public function likePatterns(): array
     {
-        return array_map(function (string $term): string {
-            $pattern = str_replace(["'", '‘', '’'], '_', $this->escapeLike($term));
+        return array_map(
+            fn (string $term): string => '%'.str_replace(["'", '‘', '’'], '_', $this->escapeLike($term)).'%',
+            $this->terms,
+        );
+    }
 
-            return '%'.preg_replace('/[\x{10000}-\x{10FFFF}]/u', "\u{FFFD}", $pattern).'%';
-        }, $this->terms);
+    /**
+     * Whether every word is in this text, for lists already in memory. The same rules as
+     * likePatterns(): capitals and the kind of apostrophe make no difference.
+     */
+    public function matches(string $text): bool
+    {
+        $text = self::comparable($text);
+
+        foreach ($this->terms as $term) {
+            if (! str_contains($text, self::comparable($term))) {
+                return false;
+            }
+        }
+
+        return ! $this->isEmpty();
+    }
+
+    private static function comparable(string $text): string
+    {
+        return mb_strtolower(str_replace(['‘', '’'], "'", $text));
     }
 }

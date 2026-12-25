@@ -7,6 +7,10 @@
 >
 > **22 December.** The edge listening audit is done and better source files are built for 54 morning
 > services. The re-cut batch is waiting for the operator: [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22).
+>
+> **24 December.** The operator ruled that the import is only an orchestration of the weekly logic (register G30). A review of
+> the processing code found that it has drifted from that: [§0.3](#03-design-rule-bulk-is-only-orchestration) and [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503).
+> The order of work before the batch is in video plan §4.9 part 6.
 
 > **Status (2026-08-14): plan of record for the whole historic-import programme.** This plan
 > supersedes the executable content of the three prior authorities, now archived:
@@ -67,6 +71,15 @@ segmentation, transcription, structure detection, song matching, sermon extracti
 thumbnailing or review. `HistoricVideoImporter` already calls `UnifiedMediaProcessor::process()`
 with type `livestream`, which reaches the same `ProcessingPipelineBuilder::buildLivestreamChainJobs()`
 used by the weekly upload. Preserve that seam; the corpus is meant to exercise it.
+
+**Ruled 24 December (register G30): "the historic import should just be an orchestration of the weekly logic. There should
+be as little separate logic as possible."** The entry point is shared, but the code behind it has drifted. That day 54 shared
+files used a class made for the import, and some protections covered historic runs only, so weekly was the weaker path: waiting for the
+sermon video, keeping a failed run's recording and reporting a silent one. [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) lists the differences and which are fair.
+
+- Fix each one in the shared code by removing the historic check. Do not add a weekly version beside it.
+- Set what is fair (disk, queue, private results, alerts) once, when a run starts.
+- Do not rebuild tools that IC8 deletes.
 
 Do not add Horizon, a second batch framework, a new historic processing pipeline, or a general
 audit subsystem for this one-off. Prefer a small command fix and focused regression test. The
@@ -172,7 +185,7 @@ the window closed passed on 22 December (item 4 below).
    lessons from the opening checks, private media staging and cached approval freeze.
    Require a separate rehearsal and approval for the proposed membership before applying.
    Leave out services waiting for a new run or re-cut in [video plan §4.9](HISTORIC-VIDEO-DEFECT-DISCOVERY-AND-ACCEPTANCE-2026-08-29.md#49-edge-faults-better-sources-and-the-one-re-cut-batch-2026-12-22), or they
-   would be applied twice. None of the 54 with new sources is among the six already published.
+   would be applied twice. None of the 55 with new sources is among the six already published.
 4. **Close observation and lift the deployment hold. Done 22 December.** The window ended at
    22:37:10 UTC and the checks passed at 22:40: 34/34 routes, feeds and sitemap, 36/36 delivery and
    privacy, 18/18 playback, release journal and editing guard. All six sermons are still published.
@@ -567,8 +580,7 @@ saved and the hold lifted on 22 December (§0.4 above).
 bound to `CodeRevision` is proved again only once. This is import tooling and operations, not a
 pipeline change. Start each item with a failing test.
 
-**Built 23 December on branch `claude/1406-b-import-safeguards`, not yet merged.** It stacks on C's
-branch, and the two must reach production in one release. The operator's steps are in
+**Built, merged with C (#1438, #1439) and live since 23 December.** The operator's steps are in
 [action 12](PROD-ACTIONS-PENDING.md#once-with-the-release-that-carries-1406).
 
 - [ ] Mount one private volume at `storage/app/private`, owned by `www`, and keep quarantine's own
@@ -592,7 +604,7 @@ branch, and the two must reach production in one release. The operator's steps a
 - [x] Build X18 in `HistoricMediaGraphPersister::boundReplacementAttributes`, starting from the two
   reproduced cases as failing tests. Make the exact audit refuse a filled field that becomes blank.
   Mark a title changed in the admin form as curated, as X14 does for references. Built 23 December
-  on branch `claude/1406-c-keep-hand-corrections` (`cf8effe9f`, `538198057`), not yet merged:
+  (`cf8effe9f`, `538198057`), merged and live the same day (#1438):
   - A blank local value leaves production's. The passage and filters stay or go with the reference,
     and the profile, source and confidence with the preacher.
   - The audit compares each replaced row with the one stored in its replacement history
@@ -701,10 +713,10 @@ read its "applied" and "held" lines.
    playback and access, and explicitly hold every unreleased remainder, including outputs whose
    review is still open. Record evidence and outstanding exceptions.
    *Done when* every round is applied and audited and every era is released or held.
-7. [ ] **Prove weekly take-over** ([#1409](https://github.com/GarethClarridge/crockenhill/issues/1409)). Preserve originals from 30 August 2026 onward (none found on the Mac
-   or either drive on 23 December, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468)). Resolve
+7. [ ] **Prove weekly take-over** ([#1409](https://github.com/GarethClarridge/crockenhill/issues/1409)). Preserve originals from 30 August 2026 onward (those found are
+   on Sonnics, with some services missing, [#1468](https://github.com/GarethClarridge/crockenhill/issues/1468); a few are tried first, R24). Resolve
    production actions 1–4, 9 and 10 in their stated order, including wrong recordings before
-   voice enrolment and shadow validation before enforcement. Verify actual provider, model
+   voice enrolment, and measuring the naming before it is switched on (G32). Verify actual provider, model
    migration and worker capacity (video §4.2, R21). **Check memory on the production server:**
    the denoiser peaked at 1,016 MiB RSS (container 1,234 MiB) on a 2,580 s part in the audio
    canary (audio plan §15.5, part 2b), and the server has 1,968 MiB and one CPU; PHP's
@@ -712,6 +724,8 @@ read its "applied" and "held" lines.
    production canary through ordinary upload, check completeness, errors, cost and review
    effort, then resume weekly and process the backlog oldest first. Complete IC8 only after
    confirming the retained single-run repair and recovery routes.
+   **Before the canary (added 24 December, G30):** give weekly runs the protections historic ones have ([#1504](https://github.com/GarethClarridge/crockenhill/issues/1504)), and make
+   clips when a service has no sermon ([#1505](https://github.com/GarethClarridge/crockenhill/issues/1505)).
    *Done when* the canary passes and the weekly backlog is processed.
 
 #### Decisions, software and deferrals
@@ -1168,6 +1182,9 @@ for closeout, if the operator agrees to delete the three tests: `HistoricImportA
 test). `HistoricNormalOutputContract` and `HistoricNormalOutputServiceManifest` look unused but serve the permanent
 canary (§3.2), so keep them. `CutReviewEvidence` is used by `scripts/ruled-endings/capture.php`.
 
+**What G30 changes here (24 December).** [#1503](https://github.com/GarethClarridge/crockenhill/issues/1503) moves the better behaviour into the shared code first, so that IC8 only removes
+tools and checks. If IC8 ran first, protections that exist only for historic runs would be deleted with them.
+
 ### Legacy transcript follow-up (decided 2026-10-17)
 
 **Operator, 2026-10-17:** do it, and include the sermons that exist only on production. Plan it
@@ -1388,7 +1405,7 @@ be unsafe. REV-D4 independently permits the named next source to stage while thi
 | Missing current-era sources | IC4: agent identifies exact gaps; operator supplies unavailable evidence. |
 | Duplicate catalogue songs and alternative titles | [Song curation](SONG-TITLE-CURATION-AND-OPENLP-SYNC-2026-09-22.md) owns changes; verify its current status before IC5 re-census/IC6 and reproject on changed policy. Old 19-group/138-title counts are not current tasks. |
 | Hymn artifact and era denominator reconciliation | IC3/IC6; bind exact converged membership and account for every row before apply. |
-| **Storage for the bulk rounds (IR3)** | Operator, who leaned towards a volume on 21 December and asked for the price. Recommended: attach a 100 GiB block volume for quarantine and staging, grow it only as rounds need, and delete it at IC8. [DigitalOcean charges](https://docs.digitalocean.com/products/volumes/details/pricing/) $0.10 per GiB a month (checked 21 December, before any VAT): $10 a month at 100 GiB and $40 at the estimated full 400 GiB. Volumes [can grow but not shrink](https://docs.digitalocean.com/products/volumes/how-to/increase-size/), and billing stops only when the volume is deleted. It needs a mount change but no new code. A private Spaces bucket would cost up to $8 a month for 400 GiB at [$0.02 per GiB](https://docs.digitalocean.com/products/spaces/details/pricing/), but needs new code. Either way, published copies stay in Spaces: up to about $6 a month for 290 GiB. Blocks bulk rounds only. |
+| **Storage for the bulk rounds (IR3)** | Operator, who leaned towards a volume on 21 December and asked for the price. Recommended: attach a 100 GiB block volume for quarantine and staging, grow it only as rounds need, and delete it at IC8. [DigitalOcean charges](https://docs.digitalocean.com/products/volumes/details/pricing/) $0.10 per GiB a month (checked 21 December, before any VAT): $10 a month at 100 GiB and $40 at the estimated full 400 GiB. Volumes [can grow but not shrink](https://docs.digitalocean.com/products/volumes/how-to/increase-size/), and billing stops only when the volume is deleted. It needs a mount change but no new code. A private Spaces bucket would cost up to $8 a month for 400 GiB at [$0.02 per GiB](https://docs.digitalocean.com/products/spaces/details/pricing/), but needs new code. **24 December: the operator asked why not Spaces, and the agent now recommends a separate private bucket** as the cheaper choice; not decided. The code to change is at least the free-space check (`HistoricQuarantineSpace`) and the admin previews that open a local path. Either way, published copies stay in Spaces: up to about $6 a month for 290 GiB. Blocks bulk rounds only. |
 | Production enforcement and exact release signatures | §8; policy is decided, verification and batch authority remain. |
 | Repair route, source custody and weekly take-over | Video §§4.2/4.6 before IC8; legacy transcript work follows take-over. |
 | Historic VAD proposal and unobservable-song yield | **Revalidation needed, not an approved rule.** The 08-28 proposed inference “no VAD speech means no singing” was never acceptance proof. Check current recovery/corroboration behaviour and actual content before considering a truth-rule change; do not revive it as an automatic implementation task. Measure present neutral evidence, not the six-case calibration's 2/6 extrapolation. |
@@ -1410,4 +1427,4 @@ canary/red-test suites, the public archive, the audit-report command, quarantine
 Disposable at closeout (name the trigger in every new addition, per the carried safety invariant):
 historic commands, staging guards/contexts, bundles and transfer, checkpoints/journal, ingress
 locks, release ledger, production guard. Do not grow the disposable surface except where an IC
-package requires it.
+package requires it. Under G30 nothing disposable may decide how a recording is processed (§0.3).

@@ -251,7 +251,7 @@ first ~10 minutes of its stage. Watch these, in order:
 | 1 | Env didn't take (mode/detector still default) | `config:show media-processing.service_structure` shows `mock` or wrong mode | container shell | immediate, before any run |
 | 2 | OpenAI auth/quota/network failure | `TranscribeFullService` fails and retries; in shadow, `service_structure_shadow.error` + `Service structure shadow run failed` log line | Horizon failed/retried jobs; `storage/logs/laravel.log` | ~5–10 min into the first run (transcription is the first external call) |
 | 3 | Temp disk exhaustion | importer reports `skipped_low_disk`, or ffmpeg/staging steps fail | importer output; Horizon | at dispatch, or minutes in |
-| 4 | Detector output rejected by the gate | run flips to `Failed` / `manual_review_required`, reason `llm_structure_validation_failed`; **admin email** (`ManualReviewRequired`) queued | admin review inbox (`/admin/services/inbox`); your inbox | end of detection, ~20–40 min in |
+| 4 | Detector output rejected by the gate | run flips to `Failed` / `manual_review_required`, reason `llm_structure_validation_failed`; **admin email** (`ManualReviewRequired`) queued | admin review inbox (`/admin/services`); your inbox | end of detection, ~20–40 min in |
 | 5 | Silent wrongness (validation passed, sections wrong) | none automatic — only human review catches it | workbench review of the run (§5.1) | at review — which is why the **first run is reviewed before the rest are dispatched** |
 | 6 | Reconcile didn't fire | no `reconciliation_triggers` entry, no job on the queue | tinker + Horizon | within ~5 min of the `.osz` import |
 

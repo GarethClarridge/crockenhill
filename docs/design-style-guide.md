@@ -326,8 +326,6 @@ Shared admin components (all on `/dev/components`):
 | Component | Props | Use for |
 |---|---|---|
 | `<x-admin.pipeline-steps>` | `steps`: list of `{label, state: done\|active\|blocked\|todo}` | Compact pipeline progress |
-| `<x-admin.attention-strip>` | `chips`: list of `{label, count, href}` | One-line "does anything need me?" summary |
-| `<x-admin.action-menu>` + `<x-admin.action-menu-item>` | menu: `label`, `icon`; item: `link`, `icon` | A single `+ Add` dropdown replacing rows of header buttons |
 
 `layouts/main.blade.php` reads `@push` stacks for `title`, `meta_description`, `meta_tags` and
 `canonical`, with `@section` accepted for the full-width landing pages (`full-width-pages/home`,

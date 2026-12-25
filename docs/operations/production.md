@@ -134,7 +134,8 @@ that the `ScheduleCheck` health check verifies.
     not logged, so save the output of an import command yourself.
   - `releases/logs/` on the host holds the Docker log of each of the last five containers a release or
     rollback replaced. Recreating the container by hand saves nothing.
-- Error tracking: **not yet installed**; `docs/plans/SENTRY-ERROR-TRACKING.md` is the plan.
+- Error tracking: **not yet installed**. Sentry was approved on 24 December 2026 ([#1432](https://github.com/GarethClarridge/crockenhill/issues/1432));
+  `docs/plans/SENTRY-ERROR-TRACKING.md` is the plan.
 - One outstanding one-time task: `docs/operations/horizon-staging-smoke-test.md`.
 
 ## Deploy and rollback
@@ -145,7 +146,11 @@ which pushes the image tagged with the commit SHA. **smoke** then boots that ima
 checks that it compresses a request that came through Caddy, sends `X-Content-Type-Options` once and does
 not name its PHP version. It also has the image back up a
 throwaway database, and restores the result (`scripts/check-image-backup.sh`). Only when every one of these has passed
-does `latest` move to the digest and the **deploy** job start.
+does the **newest-commit** check run, and only then can `latest` move to the digest.
+
+That check skips the `latest` tag and the **deploy** job if `master` has moved on. It runs before the `production` lock, because
+GitHub keeps only one run waiting there: an outdated run that joined could cancel the newest one. Moving `latest`
+has its own lock and second check, so an older commit cannot move it back.
 
 The deploy job holds the `production` lock (shared with rollback). Its first step skips the
 release unless the commit is still the tip of `master`. This covers builds that finish out of
