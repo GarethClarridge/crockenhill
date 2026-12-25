@@ -1265,6 +1265,26 @@ class WordTimedOutputEdgesTest extends TestCase
     }
 
     /**
+     * 1233's handover (operator, 11-06): the timing decode stopped at "that.", inside a cue that goes on with "Thank you,
+     * Tobias.", so the reading opened on the thanks. The wide decode heard them, and the reading starts after them.
+     */
+    #[Test]
+    #[TestWith([true, 2999.0])]
+    #[TestWith([false, 2994.0])]
+    public function a_spoken_start_goes_past_a_sentence_only_the_wide_decode_heard(bool $wideHeardIt, float $expected): void
+    {
+        $log = $this->logWithCues([['start' => 2990.0, 'end' => 2996.5, 'text' => 'I would love that. Thank you, Tobias.'], ['start' => 2999.0, 'end' => 3004.0, 'text' => 'So our scripture reading this morning is from Luke.']]);
+        $this->withLevels($log, [[2993.0, 2994.0, -60.0], [2996.5, 2999.0, -60.0]]);
+        $heard = [['start' => 2990.0, 'end' => 2991.0, 'word' => ' I'], ['start' => 2991.0, 'end' => 2992.0, 'word' => ' would love'], ['start' => 2992.0, 'end' => 2993.0, 'word' => ' that.']];
+        $this->bankWindow($log, 2994.0, $wideHeardIt ? [...$heard, ['start' => 2994.0, 'end' => 2995.0, 'word' => ' Thank you,'], ['start' => 2995.0, 'end' => 2996.5, 'word' => ' Tobias.'], ['start' => 2999.0, 'end' => 2999.4, 'word' => ' So'], ['start' => 2999.4, 'end' => 3000.0, 'word' => ' our']] : $heard);
+        $this->bankStart($log, 2994.0, $heard);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), [['start_time' => 2994.0, 'end_time' => 4200.0]]);
+
+        $this->assertEqualsWithDelta($expected, $plan['segments'][0]['start_time'], 0.001, json_encode($plan['cue_edge_widening'], JSON_THROW_ON_ERROR));
+    }
+
+    /**
      * Waiting for the dropped word to stop must not look like a cue the cut skipped: 1005's talk starts after "Please be
      * seated." (its cue ends 0.08 s after the decoded word), and waiting past the cue's end had the whole line put back.
      */

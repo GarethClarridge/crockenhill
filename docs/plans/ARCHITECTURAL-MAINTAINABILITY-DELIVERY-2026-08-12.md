@@ -1223,6 +1223,10 @@ The moves were made by script in five steps, each needing the one before, so the
 `CueSafeExtractionPlan.php` went from 5,575 lines to under 400. An operator's edge is now refused or applied, then an end past the recording is
 brought back to it, in that order as before.
 
+Each of the 52 rule classes was then switched off in turn and the planner's tests run. 50 made a test fail. Nothing in those tests
+noticed `SoundDiesAway` or `DroppedSentence`, so each has a test of its own now. `EveryCutRuleHasATestTest` lists every rule with a test
+proven to fail without it, and fails when a new rule has none.
+
 ### AM15.5 — One measurement of each song's ending, read by every output beside it
 
 **Size: M. This is a simplification, not a correctness fix: the outputs already agree in practice.**

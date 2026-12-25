@@ -805,6 +805,26 @@ class SongEndEdgesTest extends TestCase
         $this->assertGreaterThanOrEqual($cut - 12.0, $plan['audio_voice_removal']['from']);
     }
 
+    /**
+     * Journey 4 (heard 12-13 and 12-14): a song whose sound has died away well before its cut ends there, fading as the
+     * sound did, and the next item is still judged from the cut.
+     */
+    #[Test]
+    public function a_song_ends_once_its_sound_has_died_away_before_the_cut(): void
+    {
+        $section = $this->smearedBenediction();
+        $before = app(CueSafeExtractionPlan::class)->forSection($section);
+        $cut = (float) $this->endEdge($before)['time'];
+        $this->bankStems($section, $cut, [[-60, -12, -22.0], [-12, 30, -90.0]], [[-60, -6, -30.0], [-6, -4, -60.0], [-4, 30, -90.0]], tailEnd: 4292.58);
+
+        $plan = app(CueSafeExtractionPlan::class)->forSection($section->fresh());
+
+        $this->assertEqualsWithDelta($cut - 3.7, $plan['segments'][0]['end_time'], 0.11, '0.3 s after the last of the sound');
+        $this->assertEqualsWithDelta(2.3, $plan['audio_fade_out'], 0.11, 'from where it was last audible');
+        $this->assertSame($cut, $this->endEdge($plan)['sound_died_away']['replaced_time']);
+        $this->assertTrue(SongEnding::of($plan)->isCutAt($cut, EdgeReason::SongEndSilence));
+    }
+
     /** The 1108 §4948 benediction above, whose song ends at the silence before it. */
     private function smearedBenediction(): ServiceSection
     {
