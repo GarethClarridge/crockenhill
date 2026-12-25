@@ -26,6 +26,9 @@ use Illuminate\Support\Collection;
  * longer survive on the temp disk), so scrubbing the fossil fields is the only
  * remediation. Clearing them lets the timeline fall back to the clean FK, and
  * genuinely-unaligned plan items reappear as honest plan-only rows.
+ *
+ * Deletion trigger: #1509. On 24 December 2026 three sections in one live service
+ * still carried these fields; delete this command and its test once they are cleared.
  */
 class ScrubLegacyOosAlignmentCommand extends Command
 {

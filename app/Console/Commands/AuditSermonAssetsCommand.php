@@ -162,7 +162,7 @@ class AuditSermonAssetsCommand extends Command
         $this->error('Sermon asset audit found problems (missing assets, stranded assets, or storage errors).');
 
         if ($this->strandedTotal() > 0) {
-            $this->comment('Stranded assets exist on another disk under the same key — their disk was repointed without the objects being moved. `media:restore-stranded-thumbnails` recovers the thumbnail family.');
+            $this->comment('Stranded assets exist on another disk under the same key — their disk was repointed without the objects being moved.');
         }
 
         if (! (bool) $this->option('details')) {
