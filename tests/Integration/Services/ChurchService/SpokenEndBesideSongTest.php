@@ -10,6 +10,11 @@ use App\Exceptions\OutputEdgeTimingsMissing;
 use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
+use App\Services\ChurchService\OutputEdges\EvidenceNeeds;
+use App\Services\ChurchService\OutputEdges\EvidenceStage;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\SpokenEnds\SermonBesideSong;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\SermonSongIntroductionCheck;
 use App\Services\Media\Audio\ServiceArtifactStorage;
@@ -118,9 +123,7 @@ class SpokenEndBesideSongTest extends TestCase
         ], [['sermon', 0.0, 1920.08], ['song', 1921.4, 1942.7]], timeline: [[1900, 1940, 0.01, 0.8]]);
         $this->introduction($log, [['start_time' => 0.0, 'end_time' => 1920.08]], [6, true, 6], [6, true, 6]);
 
-        $through = app(CueSafeExtractionPlan::class)->spokenEndsBesideSongs($log, [['start_time' => 0.0, 'end_time' => 1920.08]]);
-
-        $this->assertSame([1938.26], $through);
+        $this->assertWordsAskedAround([1938.26], $log, [['start_time' => 0.0, 'end_time' => 1920.08]]);
     }
 
     /** 1028: the edge falls inside "749"; the decode ends "49" early, so the cut keeps a tail. */
@@ -254,6 +257,7 @@ class SpokenEndBesideSongTest extends TestCase
         ], [['sermon', 1871.36, 3702.58], ['song', 3706.01, 3897.92]], timeline: [[3690, 3705, 0.01, 0.77], [3705, 3710, 0.59, 0.49], [3710, 3900, 0.8, 0.01]]);
         $spans = [['start_time' => 1871.36, 'end_time' => 3702.58]];
         $this->introduction($log, $spans, [3, true, 3], [3, true, 3]);
+        $this->assertWordsAskedAround([3704.54], $log, $spans, 'the edge step decodes the window the answer\'s end reads');
         $this->bank($log, 3704.54, [
             ['start' => 3702.90, 'end' => 3703.10, 'word' => ' Jesus'],
             ['start' => 3703.20, 'end' => 3704.02, 'word' => ' saves.'],
@@ -267,7 +271,6 @@ class SpokenEndBesideSongTest extends TestCase
         $this->assertGreaterThanOrEqual(3704.02, $plan['segments'][0]['end_time']);
         $this->assertLessThanOrEqual(3704.64, $plan['segments'][0]['end_time']);
         $this->assertSame([], CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
-        $this->assertSame([3704.54], $plans->spokenEndsBesideSongs($log, $spans), 'the edge step decodes the window the answer\'s end reads');
     }
 
     /**
@@ -281,9 +284,9 @@ class SpokenEndBesideSongTest extends TestCase
     {
         [$log, $spans] = $this->closingPassageTwice();
         $plans = app(CueSafeExtractionPlan::class);
-        $this->assertSame([3836.9], $plans->spokenEndsBesideSongs($log, $spans), 'the copies wait for the cut\'s own decode');
+        $this->assertWordsAskedAround([3836.9], $log, $spans, 'the copies wait for the cut\'s own decode');
         $this->bank($log, 3836.9, $this->wordsHeardAtTheEarlyCue());
-        $this->assertSame([3836.9, 3854.94], $plans->spokenEndsBesideSongs($log, $spans), 'the edge step decodes the later copy');
+        $this->assertWordsAskedAround([3836.9, 3854.94], $log, $spans, 'the edge step decodes the later copy');
         $this->bank($log, 3854.94, [
             ['start' => 3852.60, 'end' => 3852.80, 'word' => ' and'],
             ['start' => 3852.90, 'end' => 3853.05, 'word' => ' in'],
@@ -330,7 +333,7 @@ class SpokenEndBesideSongTest extends TestCase
 
         $plan = $plans->forSpans($log, $spans, sermonEnd: true);
 
-        $this->assertSame([3836.9], $plans->spokenEndsBesideSongs($log, $spans));
+        $this->assertWordsAskedAround([3836.9], $log, $spans);
         $this->assertGreaterThanOrEqual(3836.6, $plan['segments'][0]['end_time']);
         $this->assertLessThanOrEqual(3837.0, $plan['segments'][0]['end_time']);
     }
@@ -344,7 +347,7 @@ class SpokenEndBesideSongTest extends TestCase
         $spans = [['start_time' => 1871.36, 'end_time' => 3702.58]];
         $this->introduction($log, $spans, [4, true, 4], [4, true, 4]);
         $plans = app(CueSafeExtractionPlan::class);
-        $this->assertSame([3707.2], $plans->spokenEndsBesideSongs($log, $spans));
+        $this->assertWordsAskedAround([3707.2], $log, $spans);
         $this->bank($log, 3707.2, [
             ['start' => 3706.15, 'end' => 3706.40, 'word' => ' sing'],
             ['start' => 3706.40, 'end' => 3706.55, 'word' => ' our'],
@@ -515,7 +518,7 @@ class SpokenEndBesideSongTest extends TestCase
         $plan = app(CueSafeExtractionPlan::class)->forSpans($log->fresh(), $spans, sermonEnd: true);
 
         $this->assertCount(1, CueSafeExtractionPlan::unresolvedEdges($plan['cue_edge_widening']));
-        $this->assertSame(CueSafeExtractionPlan::SPOKEN_END_UNRESOLVED, collect($plan['cue_edge_widening'])->last()['reason']);
+        $this->assertSame(EdgeReason::SpokenEndUnresolved->value, collect($plan['cue_edge_widening'])->last()['reason']);
     }
 
     /** @return list<array{start: float, end: float, text: string}> */
@@ -571,7 +574,7 @@ class SpokenEndBesideSongTest extends TestCase
             ['start' => 3702.84, 'end' => 3704.54, 'text' => 'Let us pray.'],
         ], [['sermon', 1871.36, 3702.58], ['prayer', 3702.84, 3760.0]]);
 
-        $this->assertSame([], app(CueSafeExtractionPlan::class)->spokenEndsBesideSongs($log, [['start_time' => 1871.36, 'end_time' => 3702.58]]));
+        $this->assertWordsAskedAround([], $log, [['start_time' => 1871.36, 'end_time' => 3702.58]]);
     }
 
     /**
@@ -830,5 +833,30 @@ class SpokenEndBesideSongTest extends TestCase
         ], JSON_THROW_ON_ERROR)]]]]), $answers));
         app(SermonSongIntroductionCheck::class)->prepare($log, $spans);
         $log->refresh();
+    }
+
+    /**
+     * The sermon's end beside a song asks for the words around these ends, and no others, that are not decoded yet.
+     *
+     * @param  list<float>  $ends
+     * @param  list<array{start_time: float, end_time: float}>  $spans
+     */
+    private function assertWordsAskedAround(array $ends, MediaProcessingLog $log, array $spans, string $message = ''): void
+    {
+        $asked = new EvidenceNeeds;
+        $evidence = new OutputEdgeEvidence($log->fresh(), needs: $asked);
+        try {
+            app(SermonBesideSong::class)->read($evidence, $evidence->cues(), $spans);
+        } catch (OutputEdgeTimingsMissing) {
+            // Noted as it was asked for.
+        }
+        $expected = new EvidenceNeeds;
+        $around = new OutputEdgeEvidence($log->fresh(), needs: $expected);
+        foreach ($ends as $end) {
+            $around->askAround($around->cues(), $end);
+        }
+
+        $this->assertSame([], $ends === [] ? [] : $asked->of(EvidenceStage::SermonEnd), 'the answer is banked');
+        $this->assertEqualsCanonicalizing(array_keys($expected->windowsAt(EvidenceStage::Words)), array_keys($asked->windowsAt(EvidenceStage::Words)), $message);
     }
 }

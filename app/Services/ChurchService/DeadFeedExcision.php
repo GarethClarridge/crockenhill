@@ -148,14 +148,25 @@ class DeadFeedExcision
      */
     public function apply(MediaProcessingLog $log, array $sections, array $spans, ?array $evidence = null): array
     {
-        $result = ['segments' => $spans, 'dead_feed_excisions' => []];
+        return $this->excise($this->reading($log, $evidence), $sections, $spans);
+    }
+
+    /**
+     * What an excision is decided on: the dead picture and dead sound measured in the run's present source, or
+     * null when either is missing or was measured in another.
+     *
+     * @param  array<string, mixed>|null  $evidence  As for {@see self::apply()}
+     * @return array{picture: list<array{0: float, 1: float}>, audio: list<array{0: float, 1: float}>, evidence_sha256: string, rms_sha256: string, source: mixed}|null
+     */
+    public function reading(MediaProcessingLog $log, ?array $evidence = null): ?array
+    {
         $rms = $this->rms($log);
         $evidence ??= $this->read($log);
         if (! filled($log->source_file_path) || $rms === null || $evidence === null
             || ($evidence['source'] ?? null) !== $this->sourceIdentity($log)
             || ($evidence['rms_sha256'] ?? null) !== hash('sha256', $rms)
             || ! is_array($evidence['windows'] ?? null)) {
-            return $result;
+            return null;
         }
         $deadPicture = [];
         foreach ($evidence['windows'] as $window) {
@@ -171,9 +182,29 @@ class DeadFeedExcision
                 }
             }
         }
+
+        return ['picture' => $deadPicture, 'audio' => $this->deadAudio->dropouts($rms),
+            'evidence_sha256' => hash('sha256', json_encode($evidence, JSON_THROW_ON_ERROR)),
+            'rms_sha256' => $evidence['rms_sha256'], 'source' => $evidence['source']];
+    }
+
+    /**
+     * {@see self::apply()} from what was read.
+     *
+     * @param  array{picture: list<array{0: float, 1: float}>, audio: list<array{0: float, 1: float}>, evidence_sha256: string, rms_sha256: string, source: mixed}|null  $reading
+     * @param  list<ServiceSection>  $sections
+     * @param  list<array{start_time: float, end_time: float}>  $spans
+     * @return array{segments: list<array{start_time: float, end_time: float}>, dead_feed_excisions: list<array<string, mixed>>}
+     */
+    public function excise(?array $reading, array $sections, array $spans): array
+    {
+        $result = ['segments' => $spans, 'dead_feed_excisions' => []];
+        if ($reading === null) {
+            return $result;
+        }
         $cuts = [];
-        foreach ($this->deadAudio->dropouts($rms) as [$audioStart, $audioEnd]) {
-            foreach ($deadPicture as [$pictureStart, $pictureEnd]) {
+        foreach ($reading['audio'] as [$audioStart, $audioEnd]) {
+            foreach ($reading['picture'] as [$pictureStart, $pictureEnd]) {
                 $from = max($audioStart, $pictureStart);
                 $to = min($audioEnd, $pictureEnd);
                 if ($to - $from < DeadFeedInsideSection::MINIMUM_SECONDS) {
@@ -209,8 +240,8 @@ class DeadFeedExcision
                 $remaining[] = ['start_time' => $span['start_time'], 'end_time' => $from];
                 $remaining[] = ['start_time' => $to, 'end_time' => $span['end_time']];
                 $result['dead_feed_excisions'][] = ['ruling' => 'E20', 'start_time' => $from, 'end_time' => $to,
-                    'evidence_sha256' => hash('sha256', json_encode($evidence, JSON_THROW_ON_ERROR)),
-                    'rms_sha256' => $evidence['rms_sha256'], 'source' => $evidence['source']];
+                    'evidence_sha256' => $reading['evidence_sha256'],
+                    'rms_sha256' => $reading['rms_sha256'], 'source' => $reading['source']];
             }
             $result['segments'] = $remaining;
         }

@@ -161,7 +161,7 @@ class SermonCutProbe
             $this->sync->sync($copy, $structure->toClassifiedSections($copy, $transcript));
             $candidate = $copy->fresh() ?? $copy;
             // Sections belong to the temporary row; evidence belongs to the source recording.
-            // The explicit transcript keeps composition read-only, so this ID is never saved.
+            // Composing and planning write nothing, so this ID is never saved.
             $candidate->processing_id = $log->processing_id;
             $plan = $this->resolver->resolve($candidate, transcript: $transcript);
             $evidenceRequest = [];

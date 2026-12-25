@@ -76,18 +76,58 @@ class SermonExtractionPlanResolver
         if (! is_array($review) || array_key_exists('identity_version', $review)) {
             return;
         }
-        $this->compose($log, bankReviewOnly: true);
+        $upgrade = $this->composed($log)['upgrade'];
+        if ($upgrade !== null) {
+            $log->writeProcessingMetadata(static fn (array $metadata): array => ($metadata['sermon_composition_review'] ?? null) === $review
+                ? [...$metadata, 'sermon_composition_review' => $upgrade] : $metadata);
+        }
     }
 
     /**
-     * Recompute composition after detection or review. Keep a review decision only while
-     * its section and evidence identity remains unchanged.
+     * Which sections the sermon is made of, from the run as it stands. Writes nothing: a caller that
+     * changes the sections or their evidence records the answer with {@see self::persistComposition()}.
      *
-     * A candidate transcript is a preview, and so is `persist: false`: neither writes.
+     * @param  ChurchServiceTranscript|null  $transcript  Which transcript to read; the run's own when null
+     * @return array<string, mixed>
+     */
+    public function compose(MediaProcessingLog $log, ?ChurchServiceTranscript $transcript = null): array
+    {
+        return $this->composed($log, $transcript)['composition'];
+    }
+
+    /**
+     * Recompute composition after detection or review, and record it on the run and its sermon section.
      *
      * @return array<string, mixed>
      */
-    public function compose(MediaProcessingLog $log, ?ChurchServiceTranscript $transcript = null, bool $bankReviewOnly = false, bool $persist = true): array
+    public function persistComposition(MediaProcessingLog $log): array
+    {
+        $review = $log->processing_metadata?->raw['sermon_composition_review'] ?? null;
+        ['composition' => $composition, 'sermon' => $sermon, 'upgrade' => $upgrade] = $this->composed($log);
+        $log->writeProcessingMetadata(static function (array $metadata) use ($composition, $upgrade, $review): array {
+            $metadata['sermon_composition'] = $composition;
+            if ($upgrade !== null && ($metadata['sermon_composition_review'] ?? null) === $review) {
+                $metadata['sermon_composition_review'] = $upgrade;
+            }
+
+            return $metadata;
+        });
+        if ($sermon !== null) {
+            $this->applyCompositionState($sermon, $composition);
+            $sermon->save();
+        }
+
+        return $composition;
+    }
+
+    /**
+     * The composition, the sermon section it is recorded on, and an operator's older review rewritten in
+     * the current form when it still answers these sections. Keep a review decision only while
+     * its section and evidence identity remains unchanged.
+     *
+     * @return array{composition: array<string, mixed>, sermon: ServiceSection|null, upgrade: array<string, mixed>|null}
+     */
+    private function composed(MediaProcessingLog $log, ?ChurchServiceTranscript $transcript = null): array
     {
         $sections = array_values($log->serviceSections()->orderBy('start_time')->orderBy('id')->get()->all());
         $identity = $this->inputIdentity($log, $sections, $transcript);
@@ -261,9 +301,6 @@ class SermonExtractionPlanResolver
             'method' => 'identified_sections',
             'decision' => $risks === [] ? 'section_exact' : 'review',
         ];
-        if ($transcript !== null || ! $persist) {
-            return $composition;
-        }
         $upgrade = null;
         if ($reviewedSelection !== null && ! array_key_exists('identity_version', $review)) {
             $upgrade = [
@@ -276,28 +313,8 @@ class SermonExtractionPlanResolver
                 'upgraded_answered_risk_keys' => array_map(static fn (array $risk): string => self::riskKey($risk, true), $answered),
             ];
         }
-        if ($bankReviewOnly && $upgrade === null) {
-            return $composition;
-        }
-        $log->writeProcessingMetadata(static function (array $metadata) use ($composition, $upgrade, $review, $bankReviewOnly): array {
-            if (! $bankReviewOnly) {
-                $metadata['sermon_composition'] = $composition;
-            }
-            if ($upgrade !== null && ($metadata['sermon_composition_review'] ?? null) === $review) {
-                $metadata['sermon_composition_review'] = $upgrade;
-            }
 
-            return $metadata;
-        });
-        if ($bankReviewOnly) {
-            return $composition;
-        }
-        if ($sermon !== null) {
-            $this->applyCompositionState($sermon, $composition);
-            $sermon->save();
-        }
-
-        return $composition;
+        return ['composition' => $composition, 'sermon' => $sermon, 'upgrade' => $upgrade];
     }
 
     /** @param array<string, mixed> $composition */
@@ -564,7 +581,7 @@ class SermonExtractionPlanResolver
     /** @param list<int> $sectionIds */
     public function reviewComposition(MediaProcessingLog $log, array $sectionIds, string $inputIdentity, int $userId): void
     {
-        $current = $this->compose($log);
+        $current = $this->persistComposition($log);
         if ($current['input_identity'] !== $inputIdentity) {
             throw new InvalidArgumentException('Sections or coverage evidence changed; reload before reviewing composition.');
         }
@@ -641,7 +658,7 @@ class SermonExtractionPlanResolver
 
             return $metadata;
         });
-        $this->compose($log);
+        $this->persistComposition($log);
     }
 
     /**
@@ -795,18 +812,17 @@ class SermonExtractionPlanResolver
      * @param  array{section_id: int, start_time: float, end_time: float}|null  $heldSpanAuthority
      * @return array{mode: 'single_span'|'concat_spans', source: 'service_sections', segments: list<array{start_time: float, end_time: float}>, audio_segments?: list<array{start_time: float, end_time: float}>|null, metadata: array<string, mixed>}
      */
-    public function resolve(MediaProcessingLog $processingLog, ?array $heldSpanAuthority = null, ?ChurchServiceTranscript $transcript = null, bool $persist = true): array
+    public function resolve(MediaProcessingLog $processingLog, ?array $heldSpanAuthority = null, ?ChurchServiceTranscript $transcript = null): array
     {
         // Composed afresh, never read back: a stored composition keeps its identity when the
         // membership rules change (964 kept a cut without its reading). Only the operator's
         // review is reused, and compose() keeps that by identity.
-        $composition = $this->compose($processingLog, $transcript, persist: $persist);
+        $composition = $this->compose($processingLog, $transcript);
         $sections = $processingLog->serviceSections()->orderBy('start_time')->orderBy('id')->get()->values()->all();
-        if ($transcript !== null || ! $persist) {
-            foreach ($sections as $section) {
-                if ($section->id === ($composition['sermon_section_id'] ?? null)) {
-                    $this->applyCompositionState($section, $composition);
-                }
+        // The sermon section carries this composition's questions while it is planned; nothing is saved.
+        foreach ($sections as $section) {
+            if ($section->id === ($composition['sermon_section_id'] ?? null)) {
+                $this->applyCompositionState($section, $composition);
             }
         }
         $byId = collect($sections)->keyBy('id');
@@ -942,7 +958,7 @@ class SermonExtractionPlanResolver
      */
     public function previewEdgeAudit(MediaProcessingLog $processingLog): array
     {
-        $metadata = $this->resolve($processingLog, persist: false)['metadata'];
+        $metadata = $this->resolve($processingLog)['metadata'];
 
         if (($metadata['reason'] ?? null) === 'edge_word_timings_missing') {
             throw new OutputEdgeTimingsMissing((string) $metadata['edge_word_timings_error'], $metadata['edge_word_timings_window'] ?? null);
@@ -953,7 +969,7 @@ class SermonExtractionPlanResolver
 
     public function hasAutoExtractableSermonSection(MediaProcessingLog $processingLog): bool
     {
-        $plan = $this->resolve($processingLog, persist: false);
+        $plan = $this->resolve($processingLog);
 
         return $plan['segments'] !== [] && ($plan['metadata']['requires_review'] ?? true) === false;
     }

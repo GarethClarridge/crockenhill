@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\ChurchService;
 
-use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\Media\Audio\AudioTimeline;
 
 /**
@@ -21,13 +21,13 @@ class SongEndSpokenWords
      * @param  list<array{start: float, end: float, text: string}>  $cues
      * @return Ownership|null
      */
-    public function evidence(MediaProcessingLog $log, ?string $lyrics, array $cues, ?string $nextLine, ?AudioTimeline $timeline): ?array
+    public function evidence(OutputEdgeEvidence $evidence, ?string $lyrics, array $cues, ?string $nextLine, ?AudioTimeline $timeline): ?array
     {
         if ($lyrics === null || trim($lyrics) === '' || $timeline === null) {
             return null;
         }
 
-        return ['decodes' => app(OutputEdgeWordTimings::class)->bankedWindows($log, includeWide: true),
+        return ['decodes' => $evidence->decodedWindows(),
             'lyrics' => $lyrics, 'cues' => $cues, 'next_line' => $nextLine ?? '', 'timeline' => $timeline->windows];
     }
 

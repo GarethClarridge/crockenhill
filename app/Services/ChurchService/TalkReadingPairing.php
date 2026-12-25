@@ -8,6 +8,8 @@ use App\Actions\HoldSectionForContentReview;
 use App\Data\ServiceSectionMetadata;
 use App\Enums\ServiceSectionType;
 use App\Models\ServiceSection;
+use Closure;
+use Illuminate\Support\Collection;
 use InvalidArgumentException;
 
 /**
@@ -27,14 +29,18 @@ final class TalkReadingPairing
     /** The longest gap between a reading and the talk after it for the two to play as one output. */
     public const GAP_SECONDS = 15.0;
 
-    /** The reading directly before a talk: the section before it in time, ending at most {@see self::GAP_SECONDS} before it. */
-    public function readingBefore(ServiceSection $talk): ?ServiceSection
+    /**
+     * The reading directly before a talk: the section before it in time, ending at most {@see self::GAP_SECONDS} before it.
+     *
+     * @param  (Closure(): Collection<int, ServiceSection>)|null  $sections  The run's sections in time order, where the caller has them
+     */
+    public function readingBefore(ServiceSection $talk, ?Closure $sections = null): ?ServiceSection
     {
         if ($talk->section_type !== ServiceSectionType::ShortTalk) {
             return null;
         }
 
-        $before = ServiceSection::query()
+        $before = $sections !== null ? $this->sectionBefore($talk, $sections()) : ServiceSection::query()
             ->where('media_processing_log_id', $talk->media_processing_log_id)
             ->whereKeyNot($talk->id)
             ->where('start_time', '<', $talk->start_time)
@@ -48,8 +54,18 @@ final class TalkReadingPairing
                 : null;
     }
 
-    /** The reading the talk is cut with: answered as the talk's, and still the reading directly before it. */
-    public function includedReading(ServiceSection $talk): ?ServiceSection
+    /** @param  Collection<int, ServiceSection>  $sections  In time order */
+    private function sectionBefore(ServiceSection $talk, Collection $sections): ?ServiceSection
+    {
+        return $sections->last(static fn (ServiceSection $section): bool => $section->id !== $talk->id && (float) $section->start_time < (float) $talk->start_time);
+    }
+
+    /**
+     * The reading the talk is cut with: answered as the talk's, and still the reading directly before it.
+     *
+     * @param  (Closure(): Collection<int, ServiceSection>)|null  $sections  As {@see self::readingBefore()}
+     */
+    public function includedReading(ServiceSection $talk, ?Closure $sections = null): ?ServiceSection
     {
         $answer = $talk->metadata?->raw[self::METADATA_KEY] ?? null;
 
@@ -57,7 +73,7 @@ final class TalkReadingPairing
             return null;
         }
 
-        $reading = $this->readingBefore($talk);
+        $reading = $this->readingBefore($talk, $sections);
 
         return $reading !== null && $reading->id === ($answer['reading_section_id'] ?? null) ? $reading : null;
     }
@@ -77,11 +93,12 @@ final class TalkReadingPairing
      * The sections a section's own output cuts, in time order: a talk and the reading it is
      * answered to go with, or the section alone.
      *
+     * @param  (Closure(): Collection<int, ServiceSection>)|null  $sections  As {@see self::readingBefore()}
      * @return list<ServiceSection>
      */
-    public function sectionsCut(ServiceSection $section): array
+    public function sectionsCut(ServiceSection $section, ?Closure $sections = null): array
     {
-        $reading = $this->includedReading($section);
+        $reading = $this->includedReading($section, $sections);
 
         return $reading === null ? [$section] : [$reading, $section];
     }

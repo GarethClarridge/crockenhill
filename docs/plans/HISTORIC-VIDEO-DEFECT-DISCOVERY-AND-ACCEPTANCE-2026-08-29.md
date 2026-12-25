@@ -4,7 +4,7 @@
 faults are fixed in code (live since 22 December, `9b9dc9cba`), and better source files are built for 54 services.
 Nothing has been re-cut or re-processed. A trial of six services comes before the batch; the operator said not yet.
 That trial is not the six services published on 21 December.
-**Next, from 24 December:** the whole cut-planner tidy-up ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31), then five new services with nothing
+**Next, from 25 December:** merge the cut-planner tidy-up ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471), register G31; built, no cut moved), then [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505), then five new services with nothing
 published (R24). The full order is in §4.9 part 6. Fixes go into the code weekly services use (register G30).
 
 **21 December 2026.** The local processing round closed on 9 December. Six automatic evening
@@ -3523,8 +3523,7 @@ or listening. **Verdict: close to ready for the trial of six, not for the whole 
 
 1. **Copied and checked 12-24.** The recordings are in `/Volumes/Sonnics/ChurchPC-Dec2026/` ("New recordings", below). Still missing: some
    services the operator is not sure exist. Delete nothing from the laptop or USB drive until someone has looked there.
-2. **Next, in its own session.** Land all of AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)), AM15.0 first, each step proved by an exact replay. Each stands alone, so
-   if one stalls the batch can go after the last finished one. Any `app/` change gives
+2. **Built 25 December, to be merged.** All of AM15 ([#1471](https://github.com/GarethClarridge/crockenhill/issues/1471)): the replay of every recording before and after gives the same cuts. Any `app/` change gives
    `CodeRevision` a new value and voids evidence bound to the old one, so finish code changes before the batch. The batch
    also needs [#1505](https://github.com/GarethClarridge/crockenhill/issues/1505). [#1504](https://github.com/GarethClarridge/crockenhill/issues/1504) is for weekly services and must land before they restart; [#1506](https://github.com/GarethClarridge/crockenhill/issues/1506) and the rest of [#1507](https://github.com/GarethClarridge/crockenhill/issues/1507) can wait until after
    the batch.

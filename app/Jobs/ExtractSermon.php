@@ -99,6 +99,8 @@ class ExtractSermon extends ProcessingJob implements ShouldQueue
             app(PrepareOutputEdgeEvidence::class)->renewJoinCheck($this->processingLog);
             $this->processingLog->refresh();
 
+            // Recorded before the plan is made, so a run parked here shows the questions its composition asks.
+            $planResolver->persistComposition($this->processingLog);
             $extractionPlan = $planResolver->resolve($this->processingLog);
             if (app(EnsembleReviewGate::class)->requiresReview($this->processingLog, $extractionPlan['segments'])) {
                 $reason = 'Service structure ensemble evidence needs review before any sermon extraction or no-sermon conclusion.';

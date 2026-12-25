@@ -11,6 +11,9 @@ use App\Models\ServiceSection;
 use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\DependentSongOpening;
 use App\Services\ChurchService\OutputEdgeDecodeWindow;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
+use App\Services\ChurchService\OutputEdges\WordEdges\SongOpeningSentence;
+use App\Services\ChurchService\OutputEdges\WordEdges\WordPlacedEdge;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PrepareOutputEdgeWordTimings;
 use App\Services\ChurchService\SpokenEdgeSentenceCheck;
@@ -31,7 +34,7 @@ class WideOutputEdgeWindowsTest extends TestCase
     {
         $log = MediaProcessingLog::factory()->make(['duration' => $duration, 'rms_log_path' => null]);
 
-        $window = app(DependentSongOpening::class)->window($log, $cues, 100.0);
+        $window = app(DependentSongOpening::class)->window(OutputEdgeEvidence::of($log), $cues, 100.0);
 
         if ($expectedEnd === null) {
             $this->assertNull($window);
@@ -101,8 +104,7 @@ class WideOutputEdgeWindowsTest extends TestCase
         for ($i = 0; $i < 25; $i++) {
             $words[] = ['start' => 100.0 + $i * 0.6, 'end' => 100.4 + $i * 0.6, 'word' => $i === 24 ? 'mercy.' : 'word'];
         }
-        $method = new \ReflectionMethod(CueSafeExtractionPlan::class, 'afterSongOpeningSentence');
-        $decision = $method->invoke(app(CueSafeExtractionPlan::class), $words,
+        $decision = app(SongOpeningSentence::class)->after($words,
             ['start' => 99.0, 'end' => 115.0, 'right_boundary' => $boundary, 'cues' => []], [],
             ['time' => 100.8, 'chosen_pause' => ['start' => 100.8, 'end' => 100.8], 'word_before' => null, 'word_after' => null]);
         $this->assertEqualsWithDelta($expected, $decision['time'], 0.001);
@@ -251,14 +253,12 @@ class WideOutputEdgeWindowsTest extends TestCase
         }
         $wide = array_map(static fn (array $word): array => [...$word, 'start' => $word['start'] + 4, 'end' => $word['end'] + 4], $timing);
         $wide[1]['word'] = 'mercy';
-        $planner = app(CueSafeExtractionPlan::class);
-        $method = new \ReflectionMethod(CueSafeExtractionPlan::class, 'sentenceEvidenceAtTiming');
         $window = ['start' => 85.0, 'end' => 115.0, 'right_boundary' => 'pause', 'cues' => []];
-        $mapped = $method->invoke($planner, $timing, $wide, $window, []);
+        $mapped = app(SongOpeningSentence::class)->evidenceAtTiming($timing, $wide, $window, []);
         $this->assertSame('mercy', $mapped[1]['word']);
         $this->assertSame('God.', $mapped[3]['word']);
         $this->assertSame($timing[3]['end'], $mapped[3]['end']);
-        $decision = (new \ReflectionMethod(CueSafeExtractionPlan::class, 'afterSongOpeningSentence'))->invoke($planner, $mapped, $window, [],
+        $decision = app(SongOpeningSentence::class)->after($mapped, $window, [],
             ['time' => 100.5, 'chosen_pause' => ['start' => 100.4, 'end' => 100.6], 'word_before' => $timing[0], 'word_after' => $timing[1]], true);
         $this->assertSame($timing[3]['end'], $decision['time']);
     }
@@ -277,8 +277,7 @@ class WideOutputEdgeWindowsTest extends TestCase
             ['start' => 104.2, 'end' => 104.6, 'word' => 'of'],
             ['start' => 104.7, 'end' => 105.1, 'word' => 'God.'],
         ];
-        $mapped = (new \ReflectionMethod(CueSafeExtractionPlan::class, 'sentenceEvidenceAtTiming'))->invoke(app(CueSafeExtractionPlan::class),
-            $timing, $wide, ['start' => 85.0, 'end' => 115.0, 'right_boundary' => 'pause', 'cues' => []], []);
+        $mapped = app(SongOpeningSentence::class)->evidenceAtTiming($timing, $wide, ['start' => 85.0, 'end' => 115.0, 'right_boundary' => 'pause', 'cues' => []], []);
         $this->assertSame('mercy', $mapped[1]['word']);
         $this->assertSame(101.6, $mapped[2]['end']);
         $this->assertSame($wide[3], $mapped[3]);
@@ -292,9 +291,8 @@ class WideOutputEdgeWindowsTest extends TestCase
             ['start' => 100.6, 'end' => 101.0, 'word' => 'the'],
             ['start' => 101.2, 'end' => 101.6, 'word' => 'Lord.'],
         ];
-        $method = new \ReflectionMethod(CueSafeExtractionPlan::class, 'sentenceEvidenceAtTiming');
         foreach ([array_merge($words, $words), [['start' => 100.0, 'end' => 101.0, 'word' => 'different.']]] as $wide) {
-            $mapped = $method->invoke(app(CueSafeExtractionPlan::class), $words, $wide, ['start' => 85.0, 'end' => 115.0, 'cues' => []], []);
+            $mapped = app(SongOpeningSentence::class)->evidenceAtTiming($words, $wide, ['start' => 85.0, 'end' => 115.0, 'cues' => []], []);
             $this->assertCount(3, $mapped);
             $this->assertSame('Lord', $mapped[2]['word']);
         }
@@ -332,7 +330,7 @@ class WideOutputEdgeWindowsTest extends TestCase
         }
         $log->refresh();
         $planner = app(CueSafeExtractionPlan::class);
-        $placed = $planner->wordPauseEdge($log, $cues, 100.0, 'start');
+        $placed = app(WordPlacedEdge::class)->read($log, $cues, 100.0, 'start');
         $this->assertNotNull($placed);
         $check = app(SpokenEdgeSentenceCheck::class);
         $oldIdentity = $check->identityFor($log, $cues, $placed['words'], $placed['window'], 100.0, 'start', $placed['time']);
@@ -363,8 +361,7 @@ class WideOutputEdgeWindowsTest extends TestCase
             ['start' => 101.2, 'end' => 101.6, 'word' => 'Mę'],
             ['start' => 101.8, 'end' => 102.2, 'word' => 'today.”'],
         ];
-        $mapped = (new \ReflectionMethod(CueSafeExtractionPlan::class, 'sentenceEvidenceAtTiming'))->invoke(app(CueSafeExtractionPlan::class),
-            $words, $words, ['start' => 85.0, 'end' => 115.0, 'cues' => []], []);
+        $mapped = app(SongOpeningSentence::class)->evidenceAtTiming($words, $words, ['start' => 85.0, 'end' => 115.0, 'cues' => []], []);
         $this->assertSame('Mę', $mapped[2]['word']);
         $this->assertSame('today.', $mapped[3]['word']);
     }
