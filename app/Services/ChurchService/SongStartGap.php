@@ -6,7 +6,7 @@ namespace App\Services\ChurchService;
 
 use App\Contracts\ServiceTranscriptionInterface;
 use App\Exceptions\OutputEdgeTimingsMissing;
-use App\Models\MediaProcessingLog;
+use App\Services\ChurchService\OutputEdges\OutputEdgeEvidence;
 use App\Services\Media\Audio\AudioTimeline;
 
 /**
@@ -69,18 +69,17 @@ class SongStartGap
      *
      * @param  float  $earliest  The start never goes back past this
      */
-    public function start(MediaProcessingLog $log, AudioTimeline $timeline, float $time, float $earliest): float
+    public function start(OutputEdgeEvidence $evidence, AudioTimeline $timeline, float $time, float $earliest): float
     {
         if (! $this->isBesideTalking($timeline, $time)) {
             return $this->startFrom([], $time, $earliest);
         }
 
-        $evidence = app(OutputEdgeWordTimings::class);
         $decodes = [];
 
         try {
-            foreach ($this->windows($time, $log->duration) as $window) {
-                $decodes[] = $evidence->read($log, $window)['tokens'];
+            foreach ($this->windows($time, $evidence->duration) as $window) {
+                $decodes[] = $evidence->decode($window)['tokens'];
             }
         } catch (OutputEdgeTimingsMissing) {
             return $time;

@@ -373,7 +373,7 @@ class SaveServiceSection
         $run = $section->processingLog;
         if ($changed && (isset($run->processing_metadata?->raw['sermon_composition'])
             || $run->serviceSections()->where('section_type', ServiceSectionType::Sermon)->exists())) {
-            $this->withSourceContext($section, fn () => app(SermonExtractionPlanResolver::class)->compose($run->refresh()));
+            $this->withSourceContext($section, fn () => app(SermonExtractionPlanResolver::class)->persistComposition($run->refresh()));
         }
 
         $sourcePath = $run->source_file_path;

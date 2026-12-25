@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\ChurchService;
 
-use App\Services\ChurchService\CueSafeExtractionPlan;
 use App\Services\ChurchService\JoinSpeechEvidence;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -20,8 +20,8 @@ class JoinSpeechEvidenceRestoreTest extends TestCase
     private function splitAudit(float $cut = 3012.9218367347, float $end = 2999.302, float $start = 3025.262): array
     {
         return [
-            ['span_index' => 0, 'edge' => 'end', 'original_time' => $cut, 'time' => $end, 'reason' => CueSafeExtractionPlan::SPLIT_JOIN_EDGE],
-            ['span_index' => 1, 'edge' => 'start', 'original_time' => $cut, 'time' => $start, 'reason' => CueSafeExtractionPlan::SPLIT_JOIN_EDGE],
+            ['span_index' => 0, 'edge' => 'end', 'original_time' => $cut, 'time' => $end, 'reason' => EdgeReason::SplitJoinEdge->value],
+            ['span_index' => 1, 'edge' => 'start', 'original_time' => $cut, 'time' => $start, 'reason' => EdgeReason::SplitJoinEdge->value],
         ];
     }
 

@@ -10,6 +10,7 @@ use App\Models\MediaProcessingLog;
 use App\Models\ServiceSection;
 use App\Models\User;
 use App\Services\ChurchService\CueSafeExtractionPlan;
+use App\Services\ChurchService\OutputEdges\EdgeReason;
 use App\Services\ChurchService\OutputEdgeWordTimings;
 use App\Services\ChurchService\PublicationPlanValidator;
 use App\Services\Media\Audio\ServiceArtifactStorage;
@@ -63,7 +64,7 @@ class ExportUnresolvedEdgeExcerptsCommandTest extends TestCase
 
         $entries = json_decode((string) file_get_contents("{$this->out}/excerpts.json"), true);
         $decision = collect($entries)->firstWhere('kind', 'needs_operator');
-        $this->assertSame(CueSafeExtractionPlan::AMBIGUOUS_CUE_ANCHOR, $decision['reason']);
+        $this->assertSame(EdgeReason::AmbiguousCueAnchor->value, $decision['reason']);
         $this->assertSame('start', $decision['edge']);
         $this->assertSame('missing_edge_evidence', collect($entries)->firstWhere('kind', 'missing_edge_evidence')['kind']);
         Process::assertRan(fn ($process): bool => in_array("{$this->out}/{$decision['clips'][1]['src']}", $process->command, true)
@@ -103,8 +104,8 @@ class ExportUnresolvedEdgeExcerptsCommandTest extends TestCase
         $planned = $plans->forSection($talk->fresh());
         $this->assertSame(4139.4, $planned['segments'][0]['start_time']);
         $this->assertSame([], $validator->validate($log->fresh(), [$talk], $planned['segments'], $planned['cue_edge_widening']));
-        $audit = collect($planned['cue_edge_widening'])->firstWhere('reason', CueSafeExtractionPlan::OPERATOR_ANSWERED_EDGE);
-        $this->assertSame(CueSafeExtractionPlan::AMBIGUOUS_CUE_ANCHOR, $audit['unresolved_reason']);
+        $audit = collect($planned['cue_edge_widening'])->firstWhere('reason', EdgeReason::OperatorAnsweredEdge->value);
+        $this->assertSame(EdgeReason::AmbiguousCueAnchor->value, $audit['unresolved_reason']);
         $this->assertSame($operator->id, $audit['answer']['operator_id']);
 
         $this->artisan('historic-import:unresolved-edge-excerpts', ['runs' => [$log->id], '--out' => $this->out.'-after'])
@@ -197,7 +198,7 @@ class ExportUnresolvedEdgeExcerptsCommandTest extends TestCase
 
         $this->assertSame(4175.0, $planned['segments'][0]['end_time'], 'the reading runs on to the sermon');
         $this->assertSame(4139.4, $planned['segments'][0]['start_time']);
-        $this->assertNotNull(collect($planned['metadata']['cue_edge_widening'])->firstWhere('reason', CueSafeExtractionPlan::OPERATOR_ANSWERED_EDGE));
+        $this->assertNotNull(collect($planned['metadata']['cue_edge_widening'])->firstWhere('reason', EdgeReason::OperatorAnsweredEdge->value));
     }
 
     /** @param list<array{start: float, end: float, word: string}> $words */

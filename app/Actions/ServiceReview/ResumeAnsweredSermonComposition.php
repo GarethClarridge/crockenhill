@@ -59,7 +59,7 @@ class ResumeAnsweredSermonComposition
         $context = $run->historicStagingContext();
         // The plan extraction would make, not the composition alone: a settled composition can still
         // fail a later check, and resuming it only parked it again on that check (slice 2, 2026-12-09).
-        $resolve = fn (): array => $this->resolver->resolve($run->refresh(), persist: false);
+        $resolve = fn (): array => $this->resolver->resolve($run->refresh());
         try {
             $plan = $context === null ? $resolve() : $this->stagingContexts->within($context, $resolve);
         } catch (InvalidArgumentException) {

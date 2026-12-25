@@ -299,13 +299,13 @@ class JoinSpeechEvidenceTest extends TestCase
         Queue::fake();
         $seen = ['planned' => false, 'join' => null];
         $this->mock(SermonExtractionPlanResolver::class, function (MockInterface $mock) use (&$seen, $run): void {
-            $mock->shouldReceive('resolve')->andReturnUsing(function (MediaProcessingLog $log, ?array $authority = null, mixed $transcript = null, bool $persist = true) use (&$seen, $run): array {
-                if ($persist) {
-                    $seen = ['planned' => true, 'join' => app(JoinSpeechEvidence::class)->recordedJoinAt($run->fresh(), 50.0)];
-                }
+            // Recording the composition marks the plan the cut follows; the join check plans before it.
+            $mock->shouldReceive('persistComposition')->andReturnUsing(function () use (&$seen, $run): array {
+                $seen = ['planned' => true, 'join' => app(JoinSpeechEvidence::class)->recordedJoinAt($run->fresh(), 50.0)];
 
-                return ['mode' => 'concat_spans', 'source' => 'service_sections', 'segments' => self::TOUCHING, 'metadata' => ['requires_review' => true]];
+                return [];
             });
+            $mock->shouldReceive('resolve')->andReturn(['mode' => 'concat_spans', 'source' => 'service_sections', 'segments' => self::TOUCHING, 'metadata' => ['requires_review' => true]]);
         });
 
         app()->call([new ExtractSermon($run->fresh()), 'handle']);
