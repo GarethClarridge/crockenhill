@@ -8,8 +8,11 @@ use App\Actions\ConfirmLivestreamSermonSegment;
 use App\Livewire\Traits\WithAdminAuthorization;
 use App\Livewire\Traits\WithNotifications;
 use App\Models\MediaProcessingLog;
+use App\Models\Sermon;
 use App\Models\User;
 use App\Services\Media\Video\VideoStorageService;
+use App\Services\Sermon\PublicSermonProtection;
+use App\Services\Sermon\SermonCreationService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 use InvalidArgumentException;
@@ -24,7 +27,7 @@ class SermonSegmentReview extends Component
 
     public function mount(MediaProcessingLog $processingLog): void
     {
-        abort_unless($processingLog->canUseManualSermonReview(), 404);
+        abort_unless($processingLog->canUseManualSermonReview() || PublicSermonProtection::isHeldForChoice($processingLog), 404);
 
         $this->processingLog = $processingLog;
     }
@@ -52,8 +55,55 @@ class SermonSegmentReview extends Component
         $this->success('Sermon segment confirmed. Processing will resume shortly.');
     }
 
-    public function render(VideoStorageService $videoStorageService): View
+    public function replaceSermon(int $sermonId, PublicSermonProtection $publicSermons): void
     {
+        $this->authorizeAdmin();
+
+        try {
+            $publicSermons->replace($this->processingLog, $sermonId, (int) Auth::id());
+        } catch (InvalidArgumentException $exception) {
+            $this->error($exception->getMessage());
+
+            return;
+        }
+
+        $this->processingLog->refresh();
+        $this->success('Processing has started. This recording will replace the sermon when it finishes.');
+    }
+
+    public function keepSermon(PublicSermonProtection $publicSermons): void
+    {
+        $this->authorizeAdmin();
+
+        try {
+            $publicSermons->keepCurrent($this->processingLog, (int) Auth::id());
+        } catch (InvalidArgumentException $exception) {
+            $this->error($exception->getMessage());
+
+            return;
+        }
+
+        $this->processingLog->refresh();
+        $this->success('The sermon stays as it is. This recording will not be used.');
+    }
+
+    public function render(VideoStorageService $videoStorageService, PublicSermonProtection $publicSermons, SermonCreationService $sermons): View
+    {
+        if (($this->processingLog->manualReviewMetadata()['reason_code'] ?? null) === MediaProcessingLog::REVIEW_REASON_SERMON_REPLACEMENT) {
+            $waiting = PublicSermonProtection::isHeldForChoice($this->processingLog);
+
+            return view('livewire.admin.sermon-replacement-choice', [
+                'waiting' => $waiting,
+                'choices' => $waiting ? $publicSermons->protectedSermons($this->processingLog)->map(fn (Sermon $sermon): array => [
+                    'sermon' => $sermon,
+                    'replaceable' => $sermons->canReplaceRecording($sermon, $this->processingLog),
+                ]) : collect(),
+            ])->layout('layouts.admin', [
+                'title' => 'Choose which recording to use',
+                'heading' => 'Choose which recording to use',
+            ]);
+        }
+
         $this->processingLog->loadMissing('segments');
 
         $sourcePath = $this->processingLog->source_file_path;

@@ -40,6 +40,7 @@ class ListHeldSermonRuns extends Component
     private const REASON_LABELS = [
         'sermon_composition_review' => 'Sermon composition',
         MediaProcessingLog::EXCLUSION_REASON_SOURCE_AUDIO_SILENT => 'Silent recording',
+        MediaProcessingLog::REVIEW_REASON_SERMON_REPLACEMENT => 'Service already has a sermon',
         'service_structure_ensemble_review' => 'Ensemble disagreement',
         'llm_structure_validation_failed' => 'Structure failed validation',
         'sermon_section_content_held' => 'Sermon section held',
